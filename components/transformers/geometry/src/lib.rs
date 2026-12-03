@@ -23,8 +23,8 @@
         clippy::undocumented_unsafe_blocks
     )
 )]
+mod component;
 mod config;
-mod logic;
 mod shape;
 mod state;
 
@@ -99,7 +99,7 @@ impl Factory for GeometryTransformerFactory {
         services: ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
         transformer::validate_reconstruction(request)?;
-        let (logic, settings) = logic::GeometryLogic::create(request)?;
+        let (logic, settings) = component::GeometryLogic::create(request)?;
         Ok(Component::Transformer(Box::new(StatefulTransformer::new(
             request,
             self.metadata().descriptor(request.id.clone())?,
@@ -117,6 +117,6 @@ impl Factory for GeometryTransformerFactory {
 /// in-place change fits what it retains.
 impl UpdatePlanner for GeometryTransformerFactory {
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
-        Ok(logic::plan(None, request)?.into())
+        Ok(component::plan(None, request)?.into())
     }
 }

@@ -13,8 +13,8 @@
         clippy::undocumented_unsafe_blocks
     )
 )]
+mod component;
 mod indexed;
-mod logic;
 mod observations;
 mod update;
 mod view;
@@ -360,7 +360,7 @@ fn create_query(
         source_transactions: execution.source_transactions,
     };
     let descriptor = metadata.descriptor(request.id.clone())?;
-    let logic = logic::QueryLogic {
+    let logic = component::QueryLogic {
         definition,
         execution: Arc::new(execution),
         middleware,

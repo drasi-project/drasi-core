@@ -7,16 +7,14 @@ use drasi_plugin_sdk::types::interface::FailureSurvival;
 use drasi_plugin_sdk::SubscriberScope;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-pub struct MySqlSnapshotFactory;
-
 /// The standalone snapshot is not quiescent: a volatile query that completed
 /// its snapshot refreshes it on restart (the live source does not replay what
 /// it missed), so it declares a durable completion. It never returns a
 /// watermark or completion state.
-struct Provider {
-    scope: SubscriberScope,
-    inner: StandaloneSnapshot,
-    refresh_pending: AtomicBool,
+pub(crate) struct Provider {
+    pub(crate) scope: SubscriberScope,
+    pub(crate) inner: StandaloneSnapshot,
+    pub(crate) refresh_pending: AtomicBool,
 }
 
 #[async_trait]
@@ -67,45 +65,5 @@ impl DurableBootstrapProvider for Provider {
     }
     async fn stop(&self) -> Result<()> {
         self.inner.stop().await
-    }
-}
-
-impl BootstrapFactory for MySqlSnapshotFactory {
-    fn metadata(&self) -> BootstrapFactoryMetadata {
-        BootstrapFactoryMetadata::new(MYSQL_SNAPSHOT, &config::definition())
-    }
-    fn describe(&self, configuration: &serde_json::Value) -> Result<BootstrapOutputDescription> {
-        self.metadata().configuration.validate(configuration)?;
-        BootstrapConfig::from_value(configuration)?;
-        Ok(BootstrapOutputDescription {
-            completion: BootstrapCompletionKind::Durable,
-            pairing: None,
-            namespace: ElementNamespace::ServedSource,
-            identity: None,
-        })
-    }
-    fn create(
-        &self,
-        request: &CreateRequest,
-        session: &BootstrapSession,
-        progress: Option<HostSourceProgress>,
-    ) -> Result<PluginBootstrapProvider> {
-        self.metadata()
-            .configuration
-            .validate(&request.configuration)?;
-        anyhow::ensure!(
-            progress.is_none(),
-            "standalone MySQL snapshot has no recovery owner"
-        );
-        let config = BootstrapConfig::from_value(&request.configuration)?;
-        let served = session.served()?;
-        let settings = config.engine_config(&served.source)?;
-        Ok(PluginBootstrapProvider::Durable(Arc::new(Provider {
-            scope: SubscriberScope::of_request(request, "MySQL standalone snapshot")?,
-            refresh_pending: AtomicBool::new(false),
-            inner: StandaloneSnapshot::new(served.source.clone(), served.stream.clone(), settings)?
-                .for_labels(&config.labels)
-                .for_request(session.labels.as_ref()),
-        })))
     }
 }

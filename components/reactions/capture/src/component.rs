@@ -4,59 +4,17 @@
 use drasi_plugin_sdk::lifecycle::{LifecycleResult, StartContext, StopContext};
 use drasi_plugin_sdk::{PluginComponent, PluginReaction};
 
+use crate::config::Configuration;
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
-    ComponentDescriptor, EnvelopeCodec, GraphChangeCodec, InputEnvelope, PermanentFailurePolicy,
-    ReactionCompletion,
+    ComponentDescriptor, EnvelopeCodec, GraphChangeCodec, InputEnvelope, ReactionCompletion,
 };
-use serde::{Deserialize, Serialize};
 use std::{io::SeekFrom, num::NonZeroUsize};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 /// The largest envelope the capture reaction decodes.
 const CAPTURE_ENVELOPE_LIMIT: NonZeroUsize =
     const { NonZeroUsize::new(64 * 1024 * 1024).expect("nonzero constant") };
-
-pub(super) fn configuration_definition() -> drasi_plugin_sdk::config::Schema {
-    use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
-    Schema::new([
-        Field::new(
-            "path",
-            String,
-            true,
-            "Nonempty output file path; its parent directory must already exist.",
-        ),
-        Field::new(
-            "append",
-            Boolean,
-            false,
-            "Append to the file instead of truncating it when the component starts.",
-        )
-        .default(false),
-        Field::on_permanent_failure(),
-    ])
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Configuration {
-    path: String,
-    #[serde(default)]
-    append: bool,
-    #[serde(default)]
-    pub(super) on_permanent_failure: PermanentFailurePolicy,
-}
-
-impl Configuration {
-    pub(super) fn parse(configuration: serde_json::Value) -> anyhow::Result<Self> {
-        let configuration: Self = serde_json::from_value(configuration)?;
-        anyhow::ensure!(
-            !configuration.path.is_empty(),
-            "capture path must not be empty"
-        );
-        Ok(configuration)
-    }
-}
 
 /// The open capture file and the length of its complete frames.
 struct Output {

@@ -10,7 +10,6 @@
 //! declared coordination protocol.
 
 pub(crate) mod catch_up;
-pub(crate) mod coordinator;
 pub(crate) mod snapshot;
 
 pub use snapshot::PostgresSnapshot;

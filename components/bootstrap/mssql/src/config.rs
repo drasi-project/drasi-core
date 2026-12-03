@@ -1,0 +1,70 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! The read-only snapshot's configuration and its published definition.
+
+use anyhow::{Context, Result};
+use drasi_mssql_common::capture::{definition, provider::DEFAULT_STOP_TIMEOUT_MS, CdcSettings};
+use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
+
+/// Upper bound on `stopTimeoutMs`.
+pub const MAX_STOP_TIMEOUT_MS: u64 = 3_600_000;
+
+/// The read-only snapshot's configuration: optional `labels` (an upper bound
+/// on the tables read, each query's labels narrowing it) and `stopTimeoutMs`
+/// beside the same flat settings the source accepts. The served
+/// source and stream come from the graph relation. Only `password` is secret.
+#[derive(Clone, Debug)]
+pub struct Configuration {
+    pub labels: Vec<String>,
+    /// How long `stop` waits for snapshot cleanup.
+    pub stop_timeout_ms: u64,
+    pub settings: CdcSettings,
+}
+
+impl Configuration {
+    pub fn from_value(value: &serde_json::Value) -> Result<Self> {
+        let mut object = value
+            .as_object()
+            .context("SQL Server bootstrap configuration must be an object")?
+            .clone();
+        let labels = match object.remove("labels") {
+            None => Vec::new(),
+            Some(value) => serde_json::from_value(value).context("labels must be strings")?,
+        };
+        let stop_timeout_ms = match object.remove("stopTimeoutMs") {
+            None => DEFAULT_STOP_TIMEOUT_MS,
+            Some(value) => value
+                .as_u64()
+                .filter(|ms| (1..=MAX_STOP_TIMEOUT_MS).contains(ms))
+                .context("stopTimeoutMs must be an integer in 1..=3600000")?,
+        };
+        let settings = CdcSettings::from_value(serde_json::Value::Object(object))?;
+        Ok(Self {
+            labels,
+            stop_timeout_ms,
+            settings,
+        })
+    }
+}
+
+/// The read-only snapshot's published configuration: `labels` and
+/// `stopTimeoutMs` beside the source's own settings options (from the shared
+/// `drasi_mssql_common::capture::definition`), without the source-only
+/// `barrierTable`.
+pub fn definition() -> Schema {
+    let mut options = vec![
+        Field::new("labels", ValueType::Array, false, "Upper bound on the tables read; each query's labels narrow it further. Empty reads every configured table.")
+            .default(serde_json::json!([])),
+        Field::new("stopTimeoutMs", ValueType::Integer, false, "How long stop waits for snapshot cleanup.")
+            .default(DEFAULT_STOP_TIMEOUT_MS)
+            .minimum(1)
+            .maximum(MAX_STOP_TIMEOUT_MS),
+    ];
+    options.extend(
+        definition::options()
+            .into_iter()
+            .filter(|option| option.name() != "barrierTable"),
+    );
+    Schema::new(options)
+}

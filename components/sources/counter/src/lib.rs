@@ -14,6 +14,7 @@
     )
 )]
 mod component;
+mod config;
 
 use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
@@ -52,13 +53,13 @@ impl Factory for CounterSourceFactory {
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        component::configuration_definition()
+        config::configuration_definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::source(
             STANDARD_VOLATILE_COUNTER,
-            &component::configuration_definition(),
+            &config::configuration_definition(),
         )
         .with_capabilities(Capabilities {
             control: true,

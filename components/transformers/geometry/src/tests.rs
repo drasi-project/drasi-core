@@ -9,7 +9,7 @@
 //! SDK chain tests.
 
 use super::*;
-use crate::{logic::GeometryLogic, state::State};
+use crate::{component::GeometryLogic, state::State};
 use anyhow::{Context, Result};
 use drasi_plugin_sdk::contracts::PortId;
 use drasi_plugin_sdk::contracts::{

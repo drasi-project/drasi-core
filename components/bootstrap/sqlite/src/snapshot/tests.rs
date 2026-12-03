@@ -3,9 +3,15 @@
 
 use super::*;
 use drasi_plugin_sdk::types::models::Element;
+use drasi_sqlite_common::TableKey;
 use futures::{StreamExt, TryStreamExt};
 use serde_json::json;
-use std::{future::Future, path::Path};
+use std::{
+    future::Future,
+    num::{NonZeroU64, NonZeroUsize},
+    path::{Path, PathBuf},
+    time::Duration,
+};
 use tokio::time::timeout;
 
 const SOURCE_ID: &str = "2a10f8f4-f49e-5f26-8be7-2cdfee604e40";

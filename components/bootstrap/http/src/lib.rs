@@ -13,6 +13,7 @@
         clippy::undocumented_unsafe_blocks
     )
 )]
+mod config;
 pub mod rest;
 pub(crate) mod snapshot;
 #[cfg(test)]
@@ -27,7 +28,8 @@ use drasi_plugin_sdk::{
 };
 use std::sync::Arc;
 
-pub use snapshot::{definition, HttpBootstrapConfig, HttpBootstrapProvider};
+pub use config::{definition, HttpBootstrapConfig};
+pub use snapshot::HttpBootstrapProvider;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const NETWORK_HTTP_BOOTSTRAP: &str = "drasi.network/http-bootstrap";
@@ -49,7 +51,7 @@ drasi_plugin_sdk::export_plugin!(plugin());
 
 impl BootstrapFactory for HttpBootstrapFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
-        BootstrapFactoryMetadata::new(NETWORK_HTTP_BOOTSTRAP, &snapshot::definition())
+        BootstrapFactoryMetadata::new(NETWORK_HTTP_BOOTSTRAP, &config::definition())
     }
 
     /// A quiescent, unpaired provider in the namespace of the source it is

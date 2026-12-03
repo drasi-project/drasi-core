@@ -5,46 +5,17 @@
 
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use async_trait::async_trait;
-use drasi_middleware_common::{Mode, Pipeline};
 use drasi_plugin_sdk::contracts::{ChangeEnvelope, ComponentId, GraphChangeCodec, StreamId};
-use drasi_plugin_sdk::types::models::{SourceChange, SourceMiddlewareConfig};
+use drasi_plugin_sdk::types::models::SourceChange;
 use drasi_plugin_sdk::{
     transformer::{self, HostState, Observations, Phase, TransformerLogic},
     wire::CreateRequest,
     HostProcessingContext,
 };
-use serde::Deserialize;
 
-use crate::{mapping::Mapper, state};
-
-/// The view's own configuration; the runtime parses its shared options.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Configuration {
-    pub(super) stream: StreamId,
-    pub(super) middleware: Vec<SourceMiddlewareConfig>,
-    pub(super) pipeline: Vec<String>,
-}
-
-impl Configuration {
-    pub(super) fn parse(configuration: &serde_json::Value) -> Result<Self> {
-        let mut fields = configuration
-            .as_object()
-            .context("view configuration must be an object")?
-            .clone();
-        for field in transformer::configuration_fields() {
-            fields.remove(field.name());
-        }
-        Ok(serde_json::from_value(serde_json::Value::Object(fields))?)
-    }
-
-    /// The complete-image mapping pipeline this configuration declares.
-    pub(super) fn mapper(&self) -> Result<Pipeline> {
-        Pipeline::new(Mode::Images, &self.middleware, &self.pipeline)
-    }
-}
+use crate::{config::Configuration, mapping::Mapper, state};
 
 pub(super) struct ViewLogic {
     mapper: Box<dyn Mapper>,

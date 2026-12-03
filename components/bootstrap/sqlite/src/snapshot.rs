@@ -15,74 +15,15 @@ use drasi_plugin_sdk::contracts::{
 };
 use drasi_plugin_sdk::types::models::SourceChange;
 use drasi_plugin_sdk::{validate_subscriber_scope, QuiescentBootstrapProvider, SubscriberScope};
-use drasi_sqlite_common::{read_table, read_table_schemas, validate_selection, TableKey};
+use drasi_sqlite_common::{read_table, read_table_schemas};
 use rusqlite::{limits::Limit, Connection, ErrorCode, OpenFlags};
-use serde::{Deserialize, Serialize};
-use std::{
-    num::{NonZeroU64, NonZeroUsize},
-    ops::ControlFlow,
-    path::PathBuf,
-    sync::Arc,
-    time::Duration,
-};
+use std::{ops::ControlFlow, sync::Arc};
 use tokio::{sync::mpsc, time::Instant};
 
 #[cfg(test)]
 mod tests;
 
-/// Explicit bounds for a streamed file snapshot, not a whole-result row limit.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SqliteBootstrapConfig {
-    pub path: PathBuf,
-    /// Empty selects all ordinary application tables in the main database.
-    pub tables: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub table_keys: Vec<TableKey>,
-    pub max_tables: NonZeroUsize,
-    /// Bounds schema metadata and each emitted row independently.
-    pub max_bytes: NonZeroUsize,
-    pub max_duration_ms: NonZeroU64,
-    pub output_capacity: NonZeroUsize,
-    pub shutdown_timeout_ms: NonZeroU64,
-}
-
-impl SqliteBootstrapConfig {
-    fn validate(&self) -> Result<()> {
-        anyhow::ensure!(
-            !self.path.as_os_str().is_empty(),
-            "SQLite snapshot needs a file path"
-        );
-        validate_selection(&self.tables, &self.table_keys)?;
-        anyhow::ensure!(
-            self.output_capacity.get() <= tokio::sync::Semaphore::MAX_PERMITS,
-            "SQLite snapshot channel capacity exceeds Tokio's supported bound"
-        );
-        anyhow::ensure!(
-            self.max_bytes.get() <= i32::MAX as usize,
-            "SQLite snapshot byte limit must fit signed 32-bit lengths"
-        );
-        anyhow::ensure!(
-            self.max_duration_ms.get() <= i32::MAX as u64,
-            "SQLite snapshot duration exceeds its busy-timeout bound"
-        );
-        Instant::now()
-            .checked_add(self.duration())
-            .context("SQLite snapshot deadline is not representable")?;
-        Instant::now()
-            .checked_add(self.timeout())
-            .context("SQLite snapshot cleanup deadline is not representable")?;
-        Ok(())
-    }
-
-    fn duration(&self) -> Duration {
-        Duration::from_millis(self.max_duration_ms.get())
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_millis(self.shutdown_timeout_ms.get())
-    }
-}
+use crate::config::SqliteBootstrapConfig;
 
 /// A query-scoped, bounded, read-only snapshot. Each query needs its own provider.
 pub struct SqliteBootstrapProvider {

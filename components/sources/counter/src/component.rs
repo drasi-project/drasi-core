@@ -6,10 +6,11 @@ use drasi_plugin_sdk::{
     PluginComponent, PluginManagement, PluginSource,
 };
 
+use crate::config::Configuration;
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
     ComponentDescriptor, ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan,
-    ContextEntry, ContextValue, GraphChangeCodec, OutputEnvelope, PortId, StreamId,
+    ContextEntry, ContextValue, GraphChangeCodec, OutputEnvelope, PortId,
 };
 use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
@@ -18,66 +19,11 @@ use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::UpdateRequest, ControlMessage, ControlNotification,
     ControlSender, PluginControlHandler,
 };
-use serde::{Deserialize, Serialize};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::watch;
 
 #[cfg(test)]
 mod tests;
-
-fn count_default() -> u64 {
-    10
-}
-fn step_default() -> i64 {
-    1
-}
-
-pub(super) fn configuration_definition() -> drasi_plugin_sdk::config::Schema {
-    use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
-    Schema::new([
-        Field::new("stream", String, true, "Nonempty output stream identifier."),
-        Field::new("count", Integer, false, "Number of events; zero produces no events. The complete start/step range must fit signed 64-bit integers.").default(count_default()).minimum(0).maximum(u64::MAX),
-        Field::new("start", Integer, false, "First counter value.").default(0).minimum(i64::MIN).maximum(i64::MAX as u64),
-        Field::new("step", Integer, false, "Signed increment for each event.").default(step_default()).minimum(i64::MIN).maximum(i64::MAX as u64),
-        Field::new("intervalMs", Integer, false, "Delay between events in milliseconds; zero emits without a timer. Must be representable by the system clock.").default(0).minimum(0),
-        Field::new("paused", Boolean, false, "Start paused until the component receives a resume command.").default(false),
-    ])
-}
-
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Configuration {
-    stream: StreamId,
-    #[serde(default = "count_default")]
-    count: u64,
-    #[serde(default)]
-    start: i64,
-    #[serde(default = "step_default")]
-    step: i64,
-    #[serde(default)]
-    interval_ms: u64,
-    #[serde(default)]
-    paused: bool,
-}
-
-impl Configuration {
-    fn parse(value: serde_json::Value) -> anyhow::Result<Self> {
-        let configuration: Self = serde_json::from_value(value)?;
-        let last = i128::from(configuration.start)
-            + i128::from(configuration.step) * i128::from(configuration.count.saturating_sub(1));
-        anyhow::ensure!(
-            (i128::from(i64::MIN)..=i128::from(i64::MAX)).contains(&last),
-            "counter range overflows i64"
-        );
-        anyhow::ensure!(
-            std::time::Instant::now()
-                .checked_add(Duration::from_millis(configuration.interval_ms))
-                .is_some(),
-            "counter interval is not representable"
-        );
-        Ok(configuration)
-    }
-}
 
 pub(super) fn plan_update(request: &UpdateRequest) -> anyhow::Result<ComponentUpdatePlan> {
     anyhow::ensure!(

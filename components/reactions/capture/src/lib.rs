@@ -14,6 +14,7 @@
     )
 )]
 mod component;
+mod config;
 
 use drasi_plugin_sdk::contracts::{GraphChangeCodec, ReactionCompletion};
 use drasi_plugin_sdk::{
@@ -45,17 +46,17 @@ impl Factory for CaptureReactionFactory {
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        let configuration = component::Configuration::parse(request.request.configuration.clone())?;
+        let configuration = config::Configuration::parse(request.request.configuration.clone())?;
         Ok(request.unkeyed_reaction(configuration.on_permanent_failure))
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        component::configuration_definition()
+        config::configuration_definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
             STANDARD_CAPTURE,
-            &component::configuration_definition(),
+            &config::configuration_definition(),
             ReactionCompletion::Handled,
         )
     }

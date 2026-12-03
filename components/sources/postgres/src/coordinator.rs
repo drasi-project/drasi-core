@@ -6,7 +6,7 @@
 //! publication, table selection and managed-slot prefix; nothing is copied
 //! into the provider's configuration.
 
-use super::{catch_up::PostgresCatchUp, snapshot::Activation, PostgresSnapshot};
+use crate::bootstrap::{catch_up::PostgresCatchUp, snapshot::Activation, PostgresSnapshot};
 use crate::{
     component::PostgresTransactionSource,
     config::{Mode, SourceConfig},
@@ -91,7 +91,7 @@ impl Coordinator {
 #[async_trait]
 impl PluginSourceBootstrapCoordinator for Coordinator {
     fn protocol(&self) -> BootstrapProtocol {
-        super::protocol(self.mode)
+        crate::bootstrap::protocol(self.mode)
     }
 
     fn create_source(

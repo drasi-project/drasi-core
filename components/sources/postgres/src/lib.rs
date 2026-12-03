@@ -26,6 +26,7 @@
 pub mod bootstrap;
 mod component;
 pub mod config;
+mod coordinator;
 mod live;
 mod management;
 mod rows;
@@ -46,8 +47,8 @@ use std::sync::Arc;
 
 pub use component::PostgresTransactionSource;
 pub use drasi_postgres_common::{
-    config::TlsMode,
     capture::{PostgresTransactionConfig, SlotIdentity, SlotOwnership},
+    config::TlsMode,
 };
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
@@ -174,7 +175,7 @@ macro_rules! postgres_factory {
                 progress: SourceBootstrapProgress,
             ) -> Result<Arc<dyn PluginSourceBootstrapCoordinator>> {
                 let (config, _) = parse($mode, request)?;
-                Ok(Arc::new(bootstrap::coordinator::Coordinator::new(
+                Ok(Arc::new(coordinator::Coordinator::new(
                     request, $mode, config, progress,
                 )?))
             }

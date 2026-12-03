@@ -28,6 +28,7 @@
         clippy::undocumented_unsafe_blocks
     )
 )]
+mod config;
 mod snapshot;
 
 use anyhow::Result;
@@ -40,7 +41,8 @@ use drasi_plugin_sdk::{
 use drasi_postgres_common::capture::coordination;
 use std::sync::Arc;
 
-pub use snapshot::{definition, PostgresBootstrapConfig, PostgresBootstrapProvider};
+pub use config::{definition, PostgresBootstrapConfig};
+pub use snapshot::PostgresBootstrapProvider;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const POSTGRES_COORDINATED_BOOTSTRAP: &str = "drasi.postgres/coordinated-bootstrap";
@@ -89,7 +91,7 @@ impl BootstrapFactory for PostgresSnapshotFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
         BootstrapFactoryMetadata {
             independent_state: true,
-            ..BootstrapFactoryMetadata::new(POSTGRES_SNAPSHOT, &snapshot::definition())
+            ..BootstrapFactoryMetadata::new(POSTGRES_SNAPSHOT, &config::definition())
         }
     }
 

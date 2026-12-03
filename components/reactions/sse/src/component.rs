@@ -32,9 +32,8 @@ use drasi_plugin_sdk::lifecycle::{
     UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    wire::ApplyUpdateRequest, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
-    ControlSender, CreatedComponent, Factory, FactoryMetadata, HostOutputSnapshot,
-    HostOutputSnapshots, PluginComponent, PluginManagement, PluginReaction,
+    wire::ApplyUpdateRequest, wire::UpdateRequest, HostOutputSnapshot, HostOutputSnapshots,
+    PluginComponent, PluginManagement, PluginReaction,
 };
 use serde_json::{json, Value};
 use std::{
@@ -59,72 +58,6 @@ const OUTPUT_POSITION_HEADER: &str = "x-drasi-output-position";
 /// Query parameter accepted as a bearer token when `allowQueryToken` is set.
 pub(crate) const QUERY_TOKEN: &str = "access_token";
 pub(crate) const KEEP_ALIVE_COMMENT: &str = "keep-alive";
-
-pub struct SseReactionFactory;
-
-impl Factory for SseReactionFactory {
-    /// Inputs do not key delivery on producer identity.
-    fn describe(
-        &self,
-        request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        let config = SseReactionConfig::parse(request.request.configuration.clone())?;
-        Ok(request.unkeyed_reaction(config.on_permanent_failure))
-    }
-    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        SseReactionConfig::definition()
-    }
-
-    fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::reaction(
-            crate::NETWORK_SSE_REACTION,
-            &SseReactionConfig::definition(),
-            ReactionCompletion::Accepted,
-        )
-        .with_capabilities(Capabilities {
-            binds_inputs: true,
-            management: true,
-            update_modes: vec![
-                ComponentUpdateMode::InPlace,
-                ComponentUpdateMode::Restart,
-                ComponentUpdateMode::Recreate,
-            ],
-            erases_owned_state: true,
-            services: drasi_plugin_sdk::HostServices {
-                output_snapshot_reads: true,
-                ..Default::default()
-            },
-            ..Capabilities::default()
-        })
-    }
-    fn create(
-        &self,
-        request: &CreateRequest,
-        _: ControlSender,
-        services: drasi_plugin_sdk::ServiceBindings,
-    ) -> Result<CreatedComponent> {
-        let snapshots = services.output_snapshots;
-        let config = SseReactionConfig::parse(request.configuration.clone())?;
-        let outputs = ReactionOutputs::from_inputs(&request.inputs, &config.outputs)?;
-        config.validate_outputs(&outputs)?;
-        Ok(Component::Reaction(Box::new(SseReaction::new(
-            self.metadata().descriptor(request.id.clone())?,
-            config,
-            outputs,
-            snapshots,
-        )?))
-        .into())
-    }
-    fn update_planner(&self) -> Option<&dyn drasi_plugin_sdk::UpdatePlanner> {
-        Some(self)
-    }
-}
-
-impl drasi_plugin_sdk::UpdatePlanner for SseReactionFactory {
-    fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
-        config::assess(request)
-    }
-}
 
 /// A value shared with running request handlers and swapped atomically at a
 /// Pause boundary. A handler keeps the snapshot it loaded for its request.

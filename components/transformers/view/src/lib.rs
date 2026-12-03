@@ -21,7 +21,8 @@
         clippy::undocumented_unsafe_blocks
     )
 )]
-mod logic;
+mod component;
+mod config;
 mod mapping;
 mod state;
 #[cfg(test)]
@@ -95,7 +96,7 @@ impl Factory for ViewTransformerFactory {
         _control: ControlSender,
         services: ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
-        let (logic, settings) = logic::ViewLogic::create(request)?;
+        let (logic, settings) = component::ViewLogic::create(request)?;
         Ok(Component::Transformer(Box::new(StatefulTransformer::new(
             request,
             self.metadata().descriptor(request.id.clone())?,

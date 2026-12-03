@@ -30,7 +30,6 @@ pub mod config;
 mod snapshot;
 #[cfg(test)]
 mod tests;
-pub use snapshot::MySqlSnapshotFactory;
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -70,6 +69,58 @@ pub fn plugin() -> Result<PluginDefinition> {
         ],
         vec![GraphChangeCodec::schema()],
     )
+}
+
+/// The standalone snapshot (`drasi.mysql/snapshot`).
+pub struct MySqlSnapshotFactory;
+
+impl BootstrapFactory for MySqlSnapshotFactory {
+    fn metadata(&self) -> BootstrapFactoryMetadata {
+        BootstrapFactoryMetadata::new(MYSQL_SNAPSHOT, &config::definition())
+    }
+    fn describe(&self, configuration: &serde_json::Value) -> Result<BootstrapOutputDescription> {
+        self.metadata().configuration.validate(configuration)?;
+        BootstrapConfig::from_value(configuration)?;
+        Ok(BootstrapOutputDescription {
+            completion: BootstrapCompletionKind::Durable,
+            pairing: None,
+            namespace: ElementNamespace::ServedSource,
+            identity: None,
+        })
+    }
+    fn create(
+        &self,
+        request: &CreateRequest,
+        session: &BootstrapSession,
+        progress: Option<HostSourceProgress>,
+    ) -> Result<PluginBootstrapProvider> {
+        self.metadata()
+            .configuration
+            .validate(&request.configuration)?;
+        anyhow::ensure!(
+            progress.is_none(),
+            "standalone MySQL snapshot has no recovery owner"
+        );
+        let config = BootstrapConfig::from_value(&request.configuration)?;
+        let served = session.served()?;
+        let settings = config.engine_config(&served.source)?;
+        Ok(PluginBootstrapProvider::Durable(Arc::new(
+            snapshot::Provider {
+                scope: drasi_plugin_sdk::SubscriberScope::of_request(
+                    request,
+                    "MySQL standalone snapshot",
+                )?,
+                refresh_pending: std::sync::atomic::AtomicBool::new(false),
+                inner: drasi_mysql_common::capture::standalone_snapshot::StandaloneSnapshot::new(
+                    served.source.clone(),
+                    served.stream.clone(),
+                    settings,
+                )?
+                .for_labels(&config.labels)
+                .for_request(session.labels.as_ref()),
+            },
+        )))
+    }
 }
 
 #[cfg(feature = "dynamic-plugin")]

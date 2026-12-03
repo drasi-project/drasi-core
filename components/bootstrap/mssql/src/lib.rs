@@ -26,88 +26,26 @@
         clippy::undocumented_unsafe_blocks
     )
 )]
-use anyhow::{ensure, Context, Result};
-use async_trait::async_trait;
-use drasi_mssql_common::capture::{
-    coordination, definition,
-    provider::{SnapshotProvider, DEFAULT_STOP_TIMEOUT_MS},
-    CdcSettings,
-};
-use drasi_plugin_sdk::contracts::{BootstrapSnapshot, ComponentId, GraphChangeCodec};
+use anyhow::{ensure, Result};
+use drasi_mssql_common::capture::{coordination, provider::SnapshotProvider};
+use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
-    config::Field, config::Schema, config::ValueType, wire::CreateRequest, BootstrapCompletionKind,
-    BootstrapFactory, BootstrapFactoryMetadata, BootstrapOutputDescription, BootstrapSession,
-    ElementNamespace, HostSourceProgress, PairedBootstrapFactory, PluginBootstrapProvider,
-    PluginDefinition, QuiescentBootstrapProvider, SubscriberScope,
+    wire::CreateRequest, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
+    BootstrapOutputDescription, BootstrapSession, ElementNamespace, HostSourceProgress,
+    PairedBootstrapFactory, PluginBootstrapProvider, PluginDefinition, SubscriberScope,
 };
 use std::sync::Arc;
+
+mod config;
+mod snapshot;
+
+pub use config::{definition, Configuration, MAX_STOP_TIMEOUT_MS};
+pub use snapshot::MsSqlReadOnlySnapshot;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const MSSQL_COORDINATED_BOOTSTRAP: &str = "drasi.mssql/coordinated-bootstrap";
 pub const MSSQL_SNAPSHOT: &str = "drasi.mssql/snapshot";
 pub struct MsSqlSnapshotFactory;
-
-/// Upper bound on `stopTimeoutMs`.
-pub const MAX_STOP_TIMEOUT_MS: u64 = 3_600_000;
-
-/// The read-only snapshot's configuration: optional `labels` (an upper bound
-/// on the tables read, each query's labels narrowing it) and `stopTimeoutMs`
-/// beside the same flat settings the source accepts. The served
-/// source and stream come from the graph relation. Only `password` is secret.
-#[derive(Clone, Debug)]
-pub struct Configuration {
-    pub labels: Vec<String>,
-    /// How long `stop` waits for snapshot cleanup.
-    pub stop_timeout_ms: u64,
-    pub settings: CdcSettings,
-}
-
-impl Configuration {
-    pub fn from_value(value: &serde_json::Value) -> Result<Self> {
-        let mut object = value
-            .as_object()
-            .context("SQL Server bootstrap configuration must be an object")?
-            .clone();
-        let labels = match object.remove("labels") {
-            None => Vec::new(),
-            Some(value) => serde_json::from_value(value).context("labels must be strings")?,
-        };
-        let stop_timeout_ms = match object.remove("stopTimeoutMs") {
-            None => DEFAULT_STOP_TIMEOUT_MS,
-            Some(value) => value
-                .as_u64()
-                .filter(|ms| (1..=MAX_STOP_TIMEOUT_MS).contains(ms))
-                .context("stopTimeoutMs must be an integer in 1..=3600000")?,
-        };
-        let settings = CdcSettings::from_value(serde_json::Value::Object(object))?;
-        Ok(Self {
-            labels,
-            stop_timeout_ms,
-            settings,
-        })
-    }
-}
-
-/// The read-only snapshot's published configuration: `labels` and
-/// `stopTimeoutMs` beside the source's own settings options (from the shared
-/// `drasi_mssql_common::capture::definition`), without the source-only
-/// `barrierTable`.
-pub fn definition() -> Schema {
-    let mut options = vec![
-        Field::new("labels", ValueType::Array, false, "Upper bound on the tables read; each query's labels narrow it further. Empty reads every configured table.")
-            .default(serde_json::json!([])),
-        Field::new("stopTimeoutMs", ValueType::Integer, false, "How long stop waits for snapshot cleanup.")
-            .default(DEFAULT_STOP_TIMEOUT_MS)
-            .minimum(1)
-            .maximum(MAX_STOP_TIMEOUT_MS),
-    ];
-    options.extend(
-        definition::options()
-            .into_iter()
-            .filter(|option| option.name() != "barrierTable"),
-    );
-    Schema::new(options)
-}
 
 fn snapshot_metadata() -> BootstrapFactoryMetadata {
     BootstrapFactoryMetadata::new(MSSQL_SNAPSHOT, &definition())
@@ -169,36 +107,11 @@ impl BootstrapFactory for MsSqlSnapshotFactory {
         .with_labels(session.labels.clone())
         .with_stop_timeout_ms(config.stop_timeout_ms);
         Ok(PluginBootstrapProvider::Quiescent(Arc::new(
-            MsSqlReadOnlySnapshot {
+            MsSqlReadOnlySnapshot::new(
                 inner,
-                scope: SubscriberScope::of_request(request, "SQL Server snapshot")?,
-            },
+                SubscriberScope::of_request(request, "SQL Server snapshot")?,
+            ),
         )))
-    }
-}
-
-/// A query's read-only SQL Server snapshot.
-pub struct MsSqlReadOnlySnapshot {
-    inner: SnapshotProvider,
-    scope: SubscriberScope,
-}
-
-#[async_trait]
-impl QuiescentBootstrapProvider for MsSqlReadOnlySnapshot {
-    fn validate_subscriber_scope(
-        &self,
-        instance: &str,
-        graph: &str,
-        query: &ComponentId,
-    ) -> Result<()> {
-        self.scope
-            .validate(instance, graph, query, "SQL Server snapshot")
-    }
-    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
-        self.inner.snapshot().await
-    }
-    async fn stop(&self) -> Result<()> {
-        self.inner.stop().await
     }
 }
 
@@ -208,6 +121,9 @@ drasi_plugin_sdk::export_plugin!(plugin());
 #[cfg(test)]
 mod tests {
     use super::*;
+    use drasi_mssql_common::capture::definition;
+    use drasi_plugin_sdk::config::Schema;
+    use drasi_plugin_sdk::contracts::ComponentId;
     use drasi_plugin_sdk::contracts::StreamId;
     use drasi_plugin_sdk::ServedSource;
 

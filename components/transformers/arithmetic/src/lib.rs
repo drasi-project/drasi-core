@@ -14,6 +14,7 @@
     )
 )]
 mod component;
+mod config;
 
 use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
@@ -48,11 +49,11 @@ impl Factory for ArithmeticTransformerFactory {
         Ok(request.volatile_transformer())
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        component::configuration_definition()
+        config::configuration_definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(STANDARD_ARITHMETIC, &component::configuration_definition())
+        FactoryMetadata::transformer(STANDARD_ARITHMETIC, &config::configuration_definition())
             .with_capabilities(Capabilities {
                 transactional: true,
                 // Outputs carry a producer identity that is new on every construction.

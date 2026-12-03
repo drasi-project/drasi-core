@@ -4,78 +4,15 @@
 use drasi_plugin_sdk::lifecycle::{LifecycleResult, StartContext, StopContext};
 use drasi_plugin_sdk::{PluginComponent, PluginTransformer};
 
+use crate::config::Configuration;
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
     ChangeEnvelope, ComponentDescriptor, GraphChangeCodec, GraphProducerIdentity,
-    GraphProducerProgress, InputEnvelope, OutputEnvelope, PortId, Schema, StreamId,
+    GraphProducerProgress, InputEnvelope, OutputEnvelope, PortId, Schema,
 };
 use drasi_plugin_sdk::types::models::{Element, ElementValue, SourceChange};
 use drasi_plugin_sdk::{HostTransactionContext, TransactionalComponent};
-use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, sync::Arc};
-
-fn value_field() -> String {
-    "value".into()
-}
-fn counter_field() -> String {
-    "batch_count".into()
-}
-fn one() -> i64 {
-    1
-}
-
-pub(super) fn configuration_definition() -> drasi_plugin_sdk::config::Schema {
-    use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
-    Schema::new([
-        Field::new("stream", String, true, "Nonempty output stream identifier."),
-        Field::new(
-            "field",
-            String,
-            false,
-            "Nonempty integer property to transform; must differ from counterProperty.",
-        )
-        .default(value_field()),
-        Field::new(
-            "add",
-            Integer,
-            false,
-            "Signed amount added before multiplying; processing rejects arithmetic overflow.",
-        )
-        .default(0)
-        .minimum(i64::MIN)
-        .maximum(i64::MAX as u64),
-        Field::new(
-            "multiply",
-            Integer,
-            false,
-            "Signed multiplier applied after addition; processing rejects arithmetic overflow.",
-        )
-        .default(one())
-        .minimum(i64::MIN)
-        .maximum(i64::MAX as u64),
-        Field::new(
-            "counterProperty",
-            String,
-            false,
-            "Nonempty output property for the batch count; must differ from field.",
-        )
-        .default(counter_field()),
-    ])
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Configuration {
-    stream: StreamId,
-    #[serde(default = "value_field")]
-    field: String,
-    #[serde(default)]
-    add: i64,
-    #[serde(default = "one")]
-    multiply: i64,
-    #[serde(default = "counter_field")]
-    counter_property: String,
-}
 
 pub(super) struct Arithmetic {
     descriptor: ComponentDescriptor,
@@ -369,7 +306,9 @@ mod tests {
 
     #[test]
     fn configuration_keys_are_camel_case() -> anyhow::Result<()> {
-        drasi_plugin_sdk::config::ensure_camel_case(&configuration_definition().published())?;
+        drasi_plugin_sdk::config::ensure_camel_case(
+            &crate::config::configuration_definition().published(),
+        )?;
         let parsed: Configuration = serde_json::from_value(
             serde_json::json!({"stream": "out/arithmetic", "counterProperty": "n"}),
         )?;

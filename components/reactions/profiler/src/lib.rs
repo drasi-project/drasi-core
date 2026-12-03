@@ -14,6 +14,7 @@
     )
 )]
 mod component;
+mod config;
 
 use drasi_plugin_sdk::contracts::{GraphChangeCodec, ReactionCompletion};
 use drasi_plugin_sdk::{
@@ -22,7 +23,8 @@ use drasi_plugin_sdk::{
 };
 use std::sync::Arc;
 
-pub use component::{ProfilerReactionConfig, REPORT_TARGET};
+pub use component::REPORT_TARGET;
+pub use config::ProfilerReactionConfig;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const STANDARD_PROFILER: &str = "drasi.standard/profiler";
@@ -51,13 +53,13 @@ impl Factory for ProfilerReactionFactory {
         Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        component::configuration_definition()
+        config::configuration_definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
             STANDARD_PROFILER,
-            &component::configuration_definition(),
+            &config::configuration_definition(),
             ReactionCompletion::Handled,
         )
     }

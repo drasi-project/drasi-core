@@ -4,8 +4,7 @@
 use anyhow::{ensure, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
-    ComponentDescriptor, DeliveryFailure, InputEnvelope, PermanentFailurePolicy, QueryChangeCodec,
-    ReactionCompletion,
+    ComponentDescriptor, DeliveryFailure, InputEnvelope, QueryChangeCodec, ReactionCompletion,
 };
 use drasi_plugin_sdk::lifecycle::{
     nothing_to_do, ActivationScope, LifecycleResult, PauseContext, ResumeContext, StartContext,
@@ -13,78 +12,14 @@ use drasi_plugin_sdk::lifecycle::{
 };
 use drasi_plugin_sdk::types::profiling::{timestamp_ns, ProfilingMetadata};
 use drasi_plugin_sdk::{PluginComponent, PluginReaction};
-use serde::{Deserialize, Serialize};
 use std::{collections::VecDeque, sync::Arc, time::Duration};
 use tokio::sync::Mutex;
 
-fn window_size() -> usize {
-    1000
-}
-
-fn report_interval_secs() -> u64 {
-    60
-}
-
-pub(super) fn configuration_definition() -> drasi_plugin_sdk::config::Schema {
-    use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
-    Schema::new([
-        Field::new(
-            "windowSize",
-            Integer,
-            false,
-            "Maximum number of profiling samples retained for percentile reports.",
-        )
-        .default(window_size())
-        .minimum(1),
-        Field::new(
-            "reportIntervalSecs",
-            Integer,
-            false,
-            "Positive interval between profiling reports.",
-        )
-        .default(report_interval_secs())
-        .minimum(1),
-        Field::on_permanent_failure(),
-    ])
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ProfilerReactionConfig {
-    #[serde(default = "window_size")]
-    pub window_size: usize,
-    #[serde(default = "report_interval_secs")]
-    pub report_interval_secs: u64,
-    /// What the graph does with an input that failed permanently.
-    #[serde(default)]
-    pub on_permanent_failure: PermanentFailurePolicy,
-}
-
-impl Default for ProfilerReactionConfig {
-    fn default() -> Self {
-        Self {
-            window_size: window_size(),
-            report_interval_secs: report_interval_secs(),
-            on_permanent_failure: PermanentFailurePolicy::default(),
-        }
-    }
-}
+use crate::config::ProfilerReactionConfig;
 
 /// The `log` target of every profiling report. Loaded as a library, the
 /// SDK forwards these records to the host's logger.
 pub const REPORT_TARGET: &str = "drasi.profiler";
-
-impl ProfilerReactionConfig {
-    pub fn parse(value: serde_json::Value) -> Result<Self> {
-        let config: Self = serde_json::from_value(value)?;
-        ensure!(config.window_size > 0, "windowSize must be positive");
-        ensure!(
-            config.report_interval_secs > 0,
-            "reportIntervalSecs must be positive"
-        );
-        Ok(config)
-    }
-}
 
 #[derive(Default)]
 struct Samples {

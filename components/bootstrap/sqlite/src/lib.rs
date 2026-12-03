@@ -31,156 +31,33 @@
         clippy::undocumented_unsafe_blocks
     )
 )]
+mod config;
 mod coordinated;
 mod snapshot;
 
 use anyhow::Result;
 use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
-    config::Field, config::Schema, config::ValueType, wire::CreateRequest, BootstrapCompletionKind,
-    BootstrapFactory, BootstrapFactoryMetadata, BootstrapOutputDescription, BootstrapSession,
-    ElementNamespace, HostSourceProgress, PluginBootstrapProvider, PluginDefinition,
-    SubscriberScope,
+    wire::CreateRequest, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
+    BootstrapOutputDescription, BootstrapSession, ElementNamespace, HostSourceProgress,
+    PluginBootstrapProvider, PluginDefinition, SubscriberScope,
 };
-use serde::Deserialize;
-use serde_json::json;
-use std::{
-    num::{NonZeroU64, NonZeroUsize},
-    path::PathBuf,
-    sync::Arc,
-};
+use std::sync::Arc;
 
+use config::Configuration;
+pub use config::{
+    file_definition, SqliteBootstrapConfig, DEFAULT_MAX_BYTES, DEFAULT_MAX_DURATION_MS,
+    DEFAULT_MAX_TABLES, DEFAULT_OUTPUT_CAPACITY, DEFAULT_SHUTDOWN_TIMEOUT_MS,
+};
 pub use coordinated::{coordinated_factory, SQLITE_COORDINATED_BOOTSTRAP};
 pub use drasi_plugin_sdk::QuiescentBootstrapProvider;
 pub use drasi_sqlite_common::TableKey;
-pub use snapshot::{SqliteBootstrapConfig, SqliteBootstrapProvider};
+pub use snapshot::SqliteBootstrapProvider;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const SQLITE_SNAPSHOT: &str = "drasi.sqlite/snapshot";
 
 pub struct SqliteSnapshotFactory;
-
-pub const DEFAULT_MAX_TABLES: usize = 1024;
-pub const DEFAULT_MAX_BYTES: usize = 16 * 1024 * 1024;
-pub const DEFAULT_MAX_DURATION_MS: u64 = 300_000;
-pub const DEFAULT_OUTPUT_CAPACITY: usize = 16;
-pub const DEFAULT_SHUTDOWN_TIMEOUT_MS: u64 = 10_000;
-
-fn default_max_tables() -> NonZeroUsize {
-    const { NonZeroUsize::new(DEFAULT_MAX_TABLES).expect("nonzero constant") }
-}
-fn default_max_bytes() -> NonZeroUsize {
-    const { NonZeroUsize::new(DEFAULT_MAX_BYTES).expect("nonzero constant") }
-}
-fn default_max_duration_ms() -> NonZeroU64 {
-    const { NonZeroU64::new(DEFAULT_MAX_DURATION_MS).expect("nonzero constant") }
-}
-fn default_output_capacity() -> NonZeroUsize {
-    const { NonZeroUsize::new(DEFAULT_OUTPUT_CAPACITY).expect("nonzero constant") }
-}
-fn default_shutdown_timeout_ms() -> NonZeroU64 {
-    const { NonZeroU64::new(DEFAULT_SHUTDOWN_TIMEOUT_MS).expect("nonzero constant") }
-}
-
-/// The flat file-bootstrap configuration.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Configuration {
-    path: PathBuf,
-    #[serde(default)]
-    tables: Vec<String>,
-    #[serde(default)]
-    table_keys: Vec<TableKey>,
-    #[serde(default = "default_max_tables")]
-    max_tables: NonZeroUsize,
-    #[serde(default = "default_max_bytes")]
-    max_bytes: NonZeroUsize,
-    #[serde(default = "default_max_duration_ms")]
-    max_duration_ms: NonZeroU64,
-    #[serde(default = "default_output_capacity")]
-    output_capacity: NonZeroUsize,
-    #[serde(default = "default_shutdown_timeout_ms")]
-    shutdown_timeout_ms: NonZeroU64,
-}
-
-impl Configuration {
-    fn table_keys(&self) -> Vec<TableKey> {
-        self.table_keys.clone()
-    }
-
-    fn settings(&self) -> SqliteBootstrapConfig {
-        SqliteBootstrapConfig {
-            path: self.path.clone(),
-            tables: self.tables.clone(),
-            table_keys: self.table_keys.clone(),
-            max_tables: self.max_tables,
-            max_bytes: self.max_bytes,
-            max_duration_ms: self.max_duration_ms,
-            output_capacity: self.output_capacity,
-            shutdown_timeout_ms: self.shutdown_timeout_ms,
-        }
-    }
-}
-
-/// The published file-bootstrap configuration.
-pub fn file_definition() -> Schema {
-    let integer = |name: &str, description: &str, default: u64| {
-        Field::new(name, ValueType::Integer, false, description)
-            .default(default)
-            .minimum(1)
-    };
-    Schema::new([
-        Field::new(
-            "path",
-            ValueType::String,
-            true,
-            "Database file, opened read-only. It must exist.",
-        ),
-        Field::new(
-            "tables",
-            ValueType::Array,
-            false,
-            "Tables to read; empty reads every regular table. Must equal the served source's \
-             selection (checked when the provider's edge binds); a query's labels narrow it.",
-        )
-        .default(json!([])),
-        Field::new(
-            "tableKeys",
-            ValueType::Array,
-            false,
-            "Explicit keys, as {\"table\": \"name\", \"keyColumns\": [..]}. Must equal the served \
-             source's keys (checked when the provider's edge binds).",
-        )
-        .default(json!([])),
-        integer(
-            "maxTables",
-            "Largest number of tables read.",
-            DEFAULT_MAX_TABLES as u64,
-        ),
-        integer(
-            "maxBytes",
-            "Bound on schema metadata and on each emitted row, in bytes.",
-            DEFAULT_MAX_BYTES as u64,
-        )
-        .maximum(i32::MAX as u64),
-        integer(
-            "maxDurationMs",
-            "Deadline for the whole snapshot, and SQLite's busy timeout.",
-            DEFAULT_MAX_DURATION_MS,
-        )
-        .maximum(i32::MAX as u64),
-        integer(
-            "outputCapacity",
-            "Rows buffered ahead of the query.",
-            DEFAULT_OUTPUT_CAPACITY as u64,
-        ),
-        integer(
-            "shutdownTimeoutMs",
-            "Bound for stopping the snapshot worker.",
-            DEFAULT_SHUTDOWN_TIMEOUT_MS,
-        ),
-    ])
-}
 
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new_with_bootstrap(

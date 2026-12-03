@@ -1,0 +1,214 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! The standalone PostgreSQL snapshot's configuration and its published
+//! definition.
+
+use crate::snapshot::table_name;
+use anyhow::{Context, Result};
+use drasi_network_common::client_tls::ClientTls;
+use drasi_plugin_sdk::contracts::{SecretString, TableKey};
+use drasi_postgres_common::{
+    capture::settings::{
+        validate_client_tls, DEFAULT_IO_TIMEOUT_MS, DEFAULT_MAX_PROTOCOL_BYTES, DEFAULT_PORT,
+    },
+    capture::ConnectionOptions,
+    config::{default_tls_mode, TlsMode},
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeSet,
+    num::{NonZeroU64, NonZeroUsize},
+    time::Duration,
+};
+use tokio::time::Instant;
+
+/// Default `maxTables`.
+pub(crate) const DEFAULT_MAX_TABLES: usize = 256;
+/// Default `maxDurationMs`.
+pub(crate) const DEFAULT_MAX_DURATION_MS: u64 = 300_000;
+
+/// The standalone snapshot's configuration: one flat camelCase object.
+/// `password` is the only secret. Unknown keys at any level are refused.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PostgresBootstrapConfig {
+    #[serde(default = "default_host")]
+    pub host: String,
+    #[serde(default = "default_port")]
+    pub port: u16,
+    pub database: String,
+    pub user: String,
+    #[serde(default)]
+    pub password: SecretString,
+    #[serde(default = "default_tls_mode")]
+    pub ssl_mode: TlsMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_ca_pem: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_client_certificate_pem: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_client_private_key_pem: Option<SecretString>,
+    pub tables: Vec<String>,
+    #[serde(default)]
+    pub table_keys: Vec<TableKey>,
+    #[serde(default = "default_max_tables")]
+    pub max_tables: NonZeroUsize,
+    #[serde(default = "default_max_protocol_bytes")]
+    pub max_protocol_bytes: NonZeroUsize,
+    #[serde(default = "default_io_timeout_ms")]
+    pub io_timeout_ms: NonZeroU64,
+    #[serde(default = "default_max_duration_ms")]
+    pub max_duration_ms: NonZeroU64,
+}
+
+fn default_host() -> String {
+    "localhost".into()
+}
+fn default_port() -> u16 {
+    DEFAULT_PORT
+}
+fn default_max_tables() -> NonZeroUsize {
+    const { NonZeroUsize::new(DEFAULT_MAX_TABLES).expect("nonzero constant") }
+}
+fn default_max_protocol_bytes() -> NonZeroUsize {
+    const { NonZeroUsize::new(DEFAULT_MAX_PROTOCOL_BYTES).expect("nonzero constant") }
+}
+fn default_io_timeout_ms() -> NonZeroU64 {
+    const { NonZeroU64::new(DEFAULT_IO_TIMEOUT_MS).expect("nonzero constant") }
+}
+fn default_max_duration_ms() -> NonZeroU64 {
+    const { NonZeroU64::new(DEFAULT_MAX_DURATION_MS).expect("nonzero constant") }
+}
+
+/// The published configuration: the source's own connection and key options
+/// (from the shared `drasi_postgres_common::capture::definition`) plus
+/// the snapshot's explicit table list and bounds, with the serde defaults.
+pub fn definition() -> drasi_plugin_sdk::config::Schema {
+    use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
+    const SHARED: [&str; 11] = [
+        "host",
+        "port",
+        "database",
+        "user",
+        "password",
+        "sslMode",
+        "tlsCaPem",
+        "tlsClientCertificatePem",
+        "tlsClientPrivateKeyPem",
+        "tableKeys",
+        "maxProtocolBytes",
+    ];
+    let mut options: Vec<Field> = drasi_postgres_common::capture::definition::options()
+        .into_iter()
+        .filter(|option| SHARED.contains(&option.name()))
+        .collect();
+    options.extend([
+        Field::new("tables", ValueType::Array, true, "Tables to read, as schema.table (public may be omitted); at least one and at most maxTables."),
+        Field::new("maxTables", ValueType::Integer, false, "Most tables in the selection.").default(DEFAULT_MAX_TABLES as u64).minimum(1),
+        Field::new("ioTimeoutMs", ValueType::Integer, false, "Deadline for connecting and each catalog or row read.").default(DEFAULT_IO_TIMEOUT_MS).minimum(1),
+        Field::new("maxDurationMs", ValueType::Integer, false, "Deadline for the whole snapshot.").default(DEFAULT_MAX_DURATION_MS).minimum(1),
+    ]);
+    Schema::new(options)
+}
+
+impl PostgresBootstrapConfig {
+    /// Parses and statically validates a configuration.
+    pub fn from_value(value: &serde_json::Value) -> Result<Self> {
+        let config: Self = serde_json::from_value(value.clone())?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    pub(crate) fn validate(&self) -> Result<()> {
+        anyhow::ensure!(
+            self.port > 0
+                && !self.host.is_empty()
+                && !self.database.is_empty()
+                && !self.user.is_empty(),
+            "PostgreSQL snapshot requires host, port, database and user"
+        );
+        anyhow::ensure!(
+            [
+                &self.host,
+                &self.database,
+                &self.user,
+                self.password.expose()
+            ]
+            .into_iter()
+            .all(|value| !value.contains('\0')),
+            "PostgreSQL connection fields cannot contain NUL"
+        );
+        anyhow::ensure!(
+            self.max_protocol_bytes.get() >= 64,
+            "invalid PostgreSQL protocol limit"
+        );
+        validate_client_tls(
+            &self.client_tls(),
+            self.ssl_mode,
+            self.max_protocol_bytes.get(),
+        )?;
+        anyhow::ensure!(
+            !self.tables.is_empty() && self.tables.len() <= self.max_tables.get(),
+            "PostgreSQL snapshot requires an explicit table selection within maxTables"
+        );
+        let mut tables = BTreeSet::new();
+        for table in &self.tables {
+            let (schema, name) = table_name(table);
+            anyhow::ensure!(
+                !schema.is_empty()
+                    && !name.is_empty()
+                    && !table.contains('\0')
+                    && tables.insert((schema, name)),
+                "invalid or duplicate PostgreSQL snapshot table"
+            );
+        }
+        let mut keys = BTreeSet::new();
+        for key in &self.table_keys {
+            let table = table_name(&key.table);
+            anyhow::ensure!(
+                tables.contains(&table)
+                    && keys.insert(table)
+                    && !key.key_columns.is_empty()
+                    && key
+                        .key_columns
+                        .iter()
+                        .all(|column| !column.is_empty() && !column.contains('\0'))
+                    && key.key_columns.iter().collect::<BTreeSet<_>>().len()
+                        == key.key_columns.len(),
+                "invalid PostgreSQL snapshot key configuration"
+            );
+        }
+        for duration in [self.io_timeout_ms, self.max_duration_ms] {
+            Instant::now()
+                .checked_add(Duration::from_millis(duration.get()))
+                .context("PostgreSQL snapshot duration is not representable")?;
+        }
+        Ok(())
+    }
+    pub(crate) fn client_tls(&self) -> ClientTls {
+        ClientTls::new(
+            self.tls_ca_pem.as_deref(),
+            self.tls_client_certificate_pem.as_deref(),
+            self.tls_client_private_key_pem
+                .as_ref()
+                .map(SecretString::expose),
+        )
+    }
+    pub(crate) fn timeout(&self) -> Duration {
+        Duration::from_millis(self.io_timeout_ms.get())
+    }
+    pub(crate) fn options(&self) -> ConnectionOptions<'_> {
+        ConnectionOptions {
+            host: &self.host,
+            port: self.port,
+            database: &self.database,
+            user: &self.user,
+            password: self.password.expose(),
+            ssl_mode: self.ssl_mode,
+            tls: self.client_tls(),
+            max_protocol_bytes: self.max_protocol_bytes,
+            timeout: self.timeout(),
+        }
+    }
+}
