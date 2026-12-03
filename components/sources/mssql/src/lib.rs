@@ -14,8 +14,9 @@
 //! retention problems, supports managed updates, and deletes its own
 //! orphaned snapshot markers on erasing removal.
 //!
-//! See `DESIGN.md` and `CONFIGURATION.md` in this crate. Live SQL Server
-//! qualification is deferred (CW-78).
+//! Factory: [`MsSqlChangesFactory`]; the paired bootstrap providers live in
+//! `drasi-bootstrap-mssql`. See `DESIGN.md` and `CONFIGURATION.md` in this
+//! crate. The source has not yet been qualified against a live SQL Server.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -50,12 +51,20 @@ use std::sync::Arc;
 pub use component::{tiberius_connectors, ConnectorFactory, MsSqlSource};
 pub use drasi_mssql_common::capture::CdcSettings;
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// The source's factory kind.
 pub const MSSQL_CHANGES: &str = "drasi.mssql/changes";
 
-/// Factory for `drasi.mssql/changes`.
+/// Creates [`MSSQL_CHANGES`] sources.
 pub struct MsSqlChangesFactory;
 
+/// Returns the plugin definition, linked statically or exported by the
+/// dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
@@ -65,9 +74,10 @@ pub fn plugin() -> Result<PluginDefinition> {
     )
 }
 
-/// The declared description. Outputs carry only source replay progress,
-/// kept in the committed cursor of the source's single progress owner
-/// (`source_progress`). The source replays from that cursor and holds a
+/// Returns the declared description. Outputs carry only source replay
+/// progress, kept in the source's port view (`source_progress`), which
+/// confirms the oldest position its subscribers saved. The source replays
+/// from that position and holds a
 /// fresh origin until the owner committed it, so its progress is exactly as
 /// durable as the bound owner declares: a durable owner gives a source that
 /// resumes after a process restart, a volatile owner one that starts again

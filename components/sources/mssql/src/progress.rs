@@ -1,10 +1,11 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The single progress owner: its committed cursor, its sequence floor, and
-//! the checks that fence a failed, reset or rebound owner.
+//! The source's progress owner, its port view: its committed cursor, its
+//! sequence floor, and the checks that fence a failed, reset or rebound
+//! view.
 //!
-//! A momentarily not-ready owner (a query restarting) neither fails nor
+//! A momentarily not-ready view (a subscriber restarting) neither fails nor
 //! holds the source. Failure, reset, a lost or regressed cursor and a cursor
 //! under another binding are fatal.
 

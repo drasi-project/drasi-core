@@ -8,6 +8,10 @@
 //! (`drasi.postgres/changes`). Each owns or borrows one replication slot,
 //! pauses at transaction boundaries, reconnects after transport failures,
 //! supports managed updates, and drops its managed slots on erasing removal.
+//! The factories are [`PostgresTransactionsFactory`] and
+//! [`PostgresChangesFactory`]; their paired bootstrap providers live in
+//! `drasi-bootstrap-postgres` and are opened by the source's coordinator
+//! ([`bootstrap`]).
 //!
 //! See `DESIGN.md` and `CONFIGURATION.md` in this crate.
 #![warn(unreachable_pub)]
@@ -51,13 +55,24 @@ pub use drasi_postgres_common::{
     config::TlsMode,
 };
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// Factory kind of the whole-commit source.
 pub const POSTGRES_TRANSACTIONS: &str = "drasi.postgres/transactions";
+/// Factory kind of the row-change source.
 pub const POSTGRES_CHANGES: &str = "drasi.postgres/changes";
 
+/// Creates [`POSTGRES_TRANSACTIONS`] sources.
 pub struct PostgresTransactionsFactory;
+/// Creates [`POSTGRES_CHANGES`] sources.
 pub struct PostgresChangesFactory;
 
+/// Returns the plugin definition with both factories, linked statically or
+/// exported by the dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
@@ -122,7 +137,7 @@ fn credential_context(mode: Mode, request: &CreateRequest) -> Result<ActivationC
     Ok(context)
 }
 
-/// The declared description: outputs carry only source replay progress,
+/// Returns the declared description: outputs carry only source replay progress,
 /// kept in the progress bound to the source. A mode whose cursors must
 /// survive a process restart requires that progress to be durable, so the
 /// graph refuses wiring it to volatile progress before anything starts.
@@ -137,8 +152,9 @@ fn describe(mode: Mode, request: &DescribeRequest) -> Result<ComponentDescriptio
     })
 }
 
-/// The description of a source whose cursors are `recoverable` across a
-/// process restart; direct (test) bindings of the same source declare the same.
+/// Returns the description of a source whose cursors are `recoverable`
+/// across a process restart; direct (test) bindings of the same source
+/// declare the same.
 pub fn description(
     recoverable: bool,
     descriptor: &drasi_plugin_sdk::contracts::ComponentDescriptor,

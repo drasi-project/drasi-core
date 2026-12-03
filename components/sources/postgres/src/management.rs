@@ -47,7 +47,7 @@ pub(crate) fn configurations(
     ))
 }
 
-/// Pure planning. `uncommitted` is true only when the live object has
+/// Plans an update without side effects. `uncommitted` is true only when the live object has
 /// observed that no cursor has been committed yet.
 pub(crate) fn plan(
     current: &SourceConfig,

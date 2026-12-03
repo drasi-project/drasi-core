@@ -38,12 +38,13 @@ use drasi_plugin_sdk::{
 };
 use std::sync::{Arc, RwLock};
 
-/// The coordination protocol of a source in `mode`, if the mode can pair.
+/// Returns the coordination protocol of a source in `mode`, if the mode can
+/// pair.
 pub fn protocol(mode: Mode) -> Option<BootstrapProtocol> {
     (mode == Mode::Transactions).then(|| coordination::protocol(coordination::TRANSACTIONS))
 }
 
-/// The source's coordination offer: its paired providers answer catch-up
+/// Returns the source's coordination offer: its paired providers answer catch-up
 /// requests from the binlog. A tracked source starting from a snapshot also
 /// requires its paired provider's boundary before it streams; one starting
 /// from a position streams at once.

@@ -102,7 +102,8 @@ pub(crate) fn plan(current: &GrpcSourceConfig, proposed: &GrpcSourceConfig) -> A
     planner.assessment()
 }
 
-/// Pure planning used by the factory and the live instance.
+/// Assesses an update without side effects; the factory and the live
+/// instance both use it.
 pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
     ensure_same_component(request)?;
     let current = GrpcSourceConfig::from_value(request.current.configuration.clone())

@@ -20,8 +20,13 @@ pub struct SourceConfig {
 }
 
 impl SourceConfig {
-    /// Parses and statically validates `value`. Unknown fields, including
-    /// the removed nested `settings` object, are rejected.
+    /// Parses and statically validates `value`. Unknown fields, including a
+    /// nested `settings` object, are rejected.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an unknown field, a wrong type or an invalid
+    /// value.
     pub fn from_value(value: &Value) -> Result<Self> {
         let mut object = value
             .as_object()
@@ -38,13 +43,23 @@ impl SourceConfig {
         Ok(config)
     }
 
-    /// Static validation: no I/O and no credentials requirement.
+    /// Validates the configuration statically: no I/O and no credentials
+    /// requirement.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first invalid setting.
     pub fn validate(&self) -> Result<()> {
         drasi_plugin_sdk::contracts::StreamId::try_new(self.stream.clone())?;
         self.settings.validate()
     }
 
-    /// The configuration as the factory accepts it, with defaults filled.
+    /// Returns the configuration as the factory accepts it, with defaults
+    /// filled.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the settings cannot be serialized.
     pub fn to_value(&self) -> Result<Value> {
         let Value::Object(mut object) = serde_json::to_value(&self.settings)? else {
             anyhow::bail!("SQL Server settings did not serialize as an object");
@@ -54,7 +69,7 @@ impl SourceConfig {
     }
 }
 
-/// The published configuration: `stream` beside the shared settings
+/// Returns the published configuration: `stream` beside the shared settings
 /// options of `drasi_mssql_common::capture::definition`.
 pub fn definition() -> Schema {
     let mut options = vec![Field::new(

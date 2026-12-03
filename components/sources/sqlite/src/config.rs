@@ -61,7 +61,7 @@ pub enum Mode {
 }
 
 impl Mode {
-    /// Whether the mode owns journal tables in the database file.
+    /// Returns whether the mode owns journal tables in the database file.
     pub fn journal(self) -> bool {
         matches!(self, Self::Replay)
     }
@@ -161,7 +161,7 @@ pub struct Settings {
     /// Script run on every connection before the authorizer applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub init_sql: Option<String>,
-    /// Serve the REST API.
+    /// Whether to serve the REST API.
     #[serde(default)]
     pub rest_api: bool,
     /// Literal IP address the listener binds.
@@ -176,7 +176,7 @@ pub struct Settings {
     /// A second accepted token, for rotation (secret).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_token_secondary: Option<SecretString>,
-    /// Permit an unauthenticated non-loopback listener.
+    /// Whether to permit an unauthenticated non-loopback listener.
     #[serde(default)]
     pub allow_unauthenticated: bool,
     /// TLS certificate chain (PEM).
@@ -200,7 +200,7 @@ pub struct Settings {
     /// Largest page of `GET /api/tables/{table}`.
     #[serde(default = "default_page_size")]
     pub page_size: NonZeroUsize,
-    /// Enable the authenticated `POST /api/sql` route.
+    /// Whether to enable the authenticated `POST /api/sql` route.
     #[serde(default)]
     pub sql_api: bool,
 }
@@ -383,7 +383,12 @@ impl SourceConfig {
         Ok(config)
     }
 
-    /// The configuration as the factory accepts it, with defaults filled.
+    /// Returns the configuration as the factory accepts it, with defaults
+    /// filled.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the settings cannot be serialized.
     pub fn to_value(&self) -> Result<Value> {
         let Value::Object(mut object) = serde_json::to_value(&self.settings)? else {
             anyhow::bail!("SQLite settings did not serialize as an object");
@@ -403,7 +408,11 @@ impl SourceConfig {
         Ok(Value::Object(object))
     }
 
-    /// Static validation: no I/O and no owner identity.
+    /// Validates the configuration statically: no I/O and no owner identity.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first invalid setting.
     pub fn validate(&self) -> Result<()> {
         StreamId::try_new(self.stream.clone())?;
         let settings = &self.settings;
@@ -473,7 +482,11 @@ impl SourceConfig {
         Ok(())
     }
 
-    /// Validated REST security: tokens and TLS material.
+    /// Returns the validated REST security: tokens and TLS material.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for invalid tokens or TLS material.
     pub fn security(&self) -> Result<drasi_network_common::config::IngressSecurity> {
         let settings = &self.settings;
         SecuritySettings {
@@ -493,7 +506,12 @@ impl SourceConfig {
         Duration::from_millis(self.settings.request_timeout_ms.get())
     }
 
-    /// The engine configuration.
+    /// Returns the engine configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the settings do not form a valid engine
+    /// configuration.
     pub fn sqlite(&self) -> Result<SqliteConfig> {
         let settings = &self.settings;
         Ok(SqliteConfig {
@@ -518,7 +536,7 @@ impl SourceConfig {
         })
     }
 
-    /// Per-connection options (`initSql`, `walMode`).
+    /// Returns the per-connection options (`initSql`, `walMode`).
     pub fn connection(&self) -> SqliteConnectionOptions {
         SqliteConnectionOptions {
             init_sql: self.settings.init_sql.clone(),
@@ -541,7 +559,7 @@ fn boolean(name: &str, description: &str) -> Field {
     Field::new(name, ValueType::Boolean, false, description).default(false)
 }
 
-/// The published configuration options for `mode`.
+/// Returns the published configuration options for `mode`.
 pub fn options(mode: Mode) -> Vec<Field> {
     let mut options = vec![
         Field::new(STREAM, ValueType::String, true, "Output stream identifier carried by every emitted change."),
@@ -603,7 +621,7 @@ pub fn options(mode: Mode) -> Vec<Field> {
     options
 }
 
-/// The published configuration for `mode`.
+/// Returns the published configuration for `mode`.
 pub fn definition(mode: Mode) -> Schema {
     Schema::new(options(mode))
 }

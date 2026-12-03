@@ -39,8 +39,8 @@ pub(crate) struct Webhooks {
     auth: Vec<Option<Authenticator>>,
 }
 
-/// A route's authentication: its bearer token and body signature, with the
-/// configured (Host-resolved) secret values.
+/// Builds a route's authenticator: its bearer token and body signature, with
+/// the configured (Host-resolved) secret values.
 fn authenticator(auth: &AuthConfig) -> Authenticator {
     let authenticator = Authenticator::new(
         auth.bearer

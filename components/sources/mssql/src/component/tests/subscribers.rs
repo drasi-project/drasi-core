@@ -86,8 +86,7 @@ fn view(oldest: &SourceCheckpoint, floor: u64) -> SourceProgressSnapshot {
     state
 }
 
-/// Rebuilds the deleted group-minimum and crash-between-first-commits cases
-/// as subscribers. Two subscribers saved different positions and a third
+/// Two subscribers saved different positions and a third
 /// subscribed late with a snapshot. After a crash the source resumes at the
 /// oldest saved position (the view's confirmation), numbering above the
 /// reserved floor; each subscriber takes exactly the changes after its own

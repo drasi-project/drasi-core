@@ -72,7 +72,13 @@ pub struct SqliteSource {
 }
 
 impl SqliteSource {
-    /// A volatile source (`changes` or `transactions` output, no journal).
+    /// Creates a volatile source (`changes` or `transactions` output, no
+    /// journal) from an engine configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the configuration is invalid or asks for a replay
+    /// journal, which needs a progress binding only a factory supplies.
     pub fn new(id: ComponentId, stream: StreamId, config: SqliteConfig) -> Result<Self> {
         anyhow::ensure!(
             config.replay.is_none(),
@@ -145,16 +151,21 @@ impl SqliteSource {
         Ok(ComponentDescriptor::try_new(id, Self::ports(output))?)
     }
 
-    /// Rust-only SQL access for a host that links this crate. Writes go
+    /// Returns Rust-only SQL access for a host that links this crate. Writes go
     /// through the source's authorizer and are captured; they are refused
     /// with [`drasi_sqlite_common::capture::SqlitePaused`] while paused.
     pub fn handle(&self) -> SqliteHandle {
         SqliteHandle::new(self.commands.clone(), &self.engine)
     }
 
-    /// Rust-only: serve the REST API on `config` (unauthenticated, loopback
-    /// only). Factories configure REST through `restApi`, `restHost` and
-    /// `restPort` instead.
+    /// Serves the REST API on `config` (unauthenticated, loopback only); for
+    /// Rust hosts only. Factories configure REST through `restApi`, `restHost`
+    /// and `restPort` instead.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if REST is already configured or the source has
+    /// started, or if `config` is invalid.
     pub fn with_rest_api(mut self, config: RestApiConfig) -> Result<Self> {
         anyhow::ensure!(
             !self.runtime.cleanup_required() && !self.config.settings.rest_api,
@@ -170,7 +181,8 @@ impl SqliteSource {
         Ok(self)
     }
 
-    /// The bound REST address of the running activation (useful with port 0).
+    /// Returns the bound REST address of the running activation (useful with
+    /// port 0).
     pub fn bound_rest_address(&self) -> Option<SocketAddr> {
         self.runtime.bound_rest_address()
     }

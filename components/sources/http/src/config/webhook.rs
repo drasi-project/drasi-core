@@ -13,31 +13,44 @@ pub use drasi_mapping_common::{
     SourceMapping as WebhookMapping, TimestampFormat,
 };
 
+/// The `webhooks` object: custom routes that replace the standard event
+/// routes.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct WebhookConfig {
+    /// The default policy for routing, parsing and mapping problems.
     #[serde(default)]
     pub error_behavior: ErrorBehavior,
+    /// Cross-origin resource sharing for the webhook routes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cors: Option<CorsConfig>,
+    /// The routes, matched in order; at least one.
     pub routes: Vec<WebhookRoute>,
 }
 
+/// The `webhooks.cors` object.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct CorsConfig {
+    /// Whether the CORS layer is applied; defaults to `true`.
     #[serde(default = "default_cors_enabled")]
     pub enabled: bool,
+    /// Allowed origins; defaults to `*`.
     #[serde(default = "default_cors_origins")]
     pub allow_origins: Vec<String>,
+    /// Allowed request methods.
     #[serde(default = "default_cors_methods")]
     pub allow_methods: Vec<String>,
+    /// Allowed request headers.
     #[serde(default = "default_cors_headers")]
     pub allow_headers: Vec<String>,
+    /// Response headers exposed to the browser.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expose_headers: Vec<String>,
+    /// Whether credentials are allowed; defaults to `false`.
     #[serde(default)]
     pub allow_credentials: bool,
+    /// Seconds a browser may cache a preflight response; defaults to 3600.
     #[serde(default = "default_cors_max_age")]
     pub max_age: u64,
 }
@@ -78,25 +91,38 @@ impl Default for CorsConfig {
     }
 }
 
+/// How a webhook route answers a routing, parsing or mapping problem (never
+/// an authentication, capacity or admission failure). Durable requests
+/// always reject partial mappings.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum ErrorBehavior {
+    /// Answers success with a warning message and admits nothing.
     #[default]
     AcceptAndLog,
+    /// Answers success and admits nothing.
     AcceptAndSkip,
+    /// Answers with an error status.
     Reject,
 }
 
+/// One webhook route: a path, its methods, authentication and mappings.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct WebhookRoute {
+    /// The path pattern, starting with `/`; `:name` captures one segment and
+    /// `*name` the rest of the path.
     pub path: String,
+    /// Accepted methods; defaults to `POST`.
     #[serde(default = "default_methods")]
     pub methods: Vec<HttpMethod>,
+    /// The route's authentication; absent leaves the route unauthenticated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth: Option<AuthConfig>,
+    /// Overrides [`WebhookConfig::error_behavior`] for this route.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_behavior: Option<ErrorBehavior>,
+    /// The mappings applied to each matching request; at least one.
     pub mappings: Vec<WebhookMapping>,
 }
 
@@ -104,54 +130,76 @@ fn default_methods() -> Vec<HttpMethod> {
     vec![HttpMethod::Post]
 }
 
+/// An HTTP method a webhook route accepts, written in upper case.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum HttpMethod {
+    /// `GET`.
     Get,
+    /// `POST`.
     Post,
+    /// `PUT`.
     Put,
+    /// `PATCH`.
     Patch,
+    /// `DELETE`.
     Delete,
 }
 
+/// A webhook route's authentication; every configured check must pass.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct AuthConfig {
+    /// An HMAC signature of the body, checked when present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signature: Option<SignatureConfig>,
+    /// A bearer token, checked when present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bearer: Option<BearerConfig>,
 }
 
+/// An HMAC signature check over the raw request body.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct SignatureConfig {
+    /// The HMAC algorithm (key `type`).
     #[serde(rename = "type")]
     pub algorithm: SignatureAlgorithm,
     /// The HMAC key; a secret position.
     pub secret: SecretString,
+    /// The request header carrying the signature.
     pub header: String,
+    /// A prefix the header value carries before the signature
+    /// (`sha256=`, for example).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefix: Option<String>,
+    /// The signature's encoding; defaults to `hex`.
     #[serde(default)]
     pub encoding: SignatureEncoding,
 }
 
+/// The HMAC algorithm of a signature check.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum SignatureAlgorithm {
+    /// HMAC-SHA1 (`hmacSha1`).
     HmacSha1,
+    /// HMAC-SHA256 (`hmacSha256`).
     HmacSha256,
 }
 
+/// The encoding of a signature header value.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum SignatureEncoding {
+    /// Hexadecimal (`hex`).
     #[default]
     Hex,
+    /// Standard Base64 (`base64`).
     Base64,
 }
 
+/// A bearer-token check on the `Authorization` header.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct BearerConfig {
@@ -160,6 +208,11 @@ pub struct BearerConfig {
 }
 
 impl WebhookConfig {
+    /// Checks the routes, their mappings and the CORS settings.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first invalid route or setting.
     pub fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
             !self.routes.is_empty(),
@@ -178,6 +231,11 @@ impl WebhookConfig {
 }
 
 impl WebhookRoute {
+    /// Checks the path, methods, authentication secrets and mappings.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first invalid setting.
     pub fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(!self.path.is_empty(), "path cannot be empty");
         anyhow::ensure!(self.path.starts_with('/'), "path must start with '/'");

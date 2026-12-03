@@ -167,8 +167,8 @@ impl PluginComponent for BridgeSource {
         Ok(serde_json::to_value(&self.config)?)
     }
 
-    /// Configuration parsing validated the TLS recipe; nothing waits for
-    /// the Host.
+    /// Does nothing: configuration parsing validated the TLS recipe, and
+    /// nothing waits for the Host.
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
         Ok(())
     }
@@ -320,7 +320,8 @@ impl PluginComponent for BridgeSource {
         ctx.scope().run(self.join(budget)).await
     }
 
-    /// The source owns no state: the admission journal belongs to the Host.
+    /// Refuses erasing disposal; otherwise does nothing. The source owns no
+    /// state, and the admission journal belongs to the Host.
     async fn dispose(&mut self, ctx: &DisposeContext) -> LifecycleResult {
         if ctx.erases_owned_state() {
             return Err(LifecycleError::terminal(anyhow::anyhow!(

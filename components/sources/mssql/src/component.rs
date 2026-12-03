@@ -50,7 +50,7 @@ use tokio::{sync::mpsc, task::JoinHandle, time::Instant};
 /// Tiberius; tests inject an in-memory database.
 pub type ConnectorFactory = drasi_mssql_common::capture::catch_up::ConnectorFactory;
 
-/// The production connector factory.
+/// Returns the production (Tiberius) connector factory.
 pub fn tiberius_connectors() -> ConnectorFactory {
     Arc::new(|settings, authentication| {
         Arc::new(TiberiusConnector::new(settings, authentication)) as Arc<dyn CdcConnector>
@@ -91,8 +91,8 @@ pub struct MsSqlSource {
     descriptor: ComponentDescriptor,
     stream: StreamId,
     graph: String,
-    /// The single owner of the source's committed progress: its immediate
-    /// consumer.
+    /// The source's port view: the oldest position its subscribers saved and
+    /// the reserved number floor.
     progress: SourceProgressView,
     state: Arc<ReaderState>,
     schema_reader: Arc<SchemaReader>,
@@ -122,7 +122,7 @@ impl MsSqlSource {
         Ok(ComponentDescriptor::try_new(id, Self::ports())?)
     }
 
-    /// Configuration-only construction; no I/O.
+    /// Creates the source from its configuration alone; no I/O.
     pub fn new(
         id: ComponentId,
         config: SourceConfig,
@@ -442,8 +442,9 @@ impl MsSqlSource {
     }
 }
 
-/// Cancelled or past the deadline ([`drasi_plugin_sdk::contracts::component::lifecycle::Interrupted`])
-/// as classified; retryable when transient; otherwise terminal.
+/// Classifies a start failure: cancelled or past the deadline
+/// ([`drasi_plugin_sdk::contracts::component::lifecycle::Interrupted`]) as
+/// classified; retryable when transient; otherwise terminal.
 fn lifecycle_error(error: anyhow::Error) -> LifecycleError {
     if is_transient(&error) {
         LifecycleError::retryable(error)
@@ -473,7 +474,8 @@ impl PluginComponent for MsSqlSource {
     fn input_position_policy(&self) -> Option<Arc<InputPositionPolicy>> {
         Some(self.positions.clone())
     }
-    /// Construction validated the configuration. No connection is opened.
+    /// Does nothing: construction validated the configuration, and no
+    /// connection is opened.
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
         Ok(())
     }
@@ -500,11 +502,11 @@ impl PluginComponent for MsSqlSource {
     async fn stop(&mut self, ctx: &StopContext) -> LifecycleResult {
         self.stop_activation(ctx).await
     }
-    /// `Erase` deletes this source's orphaned
-    /// barrier markers (decision D-1), idempotently; without `barrierTable`
-    /// it owns nothing and succeeds. Connects with the dispose's freshly
-    /// resolved activation credentials when the host supplies them (MS-22),
-    /// so a source that never started in this process can still erase.
+    /// Under `Erase`, deletes this source's orphaned barrier markers,
+    /// idempotently; without `barrierTable` it owns nothing and succeeds.
+    /// Connects with the dispose's freshly resolved activation credentials when
+    /// the host supplies them, so a source that never started in this process
+    /// can still erase.
     async fn dispose(&mut self, ctx: &DisposeContext) -> LifecycleResult {
         if ctx.erases_owned_state() {
             self.erase(ctx).await.map_err(lifecycle_error)?;
@@ -581,7 +583,8 @@ impl PluginSource for MsSqlSource {
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         Some(self.progress.clone())
     }
-    /// Decision MS-21: replay is claimed across a process restart only. CDC
+    /// Returns the replay retention the source claims: across a process restart
+    /// only. CDC
     /// change tables survive power loss, but the cleanup job purges them by
     /// age, so the source cannot promise a stronger replay. A fresh owner's
     /// origin is committed before any change is published.

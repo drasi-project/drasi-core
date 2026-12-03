@@ -158,35 +158,35 @@ impl RowEmission {
         }
     }
 
-    /// Record every emission in the live source's shared state.
+    /// Records every emission in the live source's shared state.
     pub(crate) fn with_live(mut self, live: Arc<crate::live::Shared>) -> Self {
         self.live = Some(live);
         self
     }
 
-    /// A catch-up read that stops at `bound`.
+    /// Makes this a catch-up read that stops at `bound`.
     pub(crate) fn catching_up(mut self, bound: Bound) -> Self {
         self.bound = Some(bound);
         self
     }
 
-    /// The last number used: every later row is numbered above it.
+    /// Returns the last number used: every later row is numbered above it.
     pub(crate) fn sequence(&self) -> u64 {
         self.sequence
     }
 
-    /// A catch-up read reached its bound: everything after it is the live
+    /// Returns whether a catch-up read reached its bound: everything after it is the live
     /// stream's.
     pub(crate) fn reached(&self) -> bool {
         self.bound.as_ref().is_some_and(|bound| bound.reached)
     }
 
-    /// The last position a catch-up read emitted.
+    /// Returns the last position a catch-up read emitted.
     pub(crate) fn last(&self) -> Option<&RowPosition> {
         self.last.as_ref()
     }
 
-    /// The port view's confirmed position, as standby feedback.
+    /// Returns the port view's confirmed position, as standby feedback.
     ///
     /// The view confirms the oldest position its active subscribers saved,
     /// which can be beyond what this run has emitted: after a restart that
@@ -211,14 +211,14 @@ impl RowEmission {
             .transpose()
     }
 
-    /// Whether a pause may take effect now: between transactions, or while
+    /// Returns whether a pause may take effect now: between transactions, or while
     /// a transaction streams (its rows carry partial cursors). A buffered
     /// transaction is finished first.
     pub(crate) fn at_boundary(&self) -> bool {
         self.open.as_ref().is_none_or(|open| open.streaming)
     }
 
-    /// The deadline of a buffered transaction. A streaming transaction has
+    /// Returns the deadline of a buffered transaction. A streaming transaction has
     /// none: its rows are already flowing.
     pub(crate) fn deadline(&self) -> Option<Instant> {
         self.open
@@ -336,7 +336,7 @@ impl RowEmission {
         Ok(())
     }
 
-    /// A progress record at `lsn`, a boundary holding no unhandled change.
+    /// Emits a progress record at `lsn`, a boundary holding no unhandled change.
     pub(crate) fn progress(
         &mut self,
         lsn: u64,

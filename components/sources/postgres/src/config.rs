@@ -33,10 +33,17 @@ impl Mode {
 /// A parsed factory configuration.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SourceConfig {
+    /// The factory the configuration belongs to.
     pub mode: Mode,
+    /// The output stream.
     pub stream: String,
+    /// `coordinatedSnapshot`: whether a new subscriber starts from a
+    /// coordinated snapshot handed over by a paired provider.
     pub coordinated_snapshot: bool,
+    /// `persistent` (row mode only; `false` otherwise): whether committed
+    /// progress must survive a process restart. See [`Self::recoverable`].
     pub persistent: bool,
+    /// The shared connection, publication, slot and operational settings.
     pub settings: PostgresTransactionConfig,
 }
 
@@ -80,7 +87,11 @@ impl SourceConfig {
         Ok(config)
     }
 
-    /// Static validation: no I/O and no owner identity.
+    /// Validates the configuration statically: no I/O and no owner identity.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first invalid setting.
     pub fn validate(&self) -> Result<()> {
         drasi_plugin_sdk::contracts::StreamId::try_new(self.stream.clone())?;
         self.settings.validate_static()?;
@@ -101,7 +112,12 @@ impl SourceConfig {
         Ok(())
     }
 
-    /// The configuration as the factory accepts it, with defaults filled.
+    /// Returns the configuration as the factory accepts it, with defaults
+    /// filled.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the settings cannot be serialized.
     pub fn to_value(&self) -> Result<Value> {
         let Value::Object(mut object) = serde_json::to_value(&self.settings)? else {
             anyhow::bail!("PostgreSQL settings did not serialize as an object");
@@ -114,7 +130,7 @@ impl SourceConfig {
         Ok(Value::Object(object))
     }
 
-    /// Whether committed progress survives a process restart.
+    /// Returns whether committed progress survives a process restart.
     pub fn recoverable(&self) -> bool {
         match self.mode {
             Mode::Transactions => true,
@@ -127,7 +143,7 @@ fn string(name: &str, required: bool, description: &str) -> Field {
     Field::new(name, ValueType::String, required, description)
 }
 
-/// The published configuration for `mode`: `stream`, every shared settings
+/// Returns the published configuration for `mode`: `stream`, every shared settings
 /// option (`drasi_postgres_common::capture::definition`) and the mode
 /// fields.
 pub fn definition(mode: Mode) -> Schema {

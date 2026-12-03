@@ -132,7 +132,7 @@ impl PostgresSnapshot {
         })
     }
 
-    /// Share the main slot with the coordinator's source and providers.
+    /// Shares the main slot with the coordinator's source and providers.
     pub(crate) fn with_shared(
         mut self,
         shared: Arc<Shared>,
@@ -143,7 +143,7 @@ impl PostgresSnapshot {
         self
     }
 
-    /// The main slot named by the source's own positions.
+    /// Returns the main slot named by the source's own positions.
     fn viewed_slot(&self) -> Result<Option<String>> {
         let Some(view) = &self.source_view else {
             return Ok(None);
@@ -156,19 +156,19 @@ impl PostgresSnapshot {
         })
     }
 
-    /// Serve only the subscriber `scope`.
+    /// Serves only the subscriber `scope`.
     pub(crate) fn with_scope(mut self, scope: SubscriberScope) -> Self {
         self.scope = Some(scope);
         self
     }
 
-    /// Read only the published tables whose label the query declares.
+    /// Reads only the published tables whose label the query declares.
     pub fn with_labels(mut self, labels: Option<BootstrapLabels>) -> Self {
         self.labels = labels;
         self
     }
 
-    /// Connect with the paired source's current activation credentials.
+    /// Connects with the paired source's current activation credentials.
     pub(crate) fn with_activation(mut self, activation: Option<Activation>) -> Self {
         self.activation = activation;
         self

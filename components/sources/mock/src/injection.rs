@@ -74,8 +74,8 @@ pub(crate) fn channel(
     (MockInjector(shared), Injected(receiver))
 }
 
-/// The injector of the most recently constructed live mock source `id` in
-/// this library.
+/// Returns the injector of the most recently constructed live mock source
+/// `id` in this library.
 pub(crate) fn injector(id: &ComponentId) -> Option<MockInjector> {
     registry()
         .lock()

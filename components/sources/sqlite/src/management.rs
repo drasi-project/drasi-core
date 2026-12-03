@@ -45,7 +45,7 @@ pub(crate) fn configurations(
     ))
 }
 
-/// Pure planning from two validated configurations.
+/// Plans an update from two validated configurations, without side effects.
 pub(crate) fn plan(current: &SourceConfig, proposed: &SourceConfig) -> Assessment {
     use UpdateBoundary::{Pause, Stop};
     let (c, p) = (&current.settings, &proposed.settings);
@@ -176,7 +176,7 @@ pub(crate) fn plan(current: &SourceConfig, proposed: &SourceConfig) -> Assessmen
     planner.assessment()
 }
 
-/// Factory-level planning.
+/// Assesses an update at factory level, from the request alone.
 pub(crate) fn assess(mode: Mode, request: &UpdateRequest) -> Result<Assessment> {
     let (current, proposed) = configurations(mode, request)?;
     Ok(plan(&current, &proposed))

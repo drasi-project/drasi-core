@@ -487,8 +487,8 @@ both_runtimes!(late_subscriber_snapshot:
     a_late_subscriber_snapshots_at_the_journal_head_while_the_source_runs_current_thread,
     a_late_subscriber_snapshots_at_the_journal_head_while_the_source_runs_multi_thread);
 
-/// Rebuilds `shared_journal_replays_for_every_consumer`: each returning
-/// subscriber catches up from its own position, through the running
+/// Each returning subscriber catches up from its own position, through the
+/// running
 /// source's read lane even while its live output waits, and directly from
 /// the file while it is stopped. The live replay never moves.
 async fn catch_up_from_own_positions() -> Result<()> {
@@ -576,8 +576,7 @@ both_runtimes!(catch_up_from_own_positions:
     subscribers_catch_up_from_their_own_journal_positions_current_thread,
     subscribers_catch_up_from_their_own_journal_positions_multi_thread);
 
-/// Rebuilds `shared_journal_guards_capacity_identity_and_missing_history`:
-/// a stopped subscriber holds no history, so the bounded journal keeps
+/// A stopped subscriber holds no history, so the bounded journal keeps
 /// accepting writes; its return past the retired records is refused for it
 /// alone; a catch-up holds only the records it reads, and only while it
 /// reads; and a source whose view is behind the retired records still
@@ -900,8 +899,7 @@ fn timed_out(error: &anyhow::Error) -> bool {
     )
 }
 
-/// Rebuilds `group_snapshot_cancelled_cleanup_retains_source_owner`: a
-/// subscriber's snapshot blocked by an external lock, then cancelled, keeps
+/// A subscriber's snapshot blocked by an external lock, then cancelled, keeps
 /// the source owner until its worker is joined, while a second subscriber's
 /// provider is open.
 async fn cancelled_worker_retains_the_source_owner() -> Result<()> {

@@ -15,7 +15,8 @@
 //! loopback by default. Pause refuses new admissions; Stop honours `Drain`
 //! and `Abort`; most settings can be updated in place or at a restart.
 //!
-//! See `DESIGN.md` and `CONFIGURATION.md` in this crate.
+//! Factory: [`HttpSourceFactory`]. See `DESIGN.md` and `CONFIGURATION.md` in
+//! this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -48,10 +49,15 @@ pub use config::HttpSourceConfig;
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const NETWORK_HTTP_SOURCE: &str = "drasi.network/http-source";
 
-/// Factory for `drasi.network/http-source`.
+/// Creates [`NETWORK_HTTP_SOURCE`] sources.
 pub struct HttpSourceFactory;
 
-/// The plugin definition exported by the dynamic library.
+/// Returns the plugin definition, linked statically or exported by the
+/// dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
@@ -65,7 +71,8 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 drasi_plugin_sdk::export_plugin!(plugin());
 
 impl Factory for HttpSourceFactory {
-    /// Outputs carry a new volatile producer identity per construction unless published through a Host admission channel.
+    /// Describes the output: it carries a new volatile producer identity per
+    /// construction unless published through a Host admission channel.
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,

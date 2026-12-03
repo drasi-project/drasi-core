@@ -57,7 +57,7 @@ pub enum SpanKind {
 }
 
 impl SpanKind {
-    /// The OTLP `Span.SpanKind` number.
+    /// Returns the OTLP `Span.SpanKind` number.
     pub fn number(self) -> i32 {
         use crate::otlp::proto::trace::v1::span::SpanKind as Otlp;
         (match self {
@@ -84,7 +84,8 @@ pub enum Severity {
 }
 
 impl Severity {
-    /// The lowest OTLP `SeverityNumber` of this level (`TRACE` = 1 ... `FATAL` = 21).
+    /// Returns the lowest OTLP `SeverityNumber` of this level (`TRACE` = 1 ...
+    /// `FATAL` = 21).
     pub fn number(self) -> i32 {
         use crate::otlp::proto::logs::v1::SeverityNumber as Otlp;
         (match self {
@@ -150,7 +151,6 @@ fn reject_derived() -> bool {
 pub struct OtelSourceConfig {
     /// Output stream identifier.
     pub stream: StreamId,
-    /// Literal IP address both listeners bind.
     /// OTLP transports to serve; at least one, without duplicates.
     #[serde(default = "protocols")]
     pub protocols: Vec<Protocol>,
@@ -169,11 +169,10 @@ pub struct OtelSourceConfig {
     /// Maximum export request size in bytes, before and after decompression.
     #[serde(default = "message_bytes")]
     pub max_message_bytes: usize,
-    /// Maximum simultaneously open client connections, per listener.
-    /// Deadline for a client to finish TLS and send its first request headers
-    /// (HTTP) or the HTTP/2 connection preface (gRPC).
-    /// Address, connection limit, header deadline, tokens, rate limit and
-    /// TLS (top-level keys).
+    /// Address (both listeners bind it), connection limit (per listener),
+    /// header deadline (for a client to finish TLS and send its first request
+    /// headers over HTTP or the HTTP/2 connection preface over gRPC), tokens,
+    /// rate limit and TLS (top-level keys).
     #[serde(flatten)]
     pub listener: ListenerSettings,
 
@@ -247,7 +246,7 @@ pub struct Projection {
 }
 
 impl OtelSourceConfig {
-    /// The published configuration description.
+    /// Returns the published configuration schema.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
         use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         // The shared listener fields, with the single `port` replaced by one
@@ -289,6 +288,11 @@ impl OtelSourceConfig {
     }
 
     /// Deserializes and validates a configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an unknown key, a wrong type or a value that
+    /// [`Self::validate`] refuses.
     pub fn from_value(value: Value) -> Result<Self> {
         let config: Self = serde_json::from_value(value)?;
         config.validate()?;
@@ -296,6 +300,10 @@ impl OtelSourceConfig {
     }
 
     /// Checks every domain constraint the schema cannot express.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first invalid setting.
     pub fn validate(&self) -> Result<()> {
         self.listener.validate()?;
         self.ingress()?.validate()?;
@@ -366,12 +374,12 @@ impl OtelSourceConfig {
         Ok(())
     }
 
-    /// Whether `protocol` is served.
+    /// Returns whether `protocol` is served.
     pub fn serves(&self, protocol: Protocol) -> bool {
         self.protocols.contains(&protocol)
     }
 
-    /// The listener ports, in `protocols` order.
+    /// Returns the listener ports, in `protocols` order.
     pub fn ports(&self) -> Vec<u16> {
         self.protocols
             .iter()
@@ -382,8 +390,12 @@ impl OtelSourceConfig {
             .collect()
     }
 
-    /// The shared listener settings. `port` is the first protocol's port;
-    /// the source binds every protocol's port itself.
+    /// Returns the shared ingress settings. `port` is the first protocol's
+    /// port; the source binds every protocol's port itself.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the listener's security settings are invalid.
     pub fn ingress(&self) -> Result<IngressConfig> {
         Ok(IngressConfig {
             stream: self.stream.clone(),
@@ -399,11 +411,16 @@ impl OtelSourceConfig {
 
     /// Refuses an unauthenticated listener on a non-loopback address. Every
     /// OTLP export admits data, so every route is token-protected.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a listener binds a non-loopback address without
+    /// `authToken` or `allowUnauthenticated: true`.
     pub fn validate_exposure(&self) -> Result<()> {
         self.listener.validate_exposure(true)
     }
 
-    /// The projection settings.
+    /// Returns the projection settings.
     pub fn projection(&self) -> Projection {
         Projection {
             metric_allowlist: self.metric_allowlist.clone(),

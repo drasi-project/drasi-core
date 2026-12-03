@@ -140,8 +140,9 @@ pub(crate) fn definition() -> Schema {
     ])
 }
 
-/// Pure assessment: `intervalMs` applies in place with the generated data
-/// preserved; any other change needs a new component.
+/// Assesses an update without side effects: `intervalMs` applies in place
+/// with the generated data preserved; any other change needs a new
+/// component.
 pub(crate) fn assess(request: &UpdateRequest) -> anyhow::Result<Assessment> {
     anyhow::ensure!(
         request.current.id == request.proposed.id

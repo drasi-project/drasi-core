@@ -1,14 +1,20 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! MySQL binlog sources hosted in the caller's ComputationGraph.
+//! MySQL binlog sources.
 //!
 //! Four factories stream MySQL row-based binary logs: untracked row changes
-//! and transactions, whole transactions with query-owned progress, and
-//! positional (`@N`) rows. Every factory takes one flat camelCase
-//! configuration (shared with the MySQL bootstrap providers), pauses at transaction boundaries, reconnects after
-//! transport failures, supports managed updates, and declares an idempotent
-//! no-op erase because it owns no server-side state.
+//! ([`MySqlChangesFactory`], `drasi.mysql/changes`) and transactions
+//! ([`MySqlUntrackedTransactionsFactory`],
+//! `drasi.mysql/untracked-transactions`), whole transactions with
+//! query-owned progress ([`MySqlTransactionsFactory`],
+//! `drasi.mysql/transactions`), and positional (`@N`) rows
+//! ([`MySqlPositionalChangesFactory`], `drasi.mysql/positional-changes`).
+//! Every factory takes one flat camelCase configuration (shared with the
+//! MySQL bootstrap providers in `drasi-bootstrap-mysql`), pauses at
+//! transaction boundaries, reconnects after transport failures, supports
+//! managed updates, and declares an idempotent no-op erase because it owns
+//! no server-side state.
 //!
 //! See `DESIGN.md` and `CONFIGURATION.md` in this crate.
 #![warn(unreachable_pub)]
@@ -50,17 +56,32 @@ pub use drasi_mysql_common::capture::{
     TlsMode,
 };
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// Factory kind of the untracked row-change source.
 pub const MYSQL_CHANGES: &str = "drasi.mysql/changes";
+/// Factory kind of the untracked whole-transaction source.
 pub const MYSQL_UNTRACKED_TRANSACTIONS: &str = "drasi.mysql/untracked-transactions";
+/// Factory kind of the whole-transaction source with query-owned progress.
 pub const MYSQL_TRANSACTIONS: &str = "drasi.mysql/transactions";
+/// Factory kind of the untracked positional (`@N`) row source.
 pub const MYSQL_POSITIONAL_CHANGES: &str = "drasi.mysql/positional-changes";
 
+/// Creates [`MYSQL_CHANGES`] sources.
 pub struct MySqlChangesFactory;
+/// Creates [`MYSQL_UNTRACKED_TRANSACTIONS`] sources.
 pub struct MySqlUntrackedTransactionsFactory;
+/// Creates [`MYSQL_TRANSACTIONS`] sources.
 pub struct MySqlTransactionsFactory;
+/// Creates [`MYSQL_POSITIONAL_CHANGES`] sources.
 pub struct MySqlPositionalChangesFactory;
 
+/// Returns the plugin definition with the four factories, linked statically
+/// or exported by the dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
@@ -115,7 +136,7 @@ fn credential_context(mode: Mode, request: &CreateRequest) -> Result<ActivationC
     Ok(context)
 }
 
-/// The declared description, with the coordination offer of a mode that
+/// Returns the declared description, with the coordination offer of a mode that
 /// pairs with a bootstrap provider: outputs carry only source replay progress,
 /// kept in the progress bound to the source. A replaying mode requires that
 /// progress to be durable, so the graph refuses wiring it to volatile
@@ -124,7 +145,7 @@ fn describe(mode: Mode, request: &DescribeRequest) -> Result<ComponentDescriptio
     coordinator::declare(mode, request, description(mode, &request.descriptor))
 }
 
-/// The description of a `mode` source.
+/// Returns the description of a `mode` source.
 pub fn description(
     mode: Mode,
     descriptor: &drasi_plugin_sdk::contracts::ComponentDescriptor,
@@ -132,7 +153,7 @@ pub fn description(
     drasi_mysql_common::capture::description(progress(mode), descriptor)
 }
 
-/// Where a `mode` source keeps its replay progress.
+/// Returns where a `mode` source keeps its replay progress.
 pub fn progress(mode: Mode) -> MySqlProgress {
     match mode {
         Mode::Changes | Mode::UntrackedTransactions | Mode::PositionalChanges => {
@@ -151,7 +172,7 @@ fn component(config: SourceConfig, source: MySqlSource) -> CreatedComponent {
     .into()
 }
 
-/// An untracked source (`changes`, `untracked-transactions`,
+/// Creates an untracked source (`changes`, `untracked-transactions`,
 /// `positional-changes`).
 fn create_untracked(mode: Mode, request: &CreateRequest) -> Result<CreatedComponent> {
     let config = parse(mode, request)?;

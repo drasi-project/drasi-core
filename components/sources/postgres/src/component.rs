@@ -155,14 +155,14 @@ impl PostgresTransactionSource {
         })
     }
 
-    /// Share what the source emits with its coordinator's providers.
+    /// Shares what the source emits with its coordinator's providers.
     pub(crate) fn with_shared(mut self, shared: Arc<crate::live::Shared>) -> Self {
         self.shared = shared;
         self
     }
 
-    /// Whole commits (`drasi.postgres/transactions`) with query-owned
-    /// progress.
+    /// Creates a whole-commit source (`drasi.postgres/transactions`) with
+    /// query-owned progress.
     pub fn new(
         id: ComponentId,
         stream: StreamId,
@@ -181,7 +181,8 @@ impl PostgresTransactionSource {
         )
     }
 
-    /// One envelope per row change (`drasi.postgres/changes`).
+    /// Creates a row-change source (`drasi.postgres/changes`): one envelope per
+    /// row change.
     pub fn rows(
         id: ComponentId,
         stream: StreamId,
@@ -237,7 +238,7 @@ impl PostgresTransactionSource {
         matches!(self.mode, SourceMode::Rows { .. })
     }
 
-    /// The configuration this activation connects with.
+    /// Returns the configuration this activation connects with.
     fn activation_config(&self) -> PostgresTransactionConfig {
         self.activation.read_recover().clone()
     }
@@ -587,7 +588,7 @@ impl PostgresTransactionSource {
             })
     }
 
-    /// Whether the host's progress shows no committed cursor for this source.
+    /// Returns whether the host's progress shows no committed cursor for this source.
     fn uncommitted(&self) -> bool {
         self.progress.snapshot().is_ok_and(|snapshot| {
             if self.is_rows() {
@@ -632,7 +633,7 @@ impl PluginComponent for PostgresTransactionSource {
     fn configuration(&self) -> Result<serde_json::Value> {
         self.source_config().to_value()
     }
-    /// The row mode's ordering rule; whole transactions declare none.
+    /// Returns the row mode's ordering rule; whole transactions declare none.
     fn input_position_policy(
         &self,
     ) -> Option<Arc<drasi_plugin_sdk::contracts::InputPositionPolicy>> {
@@ -641,7 +642,8 @@ impl PluginComponent for PostgresTransactionSource {
             SourceMode::Rows { positions } => Some(positions.clone()),
         }
     }
-    /// Construction validated the configuration. No connection is opened.
+    /// Does nothing: construction validated the configuration, and no
+    /// connection is opened.
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
         Ok(())
     }

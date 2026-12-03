@@ -257,7 +257,7 @@ impl Worker {
         }
     }
 
-    /// Whether an empty page's `boundary` should be committed: it is past
+    /// Returns whether an empty page's `boundary` should be committed: it is past
     /// the last emitted position and the selected tables have been quiet for
     /// at least `idle_progress`.
     fn idle_progress_due(&self, boundary: &Cursor) -> Result<bool> {
@@ -311,8 +311,8 @@ impl Reconnect for Worker {
         Worker::reopen(self).await
     }
 
-    /// The source has no readiness report for a reconnect yet (Source
-    /// X-07); the reconnect loop logs the outage and the reconnection.
+    /// Reports nothing: the source has no readiness report for a reconnect
+    /// yet, and the reconnect loop logs the outage and the reconnection.
     fn report(&mut self, _status: ReconnectStatus) {}
 }
 

@@ -93,7 +93,7 @@ impl MockSource {
         })
     }
 
-    /// The control handler accepting [`crate::injection::INJECT_CONTROL`].
+    /// Returns the control handler accepting [`crate::injection::INJECT_CONTROL`].
     #[cfg(test)]
     pub(crate) fn control(&self) -> MockControl {
         MockControl(self.injector.clone())
@@ -240,7 +240,8 @@ impl PluginSource for MockSource {
         Some(self.schema.clone())
     }
 
-    /// Never `None`: the source generates until it is stopped.
+    /// Returns the next change; never `None`, because the source generates
+    /// until it is stopped.
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         loop {
             match self.activity() {

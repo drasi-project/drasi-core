@@ -53,7 +53,7 @@ pub(crate) struct ProjectedElement {
     pub kind: ProjectedKind,
     pub effective_from: u64,
     pub category: ElementCategory,
-    /// Lifetime from receipt; `None` lives until reconstruction.
+    /// Lifetime from receipt; `None` never expires.
     pub ttl_ms: Option<u64>,
     /// Elements sharing a group are admitted or dropped together.
     pub group: u32,

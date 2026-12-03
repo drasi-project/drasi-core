@@ -41,7 +41,7 @@ pub(crate) struct Counters {
     pub expired: AtomicU64,
 }
 
-/// A point-in-time copy of [`Counters`].
+/// A point-in-time copy of the source object's admission counters.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CounterSnapshot {
     pub accepted: u64,

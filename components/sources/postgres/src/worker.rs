@@ -243,7 +243,7 @@ impl Worker {
     }
 
     /// Reopens replication at the committed cursor, after a transport
-    /// failure. Output after the cursor is replayed; consumers deduplicate by
+    /// failure. Output after the cursor is replayed; subscribers deduplicate by
     /// their committed positions, as after a restart. Queued output is
     /// dropped.
     async fn reopen(&mut self) -> Result<()> {
@@ -330,7 +330,7 @@ impl Worker {
         Ok(())
     }
 
-    /// Final feedback for a Drain stop, then an orderly protocol close.
+    /// Sends final feedback for a Drain stop, then closes the protocol in order.
     /// Failures are logged: the cursor is already committed by the host.
     pub(crate) async fn drain(&mut self) {
         let timeout = self.config.timeout();
@@ -531,8 +531,8 @@ impl Reconnect for Worker {
         Worker::reopen(self).await
     }
 
-    /// The source has no readiness report for a reconnect yet (Source
-    /// X-07); the reconnect loop logs the outage and the reconnection.
+    /// Reports nothing: the source has no readiness report for a reconnect
+    /// yet, and the reconnect loop logs the outage and the reconnection.
     fn report(&mut self, _status: ReconnectStatus) {}
 }
 

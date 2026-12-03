@@ -528,7 +528,7 @@ async fn erase_removes_only_this_sources_orphan_markers_and_is_idempotent() {
     assert_eq!(plain.db.with(|s| s.connects), 0);
 }
 
-/// MS-22: a provider-bound source reconstructed after a restart has never
+/// A provider-bound source reconstructed after a restart has never
 /// started, so it holds no credentials of its own. An erasing dispose
 /// connects with the credentials the host resolves for it; without them it
 /// refuses (naming the manual cleanup) and never falls back to literals.

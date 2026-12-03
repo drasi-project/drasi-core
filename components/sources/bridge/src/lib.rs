@@ -1,13 +1,16 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Bridge source plugin (`drasi.bridge/source`): the receiving endpoint of an
-//! inter-instance bridge link. A volatile link admits frames into a bounded
-//! queue drained through `next`; a durable link admits them through the
-//! Host's source admission service into a dedicated admission journal.
+//! Bridge source plugin (`drasi.bridge/source`, factory
+//! [`BridgeSourceFactory`]): the receiving endpoint of an inter-instance
+//! bridge link. A volatile link admits frames into a bounded queue drained
+//! through `next`; a durable link admits them through the Host's source
+//! admission service into a dedicated admission journal.
 //!
 //! Seal and drain are served on the link's own control lane
-//! (`BridgeEndpointControl`), not through a Host resource.
+//! ([`BridgeEndpointControl`]), not through a Host resource. See `README.md`
+//! in this crate; configuration, transports and TLS are described in
+//! `drasi-bridge-common`.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -39,12 +42,18 @@ pub use drasi_bridge_common::{
     TlsRole, Transport, BRIDGE_SOURCE,
 };
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 
-/// Factory for `drasi.bridge/source`.
+/// Creates [`BRIDGE_SOURCE`] sources.
 pub struct BridgeSourceFactory;
 
-/// The plugin definition, linked statically or exported by the library.
+/// Returns the plugin definition, linked statically or exported by the
+/// library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
@@ -58,9 +67,9 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 drasi_plugin_sdk::export_plugin!(plugin());
 
 impl Factory for BridgeSourceFactory {
-    /// A durable link publishes through its required durable admission
-    /// journal under a restart-stable producer identity; a volatile link
-    /// under a new volatile identity on every construction.
+    /// Describes the output: a durable link publishes through its required
+    /// durable admission journal under a restart-stable producer identity; a
+    /// volatile link under a new volatile identity on every construction.
     fn describe(&self, request: &DescribeRequest) -> anyhow::Result<ComponentDescription> {
         let config = definition::parse(&request.request, ComponentRole::Source)?;
         Ok(config::receiver_description(

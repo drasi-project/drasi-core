@@ -18,7 +18,7 @@ use crate::config::Mode;
 use drasi_plugin_sdk::contracts::{BootstrapCoordination, BootstrapProtocol};
 use drasi_postgres_common::capture::coordination;
 
-/// The coordination protocol of a source in `mode`.
+/// Returns the coordination protocol of a source in `mode`.
 pub fn protocol(mode: Mode) -> BootstrapProtocol {
     coordination::protocol(match mode {
         Mode::Transactions => coordination::COORDINATED_TRANSACTIONS,
@@ -26,7 +26,7 @@ pub fn protocol(mode: Mode) -> BootstrapProtocol {
     })
 }
 
-/// The source's coordination offer. Its paired providers catch a returning
+/// Returns the source's coordination offer. Its paired providers catch a returning
 /// subscriber up from a temporary copy of the source's slot. With
 /// `coordinatedSnapshot: true` the source also requires them: it starts
 /// from the slot its paired provider hands over. Without it, a new

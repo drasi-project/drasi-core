@@ -11,14 +11,17 @@
 //! Dependencies and log events expire after a time-to-live measured from
 //! receipt; cardinality caps bound every unbounded category.
 //!
-//! This is a correlation input, not a telemetry backend. Ingress is volatile:
-//! an acknowledged export has been admitted to the source's bounded queue,
-//! not persisted. The listeners support TLS (optionally mutual), bearer-token
-//! authentication, per-client rate limiting and connection limits, and bind
-//! loopback by default. Pause refuses exports and defers expiry; Stop honours
-//! `Drain` and `Abort`.
+//! This is a correlation input, not a telemetry backend. Without an
+//! `admission` binding, ingress is volatile: an acknowledged export has been
+//! admitted to the source's bounded queue, not persisted. With one, each
+//! admitted export is committed to the Host's admission journal and the
+//! projection state persists with it. The listeners support TLS (optionally
+//! mutual), bearer-token authentication, per-client rate limiting and
+//! connection limits, and bind loopback by default. Pause refuses exports and
+//! defers expiry; Stop honours `Drain` and `Abort`.
 //!
-//! See `DESIGN.md` and `CONFIGURATION.md` in this crate.
+//! Factory: [`OtelSourceFactory`]. See `DESIGN.md` and `CONFIGURATION.md` in
+//! this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -56,10 +59,15 @@ pub use projection::{SOURCE_ORIGIN_ATTRIBUTE, SOURCE_ORIGIN_DERIVED};
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const NETWORK_OTEL_SOURCE: &str = "drasi.network/otel-source";
 
-/// Factory for `drasi.network/otel-source`.
+/// Creates [`NETWORK_OTEL_SOURCE`] sources.
 pub struct OtelSourceFactory;
 
-/// The plugin definition exported by the dynamic library.
+/// Returns the plugin definition, linked statically or exported by the
+/// dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
@@ -73,9 +81,9 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 drasi_plugin_sdk::export_plugin!(plugin());
 
 impl Factory for OtelSourceFactory {
-    /// Without an `admission` binding, outputs carry a volatile producer
-    /// identity that is new on every construction. With one, the graph
-    /// derives durable acceptance and replay from the bound journal.
+    /// Describes the output. Without an `admission` binding, outputs carry a
+    /// volatile producer identity that is new on every construction. With one,
+    /// the graph derives durable acceptance and replay from the bound journal.
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,

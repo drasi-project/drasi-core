@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Synthetic data generation: one tick yields the changes the source emits
-//! for it, in order. The behaviour matches `drasi-source-mock`.
+//! for it, in order.
 
 use crate::config::DataType;
 use drasi_plugin_sdk::types::models::{
@@ -82,7 +82,7 @@ impl Generator {
         }
     }
 
-    /// The changes of the next tick.
+    /// Returns the changes of the next tick, in order.
     pub(crate) fn tick(&mut self, rng: &mut impl Rng, at: &TickTime) -> Vec<SourceChange> {
         self.tick = self.tick.saturating_add(1);
         let tick = self.tick;
@@ -254,7 +254,8 @@ fn random_strength(rng: &mut impl Rng) -> f64 {
     0.3 + rng.gen::<f64>() * 0.7
 }
 
-/// A ring `sensor_i -> sensor_(i+1)` plus about a third as many chords.
+/// Returns the sensor mesh: a ring `sensor_i -> sensor_(i+1)` plus about a
+/// third as many chords.
 pub(crate) fn initial_mesh_edges(sensor_count: u32) -> Vec<MeshEdge> {
     let mut edges = Vec::new();
     if sensor_count < 2 {
@@ -322,7 +323,7 @@ fn property(name: &str, data_type: PropertyType) -> PropertySchema {
     }
 }
 
-/// The data schema a source with `data_type` emits.
+/// Returns the data schema a source with `data_type` emits.
 pub fn schema(data_type: &DataType) -> SourceSchema {
     let (label, properties) = match data_type {
         DataType::Counter {} => (

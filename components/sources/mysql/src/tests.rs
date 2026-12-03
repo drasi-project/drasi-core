@@ -194,9 +194,8 @@ fn factory_metadata_constructs_without_database_io() -> Result<()> {
 /// Factory identity selects the declared progress contract. The replaying
 /// factory names the progress dependency its cursors live in and requires it
 /// durable, so the graph refuses binding it to volatile progress at wiring
-/// time. Untracked factories keep only volatile
-/// progress (MY-36). Outputs carry source replay progress, never a producer
-/// identity.
+/// time. Untracked factories keep only volatile progress. Outputs carry
+/// source replay progress, never a producer identity.
 #[test]
 fn every_factory_declares_its_progress_durability() -> Result<()> {
     use drasi_plugin_sdk::contracts::{

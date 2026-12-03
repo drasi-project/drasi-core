@@ -24,6 +24,8 @@ use drasi_plugin_sdk::{
 };
 use std::sync::Arc;
 
+/// A MySQL binlog source of any of the four factories: the shared
+/// replication engine with its configuration, lifecycle and management.
 pub struct MySqlComponent {
     pub(crate) config: SourceConfig,
     pub(crate) source: MySqlSource,
@@ -40,7 +42,7 @@ fn refused(reason: impl std::fmt::Display) -> ApplyError {
 }
 
 impl MySqlComponent {
-    /// Whether the host's progress shows no committed cursor for this source.
+    /// Returns whether the host's progress shows no committed cursor for this source.
     fn uncommitted(&self) -> bool {
         let Some(progress) = self.source.recovery_reader() else {
             return !self.config.mode.tracked();
@@ -69,7 +71,8 @@ impl PluginComponent for MySqlComponent {
     fn configuration(&self) -> Result<serde_json::Value> {
         self.config.to_value()
     }
-    /// Construction validated the configuration. No connection is opened.
+    /// Does nothing: construction validated the configuration, and no
+    /// connection is opened.
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
         Ok(())
     }

@@ -949,7 +949,7 @@ async fn worker_enforces_idle_transaction_deadline_without_publishing() -> Resul
 
 /// While the selected tables are quiet, a keepalive's WAL end minus one is
 /// committed as a progress record in every output, and feedback follows the
-/// consumer's commit of it. A keepalive inside the quiet interval, or at a
+/// progress owner's commit of it. A keepalive inside the quiet interval, or at a
 /// position already handled, emits nothing.
 #[tokio::test]
 async fn quiet_keepalives_emit_progress_records_that_advance_feedback() -> Result<()> {

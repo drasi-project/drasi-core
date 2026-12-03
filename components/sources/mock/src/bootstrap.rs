@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The mock bootstrap provider: a fixed batch of node inserts in the
-//! namespace of the source it serves, as `drasi-source-mock`'s provider
-//! emits. Its `Arc<str>` labels and properties cross the library boundary
+//! namespace of the source it serves. Its `Arc<str>` labels and properties
+//! cross the library boundary
 //! as serialized envelopes, so it also exercises the bootstrap path of a
 //! dynamically loaded library (issue #602).
 
@@ -23,7 +23,7 @@ use drasi_plugin_sdk::{
 };
 use std::sync::Arc;
 
-/// The bootstrap provider's implementation name.
+/// The bootstrap provider's factory kind.
 pub const STANDARD_MOCK_BOOTSTRAP: &str = "drasi.standard/mock-bootstrap";
 /// Number of nodes each bootstrap session emits.
 pub const MOCK_BOOTSTRAP_EVENT_COUNT: u64 = 10;
@@ -44,8 +44,8 @@ impl BootstrapFactory for MockBootstrapFactory {
         BootstrapFactoryMetadata::new(STANDARD_MOCK_BOOTSTRAP, &definition())
     }
 
-    /// A quiescent, unpaired provider in the namespace of the source it is
-    /// connected to.
+    /// Describes a quiescent, unpaired provider in the namespace of the source
+    /// it is connected to.
     fn describe(&self, configuration: &serde_json::Value) -> Result<BootstrapOutputDescription> {
         self.metadata().configuration.validate(configuration)?;
         Ok(BootstrapOutputDescription {
@@ -91,7 +91,7 @@ pub struct MockBootstrapProvider {
     subscriber_scope: Option<SubscriberScope>,
 }
 
-/// The bootstrap changes for `source`, in order.
+/// Returns the bootstrap changes for `source`, in order.
 pub fn bootstrap_changes(source: &ComponentId) -> Vec<SourceChange> {
     (1..=MOCK_BOOTSTRAP_EVENT_COUNT)
         .map(|sequence| {
@@ -157,7 +157,7 @@ impl QuiescentBootstrapProvider for MockBootstrapProvider {
         })
     }
 
-    /// The snapshot stream owns no workers or connections.
+    /// Does nothing: the snapshot stream owns no workers or connections.
     async fn stop(&self) -> Result<()> {
         Ok(())
     }

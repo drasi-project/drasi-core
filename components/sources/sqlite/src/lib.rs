@@ -17,8 +17,10 @@
 //!
 //! The source pauses at transaction boundaries, stops with Drain or Abort
 //! within the host's deadline, supports managed updates, and drops its
-//! journal tables on erasing removal. See `DESIGN.md` and `CONFIGURATION.md`
-//! in this crate.
+//! journal tables on erasing removal. One private factory type serves the
+//! three kinds; a journal source's paired providers live in
+//! `drasi-bootstrap-sqlite`. See `DESIGN.md` and `CONFIGURATION.md` in this
+//! crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -58,15 +60,25 @@ pub use drasi_sqlite_common::{
     RestApiConfig, SqliteParam, TableKey,
 };
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// Factory kind of the volatile graph-change source.
 pub const SQLITE_CHANGES: &str = "drasi.sqlite/changes";
+/// Factory kind of the volatile source-transaction source.
 pub const SQLITE_TRANSACTIONS: &str = "drasi.sqlite/transactions";
+/// Factory kind of the journal (replay) source.
 pub const SQLITE_REPLAY_TRANSACTIONS: &str = "drasi.sqlite/replay-transactions";
 
 const MODES: [Mode; 3] = [Mode::Changes, Mode::Transactions, Mode::Replay];
 
 struct SqliteSourceFactory(Mode);
 
+/// Returns the plugin definition with the three factories, linked statically
+/// or exported by the dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
@@ -87,7 +99,7 @@ fn implementation(mode: Mode) -> &'static str {
     }
 }
 
-/// Factory metadata. The constants it uses are proven valid by
+/// Returns the factory metadata. The constants it uses are proven valid by
 /// `factory_metadata_constructs_without_database_io`.
 fn metadata(mode: Mode) -> FactoryMetadata {
     FactoryMetadata::source(implementation(mode), &config::definition(mode))
@@ -112,8 +124,8 @@ fn metadata(mode: Mode) -> FactoryMetadata {
         })
 }
 
-/// The declared description: the
-/// journal factories require durable progress; the others keep none.
+/// Returns the declared description of a `mode` source: the journal factory
+/// requires durable progress; the others keep none.
 pub fn describe(
     mode: Mode,
     descriptor: &drasi_plugin_sdk::contracts::ComponentDescriptor,
@@ -133,7 +145,7 @@ pub fn describe(
     }
 }
 
-/// The declared description for one configuration: the progress
+/// Returns the declared description for one configuration: the progress
 /// requirements of [`describe`], the element identities every factory
 /// produces (compared with a connected file snapshot), and, for a journal
 /// factory with `coordinatedSnapshot: true`, the coordination protocol its

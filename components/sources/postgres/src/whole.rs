@@ -52,7 +52,7 @@ impl WholeEmission {
         }
     }
 
-    /// Record every emission in the live source's shared state.
+    /// Records every emission in the live source's shared state.
     pub(crate) fn with_live(mut self, live: Arc<crate::live::Shared>) -> Self {
         self.live = Some(live);
         self
@@ -105,7 +105,7 @@ impl WholeEmission {
             .map(Some)
     }
 
-    /// An empty committed transaction at `lsn`, a boundary holding no
+    /// Emits an empty committed transaction at `lsn`, a boundary holding no
     /// unhandled change: the progress record of a whole-transaction output.
     pub(crate) fn progress(
         &mut self,

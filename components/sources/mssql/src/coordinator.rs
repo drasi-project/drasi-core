@@ -38,7 +38,7 @@ use drasi_plugin_sdk::{
 };
 use std::sync::{Arc, Mutex};
 
-/// The source's coordination offer. Its paired providers catch returning
+/// Returns the source's coordination offer. Its paired providers catch returning
 /// subscribers up from CDC history. With a barrier table they also hand a
 /// new subscriber a gap-free snapshot; without one a new subscriber takes no
 /// snapshot and starts with the live stream. The source still accepts an

@@ -38,7 +38,7 @@ pub const MODES: [Mode; 4] = [
 ];
 
 impl Mode {
-    /// The factory's implementation name.
+    /// Returns the factory kind.
     pub fn implementation(self) -> &'static str {
         match self {
             Self::Changes => crate::MYSQL_CHANGES,
@@ -47,27 +47,28 @@ impl Mode {
             Self::PositionalChanges => crate::MYSQL_POSITIONAL_CHANGES,
         }
     }
-    /// The output port format.
+    /// Returns the output port format.
     pub fn output(self) -> MySqlOutput {
         match self {
             Self::UntrackedTransactions | Self::Transactions => MySqlOutput::Transactions,
             Self::Changes | Self::PositionalChanges => MySqlOutput::Changes,
         }
     }
-    /// Whether committed progress (and replay retention) applies.
+    /// Returns whether committed progress (and replay retention) applies.
     pub fn tracked(self) -> bool {
         self == Self::Transactions
     }
-    /// Whether rows use positional (`@N`) properties.
+    /// Returns whether rows use positional (`@N`) properties.
     pub fn positional(self) -> bool {
         self == Self::PositionalChanges
     }
-    /// Whether `startFrom: snapshot` (a paired coordinated bootstrap) applies.
+    /// Returns whether `startFrom: snapshot` (a paired coordinated bootstrap)
+    /// applies.
     pub fn allows_snapshot(self) -> bool {
         self == Self::Transactions
     }
-    /// Whether the mode requires a fixed initial position (`position` or
-    /// `snapshot`) because consumers replay whole transactions from it.
+    /// Returns whether the mode requires a fixed initial position (`position`
+    /// or `snapshot`) because subscribers replay whole transactions from it.
     pub fn requires_fixed_start(self) -> bool {
         self == Self::Transactions
     }
@@ -76,10 +77,13 @@ impl Mode {
 /// A parsed factory configuration.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SourceConfig {
+    /// The factory the configuration belongs to.
     pub mode: Mode,
+    /// The output stream.
     pub stream: String,
     /// Upstream history retention; tracked modes only.
     pub retention: MySqlRetention,
+    /// The shared connection, selection, start and operational settings.
     pub settings: MySqlSourceSettings,
 }
 
@@ -126,7 +130,11 @@ impl SourceConfig {
         Ok(config)
     }
 
-    /// Static validation: no I/O and no owner identity.
+    /// Validates the configuration statically: no I/O and no owner identity.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first invalid setting.
     pub fn validate(&self) -> Result<()> {
         drasi_plugin_sdk::contracts::StreamId::try_new(self.stream.clone())?;
         self.settings.validate_static()?;
@@ -152,7 +160,12 @@ impl SourceConfig {
         self.engine_config(&validation_id()?)?.validate()
     }
 
-    /// The engine configuration for component `id`.
+    /// Returns the engine configuration for component `id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the settings do not form a valid engine
+    /// configuration.
     pub fn engine_config(&self, id: &ComponentId) -> Result<MySqlConfig> {
         self.settings.engine_config(
             id,
@@ -161,7 +174,12 @@ impl SourceConfig {
         )
     }
 
-    /// The configuration as the factory accepts it, with defaults filled.
+    /// Returns the configuration as the factory accepts it, with defaults
+    /// filled.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the settings cannot be serialized.
     pub fn to_value(&self) -> Result<Value> {
         let Value::Object(mut object) = serde_json::to_value(&self.settings)? else {
             anyhow::bail!("MySQL settings did not serialize as an object");
@@ -174,7 +192,7 @@ impl SourceConfig {
     }
 }
 
-/// The camelCase name of a retention mode.
+/// Returns the camelCase name of a retention mode.
 pub fn retention_name(retention: MySqlRetention) -> &'static str {
     match retention {
         MySqlRetention::Server => "server",
@@ -183,6 +201,10 @@ pub fn retention_name(retention: MySqlRetention) -> &'static str {
 }
 
 /// Parses a camelCase retention name.
+///
+/// # Errors
+///
+/// Returns an error for a value that names no retention mode.
 pub fn retention_from(value: &Value) -> Result<MySqlRetention> {
     match value.as_str() {
         Some("server") => Ok(MySqlRetention::Server),
@@ -195,7 +217,7 @@ fn string(name: &str, required: bool, description: &str) -> Field {
     Field::new(name, ValueType::String, required, description)
 }
 
-/// The published configuration for `mode`: `stream`, every shared settings
+/// Returns the published configuration for `mode`: `stream`, every shared settings
 /// option (`drasi_mysql_common::capture::definition`) and the mode fields.
 pub fn definition(mode: Mode) -> Schema {
     let mut options = vec![string(

@@ -249,13 +249,12 @@ async fn conformance_multi_thread() -> anyhow::Result<()> {
     step("conformance", conformance()).await
 }
 
-/// SQ-01. With the output queue full the worker stops taking commands, so an
-/// accepted HTTP write waits on it. Stop used to drain REST before telling
-/// the worker anything, so the request held Stop until the host timeout, and
-/// every retry repeated the wait. Stop now puts the worker in its draining
-/// state together with the REST drain: the worker stops waiting for output,
-/// the accepted write finishes, the undelivered volatile output is reported,
-/// and Stop returns within its deadline.
+/// With the output queue full the worker stops taking commands, so an
+/// accepted HTTP write waits on it. Stop puts the worker in its draining
+/// state together with the REST drain, because a REST drain alone would let
+/// that request hold every Stop until the host timeout: the worker stops
+/// waiting for output, the accepted write finishes, the undelivered volatile
+/// output is reported, and Stop returns within its deadline.
 async fn stop_with_full_output_and_accepted_write() {
     let directory = tempfile::tempdir().expect("directory");
     let path = directory.path().join("app.db");
@@ -397,7 +396,7 @@ async fn drain_timeout_keeps_ownership_and_abort_rolls_back() {
     assert_eq!(count, 0, "the aborted transaction rolled back");
 }
 
-/// SQ-02. Pause refuses REST and handle writes, holds output, still answers
+/// Pause refuses REST and handle writes, holds output, still answers
 /// reads, and Resume reopens exactly that.
 #[tokio::test(flavor = "current_thread")]
 async fn pause_gates_rest_and_handle_writes() {
@@ -569,7 +568,7 @@ async fn cancelled_pause_reopens_admission() {
     .expect("stop");
 }
 
-/// SQ-05 / D-6. An in-memory source creates its tables with initSql, which
+/// An in-memory source creates its tables with initSql, which
 /// runs before the authorizer but may not touch journal objects.
 #[tokio::test(flavor = "current_thread")]
 async fn init_sql_prepares_an_in_memory_source() {
@@ -791,7 +790,7 @@ async fn sql_route_requires_authentication_and_the_authorizer() {
     .expect("stop");
 }
 
-/// SQ-08. Bodies above maxRequestBytes get 413 and row listings page past the
+/// Bodies above maxRequestBytes get 413 and row listings page past the
 /// read bound.
 #[tokio::test(flavor = "current_thread")]
 async fn rest_limits_and_paging() {

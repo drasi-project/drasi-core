@@ -1,5 +1,16 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
+
+//! Volatile counter source (`drasi.standard/volatile-counter`, factory
+//! [`CounterSourceFactory`]).
+//!
+//! A finite example source: the Host pulls `count` inserts of `Counter`
+//! nodes whose `value` is `start`, `start + step`, ..., optionally
+//! `intervalMs` apart, and the source then reports the end of its output.
+//! It owns no state, so a reconstructed source starts again from `start`. The
+//! `drasi.counter.pause` and `drasi.counter.resume` custom controls hold and
+//! release the output; `intervalMs` can be updated in place. See `README.md`
+//! in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -23,11 +34,20 @@ use drasi_plugin_sdk::{
 };
 use std::sync::Arc;
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// The source's factory kind.
 pub const STANDARD_VOLATILE_COUNTER: &str = "drasi.standard/volatile-counter";
 
+/// Creates [`STANDARD_VOLATILE_COUNTER`] sources.
 pub struct CounterSourceFactory;
 
+/// Returns the plugin definition, for static registration or the dynamic
+/// export.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
@@ -41,7 +61,8 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 drasi_plugin_sdk::export_plugin!(plugin());
 
 impl Factory for CounterSourceFactory {
-    /// Outputs carry only source replay progress unless published through a Host admission channel.
+    /// Describes an untracked output: it carries only source replay progress
+    /// unless published through a Host admission channel.
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,

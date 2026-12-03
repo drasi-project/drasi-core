@@ -11,9 +11,11 @@
 //! data schema of its data type. The bootstrap provider emits ten
 //! deterministic `Bootstrap` nodes in the namespace of the source it serves.
 //! The crate's own tests can inject their own changes (see `injection`).
+//! Factories: [`MockSourceFactory`] and [`MockBootstrapFactory`].
 //!
 //! The source is volatile: it owns no state, and a new object starts its
-//! element IDs and sensors afresh. See `DESIGN.md` and `CONFIGURATION.md`.
+//! element IDs and sensors afresh. See `DESIGN.md` and `CONFIGURATION.md` in
+//! this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -59,7 +61,7 @@ use std::sync::Arc;
 
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-/// The source's implementation name.
+/// The source's factory kind.
 pub const STANDARD_MOCK: &str = "drasi.standard/mock";
 /// The source's output port.
 pub const OUT_PORT: &str = "out";
@@ -67,8 +69,12 @@ pub const OUT_PORT: &str = "out";
 /// Creates [`STANDARD_MOCK`] sources.
 pub struct MockSourceFactory;
 
-/// The plugin definition, for static registration
+/// Returns the plugin definition, for static registration
 /// (`PluginLibrary::from_definition`) or the dynamic export.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new_with_bootstrap(
         PLUGIN_ID,
@@ -83,8 +89,8 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 drasi_plugin_sdk::export_plugin!(plugin());
 
 impl Factory for MockSourceFactory {
-    /// Outputs carry no producer identity of their own unless published
-    /// through a Host admission channel.
+    /// Describes the output: it carries no producer identity of its own unless
+    /// published through a Host admission channel.
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,

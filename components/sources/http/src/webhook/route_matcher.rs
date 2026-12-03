@@ -24,10 +24,11 @@ use serde_json::Value as JsonValue;
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
 
-/// Global cache for compiled regex patterns used in conditions
+/// Process-wide cache of the compiled regex patterns used in conditions.
 static REGEX_CACHE: OnceLock<RwLock<HashMap<String, Regex>>> = OnceLock::new();
 
-/// Get or compile a regex pattern from the cache
+/// Returns the compiled `pattern` from the cache, compiling and caching it
+/// on first use; `None` (logged) for an invalid pattern.
 fn get_cached_regex(pattern: &str) -> Option<Regex> {
     let cache = REGEX_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
 
@@ -54,35 +55,35 @@ fn get_cached_regex(pattern: &str) -> Option<Regex> {
     }
 }
 
-/// Result of route matching
+/// A matched route and its path parameters.
 #[derive(Debug, Clone)]
 pub(crate) struct RouteMatch<'a> {
-    /// The matched route configuration
+    /// The matched route configuration.
     pub(crate) route: &'a WebhookRoute,
-    /// Extracted path parameters
+    /// The path parameters extracted from the request path.
     pub(crate) path_params: HashMap<String, String>,
 }
 
-/// Route matcher for webhook routes
+/// Matches request paths and methods against the webhook routes.
 pub(crate) struct RouteMatcher {
-    /// Compiled route patterns
+    /// Compiled route patterns, in configuration order.
     routes: Vec<CompiledRoute>,
 }
 
-/// A compiled route pattern
+/// A compiled route pattern.
 struct CompiledRoute {
-    /// Original route index
+    /// Index of the route in the configuration.
     index: usize,
-    /// Compiled regex for matching
+    /// Compiled regex for matching.
     pattern: Regex,
-    /// Names of path parameters in order
+    /// Names of the path parameters, in order.
     param_names: Vec<String>,
-    /// Allowed HTTP methods
+    /// Allowed HTTP methods.
     methods: Vec<HttpMethod>,
 }
 
 impl RouteMatcher {
-    /// Create a new route matcher from webhook routes
+    /// Creates a route matcher from the webhook routes.
     pub(crate) fn new(routes: &[WebhookRoute]) -> Self {
         let compiled: Vec<CompiledRoute> = routes
             .iter()
@@ -93,7 +94,8 @@ impl RouteMatcher {
         Self { routes: compiled }
     }
 
-    /// Match an incoming request against configured routes
+    /// Returns the first configured route matching the request's path and
+    /// method, with its path parameters.
     pub(crate) fn match_route<'a>(
         &self,
         path: &str,
@@ -128,7 +130,9 @@ impl RouteMatcher {
     }
 }
 
-/// Compile a route pattern into a regex
+/// Compiles a route pattern into a regex: a `:name` segment captures one
+/// path segment, a `*name` segment the rest of the path. `None` (logged) for
+/// a pattern that does not compile.
 fn compile_route(index: usize, route: &WebhookRoute) -> Option<CompiledRoute> {
     let mut pattern = String::from("^");
     let mut param_names = Vec::new();
@@ -170,7 +174,8 @@ fn compile_route(index: usize, route: &WebhookRoute) -> Option<CompiledRoute> {
     }
 }
 
-/// Evaluate mapping conditions to find matching mappings
+/// Returns the mappings whose condition matches the request; a mapping
+/// without a condition always matches.
 pub(crate) fn find_matching_mappings<'a>(
     mappings: &'a [WebhookMapping],
     headers: &HashMap<String, String>,
@@ -182,7 +187,9 @@ pub(crate) fn find_matching_mappings<'a>(
         .collect()
 }
 
-/// Evaluate a single mapping condition
+/// Evaluates one mapping condition against a header (case-insensitive name)
+/// or a payload field. Every given test (`equals`, `contains`, `regex`)
+/// must pass.
 fn evaluate_condition(
     condition: Option<&MappingCondition>,
     headers: &HashMap<String, String>,
@@ -244,7 +251,8 @@ fn evaluate_condition(
     true
 }
 
-/// Resolve a dot-separated path in a JSON value
+/// Resolves a dot-separated path (optionally prefixed `payload.`) in a JSON
+/// value; numeric parts index arrays.
 fn resolve_json_path<'a>(value: &'a JsonValue, path: &str) -> Option<&'a JsonValue> {
     // Handle "payload." prefix
     let path = path.strip_prefix("payload.").unwrap_or(path);
@@ -263,7 +271,8 @@ fn resolve_json_path<'a>(value: &'a JsonValue, path: &str) -> Option<&'a JsonVal
     Some(current)
 }
 
-/// Convert Axum method to our HttpMethod enum
+/// Converts an Axum method to the configured [`HttpMethod`]; `None` for an
+/// unsupported method.
 pub(crate) fn convert_method(method: &axum::http::Method) -> Option<HttpMethod> {
     match *method {
         axum::http::Method::GET => Some(HttpMethod::Get),
@@ -275,7 +284,7 @@ pub(crate) fn convert_method(method: &axum::http::Method) -> Option<HttpMethod> 
     }
 }
 
-/// Convert Axum headers to HashMap
+/// Returns the request headers whose values are valid strings, by name.
 pub(crate) fn headers_to_map(headers: &axum::http::HeaderMap) -> HashMap<String, String> {
     headers
         .iter()

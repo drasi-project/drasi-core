@@ -55,6 +55,8 @@ pub struct HttpSourceConfig {
     /// Bounded volatile prefetch; absent disables it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adaptive: Option<AdaptiveBatchSettings>,
+    /// Custom webhook routes; when present they replace the standard event
+    /// routes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub webhooks: Option<WebhookConfig>,
 }
@@ -273,6 +275,7 @@ fn webhooks_option() -> drasi_plugin_sdk::config::Field {
 }
 
 impl HttpSourceConfig {
+    /// Returns the published configuration schema.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
         use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         let mut fields = shared::ingress_options(
@@ -289,12 +292,23 @@ impl HttpSourceConfig {
         Schema::new(fields)
     }
 
+    /// Parses and validates a configuration object.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an unknown key, a wrong type or a value that
+    /// [`Self::validate`] refuses.
     pub fn from_value(value: Value) -> Result<Self> {
         let config: Self = serde_json::from_value(value)?;
         config.validate()?;
         Ok(config)
     }
 
+    /// Checks the ranges and combinations the published schema cannot express.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first invalid setting.
     pub fn validate(&self) -> Result<()> {
         self.listener.validate()?;
         self.ingress()?.validate()?;
@@ -323,11 +337,16 @@ impl HttpSourceConfig {
         Ok(())
     }
 
-    /// Whether custom webhook routes replace the standard event routes.
+    /// Returns whether custom webhook routes replace the standard event routes.
     pub fn webhook_mode(&self) -> bool {
         self.webhooks.is_some()
     }
 
+    /// Returns the shared ingress settings of this source.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the listener's security settings are invalid.
     pub fn ingress(&self) -> Result<IngressConfig> {
         Ok(IngressConfig {
             stream: self.stream.clone(),
@@ -344,6 +363,11 @@ impl HttpSourceConfig {
     /// Refuses unauthenticated exposure on a non-loopback address. `durable`
     /// states whether the source has a durable admission binding, in which
     /// case the token-protected admission routes also admit data.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a route that admits data would be reachable on a
+    /// non-loopback address without `authToken` or `allowUnauthenticated: true`.
     pub fn validate_exposure(&self, durable: bool) -> Result<()> {
         self.listener
             .validate_exposure(!self.webhook_mode() || durable)?;
@@ -364,7 +388,7 @@ impl HttpSourceConfig {
         Ok(())
     }
 
-    /// The shared adaptive settings, validated against `ingressCapacity`.
+    /// Returns the shared adaptive settings, validated against `ingressCapacity`.
     pub(crate) fn adaptive_settings(&self) -> Result<Option<&AdaptiveBatchSettings>> {
         if let Some(adaptive) = &self.adaptive {
             adaptive.validate(BatchLimit::ingress(self.ingress_capacity))?;

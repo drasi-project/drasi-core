@@ -1,8 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Pairs a PostgreSQL source with its coordinated bootstrap providers. The coordinator constructs the source and opens each query's
-//! provider from the same request, so both use one identity, stream,
+//! Pairs a PostgreSQL source with its coordinated bootstrap providers. The
+//! coordinator constructs the source and opens each query's provider from
+//! the same request, so both use one identity, stream,
 //! publication, table selection and managed-slot prefix; nothing is copied
 //! into the provider's configuration.
 
