@@ -186,7 +186,7 @@ impl GrpcReactionConfig {
         )))
     }
 
-    /// The exposed configuration. With an `adaptive` object the fixed
+    /// Returns the exposed configuration. With an `adaptive` object the fixed
     /// `batchSize`/`batchFlushTimeoutMs` fields are omitted, so the value can
     /// be parsed again.
     pub fn to_value(&self) -> Result<Value> {
@@ -289,7 +289,7 @@ impl GrpcReactionConfig {
         Ok(())
     }
 
-    /// The scheme-mapped receiver address.
+    /// Returns the scheme-mapped receiver address.
     pub fn destination(&self) -> Result<Destination> {
         let (scheme, rest) = self
             .endpoint
@@ -324,8 +324,8 @@ impl GrpcReactionConfig {
         }
     }
 
-    /// Configured metadata with lowercase names, validated as gRPC ASCII
-    /// metadata and free of reserved names.
+    /// Returns the configured metadata with lowercase names, validated as gRPC
+    /// ASCII metadata and free of reserved names.
     pub fn normalized_metadata(&self) -> Result<BTreeMap<String, String>> {
         let metadata = normalized_headers(&self.metadata)?;
         for (name, value) in &metadata {
@@ -335,7 +335,8 @@ impl GrpcReactionConfig {
         Ok(metadata)
     }
 
-    /// Secret metadata with lowercase names. Errors never contain values.
+    /// Returns the secret metadata with lowercase names. Errors never contain
+    /// values.
     pub fn secret_headers(&self) -> Result<BTreeMap<String, SecretString>> {
         let mut result = BTreeMap::new();
         for (name, value) in &self.secret_metadata {
@@ -355,7 +356,7 @@ impl GrpcReactionConfig {
         Ok(result)
     }
 
-    /// Lowercase names of every template-rendered metadata entry, validated
+    /// Returns the lowercase names of every template-rendered metadata entry, validated
     /// as gRPC metadata names and free of reserved names.
     fn template_metadata_names(&self) -> Result<std::collections::BTreeSet<String>> {
         let mut names = std::collections::BTreeSet::new();

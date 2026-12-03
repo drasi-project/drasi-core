@@ -34,7 +34,7 @@ pub use drasi_reaction_common::{OperationType, RouteTemplates, TemplateSpec};
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct HttpCallExt {
-    /// URL path (appended to `base_url`) or absolute URL.
+    /// URL path (appended to the base URL) or absolute URL.
     /// Supports Handlebars template syntax.
     #[serde(default)]
     pub url: String,
@@ -53,7 +53,7 @@ pub struct HttpCallExt {
 /// Spec for a single HTTP call: a body template plus URL, method, headers.
 pub type HttpCallSpec = TemplateSpec<HttpCallExt>;
 
-/// Per-query configuration: separate [`HttpCallSpec`] for each operation.
+/// One route: a separate [`HttpCallSpec`] for each operation.
 pub type HttpRoute = RouteTemplates<HttpCallExt>;
 
 /// The HTTP reaction's `outputTemplates`: per-output routes and a default.
@@ -72,7 +72,7 @@ pub struct HttpRouting {
     pub routes: HashMap<String, HttpRoute>,
 }
 
-/// Check the static parts of a call spec: the method, the header names and
+/// Checks the static parts of a call spec: the method, the header names and
 /// every untemplated header value. The templates themselves are compiled by
 /// the reaction with `drasi-template-common`, the same engine that renders them.
 fn validate_call_spec(spec: &HttpCallSpec) -> anyhow::Result<()> {
@@ -93,7 +93,7 @@ fn validate_call_spec(spec: &HttpCallSpec) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Check the static parts of every call spec in a per-query config.
+/// Checks the static parts of every call spec in a route.
 fn validate_route(qc: &HttpRoute) -> anyhow::Result<()> {
     if let Some(spec) = &qc.added {
         validate_call_spec(spec).context("'added' template")?;
@@ -108,7 +108,7 @@ fn validate_route(qc: &HttpRoute) -> anyhow::Result<()> {
 }
 
 impl HttpRouting {
-    /// Check the static parts of every template: each HTTP method, header
+    /// Checks the static parts of every template: each HTTP method, header
     /// name and untemplated header value. Route keys are checked against the
     /// reaction's outputs with `drasi_template_common::routing::validate_routes`,
     /// and template syntax by compiling every template with
@@ -124,8 +124,12 @@ impl HttpRouting {
     }
 }
 
-/// The rule for an HTTP base URL: http or https, with a host, and without a
-/// query string or fragment.
+/// Checks the rule for an HTTP base URL: http or https, with a host, and
+/// without a query string or fragment.
+///
+/// # Errors
+///
+/// Returns an error naming the rule `base_url` breaks.
 pub fn validate_base_url(base_url: &str) -> anyhow::Result<()> {
     let url = Url::parse(base_url).context("invalid URL")?;
     match url.scheme() {
@@ -141,7 +145,11 @@ pub fn validate_base_url(base_url: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The rule for an HTTP `batchEndpoint`: an absolute, untemplated path.
+/// Checks the rule for an HTTP `batchEndpoint`: an absolute, untemplated path.
+///
+/// # Errors
+///
+/// Returns an error naming the rule `endpoint` breaks.
 pub fn validate_batch_endpoint(endpoint: &str) -> anyhow::Result<()> {
     if endpoint.is_empty() {
         anyhow::bail!("must not be empty");

@@ -8,10 +8,12 @@
 //!   optional Handlebars templates. Completion is `Handled`: the destination
 //!   answered a configured success status. Every request carries a stable
 //!   `x-drasi-delivery-id` for deduplication.
-//! * `drasi.network/http-delivery` is an external consumer for the host
-//!   `DeliveryRunner`: it sends each input batch once to a confirming endpoint
-//!   and completes only on an exact `200` echoing the batch identity.
+//! * `drasi.network/http-delivery` is an external delivery reaction: the
+//!   host `DeliveryRunner` hands it each input batch, which it sends once to
+//!   a confirming endpoint, completing only on an exact `200` echoing the
+//!   batch identity.
 //!
+//! Factories: [`HttpReactionFactory`] and [`HttpDeliveryReactionFactory`].
 //! See `DESIGN.md` and `CONFIGURATION.md` in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
@@ -53,14 +55,18 @@ pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const NETWORK_HTTP_REACTION: &str = "drasi.network/http-reaction";
 pub const NETWORK_HTTP_DELIVERY: &str = "drasi.network/http-delivery";
 
-/// Factory for `drasi.network/http-reaction`.
+/// Creates [`NETWORK_HTTP_REACTION`] reactions.
 pub struct HttpReactionFactory;
 
-/// Factory for `drasi.network/http-delivery`.
+/// Creates [`NETWORK_HTTP_DELIVERY`] delivery reactions.
 pub struct HttpDeliveryReactionFactory;
 
-/// The plugin definition exported by the dynamic library. The HTTP reaction is
-/// the first factory.
+/// Returns the plugin definition, linked statically or exported by the
+/// dynamic library. The HTTP reaction is the first factory.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
@@ -90,7 +96,7 @@ fn managed() -> Capabilities {
 }
 
 impl Factory for HttpReactionFactory {
-    /// Inputs do not key delivery on producer identity.
+    /// Describes unkeyed inputs: delivery is not keyed on producer identity.
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
@@ -145,7 +151,7 @@ impl drasi_plugin_sdk::UpdatePlanner for HttpReactionFactory {
 }
 
 impl Factory for HttpDeliveryReactionFactory {
-    /// A consumer that delivers exactly once, keyed on durable producer identity.
+    /// Describes exactly-once inputs keyed on durable producer identity.
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,

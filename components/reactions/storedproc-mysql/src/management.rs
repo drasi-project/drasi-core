@@ -76,7 +76,8 @@ pub fn plan(
     drasi_storedproc_common::reaction::plan::<MySql>(current, proposed, inputs_changed)
 }
 
-/// Pure planning used by the factory and the live instance. The proposed
+/// Assesses an update without side effects; the factory and the live
+/// instance both use it. The proposed
 /// configuration must be valid for the proposed incoming edges.
 pub fn assess(request: &UpdateRequest) -> Result<Assessment> {
     drasi_storedproc_common::update::assess::<MySql>(request)

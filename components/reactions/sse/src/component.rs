@@ -99,7 +99,8 @@ impl Cors {
         }
     }
 
-    /// The `Access-Control-Allow-Origin` value for a request from `origin`.
+    /// Returns the `Access-Control-Allow-Origin` value for a request from
+    /// `origin`.
     fn allow(&self, origin: Option<&HeaderValue>) -> Option<HeaderValue> {
         match self {
             Self::Disabled => None,
@@ -182,7 +183,7 @@ impl Paths {
     }
 
     /// Installs the configured static paths, keeping existing broadcasters.
-    /// A formerly static path becomes an ordinary (prunable) dynamic path.
+    /// A path that is no longer static becomes a prunable dynamic path.
     fn set_statics(&mut self, statics: BTreeSet<String>, capacity: usize) {
         for path in &statics {
             self.entries
@@ -290,7 +291,7 @@ impl SseReaction {
         })
     }
 
-    /// The bound listener address while started.
+    /// Returns the bound listener address while started.
     #[cfg(test)]
     pub(crate) fn local_address(&self) -> Option<SocketAddr> {
         self.running.as_ref().map(|running| running.address)
@@ -315,8 +316,8 @@ impl PluginComponent for SseReaction {
     fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
-    /// Templates, routes, tokens and TLS material are validated at
-    /// construction; there is nothing further to prepare.
+    /// Does nothing: templates, routes, tokens and TLS material are validated
+    /// at construction, and there is nothing further to prepare.
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
         Ok(())
     }
@@ -461,8 +462,8 @@ impl PluginComponent for SseReaction {
         self.running = None;
         outcome
     }
-    /// The reaction owns no persistent or external state: notifications are
-    /// volatile. Erasing disposal therefore removes nothing and is idempotent.
+    /// Does nothing: the reaction owns no persistent or external state, because
+    /// notifications are volatile, so erasing disposal is idempotent.
     async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
         Ok(())
     }
@@ -598,7 +599,14 @@ fn sse_data(payload: String) -> String {
     }
 }
 
-/// The default browser frame an input produces without any route template.
+/// Returns the default browser frame an input produces without any route
+/// template.
+///
+/// # Errors
+///
+/// Returns an error if the input is not a standard graph-change envelope
+/// from a bound output, carries a scheduling control or recovery frame, or
+/// has no changes.
 pub fn sse_payload(input: &InputEnvelope, outputs: &ReactionOutputs) -> Result<Value> {
     let notifications = notifications(input, outputs)?;
     let first = notifications
@@ -616,7 +624,7 @@ pub fn sse_payload(input: &InputEnvelope, outputs: &ReactionOutputs) -> Result<V
     ))
 }
 
-/// Decode standard graph changes from any bound output. The binding names the
+/// Decodes standard graph changes from any bound output. The binding names the
 /// data and no query annotation is read. Patches and identity-only deletes are
 /// sent as such: the browser's row state owns applying them. An envelope
 /// without changes yields none; a scheduling control or recovery frame fails.
@@ -669,7 +677,7 @@ fn percent_decode(value: &str) -> Option<String> {
     String::from_utf8(decoded).ok()
 }
 
-/// The `access_token` query parameter, if present.
+/// Returns the `access_token` query parameter, if present.
 pub(crate) fn query_token(query: Option<&str>) -> Option<String> {
     query?
         .split('&')
@@ -913,7 +921,7 @@ pub(crate) fn events(
     }
 }
 
-/// The HTTP outcome of a failed snapshot read. An absent capability is explicit
+/// Returns the HTTP outcome of a failed snapshot read. An absent capability is explicit
 /// and never an empty snapshot.
 fn snapshot_failure(error: &anyhow::Error) -> (StatusCode, &'static str) {
     use drasi_plugin_sdk::{__host::transport::Failure, abi::status};
@@ -1018,7 +1026,7 @@ async fn snapshot_response(activation: &Activation, alias: String) -> Response {
     response
 }
 
-/// The snapshot as a JSON array of canonical `ADD` changes, each with its real
+/// Streams the snapshot as a JSON array of canonical `ADD` changes, each with its real
 /// identity, element shape and complete `after` image: the same change shape a
 /// live frame carries, so a client applies both with one identity-keyed state.
 /// Pause or Stop ends the body with an error, so the client sees a truncated
@@ -1068,7 +1076,8 @@ fn snapshot_body(
 pub(crate) mod test_support {
     use super::*;
 
-    /// A started-looking activation with no listener, for stream unit tests.
+    /// Returns a started-looking activation with no listener, for stream unit
+    /// tests.
     pub(crate) fn activation(config: &SseReactionConfig) -> Result<Arc<Activation>> {
         let cancel = CancellationToken::new();
         Ok(Arc::new(Activation {

@@ -1,14 +1,18 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `drasi.mysql/storedproc`: MySQL stored-procedure delivery.
+//! MySQL stored-procedure reaction (`drasi.mysql/storedproc`, factory
+//! [`MySqlStoredProcFactory`](type@MySqlStoredProcFactory)).
 //!
-//! An external consumer of the host `DeliveryRunner`. Each operation of an
+//! An external delivery reaction: the host `DeliveryRunner` hands it each
+//! operation. Each operation of an
 //! input runs one rendered `CALL` with positional `?` parameters inside its
 //! own MySQL transaction, which also advances this component's row in a
 //! destination cursor table. The effect and its receipt commit together, so
 //! a retried or replayed operation is not applied twice unless the procedure
-//! ends the transaction itself. See `DESIGN.md` and `CONFIGURATION.md`.
+//! ends the transaction itself. TLS is verified (`sslMode: require`) unless
+//! `sslMode: disable` is chosen; `prefer` is refused. See `DESIGN.md` and
+//! `CONFIGURATION.md` in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -39,17 +43,25 @@ pub use config::MySqlStoredProcConfig;
 pub use drasi_reaction_common::{RouteTemplates, TemplateSpec};
 pub use drasi_storedproc_common::{owner, RenderError};
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// The reaction's factory kind.
 pub const MYSQL_STOREDPROC: &str = "drasi.mysql/storedproc";
 
-/// Factory for `drasi.mysql/storedproc`.
+/// The factory type of [`MYSQL_STOREDPROC`].
 pub type MySqlStoredProcFactory = StoredProcFactory<MySql>;
 /// The factory value, used like a unit struct.
 #[allow(non_upper_case_globals)]
 pub const MySqlStoredProcFactory: MySqlStoredProcFactory = StoredProcFactory::new();
-/// The MySQL stored-procedure consumer (`DeliveryReactionMode::External`).
+/// The MySQL stored-procedure reaction (`DeliveryReactionMode::External`).
 pub type MySqlStoredProcReaction = StoredProcReaction<MySql>;
 
+/// Returns the plugin definition, linked statically or exported by the
+/// dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,

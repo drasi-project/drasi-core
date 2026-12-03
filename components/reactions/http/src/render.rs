@@ -3,7 +3,8 @@
 
 //! Template compilation and rendering. Every template is compiled once, at
 //! construction, by the shared template engine; rendering a change
-//! never falls back to another body, URL or header (D-5).
+//! never falls back to another body, URL or header, so a destination never
+//! receives a request it was not configured for.
 
 use crate::config::HttpRouting;
 use anyhow::{Context, Result};

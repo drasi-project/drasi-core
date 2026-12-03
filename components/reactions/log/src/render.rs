@@ -141,7 +141,8 @@ impl Renderer {
     }
 }
 
-/// Per operation group, by the shared rule (`drasi_template_common::routing`):
+/// Selects what each operation group renders with, by the shared rule
+/// (`drasi_template_common::routing`):
 /// the route named by the full alias, then by its last dotted segment, then
 /// the default template; the first that defines the operation wins, and
 /// none means `Plain`. An empty template is `Plain`. Without an alias only
@@ -177,7 +178,7 @@ pub(crate) fn validate_routes(config: &LogReactionConfig, outputs: &ReactionOutp
     .context("log route does not select any incoming output")
 }
 
-/// The no-template representation of one change context.
+/// Returns the no-template representation of one change context.
 pub(crate) fn format_plain(format: LogFormat, context: &Value) -> Result<String> {
     match format {
         LogFormat::Json => Ok(serde_json::to_string(context)?),
@@ -185,7 +186,7 @@ pub(crate) fn format_plain(format: LogFormat, context: &Value) -> Result<String>
     }
 }
 
-/// Legacy compact form. An image the record does not carry is shown as the
+/// Formats the compact one-line form. An image the record does not carry is shown as the
 /// element identity `{namespace, id}`. A patch that removes properties
 /// appends ` removed [...]`.
 fn format_compact(context: &Value) -> String {

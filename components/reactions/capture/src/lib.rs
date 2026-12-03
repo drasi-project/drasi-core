@@ -1,5 +1,14 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
+
+//! File capture reaction (`drasi.standard/capture`, factory
+//! [`CaptureReactionFactory`]).
+//!
+//! Writes each input envelope as one JSON frame per line to the file at
+//! `path`, truncating it at Start unless `append` is set. An input completes
+//! (`Handled`) once its frame is written and flushed, not synced to disk; a
+//! failed write is cut back to the last complete frame, so a retry never
+//! follows a partial one. See `README.md` in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -23,11 +32,20 @@ use drasi_plugin_sdk::{
 };
 use std::sync::Arc;
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// The reaction's factory kind.
 pub const STANDARD_CAPTURE: &str = "drasi.standard/capture";
 
+/// Creates [`STANDARD_CAPTURE`] reactions.
 pub struct CaptureReactionFactory;
 
+/// Returns the plugin definition, linked statically or exported by the
+/// dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
@@ -41,7 +59,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 drasi_plugin_sdk::export_plugin!(plugin());
 
 impl Factory for CaptureReactionFactory {
-    /// Inputs do not key delivery on producer identity.
+    /// Describes unkeyed inputs: delivery is not keyed on producer identity.
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,

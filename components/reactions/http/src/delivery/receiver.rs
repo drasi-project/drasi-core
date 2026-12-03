@@ -34,8 +34,9 @@ struct Consumer {
 
 /// Reference endpoint with bounded admission and actual completion. Stable IDs
 /// alone do not make a nontransactional handler's external effects once-only.
-/// Shutdown cancels active requests and cleans the runner. Then join the caller's
-/// HTTP server and destination connection driver; this object spawns no worker.
+/// Shutdown cancels active requests and cleans the runner; the caller then
+/// joins its HTTP server and destination connection driver, because this
+/// object spawns no worker.
 pub struct HttpDeliveryEndpoint {
     consumer: Arc<Mutex<Consumer>>,
     admission: Arc<Admission>,

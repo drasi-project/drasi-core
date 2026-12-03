@@ -38,7 +38,7 @@ fn timeouts(config: &MySqlStoredProcConfig) -> Timeouts {
     }
 }
 
-/// The endpoint of `config` with an account.
+/// Returns the endpoint of `config` with an account.
 pub fn endpoint(
     config: &MySqlStoredProcConfig,
     user: String,

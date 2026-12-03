@@ -1,5 +1,15 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
+
+//! Profiler reaction (`drasi.standard/profiler`, factory
+//! [`ProfilerReactionFactory`]).
+//!
+//! Reads the profiling metadata of query output envelopes, keeps a bounded
+//! window of samples (`windowSize`) and reports latency statistics every
+//! `reportIntervalSecs` as `info` records with the `log` target
+//! [`REPORT_TARGET`]. Inputs complete with `Handled`; an input without query
+//! output metadata fails permanently and follows `onPermanentFailure`. See
+//! `README.md` in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -26,11 +36,20 @@ use std::sync::Arc;
 pub use component::REPORT_TARGET;
 pub use config::ProfilerReactionConfig;
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// The reaction's factory kind.
 pub const STANDARD_PROFILER: &str = "drasi.standard/profiler";
 
+/// Creates [`STANDARD_PROFILER`] reactions.
 pub struct ProfilerReactionFactory;
 
+/// Returns the plugin definition, linked statically or exported by the
+/// dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
@@ -44,7 +63,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 drasi_plugin_sdk::export_plugin!(plugin());
 
 impl Factory for ProfilerReactionFactory {
-    /// Inputs do not key delivery on producer identity.
+    /// Describes unkeyed inputs: delivery is not keyed on producer identity.
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,

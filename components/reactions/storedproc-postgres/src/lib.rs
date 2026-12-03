@@ -3,11 +3,14 @@
 
 //! PostgreSQL stored-procedure reaction (`drasi.postgres/storedproc`).
 //!
-//! An external consumer for the host `DeliveryRunner`: every operation's
-//! procedure call commits in one PostgreSQL transaction together with a
-//! per-consumer destination cursor row, so a retried operation whose earlier
-//! attempt committed is recognised and not repeated. See `DESIGN.md` and
-//! `CONFIGURATION.md` in this crate.
+//! An external delivery reaction: the host `DeliveryRunner` hands it each
+//! operation, whose procedure call commits in one PostgreSQL transaction
+//! together with this reaction's destination cursor row, so a retried
+//! operation whose earlier attempt committed is recognised and not repeated.
+//! TLS is verified (`sslMode: require`) unless `sslMode: disable` is chosen;
+//! `prefer` is refused. Factory:
+//! [`PostgresStoredProcFactory`](type@PostgresStoredProcFactory). See
+//! `DESIGN.md` and `CONFIGURATION.md` in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -41,17 +44,25 @@ pub use drasi_postgres_common::storedproc::session::{
 };
 pub use drasi_storedproc_common::{owner, RenderError};
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// The reaction's factory kind.
 pub const POSTGRES_STOREDPROC: &str = "drasi.postgres/storedproc";
 
-/// Factory for `drasi.postgres/storedproc`.
+/// The factory type of [`POSTGRES_STOREDPROC`].
 pub type PostgresStoredProcFactory = StoredProcFactory<Postgres>;
 /// The factory value, used like a unit struct.
 #[allow(non_upper_case_globals)]
 pub const PostgresStoredProcFactory: PostgresStoredProcFactory = StoredProcFactory::new();
-/// The PostgreSQL stored-procedure consumer.
+/// The PostgreSQL stored-procedure reaction (`DeliveryReactionMode::External`).
 pub type PostgresStoredProcReaction = StoredProcReaction<Postgres>;
 
+/// Returns the plugin definition, linked statically or exported by the
+/// dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,

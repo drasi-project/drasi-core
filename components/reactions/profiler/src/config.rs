@@ -38,11 +38,14 @@ pub(crate) fn configuration_definition() -> drasi_plugin_sdk::config::Schema {
     ])
 }
 
+/// A profiler reaction's configuration.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProfilerReactionConfig {
+    /// Number of samples the statistics cover (`windowSize`).
     #[serde(default = "window_size")]
     pub window_size: usize,
+    /// Seconds between reports (`reportIntervalSecs`); positive.
     #[serde(default = "report_interval_secs")]
     pub report_interval_secs: u64,
     /// What the graph does with an input that failed permanently.
@@ -61,6 +64,12 @@ impl Default for ProfilerReactionConfig {
 }
 
 impl ProfilerReactionConfig {
+    /// Parses and validates a configuration object.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an unknown key, a wrong type, or a zero
+    /// `windowSize` or `reportIntervalSecs`.
     pub fn parse(value: serde_json::Value) -> Result<Self> {
         let config: Self = serde_json::from_value(value)?;
         ensure!(config.window_size > 0, "windowSize must be positive");

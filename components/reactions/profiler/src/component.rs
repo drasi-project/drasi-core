@@ -131,8 +131,8 @@ impl PluginComponent for ProfilerReaction {
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
         Ok(self.start_activation(ctx)?)
     }
-    /// The host stops calling `handle` while paused; the report worker also
-    /// stops reporting.
+    /// Pauses the report worker; the host stops calling `handle` while
+    /// paused.
     async fn pause(&mut self, ctx: &PauseContext) -> LifecycleResult {
         match &self.activation {
             Some(activation) => activation.pause(ctx).await,

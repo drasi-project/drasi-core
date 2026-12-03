@@ -20,16 +20,17 @@ use std::collections::HashMap;
 
 /// Output payload mode for the gRPC reaction.
 ///
-/// `canonicalJson` keeps a guide-aligned canonical payload in every
-/// `QueryResultItem.payload` while the protobuf fields continue to expose the
-/// typed gRPC contract. `proto` omits that payload unless a body template is
-/// configured for an item.
+/// `canonicalJson` carries the canonical change JSON in every
+/// `Change.payload`, beside the typed protobuf fields. `proto` omits that
+/// payload unless a body template is configured for the change.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default, utoipa::ToSchema)]
 #[schema(as = reaction::grpc::OutputFormat)]
 #[serde(rename_all = "camelCase")]
 pub enum OutputFormat {
+    /// The canonical change JSON in every `Change.payload` (`canonicalJson`).
     #[default]
     CanonicalJson,
+    /// Typed protobuf fields only, unless a body template applies (`proto`).
     Proto,
 }
 
@@ -37,22 +38,24 @@ pub enum OutputFormat {
 ///
 /// Metadata entries are rendered through Handlebars with the same standard
 /// context as the body template, then merged with top-level request metadata
-/// for the outbound RPC. This lets headers vary per query/operation/row while
-/// preserving the fixed gRPC service endpoint.
+/// for the outbound RPC. This lets headers vary per output, operation and
+/// change while the gRPC service endpoint stays fixed.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct GrpcTemplateExtension {
+    /// Metadata name to Handlebars template.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub metadata: HashMap<String, String>,
 }
 
+/// One route's operation templates with their gRPC metadata templates.
 pub type GrpcRoute = RouteTemplates<GrpcTemplateExtension>;
 
 /// Optional Handlebars-based output template configuration.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct GrpcRouting {
-    /// Default template applied when no per-query override matches.
+    /// Default template applied when no per-output route matches.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_template: Option<GrpcRoute>,
 
@@ -63,7 +66,7 @@ pub struct GrpcRouting {
 
 impl GrpcRouting {
     /// Returns `true` if at least one non-empty template string is configured
-    /// (either in the default template or any per-query route). Used to avoid
+    /// (either in the default template or any route). Used to avoid
     /// allocating a Handlebars engine when no template would ever render.
     pub fn has_renderable_templates(&self) -> bool {
         fn has_nonempty(qc: &GrpcRoute) -> bool {

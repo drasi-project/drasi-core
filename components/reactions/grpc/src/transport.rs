@@ -18,7 +18,7 @@ use tonic::{
 
 pub(crate) type ChangeClient = reaction::change_service_client::ChangeServiceClient<Channel>;
 
-/// The tonic endpoint for a validated configuration: scheme-mapped address,
+/// Builds the tonic endpoint for a validated configuration: scheme-mapped address,
 /// connect timeout, HTTP/2 keepalive and, for TLS endpoints, the bundled
 /// Mozilla roots plus `tlsCaPem`, the optional client identity and server
 /// name. There is no endpoint-wide request timeout: each call carries its own
@@ -53,7 +53,8 @@ pub(crate) fn endpoint(config: &GrpcReactionConfig) -> Result<Endpoint> {
     Ok(endpoint)
 }
 
-/// A client over `channel` with the configured message limits and compression.
+/// Returns a client over `channel` with the configured message limits and
+/// compression.
 pub(crate) fn client(channel: Channel, config: &GrpcReactionConfig) -> ChangeClient {
     let client = ChangeClient::new(channel)
         .max_encoding_message_size(config.max_request_bytes)
@@ -125,7 +126,8 @@ pub(crate) fn classify(status: &Status) -> Failure {
     }
 }
 
-/// A receiver-requested retry delay, if the response metadata carries one.
+/// Returns a receiver-requested retry delay, if the response metadata
+/// carries one.
 pub(crate) fn requested_delay(metadata: &tonic::metadata::MetadataMap) -> Option<Duration> {
     let text = |name: &str| metadata.get(name).and_then(|value| value.to_str().ok());
     if let Some(millis) = text("grpc-retry-pushback-ms").and_then(|v| v.trim().parse::<u64>().ok())

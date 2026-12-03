@@ -69,7 +69,7 @@ pub struct HttpDeliveryConfig {
 }
 
 impl HttpDeliveryConfig {
-    /// Field descriptions, defaults and ranges published to hosts.
+    /// Returns the field descriptions, defaults and ranges published to hosts.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
         use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         // Constant declarations; `metadata_is_valid` proves they are accepted.
@@ -250,7 +250,7 @@ impl PluginComponent for HttpDeliveryReaction {
         self.paused = false;
         Ok(())
     }
-    /// Host-driven: the runner calls no handler while paused (D-6).
+    /// Does nothing: the runner calls no handler while paused.
     async fn pause(&mut self, _ctx: &PauseContext) -> LifecycleResult {
         self.paused = true;
         Ok(())

@@ -1,16 +1,16 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Output templates, compiled once at construction by the shared native
-//! template engine (strict, unescaped, shared helper set).
+//! Output templates, compiled once at construction by the shared template
+//! engine in `drasi-template-common` (strict, unescaped, shared helper set).
 //!
 //! Routing is the shared rule (`drasi_template_common::routing`), which route
 //! validation also uses: the output alias, then the alias's last dotted
 //! segment, then `defaultTemplate`; a route that has no template for the
 //! operation falls through to the next candidate, and the first that
-//! configures it wins, even with an empty body. Unlike the legacy renderer, a render
-//! failure is an error for the caller's failure policy, never a silent
-//! fallback to the canonical payload (D-5).
+//! configures it wins, even with an empty body. A render failure is an error
+//! for the caller's failure policy, never a silent fallback to the canonical
+//! payload, so a receiver never gets a payload shape it did not configure.
 
 use crate::config::{GrpcRoute, GrpcRouting};
 use anyhow::{Context, Result};

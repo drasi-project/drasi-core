@@ -158,7 +158,8 @@ const DELIVERY_ID_RANGE_BYTES: usize = 4 * 20 + 3;
 /// key and value tags and length prefixes).
 const METADATA_ENTRY_FRAMING_BYTES: usize = 8;
 
-/// Upper bound on the encoded `x-drasi-delivery-id` map entry for a key.
+/// Returns an upper bound on the encoded `x-drasi-delivery-id` map entry for
+/// a key.
 fn delivery_id_bytes(key: &ChangeBatchKey) -> usize {
     DELIVERY_ID_HEADER.len()
         + key.component.as_str().len()
@@ -541,7 +542,8 @@ pub(crate) fn plan(current: &GrpcReactionConfig, proposed: &GrpcReactionConfig) 
     planner.assessment()
 }
 
-/// Pure planning used by the factory and the live instance. A change to the
+/// Assesses an update without side effects; the factory and the live
+/// instance both use it. A change to the
 /// bound inputs replaces the component.
 pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
     ensure_same_component(request)?;
@@ -580,8 +582,8 @@ impl PluginComponent for GrpcReaction {
     fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
-    /// Templates, metadata, TLS material and routes were compiled and
-    /// validated at construction; nothing is contacted.
+    /// Does nothing: templates, metadata, TLS material and routes were
+    /// compiled and validated at construction, and nothing is contacted.
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
         Ok(())
     }
@@ -608,7 +610,7 @@ impl PluginComponent for GrpcReaction {
         self.paused = false;
         Ok(())
     }
-    /// Host-driven: the reaction owns no worker. The host calls no `handle`
+    /// Does nothing: the reaction owns no worker. The host calls no `handle`
     /// while paused and settles the in-flight one (whose retries are bounded
     /// by `retryBudgetMs`) before Pause completes.
     async fn pause(&mut self, _ctx: &PauseContext) -> LifecycleResult {
@@ -627,8 +629,8 @@ impl PluginComponent for GrpcReaction {
         self.paused = false;
         Ok(())
     }
-    /// The reaction owns no destination-side state; `Preserve` and `Erase` are
-    /// idempotent no-ops.
+    /// Does nothing: the reaction owns no destination-side state, so
+    /// `Preserve` and `Erase` are idempotent no-ops.
     async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
         Ok(())
     }

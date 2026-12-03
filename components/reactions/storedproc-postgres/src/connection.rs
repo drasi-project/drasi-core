@@ -44,12 +44,12 @@ impl PgConnector {
         }
     }
 
-    /// Settings read per connection (in-place updates).
+    /// Replaces the settings read per connection (in-place updates).
     pub fn set_config(&mut self, config: PostgresStoredProcConfig) {
         self.config = config;
     }
 
-    /// One connection attempt, bounded by `connectTimeoutMs`.
+    /// Makes one connection attempt, bounded by `connectTimeoutMs`.
     async fn open(&self) -> Result<(Client, Driver), ConnectError> {
         let config = &self.config;
         let mut settings = tokio_postgres::Config::new();
@@ -114,8 +114,9 @@ impl Connector for PgConnector {
     }
 }
 
-/// rustls with the ring provider, verifying the server against the system
-/// roots plus `tlsCaPem` and presenting the configured client identity.
+/// Builds the TLS connector: rustls with the ring provider, verifying the
+/// server against the system roots plus `tlsCaPem` and presenting the
+/// configured client identity.
 fn tls_connector(config: &PostgresStoredProcConfig) -> anyhow::Result<MakeRustlsConnect> {
     Ok(MakeRustlsConnect::new(
         config

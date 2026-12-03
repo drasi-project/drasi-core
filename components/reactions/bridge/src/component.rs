@@ -60,12 +60,13 @@ impl BridgeReaction {
         })
     }
 
-    /// The link's read-only control lane while started.
+    /// Returns the link's read-only control lane while started.
     pub fn control(&self) -> Option<BridgeControl> {
         self.client.as_ref().map(Client::control)
     }
 
-    /// Local evidence only: a receipt proves receiver admission, never graph drain.
+    /// Returns the last receipt: local evidence only, which proves receiver
+    /// admission, never graph drain.
     pub fn last_receipt(&self) -> Option<&Receipt> {
         self.state
             .as_ref()
@@ -142,8 +143,8 @@ impl PluginComponent for BridgeReaction {
         Ok(serde_json::to_value(&self.config)?)
     }
 
-    /// Configuration parsing validated the TLS recipe; nothing waits for
-    /// the Host.
+    /// Does nothing: configuration parsing validated the TLS recipe, and
+    /// nothing waits for the Host.
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
         Ok(())
     }
@@ -169,8 +170,8 @@ impl PluginComponent for BridgeReaction {
         Ok(())
     }
 
-    /// The Host calls no `handle` while paused and lets the one in flight
-    /// settle first; the reaction has no worker of its own.
+    /// Does nothing: the Host calls no `handle` while paused and lets the one
+    /// in flight settle first, and the reaction has no worker of its own.
     async fn pause(&mut self, _ctx: &PauseContext) -> LifecycleResult {
         Ok(())
     }
@@ -182,7 +183,7 @@ impl PluginComponent for BridgeReaction {
         Ok(())
     }
 
-    /// Erase removes the durable sender mapping, idempotently; a volatile
+    /// Under `Erase`, removes the durable sender mapping, idempotently; a volatile
     /// sender owns nothing. The SDK disposes only a stopped reaction, whose
     /// Stop already released the mapping.
     async fn dispose(&mut self, ctx: &DisposeContext) -> LifecycleResult {

@@ -132,7 +132,8 @@ pub(crate) fn plan(
     Assessment::supported(boundary, ComponentUpdateData::Preserve)
 }
 
-/// Pure planning used by the factory and the live instance. The proposed
+/// Assesses an update without side effects; the factory and the live
+/// instance both use it. The proposed
 /// configuration is validated as construction would validate it: against
 /// the proposed inputs when the request carries them, otherwise templates
 /// only.
@@ -181,8 +182,8 @@ impl PluginComponent for LogReaction {
         Some(self)
     }
 
-    /// Templates, helpers and routes were validated at construction; there
-    /// is nothing to bind.
+    /// Does nothing: templates, helpers and routes were validated at
+    /// construction, and there is nothing to bind.
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
         Ok(())
     }

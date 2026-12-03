@@ -119,6 +119,12 @@ impl SseReactionConfig {
     }
 
     /// Parses and validates a configuration, including the exposure rule.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an unknown key, a wrong type, an invalid value or
+    /// an unauthenticated non-loopback listener without
+    /// `allowUnauthenticated: true`.
     pub fn parse(value: Value) -> Result<Self> {
         if let Some(routes) = value.get("routes").and_then(Value::as_object) {
             for config in routes.values() {
@@ -167,7 +173,7 @@ impl SseReactionConfig {
         Ok(())
     }
 
-    /// Checks that depend on the incoming edges: routes must name an output of
+    /// Runs the checks that depend on the incoming edges: routes must name an output of
     /// this reaction.
     pub(crate) fn validate_outputs(&self, outputs: &ReactionOutputs) -> Result<()> {
         SseRenderer::validate_routes(self.routes.keys(), outputs.aliases())
@@ -199,7 +205,8 @@ pub(crate) fn valid_path(path: &str) -> bool {
         && !path.starts_with("/snapshot/")
 }
 
-/// `["*"]` alone, or distinct `http(s)://host[:port]` origins without a path.
+/// Checks the CORS origins: `["*"]` alone, or distinct
+/// `http(s)://host[:port]` origins without a path.
 fn validate_cors(origins: &[String]) -> Result<()> {
     ensure!(
         origins.len() <= MAX_CORS_ORIGINS,
@@ -325,7 +332,8 @@ pub(crate) fn plan(current: &SseReactionConfig, proposed: &SseReactionConfig) ->
     planner.assessment()
 }
 
-/// Pure planning used by the factory and the live instance. A change to the
+/// Assesses an update without side effects; the factory and the live
+/// instance both use it. A change to the
 /// incoming edges or aliases replaces the component; an invalid proposal is
 /// an error, never an implicit Replace.
 pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {

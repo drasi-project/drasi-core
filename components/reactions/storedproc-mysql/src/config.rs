@@ -81,7 +81,7 @@ pub struct MySqlStoredProcConfig {
     #[serde(default)]
     pub password: SecretString,
     /// Verified TLS (`require`, the default) or plaintext (`disable`), which
-    /// is refused for a non-loopback host unless `allow_remote_plaintext` is
+    /// is refused for a non-loopback host unless `allowRemotePlaintext` is
     /// set. `prefer` is refused.
     #[serde(default = "default_ssl_mode")]
     pub ssl_mode: TlsMode,
@@ -247,7 +247,7 @@ impl MySqlStoredProcConfig {
         Ok(())
     }
 
-    /// Every configured, nonempty command template.
+    /// Returns every configured, nonempty command template.
     pub fn templates(&self) -> impl Iterator<Item = &str> {
         self.located_templates()
             .into_iter()
@@ -255,7 +255,7 @@ impl MySqlStoredProcConfig {
             .filter(|template| !template.trim().is_empty())
     }
 
-    /// Every configured template with a description of where it is.
+    /// Returns every configured template with a description of where it is.
     pub fn located_templates(&self) -> Vec<(String, &str)> {
         let mut routes: Vec<_> = self.routes.iter().collect();
         routes.sort_by(|left, right| left.0.cmp(right.0));
@@ -276,7 +276,7 @@ impl MySqlStoredProcConfig {
             .collect()
     }
 
-    /// Checks that depend on the incoming edges: every route must name an
+    /// Runs the checks that depend on the incoming edges: every route must name an
     /// output of this reaction.
     pub fn validate_outputs(&self, outputs: &ReactionOutputs) -> Result<()> {
         drasi_template_common::routing::validate_routes(
@@ -286,7 +286,7 @@ impl MySqlStoredProcConfig {
         Ok(())
     }
 
-    /// The template for an output alias and operation, by the shared rule:
+    /// Returns the template for an output alias and operation, by the shared rule:
     /// the alias route, then its last dotted segment, then the default. The
     /// first configured template wins, even an empty one, which calls
     /// nothing.
@@ -300,7 +300,7 @@ impl MySqlStoredProcConfig {
         .map(|template| template.template.as_str())
     }
 
-    /// The client TLS settings ([`ClientTls`]).
+    /// Returns the client TLS settings ([`ClientTls`]).
     pub fn client_tls(&self) -> ClientTls {
         ClientTls::new(
             self.tls_ca_pem.as_deref(),
@@ -311,18 +311,18 @@ impl MySqlStoredProcConfig {
         )
     }
 
-    /// The validated cursor table (`table` lives in `database`).
+    /// Returns the validated cursor table (`table` lives in `database`).
     pub fn progress(&self) -> Result<session::ProgressTable> {
         session::ProgressTable::parse(&self.progress_table)
     }
 }
 
-/// The default `sslMode`: verified TLS.
+/// Returns the default `sslMode`: verified TLS.
 fn default_ssl_mode() -> TlsMode {
     TlsMode::Require
 }
 
-/// Field descriptions, defaults and ranges published to hosts.
+/// Returns the field descriptions, defaults and ranges published to hosts.
 pub fn definition() -> drasi_plugin_sdk::config::Schema {
     use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
     use serde_json::json;

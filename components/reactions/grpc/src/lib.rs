@@ -10,7 +10,8 @@
 //! and replays. Plaintext, TLS and mutual TLS endpoints are supported; the
 //! connection is lazy unless `requireConnectedAtStart` is set.
 //!
-//! See `DESIGN.md` and `CONFIGURATION.md` in this crate.
+//! Factory: [`GrpcReactionFactory`]. See `DESIGN.md` and `CONFIGURATION.md`
+//! in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -45,10 +46,15 @@ pub use drasi_network_common::proto;
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const NETWORK_GRPC_REACTION: &str = "drasi.network/grpc-reaction";
 
-/// Factory for `drasi.network/grpc-reaction`.
+/// Creates [`NETWORK_GRPC_REACTION`] reactions.
 pub struct GrpcReactionFactory;
 
-/// The plugin definition exported by the dynamic library.
+/// Returns the plugin definition, linked statically or exported by the
+/// dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
@@ -62,7 +68,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 drasi_plugin_sdk::export_plugin!(plugin());
 
 impl Factory for GrpcReactionFactory {
-    /// Inputs do not key delivery on producer identity.
+    /// Describes unkeyed inputs: delivery is not keyed on producer identity.
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,

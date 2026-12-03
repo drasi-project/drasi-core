@@ -1,11 +1,13 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Bridge reaction plugin (`drasi.bridge/reaction`): the sending endpoint of an
-//! inter-instance bridge link. Each input is one admission at the receiver.
-//! A durable sender keeps its sender mapping in a synced file it owns under
+//! Bridge reaction plugin (`drasi.bridge/reaction`, factory
+//! [`BridgeReactionFactory`]): the sending endpoint of an inter-instance
+//! bridge link. Each input is one admission at the receiver. A durable sender
+//! keeps its sender mapping in a synced file it owns under
 //! `mappingDirectory`, so a replayed input resolves to the same receiver
-//! sequence and is never admitted twice.
+//! sequence and is never admitted twice. See `README.md` in this crate;
+//! configuration, transports and TLS are described in `drasi-bridge-common`.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -37,12 +39,18 @@ pub use drasi_bridge_common::{
     Receipt, TlsRecipeKind, TlsResourceRecipe, TlsRole, Transport, BRIDGE_REACTION,
 };
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 
-/// Factory for `drasi.bridge/reaction`.
+/// Creates [`BRIDGE_REACTION`] reactions.
 pub struct BridgeReactionFactory;
 
-/// The plugin definition, linked statically or exported by the library.
+/// Returns the plugin definition, linked statically or exported by the
+/// library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
@@ -56,7 +64,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 drasi_plugin_sdk::export_plugin!(plugin());
 
 impl Factory for BridgeReactionFactory {
-    /// A durable sender keys its mapping on the producer's restart-stable
+    /// Describes the input: a durable sender keys its mapping on the producer's restart-stable
     /// identity and requires exactly-once input; a volatile sender is
     /// unkeyed.
     fn describe(&self, request: &DescribeRequest) -> anyhow::Result<ComponentDescription> {

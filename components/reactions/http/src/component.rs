@@ -445,7 +445,8 @@ pub(crate) fn plan(
     planner.assessment()
 }
 
-/// Pure planning used by the factory and the live instance. The proposed
+/// Assesses an update without side effects; the factory and the live
+/// instance both use it. The proposed
 /// configuration must be valid for the proposed incoming edges.
 pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
     ensure_same_component(request)?;
@@ -476,8 +477,8 @@ impl PluginComponent for HttpReaction {
     fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
-    /// Templates, headers, TLS material and routes were validated at
-    /// construction; nothing is bound here.
+    /// Does nothing: templates, headers, TLS material and routes were
+    /// validated at construction, and nothing is bound here.
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
         nothing_to_do()
     }
@@ -501,9 +502,9 @@ impl PluginComponent for HttpReaction {
         self.paused = false;
         Ok(())
     }
-    /// The reaction has no worker of its own: the host stops calling `handle`
-    /// and waits for the in-flight one before Pause completes (D-6). Pause
-    /// marks the in-place update boundary.
+    /// Does nothing: the reaction has no worker of its own, and the host stops
+    /// calling `handle` and waits for the in-flight one before Pause completes.
+    /// Pause marks the in-place update boundary.
     async fn pause(&mut self, _ctx: &PauseContext) -> LifecycleResult {
         self.paused = true;
         Ok(())
@@ -520,8 +521,8 @@ impl PluginComponent for HttpReaction {
         self.paused = false;
         Ok(())
     }
-    /// The reaction owns no external state, so `Erase` is an idempotent no-op
-    /// (D-1). Any client left by an unfinished stop is dropped.
+    /// Drops any client left by an unfinished stop. The reaction owns no
+    /// external state, so `Erase` is an idempotent no-op.
     async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
         self.client = None;
         Ok(())

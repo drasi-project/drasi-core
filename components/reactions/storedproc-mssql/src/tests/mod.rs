@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Database-free tests. Live SQL Server qualification is deferred (CW-78);
+//! Database-free tests; the reaction has no live SQL Server suite yet, and
 //! the shared cursor protocol runs against an in-memory session in
 //! `drasi_storedproc_common::conformance`.
 

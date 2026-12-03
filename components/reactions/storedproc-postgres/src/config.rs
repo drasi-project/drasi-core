@@ -71,7 +71,7 @@ impl CommandRoute {
     }
 }
 
-/// The default `sslMode`: verified TLS.
+/// Returns the default `sslMode`: verified TLS.
 fn default_ssl_mode() -> TlsMode {
     TlsMode::Require
 }
@@ -115,7 +115,7 @@ pub struct PostgresStoredProcConfig {
     #[serde(default, skip_serializing_if = "SecretString::is_empty")]
     pub password: SecretString,
     /// Verified TLS (`require`, the default) or plaintext (`disable`), which
-    /// is refused for a non-loopback host unless `allow_remote_plaintext` is
+    /// is refused for a non-loopback host unless `allowRemotePlaintext` is
     /// set. `prefer` is refused.
     #[serde(default = "default_ssl_mode")]
     pub ssl_mode: TlsMode,
@@ -168,7 +168,7 @@ fn command_schema() -> Value {
 }
 
 impl PostgresStoredProcConfig {
-    /// Field descriptions, defaults and ranges published to hosts.
+    /// Returns the field descriptions, defaults and ranges published to hosts.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
         use drasi_plugin_sdk::contracts::ConfigurationConstraint as Constraint;
         use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
@@ -255,7 +255,7 @@ impl PostgresStoredProcConfig {
         Ok(())
     }
 
-    /// Every configured template with a description of where it is.
+    /// Returns every configured template with a description of where it is.
     pub fn templates(&self) -> Vec<(String, &str)> {
         self.routes
             .iter()
@@ -273,7 +273,8 @@ impl PostgresStoredProcConfig {
             .collect()
     }
 
-    /// The shared rule (`drasi_template_common::routing`): full alias, then
+    /// Returns the template for an output alias and operation, by the shared
+    /// rule (`drasi_template_common::routing`): full alias, then
     /// its last dotted segment, then the default, per operation. The first
     /// configured spec wins, even an empty one, which calls nothing.
     pub fn template(&self, alias: &str, operation: OperationType) -> Option<&str> {
@@ -286,7 +287,7 @@ impl PostgresStoredProcConfig {
         .map(|spec| spec.template.as_str())
     }
 
-    /// Checks that depend on the incoming edges: every route must name an
+    /// Runs the checks that depend on the incoming edges: every route must name an
     /// output of this reaction.
     pub fn validate_outputs(&self, outputs: &ReactionOutputs) -> Result<()> {
         drasi_template_common::routing::validate_routes(
@@ -296,7 +297,7 @@ impl PostgresStoredProcConfig {
         Ok(())
     }
 
-    /// The client TLS settings ([`ClientTls`]).
+    /// Returns the client TLS settings ([`ClientTls`]).
     pub fn client_tls(&self) -> ClientTls {
         ClientTls::new(
             self.tls_ca_pem.as_deref(),
@@ -315,7 +316,7 @@ impl PostgresStoredProcConfig {
         Duration::from_millis(self.command_timeout_ms)
     }
 
-    /// The client-side bound on one command: the server timeout plus a grace
+    /// Returns the client-side bound on one command: the server timeout plus a grace
     /// so the server's own cancellation (a clean rollback) normally wins.
     pub fn client_command_timeout(&self) -> Duration {
         self.command_timeout() + Duration::from_secs(5)

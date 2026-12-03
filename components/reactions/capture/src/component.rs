@@ -225,7 +225,7 @@ mod tests {
 
     /// A write cancelled midway through a frame (as by Abort or a deadline)
     /// leaves no partial frame in front of the redelivered input, and a
-    /// restart in append mode drops a partial tail left by a crash (CPA-1).
+    /// restart in append mode drops a partial tail left by a crash.
     #[tokio::test(flavor = "multi_thread")]
     async fn interrupted_writes_never_leave_a_partial_frame() -> anyhow::Result<()> {
         let directory = std::env::temp_dir().join(format!("capture-{}", std::process::id()));

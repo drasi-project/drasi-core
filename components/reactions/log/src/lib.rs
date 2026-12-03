@@ -4,7 +4,7 @@
 //! Log reaction plugin (`drasi.standard/log`).
 //!
 //! Renders each standard graph change with a per-output Handlebars template
-//! (or as JSON / the legacy compact form) and emits it to the host's logger
+//! (or as JSON or a compact one-line form) and emits it to the host's logger
 //! (through the SDK's logging bridge when loaded as a library), stdout or
 //! stderr. Each input completes (`Handled`) only after all of its lines were
 //! emitted and, for stdout/stderr, flushed by a writer thread, so a blocked
@@ -12,7 +12,8 @@
 //! at construction; render failures follow an explicit `fallback` or `strict`
 //! policy; most settings update in place.
 //!
-//! See `DESIGN.md` and `CONFIGURATION.md` in this crate.
+//! Factory: [`LogReactionFactory`]. See `DESIGN.md` and `CONFIGURATION.md`
+//! in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -45,10 +46,15 @@ pub use config::LogReactionConfig;
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const STANDARD_LOG: &str = "drasi.standard/log";
 
-/// Factory for `drasi.standard/log`.
+/// Creates [`STANDARD_LOG`] reactions.
 pub struct LogReactionFactory;
 
-/// The plugin definition exported by the dynamic library.
+/// Returns the plugin definition, linked statically or exported by the
+/// dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
@@ -62,7 +68,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 drasi_plugin_sdk::export_plugin!(plugin());
 
 impl Factory for LogReactionFactory {
-    /// Inputs do not key delivery on producer identity.
+    /// Describes unkeyed inputs: delivery is not keyed on producer identity.
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,

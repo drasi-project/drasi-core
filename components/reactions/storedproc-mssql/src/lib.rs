@@ -3,14 +3,17 @@
 
 //! SQL Server stored-procedure reaction (`drasi.mssql/storedproc`).
 //!
-//! An external consumer of the host `DeliveryRunner`: each operation runs in
+//! An external delivery reaction: the host `DeliveryRunner` hands it each
+//! operation, which runs in
 //! its own SQL Server transaction that executes the rendered procedure call
 //! and advances this reaction's destination cursor row, so an operation commits
 //! exactly once when the procedure does not commit on its own. Templates are
 //! parameter-only: every value is bound as `@P1…@Pn`.
 //!
-//! See `DESIGN.md` and `CONFIGURATION.md` in this crate. Live SQL Server
-//! qualification is deferred (CW-78).
+//! TDS encryption is `required` by default. Factory:
+//! [`MsSqlStoredProcFactory`](type@MsSqlStoredProcFactory). See `DESIGN.md`
+//! and `CONFIGURATION.md` in this crate. The reaction has not yet been
+//! qualified against a live SQL Server.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -42,17 +45,26 @@ pub use drasi_mssql_common::storedproc::session::create_table_sql;
 pub use drasi_reaction_common::{OperationType, RouteTemplates, TemplateSpec};
 pub use drasi_storedproc_common::{owner, RenderError};
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// The reaction's factory kind.
 pub const MSSQL_STOREDPROC: &str = "drasi.mssql/storedproc";
 
-/// Factory for `drasi.mssql/storedproc`.
+/// The factory type of [`MSSQL_STOREDPROC`].
 pub type MsSqlStoredProcFactory = StoredProcFactory<MsSql>;
 /// The factory value, used like a unit struct.
 #[allow(non_upper_case_globals)]
 pub const MsSqlStoredProcFactory: MsSqlStoredProcFactory = StoredProcFactory::new();
-/// The SQL Server stored-procedure consumer.
+/// The SQL Server stored-procedure reaction
+/// (`DeliveryReactionMode::External`).
 pub type MsSqlStoredProcReaction = StoredProcReaction<MsSql>;
 
+/// Returns the plugin definition, linked statically or exported by the
+/// dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,

@@ -11,8 +11,8 @@
 //!   `trustServerCertificate`, `tlsCaPem`, `hostNameInCertificate`: the
 //!   login and transport are established at start.
 //! * **Recreate (Replace):** `outputs` and a change to the bound inputs: the
-//!   route aliases and delivery streams change, which is not a live update
-//!   (CW-94); `deliveryGuarantee` and `onPermanentFailure`: both are declared
+//!   route aliases and delivery streams change, which is not a live update;
+//!   `deliveryGuarantee` and `onPermanentFailure`: both are declared
 //!   in the description the graph checks.
 //! * **Unsupported:** `host`, `port`, `database`, `progressTable` and the
 //!   graph identity. They locate the destination cursor (the graph identity
@@ -56,7 +56,7 @@ pub const FIELD_BOUNDARIES: [(&str, Option<UpdateBoundary>); 20] = [
     ("inputs", Some(UpdateBoundary::Replace)),
 ];
 
-/// Whether an in-place update must replace the idle connection.
+/// Returns whether an in-place update must replace the idle connection.
 pub(crate) fn changes_connection_settings(
     current: &MsSqlStoredProcConfig,
     proposed: &MsSqlStoredProcConfig,
@@ -106,7 +106,11 @@ pub fn plan(
     drasi_storedproc_common::reaction::plan::<MsSql>(current, proposed, inputs_changed)
 }
 
-/// Pure assessment of a host update request.
+/// Assesses a host update request without side effects.
+///
+/// # Errors
+///
+/// Returns an error if either configuration is invalid.
 pub fn assess(request: &UpdateRequest) -> Result<Assessment> {
     drasi_storedproc_common::update::assess::<MsSql>(request)
 }

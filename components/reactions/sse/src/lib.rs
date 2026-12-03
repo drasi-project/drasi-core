@@ -1,9 +1,14 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `drasi.network/sse-reaction`: a ComputationGraph reaction that serves
-//! volatile graph-change notifications to browsers over Server-Sent Events,
-//! with optional output-snapshot reads. See DESIGN.md and CONFIGURATION.md.
+//! SSE reaction plugin (`drasi.network/sse-reaction`, factory
+//! [`SseReactionFactory`]).
+//!
+//! Serves volatile graph-change notifications to browsers over Server-Sent
+//! Events, with optional output-snapshot reads. Inputs complete with
+//! `Accepted`: a frame is broadcast to the subscribers connected at that
+//! moment and is not retained. See `DESIGN.md` and `CONFIGURATION.md` in this
+//! crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -36,13 +41,16 @@ pub use component::sse_payload;
 pub use config::SseReactionConfig;
 pub use routing::{SseExtension, SseRoute};
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// The reaction's factory kind.
 pub const NETWORK_SSE_REACTION: &str = "drasi.network/sse-reaction";
 
+/// Creates [`NETWORK_SSE_REACTION`] reactions.
 pub struct SseReactionFactory;
 
 impl Factory for SseReactionFactory {
-    /// Inputs do not key delivery on producer identity.
+    /// Describes unkeyed inputs: delivery is not keyed on producer identity.
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
@@ -105,6 +113,12 @@ impl drasi_plugin_sdk::UpdatePlanner for SseReactionFactory {
     }
 }
 
+/// Returns the plugin definition, linked statically or exported by the
+/// dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,

@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! In-crate tests: a recording HTTP destination, the reaction conformance kit,
-//! delivery semantics, and the delivery consumer.
+//! delivery semantics, and the delivery reaction.
 
 mod delivery_reaction;
 mod reaction;

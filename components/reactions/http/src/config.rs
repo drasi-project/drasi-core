@@ -29,11 +29,11 @@ pub const DEFAULT_MAX_BATCH_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_BATCH_BYTES: usize = 64 * 1024 * 1024;
 /// Default and upper bound on one rendered request body.
 pub const MAX_REQUEST_BYTES: usize = 32 * 1024 * 1024;
-/// Default TCP and TLS connection deadline.
+/// Default TCP and TLS connection deadline, in milliseconds.
 pub const DEFAULT_CONNECT_TIMEOUT_MS: u64 = 10_000;
-/// Idle pooled connections are closed after this long (legacy parity).
+/// Default milliseconds after which an idle pooled connection is closed.
 pub const DEFAULT_POOL_IDLE_TIMEOUT_MS: u64 = 90_000;
-/// Idle pooled connections kept per host (legacy parity).
+/// Default number of idle pooled connections kept per host.
 pub const DEFAULT_POOL_MAX_IDLE_PER_HOST: usize = 10;
 /// Upper bound on `poolMaxIdlePerHost`.
 pub const MAX_POOL_IDLE_PER_HOST: usize = 1024;
@@ -141,7 +141,7 @@ pub struct HttpReactionConfig {
 }
 
 impl HttpReactionConfig {
-    /// Field descriptions, defaults and ranges published to hosts.
+    /// Returns the field descriptions, defaults and ranges published to hosts.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
         use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         use serde_json::json;
@@ -174,6 +174,11 @@ impl HttpReactionConfig {
 
     /// Deserializes and validates everything that does not depend on the
     /// graph's incoming edges, including template compilation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an unknown key, a wrong type, an invalid value or
+    /// a template that does not compile.
     pub fn parse(value: Value) -> Result<Self> {
         drasi_network_common::config::validate_output_templates(
             &value,
@@ -299,8 +304,9 @@ impl HttpReactionConfig {
         }
     }
 
-    /// Template headers may not name reserved headers, and static template
-    /// URLs must resolve on the base origin (HS-07).
+    /// Checks that template headers name no reserved header and that static
+    /// template URLs resolve on the base origin, so a template cannot redirect
+    /// a delivery to another host.
     fn validate_template_destinations(&self, base_url: &str) -> Result<()> {
         let Some(templates) = &self.output_templates else {
             return Ok(());
@@ -330,7 +336,7 @@ impl HttpReactionConfig {
         Ok(())
     }
 
-    /// Checks that depend on the incoming edges: template routes must name
+    /// Runs the checks that depend on the incoming edges: template routes must name
     /// an output of this reaction, fully or by its last dotted segment (the rule
     /// changes are routed with).
     pub fn validate_outputs(&self, outputs: &ReactionOutputs) -> Result<()> {
@@ -342,7 +348,7 @@ impl HttpReactionConfig {
         Ok(())
     }
 
-    /// The base of the default destination, template URLs and
+    /// Returns the base of the default destination, template URLs and
     /// `batchEndpoint`: `baseUrl` without a trailing `/`, or the origin of
     /// `url`.
     pub fn base_url(&self) -> Result<String> {
@@ -354,7 +360,7 @@ impl HttpReactionConfig {
         })
     }
 
-    /// Validated-on-parse client TLS settings.
+    /// Returns the client TLS settings, validated when parsed.
     pub fn client_tls(&self) -> ClientTls {
         ClientTls {
             ca_pem: self.tls_ca_pem.clone(),
@@ -363,7 +369,7 @@ impl HttpReactionConfig {
         }
     }
 
-    /// The retry bounds for one delivery.
+    /// Returns the retry bounds for one delivery.
     pub fn retry_policy(&self) -> RetryPolicy {
         RetryPolicy {
             max_retries: self.max_retries,
@@ -372,8 +378,8 @@ impl HttpReactionConfig {
     }
 }
 
-/// An absolute http(s) URL with a host and no credentials, query or fragment
-/// on a base URL.
+/// Parses `value` as an absolute http(s) URL with a host and no
+/// credentials or fragment; `field` names it in the error.
 pub(crate) fn check_url(value: &str, field: &str) -> Result<reqwest::Url> {
     let url = reqwest::Url::parse(value).with_context(|| format!("{field} is not a URL"))?;
     ensure!(

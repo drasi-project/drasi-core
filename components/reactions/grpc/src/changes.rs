@@ -59,7 +59,7 @@ fn shape(notification: &ChangeNotification) -> Option<ElementShape> {
     })
 }
 
-/// Build one `ChangeService` item. The canonical payload, carried only with
+/// Builds one `ChangeService` item. The canonical payload, carried only with
 /// [`OutputFormat::CanonicalJson`], is the change notification object.
 pub(crate) fn build_proto_change(
     format: OutputFormat,
@@ -117,7 +117,7 @@ impl ChangeBatchKey {
         }
     }
 
-    /// `component/port`, the label used in logs.
+    /// Returns `component/port`, the label used in logs.
     pub(crate) fn endpoint(&self) -> String {
         format!("{}/{}", self.component, self.port)
     }
@@ -135,7 +135,8 @@ impl ChangeBatchKey {
     }
 }
 
-/// Encoded size of an RPC around its changes, at the widest timestamp.
+/// Returns the encoded size of an RPC around its changes, at the widest
+/// timestamp.
 pub(crate) fn request_overhead(key: &ChangeBatchKey) -> usize {
     ProcessChangesRequest {
         changes: Some(ChangeBatch {

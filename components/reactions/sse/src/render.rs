@@ -9,7 +9,8 @@
 //! statically against the shared helper set in every branch. A render failure
 //! is a permanent delivery failure of the input, so the declared
 //! `onPermanentFailure` applies; nothing falls back to another body or to the
-//! unrendered path (D-5).
+//! unrendered path, so a browser never receives a frame it was not
+//! configured for.
 
 use crate::routing::SseRoute;
 use anyhow::{Context, Result};
@@ -43,7 +44,7 @@ fn specs(config: &SseRoute) -> impl Iterator<Item = &crate::routing::TemplateSpe
     .flatten()
 }
 
-/// Whether a configured path is a template rather than a literal path.
+/// Returns whether a configured path is a template rather than a literal path.
 fn is_template(path: &str) -> bool {
     path.contains("{{")
 }
@@ -94,7 +95,7 @@ impl SseRenderer {
         Ok(())
     }
 
-    /// The base path and every literal (untemplated) configured path.
+    /// Returns the base path and every literal (untemplated) configured path.
     pub(crate) fn static_paths(&self) -> BTreeSet<String> {
         let mut paths = BTreeSet::from([self.base_path.clone()]);
         for config in self.routes.values().chain(self.default_template.iter()) {
@@ -115,13 +116,13 @@ impl SseRenderer {
         }
     }
 
-    /// Whether a route or the default template applies to `alias`.
+    /// Returns whether a route or the default template applies to `alias`.
     fn routed(&self, alias: &str) -> bool {
         self.default_template.is_some()
             || drasi_template_common::routing::has_route(&self.routes, alias)
     }
 
-    /// The template one change renders with (the shared rule: full alias,
+    /// Returns the template one change renders with (the shared rule: full alias,
     /// last dotted segment, then the default, per operation).
     fn spec(&self, alias: &str, route: ChangeRoute) -> Option<&crate::routing::TemplateSpec> {
         drasi_template_common::routing::select(
@@ -215,12 +216,12 @@ impl SseRenderer {
     }
 }
 
-/// The default browser frame for the ordered changes of one input: the
+/// Returns the default browser frame for the ordered changes of one input: the
 /// configured output (alias, component and port), the producing stream's
 /// sequence, the reaction's own wall-clock publication time (`publishedAt`,
 /// milliseconds; not an event or business time) and each change's real
 /// operation, canonical identity and only the images the record carries. A
-/// row consumer applies them to its own state.
+/// browser keeping row state applies them to it.
 pub(crate) fn default_changes_payload(
     output: Value,
     sequence: u64,

@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! HTTP client construction, delivery with retries, and failure
-//! classification shared by the reaction and the delivery consumer.
+//! classification shared by the reaction and the delivery reaction.
 //!
 //! Classification uses only the response status and the `reqwest` error kind,
 //! never error text. A retry loop keeps all state in its future: the host
@@ -53,14 +53,14 @@ pub struct StatusError {
     pub retryable: bool,
 }
 
-/// Whether a transport failure may succeed on retry: connection failures,
+/// Returns whether a transport failure may succeed on retry: connection failures,
 /// timeouts and failures while the request was in flight (whose outcome is
 /// unknown; the retry carries the same delivery identity).
 pub(crate) fn transport_retryable(error: &reqwest::Error) -> bool {
     error.is_connect() || error.is_timeout() || error.is_request()
 }
 
-/// Whether an error returned by one attempt is worth retrying.
+/// Returns whether an error returned by one attempt is worth retrying.
 pub(crate) fn retryable(error: &anyhow::Error) -> bool {
     error
         .downcast_ref::<StatusError>()
@@ -70,10 +70,10 @@ pub(crate) fn retryable(error: &anyhow::Error) -> bool {
             .is_some_and(transport_retryable)
 }
 
-/// Whether a destination status may succeed later: 5xx, 408 (timeout), 409
+/// Returns whether a destination status may succeed later: 5xx, 408 (timeout), 409
 /// (conflict, for example an in-progress duplicate), 425 (too early) and 429
 /// (throttled). Every other status rejects the request's content. The HTTP
-/// reaction and the delivery consumer share this classification.
+/// reaction and the delivery reaction share this classification.
 pub(crate) fn transient_status(status: StatusCode) -> bool {
     status.is_server_error()
         || status.as_u16() == 425
@@ -83,7 +83,8 @@ pub(crate) fn transient_status(status: StatusCode) -> bool {
         )
 }
 
-/// The delay a 429 or 503 response requests in its `Retry-After` header.
+/// Returns the delay a 429 or 503 response requests in its `Retry-After`
+/// header.
 pub(crate) fn requested_delay(response: &reqwest::Response) -> Option<Duration> {
     matches!(
         response.status(),

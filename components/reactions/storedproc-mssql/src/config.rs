@@ -111,7 +111,7 @@ pub struct MsSqlStoredProcConfig {
 }
 
 impl MsSqlStoredProcConfig {
-    /// Field descriptions, defaults and ranges published to hosts.
+    /// Returns the field descriptions, defaults and ranges published to hosts.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
         use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         use serde_json::json;
@@ -153,7 +153,11 @@ impl MsSqlStoredProcConfig {
         Ok(config)
     }
 
-    /// Field checks that need no identity binding information.
+    /// Runs the field checks that need no identity binding information.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first invalid setting.
     pub fn validate(&self) -> Result<()> {
         self.connection_settings().validate()?;
         drasi_mssql_common::client::validate_literal_credentials(
@@ -183,7 +187,7 @@ impl MsSqlStoredProcConfig {
         Ok(())
     }
 
-    /// Credential checks for construction: literal SQL credentials are
+    /// Runs the credential checks for construction: literal SQL credentials are
     /// required unless the host binds an activation identity.
     pub fn validate_credentials(&self, identity_bound: bool) -> Result<()> {
         drasi_mssql_common::client::validate_literal_credentials(
@@ -193,7 +197,7 @@ impl MsSqlStoredProcConfig {
         )
     }
 
-    /// Checks that depend on the incoming edges: at most 256 outputs, and
+    /// Runs the checks that depend on the incoming edges: at most 256 outputs, and
     /// every route must name one (fully or by its last dotted segment).
     pub fn validate_outputs(&self, outputs: &ReactionOutputs) -> Result<()> {
         ensure!(
@@ -207,7 +211,7 @@ impl MsSqlStoredProcConfig {
         Ok(())
     }
 
-    /// The validated cursor table.
+    /// Returns the validated cursor table.
     pub fn progress_table(&self) -> Result<ProgressTable> {
         ProgressTable::parse(&self.progress_table)
     }
@@ -224,7 +228,7 @@ impl MsSqlStoredProcConfig {
         Duration::from_millis(self.shutdown_timeout_ms)
     }
 
-    /// Every configured template with a description of where it is.
+    /// Returns every configured template with a description of where it is.
     pub fn templates(&self) -> Vec<(String, &str)> {
         fn add<'a>(
             templates: &mut Vec<(String, &'a str)>,
@@ -253,7 +257,7 @@ impl MsSqlStoredProcConfig {
         templates
     }
 
-    /// The template for an output alias and operation, by the shared rule:
+    /// Returns the template for an output alias and operation, by the shared rule:
     /// full alias, then the alias's last dotted segment, then
     /// `defaultTemplate`. The first configured template wins, even an empty
     /// one, which calls nothing.
@@ -267,7 +271,7 @@ impl MsSqlStoredProcConfig {
         .map(|spec| spec.template.as_str())
     }
 
-    /// The transport settings, in the shared SQL Server client's terms.
+    /// Returns the transport settings, in the shared SQL Server client's terms.
     pub fn connection_settings(&self) -> drasi_mssql_common::client::ConnectionSettings<'_> {
         drasi_mssql_common::client::ConnectionSettings {
             host: &self.host,

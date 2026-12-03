@@ -97,10 +97,10 @@ impl HttpDeliveryHandler {
         Ok(handler)
     }
 
-    /// The declared permanent-failure policy. Under `skip`, a batch the
+    /// Sets the declared permanent-failure policy. Under `skip`, a batch the
     /// endpoint rejects permanently is settled as skipped
     /// ([`DeliveryFailure::skipped`]): the host `DeliveryRunner`'s ledger,
-    /// this consumer's only progress, records each of its operations as
+    /// this reaction's only progress, records each of its operations as
     /// completed, atomically, so the skip is never repeated on replay.
     pub fn with_permanent_failure(mut self, policy: PermanentFailurePolicy) -> Self {
         self.policy = policy;

@@ -994,7 +994,7 @@ fn stream_output_writes_complete_flushed_lines() -> Result<()> {
 
 /// A stdout or stderr pipe that stops draining blocks only the writer
 /// thread: the runtime keeps running, the waiting input can be cancelled,
-/// and queued writes complete in order once the stream drains (LGA-4).
+/// and queued writes complete in order once the stream drains.
 #[tokio::test(flavor = "current_thread")]
 async fn a_blocked_stream_never_blocks_the_runtime() -> Result<()> {
     use std::sync::{Condvar, Mutex};

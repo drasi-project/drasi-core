@@ -44,7 +44,7 @@ pub struct OperationTemplates {
 }
 
 impl OperationTemplates {
-    /// The specs in `[added, updated, deleted]` order.
+    /// Returns the specs in `[added, updated, deleted]` order.
     pub(crate) fn specs(&self) -> [Option<&TemplateSpec>; 3] {
         [
             self.added.as_ref(),
@@ -62,7 +62,7 @@ pub enum LogFormat {
     /// The complete change context as compact JSON.
     #[default]
     Json,
-    /// Legacy one-line form: `[ADD] {after}`, `[UPDATE] {before} -> {after}`,
+    /// One-line form: `[ADD] {after}`, `[UPDATE] {before} -> {after}`,
     /// `[DELETE] {before}`.
     Compact,
 }
@@ -108,8 +108,8 @@ pub enum LogOutput {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum RenderFailurePolicy {
-    /// Emit the change in the configured `format` instead, with a warning
-    /// (legacy behaviour). The input completes.
+    /// Emit the change in the configured `format` instead, with a warning.
+    /// The input completes.
     #[default]
     Fallback,
     /// Nothing from the input is emitted and it fails permanently; the
@@ -172,8 +172,12 @@ impl Default for LogReactionConfig {
 
 impl LogReactionConfig {
     /// Parses and checks everything that does not need the graph's inputs.
-    /// Template compilation and route resolution happen in
-    /// [`crate::render::Renderer`].
+    /// Templates are compiled and routes resolved when the reaction is
+    /// constructed.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an unknown key, a wrong type or an invalid value.
     pub fn parse(value: Value) -> Result<Self> {
         let config: Self = serde_json::from_value(value)?;
         config.validate()?;
@@ -192,7 +196,7 @@ impl LogReactionConfig {
         Ok(())
     }
 
-    /// The published field definitions, defaults and nested schemas.
+    /// Returns the published field definitions, defaults and nested schemas.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
         use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         Schema::new([

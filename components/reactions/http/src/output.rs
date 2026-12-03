@@ -19,12 +19,11 @@ use utoipa::ToSchema;
 
 /// Wire payload POSTed to a configured `batchEndpoint` in adaptive mode.
 ///
-/// Pattern C (batched envelopes) from the reaction developer guide: a single
-/// container object whose `batch` field is a JSON array of items, in order. The
-/// array is always present even when it holds a single item.
+/// A single container object whose `batch` field is a JSON array of items,
+/// in order. The array is always present even when it holds a single item.
 ///
-/// Each item is either a **rendered per-query body template**, or — when no body
-/// template applies — the change context.
+/// Each item is either a **rendered body template** of the change's route,
+/// or, when no body template applies, the change context.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BatchEnvelope {
