@@ -620,7 +620,8 @@ pub(crate) struct SourceCoordinatorRegistration {
 
 impl Drop for SourceCoordinatorRegistration {
     fn drop(&mut self) {
-        if let Ok(mut directory) = directory().lock() {
+        {
+            let mut directory = directory().lock_recover();
             if let Some(entries) = directory.get_mut(&self.key) {
                 entries.retain(|entry| {
                     !Weak::ptr_eq(&entry.coordinator, &self.coordinator)
@@ -670,8 +671,7 @@ impl PluginSourceBootstrapResource {
         running: Option<&OutputCatalogue>,
     ) -> Option<Arc<Self>> {
         directory()
-            .lock()
-            .ok()?
+            .lock_recover()
             .get(&(instance.to_owned(), graph.to_owned(), source.clone()))?
             .iter()
             .rev()

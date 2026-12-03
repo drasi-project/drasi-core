@@ -167,10 +167,7 @@ impl OutputSnapshotsBinding {
     }
 
     pub(crate) fn deactivate(&self) {
-        let mut epoch = self.state.epoch.lock().unwrap_or_else(|error| {
-            log::error!("Closing poisoned output-snapshot lifecycle");
-            error.into_inner()
-        });
+        let mut epoch = self.state.epoch.lock_recover();
         epoch.active = false;
         epoch.cancelled.cancel();
         epoch.runtime = None;

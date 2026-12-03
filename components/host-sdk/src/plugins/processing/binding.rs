@@ -4,6 +4,7 @@
 //! The processing binding's operations: bind, start, stop, reset, retire and cleanup of a host-owned index session.
 
 use super::*;
+use drasi_contracts::sync::MutexExt;
 
 impl ProcessingBinding {
     /// The capabilities the bound processing provider declares: durable
@@ -222,8 +223,9 @@ impl ProcessingBinding {
     #[allow(clippy::expect_used)]
     pub(in crate::plugins) fn recovery_contract(&self) -> drasi_lib::graph::ComponentRecovery {
         let mut recovery = drasi_lib::graph::ComponentRecovery::default();
-        match self.state.live.lock() {
-            Ok(live) => {
+        {
+            let live = self.state.live.lock_recover();
+            {
                 if let Some(owner) = &live.owner {
                     if self.volatile_processing {
                         return recovery.with_committed_progress(
@@ -239,7 +241,6 @@ impl ProcessingBinding {
                     }
                 }
             }
-            Err(error) => log::error!("processing recovery metadata poisoned: {error}"),
         }
         if let Some(progress) = self.progress_owner() {
             recovery = recovery.with_committed_progress(progress);
@@ -480,10 +481,7 @@ impl ProcessingBinding {
                 "processing must finish cleanup before restarting"
             );
         }
-        let opening = self
-            .opening
-            .get_mut()
-            .map_err(|_| anyhow::anyhow!("processing open state poisoned"))?;
+        let opening = self.opening.get_mut_checked("processing open state")?;
         if opening.is_none() {
             self.runtime = Some(Handle::try_current()?);
             let provider = self.provider.clone();
@@ -544,10 +542,7 @@ impl ProcessingBinding {
             }
             settled.await;
         }
-        let opening = self
-            .opening
-            .get_mut()
-            .map_err(|_| anyhow::anyhow!("processing open state poisoned"))?;
+        let opening = self.opening.get_mut_checked("processing open state")?;
         let owner = match (owner, opening.as_mut()) {
             (Some(owner), _) => Some(owner),
             (None, Some(pending)) => {
@@ -625,11 +620,7 @@ impl Drop for ProcessingBinding {
                 cleanup.cancel();
             }
         }
-        let opening = self
-            .opening
-            .get_mut()
-            .unwrap_or_else(|error| error.into_inner())
-            .take();
+        let opening = self.opening.get_mut_recover().take();
         if owner.is_none() && opening.is_none() {
             return;
         }
@@ -643,6 +634,10 @@ impl Drop for ProcessingBinding {
                 component: component.clone(),
                 finished: false,
             };
+            // Deliberately detached: Drop cannot wait. Stop quiesces and
+            // cleans up processing first; this only finishes the cleanup of a
+            // binding dropped without it, and `CleanupAttempt` reports one
+            // that is interrupted.
             runtime.spawn(async move {
                 let owner = match (owner, opening) {
                     (Some(owner), _) => Some(owner),

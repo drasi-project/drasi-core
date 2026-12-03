@@ -74,10 +74,7 @@ impl Drop for EnteredThread<'_> {
 
 impl Drop for QueryEntry {
     fn drop(&mut self) {
-        let observation = self
-            .observation
-            .get_mut()
-            .unwrap_or_else(|error| error.into_inner());
+        let observation = self.observation.get_mut_recover();
         if let Some(mut observation) = observation.take() {
             if let Err(error) = observation.finish(QueryObservationResult {
                 outcome: QueryObservationOutcome::Cancelled,
@@ -133,23 +130,8 @@ impl Drop for PluginTelemetryBinding {
         if let Err(error) = self.state.lifetime.revoke(|| {}) {
             log::error!("Revoking telemetry callbacks: {error}");
         }
-        match self.state.queries.lock() {
-            Ok(mut queries) => {
-                let entries = std::mem::take(&mut queries.entries);
-                drop(queries);
-                drop(entries);
-            }
-            Err(error) => {
-                self.state
-                    .backend
-                    .diagnostics()
-                    .record(TelemetryLoss::Invalid);
-                let mut queries = error.into_inner();
-                let entries = std::mem::take(&mut queries.entries);
-                drop(queries);
-                drop(entries);
-            }
-        }
+        let entries = std::mem::take(&mut self.state.queries.lock_recover().entries);
+        drop(entries);
         if let Err(error) = self.state.backend.retire() {
             log::error!("Retiring telemetry instruments: {error}");
         }
@@ -285,9 +267,8 @@ impl PluginTelemetryBinding {
         self.query.map(|_| {
             self.state
                 .processing_context
-                .lock()
-                .ok()
-                .and_then(|context| context.clone())
+                .lock_recover()
+                .clone()
                 .unwrap_or_default()
         })
     }

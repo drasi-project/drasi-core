@@ -66,18 +66,16 @@ impl BootstrapState for ProcessingBootstrapState {
         let Some(state) = self.state.upgrade() else {
             return StorageDurability::UNKNOWN;
         };
-        let durability = match state.live.lock() {
+        let durability = match state.live.lock_checked("bootstrap processing state") {
             Ok(live) if live.active => live
                 .owner
                 .as_ref()
                 .map_or(StorageDurability::UNKNOWN, |owner| {
                     owner.resources().durability()
                 }),
-            Ok(_) => StorageDurability::UNKNOWN,
-            Err(error) => {
-                log::error!("bootstrap processing durability state poisoned: {error}");
-                StorageDurability::UNKNOWN
-            }
+            // Unknown durability is the safe answer for state that is not
+            // usable: nothing is promised durable.
+            Ok(_) | Err(_) => StorageDurability::UNKNOWN,
         };
         durability
     }

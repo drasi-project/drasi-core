@@ -459,9 +459,9 @@ struct PluginQueryProvider {
 impl PluginQueryProvider {
     fn current_description(&self) -> Result<drasi_contracts::QueryDescription, OutputReadError> {
         self.description
-            .read()
+            .read_checked("query description")
             .map(|description| description.clone())
-            .map_err(|_| invalid("query description poisoned"))
+            .map_err(invalid)
     }
 
     fn validate_cursor(&self, cursor: &OutputCursor) -> Result<(), OutputReadError> {
