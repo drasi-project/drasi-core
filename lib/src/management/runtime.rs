@@ -18,12 +18,9 @@ use crate::error::{OperationFailures, RetainedError};
 use crate::graph::{instance::InstanceGraph, *};
 
 #[cfg(test)]
-#[path = "close_tests.rs"]
 mod close_tests;
 
-#[path = "prepare.rs"]
 mod prepare;
-#[path = "update_planning.rs"]
 mod update_planning;
 
 pub(crate) enum AuthoringOperation {

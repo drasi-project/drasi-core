@@ -250,5 +250,4 @@ impl QueryManager {
 }
 
 #[cfg(test)]
-#[path = "temporal_tests.rs"]
 mod temporal_tests;

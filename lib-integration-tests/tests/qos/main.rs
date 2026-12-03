@@ -12,11 +12,8 @@ use drasi_core::{
 };
 use drasi_lib::graph::*;
 
-#[path = "qos/configured.rs"]
 mod configured;
-#[path = "qos/reliability.rs"]
 mod reliability;
-#[path = "qos/replay.rs"]
 mod replay;
 
 fn definition(durable: bool, retention: RetentionPolicy, capacity: usize) -> QosChannelDefinition {

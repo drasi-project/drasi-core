@@ -922,5 +922,4 @@ impl super::Graph {
 }
 
 #[cfg(test)]
-#[path = "edge_delivery_tests.rs"]
 mod tests;

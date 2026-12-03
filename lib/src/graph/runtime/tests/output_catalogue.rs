@@ -4,7 +4,6 @@
 //! Generic output catalogue tests. Query outputs and independently written
 //! source/transformer fixtures are read through the same `OutputHandle` path.
 
-#[path = "output_catalogue_state_transfer_tests.rs"]
 mod state_transfer;
 
 use super::*;

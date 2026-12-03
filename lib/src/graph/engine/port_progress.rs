@@ -1394,5 +1394,4 @@ impl Graph {
 }
 
 #[cfg(test)]
-#[path = "port_progress_tests.rs"]
 mod tests;

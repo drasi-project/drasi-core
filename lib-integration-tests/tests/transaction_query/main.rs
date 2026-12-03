@@ -22,7 +22,6 @@ use drasi_core::{
 use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions};
 use drasi_lib::graph::*;
 
-#[path = "transaction_query/reliability.rs"]
 mod reliability;
 
 fn provider(root: &Path) -> Arc<dyn IndexProvider> {

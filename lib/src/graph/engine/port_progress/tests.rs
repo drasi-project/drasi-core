@@ -1233,5 +1233,4 @@ both_flavors!(
     a_stopped_producer_resumes_from_the_same_view,
 );
 
-#[path = "catch_up_tests.rs"]
 mod catch_up;

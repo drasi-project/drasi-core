@@ -5,7 +5,6 @@ use super::*;
 use drasi_lib::test_support::lifecycle_contexts;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-#[path = "shared.rs"]
 mod shared;
 
 const LEFT_REACTION_ID: &str = "00000000-0000-0000-0000-000000000411";

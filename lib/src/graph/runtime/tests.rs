@@ -28,14 +28,11 @@ use std::{
 };
 use tokio::sync::{mpsc, Notify};
 
-#[path = "lifecycle_tests.rs"]
-mod lifecycle_tests;
+mod lifecycle;
 
-#[path = "output_catalogue_tests.rs"]
-mod output_catalogue_tests;
+mod output_catalogue;
 
-#[path = "source_schema_tests.rs"]
-mod source_schema_tests;
+mod source_schema;
 
 #[derive(Default)]
 struct PeerControl {

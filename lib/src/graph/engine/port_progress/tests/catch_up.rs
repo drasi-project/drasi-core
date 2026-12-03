@@ -2050,5 +2050,4 @@ both_flavors!(
     a_relay_that_derives_several_changes_from_one_passes_on_every_one,
 );
 
-#[path = "subscription_property_tests.rs"]
 mod subscription_property;
