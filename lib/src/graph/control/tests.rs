@@ -1228,6 +1228,41 @@ fn payload_bytes_escaped_json_and_depth_are_bounded_before_enqueue() {
 }
 
 #[test]
+fn an_inconsistent_bootstrap_request_is_invalid_with_its_reason_not_too_large() {
+    let port = |name: &str| drasi_contracts::PortId::try_new(name).expect("port");
+    let request = drasi_contracts::BootstrapRequest {
+        session: drasi_contracts::BootstrapSessionId::new(),
+        consumer: id("reaction"),
+        input_port: port("input"),
+        output_port: port("output"),
+        persistent: false,
+        state: None,
+        origin: None,
+        resume: true,
+        replay_after: None,
+        labels: None,
+        catch_up_after: None,
+    };
+    let error = ControlNotification::BootstrapRequest(request.clone())
+        .validate_payload()
+        .expect_err("a resume needs persistent state");
+    let ControlError::InvalidPayload { source } = &error else {
+        panic!("expected an invalid payload, got {error:?}");
+    };
+    assert!(source.to_string().contains("resumed bootstrap session"));
+
+    let oversized = drasi_contracts::BootstrapRequest {
+        resume: false,
+        state: Some(vec![0; drasi_contracts::MAX_BOOTSTRAP_STATE_BYTES + 1].into()),
+        ..request
+    };
+    assert!(matches!(
+        ControlNotification::BootstrapRequest(oversized).validate_payload(),
+        Err(ControlError::PayloadTooLarge { .. })
+    ));
+}
+
+#[test]
 fn invalid_topology_is_atomic_and_duplicate_pairs_do_not_duplicate_delivery() {
     let plane = ControlPlane::new(1).expect("create plane");
     let (source, _) = attach(&plane, "source");

@@ -437,6 +437,7 @@ impl GraphError {
                 | crate::graph::ControlError::SelfConnection { .. }
                 | crate::graph::ControlError::PayloadTooLarge { .. }
                 | crate::graph::ControlError::PayloadTooDeep { .. }
+                | crate::graph::ControlError::InvalidPayload { .. }
                 | crate::graph::ControlError::Poisoned(_) => Terminal,
             },
             Self::StaleRevision { .. }

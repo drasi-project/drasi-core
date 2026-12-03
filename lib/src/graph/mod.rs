@@ -250,7 +250,7 @@ pub use component::transaction::TransactionContext;
 pub(crate) use control::ControlPlane;
 pub use control::{
     ComponentControl, ControlDirection, ControlError, ControlHandler, ControlNotification,
-    PeerMessage,
+    InvalidPayloadCause, PeerMessage,
 };
 pub(crate) use delivery::DeliveryRetirement;
 pub use delivery::{

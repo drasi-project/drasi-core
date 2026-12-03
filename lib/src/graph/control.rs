@@ -127,8 +127,44 @@ pub enum ControlError {
     PayloadTooLarge { limit: usize },
     #[error("control notification exceeds the maximum JSON child depth of {limit}")]
     PayloadTooDeep { limit: usize },
+    #[error("control notification payload is invalid")]
+    InvalidPayload {
+        #[source]
+        source: InvalidPayloadCause,
+    },
     #[error(transparent)]
     Poisoned(#[from] drasi_contracts::sync::Poisoned),
+}
+
+/// Why a control notification's payload is invalid. Clones share the cause;
+/// two values are equal only when they share it.
+#[derive(Debug, Clone)]
+pub struct InvalidPayloadCause(Arc<anyhow::Error>);
+
+impl From<anyhow::Error> for InvalidPayloadCause {
+    fn from(error: anyhow::Error) -> Self {
+        Self(Arc::new(error))
+    }
+}
+
+impl PartialEq for InvalidPayloadCause {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for InvalidPayloadCause {}
+
+impl fmt::Display for InvalidPayloadCause {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.0, f)
+    }
+}
+
+impl std::error::Error for InvalidPayloadCause {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.0.source()
+    }
 }
 
 /// A cloneable, restricted sender belonging to one component attachment.
@@ -867,17 +903,34 @@ impl ControlNotification {
                 let mut budget = PayloadBudget::new(MAX_CONTROL_PAYLOAD_BYTES);
                 budget.consume(kind.len())?;
                 validate_json_shape(payload, budget.remaining)?;
-                serde_json::to_writer(&mut budget, payload).map_err(|_| payload_too_large())
+                serde_json::to_writer(&mut budget, payload).map_err(|error| {
+                    if error.is_io() {
+                        payload_too_large()
+                    } else {
+                        invalid_payload(error.into())
+                    }
+                })
             }
             Self::BootstrapRequest(request) => {
-                request
-                    .validate()
-                    .map_err(|_| ControlError::PayloadTooLarge {
+                if request
+                    .state
+                    .as_ref()
+                    .is_some_and(|state| state.len() > drasi_contracts::MAX_BOOTSTRAP_STATE_BYTES)
+                {
+                    return Err(ControlError::PayloadTooLarge {
                         limit: drasi_contracts::MAX_BOOTSTRAP_STATE_BYTES,
-                    })
+                    });
+                }
+                request.validate().map_err(invalid_payload)
             }
             _ => Ok(()),
         }
+    }
+}
+
+fn invalid_payload(error: anyhow::Error) -> ControlError {
+    ControlError::InvalidPayload {
+        source: error.into(),
     }
 }
 
