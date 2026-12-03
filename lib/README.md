@@ -280,7 +280,7 @@ preconstructed objects with their own UUIDs requires
 | `with_dispatch_buffer_capacity(usize)` | Default channel buffer size | `1,000` |
 | `with_index_provider(name, Arc<dyn IndexProvider>)` | Register a named index provider for query storage | — |
 | `with_default_index_provider(name, Arc<dyn IndexProvider>)` | Register a provider as the default query storage | In-memory |
-| `with_configuration_store(...)` / `with_management(...)` | Persist desired configuration (see [managed configuration](docs/managed-configuration.md)) | Not persisted |
+| `with_configuration_store(...)` | Persist desired configuration (see [managed configuration](docs/managed-configuration.md)) | Not persisted |
 | `build() -> Result<DrasiLib>` | Validate and construct | — |
 
 ---

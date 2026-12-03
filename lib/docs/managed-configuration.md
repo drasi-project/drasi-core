@@ -13,8 +13,8 @@ own processing-state contracts.
 `DrasiLib::builder().build()` and preconstructed graph components
 (`with_components`) work without a factory registry or configuration database.
 
-Opt into management with `with_management(ManagementOptions)` or the individual
-builder methods:
+Opt into management with the builder methods below. Each sets one setting
+independently (the last call wins):
 
 - `with_component_factories(FactoryRegistry)`: statically registered factories or
   factories supplied by the existing Host SDK.

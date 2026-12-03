@@ -8,7 +8,7 @@ rejected. Every bound has a default, so a minimal configuration is:
 {"stream": "sqlite/out", "path": "/var/lib/app/app.db", "tables": ["orders"]}
 ```
 
-The published schema (`configuration_details`) lists each field with its
+The published schema (`Factory::configuration`) lists each field with its
 description, default and range; every published default equals the value the
 factory fills in. Secrets are top-level fields and may be secret references
 resolved by the Host.
