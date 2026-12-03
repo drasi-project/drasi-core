@@ -1322,7 +1322,13 @@ mod query_input_tests {
         config.inputs.pop();
 
         config.result.label = Some(String::new());
-        assert!(config.validate_declarations().is_err(), "empty label");
+        let error = config.validate_declarations().expect_err("empty label");
+        // The query names the failure, the result's own error stays its cause.
+        assert!(error.to_string().contains("Query 'q'"), "{error}");
+        assert!(
+            error.downcast_ref::<crate::DrasiError>().is_some(),
+            "the result's typed error is kept: {error:?}"
+        );
     }
 
     #[test]

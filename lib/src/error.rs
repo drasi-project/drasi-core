@@ -351,10 +351,10 @@ impl DrasiError {
         }
     }
 
-    /// An invalid configuration whose reason is an internal error; the error
-    /// stays the cause.
+    /// An invalid configuration whose reason is an internal error (its whole
+    /// context chain); the error stays the cause.
     pub(crate) fn invalid_config_cause(cause: anyhow::Error) -> Self {
-        Self::invalid_config(cause.to_string()).with_cause(cause)
+        Self::invalid_config(format!("{cause:#}")).with_cause(cause)
     }
 
     /// Returns a [`Self::InvalidState`] with this message.

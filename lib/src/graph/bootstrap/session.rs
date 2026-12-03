@@ -221,10 +221,10 @@ impl BootstrapSessionReader {
                     tokio::time::sleep(REQUEST_RETRY_DELAY).await;
                 }
                 Err(error) => {
-                    return Err(anyhow::anyhow!(
-                        "request bootstrap from {}: {error}",
+                    return Err(anyhow::Error::new(error).context(format!(
+                        "request bootstrap from {}",
                         self.edge.producer.component
-                    ))
+                    )))
                 }
             }
         }

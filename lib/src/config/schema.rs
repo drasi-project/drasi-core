@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -574,7 +574,7 @@ macro_rules! query_configuration_methods {
                 for input in &self.inputs {
                     input
                         .validate()
-                        .map_err(|error| anyhow::anyhow!("Query '{}': {error}", self.name))?;
+                        .with_context(|| format!("Query '{}'", self.name))?;
                     if input
                         .component
                         .as_name()
@@ -614,7 +614,7 @@ macro_rules! query_configuration_methods {
                 }
                 self.result
                     .validate()
-                    .map_err(|error| anyhow::anyhow!("Query '{}': {error}", self.name))
+                    .with_context(|| format!("Query '{}'", self.name))
             }
         }
     };

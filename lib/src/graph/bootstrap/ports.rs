@@ -9,6 +9,7 @@
 //! one producer, and a producer sends a session reply only on the pipe to the
 //! consumer that requested it.
 
+use anyhow::Context as _;
 use drasi_contracts::sync::MutexExt;
 use std::{
     collections::BTreeMap,
@@ -382,7 +383,7 @@ impl BootstrapPorts {
             acknowledgement
                 .complete(crate::graph::HandlingOutcome::Handled)
                 .await
-                .map_err(|error| anyhow::anyhow!("acknowledge bootstrap reply: {error}"))?;
+                .context("acknowledge bootstrap reply")?;
         }
         Ok(Some(envelope))
     }
