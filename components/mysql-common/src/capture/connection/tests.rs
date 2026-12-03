@@ -121,8 +121,7 @@ async fn denied_session_ownership_query_never_falls_back_to_kill_by_id() -> Resu
     }];
     let mut peer = Packets::new(peer, 4096, Duration::from_secs(1));
     let server = Some("server".to_owned());
-    let settings =
-        crate::capture::tests::config(3306, crate::capture::MySqlOutput::Changes);
+    let settings = crate::capture::tests::config(3306, crate::capture::MySqlOutput::Changes);
     let mut killed = BTreeSet::new();
     let denied = async {
         let request = peer.read().await?;

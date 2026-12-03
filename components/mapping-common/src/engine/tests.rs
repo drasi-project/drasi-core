@@ -505,7 +505,10 @@ fn rendering_pins_now_and_errors() {
         .parse()
         .expect("milliseconds");
     assert!(now >= before && now <= current_time_millis());
-    assert!(engine.render_value("{{now}}", &context).expect("now").is_u64());
+    assert!(engine
+        .render_value("{{now}}", &context)
+        .expect("now")
+        .is_u64());
     for template in [
         "{{unknown_helper payload.text}}",
         "{{#if payload.yes}}unclosed",

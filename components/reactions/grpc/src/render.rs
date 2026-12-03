@@ -12,8 +12,8 @@
 //! failure is an error for the caller's failure policy, never a silent
 //! fallback to the canonical payload (D-5).
 
-use anyhow::{Context, Result};
 use crate::config::{GrpcRoute, GrpcRouting};
+use anyhow::{Context, Result};
 use drasi_plugin_sdk::contracts::{ChangeNotification, ChangeRoute};
 use drasi_reaction_common::TemplateSpec;
 use drasi_template_common::{change_context, Templates};

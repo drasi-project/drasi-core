@@ -25,19 +25,12 @@ use std::{
     time::Duration,
 };
 use support::{lifecycle_ctx, MySqlSnapshot, MySqlSource};
-#[path = "live_replication/binding.rs"]
 mod binding;
-#[path = "live_replication/catch_up.rs"]
 mod catch_up;
-#[path = "live_replication/plugin.rs"]
 mod plugin;
-#[path = "live_replication/production.rs"]
 mod production;
-#[path = "live_replication/rows.rs"]
 mod rows;
-#[path = "live_replication/snapshot.rs"]
 mod snapshot;
-#[path = "live_replication/support/mod.rs"]
 mod support;
 
 /// The fixture source recorded in container attribution.
@@ -1131,9 +1124,7 @@ async fn transactions_replay_only_after_actual_query_commit_and_fail_on_purged_h
         assert!(
             matches!(
                 error.downcast_ref::<drasi_mysql_common::capture::source::SourceError>(),
-                Some(
-                    drasi_mysql_common::capture::source::SourceError::PositionUnavailable { .. }
-                )
+                Some(drasi_mysql_common::capture::source::SourceError::PositionUnavailable { .. })
             ),
             "{error:#}"
         );

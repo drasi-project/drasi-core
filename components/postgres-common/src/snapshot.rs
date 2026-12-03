@@ -21,8 +21,8 @@ use bytes::Bytes;
 use postgres_types::Oid;
 
 use crate::{
-    quote_identifier, quote_literal,
     capture::{field, Connection},
+    quote_identifier, quote_literal,
     types::{ColumnInfo, RelationInfo, ReplicaIdentity},
     PostgresValue,
 };

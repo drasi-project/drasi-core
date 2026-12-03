@@ -33,8 +33,8 @@
         clippy::undocumented_unsafe_blocks
     )
 )]
-pub mod text_values;
 pub mod oid;
+pub mod text_values;
 pub mod value;
 
 #[cfg(feature = "capture")]
@@ -72,14 +72,14 @@ pub const PRIMARY_KEY_QUERY: &str = "SELECT \
              AND n.nspname NOT IN ('pg_catalog', 'information_schema') \
          ORDER BY n.nspname, c.relname, array_position(con.conkey, a.attnum)";
 
-pub use text_values::{
-    decode_column_value_text, decode_text_to_element_value, decode_text_to_postgres_value,
-    string_element,
-};
 pub use oid::{
     array_element_oid, is_array_oid, oid_from_information_schema, BOOL, BYTEA, CHAR, DATE, FLOAT4,
     FLOAT8, INT2, INT4, INT8, JSON, JSONB, NAME, NUMERIC, TEXT, TIME, TIMESTAMP, TIMESTAMPTZ, UUID,
     VARCHAR,
+};
+pub use text_values::{
+    decode_column_value_text, decode_text_to_element_value, decode_text_to_postgres_value,
+    string_element,
 };
 pub use value::{encode_base64, parse_bytea_text, PostgresValue};
 

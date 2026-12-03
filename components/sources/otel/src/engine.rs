@@ -301,5 +301,4 @@ impl Drop for PendingUndo<'_> {
 }
 
 #[cfg(test)]
-#[path = "engine_tests.rs"]
 mod tests;

@@ -1,13 +1,10 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-#[path = "bridge/codec.rs"]
 mod codec;
 #[cfg(unix)]
-#[path = "bridge/integration.rs"]
 mod integration;
 #[cfg(unix)]
-#[path = "bridge/tls.rs"]
 mod tls;
 
 use std::{

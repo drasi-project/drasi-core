@@ -880,7 +880,6 @@ async fn idle_selected_tables_commit_progress_so_a_restart_survives_cdc_cleanup(
     let _ = step(stranded.stop(&stop_ctx(StopMode::Abort, STEP))).await;
 }
 
-#[path = "subscriber_tests.rs"]
 mod subscribers;
 
 /// A worker that outlives the stop deadline stays owned and the stop is

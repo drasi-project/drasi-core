@@ -324,7 +324,8 @@ mod tests {
         pending.push(built[1].clone());
         assert!(pending.can_accept(&key));
         let mut other_port = key.clone();
-        other_port.port = drasi_plugin_sdk::contracts::PortId::try_new("errors").expect("fixture PortId");
+        other_port.port =
+            drasi_plugin_sdk::contracts::PortId::try_new("errors").expect("fixture PortId");
         assert!(
             !pending.can_accept(&other_port),
             "a second port of one component is another output"

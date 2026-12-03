@@ -20,9 +20,9 @@ use drasi_plugin_sdk::contracts::{
 };
 use drasi_plugin_sdk::lifecycle::StopMode;
 use drasi_postgres_common::{
+    capture::{Decoded, Position, ReplicationIo},
     config::TlsMode,
     connection::{parse_lsn, ReplicationConnection},
-    capture::{Decoded, Position, ReplicationIo},
 };
 use std::{
     collections::{BTreeMap, HashMap},

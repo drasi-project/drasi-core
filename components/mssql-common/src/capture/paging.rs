@@ -500,5 +500,4 @@ async fn max_lsn(session: &mut dyn CdcSession) -> Result<[u8; 10]> {
 }
 
 #[cfg(test)]
-#[path = "paging_tests.rs"]
 mod tests;

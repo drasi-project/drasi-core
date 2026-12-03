@@ -5,8 +5,8 @@
 //! construction, by the shared template engine; rendering a change
 //! never falls back to another body, URL or header (D-5).
 
-use anyhow::{Context, Result};
 use crate::config::HttpRouting;
+use anyhow::{Context, Result};
 use drasi_template_common::Templates;
 use serde_json::Value;
 

@@ -5,12 +5,12 @@
 
 use anyhow::{ensure, Result};
 pub mod webhook;
-pub use webhook::WebhookConfig;
 use drasi_network_common::batching::{AdaptiveBatchSettings, BatchLimit};
 use drasi_network_common::config::{self as shared, IngressConfig, ListenerSettings};
 use drasi_plugin_sdk::contracts::StreamId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+pub use webhook::WebhookConfig;
 
 const MAX_BATCH_EVENTS: usize = 1_048_576;
 

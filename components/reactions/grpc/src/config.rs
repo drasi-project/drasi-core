@@ -17,9 +17,9 @@ use drasi_network_common::config::{
     duration, normalized_headers, timeout_ms, SecretString, MAX_RETRIES, RESERVED_HEADERS,
 };
 use drasi_network_common::retry::{DEFAULT_RETRY_BUDGET_MS, MAX_RETRY_BUDGET_MS};
-pub use routing::{GrpcRoute, GrpcRouting, OutputFormat};
 pub use drasi_plugin_sdk::contracts::PermanentFailurePolicy;
 use drasi_plugin_sdk::contracts::{OutputAliases, ReactionOutputs};
+pub use routing::{GrpcRoute, GrpcRouting, OutputFormat};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;

@@ -369,5 +369,4 @@ pub async fn next_record(snapshot: &mut BootstrapSnapshot) -> Option<Result<Chan
 }
 
 #[cfg(test)]
-#[path = "catch_up_tests.rs"]
 mod tests;

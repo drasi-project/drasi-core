@@ -33,12 +33,12 @@ use drasi_plugin_sdk::{
 };
 use drasi_postgres_common::capture::rows::{row_checkpoint, row_live_config, row_position};
 use drasi_postgres_common::{
-    pgoutput::PgOutputDecoder,
     capture::{
         checkpoint, connect, drop_owned_slots, ensure_retained, ensure_slot, live_config,
         read_position, schema::describe_schema, slot_positions, source_binding, start_streaming,
         validate_retention, Connection, PostgresTransactionConfig, Transactions,
     },
+    pgoutput::PgOutputDecoder,
 };
 use std::{
     collections::VecDeque,

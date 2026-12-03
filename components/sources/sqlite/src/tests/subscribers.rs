@@ -6,11 +6,11 @@
 //! own journal position, retirement that no stopped subscriber holds back,
 //! and scope checks.
 
-use super::*;
+use crate::*;
 use crate::{
     config::Mode,
     coordinator::Coordinator,
-    engine_tests::{Owner, SOURCE_ID},
+    tests::engine::{Owner, SOURCE_ID},
 };
 use bytes::Bytes;
 use drasi_plugin_sdk::contracts::{

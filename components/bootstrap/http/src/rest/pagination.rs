@@ -79,7 +79,10 @@ pub(crate) fn extract_origin_host(url: &str) -> Option<String> {
 }
 
 /// Create a paginator from configuration.
-pub(crate) fn create_paginator(config: &PaginationConfig, origin_host: String) -> Box<dyn Paginator> {
+pub(crate) fn create_paginator(
+    config: &PaginationConfig,
+    origin_host: String,
+) -> Box<dyn Paginator> {
     match config {
         PaginationConfig::OffsetLimit {
             offset_param,

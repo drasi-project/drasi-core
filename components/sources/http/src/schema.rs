@@ -7,8 +7,8 @@
 //! names the source can emit, so the schema is published without I/O. The
 //! standard event routes accept arbitrary graph changes and publish none.
 
-use async_trait::async_trait;
 use crate::config::webhook::{ElementType, WebhookConfig};
+use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::SourceSchemaReader;
 use drasi_plugin_sdk::types::schema::{NodeSchema, PropertySchema, RelationSchema, SourceSchema};
 use std::collections::BTreeMap;

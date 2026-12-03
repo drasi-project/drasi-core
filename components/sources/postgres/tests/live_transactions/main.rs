@@ -40,23 +40,14 @@ use tokio_postgres::{Client, NoTls};
 /// The fixture source recorded in container attribution.
 const FIXTURE_SOURCE: &str = "components/sources/postgres/tests/live_transactions.rs";
 
-#[path = "live_transactions/direct.rs"]
 mod direct;
-#[path = "live_transactions/libraries.rs"]
 mod libraries;
-#[path = "live_transactions/plain_rows.rs"]
 mod plain_rows;
-#[path = "live_transactions/production.rs"]
 mod production;
-#[path = "live_transactions/recovery.rs"]
 mod recovery;
-#[path = "live_transactions/snapshot.rs"]
 mod snapshot;
-#[path = "live_transactions/storedproc.rs"]
 mod storedproc;
-#[path = "live_transactions/subscribers.rs"]
 mod subscribers;
-#[path = "live_transactions/tls.rs"]
 mod tls;
 
 struct Database {

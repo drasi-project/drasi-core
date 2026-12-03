@@ -11,9 +11,9 @@
 //! `onPermanentFailure` applies; nothing falls back to another body or to the
 //! unrendered path (D-5).
 
+use crate::routing::SseRoute;
 use anyhow::{Context, Result};
 use drasi_plugin_sdk::contracts::{ChangeNotification, ChangeRoute, DeliveryFailure};
-use crate::routing::SseRoute;
 use drasi_template_common::{change_context, Templates};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
@@ -123,11 +123,7 @@ impl SseRenderer {
 
     /// The template one change renders with (the shared rule: full alias,
     /// last dotted segment, then the default, per operation).
-    fn spec(
-        &self,
-        alias: &str,
-        route: ChangeRoute,
-    ) -> Option<&crate::routing::TemplateSpec> {
+    fn spec(&self, alias: &str, route: ChangeRoute) -> Option<&crate::routing::TemplateSpec> {
         drasi_template_common::routing::select(
             &self.routes,
             self.default_template.as_ref(),

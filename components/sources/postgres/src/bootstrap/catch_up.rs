@@ -40,15 +40,15 @@ use drasi_plugin_sdk::contracts::{
 };
 use drasi_plugin_sdk::{DurableBootstrapProvider, SubscriberScope};
 use drasi_postgres_common::{
-    connection::parse_lsn,
-    pgoutput::PgOutputDecoder,
-    protocol::BackendMessage,
     capture::{
         connect, ensure_binding, ensure_retained, field, quote_literal, read_position,
         rows::{compare_row_positions, row_position, RowPosition},
         source_binding, start_streaming, validate_managed_slot, Connection, Decoded, Position,
         PostgresTransactionConfig, Transactions,
     },
+    connection::parse_lsn,
+    pgoutput::PgOutputDecoder,
+    protocol::BackendMessage,
     types::StandbyStatusUpdate,
 };
 use std::{

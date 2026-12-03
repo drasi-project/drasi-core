@@ -27,13 +27,13 @@ use drasi_plugin_sdk::{DurableBootstrapProvider, SubscriberScope};
 use drasi_postgres_common::capture::rows::{row_checkpoint, row_position, RowPosition};
 use drasi_postgres_common::capture::schema::table_label;
 use drasi_postgres_common::{
-    connection::parse_lsn,
-    quote_identifier,
     capture::{
         checkpoint, connect, field, quote_literal, read_position, row_element, slot_exists,
         source_binding, validate_managed_slot, validate_retention, Connection, Position,
         PostgresTransactionConfig, TableKeys,
     },
+    connection::parse_lsn,
+    quote_identifier,
     snapshot::{CursorReader, RelationPolicy, SnapshotTable},
 };
 use serde::{Deserialize, Serialize};

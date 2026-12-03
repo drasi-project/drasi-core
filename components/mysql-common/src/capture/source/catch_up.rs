@@ -151,10 +151,7 @@ impl MySqlCatchUp {
     }
 
     /// Connect with the paired source's current activation credentials.
-    pub fn with_activation(
-        mut self,
-        activation: crate::capture::ActivationCredentials,
-    ) -> Self {
+    pub fn with_activation(mut self, activation: crate::capture::ActivationCredentials) -> Self {
         self.activation = Some(activation);
         self
     }

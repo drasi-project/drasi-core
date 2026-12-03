@@ -169,7 +169,9 @@ impl MsSqlSource {
     /// The credentials the source's current activation connects with, for
     /// its paired bootstrap providers: the activation identity's when one is
     /// bound (never falling back to literals), else the literal credentials.
-    pub(crate) fn credential_source(&self) -> drasi_mssql_common::capture::provider::CredentialSource {
+    pub(crate) fn credential_source(
+        &self,
+    ) -> drasi_mssql_common::capture::provider::CredentialSource {
         let state = self.state.clone();
         Arc::new(move || {
             let settings = state.shared.settings()?;
@@ -646,5 +648,4 @@ impl Drop for MsSqlSource {
 }
 
 #[cfg(test)]
-#[path = "component_tests.rs"]
 mod tests;

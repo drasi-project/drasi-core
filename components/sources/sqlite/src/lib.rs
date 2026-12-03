@@ -276,8 +276,4 @@ impl Factory for SqliteSourceFactory {
 drasi_plugin_sdk::export_plugin!(plugin());
 
 #[cfg(test)]
-mod engine_tests;
-#[cfg(test)]
-mod subscriber_tests;
-#[cfg(test)]
 mod tests;

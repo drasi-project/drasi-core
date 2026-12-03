@@ -5,7 +5,7 @@
 //! transaction isolation, the authorizer, bounds, deadlines and worker
 //! fencing.
 
-use super::*;
+use crate::*;
 use drasi_plugin_sdk::contracts::{
     component::lifecycle::{CancellationToken, OperationScope, StopMode},
     runtime::workers::WorkerCleanupError,

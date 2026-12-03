@@ -4,9 +4,11 @@
 //! The HTTP reaction component: lifecycle, management, rendering and delivery.
 
 use crate::{
-    config::routing::{parse_http_method, resolve_http_url, HttpCallSpec, HttpRouting, OperationType},
-    output::BatchEnvelope,
+    config::routing::{
+        parse_http_method, resolve_http_url, HttpCallSpec, HttpRouting, OperationType,
+    },
     config::{duration, HttpReactionConfig, UnroutedChanges},
+    output::BatchEnvelope,
     render::Renderer,
     transport::{self, build_client, Attempts, ClientSettings, Request},
     wire,

@@ -19,10 +19,10 @@ use crate::config::{
     TimestampFormat,
 };
 use anyhow::{anyhow, Context as _, Result};
-use drasi_template_common::mapping::MappingTemplates;
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
+use drasi_template_common::mapping::MappingTemplates;
 use ordered_float::OrderedFloat;
 use serde_json::Value as JsonValue;
 use std::sync::Arc;

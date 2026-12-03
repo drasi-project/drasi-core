@@ -12,10 +12,12 @@ use drasi_contracts::{
     ChangeEnvelope, ChangeOperation, ComponentId, GraphChangeCodec, OutputEnvelope, PortId,
     SourceTransactionBuilder, SourceTransactionError, StreamId,
 };
-use drasi_core_types::models::SourceChange;
+use drasi_core_types::models::{Element, SourceChange};
 use mysql_common::binlog::{
     consts::{BinlogChecksumAlg, BinlogVersion, EventType, RowsEventFlags},
-    events::{BinlogEventFooter, Event, EventData, FormatDescriptionEvent, TableMapEvent},
+    events::{
+        BinlogEventFooter, Event, EventData, FormatDescriptionEvent, QueryEvent, TableMapEvent,
+    },
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -512,6 +514,204 @@ impl Binlog {
         result
     }
 
+    /// Reads a format description; it must keep the event layout the decoder
+    /// supports.
+    fn describe_format(&mut self, event: &Event) -> Result<()> {
+        anyhow::ensure!(
+            self.pending.is_none(),
+            "MySQL format changed inside a transaction"
+        );
+        let format: FormatDescriptionEvent<'_> = event.read_event()?;
+        anyhow::ensure!(
+            format.binlog_version() == BinlogVersion::Version4
+                && format.event_header_length() == 19,
+            "unsupported MySQL binlog format"
+        );
+        for (kind, length) in [
+            (EventType::QUERY_EVENT, 13),
+            (EventType::ROTATE_EVENT, 8),
+            (EventType::TABLE_MAP_EVENT, 8),
+            (EventType::WRITE_ROWS_EVENT, 10),
+            (EventType::UPDATE_ROWS_EVENT, 10),
+            (EventType::DELETE_ROWS_EVENT, 10),
+        ] {
+            anyhow::ensure!(
+                format.get_event_type_header_length(kind) == length,
+                "unsupported MySQL event header"
+            );
+        }
+        self.format = format.into_owned().with_footer(event.footer());
+        self.described = true;
+        Ok(())
+    }
+
+    /// Follows a rotation to the next binary log file, which must continue the
+    /// same history.
+    fn rotate(&mut self, event: &Event) -> Result<()> {
+        anyhow::ensure!(
+            self.pending.is_none(),
+            "MySQL rotated inside an incomplete transaction"
+        );
+        let rotate: mysql_common::binlog::events::RotateEvent<'_> = event.read_event()?;
+        let next = std::str::from_utf8(rotate.name_raw())?.to_string();
+        let offset: u32 = rotate.position().try_into()?;
+        let same = next == self.file && offset == self.offset && event.header().timestamp() == 0;
+        let first_gtid_file = self.gtid_start && self.file.is_empty() && !self.described;
+        anyhow::ensure!(
+            offset >= 4
+                && (same
+                    || (first_gtid_file && file_number(&next).is_ok())
+                    || (file_number(&next)? > file_number(&self.file)?
+                        && next.rsplit_once('.').map(|part| part.0)
+                            == self.file.rsplit_once('.').map(|part| part.0))),
+            "MySQL binlog history moved backwards or changed identity"
+        );
+        self.file = next;
+        self.offset = offset;
+        self.clear_maps();
+        Ok(())
+    }
+
+    /// Moves past the end of a stopped file.
+    fn stop_file(&mut self, event: &Event) -> Result<()> {
+        anyhow::ensure!(
+            self.pending.is_none(),
+            "MySQL stopped inside an incomplete transaction"
+        );
+        let end = self
+            .offset
+            .checked_add(event.header().event_size())
+            .context("MySQL stopped-file position overflow")?;
+        anyhow::ensure!(
+            event.header().log_pos() == 0 || event.header().log_pos() == end,
+            "noncontiguous MySQL stopped-file metadata"
+        );
+        self.offset = end;
+        Ok(())
+    }
+
+    /// Opens the transaction a GTID event starts at `start`.
+    fn begin_transaction(&mut self, start: u32) -> Result<()> {
+        anyhow::ensure!(
+            self.pending.is_none(),
+            "new MySQL transaction before prior commit"
+        );
+        if let Some(anchor) = &self.anchor {
+            anyhow::ensure!(
+                anchor.file == self.file && anchor.start == start,
+                "MySQL replay anchor was replaced"
+            );
+        }
+        let builder = (self.config.output == MySqlOutput::Transactions)
+            .then(|| SourceTransactionBuilder::new(&self.source, self.config.transactions))
+            .transpose()?;
+        self.pending = Some(Pending {
+            start,
+            began: false,
+            builder,
+            digest: self.config.replay.map(|_| Sha256::new()),
+            commit_time: None,
+        });
+        Ok(())
+    }
+
+    /// Applies the DDL policy to any other statement (`began` says whether it
+    /// runs inside an explicit transaction) and returns what it commits.
+    fn statement(
+        &mut self,
+        query: &QueryEvent<'_>,
+        sql: &str,
+        began: bool,
+        start: u32,
+        end: u32,
+        timestamp: u32,
+    ) -> Result<Option<OutputEnvelope>> {
+        let database = std::str::from_utf8(query.schema_raw())?;
+        if self.positional
+            && !positional_statement_preserves_catalog(
+                sql,
+                database,
+                &self.config.connection.database,
+            )
+        {
+            return Err(super::errors::schema_changed(
+                "positional MySQL catalog changed; explicit matching-schema recovery is required",
+            ));
+        }
+        let selected = self.tables.keys().map(String::as_str).collect::<Vec<_>>();
+        let effect =
+            super::ddl::classify(sql, database, &self.config.connection.database, &selected);
+        match effect {
+            super::ddl::StatementEffect::Ignore if began => {
+                // SAVEPOINT and similar statements inside a
+                // transaction carry no row changes.
+            }
+            super::ddl::StatementEffect::Ignore => return self.commit(end, timestamp),
+            super::ddl::StatementEffect::Inspect(_) if !began && !self.positional => {
+                anyhow::ensure!(
+                    self.inspected.as_ref() == Some(&(self.file.clone(), start)),
+                    "MySQL schema statement on a selected table was not re-inspected"
+                );
+                self.inspected = None;
+                return self.commit(end, timestamp);
+            }
+            super::ddl::StatementEffect::Inspect(_) => {
+                // Positional sources passed the catalog check above.
+                if !began {
+                    return self.commit(end, timestamp);
+                }
+            }
+            super::ddl::StatementEffect::SchemaChanged(detail) => {
+                return Err(super::errors::schema_changed(detail))
+            }
+            super::ddl::StatementEffect::Unsupported(detail) => {
+                return Err(super::errors::unsupported(detail))
+            }
+        }
+        Ok(None)
+    }
+
+    /// Caches a table map (only selected tables keep their metadata) within
+    /// the protocol byte limit; `raw_len` is the event's size.
+    fn table_map(&mut self, table: TableMapEvent<'_>, raw_len: usize) -> Result<()> {
+        let name = std::str::from_utf8(table.table_name_raw())?;
+        if self.config.tables.is_empty()
+            && std::str::from_utf8(table.database_name_raw())? == self.config.connection.database
+            && !self.tables.contains_key(name)
+            && !self.skipped.contains(name)
+        {
+            return Err(super::errors::schema_changed(format!(
+                "table {name} joined the database-wide selection"
+            )));
+        }
+        let selected = std::str::from_utf8(table.database_name_raw())?
+            == self.config.connection.database
+            && self.tables.contains_key(name);
+        if selected {
+            validate_table(&table)?;
+        }
+        if let Some(previous) = self.maps.remove(&table.table_id()) {
+            self.map_bytes -= previous.bytes;
+        }
+        let bytes = if selected { raw_len } else { 64 };
+        self.map_bytes = self
+            .map_bytes
+            .checked_add(bytes)
+            .context("MySQL table cache overflow")?;
+        anyhow::ensure!(
+            self.map_bytes <= self.config.max_protocol_bytes.get(),
+            "MySQL table metadata cache exceeds byte limit"
+        );
+        self.maps.insert(
+            table.table_id(),
+            Table {
+                selected: selected.then(|| table.into_owned()),
+                bytes,
+            },
+        );
+        Ok(())
+    }
+
     fn decode_inner(&mut self, raw: &[u8]) -> Result<Vec<OutputEnvelope>> {
         if self
             .deadline()
@@ -522,56 +722,11 @@ impl Binlog {
         let event = frame(&self.format, raw, self.config.max_protocol_bytes.get())?;
         let kind = event.header().event_type()?;
         if kind == EventType::FORMAT_DESCRIPTION_EVENT {
-            anyhow::ensure!(
-                self.pending.is_none(),
-                "MySQL format changed inside a transaction"
-            );
-            let format: FormatDescriptionEvent<'_> = event.read_event()?;
-            anyhow::ensure!(
-                format.binlog_version() == BinlogVersion::Version4
-                    && format.event_header_length() == 19,
-                "unsupported MySQL binlog format"
-            );
-            for (kind, length) in [
-                (EventType::QUERY_EVENT, 13),
-                (EventType::ROTATE_EVENT, 8),
-                (EventType::TABLE_MAP_EVENT, 8),
-                (EventType::WRITE_ROWS_EVENT, 10),
-                (EventType::UPDATE_ROWS_EVENT, 10),
-                (EventType::DELETE_ROWS_EVENT, 10),
-            ] {
-                anyhow::ensure!(
-                    format.get_event_type_header_length(kind) == length,
-                    "unsupported MySQL event header"
-                );
-            }
-            self.format = format.into_owned().with_footer(event.footer());
-            self.described = true;
+            self.describe_format(&event)?;
             return Ok(Vec::new());
         }
         if kind == EventType::ROTATE_EVENT {
-            anyhow::ensure!(
-                self.pending.is_none(),
-                "MySQL rotated inside an incomplete transaction"
-            );
-            let rotate: mysql_common::binlog::events::RotateEvent<'_> = event.read_event()?;
-            let next = std::str::from_utf8(rotate.name_raw())?.to_string();
-            let offset: u32 = rotate.position().try_into()?;
-            let same =
-                next == self.file && offset == self.offset && event.header().timestamp() == 0;
-            let first_gtid_file = self.gtid_start && self.file.is_empty() && !self.described;
-            anyhow::ensure!(
-                offset >= 4
-                    && (same
-                        || (first_gtid_file && file_number(&next).is_ok())
-                        || (file_number(&next)? > file_number(&self.file)?
-                            && next.rsplit_once('.').map(|part| part.0)
-                                == self.file.rsplit_once('.').map(|part| part.0))),
-                "MySQL binlog history moved backwards or changed identity"
-            );
-            self.file = next;
-            self.offset = offset;
-            self.clear_maps();
+            self.rotate(&event)?;
             return Ok(Vec::new());
         }
         anyhow::ensure!(
@@ -590,19 +745,7 @@ impl Binlog {
             return Ok(Vec::new());
         }
         if kind == EventType::STOP_EVENT {
-            anyhow::ensure!(
-                self.pending.is_none(),
-                "MySQL stopped inside an incomplete transaction"
-            );
-            let end = self
-                .offset
-                .checked_add(event.header().event_size())
-                .context("MySQL stopped-file position overflow")?;
-            anyhow::ensure!(
-                event.header().log_pos() == 0 || event.header().log_pos() == end,
-                "noncontiguous MySQL stopped-file metadata"
-            );
-            self.offset = end;
+            self.stop_file(&event)?;
             return Ok(Vec::new());
         }
         anyhow::ensure!(
@@ -638,26 +781,7 @@ impl Binlog {
             kind,
             EventType::GTID_EVENT | EventType::ANONYMOUS_GTID_EVENT
         ) {
-            anyhow::ensure!(
-                self.pending.is_none(),
-                "new MySQL transaction before prior commit"
-            );
-            if let Some(anchor) = &self.anchor {
-                anyhow::ensure!(
-                    anchor.file == self.file && anchor.start == start,
-                    "MySQL replay anchor was replaced"
-                );
-            }
-            let builder = (self.config.output == MySqlOutput::Transactions)
-                .then(|| SourceTransactionBuilder::new(&self.source, self.config.transactions))
-                .transpose()?;
-            self.pending = Some(Pending {
-                start,
-                began: false,
-                builder,
-                digest: self.config.replay.map(|_| Sha256::new()),
-                commit_time: None,
-            });
+            self.begin_transaction(start)?;
         }
         let pending = self
             .pending
@@ -717,99 +841,22 @@ impl Binlog {
                     }
                     "ROLLBACK" => anyhow::bail!("unexpected MySQL rollback in committed binlog"),
                     _ => {
-                        let database = std::str::from_utf8(query.schema_raw())?;
-                        if self.positional
-                            && !positional_statement_preserves_catalog(
-                                sql,
-                                database,
-                                &self.config.connection.database,
-                            )
-                        {
-                            return Err(super::errors::schema_changed(
-                                "positional MySQL catalog changed; explicit matching-schema recovery is required",
-                            ));
-                        }
-                        let selected = self.tables.keys().map(String::as_str).collect::<Vec<_>>();
-                        let effect = super::ddl::classify(
-                            sql,
-                            database,
-                            &self.config.connection.database,
-                            &selected,
-                        );
                         let began = pending.began;
-                        match effect {
-                            super::ddl::StatementEffect::Ignore if began => {
-                                // SAVEPOINT and similar statements inside a
-                                // transaction carry no row changes.
-                            }
-                            super::ddl::StatementEffect::Ignore => {
-                                output.extend(self.commit(end, event.header().timestamp())?)
-                            }
-                            super::ddl::StatementEffect::Inspect(_)
-                                if !began && !self.positional =>
-                            {
-                                anyhow::ensure!(
-                                    self.inspected.as_ref() == Some(&(self.file.clone(), start)),
-                                    "MySQL schema statement on a selected table was not re-inspected"
-                                );
-                                self.inspected = None;
-                                output.extend(self.commit(end, event.header().timestamp())?);
-                            }
-                            super::ddl::StatementEffect::Inspect(_) => {
-                                // Positional sources passed the catalog check above.
-                                if !began {
-                                    output.extend(self.commit(end, event.header().timestamp())?);
-                                }
-                            }
-                            super::ddl::StatementEffect::SchemaChanged(detail) => {
-                                return Err(super::errors::schema_changed(detail))
-                            }
-                            super::ddl::StatementEffect::Unsupported(detail) => {
-                                return Err(super::errors::unsupported(detail))
-                            }
-                        }
+                        output.extend(self.statement(
+                            &query,
+                            sql,
+                            began,
+                            start,
+                            end,
+                            event.header().timestamp(),
+                        )?);
                     }
                 }
             }
             EventData::XidEvent(_) => output.extend(self.commit(end, event.header().timestamp())?),
             EventData::TableMapEvent(table) => {
                 anyhow::ensure!(pending.began, "MySQL table map before BEGIN");
-                let name = std::str::from_utf8(table.table_name_raw())?;
-                if self.config.tables.is_empty()
-                    && std::str::from_utf8(table.database_name_raw())?
-                        == self.config.connection.database
-                    && !self.tables.contains_key(name)
-                    && !self.skipped.contains(name)
-                {
-                    return Err(super::errors::schema_changed(format!(
-                        "table {name} joined the database-wide selection"
-                    )));
-                }
-                let selected = std::str::from_utf8(table.database_name_raw())?
-                    == self.config.connection.database
-                    && self.tables.contains_key(name);
-                if selected {
-                    validate_table(&table)?;
-                }
-                if let Some(previous) = self.maps.remove(&table.table_id()) {
-                    self.map_bytes -= previous.bytes;
-                }
-                let bytes = if selected { raw.len() } else { 64 };
-                self.map_bytes = self
-                    .map_bytes
-                    .checked_add(bytes)
-                    .context("MySQL table cache overflow")?;
-                anyhow::ensure!(
-                    self.map_bytes <= self.config.max_protocol_bytes.get(),
-                    "MySQL table metadata cache exceeds byte limit"
-                );
-                self.maps.insert(
-                    table.table_id(),
-                    Table {
-                        selected: selected.then(|| table.into_owned()),
-                        bytes,
-                    },
-                );
+                self.table_map(table, raw.len())?;
             }
             EventData::RowsEvent(rows) => {
                 anyhow::ensure!(
@@ -878,29 +925,7 @@ impl Binlog {
                     };
                     for row in rows.rows(table) {
                         let (before, after) = row?;
-                        let changes = match (before.as_ref(), after.as_ref()) {
-                            (None, Some(after)) => vec![SourceChange::Insert {
-                                element: map(after)?,
-                            }],
-                            (Some(before), None) => vec![SourceChange::Delete {
-                                metadata: map(before)?.metadata().clone(),
-                            }],
-                            (Some(before), Some(after)) => {
-                                let before = map(before)?;
-                                let after = map(after)?;
-                                if before.reference() != after.reference() {
-                                    vec![
-                                        SourceChange::Delete {
-                                            metadata: before.metadata().clone(),
-                                        },
-                                        SourceChange::Insert { element: after },
-                                    ]
-                                } else {
-                                    vec![SourceChange::update(after)]
-                                }
-                            }
-                            _ => anyhow::bail!("empty MySQL row change"),
-                        };
+                        let changes = row_changes(before.as_ref(), after.as_ref(), map)?;
                         for change in changes {
                             if let Some(builder) = &mut pending.builder {
                                 builder.push(change)?;
@@ -1060,6 +1085,38 @@ fn file_identity(raw: &[u8]) -> [u8; 32] {
     hash.update(&raw[HEADER..CREATED.start]);
     hash.update(&raw[CREATED.end..raw.len() - 4]);
     hash.finalize().into()
+}
+
+/// The graph changes of one row event: an insert, a delete, or an update
+/// (a delete and an insert when the row's identity changed).
+fn row_changes(
+    before: Option<&mysql_common::binlog::row::BinlogRow>,
+    after: Option<&mysql_common::binlog::row::BinlogRow>,
+    map: impl Fn(&mysql_common::binlog::row::BinlogRow) -> Result<Element>,
+) -> Result<Vec<SourceChange>> {
+    Ok(match (before, after) {
+        (None, Some(after)) => vec![SourceChange::Insert {
+            element: map(after)?,
+        }],
+        (Some(before), None) => vec![SourceChange::Delete {
+            metadata: map(before)?.metadata().clone(),
+        }],
+        (Some(before), Some(after)) => {
+            let before = map(before)?;
+            let after = map(after)?;
+            if before.reference() != after.reference() {
+                vec![
+                    SourceChange::Delete {
+                        metadata: before.metadata().clone(),
+                    },
+                    SourceChange::Insert { element: after },
+                ]
+            } else {
+                vec![SourceChange::update(after)]
+            }
+        }
+        _ => anyhow::bail!("empty MySQL row change"),
+    })
 }
 
 fn frame(format: &FormatDescriptionEvent<'_>, raw: &[u8], limit: usize) -> Result<Event> {

@@ -4,6 +4,7 @@
 //! Configuration, validation and update planning for `drasi.network/sse-reaction`.
 
 use crate::render::SseRenderer;
+use crate::routing::SseRoute;
 use anyhow::{ensure, Context, Result};
 use axum::http::HeaderValue;
 use drasi_network_common::config::{self as shared, ListenerDescriptions, ListenerSettings};
@@ -13,7 +14,6 @@ use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
     wire::UpdateRequest,
 };
-use crate::routing::SseRoute;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::HashMap, time::Duration};

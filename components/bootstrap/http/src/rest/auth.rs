@@ -217,7 +217,11 @@ fn cached_token(response: Oauth2TokenResponse) -> Result<CachedToken> {
 
 /// The authentication of one endpoint, with the configured (Host-resolved)
 /// secret values. `timeout` bounds each OAuth2 token request.
-pub(crate) fn resolve_auth(config: &AuthConfig, client: &Client, timeout: Duration) -> ResolvedAuth {
+pub(crate) fn resolve_auth(
+    config: &AuthConfig,
+    client: &Client,
+    timeout: Duration,
+) -> ResolvedAuth {
     resolve_auth_inner(config, client, timeout, None)
 }
 

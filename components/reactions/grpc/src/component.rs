@@ -3,6 +3,9 @@
 
 //! The gRPC reaction component: lifecycle, management and delivery.
 
+use crate::changes::{
+    build_proto_change, change_wire_size, latest_change_timestamp, request_overhead, ChangeBatchKey,
+};
 use crate::{
     config::{ascii_metadata, GrpcReactionConfig, OutputFormat},
     proto::reaction,
@@ -11,10 +14,6 @@ use crate::{
 };
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-use crate::changes::{
-    build_proto_change, change_wire_size, latest_change_timestamp, request_overhead,
-    ChangeBatchKey,
-};
 use drasi_grpc_common::convert_json_to_proto_struct;
 use drasi_network_common::{
     batching::AdaptivePolicy,

@@ -95,15 +95,15 @@ pub fn builder(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_network_common::{
-        config::{SecretString, TlsMaterial},
-        server::{serve, ServerOptions},
-    };
     use axum::{
         http::{StatusCode, Version},
         response::Redirect,
         routing::get,
         Router,
+    };
+    use drasi_network_common::{
+        config::{SecretString, TlsMaterial},
+        server::{serve, ServerOptions},
     };
     use drasi_plugin_sdk::testing::network::{TestCa, Usage};
     use std::{sync::Arc, time::Duration};

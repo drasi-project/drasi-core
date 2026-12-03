@@ -594,7 +594,11 @@ fn should_include_change(
 }
 
 impl HttpSnapshotReader {
-    pub(crate) async fn read<F, Fut>(&self, request: SnapshotRequest<'_>, mut emit: F) -> Result<u64>
+    pub(crate) async fn read<F, Fut>(
+        &self,
+        request: SnapshotRequest<'_>,
+        mut emit: F,
+    ) -> Result<u64>
     where
         F: FnMut(SourceChange) -> Fut,
         Fut: Future<Output = Result<()>>,
@@ -670,10 +674,14 @@ mod tests {
             "retryDelayMs": 1
         }))
         .unwrap();
-        let client = drasi_http_common::client::builder().unwrap().build().unwrap();
+        let client = drasi_http_common::client::builder()
+            .unwrap()
+            .build()
+            .unwrap();
         let reader = HttpSnapshotReader::bounded(config, client, 1 << 20).unwrap();
         let source =
-            drasi_plugin_sdk::types::ComponentId::try_new("4a4b64d8-9d8b-5ddd-867d-2f925822946c").unwrap();
+            drasi_plugin_sdk::types::ComponentId::try_new("4a4b64d8-9d8b-5ddd-867d-2f925822946c")
+                .unwrap();
         let started = std::time::Instant::now();
         let read = reader
             .read(

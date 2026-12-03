@@ -7,7 +7,6 @@
 use anyhow::{ensure, Context, Result};
 pub mod routing;
 
-pub use routing::HttpRouting;
 pub use drasi_network_common::batching::AdaptiveBatchSettings;
 pub use drasi_network_common::config::{duration, SecretString};
 use drasi_network_common::{
@@ -17,6 +16,7 @@ use drasi_network_common::{
 };
 pub use drasi_plugin_sdk::contracts::PermanentFailurePolicy;
 use drasi_plugin_sdk::contracts::{OutputAliases, ReactionOutputs};
+pub use routing::HttpRouting;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, time::Duration};
@@ -276,8 +276,7 @@ impl HttpReactionConfig {
             templates.validate()?;
         }
         if !self.url.is_empty() {
-            routing::resolve_http_url(&base_url, &self.url)
-                .context("url")?;
+            routing::resolve_http_url(&base_url, &self.url).context("url")?;
         }
         self.validate_batching()?;
         self.validate_template_destinations(&base_url)?;
@@ -293,8 +292,7 @@ impl HttpReactionConfig {
             (Some(_), None) => anyhow::bail!("adaptive requires batchEndpoint"),
             (None, None) => Ok(()),
             (Some(adaptive), Some(endpoint)) => {
-                routing::validate_batch_endpoint(endpoint)
-                    .context("batchEndpoint")?;
+                routing::validate_batch_endpoint(endpoint).context("batchEndpoint")?;
                 adaptive.validate(drasi_network_common::batching::BatchLimit::REACTION)?;
                 Ok(())
             }
@@ -325,8 +323,7 @@ impl HttpReactionConfig {
                 }
                 let url = &spec.extension.url;
                 if !url.is_empty() && !url.contains("{{") {
-                    routing::resolve_http_url(base_url, url)
-                        .context("template url")?;
+                    routing::resolve_http_url(base_url, url).context("template url")?;
                 }
             }
         }

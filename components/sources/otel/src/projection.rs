@@ -662,5 +662,4 @@ pub(crate) fn glob_match(pattern: &str, text: &str) -> bool {
 }
 
 #[cfg(test)]
-#[path = "projection_tests.rs"]
 pub(crate) mod tests;

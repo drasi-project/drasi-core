@@ -556,5 +556,4 @@ fn stamp_registered_at(item: &mut ProjectedElement) {
 }
 
 #[cfg(test)]
-#[path = "state_tests.rs"]
 mod tests;

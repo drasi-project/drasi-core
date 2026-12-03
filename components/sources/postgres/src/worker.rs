@@ -39,13 +39,13 @@ use drasi_plugin_sdk::contracts::{
     OutputEnvelope, SourceProgressUpdates, SourceTransactionError, StreamId,
 };
 use drasi_postgres_common::{
-    pgoutput::PgOutputDecoder,
-    protocol::BackendMessage,
     capture::{
         checkpoint, connect, ensure_binding, ensure_retained, is_transient, rows::row_checkpoint,
         slot_positions, source_binding, start_streaming, validate_retention, Connection, Decoded,
         PostgresTransactionConfig, Transactions,
     },
+    pgoutput::PgOutputDecoder,
+    protocol::BackendMessage,
     types::StandbyStatusUpdate,
 };
 use std::{

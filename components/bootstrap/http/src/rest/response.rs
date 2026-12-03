@@ -357,8 +357,8 @@ mod parity_tests {
     use drasi_http_common::content::{parse_content, ContentType};
     use drasi_http_common::template::{BootstrapItemContext, TemplateEngine, WebhookContext};
     use drasi_plugin_sdk::types::ComponentId;
-    use std::collections::HashMap;
     use serde_json::json;
+    use std::collections::HashMap;
 
     const XML: &str = r#"<orders><order id="7"><sku>A&amp;B</sku><qty>3</qty></order><order id="8"><sku>C</sku><qty>1</qty></order></orders>"#;
 
