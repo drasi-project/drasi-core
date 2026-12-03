@@ -7,6 +7,7 @@ use crate::{
     transport::{self, Failure},
     wire,
 };
+use anyhow::Context as _;
 use metrics::{Counter, CounterFn, Gauge, GaugeFn, Histogram, HistogramFn};
 use std::{
     ffi::c_void,
@@ -113,12 +114,11 @@ impl Client {
         let traces = config
             .trace_directives
             .parse::<Targets>()
-            .map_err(|error| {
-                anyhow::anyhow!("trace filters require target/level directives: {error}")
-            })?;
-        let logs = config.log_directives.parse::<Targets>().map_err(|error| {
-            anyhow::anyhow!("log filters require target/level directives: {error}")
-        })?;
+            .context("trace filters require target/level directives")?;
+        let logs = config
+            .log_directives
+            .parse::<Targets>()
+            .context("log filters require target/level directives")?;
         BINDINGS
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
                 (value < MAX_PLUGIN_BINDINGS).then_some(value + 1)

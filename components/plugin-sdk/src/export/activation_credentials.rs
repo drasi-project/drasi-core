@@ -32,8 +32,17 @@ unsafe extern "C" fn context(state: *mut c_void, input: BorrowedBytes) -> Reply 
                 )
             })?
             .activation_credential_context(&request)
-            .map_err(|_| {
-                Failure::protocol("invalid activation credential endpoint configuration")
+            .map_err(|error| {
+                // The plugin's own error; values it quotes may come from the
+                // configuration, so they are redacted.
+                Failure::of_kind(
+                    drasi_contracts::failure_kind(&error)
+                        .unwrap_or(drasi_contracts::FailureKind::Configuration),
+                    crate::transport::undecodable(
+                        "invalid activation credential endpoint configuration",
+                        &error,
+                    ),
+                )
             })?;
         endpoint.validate().map_err(Failure::from)?;
         wire::encode(&endpoint).map_err(Failure::from)

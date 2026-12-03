@@ -8,6 +8,7 @@
 //! for listings and may read it without calling the plugin entry.
 
 use crate::abi;
+use anyhow::Context as _;
 use anyhow::{ensure, Result};
 use drasi_contracts::ImplementationIdentity;
 use serde::{Deserialize, Serialize};
@@ -355,8 +356,7 @@ impl PluginInfo {
             bytes.len() <= abi::MAX_METADATA_BYTES,
             "plugin information exceeds size limit"
         );
-        let info: Self = serde_json::from_slice(bytes)
-            .map_err(|error| anyhow::anyhow!("invalid plugin information: {error}"))?;
+        let info: Self = serde_json::from_slice(bytes).context("invalid plugin information")?;
         info.validate()?;
         Ok(info)
     }

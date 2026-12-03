@@ -521,9 +521,9 @@ fn validate_context(
         ));
     }
     if let Some(credentials) = &context.credentials {
-        credentials
-            .validate()
-            .map_err(|_| Failure::protocol("invalid activation credential payload"))?;
+        credentials.validate().map_err(|error| {
+            Failure::protocol(format!("invalid activation credential payload: {error:#}"))
+        })?;
     }
     if let Some(dispose) = context.dispose {
         dispose

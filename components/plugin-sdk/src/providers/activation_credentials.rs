@@ -5,6 +5,7 @@
 //! resources; these values must never become part of a component's
 //! configuration.
 
+use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -42,8 +43,7 @@ pub(crate) fn decode_create_request(bytes: &[u8]) -> anyhow::Result<crate::wire:
         bound.request.activation_credentials_bound = true;
         return Ok(bound.request);
     }
-    crate::wire::decode_update_creation(bytes)
-        .map_err(|error| anyhow::anyhow!("invalid component creation request: {error:#}"))
+    crate::wire::decode_update_creation(bytes).context("invalid component creation request")
 }
 
 /// The component's configured endpoint, computed without I/O during construction.

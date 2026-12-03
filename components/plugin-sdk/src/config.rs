@@ -15,6 +15,7 @@
 //! ([`Schema::validate`]), so constructing one never fails.
 
 use crate::{abi, PluginMetadata};
+use anyhow::Context as _;
 use anyhow::{ensure, Result};
 use drasi_contracts::{ComponentId, ComponentName, ImplementationIdentity};
 use serde::{Deserialize, Serialize};
@@ -159,11 +160,8 @@ impl PublishedField {
             items.validate_definition(&format!("{path}[]"))?;
         }
         if self.properties.is_some() || self.items.is_some() {
-            drasi_contracts::ConfigurationConstraint::try_new(self.structure_schema()).map_err(
-                |error| {
-                    anyhow::anyhow!("configuration field {path} has an invalid structure: {error}")
-                },
-            )?;
+            drasi_contracts::ConfigurationConstraint::try_new(self.structure_schema())
+                .with_context(|| format!("configuration field {path} has an invalid structure"))?;
         }
         Ok(())
     }
