@@ -245,23 +245,22 @@ pub trait IdentityProviderFactory: Send + Sync + 'static {
 
 pub fn encode_request(request: &CredentialRequest) -> anyhow::Result<Vec<u8>> {
     request.validate()?;
-    crate::providers::encode(request, abi::identity::MAX_REQUEST_BYTES)
+    super::encode(request, abi::identity::MAX_REQUEST_BYTES)
 }
 
 pub fn decode_request(bytes: &[u8]) -> anyhow::Result<CredentialRequest> {
-    let request: CredentialRequest =
-        crate::providers::decode(bytes, abi::identity::MAX_REQUEST_BYTES)?;
+    let request: CredentialRequest = super::decode(bytes, abi::identity::MAX_REQUEST_BYTES)?;
     request.validate()?;
     Ok(request)
 }
 
 pub fn encode_credentials(credentials: &Credentials) -> anyhow::Result<Vec<u8>> {
     credentials.validate()?;
-    crate::providers::encode(credentials, MAX_CREDENTIAL_PAYLOAD_BYTES)
+    super::encode(credentials, MAX_CREDENTIAL_PAYLOAD_BYTES)
 }
 
 pub fn decode_credentials(bytes: &[u8]) -> anyhow::Result<Credentials> {
-    let credentials: Credentials = crate::providers::decode(bytes, MAX_CREDENTIAL_PAYLOAD_BYTES)?;
+    let credentials: Credentials = super::decode(bytes, MAX_CREDENTIAL_PAYLOAD_BYTES)?;
     credentials.validate()?;
     Ok(credentials)
 }

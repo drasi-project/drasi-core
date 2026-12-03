@@ -27,13 +27,6 @@ pub use drasi_plugin_abi as abi;
 /// The facade plugins write diagnostics and operator output through; see
 /// [`diagnostics`].
 pub use log;
-/// Shared scoped telemetry APIs for static and components.
-pub mod telemetry {
-    pub use crate::telemetry_bridge::plugin_telemetry_losses;
-    pub use drasi_contracts::telemetry::facade::*;
-    pub use drasi_contracts::telemetry::*;
-    pub use metrics::{Counter, Gauge, Histogram, Recorder};
-}
 /// Declares a callback table whose required callbacks were checked once,
 /// when it was bound: they are plain function-pointer fields, so calls need
 /// no further check, and the table's other fields (context, header) are
@@ -64,45 +57,27 @@ macro_rules! checked_table {
     };
 }
 
-mod activation_credentials;
-mod admission;
 mod bootstrap;
-mod bootstrap_coordination;
-mod bounded_bootstrap;
 mod component;
-mod component_state;
 pub mod config;
-mod control;
 mod definition;
-mod delivery_reaction;
 pub mod diagnostics;
 mod export;
-mod identity;
-mod info;
 pub mod input_position;
 pub mod io_runtime;
 pub mod lifecycle;
 mod metadata;
 pub mod output_reads;
-mod output_snapshots;
-mod port_formats;
 pub mod prelude;
-mod processing;
-mod progress;
 mod providers;
 pub mod query_telemetry;
-mod query_transport;
-mod scheduling;
-mod secret_store;
-mod telemetry_bridge;
-mod telemetry_capture;
-mod telemetry_transport;
+mod services;
+/// Shared scoped telemetry APIs for static and components.
+pub mod telemetry;
 // Test support: a failed expectation is an assertion that fails the test.
 #[cfg(feature = "test-support")]
 #[allow(clippy::expect_used, clippy::panic, clippy::unreachable)]
 pub mod testing;
-mod timing_transport;
-mod transaction;
 pub mod transformer;
 mod transport;
 pub mod update_planning;
@@ -117,70 +92,74 @@ pub mod __host {
         pub use crate::transport::*;
     }
     pub mod query_transport {
-        pub use crate::query_transport::*;
+        pub use crate::transport::query::*;
     }
     pub mod telemetry_transport {
-        pub use crate::telemetry_transport::*;
+        pub use crate::transport::telemetry::*;
     }
     pub mod timing_transport {
-        pub use crate::timing_transport::*;
+        pub use crate::transport::timing::*;
     }
     pub mod telemetry_bridge {
-        pub use crate::telemetry_bridge::*;
+        pub use crate::telemetry::bridge::*;
     }
     pub mod processing {
-        pub use crate::processing::{
+        pub use crate::services::processing::{
             index_error_from_failure, index_error_to_failure, AtomicStateInfo,
             InputProgressDecision, ProcessingResetInfo, ProcessingStateInfo,
         };
     }
     pub mod activation_credentials {
-        pub use crate::activation_credentials::*;
+        pub use crate::providers::activation_credentials::*;
     }
     pub mod admission {
-        pub use crate::admission::*;
+        pub use crate::services::admission::*;
     }
     pub mod bootstrap {
         pub use crate::bootstrap::*;
     }
     pub mod bootstrap_coordination {
-        pub use crate::bootstrap_coordination::*;
+        pub use crate::bootstrap::coordination::*;
     }
     pub mod component_state {
-        pub use crate::component_state::*;
+        pub use crate::services::component_state::*;
     }
     pub mod delivery_reaction {
-        pub use crate::delivery_reaction::*;
+        pub use crate::component::delivery_reaction::*;
     }
     pub mod identity {
-        pub use crate::identity::*;
+        pub use crate::providers::identity::*;
     }
     pub mod info {
-        pub use crate::info::*;
+        pub use crate::metadata::info::*;
     }
     pub mod metadata {
         pub use crate::metadata::*;
     }
     pub mod output_snapshots {
-        pub use crate::output_snapshots::*;
+        pub use crate::services::output_snapshots::*;
     }
     pub mod progress {
-        pub use crate::progress::*;
+        pub use crate::services::progress::*;
     }
     pub mod providers {
         pub use crate::providers::*;
     }
     pub mod scheduling {
-        pub use crate::scheduling::*;
+        pub use crate::services::scheduling::*;
     }
     pub mod secret_store {
-        pub use crate::secret_store::*;
+        pub use crate::providers::secret_store::*;
     }
     pub use crate::export::ExportedPlugin;
 }
 
-pub use activation_credentials::ActivationCredentialContext;
-pub use admission::{AdmissionError, AdmissionErrorKind, HostAdmission};
+pub use bootstrap::bounded::BoundedBootstrapCuts;
+pub use bootstrap::coordination::{
+    ensure_coordinated_request, CoordinatorDescription, LiveStartProvider, PairedBootstrapProvider,
+    PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapMetadata,
+    SourceBootstrapPairing, SourceBootstrapProgress,
+};
 pub use bootstrap::{
     validate_subscriber_scope, BootstrapCompletionKind, BootstrapCreateRequest, BootstrapFactory,
     BootstrapFactoryMetadata, BootstrapLabels, BootstrapOutputDescription, BootstrapProtocol,
@@ -188,51 +167,51 @@ pub use bootstrap::{
     PairedBootstrapFactory, PluginBootstrapProvider, QuiescentBootstrapProvider, ServedSource,
     SourceBootstrapOpen, SubscriberScope,
 };
-pub use bootstrap_coordination::{
-    ensure_coordinated_request, CoordinatorDescription, LiveStartProvider, PairedBootstrapProvider,
-    PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapMetadata,
-    SourceBootstrapPairing, SourceBootstrapProgress,
+pub use component::control::{
+    ControlDirection, ControlMessage, ControlNotification, ControlSender, ControlTarget,
+    PluginControlHandler, SendControl,
 };
-pub use bounded_bootstrap::BoundedBootstrapCuts;
+pub use component::delivery_reaction::{
+    DeliveryReactionMode, PluginDeliveryReaction, PluginTransactionalDeliveryReaction,
+};
 pub use component::{
     BootstrapInput, PluginBootstrapInput, PluginComponent, PluginDurableBootstrapInput,
     PluginDurableOutput, PluginInputBindings, PluginManagement, PluginReaction, PluginService,
     PluginSource, PluginTransformer, SourceRereadCheck,
 };
-pub use component_state::{ComponentStateService, StateFailure, StateFailureKind, StateMutation};
-pub use control::{
-    ControlDirection, ControlMessage, ControlNotification, ControlSender, ControlTarget,
-    PluginControlHandler, SendControl,
-};
 pub use definition::{
     ActivationCredentialEndpoint, Component, CreatedComponent, Factory, PluginDefinition,
     ServiceBindings, SourceBootstrapCoordination, UpdatePlanner,
 };
-pub use delivery_reaction::{
-    DeliveryReactionMode, PluginDeliveryReaction, PluginTransactionalDeliveryReaction,
+pub use metadata::info::{
+    BuildInfo, FactoryPresentation, FactoryReference, PluginInfo, Presentation,
 };
-pub use identity::{
-    property as credential_property, CredentialError, CredentialErrorKind, CredentialRequest,
-    CredentialService, Credentials, IdentityProvider, IdentityProviderFactory,
-};
-pub use info::{BuildInfo, FactoryPresentation, FactoryReference, PluginInfo, Presentation};
 pub use metadata::{
     implementation, Capabilities, FactoryMetadata, HostServices, PluginMetadata, ProviderCategory,
     ProviderFactoryMetadata,
 };
-pub use output_snapshots::{
-    HostOutputSnapshot, HostOutputSnapshots, OutputSnapshotHeader, SnapshotOpen,
+pub use providers::activation_credentials::ActivationCredentialContext;
+pub use providers::identity::{
+    property as credential_property, CredentialError, CredentialErrorKind, CredentialRequest,
+    CredentialService, Credentials, IdentityProvider, IdentityProviderFactory,
 };
-pub use processing::{HostProcessing, HostProcessingContext};
-pub use progress::HostSourceProgress;
+pub use providers::secret_store::{SecretStore, SecretStoreFactory, SecretValue};
 #[cfg(feature = "indexes")]
 pub use providers::{IndexProviderFactory, IndexProviderRequest};
 pub use providers::{
     ProviderCreateRequest, ProviderError, ProviderErrorReason, ProviderFactory, ProviderScope,
 };
-pub use scheduling::HostScheduling;
-pub use secret_store::{SecretStore, SecretStoreFactory, SecretValue};
-pub use transaction::{HostTransactionContext, TransactionalComponent};
+pub use services::admission::{AdmissionError, AdmissionErrorKind, HostAdmission};
+pub use services::component_state::{
+    ComponentStateService, StateFailure, StateFailureKind, StateMutation,
+};
+pub use services::output_snapshots::{
+    HostOutputSnapshot, HostOutputSnapshots, OutputSnapshotHeader, SnapshotOpen,
+};
+pub use services::processing::{HostProcessing, HostProcessingContext};
+pub use services::progress::HostSourceProgress;
+pub use services::scheduling::HostScheduling;
+pub use services::transaction::{HostTransactionContext, TransactionalComponent};
 
 /// Export only under a plugin crate's `dynamic-plugin` feature. The expression is
 /// evaluated once and must return `anyhow::Result<PluginDefinition>`. It must be

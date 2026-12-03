@@ -500,7 +500,7 @@ unsafe extern "C" fn begin(
             .execution_scope
             .has_plugin_telemetry()
             .then(|| binding.execution_scope.clone());
-        let operation = crate::telemetry_transport::export_operation(
+        let operation = crate::transport::telemetry::export_operation(
             async move {
                 guard.validate()?;
                 if opening.is_closed() {
@@ -616,7 +616,7 @@ unsafe fn lease_request(
             .execution_scope
             .has_plugin_telemetry()
             .then(|| lease.binding.execution_scope.clone());
-        let operation = crate::telemetry_transport::export_operation(
+        let operation = crate::transport::telemetry::export_operation(
             async move {
                 let _active = active;
                 guard.validate()?;

@@ -21,10 +21,13 @@
 //!   configuration. A paired provider is created by the source library's
 //!   coordinator, which uses the source's own settings.
 
+pub(crate) mod bounded;
+pub(crate) mod coordination;
+
 use crate::{
     abi::{self, bootstrap::*},
     config::PublishedSchema,
-    transaction::RetainedTransaction,
+    services::transaction::RetainedTransaction,
     transport::{self, Failure},
     wire::{self, CreateRequest},
     HostSourceProgress,

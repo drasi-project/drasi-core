@@ -59,7 +59,7 @@ use lifecycle::{Activation, IndependentGuard, Initialization, Processing, StateA
 use crate::{
     abi::{self, BorrowedBytes, Header, Reply, Status},
     metadata::{FactoryMetadata, TARGET},
-    transaction::RetainedTransaction,
+    services::transaction::RetainedTransaction,
     transport::{self, Failure},
     wire::{self, CreateRequest, InstanceMetadata},
     ControlSender, HostTransactionContext, PluginControlHandler,
@@ -255,10 +255,10 @@ static PLUGIN_TELEMETRY: abi::telemetry::PluginTelemetry = abi::telemetry::Plugi
         | abi::telemetry::QUERY_OBSERVATIONS,
     begin: Some(begin_context),
     begin_delivery_reaction: Some(begin_delivery_reaction_context),
-    with_scope: Some(crate::telemetry_bridge::with_scope),
+    with_scope: Some(crate::telemetry::bridge::with_scope),
     begin_timing: Some(begin_timing),
     supports_query_factory: Some(supports_query_factory),
-    with_query_scope: Some(crate::telemetry_bridge::with_query_scope),
+    with_query_scope: Some(crate::telemetry::bridge::with_query_scope),
 };
 
 static PLUGIN_BATCHING: abi::batching::PluginBatching = abi::batching::PluginBatching {
@@ -335,9 +335,11 @@ unsafe extern "C" fn inspect_delivery_reaction(raw: *mut c_void) -> Reply {
         // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
         // it alive until the release callback, and null is refused.
         let instance = unsafe { state_ref::<Arc<Instance>>(raw)? };
-        wire::encode(&crate::delivery_reaction::FactoryDeliveryReaction {
-            mode: instance.delivery_reaction.as_ref().map(|state| state.mode),
-        })
+        wire::encode(
+            &crate::component::delivery_reaction::FactoryDeliveryReaction {
+                mode: instance.delivery_reaction.as_ref().map(|state| state.mode),
+            },
+        )
         .map_err(Failure::from)
     })
 }
@@ -386,7 +388,7 @@ unsafe extern "C" fn begin_delivery_reaction_context(
     transport::status_boundary(|| {
         // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
         // `borrowed_bytes` enforces the size bound.
-        let request = crate::telemetry_transport::decode_request(unsafe {
+        let request = crate::transport::telemetry::decode_request(unsafe {
             transport::borrowed_bytes(input, abi::MAX_MESSAGE_BYTES)?
         })
         .map_err(|error| Failure::protocol(error.to_string()))?;
@@ -411,7 +413,7 @@ unsafe fn begin_delivery_reaction_operation(
     input: BorrowedBytes,
     transaction: *const abi::Transaction,
     out: *mut abi::OperationHandle,
-    contexts: Option<crate::telemetry_transport::OperationContexts>,
+    contexts: Option<crate::transport::telemetry::OperationContexts>,
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
@@ -481,7 +483,7 @@ unsafe fn begin_delivery_reaction_operation(
         let guard = BusyGuard(instance.clone());
         let runtime = instance.factory_state.plugin.io.runtime()?;
         let damaged = instance.damaged.clone();
-        let operation = crate::telemetry_transport::export_operation(
+        let operation = crate::transport::telemetry::export_operation(
             async move {
                 let _guard = guard;
                 let state = instance
@@ -508,7 +510,7 @@ unsafe fn begin_delivery_reaction_operation(
                                     &instance.codec,
                                     &instance.metadata.descriptor,
                                     guarantee,
-                                    crate::telemetry_transport::input_context(
+                                    crate::transport::telemetry::input_context(
                                         contexts.as_ref(),
                                         0,
                                         1,
@@ -527,7 +529,7 @@ unsafe fn begin_delivery_reaction_operation(
                         state.handle(&mut component, &input, context.as_ref()).await
                     })
                     .await?;
-                crate::telemetry_transport::encode_reply(payload, &[], contextual)
+                crate::transport::telemetry::encode_reply(payload, &[], contextual)
                     .map_err(Failure::from)
             },
             Some(runtime),
@@ -886,15 +888,15 @@ struct Instance {
     admission: bool,
     batching: bool,
     progress: Option<SourceProgressView>,
-    recovery: Option<crate::progress::InstanceRecovery>,
+    recovery: Option<crate::services::progress::InstanceRecovery>,
     input_position_policy: Option<crate::input_position::ExportedInputPositionPolicy>,
-    delivery_reaction: Option<Box<crate::delivery_reaction::DeliveryReactionState>>,
+    delivery_reaction: Option<Box<crate::component::delivery_reaction::DeliveryReactionState>>,
 }
 
 fn source_recovery(
     component: &Component,
     progress: &SourceProgressView,
-) -> anyhow::Result<crate::progress::InstanceRecovery> {
+) -> anyhow::Result<crate::services::progress::InstanceRecovery> {
     let Component::Source(source) = component else {
         anyhow::bail!("source progress requires a source");
     };
@@ -914,7 +916,7 @@ fn source_recovery(
         }
         None => None,
     };
-    Ok(crate::progress::InstanceRecovery { retention })
+    Ok(crate::services::progress::InstanceRecovery { retention })
 }
 
 fn validate_position_policy(
@@ -980,7 +982,7 @@ unsafe extern "C" fn create_component(
             return Err(Failure::protocol("invalid service bindings"));
         }
         let metadata = &state.plugin.definition.metadata.factories[state.index];
-        let (request, execution_scope, contextual) = crate::telemetry_transport::decode_creation(
+        let (request, execution_scope, contextual) = crate::transport::telemetry::decode_creation(
             // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
             // `borrowed_bytes` enforces the size bound.
             unsafe { transport::borrowed_bytes(input, abi::MAX_MESSAGE_BYTES)? },
@@ -1035,7 +1037,9 @@ unsafe extern "C" fn create_component(
                     // SAFETY: the other side supplied this pointer for the binding, and the ABI
                     // requires it to obey that table's contract (the callee's `# Safety`).
                     .then(|| unsafe {
-                        crate::identity::CredentialService::from_borrowed(bindings.credentials)
+                        crate::providers::identity::CredentialService::from_borrowed(
+                            bindings.credentials,
+                        )
                     })
                     .transpose()?,
                 state: (!bindings.state.is_null())
@@ -1230,7 +1234,7 @@ unsafe extern "C" fn create_component(
             validate_position_policy(&component, &input_position_policy)?;
             let delivery_reaction = delivery_reaction_mode
                 .map(|mode| {
-                    crate::delivery_reaction::DeliveryReactionState::new(
+                    crate::component::delivery_reaction::DeliveryReactionState::new(
                         mode,
                         &request,
                         &state.plugin.definition.schemas,
@@ -1364,7 +1368,7 @@ unsafe extern "C" fn inspect_recovery(state: *mut c_void) -> Reply {
         let recovery = instance.recovery.as_ref().ok_or_else(|| {
             Failure::new(abi::status::UNSUPPORTED, "source progress is not bound")
         })?;
-        crate::progress::encode(recovery).map_err(Failure::from)
+        crate::services::progress::encode(recovery).map_err(Failure::from)
     })
 }
 unsafe extern "C" fn inspect_position_policy(state: *mut c_void) -> Reply {
@@ -1520,8 +1524,8 @@ unsafe extern "C" fn begin_timing(
         let client =
             // SAFETY: the other side supplied this pointer for the binding, and the ABI
             // requires it to obey that table's contract (the callee's `# Safety`).
-            unsafe { crate::timing_transport::Client::new(host) }.map_err(Failure::from)?;
-        let request = crate::timing_transport::decode_request(
+            unsafe { crate::transport::timing::Client::new(host) }.map_err(Failure::from)?;
+        let request = crate::transport::timing::decode_request(
             // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
             // `borrowed_bytes` enforces the size bound.
             unsafe { transport::borrowed_bytes(input, abi::MAX_MESSAGE_BYTES)? },
@@ -1555,7 +1559,7 @@ unsafe extern "C" fn begin_context(
     transport::status_boundary(|| {
         // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
         // `borrowed_bytes` enforces the size bound.
-        let request = crate::telemetry_transport::decode_request(unsafe {
+        let request = crate::transport::telemetry::decode_request(unsafe {
             transport::borrowed_bytes(input, abi::MAX_MESSAGE_BYTES)?
         })
         .map_err(|error| Failure::protocol(error.to_string()))?;
@@ -1580,7 +1584,7 @@ unsafe fn begin_operation(
     input: BorrowedBytes,
     transaction: *const abi::Transaction,
     out: *mut abi::OperationHandle,
-    contexts: Option<crate::telemetry_transport::OperationContexts>,
+    contexts: Option<crate::transport::telemetry::OperationContexts>,
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
@@ -1641,7 +1645,7 @@ fn start_contextual_operation(
     code: u32,
     input: Vec<u8>,
     transaction: Option<RetainedTransaction>,
-    contexts: Option<crate::telemetry_transport::OperationContexts>,
+    contexts: Option<crate::transport::telemetry::OperationContexts>,
 ) -> Result<abi::OperationHandle, Failure> {
     let c = &instance.factory.capabilities;
     use abi::operation::*;
@@ -1817,7 +1821,7 @@ struct Call {
     context: Option<wire::LifecycleRequest>,
     token: crate::lifecycle::CancellationToken,
     /// Execution contexts negotiated through the telemetry table, if any.
-    contexts: Option<crate::telemetry_transport::OperationContexts>,
+    contexts: Option<crate::transport::telemetry::OperationContexts>,
 }
 
 impl Call {
@@ -1901,7 +1905,7 @@ async fn execute(
         acknowledged,
     )
     .await?;
-    crate::telemetry_transport::encode_reply(payload, &output_contexts, contextual)
+    crate::transport::telemetry::encode_reply(payload, &output_contexts, contextual)
 }
 
 // INVARIANT: validated role
@@ -2055,7 +2059,9 @@ async fn execute_payload(
                     let unsupported = error
                         .chain()
                         .find_map(|cause| {
-                            cause.downcast_ref::<crate::identity::UnsupportedCredentials>()
+                            cause
+                                .downcast_ref::<crate::providers::identity::UnsupportedCredentials>(
+                                )
                         })
                         .copied();
                     let redacted = match unsupported {
@@ -2307,7 +2313,7 @@ async fn execute_payload(
                     let mut input =
                         wire::decode::<wire::Envelope>(input)?.into_input(&instance.codec)?;
                     input.execution_context =
-                        crate::telemetry_transport::input_context(contexts.as_ref(), 0, 1)?;
+                        crate::transport::telemetry::input_context(contexts.as_ref(), 0, 1)?;
                     wire::check_port(
                         &instance.metadata.descriptor,
                         &input.port,
@@ -2392,7 +2398,11 @@ async fn execute_payload(
                 .enumerate()
                 .map(|(index, output)| {
                     Ok(output.into_output(&instance.codec)?.with_execution_context(
-                        crate::telemetry_transport::input_context(contexts.as_ref(), index, total)?,
+                        crate::transport::telemetry::input_context(
+                            contexts.as_ref(),
+                            index,
+                            total,
+                        )?,
                     ))
                 })
                 .collect::<anyhow::Result<Vec<_>>>()?;
@@ -2430,7 +2440,11 @@ async fn execute_payload(
                 .enumerate()
                 .map(|(index, input)| {
                     Ok(input.into_input(&instance.codec)?.with_execution_context(
-                        crate::telemetry_transport::input_context(contexts.as_ref(), index, total)?,
+                        crate::transport::telemetry::input_context(
+                            contexts.as_ref(),
+                            index,
+                            total,
+                        )?,
                     ))
                 })
                 .collect::<anyhow::Result<Vec<_>>>()?;
@@ -2456,7 +2470,7 @@ async fn execute_payload(
             };
             let input = wire::decode::<wire::Envelope>(input)?
                 .into_input(&instance.codec)?
-                .with_execution_context(crate::telemetry_transport::input_context(
+                .with_execution_context(crate::transport::telemetry::input_context(
                     contexts.as_ref(),
                     0,
                     1,

@@ -10,6 +10,10 @@
 //! Factories are configuration-only: `validate` and `create` perform no I/O.
 //! Readiness I/O belongs in the provider's `open`, cleanup in its `close`.
 
+pub(crate) mod activation_credentials;
+pub(crate) mod identity;
+pub(crate) mod secret_store;
+
 use crate::metadata::ProviderFactoryMetadata;
 use drasi_contracts::ImplementationIdentity;
 use serde::{Deserialize, Serialize};
@@ -243,8 +247,8 @@ pub trait IndexProviderFactory: Send + Sync + 'static {
 /// One provider factory of a plugin definition.
 #[derive(Clone)]
 pub enum ProviderFactory {
-    SecretStore(Arc<dyn crate::secret_store::SecretStoreFactory>),
-    Identity(Arc<dyn crate::identity::IdentityProviderFactory>),
+    SecretStore(Arc<dyn crate::providers::secret_store::SecretStoreFactory>),
+    Identity(Arc<dyn crate::providers::identity::IdentityProviderFactory>),
     #[cfg(feature = "indexes")]
     Indexes(Arc<dyn IndexProviderFactory>),
 }

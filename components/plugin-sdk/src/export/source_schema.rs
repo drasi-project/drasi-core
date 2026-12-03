@@ -162,7 +162,7 @@ unsafe extern "C" fn begin(raw: *mut c_void, out: *mut abi::OperationHandle) -> 
             .execution_scope
             .has_plugin_telemetry()
             .then(|| instance.execution_scope.clone());
-        let operation = crate::telemetry_transport::export_operation(
+        let operation = crate::transport::telemetry::export_operation(
             async move {
                 guard.validate()?;
                 let schema = tokio::select! {

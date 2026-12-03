@@ -4,6 +4,9 @@
 //! Plugin-side operations supported by the plugin ABI. Host-only query APIs,
 //! storage owners, graph control handlers and construction contexts are absent.
 
+pub(crate) mod control;
+pub(crate) mod delivery_reaction;
+
 use async_trait::async_trait;
 use drasi_contracts::{
     BootstrapCompletion, BootstrapStatus, ComponentDescriptor, ComponentId, InputBinding,

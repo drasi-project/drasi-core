@@ -311,10 +311,10 @@ impl DurableBootstrapProvider for LiveStartProvider {
 
 pub(crate) unsafe fn decode_open(
     bytes: abi::BorrowedBytes,
-) -> Result<crate::bootstrap::SourceBootstrapOpen, Failure> {
+) -> Result<super::SourceBootstrapOpen, Failure> {
     // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
     // `borrowed_bytes` enforces the size bound.
-    let open: crate::bootstrap::SourceBootstrapOpen = bootstrap::decode(unsafe {
+    let open: super::SourceBootstrapOpen = bootstrap::decode(unsafe {
         transport::borrowed_bytes(bytes, abi::bootstrap::MAX_CONTROL_BYTES)?
     })
     .map_err(Failure::from)?;

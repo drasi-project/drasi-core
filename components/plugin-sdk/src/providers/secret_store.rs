@@ -101,29 +101,27 @@ pub struct SecretReply {
 
 pub fn encode_request(name: &str) -> anyhow::Result<Vec<u8>> {
     validate_name(name)?;
-    crate::providers::encode(
+    super::encode(
         &SecretRequest { name: name.into() },
         crate::abi::secret_store::MAX_REQUEST_BYTES,
     )
 }
 
 pub fn decode_request(bytes: &[u8]) -> anyhow::Result<SecretRequest> {
-    let request: SecretRequest =
-        crate::providers::decode(bytes, crate::abi::secret_store::MAX_REQUEST_BYTES)?;
+    let request: SecretRequest = super::decode(bytes, crate::abi::secret_store::MAX_REQUEST_BYTES)?;
     validate_name(&request.name)?;
     Ok(request)
 }
 
 pub fn encode_reply(value: SecretValue) -> anyhow::Result<Vec<u8>> {
-    crate::providers::encode(
+    super::encode(
         &SecretReply { value },
         crate::abi::secret_store::MAX_REPLY_BYTES,
     )
 }
 
 pub fn decode_reply(bytes: &[u8]) -> anyhow::Result<SecretValue> {
-    let reply: SecretReply =
-        crate::providers::decode(bytes, crate::abi::secret_store::MAX_REPLY_BYTES)?;
+    let reply: SecretReply = super::decode(bytes, crate::abi::secret_store::MAX_REPLY_BYTES)?;
     SecretValue::new(reply.value.into_inner()).map_err(anyhow::Error::from)
 }
 

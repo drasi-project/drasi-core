@@ -22,7 +22,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use crate::{
     abi::{self, processing::*},
-    transaction::RetainedTransaction,
+    services::transaction::RetainedTransaction,
     transport::{self, checked_table, take_status, Failure, OperationFuture},
     wire,
 };

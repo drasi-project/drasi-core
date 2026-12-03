@@ -128,7 +128,7 @@ pub struct ServiceBindings {
     pub output_snapshots: Option<crate::HostOutputSnapshots>,
     pub processing: Option<crate::HostProcessing>,
     /// On-demand credentials from the bound identity resource.
-    pub credentials: Option<crate::identity::CredentialService>,
+    pub credentials: Option<crate::providers::identity::CredentialService>,
     /// Durable component state.
     pub state: Option<crate::ComponentStateService>,
 }
@@ -150,7 +150,10 @@ impl ServiceBindings {
         self.processing = Some(processing);
         self
     }
-    pub fn with_credentials(mut self, credentials: crate::identity::CredentialService) -> Self {
+    pub fn with_credentials(
+        mut self,
+        credentials: crate::providers::identity::CredentialService,
+    ) -> Self {
         self.credentials = Some(credentials);
         self
     }
@@ -263,7 +266,7 @@ pub struct PluginDefinition {
     pub(crate) provider_metadata: Vec<crate::metadata::ProviderFactoryMetadata>,
     pub(crate) configurations: crate::config::DetailsManifest,
     pub(crate) io_workers: Option<std::num::NonZeroUsize>,
-    pub(crate) info: crate::info::PluginInfo,
+    pub(crate) info: crate::metadata::info::PluginInfo,
 }
 impl PluginDefinition {
     pub fn new(
@@ -392,7 +395,7 @@ impl PluginDefinition {
             provider_metadata: Vec::new(),
             configurations,
             io_workers: None,
-            info: crate::info::PluginInfo::default(),
+            info: crate::metadata::info::PluginInfo::default(),
         })
     }
     pub fn with_bootstrap_factories(
@@ -514,14 +517,14 @@ impl PluginDefinition {
 
     /// The presentation and build provenance published through the optional
     /// `info-v1` extension.
-    pub fn info(&self) -> &crate::info::PluginInfo {
+    pub fn info(&self) -> &crate::metadata::info::PluginInfo {
         &self.info
     }
 
     /// Set the plugin's presentation (display name, description, icon).
     pub fn with_presentation(
         mut self,
-        presentation: crate::info::Presentation,
+        presentation: crate::metadata::info::Presentation,
     ) -> anyhow::Result<Self> {
         presentation.validate()?;
         self.info.presentation = Some(presentation);
@@ -533,8 +536,8 @@ impl PluginDefinition {
     /// its implementation identity. Declare the factory first.
     pub fn with_factory_presentation(
         mut self,
-        factory: impl Into<crate::info::FactoryReference>,
-        presentation: crate::info::Presentation,
+        factory: impl Into<crate::metadata::info::FactoryReference>,
+        presentation: crate::metadata::info::Presentation,
     ) -> anyhow::Result<Self> {
         presentation.validate()?;
         let implementation = factory.into().resolve(self.declared_implementations())?;
@@ -544,7 +547,10 @@ impl PluginDefinition {
     }
 
     /// Replace the build provenance (by default, the SDK build's own).
-    pub fn with_build_info(mut self, build: crate::info::BuildInfo) -> anyhow::Result<Self> {
+    pub fn with_build_info(
+        mut self,
+        build: crate::metadata::info::BuildInfo,
+    ) -> anyhow::Result<Self> {
         build.validate()?;
         self.info.build = build;
         Ok(self)

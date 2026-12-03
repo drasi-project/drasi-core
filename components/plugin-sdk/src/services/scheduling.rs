@@ -11,7 +11,7 @@ use drasi_core_types::interface::IndexError;
 
 use crate::{
     abi::processing::{request, schedule_observation},
-    processing::{HostProcessing, HostProcessingContext},
+    services::processing::{HostProcessing, HostProcessingContext},
 };
 
 /// Read-only, revocable observation of a component's committed scheduled work.

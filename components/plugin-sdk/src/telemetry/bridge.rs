@@ -53,7 +53,7 @@ impl Drop for BindingSlot {
 #[derive(Debug)]
 struct ClientState {
     host: HostLease,
-    query: Option<Arc<crate::query_transport::QueryClient>>,
+    query: Option<Arc<crate::transport::query::QueryClient>>,
     config: Arc<PluginTelemetryConfig>,
     traces: Targets,
     logs: Targets,
@@ -73,7 +73,7 @@ impl Client {
     unsafe fn new(
         host: *const abi::telemetry::HostTelemetry,
         bytes: abi::BorrowedBytes,
-        query: Option<Arc<crate::query_transport::QueryClient>>,
+        query: Option<Arc<crate::transport::query::QueryClient>>,
     ) -> anyhow::Result<(Self, ExecutionContext)> {
         // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
         // unaligned pointers and reads only the header until it matches.
@@ -135,7 +135,7 @@ impl Client {
                 config: Arc::new(config),
                 traces,
                 logs,
-                diagnostics: crate::telemetry_capture::diagnostics().clone(),
+                diagnostics: super::capture::diagnostics().clone(),
                 _slot: slot,
             })),
             context,
@@ -261,7 +261,7 @@ impl PluginTelemetryBackend for Client {
         self.0.host.0.capabilities & abi::telemetry::SPANS != 0
     }
     fn enabled(&self, target: &str, level: TelemetryLogLevel, span: bool) -> bool {
-        let level = crate::telemetry_capture::tracing_level(level);
+        let level = super::capture::tracing_level(level);
         if span {
             self.0.config.tracing && self.0.traces.would_enable(target, &level)
         } else {
@@ -391,7 +391,7 @@ impl HistogramFn for ForeignMetric {
 /// own capture dispatcher, so a host recording its own spans from a plugin
 /// callback must restore its dispatcher first.
 pub fn plugin_spans_captured() -> bool {
-    crate::telemetry_capture::capturing()
+    super::capture::capturing()
 }
 
 /// # Safety
@@ -407,14 +407,12 @@ pub unsafe extern "C" fn with_scope(
             // SAFETY: the other side supplied this pointer for the binding, and the ABI
             // requires it to obey that table's contract (the callee's `# Safety`).
             unsafe { Client::new(host, config, None) }.map_err(Failure::from)?;
-        let _dispatch = tracing::dispatcher::set_default(crate::telemetry_capture::dispatch());
+        let _dispatch = tracing::dispatcher::set_default(super::capture::dispatch());
         let binding = PluginTelemetry::new(Arc::new(client));
         let scope = ExecutionScope::new(context)
             .with_component(binding.config().scope.clone(), binding.config().generation)
             .with_plugin_telemetry(Some(binding))
-            .with_adapter(Some(Arc::new(
-                crate::telemetry_capture::PluginContextAdapter,
-            )));
+            .with_adapter(Some(Arc::new(super::capture::PluginContextAdapter)));
         // SAFETY: the callback table was validated when it was bound and its context stays
         // retained until release; the call follows the callback's ABI contract.
         scope.in_scope(|| unsafe { transport::take_status(call(state)) })
@@ -434,19 +432,17 @@ pub unsafe extern "C" fn with_query_scope(
         let query =
             // SAFETY: the other side supplied this pointer for the binding, and the ABI
             // requires it to obey that table's contract (the callee's `# Safety`).
-            unsafe { crate::query_transport::QueryClient::new(query) }.map_err(Failure::from)?;
+            unsafe { crate::transport::query::QueryClient::new(query) }.map_err(Failure::from)?;
         let (client, context) =
             // SAFETY: the other side supplied this pointer for the binding, and the ABI
             // requires it to obey that table's contract (the callee's `# Safety`).
             unsafe { Client::new(host, config, Some(query)) }.map_err(Failure::from)?;
-        let _dispatch = tracing::dispatcher::set_default(crate::telemetry_capture::dispatch());
+        let _dispatch = tracing::dispatcher::set_default(super::capture::dispatch());
         let binding = PluginTelemetry::new(Arc::new(client));
         let scope = ExecutionScope::new(context)
             .with_component(binding.config().scope.clone(), binding.config().generation)
             .with_plugin_telemetry(Some(binding))
-            .with_adapter(Some(Arc::new(
-                crate::telemetry_capture::PluginContextAdapter,
-            )));
+            .with_adapter(Some(Arc::new(super::capture::PluginContextAdapter)));
         // SAFETY: the callback table was validated when it was bound and its context stays
         // retained until release; the call follows the callback's ABI contract.
         scope.in_scope(|| unsafe { transport::take_status(call(state)) })
@@ -458,7 +454,7 @@ static LOGGING_INITIALIZED: OnceLock<std::result::Result<(), String>> = OnceLock
 pub fn initialize_plugin_logging() -> anyhow::Result<()> {
     LOGGING_INITIALIZED
         .get_or_init(|| {
-            crate::telemetry_capture::install_logger()?;
+            super::capture::install_logger()?;
             log::set_max_level(log::LevelFilter::Trace);
             metrics::set_global_recorder(UnscopedRecorder).map_err(|error| error.to_string())?;
             Ok(())
@@ -477,7 +473,7 @@ pub(crate) fn telemetry_level_floor() -> log::LevelFilter {
 }
 
 pub fn plugin_telemetry_losses() -> TelemetryLossSnapshot {
-    crate::telemetry_capture::loss_snapshot()
+    super::capture::loss_snapshot()
 }
 
 struct UnscopedRecorder;
@@ -504,15 +500,15 @@ impl metrics::Recorder for UnscopedRecorder {
     ) {
     }
     fn register_counter(&self, _: &metrics::Key, _: &metrics::Metadata<'_>) -> Counter {
-        crate::telemetry_capture::unattributed();
+        super::capture::unattributed();
         Counter::noop()
     }
     fn register_gauge(&self, _: &metrics::Key, _: &metrics::Metadata<'_>) -> Gauge {
-        crate::telemetry_capture::unattributed();
+        super::capture::unattributed();
         Gauge::noop()
     }
     fn register_histogram(&self, _: &metrics::Key, _: &metrics::Metadata<'_>) -> Histogram {
-        crate::telemetry_capture::unattributed();
+        super::capture::unattributed();
         Histogram::noop()
     }
 }

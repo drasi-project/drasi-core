@@ -49,7 +49,7 @@ pub(crate) fn decode_creation(
         .strip_prefix(CREATION_PREFIX)
         .map(wire::decode)
         .transpose()?;
-    let request = crate::activation_credentials::decode_create_request(
+    let request = crate::providers::activation_credentials::decode_create_request(
         creation
             .as_ref()
             .map_or(bytes, |frame| frame.request.as_ref()),
@@ -101,7 +101,7 @@ pub(crate) fn decode_creation(
     }
     if binding.is_some() {
         scope = scope.with_adapter(Some(std::sync::Arc::new(
-            crate::telemetry_capture::PluginContextAdapter,
+            crate::telemetry::capture::PluginContextAdapter,
         )));
     } else {
         #[cfg(feature = "otel-context")]
@@ -259,7 +259,7 @@ pub fn encode_reply(
     contextual: bool,
 ) -> anyhow::Result<Vec<u8>> {
     if let Some(transport) = ExecutionScope::current_timing_transport() {
-        return crate::timing_transport::encode_reply(payload, outputs, transport.as_ref());
+        return super::timing::encode_reply(payload, outputs, transport.as_ref());
     }
     if !contextual {
         anyhow::ensure!(
@@ -300,25 +300,23 @@ pub(crate) fn input_context(
 }
 
 pub(crate) fn export_operation(
-    future: impl std::future::Future<Output = Result<Vec<u8>, crate::transport::Failure>>
-        + Send
-        + 'static,
+    future: impl std::future::Future<Output = Result<Vec<u8>, super::Failure>> + Send + 'static,
     runtime: Option<std::sync::Arc<tokio::runtime::Runtime>>,
-    damaged: std::sync::Arc<crate::transport::PanicState>,
+    damaged: std::sync::Arc<super::PanicState>,
     cleanup: bool,
     scope: Option<ExecutionScope>,
 ) -> abi::OperationHandle {
     let scope = scope
         .or_else(|| ExecutionScope::current_plugin_telemetry().map(|_| ExecutionScope::capture()));
     match scope {
-        Some(scope) => crate::transport::export_timing_operation(
+        Some(scope) => super::export_timing_operation(
             scope.scope(future),
             runtime,
             damaged,
             cleanup,
             ExecutionScope::current_timing_transport(),
         ),
-        None => crate::transport::export_component_operation(future, runtime, damaged, cleanup),
+        None => super::export_component_operation(future, runtime, damaged, cleanup),
     }
 }
 

@@ -127,15 +127,15 @@ pub fn encode_request(
 pub(crate) fn decode_request(
     bytes: &[u8],
     transport: &dyn HandledBranchTransport,
-) -> anyhow::Result<crate::telemetry_transport::DecodedRequest> {
+) -> anyhow::Result<super::telemetry::DecodedRequest> {
     let request: Request = wire::decode(bytes)?;
     anyhow::ensure!(
         request.version == abi::telemetry::VERSION
             && request.inputs.len() <= abi::telemetry::MAX_CONTEXTS,
         "invalid timing request"
     );
-    Ok(crate::telemetry_transport::DecodedRequest {
-        contexts: crate::telemetry_transport::OperationContexts {
+    Ok(super::telemetry::DecodedRequest {
+        contexts: super::telemetry::OperationContexts {
             operation: decode_context(&request.operation, transport)?,
             inputs: request
                 .inputs
@@ -171,14 +171,14 @@ pub(crate) fn encode_reply(
 pub fn decode_reply(
     bytes: &[u8],
     transport: &dyn HandledBranchTransport,
-) -> anyhow::Result<crate::telemetry_transport::DecodedReply> {
+) -> anyhow::Result<super::telemetry::DecodedReply> {
     let reply: Reply = wire::decode(bytes)?;
     anyhow::ensure!(
         reply.version == abi::telemetry::VERSION
             && reply.outputs.len() <= abi::telemetry::MAX_CONTEXTS,
         "invalid timing reply"
     );
-    Ok(crate::telemetry_transport::DecodedReply {
+    Ok(super::telemetry::DecodedReply {
         outputs: reply
             .outputs
             .iter()

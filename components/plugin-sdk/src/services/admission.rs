@@ -438,7 +438,7 @@ impl HostAdmission {
             ));
         }
         let payload = if contextual {
-            crate::telemetry_transport::encode_request(
+            crate::transport::telemetry::encode_request(
                 &operation,
                 std::slice::from_ref(&input.execution_context),
                 &payload,

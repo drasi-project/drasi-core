@@ -9,10 +9,12 @@ use crate::{
     config::Field,
     config::Schema,
     config::ValueType,
-    identity::{CredentialRequest, Credentials, IdentityProvider, IdentityProviderFactory},
     metadata::{ProviderCategory, ProviderFactoryMetadata},
+    providers::identity::{
+        CredentialRequest, Credentials, IdentityProvider, IdentityProviderFactory,
+    },
+    providers::secret_store::{SecretStore, SecretStoreFactory, SecretValue},
     providers::{ProviderCreateRequest, ProviderError, ProviderFactory},
-    secret_store::{SecretStore, SecretStoreFactory, SecretValue},
 };
 use async_trait::async_trait;
 use drasi_contracts::ImplementationIdentity;
@@ -222,7 +224,7 @@ fn credential_table() -> abi::identity::HostCredentials {
 #[tokio::test(flavor = "current_thread")]
 async fn on_demand_credentials_must_be_declared_and_report_host_failures() -> anyhow::Result<()> {
     let table = credential_table();
-    let service = unsafe { crate::identity::CredentialService::from_borrowed(&table)? };
+    let service = unsafe { crate::providers::identity::CredentialService::from_borrowed(&table)? };
     let bindings = ServiceBindings::none().with_credentials(service.clone());
     assert!(bindings
         .check(&crate::HostServices::default(), false)
@@ -241,7 +243,10 @@ async fn on_demand_credentials_must_be_declared_and_report_host_failures() -> an
     assert_eq!(error.kind, crate::CredentialErrorKind::Closed);
     let mut incomplete = credential_table();
     incomplete.request = None;
-    assert!(unsafe { crate::identity::CredentialService::from_borrowed(&incomplete) }.is_err());
+    assert!(
+        unsafe { crate::providers::identity::CredentialService::from_borrowed(&incomplete) }
+            .is_err()
+    );
     Ok(())
 }
 

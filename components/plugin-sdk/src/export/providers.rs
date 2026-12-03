@@ -9,10 +9,10 @@
 use super::*;
 use crate::{
     abi::providers::{operation, PluginProviders, ProviderHandle, ProviderVtable},
-    identity::IdentityProvider,
     metadata::ProviderFactoryMetadata,
+    providers::identity::IdentityProvider,
+    providers::secret_store::SecretStore,
     providers::{ProviderCreateRequest, ProviderError, ProviderFactory},
-    secret_store::SecretStore,
 };
 use drasi_contracts::sync::MutexExt;
 
@@ -210,7 +210,7 @@ fn provider_failure(error: anyhow::Error) -> Failure {
 }
 
 async fn secret(store: &dyn SecretStore, payload: &[u8]) -> Result<Vec<u8>, Failure> {
-    let request = crate::secret_store::decode_request(payload).map_err(|error| {
+    let request = crate::providers::secret_store::decode_request(payload).map_err(|error| {
         ProviderError::invalid(transport::undecodable("invalid secret request", &error))
             .into_failure()
     })?;
@@ -218,12 +218,12 @@ async fn secret(store: &dyn SecretStore, payload: &[u8]) -> Result<Vec<u8>, Fail
         .get_secret(&request.name)
         .await
         .map_err(ProviderError::into_failure)?;
-    crate::secret_store::encode_reply(value)
+    crate::providers::secret_store::encode_reply(value)
         .map_err(|_| ProviderError::invalid("secret reply exceeds its bounds").into_failure())
 }
 
 async fn credentials(provider: &dyn IdentityProvider, payload: &[u8]) -> Result<Vec<u8>, Failure> {
-    let request = crate::identity::decode_request(payload).map_err(|error| {
+    let request = crate::providers::identity::decode_request(payload).map_err(|error| {
         ProviderError::invalid(transport::undecodable("invalid credential request", &error))
             .into_failure()
     })?;
@@ -231,7 +231,7 @@ async fn credentials(provider: &dyn IdentityProvider, payload: &[u8]) -> Result<
         .get_credentials(&request)
         .await
         .map_err(ProviderError::into_failure)?;
-    crate::identity::encode_credentials(&credentials)
+    crate::providers::identity::encode_credentials(&credentials)
         .map_err(|_| ProviderError::invalid("credentials exceed their bounds").into_failure())
 }
 

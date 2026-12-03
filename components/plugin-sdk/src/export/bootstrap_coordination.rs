@@ -4,7 +4,7 @@
 use super::*;
 use crate::{
     abi::bootstrap_coordination::*,
-    bootstrap_coordination::{SourceBootstrapLiveProgress, SourceBootstrapProgress},
+    bootstrap::coordination::{SourceBootstrapLiveProgress, SourceBootstrapProgress},
     PluginSourceBootstrapCoordinator,
 };
 use async_trait::async_trait;
@@ -353,10 +353,11 @@ unsafe extern "C" fn create(
         let factory = unsafe { state_ref::<FactoryState>(raw)? };
         // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
         // `borrowed_bytes` enforces the size bound.
-        let request: CreateRequest = crate::activation_credentials::decode_create_request(unsafe {
-            transport::borrowed_bytes(input, abi::bootstrap::MAX_CONTROL_BYTES)?
-        })
-        .map_err(Failure::from)?;
+        let request: CreateRequest =
+            crate::providers::activation_credentials::decode_create_request(unsafe {
+                transport::borrowed_bytes(input, abi::bootstrap::MAX_CONTROL_BYTES)?
+            })
+            .map_err(Failure::from)?;
         let metadata = &factory.plugin.definition.metadata.factories[factory.index];
         let implementation = &factory.plugin.definition.factories[factory.index];
         let construct = || -> anyhow::Result<Arc<Coordinator>> {
@@ -482,7 +483,7 @@ static VTABLE: BootstrapCoordinatorVtable = BootstrapCoordinatorVtable {
 };
 
 unsafe fn clone_owner(raw: *mut c_void) -> Result<Arc<Coordinator>, Failure> {
-    crate::bootstrap_coordination::require_context(raw)?;
+    crate::bootstrap::coordination::require_context(raw)?;
     // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
     // pairs every retain with one release.
     unsafe {
@@ -531,7 +532,7 @@ unsafe extern "C" fn open(
             catch_up_after,
             // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's
             // `# Safety` contract is this callback's own.
-        } = unsafe { crate::bootstrap_coordination::decode_open(query)? };
+        } = unsafe { crate::bootstrap::coordination::decode_open(query)? };
         let mut lifecycle = owner.active()?;
         // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's
         // `# Safety` contract is this callback's own.
@@ -625,7 +626,7 @@ unsafe extern "C" fn stop(raw: *mut c_void, out: *mut abi::OperationHandle) -> S
                 .execution_scope
                 .with_context(crate::telemetry::ExecutionContext::current())
         });
-        let operation = crate::telemetry_transport::export_operation(
+        let operation = crate::transport::telemetry::export_operation(
             async move {
                 let _guard = guard;
                 if !owner.stopped.load(Ordering::Acquire) {

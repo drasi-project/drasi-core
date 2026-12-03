@@ -18,7 +18,7 @@ use crate::{
         self,
         position_policy::{MAX_DECLARATION_BYTES, MAX_POSITION_BYTES},
     },
-    progress::Key,
+    services::progress::Key,
     transport::{self, Failure},
 };
 

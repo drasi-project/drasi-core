@@ -4,6 +4,10 @@
 //! Ownership helpers shared as source code, never as Rust objects across a cdylib.
 //! Unsafe entry points require valid pointers obeying the ABI ownership contract.
 
+pub(crate) mod query;
+pub(crate) mod telemetry;
+pub(crate) mod timing;
+
 use drasi_contracts::sync::MutexExt;
 use std::{
     ffi::c_void,
@@ -141,8 +145,10 @@ impl From<anyhow::Error> for Failure {
                 let kind = drasi_contracts::failure_kind(&error).or_else(|| {
                     error
                         .chain()
-                        .find_map(|cause| cause.downcast_ref::<crate::identity::CredentialError>())
-                        .and_then(crate::identity::CredentialError::failure_kind)
+                        .find_map(|cause| {
+                            cause.downcast_ref::<crate::providers::identity::CredentialError>()
+                        })
+                        .and_then(crate::providers::identity::CredentialError::failure_kind)
                 });
                 let mut failure = match kind {
                     Some(kind) => Self::of_kind(kind, message),
@@ -1491,10 +1497,12 @@ mod tests {
         let unclassified = Failure::from(anyhow::anyhow!("invalid configuration"));
         assert!(!unclassified.retryable);
         assert_eq!(unclassified.kind, None);
-        let refused = Failure::from(anyhow::Error::new(crate::identity::CredentialError {
-            kind: crate::identity::CredentialErrorKind::Denied,
-            message: "token refused".into(),
-        }));
+        let refused = Failure::from(anyhow::Error::new(
+            crate::providers::identity::CredentialError {
+                kind: crate::providers::identity::CredentialErrorKind::Denied,
+                message: "token refused".into(),
+            },
+        ));
         assert_eq!(
             refused.kind,
             Some(drasi_contracts::FailureKind::Authentication)

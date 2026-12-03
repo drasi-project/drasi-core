@@ -112,7 +112,7 @@ pub fn encode_create_request(request: &CreateRequest) -> anyhow::Result<Vec<u8>>
         });
     }
     if request.activation_credentials_bound {
-        crate::activation_credentials::encode_bound_create_request(request)
+        crate::providers::activation_credentials::encode_bound_create_request(request)
     } else {
         encode(request)
     }

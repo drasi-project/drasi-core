@@ -3,6 +3,9 @@
 
 //! Serializable discovery contracts. These are wire data, not ABI structs.
 
+pub(crate) mod info;
+pub(crate) mod port_formats;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use drasi_contracts::{

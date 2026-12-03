@@ -11,8 +11,8 @@ use crate::{
         providers::{operation, ProviderHandle},
         BorrowedBytes, OperationHandle, PluginHandle,
     },
-    identity::{CredentialRequest, Credentials},
     metadata::ProviderFactoryMetadata,
+    providers::identity::{CredentialRequest, Credentials},
     providers::{ProviderCreateRequest, ProviderError, ProviderErrorReason, ProviderScope},
     transport::{checked_table, take_reply, take_status, Failure, OperationFuture},
     PluginDefinition, ProviderCategory,
@@ -129,15 +129,16 @@ impl ProviderUnderTest {
     }
 
     pub async fn secret(&self, name: &str) -> Result<crate::SecretValue, Failure> {
-        let payload = crate::secret_store::encode_request(name).map_err(Failure::from)?;
+        let payload =
+            crate::providers::secret_store::encode_request(name).map_err(Failure::from)?;
         let reply = self.call(operation::REQUEST, &payload).await?;
-        crate::secret_store::decode_reply(&reply).map_err(Failure::from)
+        crate::providers::secret_store::decode_reply(&reply).map_err(Failure::from)
     }
 
     pub async fn credentials(&self, request: &CredentialRequest) -> Result<Credentials, Failure> {
-        let payload = crate::identity::encode_request(request).map_err(Failure::from)?;
+        let payload = crate::providers::identity::encode_request(request).map_err(Failure::from)?;
         let reply = self.call(operation::REQUEST, &payload).await?;
-        crate::identity::decode_credentials(&reply).map_err(Failure::from)
+        crate::providers::identity::decode_credentials(&reply).map_err(Failure::from)
     }
 }
 
@@ -242,8 +243,8 @@ pub async fn secret_store_conformance(
         }
     }
     let oversized = crate::providers::encode(
-        &crate::secret_store::SecretRequest {
-            name: "n".repeat(crate::secret_store::MAX_NAME_BYTES + 1),
+        &crate::providers::secret_store::SecretRequest {
+            name: "n".repeat(crate::providers::secret_store::MAX_NAME_BYTES + 1),
         },
         abi::secret_store::MAX_REQUEST_BYTES * 2,
     )?;
@@ -252,7 +253,7 @@ pub async fn secret_store_conformance(
         "an oversized secret name must be refused"
     );
     let invalid = crate::providers::encode(
-        &crate::secret_store::SecretRequest {
+        &crate::providers::secret_store::SecretRequest {
             name: "bad\u{1}name".into(),
         },
         abi::secret_store::MAX_REQUEST_BYTES,
@@ -265,7 +266,7 @@ pub async fn secret_store_conformance(
         Ok(_) => anyhow::bail!("an invalid secret name must be refused"),
     }
     let name = cases.first().map_or("conformance", |(name, _)| *name);
-    let request = crate::secret_store::encode_request(name)?;
+    let request = crate::providers::secret_store::encode_request(name)?;
     let mut pending = Vec::new();
     for _ in 0..provider.metadata().max_concurrency {
         pending.push(provider.begin(operation::REQUEST, &request)?);
@@ -330,7 +331,7 @@ pub async fn identity_conformance(
         "credentials must be redacted"
     );
     let mut oversized = CredentialRequest::new();
-    for index in 0..=crate::identity::MAX_PROPERTIES {
+    for index in 0..=crate::providers::identity::MAX_PROPERTIES {
         oversized = oversized.with(format!("key{index}"), "value");
     }
     let payload = crate::providers::encode(&oversized, abi::identity::MAX_REQUEST_BYTES)?;

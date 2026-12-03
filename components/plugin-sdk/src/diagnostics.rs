@@ -175,9 +175,9 @@ fn apply_max_level() {
     let Some(logger) = HOST_LOGGER.get() else {
         return;
     };
-    if crate::telemetry_capture::install_logger().is_ok() {
+    if crate::telemetry::capture::install_logger().is_ok() {
         let host = level_filter(logger.level.load(Ordering::Relaxed));
-        log::set_max_level(host.max(crate::telemetry_bridge::telemetry_level_floor()));
+        log::set_max_level(host.max(crate::telemetry::bridge::telemetry_level_floor()));
     }
 }
 
