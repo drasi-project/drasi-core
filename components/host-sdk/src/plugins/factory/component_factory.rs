@@ -1,0 +1,459 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! The graph ComponentFactory implementation of a plugin factory.
+
+use super::*;
+
+#[async_trait]
+impl ComponentFactory for PluginComponentFactory {
+    fn descriptor(&self) -> &FactoryDescriptor {
+        &self.descriptor
+    }
+    /// The plugin's own declaration, from its pure describer, for the
+    /// resolved configuration and the declared capabilities of the bound
+    /// resources. The Host interprets none of the configuration.
+    fn describe(
+        &self,
+        context: &ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        let request = self.context_request(context, None);
+        self.describe_request(
+            &request,
+            &context.specification.descriptor,
+            context.dependency_capabilities(),
+        )
+    }
+    fn port_formats(&self) -> Option<&PortFormatCatalogue> {
+        self.port_formats.as_ref()
+    }
+    fn primary_ports(&self) -> PortPrimaries {
+        self.metadata.capabilities.primary_ports.clone()
+    }
+    fn binds_inputs(&self) -> bool {
+        self.metadata.capabilities.binds_inputs
+    }
+    fn specification_from_config(
+        &self,
+        id: ComponentId,
+        configuration: serde_json::Value,
+    ) -> anyhow::Result<ComponentSpecification> {
+        self.specification(id, configuration)
+    }
+    fn record_schemas(&self) -> Vec<Arc<Schema>> {
+        self.schemas.clone()
+    }
+    /// A stateful transformer rebuilds its own state from its inputs or
+    /// provider when an update directive resets it.
+    fn supports_state_reconstruction(&self) -> bool {
+        let capabilities = &self.metadata.capabilities;
+        self.metadata.role == ComponentRole::Transformer
+            && capabilities.indexed_processing
+            && capabilities.durable_output
+            && capabilities.durable_bootstrap.is_some()
+            && capabilities.committed_input_progress.is_some()
+    }
+    fn plan_update(
+        &self,
+        current: &ComponentSpecification,
+        proposed: &ComponentSpecification,
+    ) -> anyhow::Result<ComponentUpdatePlan> {
+        self.validate(proposed)?;
+        anyhow::ensure!(
+            !self.metadata.capabilities.binds_inputs,
+            "update planning requires the factory's actual input bindings"
+        );
+        anyhow::ensure!(
+            current.descriptor == proposed.descriptor
+                && current.role == proposed.role
+                && current.completion == proposed.completion
+                && current.dependencies == proposed.dependencies,
+            "configuration updates cannot change ports, role or resource bindings"
+        );
+        let request = |specification: &ComponentSpecification| -> anyhow::Result<CreateRequest> {
+            Ok(CreateRequest {
+                id: specification.descriptor.id().clone(),
+                implementation: specification.implementation.clone(),
+                configuration_version: specification.configuration_version,
+                configuration: literal_configuration(specification)?,
+                scope: None,
+                inputs: Vec::new(),
+                activation_credentials_bound: false,
+                update_directive: None,
+            })
+        };
+        self.plan_update_request(&wire::UpdateRequest {
+            current: request(current)?,
+            proposed: request(proposed)?,
+        })
+    }
+    fn validate(&self, specification: &ComponentSpecification) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            specification.implementation == self.metadata.implementation
+                && specification.configuration_version == self.metadata.configuration_version
+                && specification.role == self.metadata.role
+                && specification.completion == self.metadata.completion,
+            "factory implementation, version, role or completion mismatch"
+        );
+        if specification.dependencies.contains_key("catalog") {
+            if self.supports_query_authoring() {
+                anyhow::bail!(
+                    "query implementation '{}' does not bind a query result catalog; \
+                     declare the query with implementation '{}' to use a 'catalog' dependency",
+                    self.metadata.implementation.name,
+                    crate::plugins::factory::query::continuous_query_implementation(
+                        &self.metadata.implementation
+                    )?
+                    .name
+                );
+            }
+            anyhow::bail!(
+                "implementation '{}' does not accept a query result catalog",
+                self.metadata.implementation.name
+            );
+        }
+        // Every binding must name a declared service; required services must
+        // be bound. Declared services combine freely: contradictory
+        // declarations were refused when the plugin loaded.
+        let services = &self.metadata.capabilities.services;
+        for (name, resources) in &specification.dependencies {
+            anyhow::ensure!(
+                resources.len() <= 1
+                    && match name.as_ref() {
+                        "admission" => services.source_admission,
+                        "source_progress" => services.source_progress,
+                        "input_progress" => self.supports_input_progress(),
+                        "delivery" => services.delivery_reaction.is_some(),
+                        "output_snapshots" => services.output_snapshot_reads,
+                        "identity" => services.activation_credentials || services.credentials,
+                        "state" => services.component_state,
+                        "processing" => self.metadata.capabilities.indexed_processing,
+                        _ => false,
+                    },
+                "resource binding '{name}' names a service the factory does not declare"
+            );
+        }
+        for (name, required) in [
+            ("delivery", services.delivery_reaction.is_some()),
+            ("processing", self.metadata.capabilities.indexed_processing),
+        ] {
+            anyhow::ensure!(
+                !required
+                    || specification
+                        .dependencies
+                        .get(name)
+                        .is_some_and(|ids| ids.len() == 1),
+                "factory requires one '{name}' resource"
+            );
+        }
+        let port_overrides = match specification.configuration.get(PORT_FORMATS_KEY) {
+            Some(ConfigurationValue::Literal(value)) => Some(value),
+            Some(_) => anyhow::bail!("port format overrides must be literal configuration"),
+            None => None,
+        };
+        anyhow::ensure!(
+            specification.descriptor
+                == self
+                    .metadata
+                    .for_port_overrides(port_overrides)?
+                    .descriptor(specification.descriptor.id().clone())?,
+            "specification descriptor mismatch"
+        );
+        if let Ok(configuration) = literal_configuration(specification) {
+            self.validate_configuration(&configuration)?;
+        }
+        Ok(())
+    }
+    async fn create(
+        &self,
+        context: ConstructionContext,
+    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
+        if context.telemetry().policy().distributed_tracing_required() && self.telemetry.is_none() {
+            return Err(ComponentCreationError::terminal(
+                drasi_lib::observability::TelemetryError::Unsupported(
+                    "execution context transport",
+                ),
+            ));
+        }
+        self.validate(&context.specification)
+            .map_err(ComponentCreationError::terminal)?;
+        // The instance carries the declaration the graph checks: the plugin's
+        // answer for this context's declared resource capabilities.
+        let description =
+            ComponentFactory::describe(self, &context).map_err(ComponentCreationError::terminal)?;
+        let directive = context.update_directive().map(update_directive);
+        let bound = |name: &str| context.specification.dependencies.contains_key(name);
+        let source_progress = if self.metadata.capabilities.services.source_progress {
+            let store = if bound("source_progress") {
+                context
+                    .resources::<QueryIndexProviderResource>("source_progress")
+                    .map_err(ComponentCreationError::terminal)?
+                    .into_iter()
+                    .next()
+                    .map(|resource| resource.0.clone())
+            } else {
+                None
+            };
+            Some(Arc::new(
+                QuerySourceProgress::port_view(
+                    context.graph_id.clone(),
+                    context.component_id.clone(),
+                    store,
+                )
+                .map_err(ComponentCreationError::terminal)?,
+            ))
+        } else {
+            None
+        };
+        let input_progress = if bound("input_progress") {
+            context
+                .resources::<QuerySourceProgressResource>("input_progress")
+                .map_err(ComponentCreationError::terminal)?
+                .into_iter()
+                .next()
+                .map(|resource| resource.0.clone())
+        } else {
+            None
+        };
+        let admission = if bound("admission") {
+            let channels = context
+                .resources::<QosChannel>("admission")
+                .map_err(ComponentCreationError::terminal)?;
+            if let Some(channel) = channels.into_iter().next() {
+                let admission = SourceAdmission::new(channel, self.metadata.ports[0].id().clone())
+                    .await
+                    .map_err(ComponentCreationError::terminal)?;
+                if admission.component_id() != &context.component_id
+                    || admission.identity().graph_id() != context.graph_id.as_ref()
+                    || admission.identity().construction_scope() != context.instance_id.as_ref()
+                {
+                    return Err(ComponentCreationError::terminal(anyhow::anyhow!(
+                        "admission binding belongs to another component or construction scope"
+                    )));
+                }
+                Some(admission)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let configuration = serde_json::Value::Object(
+            context
+                .configuration()
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.clone()))
+                .collect(),
+        );
+        let output_snapshots = if bound("output_snapshots") {
+            context
+                .resources::<crate::plugins::PluginOutputSnapshotsResource>("output_snapshots")
+                .map_err(ComponentCreationError::terminal)?
+                .into_iter()
+                .next()
+                .map(|resource| crate::plugins::OutputSnapshotsService {
+                    resource,
+                    catalogue: context.output_catalogue().clone(),
+                })
+        } else {
+            None
+        };
+        let identity = if bound("identity") {
+            context
+                .resources::<crate::plugins::IdentityResource>("identity")
+                .map_err(ComponentCreationError::terminal)?
+                .into_iter()
+                .next()
+        } else {
+            None
+        };
+        let processing = if self.metadata.capabilities.indexed_processing {
+            let resource = context
+                .resources::<crate::plugins::PluginProcessingResource>("processing")
+                .map_err(ComponentCreationError::terminal)?
+                .into_iter()
+                .next()
+                .ok_or_else(|| {
+                    ComponentCreationError::terminal(anyhow::anyhow!(
+                        "missing indexed processing resource"
+                    ))
+                })?;
+            Some(
+                self.processing_binding(
+                    &context.component_id,
+                    &Scope {
+                        instance_id: context.instance_id.to_string(),
+                        graph_id: context.graph_id.to_string(),
+                        generation: context.generation.0,
+                    },
+                    &resource,
+                    ProcessingCreation {
+                        replacement: context.is_replacement()
+                            && context.update_directive().is_none(),
+                        ..Default::default()
+                    },
+                )
+                .map_err(ComponentCreationError::terminal)?,
+            )
+        } else {
+            None
+        };
+        let scope = Scope {
+            instance_id: context.instance_id.to_string(),
+            graph_id: context.graph_id.to_string(),
+            generation: context.generation.0,
+        };
+        // A coordination-capable source with a provider on its bootstrap input
+        // coordinates its consumers' bootstrap itself: it creates its
+        // library's coordinator from its own progress owners, so the paired
+        // provider node shares the live engine.
+        let running = context.output_catalogue().clone();
+        // Only a source that declares coordination creates its coordinator;
+        // the graph refuses any provider on its bootstrap input that is not
+        // paired through the same protocol when coordination is required.
+        let source_bootstrap =
+            if description.coordination.is_some() && !context.bootstrap_producers().is_empty() {
+                let owners = source_progress.as_ref().map(|owner| {
+                    crate::plugins::PluginSourceBootstrapProgress::Single(owner.clone())
+                });
+                owners
+                    .map(|owners| {
+                        // The coordinator receives pushed activation
+                        // credentials only; on-demand credentials stay with
+                        // the source.
+                        let coordinator = self.create_source_bootstrap(
+                            context.component_id.clone(),
+                            configuration.clone(),
+                            scope.clone(),
+                            owners,
+                            identity.clone().filter(|_| {
+                                self.metadata.capabilities.services.activation_credentials
+                            }),
+                        )?;
+                        let declared = description
+                            .coordination
+                            .as_ref()
+                            .map(|coordination| &coordination.protocol);
+                        anyhow::ensure!(
+                            declared == Some(coordinator.protocol()),
+                            "source coordinator implements {} but the source declares {:?}",
+                            coordinator.protocol(),
+                            declared
+                        );
+                        Ok(coordinator)
+                    })
+                    .transpose()
+                    .map_err(ComponentCreationError::terminal)?
+            } else {
+                None
+            };
+        let mut request = self.request(
+            context.component_id.clone(),
+            configuration,
+            Some(scope),
+            if self.metadata.capabilities.binds_inputs {
+                context.input_bindings().to_vec()
+            } else {
+                Vec::new()
+            },
+        );
+        request.update_directive = directive;
+        let state = if bound("state") {
+            let provider = context
+                .resources::<drasi_lib::graph::QueryIndexProviderResource>("state")
+                .map_err(ComponentCreationError::terminal)?
+                .into_iter()
+                .next()
+                .ok_or_else(|| {
+                    ComponentCreationError::terminal(anyhow::anyhow!(
+                        "missing component state storage"
+                    ))
+                })?;
+            Some(
+                drasi_lib::graph::ComponentState::open(
+                    provider.0.as_ref(),
+                    context.graph_id.as_ref(),
+                    &context.component_id,
+                )
+                .await
+                .map_err(ComponentCreationError::retryable)?,
+            )
+        } else {
+            None
+        };
+        let bindings = Bindings {
+            admission,
+            source_progress,
+            output_snapshots,
+            input_progress,
+            identity,
+            processing,
+            source_bootstrap: source_bootstrap
+                .map(|coordinator| (coordinator, true, Some(running))),
+            delivery_reaction: false,
+            state,
+        };
+        if self.delivery_reaction_mode().is_some() {
+            let resource = context
+                .resources::<drasi_lib::graph::DeliveryReactionResource>("delivery")
+                .map_err(ComponentCreationError::terminal)?
+                .pop()
+                .ok_or_else(|| {
+                    ComponentCreationError::terminal(anyhow::anyhow!(
+                        "missing consumer delivery resource"
+                    ))
+                })?;
+            let proxy = self
+                .create_delivery_reaction_request(
+                    request,
+                    bindings,
+                    resource.provider.clone(),
+                    resource.options.clone(),
+                )
+                .await
+                .map_err(ComponentCreationError::terminal)?;
+            return Ok(ConstructedComponent::reaction(Box::new(
+                proxy
+                    .with_description(description)
+                    .map_err(ComponentCreationError::terminal)?,
+            )));
+        }
+        let proxy = self.construct(request, bindings).map_err(|error| {
+            if error
+                .downcast_ref::<drasi_plugin_sdk::__host::transport::Failure>()
+                .is_some_and(|failure| {
+                    crate::plugins::proxy::plugin_failure_disposition(failure)
+                        == FailureDisposition::Retryable
+                })
+            {
+                ComponentCreationError::retryable(error)
+            } else {
+                ComponentCreationError::terminal(error)
+            }
+        })?;
+        let mut proxy = proxy;
+        if self
+            .metadata
+            .capabilities
+            .committed_input_progress
+            .is_some()
+        {
+            proxy
+                .prepare_processing()
+                .await
+                .map_err(ComponentCreationError::terminal)?;
+        }
+        let proxy = proxy.with_description(description);
+        Ok(match self.metadata.role {
+            ComponentRole::Source => ConstructedComponent::source(Box::new(proxy)),
+            ComponentRole::Transformer => ConstructedComponent::transformer(Box::new(proxy)),
+            ComponentRole::Reaction => ConstructedComponent::reaction(Box::new(proxy)),
+            ComponentRole::Service => ConstructedComponent::service(Box::new(proxy)),
+            ComponentRole::BootstrapProvider => {
+                return Err(ComponentCreationError::terminal(anyhow::anyhow!(
+                    "bootstrap provider components are not supported by the plugin ABI"
+                )))
+            }
+        })
+    }
+}
