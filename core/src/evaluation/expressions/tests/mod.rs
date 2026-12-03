@@ -20,6 +20,7 @@ use crate::{
 };
 
 use super::*;
+use crate::evaluation::variable_value::integer::Integer;
 
 mod arithmetic;
 mod comparison;
