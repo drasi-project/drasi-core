@@ -19,6 +19,7 @@
 //! - Mapping condition evaluation (header/field matching)
 
 use crate::config::webhook::{HttpMethod, MappingCondition, WebhookMapping, WebhookRoute};
+use drasi_plugin_sdk::contracts::sync::RwLockExt;
 use regex::Regex;
 use serde_json::Value as JsonValue;
 use std::collections::HashMap;
@@ -32,20 +33,17 @@ static REGEX_CACHE: OnceLock<RwLock<HashMap<String, Regex>>> = OnceLock::new();
 fn get_cached_regex(pattern: &str) -> Option<Regex> {
     let cache = REGEX_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
 
-    // Try to read from cache first
-    {
-        let read_guard = cache.read().ok()?;
-        if let Some(re) = read_guard.get(pattern) {
-            return Some(re.clone());
-        }
+    // The cache holds only compiled patterns, so it stays valid after a
+    // panic and a poisoned lock is recovered.
+    if let Some(re) = cache.read_recover().get(pattern) {
+        return Some(re.clone());
     }
 
-    // Not in cache, compile and store
     match Regex::new(pattern) {
         Ok(re) => {
-            if let Ok(mut write_guard) = cache.write() {
-                write_guard.insert(pattern.to_string(), re.clone());
-            }
+            cache
+                .write_recover()
+                .insert(pattern.to_string(), re.clone());
             Some(re)
         }
         Err(e) => {

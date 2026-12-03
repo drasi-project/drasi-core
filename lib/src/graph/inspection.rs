@@ -148,10 +148,13 @@ impl GraphInspector {
     // INVARIANT: controller observation sequence exhausted; initial publication
     #[allow(clippy::expect_used)]
     pub(super) fn publish(&self, desired: Arc<GraphSnapshot>, observed: Arc<ObservedGraph>) {
-        let mut history = self.0.history.lock().unwrap_or_else(|error| {
-            log::error!("Publishing through poisoned computation history: {error}");
-            error.into_inner()
-        });
+        if self.0.history.is_poisoned() {
+            log::error!(
+                "Graph inspection history lock is poisoned by a panic; publishing through it"
+            );
+        }
+        // The history holds published snapshots only, so it stays valid after a panic.
+        let mut history = self.0.history.lock_recover();
         history.sequence = history
             .sequence
             .checked_add(1)

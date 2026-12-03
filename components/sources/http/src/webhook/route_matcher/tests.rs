@@ -323,3 +323,22 @@ fn test_convert_method() {
     );
     assert_eq!(convert_method(&axum::http::Method::HEAD), None);
 }
+
+#[test]
+fn poisoned_regex_cache_is_recovered() {
+    let cache = REGEX_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+    let poisoner = std::thread::spawn(|| {
+        let _guard = REGEX_CACHE
+            .get()
+            .expect("initialized cache")
+            .write()
+            .expect("unpoisoned cache");
+        panic!("poison the regex cache");
+    });
+    assert!(poisoner.join().is_err());
+    assert!(cache.is_poisoned());
+
+    let regex = get_cached_regex("^ab+c$").expect("valid pattern");
+    assert!(regex.is_match("abbc"));
+    assert!(get_cached_regex("^ab+c$").is_some());
+}
