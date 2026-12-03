@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use std::{num::NonZeroUsize, time::Duration};
 
-/// Path served by the reference receiver ([`HttpDeliveryEndpoint`] with the
+/// Path served by the reference receiver (`HttpDeliveryEndpoint` with the
 /// `delivery-receiver` feature).
 pub const DELIVERY_PATH: &str = "/drasi/delivery/v1";
 /// Upper bound on one delivery request.

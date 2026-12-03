@@ -41,7 +41,7 @@
 //!   interval, so committed cursors follow CDC retention instead of
 //!   stranding at the last change.
 
-use crate::progress::Owner;
+use crate::progress::CommittedProgress;
 use anyhow::{Context, Result};
 use drasi_mssql_common::capture::{
     error::is_transient, CdcConnector, CdcSession, CdcSettings, Change, Cursor, Poller,
@@ -96,7 +96,7 @@ pub(crate) struct Worker {
     pub shared: Arc<Shared>,
     /// The owner's committed progress, followed across the activation.
     pub progress: Box<dyn SourceProgressUpdates>,
-    pub owner: Owner,
+    pub committed_progress: CommittedProgress,
     /// The read cursor: everything at or before it is queued or emitted.
     /// `None` reads from each capture instance's retained minimum.
     pub cursor: Option<Cursor>,
@@ -146,10 +146,10 @@ impl Worker {
                 continue;
             }
             let snapshot = self.progress.snapshot()?;
-            let observation = self.owner.observe(&snapshot)?;
+            let reading = self.committed_progress.observe(&snapshot)?;
             let settings = self.shared.settings()?;
             if self.holding {
-                if observation.committed.is_none() {
+                if reading.committed.is_none() {
                     self.idle(settings.poll_interval()).await;
                     continue;
                 }

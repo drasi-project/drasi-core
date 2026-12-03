@@ -38,7 +38,7 @@ fn test_deserialize_full_config() {
         "retryDelayMs": 1000
     }"#;
 
-    let config: HttpBootstrapConfig = serde_json::from_str(json).unwrap();
+    let config: HttpBootstrapSettings = serde_json::from_str(json).unwrap();
     assert_eq!(config.endpoints.len(), 1);
     assert_eq!(config.timeout_ms, 30_000);
     assert_eq!(config.endpoints[0].url, "https://api.example.com/users");
@@ -140,7 +140,7 @@ fn keys_are_camel_case_and_unknown_nested_keys_are_refused() {
         serde_json::json!({"type": "offsetLimit", "offsetParam": "o", "pageSize": 10}),
         template.clone(),
     );
-    serde_json::from_value::<HttpBootstrapConfig>(good).unwrap();
+    serde_json::from_value::<HttpBootstrapSettings>(good).unwrap();
     for (auth, pagination, template) in [
         (
             serde_json::json!({"type": "bearer", "token_env": "TOKEN"}),
@@ -165,19 +165,19 @@ fn keys_are_camel_case_and_unknown_nested_keys_are_refused() {
         ),
     ] {
         let value = endpoint(auth, pagination, template);
-        assert!(serde_json::from_value::<HttpBootstrapConfig>(value).is_err());
+        assert!(serde_json::from_value::<HttpBootstrapSettings>(value).is_err());
     }
     let mut misspelled = endpoint(serde_json::Value::Null, serde_json::Value::Null, template);
     misspelled["endpoints"][0]["response"]["itemPath"] = serde_json::json!("$");
-    assert!(serde_json::from_value::<HttpBootstrapConfig>(misspelled).is_err());
+    assert!(serde_json::from_value::<HttpBootstrapSettings>(misspelled).is_err());
     misspelled = serde_json::json!({"endpoints": [], "timeout_ms": 1});
-    assert!(serde_json::from_value::<HttpBootstrapConfig>(misspelled).is_err());
+    assert!(serde_json::from_value::<HttpBootstrapSettings>(misspelled).is_err());
     misspelled = serde_json::json!({"endpoints": [], "timeoutSeconds": 30});
-    assert!(serde_json::from_value::<HttpBootstrapConfig>(misspelled).is_err());
+    assert!(serde_json::from_value::<HttpBootstrapSettings>(misspelled).is_err());
 }
 
-fn make_valid_config() -> HttpBootstrapConfig {
-    HttpBootstrapConfig {
+fn make_valid_config() -> HttpBootstrapSettings {
+    HttpBootstrapSettings {
         endpoints: vec![EndpointConfig {
             url: "https://api.example.com/users".to_string(),
             method: HttpMethod::Get,

@@ -26,7 +26,8 @@ pub(super) const ADMISSION_SLOTS: usize = 1;
 /// Deadline for processing one admitted request.
 pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
-struct Consumer {
+/// The runner, codec and handler that one admitted batch is delivered through.
+struct DeliveryState {
     runner: DeliveryRunner,
     codec: EnvelopeCodec,
     handler: Option<Box<dyn DeliveryHandler>>,
@@ -38,7 +39,7 @@ struct Consumer {
 /// joins its HTTP server and destination connection driver, because this
 /// object spawns no worker.
 pub struct HttpDeliveryEndpoint {
-    consumer: Arc<Mutex<Consumer>>,
+    delivery: Arc<Mutex<DeliveryState>>,
     admission: Arc<Admission>,
     max_message_bytes: NonZeroUsize,
 }
@@ -67,7 +68,7 @@ impl HttpDeliveryEndpoint {
             return Err(DeliveryError::ModeMismatch.into());
         }
         Ok(Self {
-            consumer: Arc::new(Mutex::new(Consumer {
+            delivery: Arc::new(Mutex::new(DeliveryState {
                 runner,
                 codec,
                 handler: Some(handler),
@@ -85,7 +86,7 @@ impl HttpDeliveryEndpoint {
     pub fn router(&self) -> Router {
         Router::new()
             .route(DELIVERY_PATH, post(deliver))
-            .with_state(self.consumer.clone())
+            .with_state(self.delivery.clone())
             .layer(DefaultBodyLimit::max(self.max_message_bytes.get()))
             .layer(middleware::from_fn_with_state(
                 self.admission.clone(),
@@ -102,9 +103,9 @@ impl HttpDeliveryEndpoint {
     pub async fn shutdown(&self) -> Result<()> {
         self.admission.slots.close();
         self.admission.cancelled.cancel();
-        let mut consumer = self.consumer.lock().await;
-        consumer.runner.shutdown().await?;
-        consumer.handler.take();
+        let mut delivery = self.delivery.lock().await;
+        delivery.runner.shutdown().await?;
+        delivery.handler.take();
         Ok(())
     }
 }
@@ -151,15 +152,15 @@ async fn admit(State(admission): State<Arc<Admission>>, request: Request, next: 
 }
 
 async fn deliver(
-    State(consumer): State<Arc<Mutex<Consumer>>>,
+    State(delivery): State<Arc<Mutex<DeliveryState>>>,
     Json(batch): Json<Batch>,
 ) -> Response {
-    let mut consumer = consumer.lock().await;
-    let Consumer {
+    let mut delivery = delivery.lock().await;
+    let DeliveryState {
         runner,
         codec,
         handler,
-    } = &mut *consumer;
+    } = &mut *delivery;
     let Some(handler) = handler.as_mut() else {
         return failure(
             StatusCode::SERVICE_UNAVAILABLE,

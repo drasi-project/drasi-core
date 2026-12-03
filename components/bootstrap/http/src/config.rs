@@ -3,7 +3,7 @@
 
 //! The HTTP bootstrap provider's configuration and its published definition.
 
-use crate::rest::{config::HttpBootstrapConfig as RestConfig, reader::HttpSnapshotReader};
+use crate::rest::{config::HttpBootstrapSettings, reader::HttpSnapshotReader};
 use anyhow::{ensure, Context, Result};
 use drasi_http_common::http_client::{HttpVersion, MAX_REDIRECTS};
 use drasi_network_common::{client_tls::ClientTls, config::SecretString};
@@ -144,7 +144,7 @@ pub fn definition() -> drasi_plugin_sdk::config::Schema {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HttpBootstrapConfig {
     /// The REST endpoints, their requests, pagination and mappings.
-    pub settings: RestConfig,
+    pub settings: HttpBootstrapSettings,
     /// Upper bound on the node labels read; empty reads every label.
     #[serde(default)]
     pub node_labels: Vec<String>,

@@ -25,7 +25,7 @@ use drasi_plugin_sdk::contracts::runtime::reconnect;
 use drasi_plugin_sdk::types::models::SourceChange;
 
 use super::auth::{self, ResolvedAuth};
-use super::config::{EndpointConfig, HttpBootstrapConfig, HttpMethod};
+use super::config::{EndpointConfig, HttpBootstrapSettings, HttpMethod};
 use super::pagination::{self, NextPage, Paginator};
 use super::response;
 use drasi_http_common::content::{parse_content, ContentType};
@@ -65,7 +65,7 @@ pub(crate) struct SnapshotRequest<'a> {
 
 /// Fetches and maps the same REST protocol for both bootstrap execution models.
 pub(crate) struct HttpSnapshotReader {
-    config: HttpBootstrapConfig,
+    config: HttpBootstrapSettings,
     client: Client,
     endpoints: Vec<ResolvedEndpoint>,
     engine: TemplateEngine,
@@ -73,7 +73,7 @@ pub(crate) struct HttpSnapshotReader {
 }
 
 impl HttpSnapshotReader {
-    pub(crate) fn validate_bounded_config(config: &HttpBootstrapConfig) -> Result<()> {
+    pub(crate) fn validate_bounded_config(config: &HttpBootstrapSettings) -> Result<()> {
         config.validate()?;
         for endpoint in &config.endpoints {
             let url = reqwest::Url::parse(&endpoint.url)?;
@@ -95,7 +95,7 @@ impl HttpSnapshotReader {
     /// Snapshots fail closed on mapping errors, pagination cycles and
     /// page-limit exhaustion rather than reporting a partial snapshot as complete.
     pub(crate) fn bounded(
-        config: HttpBootstrapConfig,
+        config: HttpBootstrapSettings,
         client: Client,
         max_response_bytes: usize,
     ) -> Result<Self> {
@@ -105,7 +105,7 @@ impl HttpSnapshotReader {
     }
 
     fn build(
-        config: HttpBootstrapConfig,
+        config: HttpBootstrapSettings,
         client: Client,
         response_limit: Option<usize>,
     ) -> Result<Self> {
@@ -664,7 +664,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(); // DevSkim: ignore DS137138
         let port = listener.local_addr().unwrap().port();
         tokio::spawn(async move { axum::serve(listener, app).await });
-        let config: HttpBootstrapConfig = serde_json::from_value(serde_json::json!({
+        let config: HttpBootstrapSettings = serde_json::from_value(serde_json::json!({
             "endpoints": [{
                 "url": format!("http://127.0.0.1:{port}/items"), // DevSkim: ignore DS137138
                 "response": {"mappings": [{"elementType": "node",

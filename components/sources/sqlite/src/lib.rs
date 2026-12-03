@@ -71,7 +71,21 @@ pub const SQLITE_REPLAY_TRANSACTIONS: &str = "drasi.sqlite/replay-transactions";
 
 const MODES: [Mode; 3] = [Mode::Changes, Mode::Transactions, Mode::Replay];
 
-struct SqliteSourceFactory(Mode);
+/// Creates [`SQLITE_CHANGES`] sources.
+pub struct SqliteChangesFactory;
+/// Creates [`SQLITE_TRANSACTIONS`] sources.
+pub struct SqliteTransactionsFactory;
+/// Creates [`SQLITE_REPLAY_TRANSACTIONS`] sources.
+pub struct SqliteReplayTransactionsFactory;
+
+/// Returns the factory of `mode`.
+fn factory(mode: Mode) -> Arc<dyn Factory> {
+    match mode {
+        Mode::Changes => Arc::new(SqliteChangesFactory),
+        Mode::Transactions => Arc::new(SqliteTransactionsFactory),
+        Mode::Replay => Arc::new(SqliteReplayTransactionsFactory),
+    }
+}
 
 /// Returns the plugin definition with the three factories, linked statically
 /// or exported by the dynamic library.
@@ -83,10 +97,7 @@ pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
-        MODES
-            .into_iter()
-            .map(|mode| Arc::new(SqliteSourceFactory(mode)) as Arc<dyn Factory>)
-            .collect(),
+        MODES.into_iter().map(factory).collect(),
         vec![GraphChangeCodec::schema()],
     )
 }
@@ -170,119 +181,140 @@ pub fn describe_configuration(
     })
 }
 
-impl SqliteSourceFactory {
-    /// Parses and validates a request for this factory. No I/O.
-    fn configuration(&self, request: &CreateRequest) -> Result<SourceConfig> {
-        let mut configuration = request.configuration.clone();
-        // `path: null` is the in-memory form; check it with its own rule
-        // rather than as a type error.
-        if let Some(object) = configuration.as_object_mut() {
-            if object.get("path").is_some_and(serde_json::Value::is_null) {
-                object.remove("path");
+/// Parses and validates a `mode` request. No I/O.
+fn parse(mode: Mode, request: &CreateRequest) -> Result<SourceConfig> {
+    let mut configuration = request.configuration.clone();
+    // `path: null` is the in-memory form; check it with its own rule
+    // rather than as a type error.
+    if let Some(object) = configuration.as_object_mut() {
+        if object.get("path").is_some_and(serde_json::Value::is_null) {
+            object.remove("path");
+        }
+    }
+    metadata(mode).configuration.validate(&configuration)?;
+    config::definition(mode)
+        .details()
+        .validate(&configuration)?;
+    SourceConfig::from_value(mode, &configuration)
+}
+
+fn graph(request: &CreateRequest) -> Result<&str> {
+    Ok(&request
+        .scope
+        .as_ref()
+        .context("SQLite journal sources require graph scope")?
+        .graph_id)
+}
+
+fn create_bootstrap_coordinator(
+    mode: Mode,
+    request: &CreateRequest,
+    progress: SourceBootstrapProgress,
+) -> Result<Arc<dyn PluginSourceBootstrapCoordinator>> {
+    let config = parse(mode, request)?;
+    anyhow::ensure!(
+        config.coordinated_snapshot,
+        "SQLite coordinator requires coordinatedSnapshot: true"
+    );
+    anyhow::ensure!(
+        matches!(
+            (mode, &progress),
+            (Mode::Replay, SourceBootstrapProgress::Single(_))
+        ),
+        "SQLite coordinator progress mode does not match its source factory"
+    );
+    Ok(Arc::new(coordinator::Coordinator::new(
+        request, config, progress,
+    )?))
+}
+
+/// Constructs a `mode` source. Each mode receives the progress its
+/// declaration binds: none for the volatile modes and one owner for replay.
+fn create(
+    mode: Mode,
+    request: &CreateRequest,
+    control: ControlSender,
+    services: ServiceBindings,
+) -> Result<CreatedComponent> {
+    let config = parse(mode, request)?;
+    let source = match mode {
+        Mode::Changes | Mode::Transactions => {
+            SqliteSource::build(request.id.clone(), config, component::Progress::None)?
+        }
+        Mode::Replay => {
+            let progress = services.source_progress.context(
+                "SQLite journal factories require persistent source progress from the host",
+            )?;
+            anyhow::ensure!(
+                !config.coordinated_snapshot,
+                "SQLite coordinated source requires its actual coordinator resource"
+            );
+            anyhow::ensure!(
+                graph(request)? == progress.reader().graph_id(),
+                "SQLite progress belongs to another graph"
+            );
+            SqliteSource::build(
+                request.id.clone(),
+                config,
+                component::Progress::Single(progress.reader()),
+            )?
+        }
+    };
+    Ok(Component::Source(Box::new(source.with_control(control))).into())
+}
+
+macro_rules! sqlite_factory {
+    ($factory:ty, $mode:expr) => {
+        impl UpdatePlanner for $factory {
+            fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
+                management::assess($mode, request)
             }
         }
-        metadata(self.0).configuration.validate(&configuration)?;
-        config::definition(self.0)
-            .details()
-            .validate(&configuration)?;
-        SourceConfig::from_value(self.0, &configuration)
-    }
-
-    fn graph<'a>(&self, request: &'a CreateRequest) -> Result<&'a str> {
-        Ok(&request
-            .scope
-            .as_ref()
-            .context("SQLite journal sources require graph scope")?
-            .graph_id)
-    }
-}
-
-impl UpdatePlanner for SqliteSourceFactory {
-    fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
-        management::assess(self.0, request)
-    }
-}
-
-impl SourceBootstrapCoordination for SqliteSourceFactory {
-    fn create_bootstrap_coordinator(
-        &self,
-        request: &CreateRequest,
-        progress: SourceBootstrapProgress,
-    ) -> Result<Arc<dyn PluginSourceBootstrapCoordinator>> {
-        let config = self.configuration(request)?;
-        anyhow::ensure!(
-            config.coordinated_snapshot,
-            "SQLite coordinator requires coordinatedSnapshot: true"
-        );
-        anyhow::ensure!(
-            matches!(
-                (self.0, &progress),
-                (Mode::Replay, SourceBootstrapProgress::Single(_))
-            ),
-            "SQLite coordinator progress mode does not match its source factory"
-        );
-        Ok(Arc::new(coordinator::Coordinator::new(
-            request, config, progress,
-        )?))
-    }
-}
-
-impl Factory for SqliteSourceFactory {
-    fn describe(
-        &self,
-        request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        describe_configuration(&self.configuration(&request.request)?, &request.descriptor)
-    }
-    fn metadata(&self) -> FactoryMetadata {
-        metadata(self.0)
-    }
-    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        config::definition(self.0)
-    }
-    fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
-        Some(self)
-    }
-    fn bootstrap_coordination(&self) -> Option<&dyn SourceBootstrapCoordination> {
-        self.0
-            .journal()
-            .then_some(self as &dyn SourceBootstrapCoordination)
-    }
-    /// Each mode receives the progress its declaration binds: none for the
-    /// volatile modes and one owner for replay.
-    fn create(
-        &self,
-        request: &CreateRequest,
-        control: ControlSender,
-        services: ServiceBindings,
-    ) -> Result<CreatedComponent> {
-        let config = self.configuration(request)?;
-        let source = match self.0 {
-            Mode::Changes | Mode::Transactions => {
-                SqliteSource::build(request.id.clone(), config, component::Progress::None)?
+        impl SourceBootstrapCoordination for $factory {
+            fn create_bootstrap_coordinator(
+                &self,
+                request: &CreateRequest,
+                progress: SourceBootstrapProgress,
+            ) -> Result<Arc<dyn PluginSourceBootstrapCoordinator>> {
+                create_bootstrap_coordinator($mode, request, progress)
             }
-            Mode::Replay => {
-                let progress = services.source_progress.context(
-                    "SQLite journal factories require persistent source progress from the host",
-                )?;
-                anyhow::ensure!(
-                    !config.coordinated_snapshot,
-                    "SQLite coordinated source requires its actual coordinator resource"
-                );
-                anyhow::ensure!(
-                    self.graph(request)? == progress.reader().graph_id(),
-                    "SQLite progress belongs to another graph"
-                );
-                SqliteSource::build(
-                    request.id.clone(),
-                    config,
-                    component::Progress::Single(progress.reader()),
-                )?
+        }
+        impl Factory for $factory {
+            fn describe(
+                &self,
+                request: &drasi_plugin_sdk::wire::DescribeRequest,
+            ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+                describe_configuration(&parse($mode, &request.request)?, &request.descriptor)
             }
-        };
-        Ok(Component::Source(Box::new(source.with_control(control))).into())
-    }
+            fn metadata(&self) -> FactoryMetadata {
+                metadata($mode)
+            }
+            fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+                config::definition($mode)
+            }
+            fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
+                Some(self)
+            }
+            fn bootstrap_coordination(&self) -> Option<&dyn SourceBootstrapCoordination> {
+                $mode
+                    .journal()
+                    .then_some(self as &dyn SourceBootstrapCoordination)
+            }
+            fn create(
+                &self,
+                request: &CreateRequest,
+                control: ControlSender,
+                services: ServiceBindings,
+            ) -> Result<CreatedComponent> {
+                create($mode, request, control, services)
+            }
+        }
+    };
 }
+
+sqlite_factory!(SqliteChangesFactory, Mode::Changes);
+sqlite_factory!(SqliteTransactionsFactory, Mode::Transactions);
+sqlite_factory!(SqliteReplayTransactionsFactory, Mode::Replay);
 
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());

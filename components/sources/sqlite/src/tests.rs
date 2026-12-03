@@ -62,10 +62,6 @@ fn start_ctx() -> StartContext {
     StartContext::new(scope("start", Some(Duration::from_secs(10))), None)
 }
 
-fn factory(mode: Mode) -> SqliteSourceFactory {
-    SqliteSourceFactory(mode)
-}
-
 fn rest_config(path: &Path, port: u16) -> Value {
     json!({
         "stream": "sqlite/out",
@@ -80,7 +76,7 @@ fn rest_config(path: &Path, port: u16) -> Value {
 
 fn create(mode: Mode, configuration: Value) -> Box<dyn PluginSource> {
     create_source(
-        &factory(mode),
+        &*factory(mode),
         &ComponentId::try_new(SOURCE_ID).expect("id"),
         configuration,
     )
@@ -133,7 +129,7 @@ fn factory_metadata_constructs_without_database_io() -> anyhow::Result<()> {
     #[cfg(feature = "dynamic-plugin")]
     drasi_plugin_sdk::testing::exported_metadata(drasi_plugin_metadata)?;
     for mode in MODES {
-        let metadata = SqliteSourceFactory(mode).metadata();
+        let metadata = factory(mode).metadata();
         assert_eq!(
             metadata.implementation,
             ImplementationIdentity::try_new(implementation(mode), "1")?
@@ -144,14 +140,14 @@ fn factory_metadata_constructs_without_database_io() -> anyhow::Result<()> {
         assert_eq!(metadata.ports[0].direction(), PortDirection::Output);
         assert!(metadata.capabilities.management);
         assert!(metadata.capabilities.erases_owned_state);
-        let details = Factory::configuration(&SqliteSourceFactory(mode)).details();
+        let details = Factory::configuration(factory(mode).as_ref()).details();
         details.validate_schema(&metadata.configuration)?;
         let id = ComponentId::generate();
         let descriptor = SqliteSource::describe(id.clone(), mode.output())?;
         assert_eq!(descriptor.ports(), metadata.ports.as_slice());
     }
     for mode in MODES {
-        let services = SqliteSourceFactory(mode).metadata().capabilities.services;
+        let services = factory(mode).metadata().capabilities.services;
         assert_eq!(services.source_progress, mode == Mode::Replay, "{mode:?}");
     }
     Ok(())
@@ -162,7 +158,7 @@ fn journal_factories_refuse_standalone_construction_and_memory_paths() {
     let directory = tempfile::tempdir().expect("directory");
     let path = directory.path().join("app.db");
     let request = drasi_plugin_sdk::testing::create_request(
-        &factory(Mode::Replay),
+        &*factory(Mode::Replay),
         &ComponentId::try_new(SOURCE_ID).expect("id"),
         json!({"stream": "sqlite/out", "path": path}),
     );
@@ -174,7 +170,7 @@ fn journal_factories_refuse_standalone_construction_and_memory_paths() {
         )
         .is_err());
     let memory = drasi_plugin_sdk::testing::create_request(
-        &factory(Mode::Changes),
+        &*factory(Mode::Changes),
         &ComponentId::try_new(SOURCE_ID).expect("id"),
         json!({"stream": "sqlite/out", "path": null}),
     );
@@ -198,7 +194,7 @@ async fn conformance() -> anyhow::Result<()> {
         let path = directory.path().join("app.db");
         database(&path);
         let factory = factory(mode);
-        let suite = SourceConformance::new(&factory, SOURCE_ID)?;
+        let suite = SourceConformance::new(&*factory, SOURCE_ID)?;
         let config = rest_config(&path, free_port());
         let probe = RestProbe::new();
         suite.lifecycle(config.clone(), &probe).await?;
@@ -880,7 +876,7 @@ async fn token_rotation_applies_in_place() {
     step("start", source.start(&mut start_ctx()))
         .await
         .expect("start");
-    let request = drasi_plugin_sdk::testing::update_request(&factory, &id, current, proposed);
+    let request = drasi_plugin_sdk::testing::update_request(&*factory, &id, current, proposed);
     let management = source.management().expect("management");
     let assessment = management.assess(&request).expect("assess");
     let plan = assessment.plan().expect("supported");

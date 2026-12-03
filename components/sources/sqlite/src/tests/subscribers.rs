@@ -153,7 +153,7 @@ fn subscriber(query: &str, saved: Option<(Uuid, u64)>) -> Result<SourceProgressV
 
 fn request(path: &Path, shutdown_timeout_ms: u64) -> CreateRequest {
     let mut request = create_request(
-        &SqliteSourceFactory(Mode::Replay),
+        &SqliteReplayTransactionsFactory,
         &id(SOURCE_ID),
         json!({
             "stream": "changes",
@@ -181,7 +181,7 @@ fn request(path: &Path, shutdown_timeout_ms: u64) -> CreateRequest {
 fn coordinator(request: &CreateRequest, port: &SourceProgressView) -> Result<Coordinator> {
     Coordinator::new(
         request,
-        SqliteSourceFactory(Mode::Replay).configuration(request)?,
+        parse(Mode::Replay, request)?,
         SourceBootstrapProgress::Single(port.clone()),
     )
 }

@@ -704,33 +704,36 @@ fn the_owner_resumes_at_its_cursor_and_fences_failures_resets_and_regressions() 
     let id = ComponentId::try_new(SOURCE_ID).unwrap();
     let stream = StreamId::try_new("items/out").unwrap();
     let at = |n: u64| Some(Cursor::boundary([7; 32], lsn(n)));
-    let mut owner = Owner::new(id.clone(), stream.clone());
-    let fresh = owner.observe(&snapshot(true, None)).unwrap();
+    let mut committed_progress = CommittedProgress::new(id.clone(), stream.clone());
+    let fresh = committed_progress.observe(&snapshot(true, None)).unwrap();
     assert_eq!((fresh.committed, fresh.sequence), (None, 0));
     let mut committed = snapshot(true, at(4));
     committed.transport_sequences.insert(stream.clone(), 9);
-    let observed = owner.observe(&committed).unwrap();
+    let observed = committed_progress.observe(&committed).unwrap();
     assert_eq!(observed.committed.unwrap().lsn, lsn(4));
     assert_eq!(observed.sequence, 9, "the transport floor");
-    let not_ready = owner.observe(&snapshot(false, at(4))).unwrap();
+    let not_ready = committed_progress.observe(&snapshot(false, at(4))).unwrap();
     assert_eq!(not_ready.sequence, 5, "the checkpoint's logical floor");
     assert!(
-        owner.observe(&snapshot(true, None)).is_err(),
+        committed_progress.observe(&snapshot(true, None)).is_err(),
         "a lost cursor"
     );
-    let mut owner = Owner::new(id.clone(), stream.clone());
-    owner.observe(&snapshot(true, at(4))).unwrap();
-    assert!(owner.observe(&snapshot(true, at(2))).is_err(), "regression");
-    let mut owner = Owner::new(id.clone(), stream.clone());
-    owner.observe(&snapshot(true, at(3))).unwrap();
+    let mut committed_progress = CommittedProgress::new(id.clone(), stream.clone());
+    committed_progress.observe(&snapshot(true, at(4))).unwrap();
+    assert!(
+        committed_progress.observe(&snapshot(true, at(2))).is_err(),
+        "regression"
+    );
+    let mut committed_progress = CommittedProgress::new(id.clone(), stream.clone());
+    committed_progress.observe(&snapshot(true, at(3))).unwrap();
     let mut failed = snapshot(true, at(3));
     failed.failure = Some("x".into());
-    assert!(owner.observe(&failed).is_err(), "failure");
+    assert!(committed_progress.observe(&failed).is_err(), "failure");
     let mut reset = snapshot(true, at(3));
     reset.reset_generation += 1;
-    assert!(owner.observe(&reset).is_err(), "reset");
-    let mut owner = Owner::new(id.clone(), stream);
-    owner.observe(&snapshot(true, at(3))).unwrap();
+    assert!(committed_progress.observe(&reset).is_err(), "reset");
+    let mut committed_progress = CommittedProgress::new(id.clone(), stream);
+    committed_progress.observe(&snapshot(true, at(3))).unwrap();
     let mut foreign = snapshot(true, None);
     foreign.checkpoints.insert(
         SourceProgressKey::Source(id),
@@ -740,7 +743,7 @@ fn the_owner_resumes_at_its_cursor_and_fences_failures_resets_and_regressions() 
         ),
     );
     assert!(
-        owner.observe(&foreign).is_err(),
+        committed_progress.observe(&foreign).is_err(),
         "a cursor under another binding"
     );
 }

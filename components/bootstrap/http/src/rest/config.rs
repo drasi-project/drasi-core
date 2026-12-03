@@ -23,7 +23,7 @@ use std::collections::HashMap;
 /// retry and page bounds.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct HttpBootstrapConfig {
+pub struct HttpBootstrapSettings {
     /// List of endpoint configurations to fetch data from.
     pub endpoints: Vec<EndpointConfig>,
 
@@ -236,7 +236,7 @@ pub enum PaginationConfig {
     },
 }
 
-impl HttpBootstrapConfig {
+impl HttpBootstrapSettings {
     /// Validates the configuration.
     ///
     /// # Errors

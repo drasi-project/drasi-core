@@ -7,7 +7,7 @@
 use crate::{
     config::SourceConfig,
     management,
-    progress::Owner,
+    progress::CommittedProgress,
     worker::{Output, Shared, Worker},
 };
 use anyhow::{bail, ensure, Context, Result};
@@ -250,12 +250,13 @@ impl MsSqlSource {
     ) -> Result<Worker> {
         let snapshot = self.progress.wait_ready().await?;
         let progress = self.progress.subscribe()?;
-        let mut owner = Owner::new(self.descriptor.id().clone(), self.stream.clone());
-        let observation = owner.observe(&snapshot)?;
+        let mut committed_progress =
+            CommittedProgress::new(self.descriptor.id().clone(), self.stream.clone());
+        let reading = committed_progress.observe(&snapshot)?;
         self.state
             .shared
             .sequence
-            .fetch_max(observation.sequence, Ordering::AcqRel);
+            .fetch_max(reading.sequence, Ordering::AcqRel);
         let connector = (self.state.connectors)(&settings, authentication);
         let mut session = connector.connect().await?;
         let poller =
@@ -264,7 +265,7 @@ impl MsSqlSource {
         // one resolves an origin: `current` is committed by the owner before
         // any change is published, while `beginning` is the retained minimum
         // and needs no record.
-        let (cursor, origin) = match observation.committed {
+        let (cursor, origin) = match reading.committed {
             Some(committed) => {
                 poller.check_binding(&committed)?;
                 (Some(committed), None)
@@ -286,7 +287,7 @@ impl MsSqlSource {
             poller,
             shared: self.state.shared.clone(),
             progress,
-            owner,
+            committed_progress,
             holding: !queue.is_empty(),
             emitted: cursor.clone(),
             cursor,

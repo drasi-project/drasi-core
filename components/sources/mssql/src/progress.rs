@@ -1,9 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The source's progress owner, its port view: its committed cursor, its
-//! sequence floor, and the checks that fence a failed, reset or rebound
-//! view.
+//! The source's committed progress, read from its port view: the committed
+//! cursor, the sequence floor, and the checks that fence a failed, reset or
+//! rebound view.
 //!
 //! A momentarily not-ready view (a subscriber restarting) neither fails nor
 //! holds the source. Failure, reset, a lost or regressed cursor and a cursor
@@ -16,24 +16,24 @@ use drasi_plugin_sdk::contracts::{
 };
 use std::cmp::Ordering;
 
-/// What one observation of the owner's committed progress found.
+/// What one reading of the committed progress found.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Observation {
+pub(crate) struct ProgressReading {
     /// The owner's committed cursor, if it has one.
     pub committed: Option<Cursor>,
     /// The largest logical or transport sequence the owner has seen.
     pub sequence: u64,
 }
 
-/// Follows the owner's committed progress across one activation.
-pub(crate) struct Owner {
+/// Follows the committed progress in the port view across one activation.
+pub(crate) struct CommittedProgress {
     source: ComponentId,
     stream: StreamId,
-    /// The reset generation and cursor of the previous observation.
+    /// The reset generation and cursor of the previous reading.
     observed: Option<(u64, Option<Cursor>)>,
 }
 
-impl Owner {
+impl CommittedProgress {
     pub(crate) fn new(source: ComponentId, stream: StreamId) -> Self {
         Self {
             source,
@@ -42,7 +42,7 @@ impl Owner {
         }
     }
 
-    pub(crate) fn observe(&mut self, snapshot: &SourceProgressSnapshot) -> Result<Observation> {
+    pub(crate) fn observe(&mut self, snapshot: &SourceProgressSnapshot) -> Result<ProgressReading> {
         if let Some(failure) = &snapshot.failure {
             anyhow::bail!("SQL Server progress owner failed: {failure}");
         }
@@ -83,7 +83,7 @@ impl Owner {
                 .copied()
                 .unwrap_or(0),
         );
-        Ok(Observation {
+        Ok(ProgressReading {
             committed,
             sequence,
         })
