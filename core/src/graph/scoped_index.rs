@@ -32,7 +32,6 @@ use ordered_float::OrderedFloat;
 
 use super::io_scope::BlockingScope;
 
-#[path = "scoped_output.rs"]
 mod output;
 
 pub struct ScopedIndex<T: ?Sized> {
