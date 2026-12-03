@@ -137,7 +137,7 @@ pub struct DrasiLibBuilder {
     default_recovery_policy: Option<crate::RecoveryPolicy>,
     default_index_backend: Option<crate::indexes::StorageBackendRef>,
     component_batches: Vec<crate::graph::ComponentBatch>,
-    component_batch_factories: Vec<crate::graph::components::ComponentBatchDeclaration>,
+    component_batch_factories: Vec<crate::graph::instance::components::ComponentBatchDeclaration>,
 }
 
 impl Default for DrasiLibBuilder {

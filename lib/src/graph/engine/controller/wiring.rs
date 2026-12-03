@@ -112,7 +112,7 @@ pub(super) fn construct_pipe(
                                     edge.definition.from.component.as_str(),
                                     edge.definition.to.component.as_str(),
                                 );
-                                provided.control = crate::graph::bounded_pipe::observed_control(
+                                provided.control = crate::graph::pipe::bounded::observed_control(
                                     provided.control,
                                     binding,
                                     edge_info,

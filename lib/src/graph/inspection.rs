@@ -12,13 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use super::{entities::encode_entity_key as encode, *};
+pub(in crate::graph) mod entities;
+pub(in crate::graph) mod inventory;
+
+use super::*;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use drasi_contracts::sync::MutexExt;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
+use entities::encode_entity_key as encode;
 use std::{
     collections::{BTreeMap, VecDeque},
     sync::{Arc, Mutex, Weak},

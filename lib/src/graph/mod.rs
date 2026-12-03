@@ -217,138 +217,48 @@
 //! [`TransactionalTransformer`] implementations in one shared storage transaction,
 //! with isolated step state and no internal pipes or independently scheduled nodes.
 
-pub(crate) mod components;
-pub(crate) mod creation;
-pub(crate) mod instance;
-mod instance_ops;
-pub(crate) mod runtime;
-
-pub use components::{ComponentBatch, ComponentBatchBuilder};
-pub use creation::ComponentIds;
-pub use instance::{GraphCleanupError, GraphInfo};
-pub use instance_ops::InstanceConfigurationSnapshot;
-
-mod bootstrap_ports;
-mod bootstrap_window;
-pub use bootstrap_ports::{BootstrapInputEdge, BootstrapOutputEdge, BootstrapPorts};
-mod binary_codec;
-mod bounded_pipe;
-mod broadcast_pipe;
-mod codec;
+// Modules by topic. Their names are re-exported below; the modules stay private
+// to the crate.
+mod bootstrap;
 mod component;
-mod hooks;
-mod output_bindings;
-mod output_identity;
-mod shared_storage;
-pub use output_bindings::{
-    OutputBindingError, OutputBindingState, OutputBindings, OutputDestination, OutputReservations,
-    CHECKPOINT as OUTPUT_BINDINGS_CHECKPOINT,
-};
-pub use shared_storage::SharedStorageGroup;
-mod recovery;
-pub(crate) use recovery::ProcessingRecovery;
-pub use recovery::{
-    ComponentRecovery, RecoveryGuarantee, RecoveryIncompatibility, RecoveryIssue,
-    RecoveryParticipant, RecoveryPathReport, RecoveryRequirement, RecoveryScope,
-    RecoveryValidationError,
-};
 mod control;
-pub(crate) use control::ControlPlane;
-pub use control::{
-    ComponentControl, ControlDirection, ControlError, ControlHandler, ControlNotification,
-    PeerMessage,
-};
-mod entities;
-pub use entities::{
-    ComponentEntity, ComponentEntityConstruction, ComponentSemanticKind, GraphEntity,
-    GraphEntityId, GraphEntityKind, GraphEntityLink, GraphEntityLinkKind, GraphTopology,
-    PipeEntity, PipeRepresentation, PluginEntity, PluginFamilyEntity, ResourceEntity,
-    SubscriptionPipeEntity,
-};
-mod component_state;
-mod consumer_recovery;
 mod delivery;
-pub(crate) use delivery::DeliveryRetirement;
-pub use delivery::{
-    DeliveryBatch, DeliveryBatchIdentity, DeliveryError, DeliveryHandler, DeliveryItem,
-    DeliveryOptions, DeliveryProgress, DeliveryReactionResource, DeliveryRetirementState,
-    DeliveryRunner, DeliveryScope, TransactionalDeliveryHandler,
-};
-mod data;
 mod engine;
-mod envelope;
-mod error;
-mod factories;
-mod graph_codec;
-mod pipeline;
-mod source_transaction;
-pub use pipeline::PipelineBuilder;
-pub(crate) mod ordered_heap;
-mod ranked_pipe;
-pub use ranked_pipe::{RankedInputPipeConfig, RankedInputQueue};
-mod query_scheduling;
-pub use query_scheduling::{
-    QueryScheduledSource, QueryScheduledSourceFactory, QuerySchedulingObservation,
-    QuerySchedulingResource, QuerySchedulingSession,
-};
-mod lifecycle;
-mod middleware;
-pub use middleware::{
-    MiddlewareTransformer, MiddlewareTransformerDefinition, MiddlewareTransformerFactory,
-};
-mod middleware_recovery;
-pub use middleware_recovery::{DurableMiddlewareOptions, MiddlewareRecoveryError};
-mod transaction_state;
-pub use transaction_state::TransactionContext;
-mod transaction_transformer;
-pub use transaction_transformer::{
-    TransactionStepDefinition, TransactionTransformer, TransactionTransformerDefinition,
-    TransactionTransformerFactory, TransactionalTransformer, TransactionalTransformerFactory,
-    TransactionalTransformerRegistry, TransactionalTransformerRegistryResource,
-};
-mod time_merge;
-pub(crate) use time_merge::SourceTimeMergeFactory;
-pub use time_merge::{
-    LateEventPolicy, SourceTimeMergeDefinition, SourceTimeMergeError, SourceTimeMergeSnapshot,
-    SourceTimeMergeStorage, SourceTimeMergeTransformer,
-};
+mod inspection;
+pub(crate) mod instance;
+mod output;
 mod pipe;
-mod pipe_metrics;
-mod ports;
-mod producer_progress;
-pub(crate) use producer_progress::ProducerBoundary;
-pub use producer_progress::{GraphInputProgress, GraphProducerIdentity, GraphProducerProgress};
 mod query;
-mod query_api;
-#[cfg(test)]
-mod query_fixture;
-pub use query_api::QueryApi;
-#[cfg(test)]
-pub(crate) use query_fixture::{test_query_factory, ContinuousQueryTransformer, TEST_QUERY};
-mod query_identity;
-pub use query_identity::{QueryIdentityError, QueryRecoveryIdentity};
-mod query_configuration;
-mod query_construction;
-pub(crate) use query_configuration::QueryDeclaration;
-pub use query_configuration::{QueryExecutionSettings, QueryMiddlewareResource};
-pub use query_construction::{
-    QueryAuthoring, QueryConstruction, QueryConstructor, QueryFactoryNotRegistered,
-};
-mod query_catalog;
-pub(crate) use query_catalog::{CatalogSubscription, QuerySubscriptionHead};
-pub use query_catalog::{QueryResultsCatalog, QueryResultsOutlet, QueryResultsOutletFactory};
-mod graph_bootstrap;
-pub use graph_bootstrap::{
+mod recovery;
+pub(crate) mod runtime;
+mod transformers;
+
+pub use instance::components::{ComponentBatch, ComponentBatchBuilder};
+pub use instance::creation::ComponentIds;
+pub use instance::ops::InstanceConfigurationSnapshot;
+pub use instance::{GraphCleanupError, GraphInfo};
+
+pub use bootstrap::output::OutputBootstrapProvider;
+pub use bootstrap::ports::{BootstrapInputEdge, BootstrapOutputEdge, BootstrapPorts};
+pub use bootstrap::{
     is_catch_up_failure, served_source, BootstrapLabels, BootstrapMarker,
     BootstrapProviderComponent, BootstrapProviderFactory, BootstrapRelay, BootstrapRequest,
     BootstrapSessionEvent, BootstrapSessionId, BootstrapSessionItem, BootstrapSessionReader,
     BootstrapSnapshotServer, BootstrapStateIntent, CatchUpFailure, PipeBootstrapProvider,
     SourceCatchUp, BOOTSTRAP_COMPLETE, BOOTSTRAP_PROVIDER_OUTPUT_PORT, QUERY_SCHEDULED_HELPER,
 };
-mod output_bootstrap;
-pub use output_bootstrap::OutputBootstrapProvider;
-mod output_catalogue;
-mod state_transfer;
+pub use component::transaction::TransactionContext;
+pub(crate) use control::ControlPlane;
+pub use control::{
+    ComponentControl, ControlDirection, ControlError, ControlHandler, ControlNotification,
+    PeerMessage,
+};
+pub(crate) use delivery::DeliveryRetirement;
+pub use delivery::{
+    DeliveryBatch, DeliveryBatchIdentity, DeliveryError, DeliveryHandler, DeliveryItem,
+    DeliveryOptions, DeliveryProgress, DeliveryReactionResource, DeliveryRetirementState,
+    DeliveryRunner, DeliveryScope, TransactionalDeliveryHandler,
+};
 pub use drasi_contracts::{
     check_bootstrap_edge, relayed_completion, BootstrapAcceptance, BootstrapCompletionKind,
     BootstrapCoordination, BootstrapInputDescription, BootstrapOutputDescription,
@@ -367,73 +277,148 @@ pub use drasi_contracts::{
     OutputReplay, OutputSnapshot, OutputSnapshotFollow, ReplayProvider, SnapshotFollowProvider,
     SnapshotProvider, StateProjector, StateScan, WeakOutputPortReaders, WeakOutputReaders,
 };
+pub use drasi_contracts::{InputPositionComparator, InputPositionPolicy};
+pub use drasi_contracts::{QueryIdentityError, QueryRecoveryIdentity};
 use drasi_query_common::query_output;
-pub use output_catalogue::{
-    CurrentStateRead, OutputCatalogue, OutputCatchUp, OutputHandle, OutputReadDescription,
-    Provision,
+pub use inspection::entities::{
+    ComponentEntity, ComponentEntityConstruction, ComponentSemanticKind, GraphEntity,
+    GraphEntityId, GraphEntityKind, GraphEntityLink, GraphEntityLinkKind, GraphTopology,
+    PipeEntity, PipeRepresentation, PluginEntity, PluginFamilyEntity, ResourceEntity,
+    SubscriptionPipeEntity,
 };
-pub use state_transfer::{
-    CurrentStateOptions, SnapshotBatchLimits, SnapshotBatches, StateTransfer,
-};
-mod inspection;
-pub(crate) use inspection::PublicationObserver;
-pub use inspection::{GraphInspection, GraphInspector, TopologySource, TopologySourceFactory};
-mod inventory;
-pub use inventory::{
+pub use inspection::inventory::{
     GraphInventory, GraphScope, GraphScopeOwner, GraphScopeSnapshot, ScopedGraphEntityId,
     ScopedGraphEntityLink,
 };
-mod composite_bootstrap;
-mod feedback;
-mod journal_budget;
-mod qos_pipe;
-mod query_bootstrap;
-mod query_codec;
-mod retained_pipe;
-mod retained_store;
-mod source_progress;
-pub use drasi_contracts::{InputPositionComparator, InputPositionPolicy};
-pub use source_progress::{
+pub(crate) use inspection::PublicationObserver;
+pub use inspection::{GraphInspection, GraphInspector, TopologySource, TopologySourceFactory};
+pub use output::bindings::{
+    OutputBindingError, OutputBindingState, OutputBindings, OutputDestination, OutputReservations,
+    CHECKPOINT as OUTPUT_BINDINGS_CHECKPOINT,
+};
+pub use output::catalogue::{
+    CurrentStateRead, OutputCatalogue, OutputCatchUp, OutputHandle, OutputReadDescription,
+    Provision,
+};
+pub use output::state_transfer::{
+    CurrentStateOptions, SnapshotBatchLimits, SnapshotBatches, StateTransfer,
+};
+pub use pipe::ranked::{RankedInputPipeConfig, RankedInputQueue};
+pub use pipe::shared_storage::SharedStorageGroup;
+pub use query::api::QueryApi;
+pub(crate) use query::catalog::{CatalogSubscription, QuerySubscriptionHead};
+pub use query::catalog::{QueryResultsCatalog, QueryResultsOutlet, QueryResultsOutletFactory};
+pub(crate) use query::configuration::QueryDeclaration;
+pub use query::configuration::{QueryExecutionSettings, QueryMiddlewareResource};
+pub use query::construction::{
+    QueryAuthoring, QueryConstruction, QueryConstructor, QueryFactoryNotRegistered,
+};
+#[cfg(test)]
+pub(crate) use query::fixture::{test_query_factory, ContinuousQueryTransformer, TEST_QUERY};
+pub use query::pipeline::PipelineBuilder;
+pub use query::scheduling::{
+    QueryScheduledSource, QueryScheduledSourceFactory, QuerySchedulingObservation,
+    QuerySchedulingResource, QuerySchedulingSession,
+};
+pub(crate) use recovery::producer_progress::ProducerBoundary;
+pub use recovery::producer_progress::{
+    GraphInputProgress, GraphProducerIdentity, GraphProducerProgress,
+};
+pub use recovery::source_progress::{
     CommittedProgressPublication, QuerySourceProgress, QuerySourceProgressResource,
     SourceProgressKey, SourceProgressProvider, SourceProgressReader, SourceProgressSnapshot,
     SourceProgressUpdates, SourceProgressView,
 };
+pub(crate) use recovery::ProcessingRecovery;
+pub use recovery::{
+    ComponentRecovery, RecoveryGuarantee, RecoveryIncompatibility, RecoveryIssue,
+    RecoveryParticipant, RecoveryPathReport, RecoveryRequirement, RecoveryScope,
+    RecoveryValidationError,
+};
+pub use transformers::middleware::{
+    MiddlewareTransformer, MiddlewareTransformerDefinition, MiddlewareTransformerFactory,
+};
+pub use transformers::middleware_recovery::{DurableMiddlewareOptions, MiddlewareRecoveryError};
+pub(crate) use transformers::time_merge::SourceTimeMergeFactory;
+pub use transformers::time_merge::{
+    LateEventPolicy, SourceTimeMergeDefinition, SourceTimeMergeError, SourceTimeMergeSnapshot,
+    SourceTimeMergeStorage, SourceTimeMergeTransformer,
+};
+pub use transformers::transaction::{
+    TransactionStepDefinition, TransactionTransformer, TransactionTransformerDefinition,
+    TransactionTransformerFactory, TransactionalTransformer, TransactionalTransformerFactory,
+    TransactionalTransformerRegistry, TransactionalTransformerRegistryResource,
+};
 
-pub use binary_codec::{
-    decode_bounded_messagepack, encode_bounded_messagepack, BinaryEnvelopeCodec,
-    BinaryEnvelopeCodecError,
+pub use bootstrap::composite::{
+    CompositeBootstrapProvider, MAX_COMPOSITE_BOOTSTRAP_PROVIDERS,
+    MAX_COMPOSITE_BOOTSTRAP_WATERMARKS,
 };
-pub use bounded_pipe::{
-    BoundedPipe, BoundedPipeConfig, ByteBoundedPipeConfig, PipeControl, PipeProvider, ProvidedPipe,
-};
-pub use broadcast_pipe::{BroadcastLagPolicy, BroadcastPipe, BroadcastPipeConfig};
-pub use codec::{EnvelopeCodec, EnvelopeCodecError};
-pub use component::{
+pub use component::contract::{
     BootstrapProvider, Component, ComponentManagement, ComponentUpdateData,
     ComponentUpdateDirective, ComponentUpdateMode, ComponentUpdatePlan, EnvelopeMessage,
     EnvelopeReaction, EnvelopeSource, ExecutionContext, InputEnvelope, ObserverDelivery,
     OutputEnvelope, ReactionBatching, ReactionCompletion, Service, SnapshotConsumer,
     SourceSchemaReader, Transformer, WakeupSource, WorkerFailures,
 };
-pub use component_state::{
+pub use component::hooks::{
+    failure_kind, unsupported, ApplyContext, ApplyError, Assessment, CancellationToken,
+    DisposeContext, DisposeReason, FailureKind, InitializeContext, LifecycleError, LifecycleResult,
+    OperationScope, PauseContext, ResumeContext, StartContext, StateIntent, StopContext, StopMode,
+    UpdateBoundary,
+};
+pub(crate) use component::lifecycle::{
+    bounded_panic_message, ForceCancellationResourceUnavailable, OperationDeadline, ResourceUnwind,
+    StartupSupersededError,
+};
+pub use component::lifecycle::{
+    ActivationCoupling, BindingState, BootstrapWindowLimits, ComponentFailure, ComponentGeneration,
+    ComponentHealth, ComponentInterrupted, ComponentLifecycle, ComponentOperationError,
+    ComponentPanic, ComponentUnwind, CreationOutcome, DataAvailability, DependencyWait,
+    DeploymentReport, FailureDisposition, FailurePhase, ForceCancellationReport,
+    ForceCancellationScopeError, GraphRevision, GraphSelection, HealthObservation, LifecyclePolicy,
+    LifecycleReportError, LifecycleTimeoutError, ObservedComponent, ObservedGraph,
+    ObservedRelationship, ObservedResource, OperationEpoch, OperationSummary, RealizationState,
+    RelationshipPolicy, RemovalPolicy, ResourceRealization, StartOutcome, StartReport, StopOutcome,
+    StopReport, DEFAULT_ACTIVATION_TIMEOUT, DEFAULT_CLEANUP_TIMEOUT, DEFAULT_CONSTRUCTION_TIMEOUT,
+    DEFAULT_RESOURCE_CONSTRUCTION_TIMEOUT, DEFAULT_SHUTDOWN_TIMEOUT, DEFAULT_STARTUP_TIMEOUT,
+};
+pub use component::state::{
     ComponentState, ComponentStateError, StateMutation, MAX_STATE_BYTES, MAX_STATE_ENTRIES,
     MAX_STATE_KEY_BYTES, MAX_STATE_MUTATIONS, MAX_STATE_VALUE_BYTES,
 };
-pub use composite_bootstrap::{
-    CompositeBootstrapProvider, MAX_COMPOSITE_BOOTSTRAP_PROVIDERS,
-    MAX_COMPOSITE_BOOTSTRAP_WATERMARKS,
-};
-pub use consumer_recovery::{
-    CheckpointedReaction, ConsumerCheckpoint, ConsumerRecoveryAction, ConsumerRecoveryDecision,
-    ConsumerRecoveryError, ConsumerRecoveryPolicy, DeliveryProgressResource, DeliveryProgressStore,
-    IndexDeliveryProgress, MemoryDeliveryProgress, QueryReplayFactory, QueryReplayTransformer,
-};
-pub use data::{
+pub use drasi_contracts::data::{
     validate_identifier, validate_schema, ChangeOperation, ChangeSet, ChangeSetId, ChangeSetRef,
     ComponentId, ComponentIdentityError, ComponentName, EnvelopeId, PortId, Record, RecordId,
     RecordImage, RecordReference, RecordValidationError, RecordValidator, ResourceId, Schema,
     SchemaDescriptor, SchemaFingerprint, SchemaId, SchemaVersion, StreamId, UpdateSemantics,
 };
+pub use drasi_contracts::error::{ContractError, Result};
+pub use drasi_contracts::graph::ports::{
+    validate_connection, validate_reaction_completion, ComponentDescriptor, OutputProgress,
+    PipeCapabilities, PipeCapability, PipeRequirements, PortDescriptor, PortDirection, PortKind,
+};
+pub use drasi_contracts::source::transaction::{
+    SourceTransactionBuilder, SourceTransactionCodec, SourceTransactionError,
+    SourceTransactionLimit, SourceTransactionLimits,
+};
+pub use drasi_contracts::wire::binary_codec::{
+    decode_bounded_messagepack, encode_bounded_messagepack, BinaryEnvelopeCodec,
+    BinaryEnvelopeCodecError,
+};
+pub use drasi_contracts::wire::codec::{EnvelopeCodec, EnvelopeCodecError};
+pub use drasi_contracts::wire::envelope::{
+    ChangeEnvelope, ChangeEvent, ChangeOrdering, ContextEntry, ContextValue, ControlMessage,
+    ProcessingContext, SystemMetadata,
+};
+pub use drasi_contracts::wire::graph_codec::{
+    ElementBeforeImage, GraphChangeCodec, ResultNodeProjector, ResultOperationMetadata,
+};
+pub use drasi_contracts::wire::query_codec::{
+    DecodedQueryRow, QueryChangeCodec, QueryCodecError, QueryInputOrigin, QueryOutputMetadata,
+    QueryRowKind, QUERY_PROJECTION,
+};
+pub use drasi_contracts::{ElementImage, ElementPatch};
 pub(crate) use engine::RejectedResources;
 pub use engine::{
     emission_id, BindingToken, CapturedComponentConfiguration, ComponentAddition,
@@ -451,75 +436,43 @@ pub use engine::{
     ResourceSpecification, TopologyBindings, DESIRED_TOPOLOGY_VERSION, PORT_FORMATS_KEY,
 };
 pub(crate) use engine::{ComponentUpdateExecution, GraphRegistrySnapshot, RecoveryFreeze};
-pub use envelope::{
-    ChangeEnvelope, ChangeEvent, ChangeOrdering, ContextEntry, ContextValue, ControlMessage,
-    ProcessingContext, SystemMetadata,
+pub use pipe::bounded::{
+    BoundedPipe, BoundedPipeConfig, ByteBoundedPipeConfig, PipeControl, PipeProvider, ProvidedPipe,
 };
-pub use error::{ContractError, Result};
-pub use graph_codec::{
-    ElementBeforeImage, ElementImage, ElementPatch, GraphChangeCodec, ResultNodeProjector,
-    ResultOperationMetadata,
+pub use pipe::broadcast::{BroadcastLagPolicy, BroadcastPipe, BroadcastPipeConfig};
+pub use pipe::metrics::PipeMetricsSnapshot;
+pub(crate) use pipe::qos::QosRetirement;
+pub use pipe::qos::{
+    AdmissionOptions, AdmissionReceipt, AdmissionRejection, FeedbackAdmission, ProducerSession,
+    ProducerStatus, QosChannel, QosChannelDefinition, QosChannelProgress, QosJournalOptions,
+    QosPipeConfig, QosRecoveryOptions, ReplayOptions, ReplayRejection, SourceAdmission,
+    SubscriptionStart,
 };
-pub use hooks::{
-    failure_kind, unsupported, ApplyContext, ApplyError, Assessment, CancellationToken,
-    DisposeContext, DisposeReason, FailureKind, InitializeContext, LifecycleError, LifecycleResult,
-    OperationScope, PauseContext, ResumeContext, StartContext, StateIntent, StopContext, StopMode,
-    UpdateBoundary,
+pub use pipe::retained::{
+    ReplayGapPolicy, RetainedPipe, RetainedPipeConfig, RetainedStoreResource,
 };
-pub(crate) use lifecycle::{
-    bounded_panic_message, ForceCancellationResourceUnavailable, OperationDeadline, ResourceUnwind,
-    StartupSupersededError,
-};
-pub use lifecycle::{
-    ActivationCoupling, BindingState, BootstrapWindowLimits, ComponentFailure, ComponentGeneration,
-    ComponentHealth, ComponentInterrupted, ComponentLifecycle, ComponentOperationError,
-    ComponentPanic, ComponentUnwind, CreationOutcome, DataAvailability, DependencyWait,
-    DeploymentReport, FailureDisposition, FailurePhase, ForceCancellationReport,
-    ForceCancellationScopeError, GraphRevision, GraphSelection, HealthObservation, LifecyclePolicy,
-    LifecycleReportError, LifecycleTimeoutError, ObservedComponent, ObservedGraph,
-    ObservedRelationship, ObservedResource, OperationEpoch, OperationSummary, RealizationState,
-    RelationshipPolicy, RemovalPolicy, ResourceRealization, StartOutcome, StartReport, StopOutcome,
-    StopReport, DEFAULT_ACTIVATION_TIMEOUT, DEFAULT_CLEANUP_TIMEOUT, DEFAULT_CONSTRUCTION_TIMEOUT,
-    DEFAULT_RESOURCE_CONSTRUCTION_TIMEOUT, DEFAULT_SHUTDOWN_TIMEOUT, DEFAULT_STARTUP_TIMEOUT,
+pub use pipe::retained_store::{
+    IndexedEnvelopeStore, IndexedJournalOptions, MemoryEnvelopeStore, RetainedEnvelopeStore,
+    RetentionPolicy, StoredEnvelope,
 };
 pub use pipe::{
     AcceptanceState, Acknowledgement, BatchSendFailure, Delivery, EnqueueReceipt, EnvelopeReceiver,
     EnvelopeSender, HandlingOutcome, InputMergePolicy, Pipe, PipeError, RetainedInput,
     RetainedInputs, SendFailure,
 };
-pub use pipe_metrics::PipeMetricsSnapshot;
-pub use ports::{
-    validate_connection, validate_reaction_completion, ComponentDescriptor, OutputProgress,
-    PipeCapabilities, PipeCapability, PipeRequirements, PortDescriptor, PortDirection, PortKind,
-};
-pub(crate) use qos_pipe::QosRetirement;
-pub use qos_pipe::{
-    AdmissionOptions, AdmissionReceipt, AdmissionRejection, FeedbackAdmission, ProducerSession,
-    ProducerStatus, QosChannel, QosChannelDefinition, QosChannelProgress, QosJournalOptions,
-    QosPipeConfig, QosRecoveryOptions, ReplayOptions, ReplayRejection, SourceAdmission,
-    SubscriptionStart,
+pub use query::bootstrap::{
+    BootstrapPreparation, BootstrapRetirement, BootstrapSnapshot, BootstrapState,
+    BootstrapWatermark, QueryBootstrapResource, QueryOptions, QueryPublicationMode,
+    QueryRecoveryError, QueryRecoveryPolicy, SubscriberBootstrapProvider,
+    MAX_BOOTSTRAP_STATE_BYTES,
 };
 pub use query::{
     index_provider_capabilities, ContinuousQueryDefinition, ContinuousQueryFactory,
     GraphQueryLanguage, QueryHistoryError, QueryIndexProviderResource, QueryRecoveryView,
     QueryResultSnapshot, QueryResults,
 };
-pub use query_bootstrap::{
-    BootstrapPreparation, BootstrapRetirement, BootstrapSnapshot, BootstrapState,
-    BootstrapWatermark, QueryBootstrapResource, QueryOptions, QueryPublicationMode,
-    QueryRecoveryError, QueryRecoveryPolicy, SubscriberBootstrapProvider,
-    MAX_BOOTSTRAP_STATE_BYTES,
-};
-pub use query_codec::{
-    DecodedQueryRow, QueryChangeCodec, QueryCodecError, QueryInputOrigin, QueryOutputMetadata,
-    QueryRowKind, QUERY_PROJECTION,
-};
-pub use retained_pipe::{ReplayGapPolicy, RetainedPipe, RetainedPipeConfig, RetainedStoreResource};
-pub use retained_store::{
-    IndexedEnvelopeStore, IndexedJournalOptions, MemoryEnvelopeStore, RetainedEnvelopeStore,
-    RetentionPolicy, StoredEnvelope,
-};
-pub use source_transaction::{
-    SourceTransactionBuilder, SourceTransactionCodec, SourceTransactionError,
-    SourceTransactionLimit, SourceTransactionLimits,
+pub use recovery::consumer::{
+    CheckpointedReaction, ConsumerCheckpoint, ConsumerRecoveryAction, ConsumerRecoveryDecision,
+    ConsumerRecoveryError, ConsumerRecoveryPolicy, DeliveryProgressResource, DeliveryProgressStore,
+    IndexDeliveryProgress, MemoryDeliveryProgress, QueryReplayFactory, QueryReplayTransformer,
 };

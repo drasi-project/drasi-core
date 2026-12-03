@@ -130,7 +130,7 @@ pub struct DesiredTopology {
 }
 
 fn instance_graph_id() -> String {
-    crate::graph::components::INSTANCE_GRAPH_ID.into()
+    crate::graph::instance::components::INSTANCE_GRAPH_ID.into()
 }
 
 #[derive(Default, Clone)]

@@ -14,6 +14,16 @@
 
 //! `QueryConfig` query authoring around a selected query execution factory.
 
+pub(in crate::graph) mod api;
+pub(in crate::graph) mod bootstrap;
+pub(in crate::graph) mod catalog;
+pub(in crate::graph) mod configuration;
+pub(in crate::graph) mod construction;
+#[cfg(test)]
+pub(in crate::graph) mod fixture;
+pub(in crate::graph) mod pipeline;
+pub(in crate::graph) mod scheduling;
+
 use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc};
 
 use async_trait::async_trait;
@@ -38,7 +48,6 @@ use super::{QuerySourceProgressResource, SourceProgressKey};
 pub use drasi_contracts::GraphQueryLanguage;
 
 #[cfg(test)]
-#[path = "query_fingerprint_tests.rs"]
 mod fingerprint_tests;
 
 pub(crate) fn progress_key(
@@ -214,7 +223,7 @@ fn factory_descriptor(implementation: ImplementationIdentity) -> FactoryDescript
                         ResourceRequirement {
                             minimum: 0,
                             ..ResourceRequirement::exactly_one::<
-                                super::query_configuration::QueryDeclaration,
+                                crate::graph::query::configuration::QueryDeclaration,
                             >(ResourceRole::Component)
                         },
                     ),
@@ -383,7 +392,7 @@ impl ContinuousQueryFactory {
             output_stream: StreamId::try_new(stream)?,
             outbox_capacity: outbox,
         };
-        super::query_configuration::query_configuration(
+        crate::graph::query::configuration::query_configuration(
             &execution,
             &definition,
             spec.dependencies.contains_key("bootstrap"),
@@ -489,7 +498,8 @@ impl ComponentFactory for ContinuousQueryFactory {
     ) -> anyhow::Result<()> {
         for id in spec.dependencies.get("declaration").into_iter().flatten() {
             if let Some(resource) = resources.get(id) {
-                let declaration = resource.get::<super::query_configuration::QueryDeclaration>()?;
+                let declaration =
+                    resource.get::<crate::graph::query::configuration::QueryDeclaration>()?;
                 anyhow::ensure!(
                     &declaration.id == spec.descriptor.id(),
                     "query declaration belongs to another component"

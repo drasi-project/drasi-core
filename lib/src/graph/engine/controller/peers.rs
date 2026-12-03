@@ -54,7 +54,7 @@ impl PeerDriver {
                 );
                 continue;
             }
-            if let Some(read) = crate::graph::graph_bootstrap::materialized_session(
+            if let Some(read) = crate::graph::bootstrap::materialized_session(
                 &self.ports,
                 &self.catalogue,
                 self.control.id(),

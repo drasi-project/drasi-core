@@ -71,14 +71,13 @@ pub use topology::{
 };
 
 use super::{
-    data::{validate_identifier, validate_schema},
-    validate_connection, validate_reaction_completion, ComponentDescriptor, ComponentGeneration,
-    ComponentId, ComponentName, ContractError, Delivery, EnvelopeMessage, EnvelopeReaction,
-    EnvelopeReceiver, EnvelopeSender, EnvelopeSource, ExecutionContext, GraphRevision,
-    InputEnvelope, InputMergePolicy, LifecyclePolicy, ObservedGraph, OutputEnvelope,
-    OutputProgress, PipeCapabilities, PipeCapability, PipeControl, PipeError, PipeProvider,
-    PipeRequirements, PortDescriptor, PortDirection, PortId, PortKind, ReactionCompletion,
-    RelationshipPolicy, ResourceId, SendFailure, StreamId, Transformer,
+    validate_connection, validate_identifier, validate_reaction_completion, validate_schema,
+    ComponentDescriptor, ComponentGeneration, ComponentId, ComponentName, ContractError, Delivery,
+    EnvelopeMessage, EnvelopeReaction, EnvelopeReceiver, EnvelopeSender, EnvelopeSource,
+    ExecutionContext, GraphRevision, InputEnvelope, InputMergePolicy, LifecyclePolicy,
+    ObservedGraph, OutputEnvelope, OutputProgress, PipeCapabilities, PipeCapability, PipeControl,
+    PipeError, PipeProvider, PipeRequirements, PortDescriptor, PortDirection, PortId, PortKind,
+    ReactionCompletion, RelationshipPolicy, ResourceId, SendFailure, StreamId, Transformer,
 };
 
 pub type GraphResult<T> = std::result::Result<T, GraphError>;
@@ -1642,7 +1641,7 @@ impl GraphBuilder {
         let graph = Graph {
             feedback: self
                 .feedback_shutdown
-                .then(|| Arc::new(super::feedback::Activity::default())),
+                .then(|| Arc::new(crate::graph::pipe::feedback::Activity::default())),
             execution_scope: snapshot.id.clone(),
             observability,
             inspector: super::GraphInspector::new(desired.clone(), Arc::new(observed.clone())),
@@ -1924,7 +1923,7 @@ impl GraphControl {
 /// quarantines the construction generation even after a successful stop.
 /// Components owning external workers must retain and join them in their hooks.
 pub struct Graph {
-    feedback: Option<Arc<super::feedback::Activity>>,
+    feedback: Option<Arc<crate::graph::pipe::feedback::Activity>>,
     snapshot: GraphSnapshot,
     // Stable runtime indices survive compact desired snapshots and removals.
     nodes: Vec<NodeSnapshot>,
@@ -2677,7 +2676,7 @@ fn output_destination(
 }
 
 fn validate_output_bindings(
-    state: &super::output_bindings::OutputBindingState,
+    state: &crate::graph::output::bindings::OutputBindingState,
     node: &NodeSnapshot,
     edges: &[EdgeSnapshot],
     resources: &BTreeMap<ResourceId, ResourceHandle>,
@@ -2707,7 +2706,7 @@ fn output_bindings(
             .filter_map(|edge| {
                 output_destination(&edge.definition, &edge.pipe, resources).transpose()
             })
-            .take(super::output_bindings::MAX_DESTINATIONS + 1)
+            .take(crate::graph::output::bindings::MAX_DESTINATIONS + 1)
             .map(|destination| destination.map(|destination| (*destination).clone()))
             .collect::<anyhow::Result<Vec<_>>>()?;
         let mut bindings = super::OutputBindings::try_new(destinations)?;
@@ -2864,7 +2863,7 @@ impl FlowProgress {
 
 struct DeliveryWork {
     progress: Arc<FlowProgress>,
-    _activity: Option<super::feedback::Work>,
+    _activity: Option<crate::graph::pipe::feedback::Work>,
 }
 
 impl DeliveryWork {
@@ -2896,7 +2895,7 @@ struct PendingInput {
 }
 
 async fn receive(input: &mut Incoming) -> (&mut Incoming, std::result::Result<(), PipeError>) {
-    let activity = super::feedback::Activity::current();
+    let activity = crate::graph::pipe::feedback::Activity::current();
     let result = if input.pending.is_some() || input.exhausted {
         Ok(())
     } else {
@@ -3236,7 +3235,7 @@ async fn run_node(
     reaction_batch: &mut Option<Box<reaction_batching::ReactionBatchState>>,
     input_progress: &mut Option<Box<input_progress::InputProgress>>,
     delivery: &reaction_delivery::ReactionDeliveryStatus,
-    mut startup_work: Option<super::feedback::Work>,
+    mut startup_work: Option<crate::graph::pipe::feedback::Work>,
     released_sends: &std::sync::atomic::AtomicBool,
 ) -> GraphResult<()> {
     let execution_scope =
@@ -3296,7 +3295,7 @@ async fn run_node(
             .await;
         }
     }
-    let activity = super::feedback::Activity::current();
+    let activity = crate::graph::pipe::feedback::Activity::current();
     'processing: loop {
         if let Some(yield_node) = budget.checkpoint() {
             yield_node.await;
@@ -3823,7 +3822,7 @@ async fn forward_emissions(
             // A volatile new subscriber that lost its suffix has a failed
             // activation, not an acceptance receipt. It must not stop siblings.
             if matches!(&result, Err(failure) if matches!(&failure.error, PipeError::Backend(error)
-                if error.is::<super::bootstrap_window::WindowGap>()))
+                if error.is::<crate::graph::bootstrap::window::WindowGap>()))
             {
                 continue;
             }
@@ -3859,7 +3858,7 @@ async fn forward_emissions(
 }
 
 /// Mark each change a relay derived from one input after the first on the
-/// same port ([`super::source_progress::RELAY_FANOUT`]). Only the first keeps
+/// same port ([`crate::graph::recovery::source_progress::RELAY_FANOUT`]). Only the first keeps
 /// the input's place on its producer's path; the others are numbered by the
 /// relay, so a subscriber does not take them for repeats. `None` when there
 /// is nothing to mark.
@@ -3884,7 +3883,7 @@ fn mark_relay_fanout(
         }
         let entry = super::ContextEntry::try_new(
             node.descriptor.id().clone(),
-            super::source_progress::RELAY_FANOUT,
+            crate::graph::recovery::source_progress::RELAY_FANOUT,
             super::ContextValue::String(emission.envelope.system().stream().as_str().into()),
         )
         .map_err(|error| emission_error(node, error.to_string()))?;

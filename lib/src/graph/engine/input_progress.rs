@@ -4,7 +4,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use crate::graph::{
-    producer_progress::{GraphInputProgress, QueryInputOwner},
+    recovery::producer_progress::{GraphInputProgress, QueryInputOwner},
     recovery::ProcessingRecovery,
     ChangeEnvelope, ComponentRecovery, ComponentRole, GraphProducerIdentity, GraphProducerProgress,
     QueryChangeCodec, QuerySourceProgress, ReactionCompletion, SourceProgressKey,

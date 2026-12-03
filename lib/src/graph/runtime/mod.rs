@@ -41,7 +41,7 @@ use tokio::sync::{watch, Mutex};
 /// Components declared on the builder, accepted when the instance initializes.
 pub(crate) struct InitialDeclarations {
     pub(crate) graph_batches: Vec<Arc<super::instance::PendingComponents>>,
-    pub(crate) graph_factories: Vec<super::components::ComponentBatchDeclaration>,
+    pub(crate) graph_factories: Vec<crate::graph::instance::components::ComponentBatchDeclaration>,
 }
 
 pub(crate) async fn build(

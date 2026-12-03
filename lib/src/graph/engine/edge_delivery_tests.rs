@@ -917,7 +917,7 @@ async fn a_subscriber_added_after_its_producer_started_gets_the_ordering_rule() 
             None,
         )
         .expect("repeat");
-        let input = crate::graph::producer_progress::GraphInputProgress::for_query(
+        let input = crate::graph::recovery::producer_progress::GraphInputProgress::for_query(
             &repeat,
             Some(&progress),
         )

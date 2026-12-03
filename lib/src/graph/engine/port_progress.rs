@@ -66,7 +66,7 @@ use tokio::sync::{watch, Notify};
 
 use super::{edge_delivery::EdgeDelivery, Graph, GraphResult};
 use crate::graph::{
-    producer_progress::GraphInputProgress, ChangeEnvelope, ComponentId, ComponentRole,
+    recovery::producer_progress::GraphInputProgress, ChangeEnvelope, ComponentId, ComponentRole,
     ComponentState, InputPositionPolicy, OutputEnvelope, PortId, QuerySourceProgress,
     SourceProgressKey, SourceProgressSnapshot, StateMutation, StreamId,
 };

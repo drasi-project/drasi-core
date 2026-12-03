@@ -12,6 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+pub(in crate::graph) mod bounded;
+pub(in crate::graph) mod broadcast;
+pub(in crate::graph) mod feedback;
+pub(in crate::graph) mod journal_budget;
+pub(in crate::graph) mod metrics;
+pub(in crate::graph) mod ordered_heap;
+pub(in crate::graph) mod qos;
+pub(in crate::graph) mod ranked;
+pub(in crate::graph) mod retained;
+pub(in crate::graph) mod retained_store;
+pub(in crate::graph) mod shared_storage;
+
 use std::sync::Arc;
 
 use async_trait::async_trait;

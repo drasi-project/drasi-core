@@ -39,7 +39,7 @@ fn exhausted_delivery_budget_cannot_be_reset_by_graph_failure_classification() {
     })
     .context("consumer");
     assert_eq!(
-        crate::graph::lifecycle::operation_failure_disposition(&error),
+        crate::graph::component::lifecycle::operation_failure_disposition(&error),
         crate::graph::FailureDisposition::Terminal
     );
 }

@@ -570,7 +570,7 @@ pub(super) async fn run(
         return Ok(());
     }
     let state = retained.get_or_insert_with(|| Box::new(ReactionBatchState::default()));
-    let activity = super::super::feedback::Activity::current();
+    let activity = crate::graph::pipe::feedback::Activity::current();
     loop {
         check_descriptor(component, node)?;
         let NodeObject::Reaction(reaction) = component else {

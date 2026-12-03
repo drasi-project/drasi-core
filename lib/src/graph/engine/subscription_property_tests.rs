@@ -268,7 +268,7 @@ impl Member {
     }
 
     fn entry(&self, envelope: &ChangeEnvelope) -> anyhow::Result<(SourceProgressKey, u64)> {
-        let progress = crate::graph::producer_progress::GraphInputProgress::for_query(
+        let progress = crate::graph::recovery::producer_progress::GraphInputProgress::for_query(
             envelope,
             Some(&self.progress),
         )?;

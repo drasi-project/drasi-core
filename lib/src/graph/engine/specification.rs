@@ -22,9 +22,9 @@ use async_trait::async_trait;
 
 use super::{ComponentRole, EdgeDefinition, Endpoint, GraphError, GraphResult, NodeObject};
 use crate::graph::{
-    data::validate_identifier, ComponentDescriptor, ComponentGeneration, ComponentId,
-    EnvelopeReaction, EnvelopeSource, FailureDisposition, OutputEndpoint, ReactionCompletion,
-    ResourceId, StreamId, Transformer,
+    validate_identifier, ComponentDescriptor, ComponentGeneration, ComponentId, EnvelopeReaction,
+    EnvelopeSource, FailureDisposition, OutputEndpoint, ReactionCompletion, ResourceId, StreamId,
+    Transformer,
 };
 
 pub use drasi_contracts::{

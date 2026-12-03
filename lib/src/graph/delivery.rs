@@ -19,10 +19,10 @@ use drasi_core::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    output_identity::{Candidate, Producer},
     EnvelopeCodec, InputEnvelope, PortId, RecoveryScope, ReplayRejection, StreamId,
     TransactionContext,
 };
+use drasi_contracts::output::identity::{Candidate, Producer};
 
 const METADATA_KEY: &str = "computation:delivery:v1";
 const MAX_METADATA_BYTES: usize = 4 * 1024 * 1024;
@@ -410,9 +410,11 @@ impl DeliveryRunner {
         Ok(self
             .transaction
             .run(async {
-                Ok(super::transaction_state::read_value(index, consumer, key)
-                    .await
-                    .map_err(|error| IndexError::Other(error.into_boxed_dyn_error()))?)
+                Ok(
+                    crate::graph::component::transaction::read_value(index, consumer, key)
+                        .await
+                        .map_err(|error| IndexError::Other(error.into_boxed_dyn_error()))?,
+                )
             })
             .await?)
     }

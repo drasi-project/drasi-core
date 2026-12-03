@@ -2631,13 +2631,13 @@ mod tests {
                 "0..1",
             ),
             (
-                "drasi_lib::graph::lifecycle::DependencyWait",
+                "drasi_lib::graph::component::lifecycle::DependencyWait",
                 "endpoint",
                 "drasi_lib::graph::engine::Endpoint",
                 "0..1",
             ),
             (
-                "drasi_lib::graph::pipeline::PipelineBuilder",
+                "drasi_lib::graph::query::pipeline::PipelineBuilder",
                 "graph_sources",
                 "drasi_lib::graph::engine::Endpoint",
                 "0..*",
@@ -2680,7 +2680,7 @@ mod tests {
         for name in [
             "drasi_contracts::wire::graph_codec::GraphControl",
             "drasi_lib::graph::control::Endpoint",
-            "drasi_lib::graph::qos_pipe::Endpoint",
+            "drasi_lib::graph::pipe::qos::Endpoint",
         ] {
             assert!(report.types.iter().any(|node| node.name == name), "{name}");
         }

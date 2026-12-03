@@ -12,6 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+pub(crate) mod components;
+pub(crate) mod creation;
+pub(in crate::graph) mod ops;
+
 use drasi_contracts::sync::MutexExt;
 use futures::FutureExt;
 use std::{

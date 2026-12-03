@@ -12,6 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+pub(in crate::graph) mod consumer;
+pub(in crate::graph) mod producer_progress;
+pub(in crate::graph) mod source_progress;
+
 use std::{collections::BTreeSet, sync::Arc};
 
 use drasi_core::{
@@ -88,7 +92,7 @@ pub struct ComponentRecovery {
     pub(crate) replay_progress: Option<Arc<QuerySourceProgress>>,
     pub(crate) consumer_positions: Option<Arc<super::InputPositionPolicy>>,
     pub(crate) source_admission: Option<Arc<super::SourceAdmission>>,
-    pub(crate) output_bindings: Option<Arc<super::output_bindings::OutputBindingState>>,
+    pub(crate) output_bindings: Option<Arc<crate::graph::output::bindings::OutputBindingState>>,
     pub(crate) delivery: Option<Arc<super::DeliveryRetirementState>>,
 }
 
@@ -155,7 +159,7 @@ impl ComponentRecovery {
 
     pub fn with_output_bindings(
         mut self,
-        bindings: Arc<super::output_bindings::OutputBindingState>,
+        bindings: Arc<crate::graph::output::bindings::OutputBindingState>,
     ) -> Self {
         self.output_bindings = Some(bindings);
         self

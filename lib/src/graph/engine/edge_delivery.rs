@@ -334,11 +334,12 @@ impl EdgeDelivery {
         let route = self.state().route.clone()?;
         // A change the relay derived beside an earlier one from the same
         // input is numbered by the relay: the edge does not filter it.
-        if crate::graph::source_progress::fanned_out_on(envelope, &route.path) {
+        if crate::graph::recovery::source_progress::fanned_out_on(envelope, &route.path) {
             return None;
         }
-        let position = crate::graph::source_progress::position_origin(envelope, &route.path)
-            .and_then(|(system, _)| system.source_position().cloned());
+        let position =
+            crate::graph::recovery::source_progress::position_origin(envelope, &route.path)
+                .and_then(|(system, _)| system.source_position().cloned());
         Some((route.policy, position))
     }
 

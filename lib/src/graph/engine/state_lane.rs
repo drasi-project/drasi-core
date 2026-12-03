@@ -197,16 +197,16 @@ impl StateLane {
                 .get(&source.component)
                 .and_then(|spec| runtime.factories.get(&spec.implementation))
                 .map(Arc::as_ref);
-            let schema = crate::graph::output_catalogue::transfer_schema(port.schema(), factory)
+            let schema = crate::graph::output::catalogue::transfer_schema(port.schema(), factory)
                 .ok_or_else(|| super::GraphError::Incompatible {
-                    component: target.component.clone(),
-                    phase: crate::graph::FailurePhase::Binding,
-                    context: format!(
-                        "no executable schema for file transfer from {}:{}",
-                        source.component, source.port
-                    ),
-                    source: drasi_contracts::Incompatibility::StateTransferUnavailable,
-                })?;
+                component: target.component.clone(),
+                phase: crate::graph::FailurePhase::Binding,
+                context: format!(
+                    "no executable schema for file transfer from {}:{}",
+                    source.component, source.port
+                ),
+                source: drasi_contracts::Incompatibility::StateTransferUnavailable,
+            })?;
             lane.file = Some((max_file_bytes, schema));
         }
         Ok(lane)
@@ -224,7 +224,9 @@ impl StateLane {
             source,
         };
         let mut lane = match self.file {
-            Some((quota, schema)) => crate::graph::state_transfer::file_lane(64, quota, schema),
+            Some((quota, schema)) => {
+                crate::graph::output::state_transfer::file_lane(64, quota, schema)
+            }
             None => BoundedPipeConfig { capacity: 64 }.create(),
         }
         .map_err(error)?;

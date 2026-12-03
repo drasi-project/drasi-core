@@ -64,7 +64,8 @@ impl Driver {
                     }
                 })?;
                 anyhow::ensure!(
-                    graph_topology.graph_id == crate::graph::components::INSTANCE_GRAPH_ID,
+                    graph_topology.graph_id
+                        == crate::graph::instance::components::INSTANCE_GRAPH_ID,
                     "component definition does not belong to this instance graph"
                 );
                 graph_topology.validate_structure()?;
@@ -679,7 +680,7 @@ impl Driver {
             .as_mut()
             .ok_or_else(|| anyhow::anyhow!("component batch was already submitted"))?;
         let validation: Result<()> = async {
-            anyhow::ensure!(batch.definition.graph_id == crate::graph::components::INSTANCE_GRAPH_ID,
+            anyhow::ensure!(batch.definition.graph_id == crate::graph::instance::components::INSTANCE_GRAPH_ID,
                 "component definition does not belong to this instance graph");
             batch.definition.validate_structure()?;
             if scoped {
@@ -713,7 +714,7 @@ impl Driver {
             let existing = current.desired.resources.keys().filter_map(|id| {
                 current.resource(id).ok().map(|handle| (id.clone(), handle))
             }).collect();
-            crate::graph::components::append_definition(
+            crate::graph::instance::components::append_definition(
                 current.desired.select(GraphSelection::All)?,
                 &batch.definition, &existing, &batch.bindings.resources,
             )?;

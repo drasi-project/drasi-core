@@ -118,7 +118,7 @@ impl Operation {
 
 pub(super) struct Active {
     // Publish a pre-bind failure before revoking its pending activation.
-    pub(super) _admission_activation: Option<crate::graph::qos_pipe::AdmissionActivation>,
+    pub(super) _admission_activation: Option<crate::graph::pipe::qos::AdmissionActivation>,
     pub(super) epoch: OperationEpoch,
     pub(super) operation: Operation,
     pub(super) abort: AbortHandle,

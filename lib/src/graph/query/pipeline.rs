@@ -1,0 +1,925 @@
+// Copyright 2026 The Drasi Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+use crate::graph::*;
+use crate::{
+    config::{AssignedQueryConfig as QueryConfig, QueryLanguage},
+    indexes::{IndexProviders, StorageBackendRef, StorageBackendSpec},
+    RecoveryPolicy,
+};
+use async_trait::async_trait;
+use drasi_core::{
+    graph::{IndexProvider, TransactionGroup},
+    interface::{IndexError, StorageDurability},
+    middleware::MiddlewareTypeRegistry,
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+
+/// Volatile in-process indexes owned by one query.
+struct MemoryQueryProvider {
+    enable_archive: bool,
+}
+
+#[async_trait]
+impl IndexProvider for MemoryQueryProvider {
+    async fn create_indexes(
+        &self,
+        _graph: &str,
+        _query: &ComponentId,
+    ) -> std::result::Result<drasi_core::graph::IndexBundle, IndexError> {
+        use drasi_core::{
+            graph::{BundleResource, IndexBundle},
+            in_memory_index::{
+                in_memory_checkpoint_store::InMemoryCheckpointStore,
+                in_memory_element_index::InMemoryElementIndex,
+                in_memory_future_queue::InMemoryFutureQueue,
+                in_memory_result_index::InMemoryResultIndex,
+            },
+            interface::{IndexSet, NoOpSessionControl},
+        };
+        let mut elements = InMemoryElementIndex::new();
+        if self.enable_archive {
+            elements.enable_archive();
+        }
+        let elements = Arc::new(elements);
+        IndexBundle::try_new(
+            IndexSet {
+                element_index: elements.clone(),
+                archive_index: elements,
+                result_index: Arc::new(InMemoryResultIndex::new()),
+                future_queue: Arc::new(InMemoryFutureQueue::new()),
+                session_control: Arc::new(NoOpSessionControl),
+            },
+            None,
+            Some(BundleResource::independent(Arc::new(
+                InMemoryCheckpointStore::new(),
+            ))),
+            None,
+            None,
+        )
+        .map(|resources| resources.with_durability(StorageDurability::VOLATILE))
+        .map_err(IndexError::other)
+    }
+
+    fn is_volatile(&self) -> bool {
+        true
+    }
+}
+
+/// An instance's index provider seen by one of its queries: every graph scope
+/// is nested in the instance's own namespace, so instances can share one
+/// provider without seeing each other's storage.
+struct InstanceIndexProvider {
+    provider: Arc<dyn IndexProvider>,
+    namespace: String,
+}
+
+impl InstanceIndexProvider {
+    fn new(provider: Arc<dyn IndexProvider>, instance: &str) -> Self {
+        Self {
+            provider,
+            namespace: format!("instance.{}", encoded(instance)),
+        }
+    }
+}
+
+#[async_trait]
+impl IndexProvider for InstanceIndexProvider {
+    async fn create_indexes(
+        &self,
+        graph: &str,
+        query: &ComponentId,
+    ) -> std::result::Result<drasi_core::graph::IndexBundle, IndexError> {
+        crate::graph::validate_identifier("graph", graph).map_err(IndexError::other)?;
+        self.provider
+            .create_indexes(&format!("{}.{}", self.namespace, encoded(graph)), query)
+            .await
+    }
+
+    fn is_volatile(&self) -> bool {
+        self.provider.is_volatile()
+    }
+
+    fn provider_dependency(&self) -> Option<&Arc<dyn IndexProvider>> {
+        Some(&self.provider)
+    }
+
+    fn transaction_group(&self) -> Option<&TransactionGroup> {
+        self.provider.transaction_group()
+    }
+
+    fn durability(&self) -> StorageDurability {
+        self.provider.durability()
+    }
+}
+
+/// Bootstrap sessions are finite and acknowledged per edge; a small bound keeps
+/// provider memory proportional to one batch of records.
+const BOOTSTRAP_EDGE_CAPACITY: usize = 64;
+
+/// Assemble queries over graph inputs for a DrasiLib instance.
+pub struct PipelineBuilder {
+    graph_id: String,
+    instance: Arc<str>,
+    catalog: QueryResultsCatalog,
+    middleware: Arc<MiddlewareTypeRegistry>,
+    query_factory: Option<Arc<dyn ComponentFactory>>,
+    indexes: Arc<IndexProviders>,
+    default_recovery: RecoveryPolicy,
+    input_capacity: usize,
+    output_capacity: usize,
+    graph_sources: BTreeMap<ComponentId, Option<Endpoint>>,
+    bootstraps: BTreeMap<ComponentId, Arc<dyn SubscriberBootstrapProvider>>,
+    queries: Vec<QueryConfig>,
+    overrides: BTreeMap<ComponentId, (Arc<dyn IndexProvider>, QueryPublicationMode)>,
+    #[cfg(feature = "test-support")]
+    test_control: Option<crate::test_support::QueryTestControl>,
+}
+
+fn encoded(value: &str) -> String {
+    value.bytes().map(|value| format!("{value:02x}")).collect()
+}
+fn resource(kind: &str, id: &ComponentId) -> GraphResult<ResourceId> {
+    Ok(ResourceId::try_new(format!(
+        "{kind}/{}",
+        encoded(id.as_str())
+    ))?)
+}
+// INVARIANT: constant port
+#[allow(clippy::expect_used)]
+fn endpoint(component: ComponentId, port: &str) -> Endpoint {
+    Endpoint::new(component, PortId::try_new(port).expect("constant port"))
+}
+
+// INVARIANT: pipeline factory is registered
+#[allow(clippy::expect_used)]
+fn builtin_factory<T: ComponentFactory + Default>() -> Arc<dyn ComponentFactory> {
+    FactoryRegistry::standard()
+        .get(&T::default().descriptor().implementation)
+        .expect("pipeline factory is registered")
+        .clone()
+}
+
+fn authorize_helper(
+    ids: &mut Option<&mut ComponentIds>,
+    owner: &ComponentId,
+    helper: ComponentId,
+) -> GraphResult<ComponentId> {
+    if let Some(ids) = ids.as_deref_mut() {
+        ids.authorize_derived(owner, helper)
+    } else {
+        Ok(helper)
+    }
+}
+
+impl PipelineBuilder {
+    pub(crate) fn seed_relationship(
+        query: &ComponentId,
+        provider: &ComponentId,
+    ) -> DesiredRelationship {
+        DesiredRelationship {
+            definition: EdgeDefinition::new(
+                endpoint(provider.clone(), drasi_contracts::BOOTSTRAP_OUTPUT_PORT),
+                endpoint(query.clone(), drasi_contracts::BOOTSTRAP_INPUT_PORT),
+            ),
+            policy: RelationshipPolicy {
+                activation: ActivationCoupling::RequiresRunning,
+                ..Default::default()
+            },
+            pipe: DesiredPipe::Bounded {
+                capacity: BOOTSTRAP_EDGE_CAPACITY,
+            },
+        }
+    }
+
+    pub(crate) fn new(
+        graph_id: &str,
+        instance: Arc<str>,
+        middleware: Arc<MiddlewareTypeRegistry>,
+        indexes: Arc<IndexProviders>,
+        default_recovery: RecoveryPolicy,
+        input_capacity: usize,
+        output_capacity: usize,
+    ) -> GraphResult<Self> {
+        Ok(Self {
+            graph_id: graph_id.to_owned(),
+            instance,
+            catalog: QueryResultsCatalog::new(graph_id)?,
+            middleware,
+            query_factory: None,
+            indexes,
+            default_recovery,
+            input_capacity,
+            output_capacity,
+            graph_sources: BTreeMap::new(),
+            bootstraps: BTreeMap::new(),
+            queries: Vec::new(),
+            overrides: BTreeMap::new(),
+            #[cfg(feature = "test-support")]
+            test_control: None,
+        })
+    }
+    #[cfg(feature = "test-support")]
+    pub(crate) fn with_test_control(
+        mut self,
+        control: crate::test_support::QueryTestControl,
+    ) -> Self {
+        self.test_control = Some(control);
+        self
+    }
+    pub fn catalog(&self) -> QueryResultsCatalog {
+        self.catalog.clone()
+    }
+    pub(crate) fn with_catalog(mut self, catalog: QueryResultsCatalog) -> Self {
+        self.catalog = catalog;
+        self
+    }
+    pub(crate) fn index_resource_id(query: &ComponentId) -> GraphResult<ResourceId> {
+        resource("query-indexes", query)
+    }
+    /// Connect a graph-change output using bounded, ranked query input.
+    ///
+    /// The source remains owned by the surrounding graph, not by this query.
+    /// The binding uses this output's state capability when initialization is
+    /// enabled. An explicit query seed takes precedence. Admitted durable
+    /// sources require their actual QoS connections instead of ranked pipes.
+    pub fn graph_source(self, output: Endpoint) -> GraphResult<Self> {
+        let id = output.component.clone();
+        self.graph_source_binding(id, Some(output))
+    }
+
+    pub(crate) fn pending_graph_source(self, component: &ComponentId) -> GraphResult<Self> {
+        self.graph_source_binding(component.to_owned(), None)
+    }
+
+    fn graph_source_binding(
+        mut self,
+        id: ComponentId,
+        output: Option<Endpoint>,
+    ) -> GraphResult<Self> {
+        if self.graph_sources.contains_key(&id) {
+            return Err(GraphError::Topology {
+                reason: "duplicate source".into(),
+            });
+        }
+        self.graph_sources.insert(id, output);
+        Ok(self)
+    }
+
+    pub(crate) fn pending_graph_endpoint(
+        query: &ComponentId,
+        input: &ComponentId,
+    ) -> GraphResult<Endpoint> {
+        // An internal construction dependency, never a claimed producer port.
+        Ok(endpoint(
+            ComponentId::derive_owned(
+                &query.clone(),
+                &format!("pending-graph-input/{}", input.clone()),
+            )?,
+            "unresolved-primary",
+        ))
+    }
+
+    /// Supply an application-owned snapshot for a query with inputs.
+    pub fn query_bootstrap(
+        mut self,
+        query: &ComponentId,
+        bootstrap: Arc<dyn SubscriberBootstrapProvider>,
+    ) -> GraphResult<Self> {
+        if self.bootstraps.insert(query.clone(), bootstrap).is_some() {
+            return Err(GraphError::Topology {
+                reason: "duplicate query bootstrap".into(),
+            });
+        }
+        Ok(self)
+    }
+
+    pub fn query(mut self, config: QueryConfig) -> Self {
+        self.queries.push(config);
+        self
+    }
+    pub fn middleware_registry(mut self, registry: Arc<MiddlewareTypeRegistry>) -> Self {
+        self.middleware = registry;
+        self
+    }
+
+    /// Select query execution without changing query authoring or input assembly.
+    pub fn query_factory(mut self, factory: Arc<dyn ComponentFactory>) -> Self {
+        self.query_factory = Some(factory);
+        self
+    }
+    pub fn query_provider(
+        mut self,
+        query: &ComponentId,
+        provider: Arc<dyn IndexProvider>,
+        publication: QueryPublicationMode,
+    ) -> GraphResult<Self> {
+        if self
+            .overrides
+            .insert(query.clone(), (provider, publication))
+            .is_some()
+        {
+            return Err(GraphError::Topology {
+                reason: "duplicate query provider override".into(),
+            });
+        }
+        Ok(self)
+    }
+    pub fn build(self) -> GraphResult<ComponentBatch> {
+        self.build_inner(None)
+    }
+
+    /// Assemble inside `DrasiLib::create_components`. Primary component UUIDs
+    /// must come from this allocation scope. Only this pipeline's actual
+    /// owner-derived helpers gain admission alongside those fresh owners.
+    pub fn build_owned(self, ids: &mut ComponentIds) -> GraphResult<ComponentBatch> {
+        for query in &self.queries {
+            ids.require_owned(&query.id.clone())?;
+        }
+        self.build_inner(Some(ids))
+    }
+
+    // INVARIANT: query authoring was required; bounded capacity; query factory was required
+    #[allow(clippy::expect_used)]
+    fn build_inner(self, mut ids: Option<&mut ComponentIds>) -> GraphResult<ComponentBatch> {
+        let invalid = |reason: String| GraphError::Topology { reason };
+        let query_authoring = self
+            .query_factory
+            .as_ref()
+            .map(|factory| {
+                factory.query_authoring().ok_or_else(|| {
+                    invalid("selected factory does not support query authoring".into())
+                })
+            })
+            .transpose()?;
+        if !self.queries.is_empty() && query_authoring.is_none() {
+            return Err(invalid(QueryFactoryNotRegistered.to_string()));
+        }
+        let mut graph_inputs = Vec::new();
+        let mut query_ids = BTreeSet::new();
+        let mut prepared = Vec::new();
+        for query in &self.queries {
+            for input in &query.inputs {
+                input.id().map_err(|error| invalid(error.to_string()))?;
+            }
+            let id = query.id.clone();
+            if !query_ids.insert(query.id.clone()) {
+                return Err(invalid("duplicate query".into()));
+            }
+            let execution = QueryExecutionSettings::from_configuration(query)
+                .map_err(|source| GraphError::ReferenceResolution { source })?;
+            query_authoring
+                .expect("query authoring was required")
+                .validate_execution(&execution, Some(&self.middleware))
+                .map_err(|error| invalid(format!("{error:#}")))?;
+            let mut settings = Vec::with_capacity(query.inputs.len());
+            for input in &query.inputs {
+                let source = input.id().map_err(|error| invalid(error.to_string()))?;
+                if !self.graph_sources.contains_key(source) {
+                    return Err(invalid(format!(
+                        "query {} input {source} is not a graph component output",
+                        query.id
+                    )));
+                }
+                if !input.nodes.is_empty() || !input.relations.is_empty() {
+                    return Err(invalid(
+                        "query input label selection belongs in the graph, not in query inputs"
+                            .into(),
+                    ));
+                }
+                settings.push((
+                    source.clone(),
+                    input.loads_initial_state(query.enable_bootstrap),
+                ));
+            }
+            if !self.overrides.contains_key(&query.id) {
+                self.indexes
+                    .resolve(query.storage_backend.as_ref())
+                    .map_err(|error| invalid(error.to_string()))?;
+            }
+            prepared.push((id, execution, settings));
+        }
+        for id in self.overrides.keys() {
+            if !query_ids.contains(id) {
+                return Err(invalid(format!(
+                    "provider override names unknown query {id}"
+                )));
+            }
+        }
+        for id in self.bootstraps.keys() {
+            let query = self
+                .queries
+                .iter()
+                .find(|query| &query.id == id)
+                .ok_or_else(|| invalid(format!("bootstrap names unknown query {id}")))?;
+            if !query.enable_bootstrap
+                || query.inputs.iter().any(|input| {
+                    input
+                        .component
+                        .as_id()
+                        .is_none_or(|id| !self.graph_sources.contains_key(id))
+                })
+            {
+                return Err(invalid(
+                    "explicit query bootstrap requires enabled bootstrap and input bindings".into(),
+                ));
+            }
+        }
+        for query in &self.queries {
+            let Some(provider) = &query.bootstrap_provider else {
+                continue;
+            };
+            if !query.enable_bootstrap {
+                return Err(invalid(format!(
+                    "query {} declares a bootstrap provider but bootstrap is disabled",
+                    query.id
+                )));
+            }
+            if provider.as_id().is_none() {
+                return Err(invalid(format!(
+                    "query {} bootstrap provider {provider} is unresolved",
+                    query.id
+                )));
+            }
+            if self.bootstraps.contains_key(&query.id) {
+                return Err(invalid(format!(
+                    "query {} has both a local bootstrap provider and an explicit bootstrap",
+                    query.id
+                )));
+            }
+        }
+        let mut builder = Graph::builder(self.graph_id.as_str());
+        let assembly = self.queries.first().map(|query| &query.id);
+        let catalog_id = match assembly {
+            Some(query) => resource("query-catalog", query)?,
+            None => ResourceId::try_new("query-catalog")?,
+        };
+        builder = builder
+            .declare_resource(ResourceSpecification {
+                id: catalog_id.clone(),
+                role: ResourceRole::QueryCatalog,
+                ownership: ResourceOwnership::Borrowed,
+                binding: Arc::from("query-catalog"),
+            })?
+            .provide_resource(
+                catalog_id.clone(),
+                ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(self.catalog.clone())),
+            )?;
+        let middleware_id = match assembly {
+            Some(query) => resource("query-middleware", query)?,
+            None => ResourceId::try_new("query-middleware")?,
+        };
+        builder = builder
+            .declare_resource(ResourceSpecification {
+                id: middleware_id.clone(),
+                role: ResourceRole::Middleware,
+                ownership: ResourceOwnership::Borrowed,
+                binding: Arc::from("instance.middleware"),
+            })?
+            .provide_resource(
+                middleware_id.clone(),
+                ResourceHandle::new(
+                    ResourceRole::Middleware,
+                    Arc::new(QueryMiddlewareResource(self.middleware.clone())),
+                ),
+            )?;
+        let query_factory = self.query_factory.clone();
+        let outlet_owner = self
+            .queries
+            .first()
+            .map(|query| ComponentId::try_new(query.id.as_str()))
+            .transpose()?;
+        let outlet_id = if let Some(owner) = &outlet_owner {
+            authorize_helper(
+                &mut ids,
+                owner,
+                ComponentId::derive_owned(owner, "query-results")?,
+            )?
+        } else {
+            match ids.as_deref_mut() {
+                Some(ids) => ids.allocate()?,
+                None => ComponentId::generate(),
+            }
+        };
+        let outlet_owner = outlet_owner.as_ref().unwrap_or(&outlet_id);
+        let outlet_factory = builtin_factory::<QueryResultsOutletFactory>();
+        builder = builder
+            .component(
+                ComponentName::try_new(format!("__internal/{outlet_owner}/results"))?,
+                ComponentSpecification {
+                    descriptor: QueryResultsOutlet::new(outlet_id.clone(), self.catalog.clone())
+                        .descriptor()
+                        .clone(),
+                    role: ComponentRole::Reaction,
+                    completion: Some(ReactionCompletion::Handled),
+                    implementation: outlet_factory.descriptor().implementation.clone(),
+                    configuration_version: 1,
+                    configuration: BTreeMap::new(),
+                    dependencies: BTreeMap::from([(
+                        Arc::from("catalog"),
+                        vec![catalog_id.clone()],
+                    )]),
+                },
+                outlet_factory,
+            )
+            .lifecycle_policy(outlet_id.clone(), LifecyclePolicy { auto_start: true });
+        for (config, (query_id, execution, settings)) in self.queries.iter().zip(prepared) {
+            let input_capacity = config
+                .priority_queue_capacity
+                .unwrap_or(self.input_capacity);
+            let input_queue_id = resource("query-inputs", &config.id)?;
+            let input_queue = RankedInputQueue::new(input_capacity)
+                .map_err(|error| invalid(error.to_string()))?;
+            let scheduling_id = resource("query-scheduling", &config.id)?;
+            let scheduling = QuerySchedulingResource::default();
+            #[cfg(feature = "test-support")]
+            let scheduling = scheduling.with_test_control(self.test_control.clone());
+            let scheduling = Arc::new(scheduling);
+            builder = builder
+                .declare_resource(ResourceSpecification {
+                    id: input_queue_id.clone(),
+                    role: ResourceRole::Pipe,
+                    ownership: ResourceOwnership::Graph,
+                    binding: Arc::from(format!("query-inputs:{}", config.id)),
+                })?
+                .provide_resource(input_queue_id.clone(), input_queue.resource())?
+                .declare_resource(ResourceSpecification {
+                    id: scheduling_id.clone(),
+                    role: ResourceRole::FutureQueue,
+                    ownership: ResourceOwnership::Graph,
+                    binding: Arc::from(format!("query-scheduling:{}", config.id)),
+                })?
+                .provide_resource(scheduling_id.clone(), scheduling.resource())?;
+            let scheduled_rank = settings.len();
+            let progress = Arc::new(QuerySourceProgress::new(
+                self.graph_id.as_str(),
+                query_id.clone(),
+            )?);
+            let progress_id = resource("query-progress", &config.id)?;
+            builder = builder.declare_resource(ResourceSpecification {
+                id: progress_id.clone(),
+                role: ResourceRole::Checkpoint,
+                ownership: ResourceOwnership::Borrowed,
+                binding: Arc::from(format!("query-progress:{}", config.id)),
+            })?;
+            for (source_rank, (source, enable_bootstrap)) in settings.into_iter().enumerate() {
+                let output = match &self.graph_sources[&source] {
+                    Some(output) => output.clone(),
+                    None => Self::pending_graph_endpoint(&config.id, &source)?,
+                };
+                graph_inputs.push(DesiredRelationship {
+                    definition: EdgeDefinition::new(output, endpoint(query_id.clone(), "in")),
+                    policy: RelationshipPolicy::query_input(
+                        enable_bootstrap
+                            && config.bootstrap_provider.is_none()
+                            && !self.bootstraps.contains_key(&config.id),
+                    ),
+                    pipe: DesiredPipe::Ranked(RankedInputPipeConfig {
+                        queue: input_queue_id.clone(),
+                        capacity: input_capacity,
+                        source_rank,
+                        source_id: None,
+                        drop_when_full: false,
+                    }),
+                });
+            }
+            let scheduled = authorize_helper(
+                &mut ids,
+                &query_id,
+                ComponentId::derive_owned(&query_id, crate::graph::QUERY_SCHEDULED_HELPER)?,
+            )?;
+            let scheduled_stream = StreamId::try_new(format!("{scheduled}/out"))?;
+            let scheduled_factory = builtin_factory::<QueryScheduledSourceFactory>();
+            let scheduled_edge = EdgeDefinition::new(
+                endpoint(scheduled.clone(), "out"),
+                endpoint(query_id.clone(), "in"),
+            );
+            builder = builder
+                .component(
+                    ComponentName::try_new(format!("__internal/{query_id}/scheduled"))?,
+                    ComponentSpecification {
+                        descriptor: ComponentDescriptor::try_new(
+                            scheduled.clone(),
+                            vec![PortDescriptor::new(
+                                PortId::try_new("out")?,
+                                PortDirection::Output,
+                                GraphChangeCodec::schema().descriptor().clone(),
+                                PipeRequirements::default(),
+                            )],
+                        )?,
+                        role: ComponentRole::Source,
+                        completion: None,
+                        implementation: scheduled_factory.descriptor().implementation.clone(),
+                        configuration_version: 1,
+                        configuration: BTreeMap::from([(
+                            Arc::from("stream"),
+                            ConfigurationValue::Literal(scheduled_stream.as_str().into()),
+                        )]),
+                        dependencies: BTreeMap::from([
+                            (Arc::from("scheduling"), vec![scheduling_id.clone()]),
+                            (Arc::from("catalog"), vec![catalog_id.clone()]),
+                        ]),
+                    },
+                    scheduled_factory,
+                )
+                .lifecycle_policy(
+                    scheduled.clone(),
+                    LifecyclePolicy {
+                        auto_start: config.auto_start,
+                    },
+                )
+                .bind_stream(endpoint(scheduled, "out"), scheduled_stream)
+                .connect(
+                    scheduled_edge.clone(),
+                    Box::new(RankedInputPipeConfig {
+                        queue: input_queue_id,
+                        capacity: input_capacity,
+                        source_rank: scheduled_rank,
+                        source_id: None,
+                        drop_when_full: false,
+                    }),
+                )
+                .relationship_policy(
+                    scheduled_edge,
+                    RelationshipPolicy {
+                        initial_state: Some(false),
+                        activation: ActivationCoupling::RequiresRunning,
+                        rebind_on_consumer_replace: true,
+                        propagate_failure: true,
+                        fence_producer_on_failure: true,
+                        ..Default::default()
+                    },
+                );
+            let descriptor = query_authoring
+                .expect("query authoring was required")
+                .query_descriptor(query_id.clone())
+                .map_err(|error| invalid(format!("{error:#}")))?;
+            if descriptor.id() != &query_id {
+                return Err(invalid(
+                    "query factory substituted its assigned UUID".into(),
+                ));
+            }
+            let accepts_bootstrap = descriptor.ports().iter().any(|port| {
+                port.kind() == drasi_contracts::PortKind::Bootstrap
+                    && port.direction() == PortDirection::Input
+                    && port.id().as_str() == drasi_contracts::BOOTSTRAP_INPUT_PORT
+            });
+            let local = config
+                .bootstrap_provider
+                .as_ref()
+                .and_then(crate::config::ComponentReference::as_id);
+            if let Some(provider) = local {
+                if !accepts_bootstrap {
+                    return Err(invalid(format!(
+                        "query {} has a local bootstrap provider but no bootstrap input",
+                        config.id
+                    )));
+                }
+                graph_inputs.push(Self::seed_relationship(&query_id, provider));
+            }
+            let bootstrap = self.bootstraps.get(&config.id).filter(|_| local.is_none());
+            let bootstrap_id = if let Some(bootstrap) = bootstrap {
+                let id = resource("query-bootstrap", &config.id)?;
+                builder = builder
+                    .declare_resource(ResourceSpecification {
+                        id: id.clone(),
+                        role: ResourceRole::Bootstrap,
+                        ownership: ResourceOwnership::Graph,
+                        binding: Arc::from(format!("query-bootstrap:{}", config.id)),
+                    })?
+                    .provide_resource(
+                        id.clone(),
+                        ResourceHandle::new(
+                            ResourceRole::Bootstrap,
+                            Arc::new(QueryBootstrapResource(bootstrap.clone())),
+                        ),
+                    )?;
+                Some(id)
+            } else {
+                None
+            };
+            let indexes_id = Self::index_resource_id(&config.id)?;
+            let (handle, publication, ownership) = if let Some((provider, publication)) =
+                self.overrides.get(&config.id)
+            {
+                (
+                    crate::graph::QueryIndexProviderResource::handle(
+                        ResourceRole::IndexBackend,
+                        provider.clone(),
+                    ),
+                    *publication,
+                    ResourceOwnership::Borrowed,
+                )
+            } else {
+                match self
+                    .indexes
+                    .resolve(config.storage_backend.as_ref())
+                    .map_err(|error| invalid(error.to_string()))?
+                {
+                    StorageBackendRef::Inline(StorageBackendSpec::Memory { enable_archive }) => (
+                        crate::graph::QueryIndexProviderResource::handle(
+                            ResourceRole::IndexBackend,
+                            Arc::new(MemoryQueryProvider { enable_archive }),
+                        ),
+                        QueryPublicationMode::NonAtomic,
+                        ResourceOwnership::Borrowed,
+                    ),
+                    StorageBackendRef::Named(name) => {
+                        let provider = self
+                            .indexes
+                            .get(&name)
+                            .cloned()
+                            .ok_or_else(|| invalid(format!("unknown index provider {name}")))?;
+                        // A persistent query publishes its results atomically
+                        // with its input; the provider must prove it.
+                        let publication = if provider.is_volatile() {
+                            QueryPublicationMode::NonAtomic
+                        } else {
+                            QueryPublicationMode::Atomic
+                        };
+                        let provider: Arc<dyn IndexProvider> =
+                            Arc::new(InstanceIndexProvider::new(provider, &self.instance));
+                        (
+                            crate::graph::QueryIndexProviderResource::handle(
+                                ResourceRole::IndexBackend,
+                                provider.clone(),
+                            )
+                            .with_shared_identity(provider),
+                            publication,
+                            ResourceOwnership::Borrowed,
+                        )
+                    }
+                }
+            };
+            let index_capabilities = handle.capabilities();
+            builder = builder
+                .declare_resource(ResourceSpecification {
+                    id: indexes_id.clone(),
+                    role: ResourceRole::IndexBackend,
+                    ownership,
+                    binding: Arc::from(format!("query-indexes:{}", config.id)),
+                })?
+                .provide_resource(indexes_id.clone(), handle)?
+                // The query commits its source checkpoints in its index
+                // provider, so the progress resource is exactly as durable
+                // as that provider declares itself.
+                .provide_resource(
+                    progress_id.clone(),
+                    ResourceHandle::new(
+                        ResourceRole::Checkpoint,
+                        Arc::new(QuerySourceProgressResource(progress.clone())),
+                    )
+                    .with_capabilities(index_capabilities),
+                )?;
+            let stream = StreamId::try_new(format!("{}/out", config.id))?;
+            let definition = ContinuousQueryDefinition {
+                graph_id: self.graph_id.clone(),
+                id: query_id.clone(),
+                query: config.query.clone(),
+                language: match config.query_language {
+                    QueryLanguage::Cypher => GraphQueryLanguage::Cypher,
+                    QueryLanguage::Gql => GraphQueryLanguage::Gql,
+                },
+                output_stream: stream.clone(),
+                outbox_capacity: std::num::NonZeroUsize::new(
+                    config.outbox_capacity.clamp(1, 1_000_000),
+                )
+                .expect("bounded capacity"),
+            };
+            let recovery = config.recovery_policy.unwrap_or(self.default_recovery);
+            builder = builder
+                .component(
+                    config.name.clone(),
+                    ComponentSpecification {
+                        descriptor,
+                        role: ComponentRole::Transformer,
+                        completion: None,
+                        implementation: query_factory
+                            .as_ref()
+                            .expect("query factory was required")
+                            .descriptor()
+                            .implementation
+                            .clone(),
+                        configuration_version: 1,
+                        configuration: BTreeMap::from([
+                            (
+                                Arc::from("defer_build"),
+                                ConfigurationValue::Literal(true.into()),
+                            ),
+                            (
+                                Arc::from("query"),
+                                ConfigurationValue::Literal(config.query.clone().into()),
+                            ),
+                            (
+                                Arc::from("stream"),
+                                ConfigurationValue::Literal(stream.as_str().into()),
+                            ),
+                            (
+                                Arc::from("language"),
+                                ConfigurationValue::Literal(
+                                    if definition.language == GraphQueryLanguage::Gql {
+                                        "gql"
+                                    } else {
+                                        "cypher"
+                                    }
+                                    .into(),
+                                ),
+                            ),
+                            (
+                                Arc::from("outbox_capacity"),
+                                ConfigurationValue::Literal(
+                                    definition.outbox_capacity.get().into(),
+                                ),
+                            ),
+                            (
+                                Arc::from("recovery"),
+                                ConfigurationValue::Literal(
+                                    if recovery == RecoveryPolicy::AutoReset {
+                                        "autoReset"
+                                    } else {
+                                        "strict"
+                                    }
+                                    .into(),
+                                ),
+                            ),
+                            (
+                                Arc::from("publication"),
+                                ConfigurationValue::Literal(
+                                    if publication == QueryPublicationMode::Atomic {
+                                        "atomic"
+                                    } else {
+                                        "nonAtomic"
+                                    }
+                                    .into(),
+                                ),
+                            ),
+                            (
+                                Arc::from("execution"),
+                                ConfigurationValue::Literal(
+                                    serde_json::to_value(execution)
+                                        .map_err(|error| invalid(error.to_string()))?,
+                                ),
+                            ),
+                            (
+                                Arc::from("query_config"),
+                                ConfigurationValue::Literal(
+                                    serde_json::to_value(config)
+                                        .map_err(|error| invalid(error.to_string()))?,
+                                ),
+                            ),
+                        ]),
+                        dependencies: [
+                            (Arc::from("indexes"), vec![indexes_id]),
+                            (Arc::from("scheduling"), vec![scheduling_id]),
+                            (Arc::from("source_progress"), vec![progress_id]),
+                            (Arc::from("middleware"), vec![middleware_id.clone()]),
+                            (Arc::from("catalog"), vec![catalog_id.clone()]),
+                        ]
+                        .into_iter()
+                        .chain(bootstrap_id.map(|id| (Arc::from("bootstrap"), vec![id])))
+                        .collect(),
+                    },
+                    query_factory
+                        .as_ref()
+                        .expect("query factory was required")
+                        .clone(),
+                )
+                .lifecycle_policy(
+                    query_id.clone(),
+                    LifecyclePolicy {
+                        auto_start: config.auto_start,
+                    },
+                )
+                .bind_stream(endpoint(query_id.clone(), "out"), stream)
+                .connect(
+                    EdgeDefinition::new(
+                        endpoint(query_id, "out"),
+                        endpoint(outlet_id.clone(), "in"),
+                    ),
+                    Box::new(BoundedPipeConfig {
+                        capacity: config
+                            .dispatch_buffer_capacity
+                            .unwrap_or(self.output_capacity),
+                    }),
+                );
+        }
+        let graph = builder.build()?;
+        let mut batch = graph.into_component_batch()?;
+        batch.definition.boundary_relationships.extend(graph_inputs);
+        Ok(batch)
+    }
+}

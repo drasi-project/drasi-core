@@ -39,7 +39,7 @@ pub(crate) enum AuthoringOperation {
     Initial {
         queries: Vec<crate::config::QueryConfig>,
         graph_batches: Vec<Arc<crate::graph::instance::PendingComponents>>,
-        graph_factories: Vec<crate::graph::components::ComponentBatchDeclaration>,
+        graph_factories: Vec<crate::graph::instance::components::ComponentBatchDeclaration>,
     },
     Edit {
         generations: BTreeMap<ComponentId, ComponentGeneration>,
@@ -1795,7 +1795,7 @@ pub(super) fn normalize_for_store(
     {
         let topology = &mut desired.topology;
         anyhow::ensure!(
-            topology.graph_id == crate::graph::components::INSTANCE_GRAPH_ID,
+            topology.graph_id == crate::graph::instance::components::INSTANCE_GRAPH_ID,
             "definition does not belong to the instance ComputationGraph"
         );
         topology.validate_structure()?;

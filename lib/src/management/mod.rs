@@ -169,11 +169,13 @@ impl Default for DesiredInstance {
             version: DESIRED_INSTANCE_VERSION,
             retirement: None,
             queries: Vec::new(),
-            topology: crate::graph::Graph::empty(crate::graph::components::INSTANCE_GRAPH_ID)
-                .expect("instance graph identity")
-                .snapshot()
-                .select(crate::graph::GraphSelection::All)
-                .expect("empty component definition"),
+            topology: crate::graph::Graph::empty(
+                crate::graph::instance::components::INSTANCE_GRAPH_ID,
+            )
+            .expect("instance graph identity")
+            .snapshot()
+            .select(crate::graph::GraphSelection::All)
+            .expect("empty component definition"),
         }
         .normalized()
         .expect("empty managed component definition")
@@ -182,7 +184,7 @@ impl Default for DesiredInstance {
 
 impl From<DesiredTopology> for DesiredInstance {
     fn from(mut topology: DesiredTopology) -> Self {
-        topology.graph_id = crate::graph::components::INSTANCE_GRAPH_ID.into();
+        topology.graph_id = crate::graph::instance::components::INSTANCE_GRAPH_ID.into();
         Self {
             version: DESIRED_INSTANCE_VERSION,
             topology,
