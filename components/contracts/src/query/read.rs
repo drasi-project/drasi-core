@@ -165,7 +165,7 @@ pub trait QueryViewProvider: Send + Sync {
     async fn query_head(&self) -> Result<(OutputCursor, u64), OutputReadError>;
     /// Reads an immutable snapshot and its canonical result generation.
     async fn query_snapshot(&self) -> Result<(OutputSnapshot, u64), OutputReadError>;
-    /// Capture the producer cursor, rows and retained history in one observation.
+    /// Captures the producer cursor, rows and retained history in one observation.
     async fn query_view(&self) -> Result<(OutputCursor, QueryOutputView), OutputReadError>;
     /// Reads output after the supplied cursor together with its result generation.
     async fn query_replay(

@@ -203,7 +203,7 @@ thread_local! {
 }
 
 impl QueryChangeCodec {
-    /// Query output uses the ordinary graph-change schema.
+    /// Returns the query output schema: the ordinary graph-change schema.
     pub fn schema() -> Arc<Schema> {
         GraphChangeCodec::schema()
     }
@@ -474,7 +474,7 @@ impl QueryChangeCodec {
         )
     }
 
-    /// Replace-all snapshot of ordinary graph node records for an explicit output
+    /// Returns a replace-all snapshot of ordinary graph node records for an explicit output
     /// scope. The scope is never inferred from the first row, so an empty
     /// snapshot is fully scoped. Every row must be a full result node of this
     /// scope, keyed by its own identity.
@@ -736,7 +736,7 @@ impl QueryChangeCodec {
         SNAPSHOT_ROW_PROJECTIONS.with(std::cell::Cell::get)
     }
 
-    /// Metadata of the current output. Annotations inherited from an upstream
+    /// Returns the metadata of the current output. Annotations inherited from an upstream
     /// output are never returned; an envelope that is not a current query output
     /// is an error.
     pub fn metadata(envelope: &ChangeEnvelope) -> Result<QueryOutputMetadata, QueryCodecError> {
@@ -899,7 +899,7 @@ impl QueryChangeCodec {
         Ok(Some(envelope))
     }
 
-    /// Reconstruct evaluator results from a current query output using its scoped
+    /// Reconstructs evaluator results from a current query output using its scoped
     /// projection context. This is a query-facing capability, not a wire format.
     pub fn decode_evaluation(
         envelope: &ChangeEnvelope,
@@ -1005,7 +1005,7 @@ impl QueryChangeCodec {
         Ok(metadata)
     }
 
-    /// Project results into the ordinary query-result boundary. This is a
+    /// Projects results into the ordinary query-result boundary. This is a
     /// query-facing JSON capability, not a default wire representation.
     pub fn to_query_result(envelope: &ChangeEnvelope) -> Result<QueryResult, QueryCodecError> {
         let metadata = Self::result_metadata(envelope)?;

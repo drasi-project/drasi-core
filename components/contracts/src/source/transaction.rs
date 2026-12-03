@@ -473,7 +473,8 @@ impl SourceTransactionBuilder {
         Ok((operation, total))
     }
 
-    /// Call only after the upstream commit is known. Returning a value does not
+    /// Publishes the assembled transaction. Call only after the upstream
+    /// commit is known. Returning a value does not
     /// acknowledge the upstream transaction; the configured completion boundary
     /// owns that decision. Failure consumes the assembly without publishing it.
     pub fn commit(
@@ -531,7 +532,8 @@ impl PreparedSourceTransaction {
         Ok(Bytes::from(bincode::serialize(&frame)?))
     }
 
-    /// Call only after the source transaction containing these changes commits.
+    /// Confirms that the source transaction containing these changes
+    /// committed; call it only then.
     /// The pre-commit admission deadline no longer applies to committed data.
     pub fn confirm_committed(self) -> SourceTransaction {
         SourceTransaction { group: self.group }

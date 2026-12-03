@@ -110,7 +110,7 @@ macro_rules! identity_type {
         }
 
         impl $name {
-            /// Preserve opaque identity bytes exactly; empty bytes are invalid.
+            /// Preserves opaque identity bytes exactly; empty bytes are invalid.
             /// The caller owns uniqueness and stability within the namespace.
             pub fn try_new(namespace: impl Into<Arc<str>>, value: Bytes) -> Result<Self> {
                 let namespace = namespace.into();
@@ -428,7 +428,7 @@ impl Record {
         self.reference.identity()
     }
 
-    /// Reuse this record's already validated key without decoding its image again.
+    /// Returns this record's already validated key, without decoding its image again.
     pub fn reference(&self) -> &RecordReference {
         &self.reference
     }
@@ -580,8 +580,9 @@ impl ChangeSet {
         self.operations.is_empty()
     }
 
-    /// Empty batches are append-only vacuously. Append-only data uses Adds,
-    /// rather than a separate operation with ambiguous mutation semantics.
+    /// Returns whether the batch only adds records; an empty batch is append-only
+    /// vacuously. Append-only data uses Adds, rather than a separate operation with
+    /// ambiguous mutation semantics.
     pub fn is_append_only(&self) -> bool {
         self.operations
             .iter()

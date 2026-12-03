@@ -438,16 +438,19 @@ pub trait IndependentStateProvider: Send + Sync {
 /// not call the live component, advance its progress or publish to its subscribers.
 #[async_trait]
 pub trait StateProjector: Send + Sync {
-    /// Opt in only when the live instance emits exactly one envelope per input,
-    /// stamping its logical position with [`OutputCursor::projected_by`], and
-    /// projected images agree with applying its live changes. Otherwise the
-    /// operation is a one-shot read, never an implicit handoff.
+    /// Returns the volatile producer identity that namespaces projected cuts,
+    /// opting in to a live handoff. Opt in only when
+    /// the live instance emits exactly one envelope per input, stamping its logical
+    /// position with [`OutputCursor::projected_by`], and projected images agree
+    /// with applying its live changes. Otherwise the operation is a one-shot read,
+    /// never an implicit handoff.
     fn cut_namespace(&self) -> Option<&GraphProducerIdentity> {
         None
     }
 
-    /// Both batches contain ordinary full-image additions. An empty output
-    /// batch filters the input; neither batch's sequence is a live cursor.
+    /// Projects one input batch to the output. Both batches contain ordinary
+    /// full-image additions. An empty output batch filters the input; neither
+    /// batch's sequence is a live cursor.
     async fn project(&self, batch: ChangeEnvelope) -> Result<ChangeEnvelope, OutputReadError>;
 }
 

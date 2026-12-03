@@ -76,7 +76,7 @@ pub fn validate_query_joins(joins: &[QueryJoinConfig]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Canonicalize join/key ordering for a persisted semantic configuration.
+/// Canonicalizes join/key ordering for a persisted semantic configuration.
 /// Repeated keys remain significant and are not removed.
 pub fn normalize_query_joins(joins: &mut [QueryJoinConfig]) {
     joins.sort_by(|left, right| left.id.cmp(&right.id));

@@ -64,7 +64,7 @@ impl BinaryEnvelopeCodec {
         })
     }
 
-    /// Exact size of the complete binary envelope, without allocating encoded bytes.
+    /// Returns the exact size of the complete binary envelope, without allocating encoded bytes.
     /// This measures wire representation, not heap allocation or process memory.
     /// The already-validated envelope does not need a decoding schema registry.
     pub fn encoded_size(envelope: &ChangeEnvelope) -> Result<usize> {
@@ -235,7 +235,8 @@ pub fn encode_bounded_messagepack<T: Serialize>(value: &T, limit: usize) -> Resu
     Ok(output.bytes)
 }
 
-/// Borrow opaque buffers during decoding; returned borrows cannot outlive input.
+/// Decodes bounded MessagePack, borrowing opaque buffers; returned borrows
+/// cannot outlive the input.
 #[doc(hidden)]
 pub fn decode_bounded_messagepack<'de, T: Deserialize<'de>>(
     bytes: &'de [u8],

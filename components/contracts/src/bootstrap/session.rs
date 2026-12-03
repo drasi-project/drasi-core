@@ -714,7 +714,7 @@ impl BootstrapMarker {
         ))
     }
 
-    /// Tag one snapshot record for delivery in `session`.
+    /// Tags one snapshot record for delivery in `session`.
     pub fn tag_record(
         session: BootstrapSessionId,
         record: &ChangeEnvelope,

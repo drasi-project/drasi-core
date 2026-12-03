@@ -187,8 +187,9 @@ impl GraphProducerProgress {
         Self::read(envelope, false)
     }
 
-    /// Query results retain input annotations as history. Only a marker for the
-    /// current stream supersedes the query's own recovery identity.
+    /// Reads the recovery identity of a query result envelope. Query results retain
+    /// input annotations as history. Only a marker for the current stream
+    /// supersedes the query's own recovery identity.
     pub fn from_query_envelope(envelope: &ChangeEnvelope) -> anyhow::Result<Option<Self>> {
         Self::read(envelope, true)
     }

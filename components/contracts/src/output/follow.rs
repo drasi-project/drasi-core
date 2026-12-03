@@ -229,7 +229,7 @@ impl OutputFollowHub {
         })
     }
 
-    /// Raise the ceiling for future leases without changing existing leases' bounds.
+    /// Raises the ceiling for future leases without changing existing leases' bounds.
     pub fn increase_envelope_limit(&mut self, limit: NonZeroUsize) -> ReadResult<()> {
         if limit < self.ceiling.max_envelopes {
             return Err(OutputReadError::invalid(
@@ -364,7 +364,7 @@ impl OutputFollowHub {
         Ok(())
     }
 
-    /// Stop/reset invalidates all existing leases, even if the producer later
+    /// Retires all existing leases on stop or reset, even if the producer later
     /// resumes with the same epoch. A new capture is required.
     pub fn retire(&mut self) -> ReadResult<()> {
         let mut failures = Vec::new();

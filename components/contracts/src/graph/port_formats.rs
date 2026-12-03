@@ -37,7 +37,7 @@ use crate::{
 /// Reserved configuration field holding the per-port format overrides.
 pub const PORT_FORMATS_KEY: &str = "ports";
 
-/// Canonical configuration name of a schema: `<schema id>-v<version>`.
+/// Returns the canonical configuration name of a schema: `<schema id>-v<version>`.
 pub fn port_format_name(schema: &SchemaDescriptor) -> String {
     format!("{}-v{}", schema.id(), schema.version().value())
 }
@@ -72,7 +72,7 @@ pub struct PortFormatCatalogue {
 }
 
 impl PortFormatCatalogue {
-    /// Declare default ports and the alternative schemas the factory implements.
+    /// Declares default ports and the alternative schemas the factory implements.
     /// Alternatives must name a declared port, and every format name on a port
     /// (including the default's) must be unique.
     pub fn try_new(
@@ -132,7 +132,7 @@ impl PortFormatCatalogue {
         self.ports.iter().map(|port| port.default.clone()).collect()
     }
 
-    /// All supported schemas for a port, default first.
+    /// Returns all supported schemas for a port, default first.
     pub fn formats(&self, port: &PortId) -> Option<&[SchemaDescriptor]> {
         self.ports
             .iter()
@@ -206,7 +206,7 @@ impl PortFormatCatalogue {
         ComponentDescriptor::try_new(id, self.resolve(overrides)?)
     }
 
-    /// Require declared ports to be exactly those the configuration resolves
+    /// Requires declared ports to be exactly those the configuration resolves
     /// to, independent of order. Rejects unsupported selections, duplicate,
     /// missing or extra ports, and any difference in format, direction or
     /// requirements.

@@ -68,7 +68,7 @@ pub struct StopRequest {
 }
 
 impl StopRequest {
-    /// What the component asks now.
+    /// Returns what the component asks now.
     pub fn current(&self) -> Shutdown {
         *self.receiver.borrow()
     }

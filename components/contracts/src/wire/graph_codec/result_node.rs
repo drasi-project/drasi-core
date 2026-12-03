@@ -173,7 +173,7 @@ impl ResultNodeProjector {
         )?)?)
     }
 
-    /// Project an ordered evaluator slice without a query-row envelope.
+    /// Projects an ordered evaluator slice without a query-row envelope.
     ///
     /// Adding, Updating and Removing become add, full-replacement and delete
     /// operations with full before images. Aggregation keeps the existing

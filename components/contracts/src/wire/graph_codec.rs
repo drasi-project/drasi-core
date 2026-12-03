@@ -375,7 +375,7 @@ impl GraphChangeCodec {
         )
     }
 
-    /// Choose the new producer's ordering explicitly. Producer-sequence output
+    /// Chooses the new producer's ordering explicitly. Producer-sequence output
     /// must also carry that producer's own progress identity, not an ancestor's.
     pub fn derive_changes_with_ordering(
         input: &ChangeEnvelope,

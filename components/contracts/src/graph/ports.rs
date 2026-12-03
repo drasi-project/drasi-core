@@ -138,7 +138,7 @@ impl PipeCapabilities {
         &self.supported
     }
 
-    /// Declared maximum buffered envelopes, or no declared finite bound.
+    /// Returns the declared maximum buffered envelopes, or no declared finite bound.
     pub const fn capacity(&self) -> Option<NonZeroUsize> {
         self.capacity
     }
@@ -236,7 +236,7 @@ impl PortDescriptor {
         self
     }
 
-    /// Associate this bootstrap port with a particular data port. A descriptor
+    /// Associates this bootstrap port with a particular data port. A descriptor
     /// with several inputs or outputs of the same schema must not guess.
     pub fn for_data_port(mut self, data: PortId) -> Self {
         self.state_for = Some(data);
@@ -364,20 +364,20 @@ impl ComponentDescriptor {
         states.next().is_none().then_some(state)
     }
 
-    /// Explicit semantic category, or none to use the execution role.
+    /// Returns the explicit semantic category, or none to use the execution role.
     /// This metadata does not change ports, execution or lifecycle behavior.
     pub const fn semantic_kind(&self) -> Option<ComponentSemanticKind> {
         self.semantic_kind
     }
 
-    /// Declare a host wrapper's meaning independently of its implementation or
+    /// Declares a host wrapper's meaning independently of its implementation or
     /// configuration. Unannotated descriptors retain their role's kind.
     pub fn with_semantic_kind(mut self, kind: ComponentSemanticKind) -> Self {
         self.semantic_kind = Some(kind);
         self
     }
 
-    /// Explicit output progress behavior. Sources default to an origin and
+    /// Returns the explicit output progress behavior. Sources default to an origin and
     /// transformers default to a relay when this is not declared.
     pub const fn output_progress(&self) -> Option<OutputProgress> {
         self.output_progress
@@ -388,12 +388,12 @@ impl ComponentDescriptor {
         self
     }
 
-    /// Explicit provenance of a preconstructed instance, not a construction recipe.
+    /// Returns the explicit provenance of a preconstructed instance, not a construction recipe.
     pub fn plugin_identity(&self) -> Option<&PluginIdentity> {
         self.plugin_identity.as_ref()
     }
 
-    /// Record host-supplied provenance without inferring it from a Rust type.
+    /// Records host-supplied provenance without inferring it from a Rust type.
     /// Both identifiers reject empty values, whitespace and control characters.
     pub fn with_plugin_identity(mut self, identity: PluginIdentity) -> Result<Self> {
         validate_identifier("plugin", &identity.id)?;
@@ -403,7 +403,7 @@ impl ComponentDescriptor {
     }
 }
 
-/// Pure, pre-start edge negotiation: direction, exact full schema descriptor,
+/// Negotiates an edge before start, purely: direction, exact full schema descriptor,
 /// FIFO baseline, and both endpoints' required guarantees. No hash-only matching.
 /// A future host must also validate the DAG, roles, and producer stream ownership;
 /// this function neither starts components nor proves provider behavior.

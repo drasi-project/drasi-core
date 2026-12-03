@@ -100,7 +100,7 @@ impl ProcessingContext {
         self.inner.is_empty()
     }
 
-    /// Iterate newest first, retaining duplicate keys and sharing data allocations.
+    /// Iterates newest first, retaining duplicate keys and sharing data allocations.
     pub fn entries(&self) -> impl Iterator<Item = ContextEntry> {
         self.inner.entries()
     }
@@ -167,13 +167,13 @@ impl SystemMetadata {
         self
     }
 
-    /// Opaque producer position, not proof of durability or a checkpoint.
+    /// Sets the opaque producer position, not proof of durability or a checkpoint.
     pub fn with_source_position(mut self, position: Bytes) -> Self {
         self.source_position = Some(position);
         self
     }
 
-    /// Event-local control. Unlike annotations, derived outputs do not inherit
+    /// Sets the event-local control. Unlike annotations, derived outputs do not inherit
     /// it; a producer must attach a fresh control to the output metadata.
     pub fn with_control(mut self, control: ControlMessage) -> Self {
         self.control = Some(control);
@@ -186,7 +186,7 @@ impl SystemMetadata {
         self
     }
 
-    /// Immutable stale-admission policy for this event. New metadata defaults to
+    /// Sets the immutable stale-admission policy for this event. New metadata defaults to
     /// `EventTime`; `ProducerSequence` is only valid when the receiver has
     /// externally validated the producer identity/epoch and accepted sequence.
     /// Derived outputs do not inherit it: the producer states the policy again.
@@ -345,7 +345,7 @@ pub struct ChangeEnvelope {
 }
 
 impl ChangeEnvelope {
-    /// Frame/unframe a session reply without deriving a new event or dropping
+    /// Frames or unframes a session reply without deriving a new event or dropping
     /// the retained event's annotations, lineage or emission identity.
     #[doc(hidden)]
     pub fn with_event_control(&self, control: Option<ControlMessage>) -> Self {
@@ -362,7 +362,7 @@ impl ChangeEnvelope {
         }
     }
 
-    /// Replay committed logical content without changing its provenance.
+    /// Replays committed logical content without changing its provenance.
     /// Event metadata, including any control, is retained.
     pub fn reemit(&self, sequence: u64) -> Result<Self> {
         let mut system = self.system().as_ref().clone();
@@ -378,7 +378,7 @@ impl ChangeEnvelope {
         })
     }
 
-    /// Identity of the envelope's shared annotation root.
+    /// Returns the identity of the envelope's shared annotation root.
     pub fn context_identity(&self) -> u64 {
         processing_context::context_identity(&self.context.inner)
     }
@@ -431,7 +431,7 @@ impl ChangeEnvelope {
         Ok(())
     }
 
-    /// Extend only this branch. Logical event identity and metadata are preserved.
+    /// Extends only this branch. Logical event identity and metadata are preserved.
     pub fn append_context(&self, entry: ContextEntry) -> Result<Self> {
         let mut branch = self.clone();
         branch.append_annotation(entry)?;

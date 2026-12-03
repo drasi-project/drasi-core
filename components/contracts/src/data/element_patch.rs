@@ -123,7 +123,7 @@ impl ElementPatch {
         Self::try_new(ElementImage::try_from(element)?, BTreeSet::new())
     }
 
-    /// New metadata and relation endpoints, with the properties to set.
+    /// Returns the new metadata and relation endpoints, with the properties to set.
     ///
     /// The property map of this image is a patch, not the full record.
     pub fn image(&self) -> &ElementImage {
@@ -135,7 +135,7 @@ impl ElementPatch {
         &self.remove
     }
 
-    /// Reference of the targeted element.
+    /// Returns the reference of the targeted element.
     pub fn reference(&self) -> &ElementReference {
         &self.image.metadata().reference
     }

@@ -11,7 +11,7 @@ use crate::{
     GraphProducerProgress, PortId, QueryChangeCodec, QueryRecoveryIdentity, StreamId,
 };
 
-/// Stable namespace for records owned by one output endpoint. Epochs and
+/// Returns the stable namespace for records owned by one output endpoint. Epochs and
 /// transport sequences are deliberately separate from record identity.
 pub fn dataset_namespace(
     construction_scope: &str,
@@ -176,7 +176,7 @@ impl Candidate {
         })
     }
 
-    /// Explicit, weaker derivation for an output whose immediate producer has a
+    /// Creates an explicit, weaker derivation for an output whose immediate producer has a
     /// volatile identity: a live (non-snapshot, non-progress-only) in-memory
     /// query output, or a graph producer output whose identity is not
     /// persistent. The candidate's `epoch` identifies the producer incarnation

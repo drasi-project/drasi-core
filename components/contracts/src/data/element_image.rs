@@ -86,7 +86,7 @@ pub enum ElementImage {
 }
 
 impl ElementImage {
-    /// Element identity, labels and effective time.
+    /// Returns the element's identity, labels and effective time.
     pub fn metadata(&self) -> &ElementMetadata {
         match self {
             Self::Node { metadata, .. } | Self::Relation { metadata, .. } => metadata,

@@ -233,7 +233,7 @@ impl PauseGate {
         self.state() == PauseState::Paused
     }
 
-    /// Call at a boundary where the worker holds no open work. Acknowledges a
+    /// Acknowledges a
     /// pending Pause, or clears the acknowledgement once running, and returns
     /// the state the worker must honour until its next boundary.
     pub fn sync(&mut self) -> PauseState {
@@ -270,7 +270,7 @@ impl PauseGate {
         }
     }
 
-    /// At a boundary: acknowledges any Pause and waits until running.
+    /// Acknowledges any Pause at a boundary and waits until running.
     /// Returns `false` once the control closes or is dropped, when the worker
     /// should exit.
     pub async fn wait_running(&mut self) -> bool {

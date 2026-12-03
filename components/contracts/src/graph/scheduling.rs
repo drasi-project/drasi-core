@@ -159,7 +159,7 @@ impl Default for CommittedSchedule {
 }
 
 impl CommittedSchedule {
-    /// Use an explicit physical clock without changing logical event timestamps.
+    /// Uses an explicit physical clock without changing logical event timestamps.
     pub fn with_clock(clock: Arc<dyn PhysicalClock>) -> Self {
         Self(Arc::new(Schedule {
             deadline: RwLock::new(None),

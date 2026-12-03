@@ -202,7 +202,7 @@ where
     Ok(())
 }
 
-/// Short-lived work, such as one query, that preserves the initiating
+/// Spawns short-lived work, such as one query, that preserves the initiating
 /// context. A panic reaches the observer installed with
 /// [`observe_worker_panics`]. The caller owns the returned handle and joins
 /// it.
@@ -231,7 +231,8 @@ where
     register_owned_worker(slot, || spawn_in_component_scope(future)).await
 }
 
-/// Short-lived work such as one snapshot preserves the initiating context.
+/// Spawns short-lived work, such as one snapshot, that preserves the
+/// initiating context.
 pub async fn spawn_owned_scoped_worker<F>(
     slot: &RwLock<Option<JoinHandle<F::Output>>>,
     future: F,

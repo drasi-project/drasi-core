@@ -110,7 +110,8 @@ impl ConfigurationConstraint {
 
     // INVARIANT: constant object; constant query input schema
     #[allow(clippy::expect_used)]
-    /// Ordered, ID-only query execution inputs; no authoring-name shorthand.
+    /// Returns the constraint of ordered, ID-only query execution inputs; no
+    /// authoring-name shorthand.
     pub fn query_inputs() -> Self {
         let mut endpoint = Self::endpoint(false);
         let properties = endpoint["properties"]
@@ -150,7 +151,8 @@ impl ConfigurationConstraint {
 
     // INVARIANT: constant snapshot input schema
     #[allow(clippy::expect_used)]
-    /// Snapshot opening requires the exact component UUID and output port.
+    /// Returns the constraint of snapshot inputs: opening one requires the exact
+    /// component UUID and output port.
     pub fn snapshot_inputs() -> Self {
         Self::try_new(json!({"type": "array", "items": Self::endpoint(true)}))
             .expect("constant snapshot input schema")
@@ -158,7 +160,7 @@ impl ConfigurationConstraint {
 
     // INVARIANT: constant query execution identity schema
     #[allow(clippy::expect_used)]
-    /// Identity constraints inside the shared execution settings object.
+    /// Returns the identity constraints inside the shared execution settings object.
     pub fn query_execution() -> Self {
         Self::try_new(json!({
             "type": "object",
@@ -169,7 +171,8 @@ impl ConfigurationConstraint {
 
     // INVARIANT: constant assigned query identity schema
     #[allow(clippy::expect_used)]
-    /// Assigned ordinary query metadata retains authoring name/ID references.
+    /// Returns the constraint of assigned query identity: ordinary query metadata
+    /// retains authoring name/ID references.
     pub fn assigned_query_identity() -> Self {
         let name = json!({
             "type": "string", "minLength": 1,

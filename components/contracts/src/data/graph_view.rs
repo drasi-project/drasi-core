@@ -131,7 +131,7 @@ impl GraphChange {
         self.kind
     }
 
-    /// Output-scoped element identity: namespace plus opaque key.
+    /// Returns the output-scoped element identity: namespace plus opaque key.
     pub fn reference(&self) -> &ElementReference {
         &self.reference
     }
@@ -168,7 +168,7 @@ impl GraphChange {
         }
     }
 
-    /// Typed after properties as one JSON object, using the established
+    /// Returns the typed after properties as one JSON object, using the established
     /// query/row JSON value representation.
     pub fn after_json(&self) -> Result<Option<Value>, GraphViewError> {
         self.after.as_ref().map(properties_json).transpose()
@@ -409,7 +409,7 @@ impl ReactionOutputs {
         Ok(bindings)
     }
 
-    /// At least one binding; valid aliases; one binding per stream and per
+    /// Checks the view: at least one binding; valid aliases; one binding per stream and per
     /// component output.
     pub fn validate(&self) -> Result<(), GraphViewError> {
         if self.0.is_empty() {
@@ -586,7 +586,7 @@ pub struct GraphChangeBatch {
 }
 
 impl GraphChangeBatch {
-    /// View a standard graph-change envelope as ordinary data.
+    /// Views a standard graph-change envelope as ordinary data.
     ///
     /// Fails clearly for a different schema, an event-local scheduling control,
     /// a query snapshot/progress recovery frame, or an unsupported record

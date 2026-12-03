@@ -184,7 +184,7 @@ impl DeliveryBatchIdentity {
         batch_identity(scope, input, &Candidate::new(&input.envelope, codec)?)
     }
 
-    /// At-least-once counterpart of [`Self::for_input`] for an immediate
+    /// Returns the at-least-once counterpart of [`Self::for_input`] for an immediate
     /// in-memory query output (see [`Candidate::new_volatile`]).
     pub fn for_input_at_least_once(
         scope: &DeliveryScope,

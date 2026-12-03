@@ -272,7 +272,7 @@ impl OperationScope {
         }
     }
 
-    /// Stable for retries of the same operation.
+    /// Returns the operation's identifier, stable for retries of the same operation.
     pub fn operation_id(&self) -> &str {
         &self.operation_id
     }
@@ -287,18 +287,18 @@ impl OperationScope {
         self.generation
     }
 
-    /// When the host stops waiting. Expiry is neither completion nor rollback.
+    /// Returns when the host stops waiting. Expiry is neither completion nor rollback.
     pub fn deadline(&self) -> Option<tokio::time::Instant> {
         self.deadline
     }
 
-    /// Time left before the deadline, if any.
+    /// Returns the time left before the deadline, if any.
     pub fn remaining(&self) -> Option<std::time::Duration> {
         self.deadline
             .map(|deadline| deadline.saturating_duration_since(tokio::time::Instant::now()))
     }
 
-    /// Signalled before the host stops waiting for or drops the hook future.
+    /// Returns the token signalled before the host stops waiting for or drops the hook future.
     pub fn cancellation(&self) -> &CancellationToken {
         &self.cancellation
     }

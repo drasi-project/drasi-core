@@ -53,7 +53,7 @@ impl PortPrimaries {
         }
     }
 
-    /// Require each designation to name an existing port of its own direction.
+    /// Requires each designation to name an existing port of its own direction.
     pub fn validate(&self, ports: &[PortDescriptor]) -> Result<()> {
         for direction in [PortDirection::Input, PortDirection::Output] {
             if let Some(primary) = self.primary(direction) {

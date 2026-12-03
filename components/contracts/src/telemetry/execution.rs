@@ -213,8 +213,9 @@ struct ExecutionContextRecord {
 }
 
 impl ExecutionContext {
-    /// Missing metadata clears prior context. Malformed metadata is diagnosed
-    /// and ignored so tracing cannot reject otherwise valid source data.
+    /// Creates a context from W3C trace headers. Missing metadata clears prior
+    /// context. Malformed metadata is diagnosed and ignored so tracing cannot
+    /// reject otherwise valid source data.
     pub fn from_w3c_headers(traceparent: Option<&[u8]>, tracestate: Option<&[u8]>) -> Self {
         let Some(traceparent) = traceparent else {
             return Self::default();
