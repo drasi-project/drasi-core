@@ -533,9 +533,18 @@ async fn serve(shared: Arc<Shared>, listener: UnixListener) -> Result<()> {
     Ok(())
 }
 
-/// Host a normal DrasiLib on the caller's runtime. The caller must honor the
-/// manifest's executor budget. Drop requests emergency owned-child cleanup;
-/// only a successful stop operation proves graceful completion.
+/// Hosts the DrasiLib instance described by `config` on the caller's runtime
+/// until it is stopped through its control channel.
+///
+/// The caller must honor the manifest's executor budget. Dropping the future
+/// requests emergency cleanup of owned child instances; only a successful stop
+/// operation proves graceful completion.
+///
+/// # Errors
+///
+/// Returns an error if the manifest cannot be realized (plugins, providers or
+/// the graph fail to load), the state directory cannot be locked, or the
+/// instance fails or stops uncleanly.
 pub async fn run(config: HostConfig, credentials: Credentials, executable: PathBuf) -> Result<()> {
     run_inner(config, credentials, executable, false).await
 }
@@ -896,9 +905,7 @@ async fn execute(shared: &Arc<Shared>, command: ControlCommand) -> Result<serde_
     }
 }
 
-/// A bridge ingress observed over its own control lane, plus the durable
-/// admission journal this instance owns.
-/// Whether a durable bridge journal holds only the sealed cut and every
+/// Returns whether a durable bridge journal holds only the sealed cut and every
 /// subscriber that is not retired has processed it. Subscribers come from the
 /// journal's current read positions, including ones subscribed after the seal.
 async fn journal_drained(journal: &drasi_lib::graph::QosChannel, cut: u64) -> Result<bool> {
@@ -918,6 +925,8 @@ async fn journal_drained(journal: &drasi_lib::graph::QosChannel, cut: u64) -> Re
 /// its sealed cut to drain.
 const JOURNAL_DRAIN_POLL: Duration = Duration::from_millis(5);
 
+/// A bridge ingress observed over its own control lane, plus the durable
+/// admission journal this instance owns.
 struct Ingress {
     config: BridgeConfig,
     journal: Option<Arc<drasi_lib::graph::QosChannel>>,

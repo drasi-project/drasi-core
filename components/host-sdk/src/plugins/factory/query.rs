@@ -45,8 +45,13 @@ pub(crate) fn select_query_factory<'a>(
 }
 
 impl PluginLibrary {
-    /// Select this plugin's unique query authoring implementation for explicit
-    /// registration. Absence and ambiguity are errors, never a linked fallback.
+    /// Returns this plugin's query authoring factory, for
+    /// [`drasi_lib::DrasiLibBuilder::with_query_factory`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the plugin has no query authoring factory or more
+    /// than one.
     pub fn query_factory(&self) -> anyhow::Result<Arc<dyn ComponentFactory>> {
         select_query_factory(self.factories())?
             .ok_or_else(|| anyhow::anyhow!("plugin has no query authoring factory"))

@@ -51,8 +51,10 @@ pub(in crate::plugins) use reply::*;
 pub(in crate::plugins) use roles::*;
 pub(in crate::plugins) use transactional::*;
 
-/// A real graph component. Role-specific calls are checked at both ends;
-/// unsupported interfaces return errors rather than falling back to legacy roles.
+/// A graph component backed by a plugin component.
+///
+/// Role-specific calls are checked at both ends; a call to an interface the
+/// plugin does not support returns an error.
 pub struct PluginComponentProxy {
     pub(super) inner: Arc<RemoteComponent>,
     telemetry_binding: Option<super::telemetry::PluginTelemetryBinding>,

@@ -5,7 +5,8 @@
 //!
 //! [`LoadedTarget`] drives each component through [`PluginComponentProxy`],
 //! the same proxy a host graph uses, so every hook, envelope and error crosses
-//! the exported C ABI:
+//! the exported C ABI. The sketch is not compiled, because it needs a built
+//! plugin library and a probe:
 //!
 //! ```ignore
 //! let target = LoadedTarget::load(library_path, "drasi.network/http-source")?;

@@ -30,6 +30,7 @@ pub struct HostError {
 }
 
 impl HostError {
+    /// Returns an error of this kind with this cause.
     pub fn new(kind: HostErrorKind, cause: impl Into<anyhow::Error>) -> Self {
         Self {
             kind,
@@ -55,16 +56,17 @@ impl HostError {
         Self::new(HostErrorKind::Lockfile, cause)
     }
 
+    /// Returns which operation failed.
     pub fn kind(&self) -> HostErrorKind {
         self.kind
     }
 
-    /// The cause, with its full context chain.
+    /// Returns the cause, with its full context chain.
     pub fn cause(&self) -> &anyhow::Error {
         &self.cause
     }
 
-    /// A typed cause anywhere in the chain, including the cause itself.
+    /// Returns a typed cause anywhere in the chain, including the cause itself.
     pub fn downcast_ref<E>(&self) -> Option<&E>
     where
         E: fmt::Display + fmt::Debug + Send + Sync + 'static,
@@ -72,6 +74,7 @@ impl HostError {
         self.cause.downcast_ref()
     }
 
+    /// Returns the cause, consuming the error.
     pub fn into_cause(self) -> anyhow::Error {
         self.cause
     }

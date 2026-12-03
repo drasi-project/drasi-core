@@ -36,7 +36,7 @@ pub struct TrustedIdentity {
     /// OIDC issuer URL (must match exactly).
     pub issuer: String,
     /// Glob pattern to match against the certificate subject/SAN.
-    /// Supports `*` wildcards (e.g., "https://github.com/drasi-project/*").
+    /// Supports `*` wildcards (for example `https://github.com/drasi-project/*`).
     pub subject_pattern: String,
 }
 

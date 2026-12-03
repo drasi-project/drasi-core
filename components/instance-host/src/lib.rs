@@ -1,8 +1,17 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! A host for DrasiLib instances. Process supervision is a portless
-//! service; data belongs exclusively to separately configured components.
+//! A host process for DrasiLib instances, and the supervisor that runs child
+//! instances as owned processes.
+//!
+//! [`main_entry`] runs the same executable at any level of an instance
+//! hierarchy: it reads a [`HostConfig`] manifest, builds the instance with the
+//! manifest's plugins and providers, and serves a local control channel
+//! ([`ControlClient`]). The supervisor component (`drasi.host/local-child`,
+//! [`SupervisorFactory`]) starts and stops child instances. Process supervision
+//! is a portless service; data flows only through separately configured
+//! components, such as the bridge source and reaction. Hosting child processes
+//! requires Unix.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -44,16 +53,26 @@ pub use supervisor::{
 #[cfg(not(unix))]
 pub use unsupported::SupervisorFactory;
 
-/// Register the normal portless supervisor implementation. Embedding hosts
-/// supply its declared `owner` resource; no process-global owner is created.
+/// Returns the component factories this crate provides: the supervisor.
+///
+/// Embedding hosts supply the supervisor's declared `owner` resource; no
+/// process-global owner is created.
 pub fn factories() -> Vec<std::sync::Arc<dyn drasi_lib::graph::ComponentFactory>> {
     vec![std::sync::Arc::new(SupervisorFactory::default())]
 }
 
+/// The version of the local control protocol.
 pub const CONTROL_VERSION: u32 = 1;
+/// The factory kind of the child-instance supervisor.
 pub const HOST_LOCAL_CHILD: &str = "drasi.host/local-child";
 
-/// Run the same executable at any level of an instance hierarchy.
+/// Runs the instance host, parsing the process's command line; the same
+/// executable runs at any level of an instance hierarchy.
+///
+/// # Errors
+///
+/// Returns an error for invalid arguments or a failed host, and always on
+/// platforms other than Unix.
 pub fn main_entry() -> anyhow::Result<()> {
     #[cfg(unix)]
     {

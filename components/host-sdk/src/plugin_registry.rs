@@ -79,8 +79,8 @@ impl PluginRegistry {
         result.map_err(crate::HostError::load)
     }
 
-    /// Every component, bootstrap and provider kind of the registered
-    /// computation-family plugins, with its presentation.
+    /// Returns every component, bootstrap and provider kind of the registered
+    /// plugins, with its presentation.
     pub fn kinds(&self) -> Vec<crate::plugin_types::PluginKindEntry> {
         self.plugins
             .values()
@@ -100,8 +100,15 @@ impl PluginRegistry {
         self.plugins.values()
     }
 
-    /// Resolve an unambiguous loaded query plugin for explicit host registration.
-    /// This never substitutes the library's linked reference implementation.
+    /// Returns the query authoring factory of the registered plugins, if one
+    /// provides it.
+    ///
+    /// Pass it to [`drasi_lib::DrasiLibBuilder::with_query_factory`]; DrasiLib
+    /// has no built-in query evaluator.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if several registered factories support query authoring.
     pub fn query_factory(
         &self,
     ) -> anyhow::Result<Option<Arc<dyn drasi_lib::graph::ComponentFactory>>> {
@@ -230,7 +237,7 @@ impl PluginRegistry {
     }
 }
 
-/// The kinds a computation-family plugin provides: component factories,
+/// The kinds a plugin provides: component factories,
 /// bootstrap factories and provider factories. A factory's presentation
 /// falls back, field by field, to the plugin's own presentation.
 fn kind_entries(

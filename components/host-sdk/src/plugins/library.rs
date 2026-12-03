@@ -100,8 +100,9 @@ impl PluginLibrary {
     pub fn metadata(&self) -> &PluginMetadata {
         &self.metadata
     }
-    /// Presentation and build provenance from the optional `info-v1`
-    /// extension; `None` when the library does not export it.
+    /// Returns the plugin's presentation and build provenance from its info table.
+    ///
+    /// Every loaded library has one, so this is always `Some`.
     pub fn info(&self) -> Option<&drasi_plugin_sdk::PluginInfo> {
         self.info.as_ref()
     }
@@ -465,10 +466,16 @@ pub fn load(path: impl AsRef<Path>) -> Result<Arc<PluginLibrary>, crate::HostErr
     result.map_err(crate::HostError::load)
 }
 
-/// None means the library exports neither the plugin entry point nor an
-/// extension, including a library of the retired plugin model, whose own
-/// `drasi_plugin_metadata` symbol is never called. A partial/malformed plugin
-/// returns Err and must never be interpreted as a legacy plugin registration.
+/// Loads the plugin library at `path`, or returns `None` if it is not a plugin.
+///
+/// `None` means the library exports neither the plugin entry point nor any
+/// plugin table. A library of the retired plugin model is also `None`: its
+/// own `drasi_plugin_metadata` symbol is never called.
+///
+/// # Errors
+///
+/// Returns a [`crate::HostError`] for a partial or malformed plugin, an
+/// unsupported ABI version, or a plugin whose definition failed.
 pub fn try_load(path: impl AsRef<Path>) -> Result<Option<Arc<PluginLibrary>>, crate::HostError> {
     let result: anyhow::Result<Option<Arc<PluginLibrary>>> = (move || {
         let library = Arc::new(
@@ -550,7 +557,7 @@ unsafe fn read_metadata(metadata: *const abi::Metadata) -> anyhow::Result<Plugin
     Ok(manifest)
 }
 
-/// The configuration descriptions of a validated `configuration-v1` table.
+/// The configuration descriptions of a validated configuration table.
 unsafe fn read_configuration(
     table: abi::configuration::ConfigurationMetadata,
     manifest: &PluginMetadata,

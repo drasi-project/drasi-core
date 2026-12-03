@@ -312,8 +312,10 @@ impl Drop for PluginWatcher {
 
 type PollingResult = Result<(), Arc<PollingWatcherError>>;
 
-/// Actual ownership of one blocking polling loop. Legacy `start`/`stop` do
-/// not provide this contract and are intentionally unchanged.
+/// Owns one blocking polling loop and joins it on stop.
+///
+/// Unlike [`PluginWatcher::start`] and [`PluginWatcher::stop`], it retains
+/// the loop until the loop has finished.
 #[derive(Clone)]
 pub struct OwnedPollingWatcher {
     inner: Arc<PollingOwner>,
