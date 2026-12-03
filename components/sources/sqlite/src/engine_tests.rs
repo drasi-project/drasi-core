@@ -7,9 +7,9 @@
 
 use super::*;
 use drasi_plugin_sdk::contracts::{
-    lifecycle::{CancellationToken, LifecycleErrorKind, OperationScope, StopMode},
+    lifecycle::{CancellationToken, OperationScope, StopMode},
     workers::WorkerCleanupError,
-    ComponentId, OutputEnvelope, SourceProgressProvider, SourceProgressSnapshot,
+    ComponentId, FailureKind, OutputEnvelope, SourceProgressProvider, SourceProgressSnapshot,
     SourceProgressUpdates, SourceProgressView, SourceTransactionCodec, SourceTransactionLimits,
     StreamId,
 };
@@ -1015,7 +1015,7 @@ async fn cancelled_and_timed_out_stop_retains_a_submitted_commit() -> Result<()>
         .is_err());
     let began = tokio::time::Instant::now();
     let error = source.stop(&stop_ctx()).await.unwrap_err();
-    assert_eq!(error.kind(), LifecycleErrorKind::Retryable);
+    assert_eq!(error.kind(), FailureKind::Transient);
     assert!(
         matches!(
             error.source_error().downcast_ref::<WorkerCleanupError>(),

@@ -294,6 +294,21 @@ impl CredentialError {
             CredentialErrorKind::Busy | CredentialErrorKind::Unavailable
         )
     }
+    /// The [`crate::contracts::FailureKind`] of a component failure this
+    /// credential error causes: a missing, refused or invalid credential is
+    /// an authentication failure; a busy or unavailable provider is transient.
+    pub fn failure_kind(&self) -> Option<crate::contracts::FailureKind> {
+        use crate::contracts::FailureKind;
+        match self.kind {
+            CredentialErrorKind::NotFound
+            | CredentialErrorKind::Denied
+            | CredentialErrorKind::Invalid => Some(FailureKind::Authentication),
+            CredentialErrorKind::Busy | CredentialErrorKind::Unavailable => {
+                Some(FailureKind::Transient)
+            }
+            CredentialErrorKind::Closed | CredentialErrorKind::Failed => None,
+        }
+    }
     fn invalid(error: anyhow::Error) -> Self {
         Self {
             kind: CredentialErrorKind::Invalid,

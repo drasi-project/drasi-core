@@ -419,15 +419,27 @@ engine does this itself. `StopContext::mode()` is `Drain` or `Abort`.
 `ActivationScope::pause(&ctx)` and `stop(&ctx)` take the hook's context and
 observe its deadline and cancellation. If the deadline passes first, both return
 a retryable error: a pause is withdrawn, and a stop keeps the unjoined workers so
-that a retried Stop can join them. Return `LifecycleError::retryable`,
-`terminal`, `unsupported` or `cancelled` to classify failures. A plain
-`anyhow::Error` is classified by one rule (`lifecycle_error_kind`): a worker
-still owned after its deadline (`WorkerCleanupError::TimedOut`) or an
-interrupted deadline is retryable, a typed `SourceFailure` is terminal, and
-otherwise a transport failure (`is_transport_failure`: an I/O error or an
-elapsed timeout) is retryable and anything else, such as a configuration or
-authentication failure, is terminal. Keep the cause in the chain
-(`.context(...)`), or the rule cannot see it.
+that a retried Stop can join them.
+
+Every failure has one `FailureKind` (`transient`, `permanent`, `configuration`,
+`authentication`, `resetRequired`, `unsupported`, `cancelled`; see "Failures"
+in `docs/glossary.md`). Return `LifecycleError::retryable`, `terminal`,
+`unsupported`, `cancelled` or `LifecycleError::new(kind, cause)`, or wrap a
+cause in `contracts::ClassifiedError::new(kind, cause)`, to classify a failure
+explicitly. A plain `anyhow::Error` is classified by one rule
+(`contracts::failure_kind`): the first explicit kind in the chain wins (a
+`ClassifiedError` or `LifecycleError`; an interrupted operation; a worker still
+owned after its deadline, `WorkerCleanupError::TimedOut`, which is transient; a
+typed `SourceFailure`, whose schema change or lost position needs a reset; a
+`DeliveryFailure`; a `CredentialError`, whose refused or missing credential is
+an authentication failure), and otherwise a transport failure
+(`is_transport_failure`: an I/O error or an elapsed timeout) is transient and
+anything else is permanent. A configuration the SDK refuses before `create`
+has the kind `configuration`. The kind crosses the plugin interface in
+`Failure::kind`, and the Host restores it as a typed `ClassifiedError` cause,
+so Host callers classify plugin failures with `failure_kind` or `downcast_ref`.
+Only `transient` and `cancelled` are retried on the same owner. Keep the cause
+in the chain (`.context(...)`), or the rule cannot see it.
 
 The normal order is
 `create → initialize → (start → [pause → resume]* → stop)* → dispose → release`.

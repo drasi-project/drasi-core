@@ -12,10 +12,12 @@ use std::{collections::BTreeMap, future::Future};
 
 pub use drasi_contracts::lifecycle::{
     nothing_to_do, run_within, unsupported, ApplyError, Assessment, CancellationToken,
-    DisposeReason, Interrupted, LifecycleError, LifecycleErrorKind, LifecycleResult,
-    OperationScope, StateIntent, StopMode, UpdateBoundary,
+    DisposeReason, Interrupted, LifecycleError, LifecycleResult, OperationScope, StateIntent,
+    StopMode, UpdateBoundary,
 };
 pub use drasi_contracts::pause::{PauseControl, PauseGate, PauseState};
+/// The failure taxonomy a [`LifecycleError`] carries.
+pub use drasi_contracts::FailureKind;
 use tokio::{sync::watch, task::JoinSet};
 
 use crate::Credentials;
@@ -421,7 +423,7 @@ impl ActivationScope {
                 .run(async { Ok::<_, LifecycleError>(self.workers.join_next().await) })
                 .await
                 .map_err(|error| match error.kind() {
-                    LifecycleErrorKind::Retryable => {
+                    FailureKind::Transient => {
                         let running = self.workers.len();
                         LifecycleError::retryable(error.into_source().context(format!(
                             "{running} activation worker(s) still running at the stop deadline"
@@ -606,7 +608,7 @@ mod tests {
             .stop(&StopContext::new(scope(None), StopMode::Drain))
             .await
             .unwrap_err();
-        assert_eq!(error.kind(), LifecycleErrorKind::Terminal);
+        assert_eq!(error.kind(), FailureKind::Permanent);
         assert_eq!(activation.workers(), 0);
         activation
             .stop(&StopContext::new(scope(None), StopMode::Drain))

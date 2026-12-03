@@ -3,8 +3,8 @@
 
 use super::*;
 use drasi_plugin_sdk::contracts::{
-    lifecycle::{CancellationToken, LifecycleErrorKind, OperationScope, StopMode},
-    ComponentId, PortDirection, StreamId,
+    lifecycle::{CancellationToken, OperationScope, StopMode},
+    ComponentId, FailureKind, PortDirection, StreamId,
 };
 use drasi_plugin_sdk::contracts::{ComponentRole, ImplementationIdentity};
 use drasi_plugin_sdk::testing::network::free_port;
@@ -381,7 +381,7 @@ async fn drain_timeout_keeps_ownership_and_abort_rolls_back() {
     )
     .await
     .expect_err("Drain cannot finish an open transaction before the deadline");
-    assert_eq!(error.kind(), LifecycleErrorKind::Retryable);
+    assert_eq!(error.kind(), FailureKind::Transient);
     step(
         "abort stop",
         source.stop(&stop_ctx(StopMode::Abort, Duration::from_secs(5))),
@@ -550,7 +550,7 @@ async fn cancelled_pause_reopens_admission() {
     let error = step("pause", source.pause(&PauseContext::new(cancelled)))
         .await
         .expect_err("cancelled pause");
-    assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
+    assert_eq!(error.kind(), FailureKind::Cancelled);
     let response = step(
         "write",
         client()

@@ -3,6 +3,7 @@
 
 use anyhow::Context as _;
 use async_trait::async_trait;
+use drasi_contracts::ClassifiedError;
 use drasi_lib::graph::*;
 use drasi_plugin_abi as abi;
 use drasi_plugin_sdk::{
@@ -172,17 +173,30 @@ fn operation_failure(error: Failure) -> anyhow::Error {
     .into()
 }
 
-/// Lifecycle hooks restore the plugin's lifecycle error kind for the graph's
-/// retry policy and callers; the native cause stays in the chain.
-fn lifecycle_failure(error: Failure) -> anyhow::Error {
-    let kind = match error.code {
-        abi::status::UNSUPPORTED => Some(LifecycleErrorKind::Unsupported),
-        abi::status::CANCELLED => Some(LifecycleErrorKind::Cancelled),
-        _ if plugin_failure_disposition(&error) == FailureDisposition::Retryable => {
-            Some(LifecycleErrorKind::Retryable)
-        }
+/// The [`FailureKind`] of a plugin failure. The status code decides
+/// cancelled and unsupported; a failed status keeps the plugin's kind when
+/// it agrees with the retryable flag, and is otherwise transient when
+/// retryable. Other statuses (panicked, protocol, closed) are unclassified.
+pub(super) fn plugin_failure_kind(error: &Failure) -> Option<FailureKind> {
+    match error.code {
+        abi::status::UNSUPPORTED => Some(FailureKind::Unsupported),
+        abi::status::CANCELLED => Some(FailureKind::Cancelled),
+        abi::status::FAILED => match error.kind {
+            Some(kind)
+                if kind != FailureKind::Cancelled && kind.is_retryable() == error.retryable =>
+            {
+                Some(kind)
+            }
+            _ => error.retryable.then_some(FailureKind::Transient),
+        },
         _ => None,
-    };
+    }
+}
+
+/// Lifecycle hooks restore the plugin's failure kind for the graph's retry
+/// policy and callers; the plugin's cause stays in the chain.
+fn lifecycle_failure(error: Failure) -> anyhow::Error {
+    let kind = plugin_failure_kind(&error);
     let error = operation_failure(error);
     match kind {
         Some(kind) => LifecycleError::new(kind, error).into(),
@@ -191,14 +205,20 @@ fn lifecycle_failure(error: Failure) -> anyhow::Error {
 }
 
 /// The host-side cause of a failure. A reaction's delivery classification
-/// is restored as the typed [`DeliveryFailure`] the graph acts on.
+/// is restored as the typed [`DeliveryFailure`] the graph acts on, and a
+/// kind the plugin reported as a [`ClassifiedError`], so
+/// `downcast_ref` and [`drasi_contracts::failure_kind`] classify plugin
+/// failures as they do in-process ones.
 pub(super) fn plugin_operation_cause(error: Failure) -> anyhow::Error {
     if error.code == abi::status::PANICKED {
-        ComponentPanic::new(error).into()
-    } else if let Some(class) = error.delivery {
-        DeliveryFailure::new(class, error).into()
-    } else {
-        error.into()
+        return ComponentPanic::new(error).into();
+    }
+    if let Some(class) = error.delivery {
+        return DeliveryFailure::new(class, error).into();
+    }
+    match error.kind.and(plugin_failure_kind(&error)) {
+        Some(kind) => ClassifiedError::new(kind, error).into(),
+        None => error.into(),
     }
 }
 
@@ -223,6 +243,7 @@ mod failure_tests {
                 retryable,
                 data: None,
                 delivery: None,
+                kind: None,
             })
             .context("host operation");
             assert_eq!(
@@ -244,6 +265,56 @@ mod failure_tests {
                 "only PANICKED marks the generation as damaged"
             );
         }
+    }
+
+    #[test]
+    fn a_plugin_failure_kind_crosses_the_abi_as_a_typed_cause() {
+        let reported = Failure::from(
+            anyhow::Error::new(drasi_contracts::SourceFailure::SchemaChanged(
+                "orders".into(),
+            ))
+            .context("start replication"),
+        );
+        let decoded: Failure =
+            serde_json::from_slice(&serde_json::to_vec(&reported).unwrap()).unwrap();
+        assert_eq!(decoded.kind, Some(FailureKind::ResetRequired));
+
+        let cause = plugin_operation_cause(decoded.clone()).context("host operation");
+        assert_eq!(
+            drasi_contracts::failure_kind(&cause),
+            Some(FailureKind::ResetRequired)
+        );
+        assert!(cause
+            .chain()
+            .any(|cause| cause.downcast_ref::<ClassifiedError>().is_some()));
+        assert!(format!("{cause:#}").contains("schema"));
+        assert_eq!(
+            lifecycle_failure(decoded)
+                .downcast_ref::<LifecycleError>()
+                .unwrap()
+                .kind(),
+            FailureKind::ResetRequired
+        );
+    }
+
+    #[test]
+    fn a_kind_that_contradicts_the_status_is_not_restored() {
+        let mut failure = Failure::failed("refused");
+        failure.kind = Some(FailureKind::Transient);
+        assert_eq!(plugin_failure_kind(&failure), None);
+        assert!(plugin_operation_cause(failure)
+            .downcast_ref::<Failure>()
+            .is_some());
+
+        let mut failure = Failure::new(abi::status::PROTOCOL, "bad frame");
+        failure.kind = Some(FailureKind::Authentication);
+        assert_eq!(plugin_failure_kind(&failure), None);
+
+        let failure = Failure::of_kind(FailureKind::Authentication, "token expired");
+        assert_eq!(
+            plugin_failure_kind(&failure),
+            Some(FailureKind::Authentication)
+        );
     }
 }
 

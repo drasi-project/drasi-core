@@ -323,7 +323,7 @@ async fn transactional_reconstruction(plugin: &PluginLibrary) -> anyhow::Result<
 #[tokio::test(flavor = "current_thread")]
 async fn delivery_reaction_skip_is_settled_once_and_enforced_against_the_declaration(
 ) -> anyhow::Result<()> {
-    use drasi_contracts::lifecycle::{lifecycle_error_kind, LifecycleErrorKind};
+    use drasi_contracts::{failure_kind, FailureKind};
     let plugin = plugin()?;
     let factory = factory(plugin.as_ref(), sdk::DeliveryReactionMode::External);
     for (policy, mode, settled) in [
@@ -366,8 +366,8 @@ async fn delivery_reaction_skip_is_settled_once_and_enforced_against_the_declara
             );
         } else {
             assert_eq!(
-                lifecycle_error_kind(&error),
-                Some(LifecycleErrorKind::Terminal),
+                failure_kind(&error),
+                Some(FailureKind::Permanent),
                 "{policy}/{mode}: {error:#}"
             );
             assert!(

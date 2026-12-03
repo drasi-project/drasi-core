@@ -30,7 +30,7 @@ use super::{
 };
 use crate::graph::{
     ComponentFailure, ComponentHealth, ComponentLifecycle, FailureDisposition, FailurePhase,
-    LifecycleError, LifecycleErrorKind,
+    LifecycleError,
 };
 
 /// First retry delay; each further attempt doubles it up to [`MAX_DELAY`].
@@ -55,12 +55,9 @@ pub(super) fn classify(error: &anyhow::Error) -> FailureAction {
     if error.chain().take(64).any(|cause| {
         cause.is::<crate::graph::ComponentPanic>()
             || cause.is::<crate::graph::ComponentInterrupted>()
-            || cause.downcast_ref::<LifecycleError>().is_some_and(|error| {
-                matches!(
-                    error.kind(),
-                    LifecycleErrorKind::Terminal | LifecycleErrorKind::Unsupported
-                )
-            })
+            || cause
+                .downcast_ref::<LifecycleError>()
+                .is_some_and(|error| !error.kind().is_retryable())
     }) {
         return FailureAction::Fail;
     }

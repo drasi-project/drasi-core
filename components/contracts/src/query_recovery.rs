@@ -103,6 +103,8 @@ pub struct QueryOptions {
 }
 
 #[derive(Debug, thiserror::Error)]
+/// Why a query cannot resume its durable output. The reset refusals have
+/// [`crate::FailureKind::ResetRequired`] (see [`Self::kind`]).
 pub enum QueryRecoveryError {
     #[error("durable query output belongs to a different producer; automatic reset is forbidden")]
     OwnershipMismatch,
@@ -118,4 +120,18 @@ pub enum QueryRecoveryError {
     IncompleteReset,
     #[error("inconsistent durable query output: {0}")]
     Inconsistent(String),
+}
+
+impl QueryRecoveryError {
+    /// [`crate::FailureKind::ResetRequired`] for a refusal an explicit
+    /// reset resolves; `None` otherwise.
+    pub fn kind(&self) -> Option<crate::FailureKind> {
+        match self {
+            Self::SourceResetRequired
+            | Self::ConfigurationChanged
+            | Self::IncompleteBootstrap
+            | Self::IncompleteReset => Some(crate::FailureKind::ResetRequired),
+            Self::OwnershipMismatch | Self::PendingPublication | Self::Inconsistent(_) => None,
+        }
+    }
 }

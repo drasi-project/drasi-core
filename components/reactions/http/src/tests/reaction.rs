@@ -5,7 +5,7 @@ use super::*;
 use crate::{plugin, HttpDeliveryReactionFactory, HttpReactionFactory};
 use async_trait::async_trait;
 use drasi_network_common::config::{SecretString, TlsMaterial};
-use drasi_plugin_sdk::lifecycle::{ApplyError, LifecycleErrorKind, StopMode, UpdateBoundary};
+use drasi_plugin_sdk::lifecycle::{ApplyError, FailureKind, StopMode, UpdateBoundary};
 use drasi_plugin_sdk::testing::{
     contexts, create_reaction,
     network::{CertifiedPem, TestCa, Usage},
@@ -137,7 +137,7 @@ async fn pre_cancelled_start_leaves_the_reaction_startable() -> Result<()> {
         .await
         .err()
         .context("a pre-cancelled start must fail")?;
-    assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
+    assert_eq!(error.kind(), FailureKind::Cancelled);
     assert!(
         reaction.handle(input(1)?).await.is_err(),
         "nothing was started"

@@ -13,10 +13,9 @@ use crate::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
-    lifecycle::{LifecycleError, LifecycleErrorKind},
-    ComponentDescriptor, ComponentId, GraphChangeCodec, OutputEnvelope, PipeRequirements,
-    PortDescriptor, PortDirection, PortId, SourceProgressView, SourceSchemaReader,
-    SourceTransactionCodec, StreamId,
+    lifecycle::LifecycleError, ComponentDescriptor, ComponentId, FailureKind, GraphChangeCodec,
+    OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, SourceProgressView,
+    SourceSchemaReader, SourceTransactionCodec, StreamId,
 };
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleResult,
@@ -408,7 +407,7 @@ impl PluginComponent for SqliteSource {
                         anyhow::Error::new(error).context("SQLite erase task failed"),
                     )
                 })?
-                .map_err(|error| LifecycleError::new(LifecycleErrorKind::Retryable, error))?;
+                .map_err(|error| LifecycleError::new(FailureKind::Transient, error))?;
         if erased == Erased::NotOwned {
             log::info!(
                 "SQLite journal in {} belongs to another source; erase left it in place",

@@ -321,9 +321,9 @@ pub mod status {
     pub const PROTOCOL: u32 = 8;
 }
 
-/// Nonzero codes carry UTF-8 JSON Failure data (code, message, retryable, and a
-/// reaction's delivery-failure class). Success
-/// must have an empty error buffer. An unrecognized code is a failure, never success.
+/// Nonzero codes carry UTF-8 JSON Failure data (code, message, retryable, the
+/// failure kind, and a reaction's delivery-failure class). Success must have an
+/// empty error buffer. An unrecognized code is a failure, never success.
 #[repr(C)]
 pub struct Status {
     pub code: u32,

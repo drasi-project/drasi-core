@@ -23,10 +23,10 @@
 //! into plugin operations.
 
 pub use drasi_contracts::lifecycle::{
-    lifecycle_error_kind, nothing_to_do, unsupported, ApplyError, Assessment, CancellationToken,
-    DisposeReason, LifecycleError, LifecycleErrorKind, LifecycleResult, OperationScope,
-    StateIntent, StopMode, UpdateBoundary,
+    nothing_to_do, unsupported, ApplyError, Assessment, CancellationToken, DisposeReason,
+    LifecycleError, LifecycleResult, OperationScope, StateIntent, StopMode, UpdateBoundary,
 };
+pub use drasi_contracts::{failure_kind, FailureKind};
 
 macro_rules! scoped_context {
     ($name:ident) => {

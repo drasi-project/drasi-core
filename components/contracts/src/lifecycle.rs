@@ -10,7 +10,9 @@ use std::{fmt, sync::Arc};
 use serde::{Deserialize, Serialize};
 pub use tokio_util::sync::CancellationToken;
 
-use crate::{ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan};
+use crate::{
+    failure_kind, ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan, FailureKind,
+};
 
 /// How Stop settles the current activation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -63,27 +65,14 @@ impl DisposeReason {
     }
 }
 
-/// Host handling of a failed lifecycle or management operation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum LifecycleErrorKind {
-    /// The owner is retained and the operation may be retried.
-    Retryable,
-    /// The operation failed and is not retried automatically.
-    Terminal,
-    /// The component does not support the operation; never treated as success.
-    Unsupported,
-    /// The operation was cancelled; the owner is retained.
-    Cancelled,
-}
-
 /// A classified lifecycle failure that keeps its source chain.
 ///
-/// An `anyhow::Error` converts with the kind [`lifecycle_error_kind`] gives
-/// it, and [`LifecycleErrorKind::Terminal`] when that finds none, so `?`
-/// applies the one classification rule in every hook body.
+/// An `anyhow::Error` converts with the kind [`failure_kind`] gives it, and
+/// [`FailureKind::Permanent`] when that finds none, so `?` applies the one
+/// classification rule in every hook body. The host retries a transient or
+/// cancelled failure on the same owner.
 pub struct LifecycleError {
-    kind: LifecycleErrorKind,
+    kind: FailureKind,
     source: anyhow::Error,
 }
 
@@ -92,7 +81,7 @@ pub type LifecycleResult<T = ()> = Result<T, LifecycleError>;
 
 impl LifecycleError {
     /// A failure with an explicit kind.
-    pub fn new(kind: LifecycleErrorKind, source: impl Into<anyhow::Error>) -> Self {
+    pub fn new(kind: FailureKind, source: impl Into<anyhow::Error>) -> Self {
         Self {
             kind,
             source: source.into(),
@@ -101,18 +90,18 @@ impl LifecycleError {
 
     /// A failure the host may retry on the same owner.
     pub fn retryable(source: impl Into<anyhow::Error>) -> Self {
-        Self::new(LifecycleErrorKind::Retryable, source)
+        Self::new(FailureKind::Transient, source)
     }
 
     /// A failure that is not retried automatically.
     pub fn terminal(source: impl Into<anyhow::Error>) -> Self {
-        Self::new(LifecycleErrorKind::Terminal, source)
+        Self::new(FailureKind::Permanent, source)
     }
 
     /// The component does not support this operation.
     pub fn unsupported(reason: impl fmt::Display) -> Self {
         Self::new(
-            LifecycleErrorKind::Unsupported,
+            FailureKind::Unsupported,
             anyhow::anyhow!("unsupported: {reason}"),
         )
     }
@@ -120,20 +109,17 @@ impl LifecycleError {
     /// The operation observed cancellation before completing.
     pub fn cancelled() -> Self {
         Self::new(
-            LifecycleErrorKind::Cancelled,
+            FailureKind::Cancelled,
             anyhow::anyhow!("lifecycle operation was cancelled"),
         )
     }
 
-    pub fn kind(&self) -> LifecycleErrorKind {
+    pub fn kind(&self) -> FailureKind {
         self.kind
     }
 
     pub fn is_retryable(&self) -> bool {
-        matches!(
-            self.kind,
-            LifecycleErrorKind::Retryable | LifecycleErrorKind::Cancelled
-        )
+        self.kind.is_retryable()
     }
 
     /// The underlying error chain.
@@ -148,7 +134,7 @@ impl LifecycleError {
 
 impl From<anyhow::Error> for LifecycleError {
     fn from(source: anyhow::Error) -> Self {
-        let kind = lifecycle_error_kind(&source).unwrap_or(LifecycleErrorKind::Terminal);
+        let kind = failure_kind(&source).unwrap_or(FailureKind::Permanent);
         Self::new(kind, source)
     }
 }
@@ -174,39 +160,6 @@ impl std::error::Error for LifecycleError {
     }
 }
 
-/// Classifies an error chain; `None` means unclassified, which callers treat
-/// as terminal.
-///
-/// The first explicit kind in the chain wins: a [`LifecycleError`]'s kind;
-/// an [`Interrupted`] operation, cancelled or, after its deadline, retryable;
-/// a worker that did not stop in time and is still owned
-/// ([`WorkerCleanupError::TimedOut`](crate::workers::WorkerCleanupError::TimedOut)),
-/// retryable; a typed [`SourceFailure`](crate::SourceFailure), terminal.
-/// Without one, a transport failure ([`crate::is_transport_failure`]) is
-/// retryable. Configuration and authentication failures have no explicit
-/// kind and are not transport failures, so they stay terminal.
-pub fn lifecycle_error_kind(error: &anyhow::Error) -> Option<LifecycleErrorKind> {
-    error
-        .chain()
-        .take(64)
-        .find_map(|cause| {
-            if let Some(error) = cause.downcast_ref::<LifecycleError>() {
-                Some(error.kind())
-            } else if let Some(interrupted) = cause.downcast_ref::<Interrupted>() {
-                Some(interrupted.kind())
-            } else if let Some(crate::workers::WorkerCleanupError::TimedOut { .. }) =
-                cause.downcast_ref()
-            {
-                Some(LifecycleErrorKind::Retryable)
-            } else if cause.is::<crate::SourceFailure>() {
-                Some(LifecycleErrorKind::Terminal)
-            } else {
-                None
-            }
-        })
-        .or_else(|| crate::is_transport_failure(error).then_some(LifecycleErrorKind::Retryable))
-}
-
 /// Why an operation stopped before its work finished.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Interrupted {
@@ -219,12 +172,12 @@ pub enum Interrupted {
 }
 
 impl Interrupted {
-    /// [`LifecycleErrorKind::Cancelled`], or [`LifecycleErrorKind::Retryable`]
-    /// after the deadline.
-    pub fn kind(self) -> LifecycleErrorKind {
+    /// [`FailureKind::Cancelled`], or [`FailureKind::Transient`] after the
+    /// deadline.
+    pub fn kind(self) -> FailureKind {
         match self {
-            Self::Cancelled => LifecycleErrorKind::Cancelled,
-            Self::DeadlineExpired => LifecycleErrorKind::Retryable,
+            Self::Cancelled => FailureKind::Cancelled,
+            Self::DeadlineExpired => FailureKind::Transient,
         }
     }
 }
@@ -515,7 +468,7 @@ mod tests {
             .run(std::future::pending::<Result<(), LifecycleError>>())
             .await
             .unwrap_err();
-        assert_eq!(error.kind(), LifecycleErrorKind::Retryable);
+        assert_eq!(error.kind(), FailureKind::Transient);
 
         let cancelled = scope(None);
         cancelled.cancellation().cancel();
@@ -531,13 +484,10 @@ mod tests {
             !polled.load(std::sync::atomic::Ordering::SeqCst),
             "work never starts"
         );
-        assert_eq!(
-            lifecycle_error_kind(&error),
-            Some(LifecycleErrorKind::Cancelled)
-        );
+        assert_eq!(failure_kind(&error), Some(FailureKind::Cancelled));
         assert_eq!(
             LifecycleError::from(error.context("start")).kind(),
-            LifecycleErrorKind::Cancelled
+            FailureKind::Cancelled
         );
 
         let expired = scope(Some(tokio::time::Instant::now()));
@@ -545,10 +495,7 @@ mod tests {
             .run(async { Ok::<(), anyhow::Error>(()) })
             .await
             .expect_err("work never starts past the deadline");
-        assert_eq!(
-            lifecycle_error_kind(&error),
-            Some(LifecycleErrorKind::Retryable)
-        );
+        assert_eq!(failure_kind(&error), Some(FailureKind::Transient));
 
         let unbounded = run_within(None, None, async { Ok::<_, Interrupted>(1) }).await;
         assert_eq!(unbounded, Ok(1));
@@ -571,17 +518,11 @@ mod tests {
     #[test]
     fn anyhow_errors_are_terminal_and_kinds_survive_wrapping() {
         let error = LifecycleError::from(anyhow::anyhow!("boom"));
-        assert_eq!(error.kind(), LifecycleErrorKind::Terminal);
+        assert_eq!(error.kind(), FailureKind::Permanent);
         let wrapped = anyhow::Error::new(LifecycleError::retryable(anyhow::anyhow!("later")))
             .context("start");
-        assert_eq!(
-            lifecycle_error_kind(&wrapped),
-            Some(LifecycleErrorKind::Retryable)
-        );
-        assert_eq!(
-            LifecycleError::from(wrapped).kind(),
-            LifecycleErrorKind::Retryable
-        );
+        assert_eq!(failure_kind(&wrapped), Some(FailureKind::Transient));
+        assert_eq!(LifecycleError::from(wrapped).kind(), FailureKind::Transient);
     }
 
     #[test]
@@ -590,10 +531,7 @@ mod tests {
             timeout: std::time::Duration::from_secs(1),
         })
         .context("stop");
-        assert_eq!(
-            LifecycleError::from(error).kind(),
-            LifecycleErrorKind::Retryable
-        );
+        assert_eq!(LifecycleError::from(error).kind(), FailureKind::Transient);
     }
 
     #[test]
@@ -604,15 +542,15 @@ mod tests {
         };
         assert_eq!(
             LifecycleError::from(refused()).kind(),
-            LifecycleErrorKind::Retryable
+            FailureKind::Transient
         );
         assert_eq!(
             LifecycleError::terminal(refused()).kind(),
-            LifecycleErrorKind::Terminal
+            FailureKind::Permanent
         );
         assert_eq!(
             LifecycleError::from(anyhow::Error::new(LifecycleError::terminal(refused()))).kind(),
-            LifecycleErrorKind::Terminal
+            FailureKind::Permanent
         );
     }
 
@@ -622,20 +560,15 @@ mod tests {
             .await
             .unwrap_err();
         let error = anyhow::Error::new(elapsed).context("connection setup timed out");
-        assert_eq!(
-            LifecycleError::from(error).kind(),
-            LifecycleErrorKind::Retryable
-        );
+        assert_eq!(LifecycleError::from(error).kind(), FailureKind::Transient);
     }
 
     #[test]
-    fn source_failures_are_terminal() {
+    fn source_failures_need_a_reset() {
         let error = anyhow::Error::new(crate::SourceFailure::PositionUnavailable("slot".into()))
             .context("start replication");
-        assert_eq!(
-            lifecycle_error_kind(&error),
-            Some(LifecycleErrorKind::Terminal)
-        );
+        assert_eq!(failure_kind(&error), Some(FailureKind::ResetRequired));
+        assert!(!LifecycleError::from(error).is_retryable());
     }
 
     #[test]
@@ -647,11 +580,8 @@ mod tests {
             anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::InvalidData))
                 .context("certificate refused"),
         ] {
-            assert_eq!(lifecycle_error_kind(&error), None);
-            assert_eq!(
-                LifecycleError::from(error).kind(),
-                LifecycleErrorKind::Terminal
-            );
+            assert_eq!(failure_kind(&error), None);
+            assert_eq!(LifecycleError::from(error).kind(), FailureKind::Permanent);
         }
     }
 

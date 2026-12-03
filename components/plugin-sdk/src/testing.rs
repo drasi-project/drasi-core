@@ -27,9 +27,9 @@
 use crate::{
     config::PublishedDetails,
     lifecycle::{
-        ApplyContext, Assessment, CancellationToken, DisposeContext, DisposeReason,
-        InitializeContext, LifecycleErrorKind, LifecycleResult, OperationScope, PauseContext,
-        ResumeContext, StartContext, StateIntent, StopContext, StopMode, UpdateBoundary,
+        ApplyContext, Assessment, CancellationToken, DisposeContext, DisposeReason, FailureKind,
+        InitializeContext, LifecycleResult, OperationScope, PauseContext, ResumeContext,
+        StartContext, StateIntent, StopContext, StopMode, UpdateBoundary,
     },
     wire::ApplyUpdateRequest,
     wire::CreateRequest,
@@ -485,7 +485,7 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
         .err()
         .context("initialize was expected to fail for this configuration")?;
         ensure!(
-            error.kind() != LifecycleErrorKind::Unsupported,
+            error.kind() != FailureKind::Unsupported,
             "a failed initialize is retryable or terminal, not unsupported: {error:#}"
         );
         step(
@@ -547,7 +547,7 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
                 self.offer_and_receive(source.as_mut(), probe).await?;
             }
             Err(error) => ensure!(
-                error.kind() == LifecycleErrorKind::Unsupported,
+                error.kind() == FailureKind::Unsupported,
                 "pause must succeed with real gating or return unsupported: {error:#}"
             ),
         }
@@ -599,7 +599,7 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
         .err()
         .context("a pre-cancelled start must not succeed")?;
         ensure!(
-            error.kind() == LifecycleErrorKind::Cancelled,
+            error.kind() == FailureKind::Cancelled,
             "a pre-cancelled start must report cancellation: {error:#}"
         );
         source
@@ -913,7 +913,7 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
         .err()
         .context("initialize was expected to fail for this configuration")?;
         ensure!(
-            error.kind() != LifecycleErrorKind::Unsupported,
+            error.kind() != FailureKind::Unsupported,
             "a failed initialize is retryable or terminal, not unsupported: {error:#}"
         );
         step(
@@ -974,7 +974,7 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
                 self.deliver(reaction.as_mut(), probe, 2, delivered).await?;
             }
             Err(error) => ensure!(
-                error.kind() == LifecycleErrorKind::Unsupported,
+                error.kind() == FailureKind::Unsupported,
                 "pause must succeed or return unsupported: {error:#}"
             ),
         }

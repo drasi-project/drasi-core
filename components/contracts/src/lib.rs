@@ -34,6 +34,7 @@ pub mod envelope;
 #[doc(hidden)]
 pub mod error;
 pub mod exchange;
+mod failure_kind;
 #[doc(hidden)]
 pub mod graph_codec;
 mod graph_view;
@@ -86,6 +87,7 @@ pub use element_image::{ElementImage, ElementImageError};
 pub use element_patch::{ElementPatch, ElementPatchError, ElementPatchKind};
 pub use envelope::*;
 pub use error::{ContractError, OperationFailures, Result};
+pub use failure_kind::{cause_kind, failure_kind, ClassifiedError, FailureKind};
 pub use graph_codec::*;
 pub use graph_view::*;
 pub use identity::*;

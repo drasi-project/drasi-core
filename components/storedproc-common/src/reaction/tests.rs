@@ -16,7 +16,7 @@ use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
 use drasi_plugin_sdk::testing::contexts;
-use drasi_plugin_sdk::{lifecycle::LifecycleErrorKind, wire::Scope};
+use drasi_plugin_sdk::{lifecycle::FailureKind, wire::Scope};
 use serde::Deserialize;
 use serde_json::json;
 use std::{
@@ -298,7 +298,7 @@ async fn a_started_reaction_delivers_each_operation_once_and_erases_its_rows() -
         .start(&mut contexts::start())
         .await
         .expect_err("already started");
-    assert_eq!(error.kind(), LifecycleErrorKind::Terminal);
+    assert_eq!(error.kind(), FailureKind::Permanent);
     for index in [0, 0, 1, 2] {
         reaction.handle(batch.item(index)?).await?;
     }
@@ -329,10 +329,10 @@ async fn activation_credentials_follow_the_binding_and_erase_keeps_the_login() -
         .start(&mut contexts::start())
         .await
         .expect_err("credentials required");
-    assert_eq!(error.kind(), LifecycleErrorKind::Terminal);
+    assert_eq!(error.kind(), FailureKind::Permanent);
     // Without a Start in this process, Erase has no login.
     let error = bound.dispose(&erase()).await.expect_err("no login");
-    assert_eq!(error.kind(), LifecycleErrorKind::Terminal);
+    assert_eq!(error.kind(), FailureKind::Permanent);
     let message = format!("{error:?}");
     assert!(message.contains("cannot erase"), "{message}");
     assert!(
@@ -362,7 +362,7 @@ async fn cancelled_and_expired_starts_leave_the_reaction_startable() -> Result<(
         .start(&mut contexts::cancelled_start())
         .await
         .expect_err("cancelled");
-    assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
+    assert_eq!(error.kind(), FailureKind::Cancelled);
     let expired = OperationScope::new(
         "operation",
         REACTION,

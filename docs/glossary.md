@@ -77,3 +77,33 @@ reactions' "destination cursor" (`storedproc-common::cursor`, its `Position`)
 is delivery progress kept in the destination database; MySQL's
 `replication::connection::Cursor` and SQL Server's `cdc::Cursor` are
 positions; `ConsumerCheckpoint` is a reaction's progress.
+
+## Failures
+
+**Failure kind.** The one failure taxonomy (`drasi_contracts::FailureKind`):
+`transient`, `permanent`, `configuration`, `authentication`, `resetRequired`,
+`unsupported` and `cancelled`. Lifecycle errors (`LifecycleError`), reaction
+delivery failures (`DeliveryFailure`), source failures (`SourceFailure`) and
+transport errors are views of it. A plugin failure carries its kind across the
+plugin interface, and the Host restores it as a typed cause
+(`ClassifiedError`), so `drasi_contracts::failure_kind` classifies plugin and
+in-process failures alike. Only `transient` and `cancelled` are retried on the
+same owner.
+
+**Reset.** Discarding retained state and rebuilding it from a new bootstrap,
+because the state no longer matches its source or configuration: a changed
+source schema, a purged change position, a changed query configuration, an
+incomplete bootstrap. A failure that needs one has the kind `resetRequired`
+(`SourceFailure::{SchemaChanged, PositionUnavailable}`,
+`QueryRecoveryError::{SourceResetRequired, ConfigurationChanged,
+IncompleteBootstrap, IncompleteReset}`); a bootstrap provider reports it as
+`BootstrapPreparation::ResetRequired` and a consumer as
+`ConsumerRecoveryError::ResetRequired`. A reset is explicit: an operator or
+the component's recovery policy authorizes it.
+
+**Recovery.** Resuming retained state after an interruption, without
+discarding it: reconstructing the component and completing or rolling back
+its interrupted transaction from the last checkpoint. `RecoveryRequired`
+errors (`QueryExecutionError`, `OutputBindingError`, `SourceTimeMergeError`)
+mean recovery, not reset; the graph performs it when it reconstructs the
+instance.

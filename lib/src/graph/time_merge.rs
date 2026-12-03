@@ -74,6 +74,7 @@ pub enum SourceTimeMergeError {
     UnknownSource(StreamId),
     #[error("source-time merger buffer capacity exceeded; input was not admitted")]
     Capacity,
+    /// Recovery, not reset (see "Recovery" in `docs/glossary.md`).
     #[error("source-time merger requires reconstruction after interrupted storage")]
     RecoveryRequired,
     #[error("source-time merge replay receipt expired for {stream}, sequence {sequence}")]

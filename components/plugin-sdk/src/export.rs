@@ -688,10 +688,16 @@ fn validate_create_request(state: &FactoryState, request: &CreateRequest) -> any
             && request.configuration_version == metadata.configuration_version,
         "implementation/configuration version mismatch"
     );
-    metadata.configuration.validate(&request.configuration)?;
-    if let Some(details) = factory_configuration_details(state) {
-        details.validate(&request.configuration)?;
-    }
+    let configuration = || -> anyhow::Result<()> {
+        metadata.configuration.validate(&request.configuration)?;
+        if let Some(details) = factory_configuration_details(state) {
+            details.validate(&request.configuration)?;
+        }
+        Ok(())
+    };
+    configuration().map_err(|error| {
+        crate::contracts::ClassifiedError::new(crate::contracts::FailureKind::Configuration, error)
+    })?;
     Ok(())
 }
 unsafe extern "C" fn get_factory(

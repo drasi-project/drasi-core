@@ -8,7 +8,7 @@ use drasi_plugin_sdk::contracts::{
     ComponentId, InputBinding, InputEnvelope, OutputEndpoint, PortId, StreamId,
 };
 use drasi_plugin_sdk::lifecycle::{
-    CancellationToken, LifecycleErrorKind, OperationScope, StartContext, StopMode, UpdateBoundary,
+    CancellationToken, FailureKind, OperationScope, StartContext, StopMode, UpdateBoundary,
 };
 use drasi_plugin_sdk::testing::network::{free_port, self_signed, TestCa, Usage};
 use drasi_plugin_sdk::testing::{
@@ -550,7 +550,7 @@ async fn required_connection_honours_start_cancellation_and_deadline() -> Result
         .start(&mut contexts::cancelled_start())
         .await
         .expect_err("pre-cancelled start");
-    assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
+    assert_eq!(error.kind(), FailureKind::Cancelled);
 
     let token = CancellationToken::new();
     let cancel = token.clone();
@@ -563,7 +563,7 @@ async fn required_connection_honours_start_cancellation_and_deadline() -> Result
         .start(&mut start_context(None, token))
         .await
         .expect_err("cancelled while connecting");
-    assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
+    assert_eq!(error.kind(), FailureKind::Cancelled);
     assert!(started_at.elapsed() < Duration::from_secs(3));
 
     let error = reaction

@@ -214,7 +214,7 @@ async fn lifecycle_and_erase() -> Result<()> {
         .context("cancelled start")?;
     assert_eq!(
         error.kind(),
-        drasi_plugin_sdk::lifecycle::LifecycleErrorKind::Cancelled
+        drasi_plugin_sdk::lifecycle::FailureKind::Cancelled
     );
     consumer.start(&mut contexts::start()).await?;
     assert!(consumer.start(&mut contexts::start()).await.is_err());

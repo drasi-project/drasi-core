@@ -6,9 +6,7 @@ use super::{
     transaction::{RequestScope, TransactionRequests},
 };
 use async_trait::async_trait;
-use drasi_contracts::{
-    delivery, lifecycle::LifecycleErrorKind, output_identity, DeliveryGuarantee,
-};
+use drasi_contracts::{delivery, output_identity, DeliveryGuarantee, FailureKind};
 use drasi_core::{
     graph::{BundleCleanup, IndexBundle, IndexProvider},
     interface::StorageDurability,
@@ -496,10 +494,12 @@ impl EnvelopeReaction for PluginDeliveryReactionProxy {
             // rollback, which the runner reports as `DeliveryError::Handling`;
             // anything else may leave commit uncertainty that fences the owner.
             Err(error) => {
-                let closed = matches!(
-                    drasi_contracts::lifecycle::lifecycle_error_kind(error),
-                    Some(LifecycleErrorKind::Terminal)
-                );
+                // A closed or protocol-broken activation (see `delivery_cause`);
+                // a permanent delivery failure is not a closed activation.
+                let closed = error
+                    .chain()
+                    .find_map(|cause| cause.downcast_ref::<LifecycleError>())
+                    .is_some_and(|error| error.kind() == FailureKind::Permanent);
                 // An uncertain commit closed the batch but fenced the
                 // runner; the next attempt reopens it from storage first.
                 let fenced = self

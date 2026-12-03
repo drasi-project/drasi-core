@@ -12,7 +12,7 @@ use drasi_plugin_sdk::contracts::{ComponentRole, ReactionCompletion};
 use drasi_plugin_sdk::testing::contexts;
 use drasi_plugin_sdk::{
     __host::ExportedPlugin,
-    lifecycle::{LifecycleErrorKind, UpdateBoundary},
+    lifecycle::{FailureKind, UpdateBoundary},
     wire::ApplyUpdateRequest,
     wire::Scope,
     PluginComponent, PluginManagement,
@@ -694,7 +694,7 @@ async fn lifecycle_without_a_database_fails_retryably_and_stays_startable() -> R
         .start(&mut contexts::cancelled_start())
         .await
         .unwrap_err();
-    assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
+    assert_eq!(error.kind(), FailureKind::Cancelled);
     for _ in 0..2 {
         let error = reaction.start(&mut contexts::start()).await.unwrap_err();
         assert!(error.is_retryable(), "{error:?}");

@@ -9,7 +9,7 @@ use anyhow::Context;
 use drasi_plugin_sdk::config::ensure_camel_case;
 use drasi_plugin_sdk::contracts::{BootstrapLabels, ComponentId, OutputEnvelope, StreamId};
 use drasi_plugin_sdk::lifecycle::{
-    ApplyError, DisposeReason, LifecycleErrorKind, StateIntent, StopMode, UpdateBoundary,
+    ApplyError, DisposeReason, FailureKind, StateIntent, StopMode, UpdateBoundary,
 };
 use drasi_plugin_sdk::testing::{contexts, update_request, Offer, SourceConformance, SourceProbe};
 use drasi_plugin_sdk::types::models::{Element, ElementValue, SourceChange};
@@ -436,7 +436,7 @@ async fn lifecycle_gates_generation_and_restart_continues_element_ids() -> anyho
         .start(&mut contexts::cancelled_start())
         .await
         .expect_err("cancelled start");
-    assert_eq!(cancelled.kind(), LifecycleErrorKind::Cancelled);
+    assert_eq!(cancelled.kind(), FailureKind::Cancelled);
     assert!(
         source.next().await.is_err(),
         "a cancelled start runs nothing"

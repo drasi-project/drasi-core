@@ -86,6 +86,8 @@ impl OutputReservations {
 pub enum OutputBindingError {
     #[error("pending output must reach its original destinations before their bindings change")]
     PendingDestinationsChanged,
+    /// Recovery, not reset: the interrupted producer recovers its pending
+    /// output first (see "Recovery" in `docs/glossary.md`).
     #[error("recover the interrupted producer before changing its output bindings")]
     RecoveryRequired,
     #[error(

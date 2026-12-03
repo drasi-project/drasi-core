@@ -98,5 +98,7 @@ pub struct BootstrapSnapshot {
 pub enum BootstrapPreparation {
     Ready,
     RefreshVolatile,
+    /// The provider's history no longer reaches the subscriber's position:
+    /// the subscriber must reset ([`crate::FailureKind::ResetRequired`]).
     ResetRequired,
 }

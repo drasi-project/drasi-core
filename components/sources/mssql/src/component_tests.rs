@@ -11,8 +11,8 @@ use drasi_mssql_common::cdc::{
     Cursor,
 };
 use drasi_plugin_sdk::contracts::{
-    lifecycle::LifecycleErrorKind, SourceProgressKey, SourceProgressProvider,
-    SourceProgressSnapshot, SourceProgressUpdates,
+    FailureKind, SourceProgressKey, SourceProgressProvider, SourceProgressSnapshot,
+    SourceProgressUpdates,
 };
 use drasi_plugin_sdk::lifecycle::CancellationToken;
 use drasi_plugin_sdk::lifecycle::StopMode;
@@ -262,7 +262,7 @@ async fn pause_waits_for_the_in_flight_page_then_reads_nothing_until_resume() {
     let error = step(f.source.pause(&pause_ctx(Duration::from_millis(50))))
         .await
         .unwrap_err();
-    assert_eq!(error.kind(), LifecycleErrorKind::Retryable, "{error:#}");
+    assert_eq!(error.kind(), FailureKind::Transient, "{error:#}");
     assert!(
         !f.source.pause.is_pause_requested(),
         "an expired pause is withdrawn"
@@ -351,7 +351,7 @@ async fn cancelled_and_expired_starts_leave_nothing_running() {
     let error = step(f.source.start(&mut StartContext::new(cancelled, None)))
         .await
         .unwrap_err();
-    assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
+    assert_eq!(error.kind(), FailureKind::Cancelled);
     assert_eq!(f.db.with(|s| s.connects), 0);
     // An owner that never becomes ready: the start deadline expires.
     publish(&f, snapshot(false, None));
@@ -361,7 +361,7 @@ async fn cancelled_and_expired_starts_leave_nothing_running() {
     )))
     .await
     .unwrap_err();
-    assert_eq!(error.kind(), LifecycleErrorKind::Retryable);
+    assert_eq!(error.kind(), FailureKind::Transient);
     assert!(f.source.worker.is_none());
     assert!(
         step(f.source.start(&mut start_ctx())).await.is_err(),
@@ -900,7 +900,7 @@ async fn a_stop_past_its_deadline_keeps_the_worker_and_is_retryable() {
     )
     .await
     .expect_err("the held worker outlives the deadline");
-    assert_eq!(error.kind(), LifecycleErrorKind::Retryable);
+    assert_eq!(error.kind(), FailureKind::Transient);
     assert!(f.source.worker.is_some(), "the worker stays owned");
     let _ = release.send(());
     step(f.source.stop(&stop_ctx(StopMode::Drain, STEP)))

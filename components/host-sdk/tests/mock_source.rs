@@ -10,7 +10,8 @@
 #![cfg(feature = "test-support")]
 
 use anyhow::{Context, Result};
-use drasi_contracts::lifecycle::{DisposeReason, LifecycleErrorKind, StateIntent, StopMode};
+use drasi_contracts::lifecycle::{DisposeReason, StateIntent, StopMode};
+use drasi_contracts::FailureKind;
 use drasi_core::models::{Element, ElementValue, SourceChange};
 use drasi_host_sdk::plugins::{self, conformance::LoadedTarget, PluginLibrary};
 use drasi_lib::graph::*;
@@ -249,7 +250,7 @@ async fn loaded_source_refuses_invalid_configuration_and_cancelled_start() -> Re
             .await
             .expect_err("a cancelled start fails"),
     );
-    assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
+    assert_eq!(error.kind(), FailureKind::Cancelled);
     source
         .stop(&StopContext::new(scope("stop"), StopMode::Abort))
         .await?;

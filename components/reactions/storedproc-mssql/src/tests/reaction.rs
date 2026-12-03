@@ -8,7 +8,7 @@ use drasi_plugin_sdk::contracts::{ComponentRole, PortDirection, ReactionCompleti
 use drasi_plugin_sdk::types::models::ElementValue;
 use drasi_plugin_sdk::{
     __host::ExportedPlugin,
-    lifecycle::{DisposeReason, LifecycleErrorKind, StateIntent, StopMode},
+    lifecycle::{DisposeReason, FailureKind, StateIntent, StopMode},
     testing::{contexts, create_request},
     wire::Scope,
     Component, ControlSender, Credentials, DeliveryReactionMode, Factory, PluginComponent,
@@ -306,7 +306,7 @@ async fn lifecycle_hooks_without_a_database() -> Result<()> {
             .start(&mut contexts::cancelled_start())
             .await
             .expect_err("cancelled start");
-        assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
+        assert_eq!(error.kind(), FailureKind::Cancelled);
         assert!(
             !reaction.is_started(),
             "a cancelled start leaves nothing running"

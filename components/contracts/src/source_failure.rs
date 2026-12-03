@@ -46,6 +46,22 @@ impl fmt::Display for SourceFailure {
 
 impl std::error::Error for SourceFailure {}
 
+impl SourceFailure {
+    /// The failure's kind: a changed schema or a lost position needs a reset,
+    /// an unusable server or configuration is unsupported, and state in use
+    /// is permanent for this activation (an operator releases it). None is
+    /// retryable.
+    pub fn kind(&self) -> crate::FailureKind {
+        match self {
+            Self::SchemaChanged(_) | Self::PositionUnavailable(_) => {
+                crate::FailureKind::ResetRequired
+            }
+            Self::Unsupported(_) => crate::FailureKind::Unsupported,
+            Self::StateInUse(_) => crate::FailureKind::Permanent,
+        }
+    }
+}
+
 /// Whether `error`'s chain contains a [`SourceFailure`].
 pub fn is_permanent_source_failure(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| cause.is::<SourceFailure>())

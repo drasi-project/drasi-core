@@ -12,7 +12,7 @@ use drasi_plugin_sdk::contracts::{
     ComponentId, InputBinding, InputEnvelope, OutputEndpoint, StreamId,
 };
 use drasi_plugin_sdk::contracts::{ComponentRole, PortId};
-use drasi_plugin_sdk::lifecycle::{LifecycleErrorKind, StopMode, UpdateBoundary};
+use drasi_plugin_sdk::lifecycle::{FailureKind, StopMode, UpdateBoundary};
 use drasi_plugin_sdk::testing::{contexts, create_reaction, ReactionConformance, ReactionProbe};
 use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
@@ -315,7 +315,7 @@ async fn cancelled_start_reports_cancelled_and_stays_startable() -> Result<()> {
         .await
         .err()
         .context("a pre-cancelled start must fail")?;
-    assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
+    assert_eq!(error.kind(), FailureKind::Cancelled);
     assert!(reaction.handle(insert(1)?).await.is_err());
     reaction.start(&mut contexts::start()).await?;
     reaction.handle(insert(1)?).await?;

@@ -10,7 +10,7 @@ use drasi_plugin_sdk::contracts::{
     ReactionCompletion, ReactionOutputs, StreamId,
 };
 use drasi_plugin_sdk::lifecycle::{
-    ApplyContext, CancellationToken, DisposeContext, InitializeContext, LifecycleErrorKind,
+    ApplyContext, CancellationToken, DisposeContext, FailureKind, InitializeContext,
     LifecycleResult, OperationScope, PauseContext, ResumeContext, StartContext, StopContext,
     StopMode, UpdateBoundary,
 };
@@ -683,7 +683,7 @@ async fn cancelled_pause_reopens() -> Result<()> {
         .pause(&PauseContext::new(scope))
         .await
         .expect_err("cancelled pause");
-    assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
+    assert_eq!(error.kind(), FailureKind::Cancelled);
     assert!(client()
         .get(url(port, "/events"))
         .send()
@@ -774,7 +774,7 @@ async fn pre_cancelled_start_binds_nothing_and_remains_startable() -> Result<()>
         .start(&mut contexts::cancelled_start())
         .await
         .expect_err("cancelled start");
-    assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
+    assert_eq!(error.kind(), FailureKind::Cancelled);
     let _free = std::net::TcpListener::bind(("127.0.0.1", port))?;
     drop(_free);
     reaction.stop(&contexts::stop(StopMode::Abort)).await?;

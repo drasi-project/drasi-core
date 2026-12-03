@@ -449,14 +449,9 @@ fn resolve_value<'a>(
         };
         // A resolver that classifies its failure (for example a secret that
         // does not exist) keeps that class.
-        let classify = |error: anyhow::Error| {
-            use drasi_contracts::lifecycle::{lifecycle_error_kind, LifecycleErrorKind};
-            match lifecycle_error_kind(&error) {
-                Some(LifecycleErrorKind::Terminal | LifecycleErrorKind::Unsupported) => {
-                    ComponentCreationError::terminal(error)
-                }
-                _ => ComponentCreationError::retryable(error),
-            }
+        let classify = |error: anyhow::Error| match drasi_contracts::failure_kind(&error) {
+            Some(kind) if !kind.is_retryable() => ComponentCreationError::terminal(error),
+            _ => ComponentCreationError::retryable(error),
         };
         Ok(match value {
             ConfigurationValue::Literal(value) => value.clone(),

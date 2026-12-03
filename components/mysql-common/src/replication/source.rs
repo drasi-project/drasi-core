@@ -1773,7 +1773,7 @@ mod stop_tests {
             .expect_err("the held worker outlives the deadline");
         assert_eq!(
             drasi_contracts::lifecycle::LifecycleError::from(error).kind(),
-            drasi_contracts::lifecycle::LifecycleErrorKind::Retryable
+            drasi_contracts::FailureKind::Transient
         );
         assert!(source.worker.is_some(), "the worker stays owned");
         let _ = release.send(());

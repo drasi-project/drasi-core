@@ -1294,7 +1294,7 @@ mod tests {
             .expect_err("cancelled start");
         assert_eq!(
             error.kind(),
-            drasi_plugin_sdk::lifecycle::LifecycleErrorKind::Cancelled
+            drasi_plugin_sdk::lifecycle::FailureKind::Cancelled
         );
         assert!(!runtime.is_running());
         started(&mut runtime).await?;
@@ -1362,7 +1362,7 @@ mod tests {
             .expect_err("cancelled pause");
         assert_eq!(
             error.kind(),
-            drasi_plugin_sdk::lifecycle::LifecycleErrorKind::Cancelled
+            drasi_plugin_sdk::lifecycle::FailureKind::Cancelled
         );
         assert!(!runtime.is_paused());
         drop(guard);

@@ -54,6 +54,16 @@ impl DeliveryFailureClass {
     }
 
     /// Whether the input can never be delivered (permanent or skipped).
+    /// The class's [`crate::FailureKind`]: transient, or permanent for an
+    /// input that can never be delivered or a skipped operation.
+    pub fn kind(self) -> crate::FailureKind {
+        if self.is_permanent() {
+            crate::FailureKind::Permanent
+        } else {
+            crate::FailureKind::Transient
+        }
+    }
+
     pub fn is_permanent(self) -> bool {
         matches!(self, Self::Permanent | Self::Skipped)
     }

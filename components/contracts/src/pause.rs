@@ -19,9 +19,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use crate::lifecycle::{
-    run_within, CancellationToken, LifecycleError, LifecycleErrorKind, LifecycleResult,
-};
+use crate::lifecycle::{run_within, CancellationToken, LifecycleError, LifecycleResult};
 
 /// What the owner currently asks of its workers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,7 +148,7 @@ impl PauseControl {
         })
         .await
         .map_err(|error| match error.kind() {
-            LifecycleErrorKind::Retryable => LifecycleError::retryable(anyhow::anyhow!(
+            crate::FailureKind::Transient => LifecycleError::retryable(anyhow::anyhow!(
                 "{} worker(s) did not reach a pause boundary before the deadline",
                 self.pending(epoch).len()
             )),
@@ -358,10 +356,7 @@ mod tests {
         let cancellation = CancellationToken::new();
         cancellation.cancel();
         let cancelled = control.pause(None, &cancellation).await.unwrap_err();
-        assert_eq!(
-            cancelled.kind(),
-            crate::lifecycle::LifecycleErrorKind::Cancelled
-        );
+        assert_eq!(cancelled.kind(), crate::FailureKind::Cancelled);
         assert_eq!(control.state(), PauseState::Running);
     }
 

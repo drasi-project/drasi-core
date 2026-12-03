@@ -33,6 +33,11 @@ pub struct Failure {
     /// [`drasi_contracts::DeliveryFailure`] in the plugin's error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivery: Option<drasi_contracts::DeliveryFailureClass>,
+    /// The failure's [`drasi_contracts::FailureKind`], from the plugin's
+    /// typed error. The host restores it as a typed cause; `None` is an
+    /// unclassified failure, which the host treats as permanent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<drasi_contracts::FailureKind>,
 }
 impl Failure {
     pub fn new(code: u32, message: impl Into<String>) -> Self {
@@ -42,6 +47,7 @@ impl Failure {
             retryable: false,
             data: None,
             delivery: None,
+            kind: None,
         }
     }
     pub fn with_data(mut self, data: serde_json::Value) -> Self {
@@ -67,6 +73,21 @@ impl Failure {
     pub fn retryable(mut self) -> Self {
         self.retryable = true;
         self
+    }
+    /// A failure of `kind`: its status code and retryability follow the
+    /// kind (cancelled and unsupported have their own codes; transient and
+    /// cancelled are retryable).
+    pub fn of_kind(kind: drasi_contracts::FailureKind, message: impl Into<String>) -> Self {
+        use drasi_contracts::FailureKind;
+        let code = match kind {
+            FailureKind::Cancelled => status::CANCELLED,
+            FailureKind::Unsupported => status::UNSUPPORTED,
+            _ => status::FAILED,
+        };
+        let mut failure = Self::new(code, message);
+        failure.retryable = kind.is_retryable();
+        failure.kind = Some(kind);
+        failure
     }
     /// A protocol failure for a message that could not be decoded: `what`,
     /// then the decoding cause with every quoted value redacted. Decoding
@@ -112,23 +133,21 @@ impl std::fmt::Display for Failure {
 impl std::error::Error for Failure {}
 impl From<anyhow::Error> for Failure {
     fn from(error: anyhow::Error) -> Self {
-        use drasi_contracts::lifecycle::{lifecycle_error_kind, LifecycleErrorKind};
         match error.downcast::<Self>() {
             Ok(failure) => failure,
             Err(error) => {
                 let message = format!("{error:#}");
-                let delivery = drasi_contracts::delivery_failure_class(&error);
-                let mut failure = match lifecycle_error_kind(&error) {
-                    Some(LifecycleErrorKind::Retryable) => Self::failed(message).retryable(),
-                    Some(LifecycleErrorKind::Cancelled) => {
-                        Self::new(status::CANCELLED, message).retryable()
-                    }
-                    Some(LifecycleErrorKind::Unsupported) => {
-                        Self::new(status::UNSUPPORTED, message)
-                    }
-                    Some(LifecycleErrorKind::Terminal) | None => Self::failed(message),
+                let kind = drasi_contracts::failure_kind(&error).or_else(|| {
+                    error
+                        .chain()
+                        .find_map(|cause| cause.downcast_ref::<crate::identity::CredentialError>())
+                        .and_then(crate::identity::CredentialError::failure_kind)
+                });
+                let mut failure = match kind {
+                    Some(kind) => Self::of_kind(kind, message),
+                    None => Self::failed(message),
                 };
-                failure.delivery = delivery;
+                failure.delivery = drasi_contracts::delivery_failure_class(&error);
                 failure
             }
         }
@@ -1389,9 +1408,25 @@ mod tests {
             timeout: std::time::Duration::from_secs(1),
         });
         assert!(Failure::from(kept).retryable);
-        let typed = anyhow::Error::new(SourceFailure::SchemaChanged("orders".into()));
-        assert!(!Failure::from(typed).retryable);
-        assert!(!Failure::from(anyhow::anyhow!("invalid configuration")).retryable);
+        let typed = Failure::from(anyhow::Error::new(SourceFailure::SchemaChanged(
+            "orders".into(),
+        )));
+        assert!(!typed.retryable);
+        assert_eq!(
+            typed.kind,
+            Some(drasi_contracts::FailureKind::ResetRequired)
+        );
+        let unclassified = Failure::from(anyhow::anyhow!("invalid configuration"));
+        assert!(!unclassified.retryable);
+        assert_eq!(unclassified.kind, None);
+        let refused = Failure::from(anyhow::Error::new(crate::identity::CredentialError {
+            kind: crate::identity::CredentialErrorKind::Denied,
+            message: "token refused".into(),
+        }));
+        assert_eq!(
+            refused.kind,
+            Some(drasi_contracts::FailureKind::Authentication)
+        );
         let classified = anyhow::Error::new(drasi_contracts::lifecycle::LifecycleError::terminal(
             std::io::Error::from(std::io::ErrorKind::ConnectionReset),
         ));

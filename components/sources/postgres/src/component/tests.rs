@@ -1451,7 +1451,7 @@ async fn a_stop_past_its_deadline_keeps_the_worker_and_is_retryable() -> Result<
         .expect_err("the held worker outlives the deadline");
     assert_eq!(
         error.kind(),
-        drasi_plugin_sdk::lifecycle::LifecycleErrorKind::Retryable
+        drasi_plugin_sdk::lifecycle::FailureKind::Transient
     );
     assert!(source.worker.is_some(), "the worker stays owned");
     let _ = release.send(());

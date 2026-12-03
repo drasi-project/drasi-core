@@ -277,13 +277,19 @@ pub(crate) fn operation_failure_disposition(error: &anyhow::Error) -> FailureDis
         return FailureDisposition::Terminal;
     }
     for cause in error.chain().take(32) {
-        if let Some(error) = cause.downcast_ref::<super::LifecycleError>() {
-            use super::LifecycleErrorKind;
-            return match error.kind() {
-                LifecycleErrorKind::Retryable | LifecycleErrorKind::Cancelled => {
-                    FailureDisposition::Retryable
-                }
-                _ => FailureDisposition::Terminal,
+        let kind = cause
+            .downcast_ref::<super::LifecycleError>()
+            .map(super::LifecycleError::kind)
+            .or_else(|| {
+                cause
+                    .downcast_ref::<drasi_contracts::ClassifiedError>()
+                    .map(drasi_contracts::ClassifiedError::kind)
+            });
+        if let Some(kind) = kind {
+            return if kind.is_retryable() {
+                FailureDisposition::Retryable
+            } else {
+                FailureDisposition::Terminal
             };
         }
         if let Some(error) = cause.downcast_ref::<ComponentOperationError>() {

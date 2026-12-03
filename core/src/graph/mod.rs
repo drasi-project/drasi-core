@@ -73,6 +73,9 @@ pub enum QueryExecutionError {
     AtomicOutputUnsupported,
     #[error("the computation transaction belongs to a different session or resource bundle")]
     TransactionMismatch,
+    /// Recovery, not reset: reconstruct the instance and recover its
+    /// interrupted transaction from the last checkpoint (see "Recovery" in
+    /// `docs/glossary.md`).
     #[error("an interrupted or failed computation requires reconstruction and recovery")]
     RecoveryRequired,
     #[error("cancel or await the active query operation before resource shutdown")]
