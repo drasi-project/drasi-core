@@ -36,7 +36,8 @@ pub fn observer_query() -> String {
     )
 }
 
-/// Decoder middleware configuration with encoding_type=base64, strip_quotes=true, target=RAW_DATA_PROP.
+/// Returns a decoder middleware configuration: `encoding_type` `base64`,
+/// `strip_quotes`, `target_property` [`RAW_DATA_PROP`].
 pub fn create_decoder_config(name: &str, on_error: Option<&str>) -> Arc<SourceMiddlewareConfig> {
     let mut config_map = JsonMap::new();
     config_map.insert(
@@ -59,7 +60,9 @@ pub fn create_decoder_config(name: &str, on_error: Option<&str>) -> Arc<SourceMi
     Arc::new(SourceMiddlewareConfig::new("decoder", name, config_map))
 }
 
-/// Config for parse_json middleware target=RAW_DATA_PROP (output of decoder), output=PARSED_DATA_PROP.
+/// Returns a `parse_json` middleware configuration: `target_property`
+/// [`RAW_DATA_PROP`] (the decoder's output), `output_property`
+/// [`PARSED_DATA_PROP`].
 pub fn create_parser_config(name: &str, on_error: Option<&str>) -> Arc<SourceMiddlewareConfig> {
     let mut config_map = JsonMap::new();
     config_map.insert(
@@ -80,7 +83,8 @@ pub fn create_parser_config(name: &str, on_error: Option<&str>) -> Arc<SourceMid
     Arc::new(SourceMiddlewareConfig::new("parse_json", name, config_map))
 }
 
-/// Config for promote middleware. It promotes fields from PARSED_DATA_PROP to the root node.
+/// Returns a `promote` middleware configuration, which promotes fields from
+/// [`PARSED_DATA_PROP`] to the node.
 pub fn create_promoter_config(
     name: &str,
     mappings: JsonValue,
@@ -106,7 +110,7 @@ pub fn create_promoter_config(
     Arc::new(SourceMiddlewareConfig::new("promote", name, config_map))
 }
 
-/// Defines the middleware pipeline order.
+/// Returns the middleware pipeline, in order.
 pub fn create_pipeline(decoder_name: &str, parser_name: &str, promoter_name: &str) -> Vec<String> {
     vec![
         decoder_name.to_string(),

@@ -49,7 +49,7 @@ async fn bootstrap_query(query: &ContinuousQuery) -> Vec<QueryPartEvaluationCont
     all_results
 }
 
-/// Test collect() function for aggregating values into lists
+/// Tests collect() function for aggregating values into lists.
 pub async fn collect_based_aggregation_test(config: &(impl QueryTestConfig + Send)) {
     let query = {
         let function_registry = Arc::new(FunctionRegistry::new()).with_cypher_function_set();
@@ -132,7 +132,7 @@ pub async fn collect_based_aggregation_test(config: &(impl QueryTestConfig + Sen
     }
 }
 
-/// Test simple single-level aggregation
+/// Tests simple single-level aggregation.
 pub async fn simple_aggregation_test(config: &(impl QueryTestConfig + Send)) {
     let query = {
         let function_registry = Arc::new(FunctionRegistry::new()).with_cypher_function_set();
@@ -199,7 +199,7 @@ pub async fn simple_aggregation_test(config: &(impl QueryTestConfig + Send)) {
     }
 }
 
-/// Test collect with filtering
+/// Tests collect with filtering.
 pub async fn collect_with_filter_test(config: &(impl QueryTestConfig + Send)) {
     let query = {
         let function_registry = Arc::new(FunctionRegistry::new()).with_cypher_function_set();
@@ -298,7 +298,7 @@ pub async fn collect_with_filter_test(config: &(impl QueryTestConfig + Send)) {
     );
 }
 
-/// Test collecting objects
+/// Tests collecting objects.
 pub async fn collect_objects_test(config: &(impl QueryTestConfig + Send)) {
     let query = {
         let function_registry = Arc::new(FunctionRegistry::new()).with_cypher_function_set();
@@ -354,7 +354,7 @@ pub async fn collect_objects_test(config: &(impl QueryTestConfig + Send)) {
     );
 }
 
-/// Test collect with mixed types
+/// Tests collect with mixed types.
 pub async fn collect_mixed_types_test(config: &(impl QueryTestConfig + Send)) {
     let query = {
         let function_registry = Arc::new(FunctionRegistry::new()).with_cypher_function_set();
@@ -423,7 +423,7 @@ pub async fn collect_mixed_types_test(config: &(impl QueryTestConfig + Send)) {
     );
 }
 
-/// Test multiple collects in same WITH clause
+/// Tests multiple collects in same WITH clause.
 pub async fn multiple_collects_test(config: &(impl QueryTestConfig + Send)) {
     let query = {
         let function_registry = Arc::new(FunctionRegistry::new()).with_cypher_function_set();

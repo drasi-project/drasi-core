@@ -14,11 +14,13 @@
 
 use drasi_core::models::{QueryJoin, QueryJoinKey};
 
-/**
+/*
+The ContinuousQuery resource whose joins this function returns:
+
 apiVersion: query.reactive-graph.io/v1
 kind: ContinuousQuery
 metadata:
-  name: rolling_average_decreases
+  name: exceeds_one_standard_deviation
 spec:
   mode: query
   sources:
@@ -29,20 +31,20 @@ spec:
           - sourceLabel: Sensor
           - sourceLabel: SensorValue
     joins:
-      - id: EQUIPMENT_SENSOR_VALUE
+      - id: HAS_SENSOR
         keys:
           - label: Equipment
             property: id
-          - label: SensorValue
+          - label: Sensor
             property: equip_id
-      - id: SENSOR_VALUE
+      - id: HAS_VALUE
         keys:
           - label: Sensor
             property: id
           - label: SensorValue
             property: sensor_id
   query: > … Cypher Query …
- */
+*/
 pub fn exceeds_one_standard_deviation_metadata() -> Vec<QueryJoin> {
     vec![
         QueryJoin {

@@ -75,7 +75,7 @@ pub async fn sequence_counter(subject: &dyn CheckpointStore) {
     );
 }
 
-/// Test checkpoint round-trip with per-source position storage.
+/// Tests checkpoint round-trip with per-source position storage.
 ///
 /// Validates that `stage_checkpoint` / `read_checkpoint` correctly persist
 /// and retrieve opaque source position bytes of different sizes, stored per-source:

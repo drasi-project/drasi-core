@@ -53,7 +53,7 @@ async fn bootstrap_query(query: &ContinuousQuery) -> Vec<QueryPartEvaluationCont
     all_results
 }
 
-/// Test STARTS WITH: bootstrap data includes "DrasiDB Enterprise" which starts with "Drasi".
+/// Tests STARTS WITH: bootstrap data includes "DrasiDB Enterprise" which starts with "Drasi".
 /// Asserts that the bootstrap produces exactly that matching row, then inserts additional
 /// products and verifies matches and non-matches.
 #[allow(clippy::print_stdout, clippy::unwrap_used)]
@@ -131,7 +131,7 @@ pub async fn starts_with(config: &(impl QueryTestConfig + Send)) {
     }
 }
 
-/// Test ENDS WITH: "Quick Query Tool" ends with "Tool".
+/// Tests ENDS WITH: "Quick Query Tool" ends with "Tool".
 /// Bootstrap asserts that p2 is matched; subsequent inserts test positive and negative cases.
 #[allow(clippy::print_stdout, clippy::unwrap_used)]
 pub async fn ends_with(config: &(impl QueryTestConfig + Send)) {
@@ -208,7 +208,7 @@ pub async fn ends_with(config: &(impl QueryTestConfig + Send)) {
     }
 }
 
-/// Test CONTAINS: "Quick Query Tool" contains "Query".
+/// Tests CONTAINS: "Quick Query Tool" contains "Query".
 /// Bootstrap asserts that p2 is matched; subsequent inserts test positive and negative cases.
 #[allow(clippy::print_stdout, clippy::unwrap_used)]
 pub async fn contains_op(config: &(impl QueryTestConfig + Send)) {

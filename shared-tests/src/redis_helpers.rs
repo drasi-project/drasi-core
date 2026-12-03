@@ -12,10 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Test utilities for Redis-based platform integration tests
-//!
-//! This module provides helper functions for testing platform sources and reactions
-//! using testcontainers to provide a real Redis server environment.
+//! Redis test containers (testcontainers) for the Garnet index tests, and
+//! helpers that read Redis streams and build and verify CloudEvent change
+//! events.
 
 use anyhow::Result;
 use serde_json::{json, Value};
@@ -24,7 +23,7 @@ use std::sync::Arc;
 use testcontainers::ImageExt;
 use testcontainers_modules::redis::Redis;
 
-/// Setup a Redis testcontainer and return a guard that manages cleanup
+/// Starts a Redis test container and returns a guard that removes it.
 ///
 /// Returns a `RedisGuard` that manages the container lifecycle. The container
 /// will be stopped and removed via blocking cleanup when the guard is dropped.
@@ -33,18 +32,22 @@ use testcontainers_modules::redis::Redis;
 /// the most reliable cleanup.
 ///
 /// # Example
-/// ```ignore
-/// let redis = setup_redis().await;
-/// // Use redis.url() to get the connection string
+///
+/// Not run, because it starts a container:
+///
+/// ```no_run
+/// # async fn example() {
+/// let redis = shared_tests::redis_helpers::setup_redis().await;
+/// let _url = redis.url();
 /// // ... test code ...
 /// redis.cleanup().await; // Explicit cleanup (recommended)
-/// Ok(())
+/// # }
 /// ```
 pub async fn setup_redis() -> RedisGuard {
     RedisGuard::new().await
 }
 
-/// Setup a Redis testcontainer intended to be held in a `static` for a whole
+/// Starts a Redis test container intended to be held in a `static` for a whole
 /// test binary.
 ///
 /// Rust never drops statics, so the container is also registered for removal
@@ -462,7 +465,7 @@ struct RedisGuardInner {
 }
 
 impl RedisGuard {
-    /// Create a new Redis container with guaranteed cleanup
+    /// Creates a new Redis container with guaranteed cleanup.
     pub async fn new() -> Self {
         let (container, url) = setup_redis_raw().await;
         Self {
@@ -473,12 +476,12 @@ impl RedisGuard {
         }
     }
 
-    /// Get the Redis connection URL
+    /// Returns the Redis connection URL.
     pub fn url(&self) -> &str {
         &self.inner.url
     }
 
-    /// Explicitly stop and remove the container
+    /// Stops and removes the container.
     ///
     /// Call this at the end of your test to ensure the container is cleaned up.
     /// This is an async method that properly stops and removes the container.
@@ -513,7 +516,7 @@ impl RedisGuard {
 }
 
 impl RedisGuardInner {
-    /// Remove the container synchronously.
+    /// Removes the container synchronously.
     ///
     /// Removal runs on a dedicated thread with its own runtime, so it completes
     /// whether or not the caller is inside a (possibly shutting down) tokio
@@ -551,15 +554,8 @@ impl Drop for RedisGuardInner {
     }
 }
 
-// /// Publish a platform CloudEvent to a Redis stream
-// ///
-// /// # Arguments
-// /// * `redis_url` - Redis connection URL
-// /// * `stream_key` - Stream key to publish to
-// /// * `cloud_event` - CloudEvent JSON value to publish
-// ///
-// /// # Returns
-// /// The stream ID of the published event
+/// Publishes a platform CloudEvent to the Redis stream `stream_key` and
+/// returns the stream ID of the published event.
 #[allow(dead_code)]
 pub async fn publish_platform_event(
     redis_url: &str,
@@ -584,7 +580,7 @@ pub async fn publish_platform_event(
     Ok(stream_id)
 }
 
-/// Read events from a Redis stream
+/// Reads events from a Redis stream.
 ///
 /// # Arguments
 /// * `redis_url` - Redis connection URL
@@ -633,7 +629,7 @@ pub async fn read_from_stream(
     Ok(events)
 }
 
-/// Build a platform insert event in CloudEvent format
+/// Builds a platform insert event in CloudEvent format.
 ///
 /// # Arguments
 /// * `element_id` - Element ID
@@ -678,7 +674,7 @@ pub fn build_platform_insert_event(
     })
 }
 
-/// Build a platform update event in CloudEvent format
+/// Builds a platform update event in CloudEvent format.
 pub fn build_platform_update_event(
     element_id: &str,
     labels: Vec<&str>,
@@ -725,7 +721,7 @@ pub fn build_platform_update_event(
     })
 }
 
-/// Build a platform delete event in CloudEvent format
+/// Builds a platform delete event in CloudEvent format.
 pub fn build_platform_delete_event(
     element_id: &str,
     labels: Vec<&str>,
@@ -762,7 +758,7 @@ pub fn build_platform_delete_event(
     })
 }
 
-/// Verify CloudEvent structure has all required fields
+/// Verifies that a CloudEvent has all required fields.
 ///
 /// # Arguments
 /// * `cloud_event` - CloudEvent JSON value to verify
@@ -821,7 +817,7 @@ pub fn verify_cloudevent_structure(cloud_event: &Value) -> Result<()> {
     Ok(())
 }
 
-/// Get stream length using XLEN command
+/// Returns the length of a stream (`XLEN`).
 #[allow(dead_code)]
 pub async fn get_stream_length(redis_url: &str, stream_key: &str) -> Result<usize> {
     let client = redis::Client::open(redis_url)?;
@@ -835,7 +831,7 @@ pub async fn get_stream_length(redis_url: &str, stream_key: &str) -> Result<usiz
     Ok(length)
 }
 
-/// Get pending entries count for a consumer group
+/// Returns the number of pending entries of a Redis consumer group.
 #[allow(dead_code)]
 pub async fn get_pending_count(
     redis_url: &str,

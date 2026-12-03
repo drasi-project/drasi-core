@@ -14,7 +14,9 @@
 
 use drasi_core::models::{QueryJoin, QueryJoinKey};
 
-/**
+/*
+The ContinuousQuery resource whose joins this function returns:
+
 apiVersion: query.reactive-graph.io/v1
 kind: ContinuousQuery
 metadata:
