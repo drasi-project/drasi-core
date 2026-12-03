@@ -33,6 +33,7 @@ use crate::{RocksDbMemoryBudget, RocksIndexOptions};
 
 /// The provider kind.
 pub const ROCKSDB_INDEXES: &str = "drasi.rocksdb/indexes";
+/// The configuration version the factory accepts.
 pub const CONFIGURATION_VERSION: u32 = 1;
 
 /// The static-only plugin publishing [`RocksDbIndexesFactory`] with a default
@@ -108,6 +109,8 @@ pub struct RocksDbIndexesFactory {
 }
 
 impl RocksDbIndexesFactory {
+    /// Creates a factory whose providers share `budget` unless a configuration
+    /// sets its own `memoryBudgetBytes`.
     pub fn new(budget: RocksDbMemoryBudget) -> Self {
         Self {
             budget: OnceLock::from(budget),

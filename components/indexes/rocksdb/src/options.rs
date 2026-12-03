@@ -14,6 +14,8 @@
 
 use crate::RocksDbMemoryBudget;
 
+/// Options for opening and maintaining a query's RocksDB indexes: archive,
+/// direct I/O, the shared memory budget and synced writes.
 #[derive(Clone)]
 pub struct RocksIndexOptions {
     archive_enabled: bool,

@@ -69,6 +69,7 @@ impl Default for TemplateEngine {
 }
 
 impl TemplateEngine {
+    /// Creates the engine with the shared mapping rule set.
     pub fn new() -> Self {
         Self {
             inner: SourceMappingEngine::new(),

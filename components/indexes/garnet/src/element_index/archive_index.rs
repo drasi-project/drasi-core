@@ -264,6 +264,11 @@ impl GarnetElementIndex {
             .map_err(IndexError::other)
     }
 
+    /// Stores an archived version of an element.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the Redis write fails.
     pub async fn insert_archive(
         &self,
         metadata: &StoredElementMetadata,

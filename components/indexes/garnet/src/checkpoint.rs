@@ -57,6 +57,8 @@ pub struct GarnetCheckpointStore {
 }
 
 impl GarnetCheckpointStore {
+    /// Creates the checkpoint store of `component_id` under `scope`, writing
+    /// through the session buffer when one is open.
     pub fn new(
         scope: &StorageScope,
         component_id: &ComponentId,

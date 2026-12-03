@@ -22,13 +22,18 @@ use serde_json::Value as JsonValue;
 /// Why a body could not be parsed.
 #[derive(Debug, thiserror::Error)]
 pub enum ContentError {
+    /// The body is not valid JSON.
     #[error("Failed to parse JSON: {0}")]
     Json(#[from] serde_json::Error),
+    /// The body is not valid YAML.
     #[error("Failed to parse YAML: {0}")]
     Yaml(#[from] yaml_serde::Error),
+    /// The body is not valid UTF-8.
     #[error("Invalid UTF-8 in {kind} content: {source}")]
     Utf8 {
+        /// The content type being read.
         kind: &'static str,
+        /// The decoding error.
         source: std::str::Utf8Error,
     },
     #[error("XML parse error: {0}")]
@@ -44,9 +49,13 @@ fn xml_error(message: impl std::fmt::Display) -> ContentError {
 /// Supported body content types.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ContentType {
+    /// JSON (`application/json`).
     Json,
+    /// XML.
     Xml,
+    /// YAML.
     Yaml,
+    /// Plain text.
     Text,
 }
 

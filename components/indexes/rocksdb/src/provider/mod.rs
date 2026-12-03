@@ -46,12 +46,16 @@ use drasi_core::graph::{BlockingScope, ScopedIndex};
 use output::{ScopedLiveResultsWriter, ScopedOutboxWriter};
 use session::ScopedSession;
 
+/// The graph-scoped RocksDB index provider: each query gets its own
+/// database under `path`, scoped by instance, graph and query.
 pub struct RocksDbGraphIndexProvider {
     path: PathBuf,
     options: RocksIndexOptions,
 }
 
 impl RocksDbGraphIndexProvider {
+    /// Creates a provider storing its databases under `path`; nothing is
+    /// opened until a query's indexes are created.
     pub fn new(path: impl Into<PathBuf>, options: RocksIndexOptions) -> Self {
         Self {
             path: path.into(),

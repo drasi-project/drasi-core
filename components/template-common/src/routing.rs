@@ -34,6 +34,7 @@ pub fn route_keys(alias: &str) -> impl Iterator<Item = &str> {
 
 /// A route table keyed by output alias or last dotted segment.
 pub trait Routes<R> {
+    /// Returns the route configured under `key`, if any.
     fn route(&self, key: &str) -> Option<&R>;
 }
 
@@ -76,7 +77,9 @@ pub fn has_route<R>(routes: &impl Routes<R>, alias: &str) -> bool {
      (outputs: {aliases:?})"
 )]
 pub struct UnmatchedRoute {
+    /// The route key that matches no output.
     pub route: String,
+    /// The output aliases the route was checked against.
     pub aliases: Vec<String>,
 }
 

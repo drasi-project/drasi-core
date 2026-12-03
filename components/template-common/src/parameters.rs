@@ -51,7 +51,9 @@ impl Placeholder {
 /// in placeholder order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BoundCommand {
+    /// The SQL text, with a placeholder for every bound value.
     pub sql: String,
+    /// The bound values, in placeholder order.
     pub parameters: Vec<Value>,
 }
 

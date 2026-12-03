@@ -79,8 +79,11 @@ pub struct MappingCondition {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum OperationType {
+    /// Insert the element.
     Insert,
+    /// Update the element.
     Update,
+    /// Delete the element.
     Delete,
 }
 
@@ -88,7 +91,9 @@ pub enum OperationType {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum ElementType {
+    /// A node.
     Node,
+    /// A relation.
     Relation,
 }
 

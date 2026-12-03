@@ -113,7 +113,10 @@ pub(crate) fn bound_write_buffer_history(opts: &mut rocksdb::Options) {
 mod budget_monitor;
 mod cf_options;
 pub mod checkpoint;
+/// The element index: elements, slots, inbound and outbound relations and
+/// partial-join indexes.
 pub mod element_index;
+/// The future queue of time-scheduled re-evaluations.
 pub mod future_queue;
 pub mod live_results;
 mod memory;
@@ -121,6 +124,7 @@ mod options;
 pub mod outbox;
 mod plugin;
 mod point_lookup;
+/// The accumulator (result) index of aggregations.
 pub mod result_index;
 mod session_state;
 mod sizing;

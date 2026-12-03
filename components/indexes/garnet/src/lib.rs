@@ -56,12 +56,16 @@ use drasi_core::interface::IndexError;
 use redis::{aio::MultiplexedConnection, cmd, AsyncCommands};
 
 pub mod checkpoint;
+/// The element index: elements, inbound and outbound relations and
+/// partial-join indexes.
 pub mod element_index;
+/// The future queue of time-scheduled re-evaluations.
 pub mod future_queue;
 pub mod live_results;
 pub mod outbox;
 mod output_scope;
 mod plugin;
+/// The accumulator (result) index of aggregations.
 pub mod result_index;
 pub(crate) mod session_state;
 mod storage_format;

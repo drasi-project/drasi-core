@@ -42,6 +42,7 @@ pub struct GarnetLiveResultsWriter {
 }
 
 impl GarnetLiveResultsWriter {
+    /// Creates the live result rows writer of `component_id` under `scope`.
     pub fn new(
         scope: &StorageScope,
         component_id: &ComponentId,

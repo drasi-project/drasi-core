@@ -52,6 +52,7 @@ pub struct GarnetOutboxWriter {
 }
 
 impl GarnetOutboxWriter {
+    /// Creates the outbox writer of `component_id` under `scope`.
     pub fn new(
         scope: &StorageScope,
         component_id: &ComponentId,

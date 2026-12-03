@@ -39,6 +39,8 @@ use crate::{
 
 use checkpoint::ScopedCheckpointStore;
 
+/// The graph-scoped Garnet/Redis index provider: each query's indexes live
+/// under its own key prefix, scoped by instance, graph and query.
 pub struct GarnetGraphIndexProvider {
     connection_string: String,
     enable_archive: bool,

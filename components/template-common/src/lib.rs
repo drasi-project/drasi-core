@@ -155,6 +155,7 @@ impl Default for Templates {
 }
 
 impl Templates {
+    /// Creates an empty template set.
     pub fn new() -> Self {
         Self {
             registry: registry(),

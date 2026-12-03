@@ -30,10 +30,15 @@ const WRITE_BUFFER_BUDGET_DIVISOR: usize = 2;
 /// Invalid shared RocksDB memory budget configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RocksDbMemoryBudgetError {
+    /// The block cache capacity is zero.
     ZeroBlockCacheCapacity,
+    /// The write-buffer budget is zero.
     ZeroWriteBufferBudget,
+    /// The write-buffer budget is larger than the block cache it is charged to.
     WriteBufferExceedsCache {
+        /// The block cache capacity, in bytes.
         block_cache_capacity_bytes: usize,
+        /// The write-buffer budget, in bytes.
         write_buffer_budget_bytes: usize,
     },
 }

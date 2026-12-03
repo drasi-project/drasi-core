@@ -54,6 +54,7 @@ pub struct RocksDbElementIndex {
     context: Arc<Context>,
 }
 
+/// State shared by an element index and its archive index.
 pub struct Context {
     db: Arc<IndexDb>,
     join_spec_by_label: RwLock<IndexJoinsByLabel>,
@@ -874,6 +875,7 @@ fn delete_source_join(
     Ok(())
 }
 
+/// A 128-bit hash of an element reference, the key prefix of its rows.
 pub type ReferenceHash = [u8; 16];
 
 fn hash_element_ref(element_ref: &ElementReference) -> ReferenceHash {

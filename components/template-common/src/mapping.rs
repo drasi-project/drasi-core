@@ -32,6 +32,7 @@ impl Default for MappingTemplates {
 }
 
 impl MappingTemplates {
+    /// Creates the mapping engine with its rule set.
     pub fn new() -> Self {
         let mut registry = Handlebars::new();
         registry.set_strict_mode(false);

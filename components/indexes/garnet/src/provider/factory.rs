@@ -29,6 +29,7 @@ use super::GarnetGraphIndexProvider;
 
 /// The provider kind.
 pub const GARNET_INDEXES: &str = "drasi.garnet/indexes";
+/// The configuration version the factory accepts.
 pub const CONFIGURATION_VERSION: u32 = 1;
 
 /// The static-only plugin publishing [`GarnetIndexesFactory`].

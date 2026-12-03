@@ -99,6 +99,7 @@ pub struct RocksDbSessionState {
 }
 
 impl RocksDbSessionState {
+    /// Creates the session state of `db`, with unsynced writes.
     pub fn new(db: Arc<IndexDb>) -> Self {
         Self::with_sync(db, false)
     }
@@ -338,6 +339,7 @@ pub struct RocksDbSessionControl {
 }
 
 impl RocksDbSessionControl {
+    /// Creates the session control over `state`.
     pub fn new(state: Arc<RocksDbSessionState>) -> Self {
         Self { state }
     }

@@ -91,6 +91,8 @@ pub struct RocksDbCheckpointStore {
 }
 
 impl RocksDbCheckpointStore {
+    /// Creates the store over `db`, writing through the session's transaction
+    /// when one is open.
     pub fn new(db: Arc<IndexDb>, session_state: Arc<RocksDbSessionState>) -> Self {
         Self { db, session_state }
     }

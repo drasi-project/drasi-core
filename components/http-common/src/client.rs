@@ -19,7 +19,9 @@ use std::sync::Arc;
 
 /// A client certificate chain and its private key, both PEM.
 pub struct IdentityPem<'a> {
+    /// The client certificate chain (PEM).
     pub certificate: &'a str,
+    /// The client private key (PEM).
     pub private_key: &'a str,
 }
 

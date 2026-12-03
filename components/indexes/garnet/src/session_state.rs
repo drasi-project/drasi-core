@@ -483,6 +483,7 @@ pub struct GarnetSessionState {
 }
 
 impl GarnetSessionState {
+    /// Creates the session state over `connection`.
     pub fn new(connection: MultiplexedConnection) -> Self {
         Self {
             connection,
@@ -670,6 +671,7 @@ pub struct GarnetSessionControl {
 }
 
 impl GarnetSessionControl {
+    /// Creates the session control over `state`.
     pub fn new(state: Arc<GarnetSessionState>) -> Self {
         Self { state }
     }
