@@ -19,14 +19,15 @@ use drasi_plugin_sdk::contracts::SecretString;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Top-level configuration for the HTTP bootstrap provider.
+/// The provider's `settings` object: the REST endpoints and the request,
+/// retry and page bounds.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HttpBootstrapConfig {
     /// List of endpoint configurations to fetch data from.
     pub endpoints: Vec<EndpointConfig>,
 
-    /// HTTP request timeout in seconds (default: 30).
+    /// Deadline of one request, in milliseconds (default: 30000).
     #[serde(default = "default_timeout_ms")]
     pub timeout_ms: u64,
 
@@ -34,7 +35,9 @@ pub struct HttpBootstrapConfig {
     #[serde(default = "default_max_retries")]
     pub max_retries: u32,
 
-    /// Delay between retries in milliseconds (default: 1000).
+    /// Ceiling of the first retry delay, in milliseconds (default: 1000); it
+    /// doubles per retry, with jitter, up to 60 s, and a 429 or 503 response's
+    /// `Retry-After` raises it.
     #[serde(default = "default_retry_delay_ms")]
     pub retry_delay_ms: u64,
 
@@ -229,7 +232,11 @@ pub enum PaginationConfig {
 }
 
 impl HttpBootstrapConfig {
-    /// Validate the configuration and return an error if invalid.
+    /// Validates the configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first invalid endpoint or setting.
     pub fn validate(&self) -> anyhow::Result<()> {
         if self.endpoints.is_empty() {
             return Err(anyhow::anyhow!(

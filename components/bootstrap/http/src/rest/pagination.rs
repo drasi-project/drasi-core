@@ -24,18 +24,18 @@ use super::config::PaginationConfig;
 /// Describes how to modify the next request for pagination.
 #[derive(Debug)]
 pub(crate) enum NextPage {
-    /// Modify query parameters on the original URL.
+    /// Modifies query parameters on the original URL.
     QueryParams(Vec<(String, String)>),
-    /// Use a completely new URL for the next request.
+    /// Uses a completely new URL for the next request.
     NewUrl(String),
 }
 
 /// Trait for pagination state machines.
 pub(crate) trait Paginator: Send + Sync {
-    /// Initialize the paginator, returning any query params for the first request.
+    /// Returns the query parameters of the first request.
     fn initial_params(&self) -> Vec<(String, String)>;
 
-    /// Given the previous response body and headers, determine the next page request.
+    /// Returns the next page request, given the previous response body and headers.
     /// Returns None if there are no more pages.
     fn next_page(
         &mut self,
@@ -45,7 +45,7 @@ pub(crate) trait Paginator: Send + Sync {
     ) -> Result<Option<NextPage>>;
 }
 
-/// Validate that a pagination-followed URL shares the same scheme+host as the
+/// Checks that a pagination-followed URL shares the same scheme and host as the
 /// original endpoint URL (SSRF prevention).
 fn validate_pagination_url(next_url: &str, origin_host: &str) -> Result<String> {
     let parsed =
@@ -71,14 +71,14 @@ fn validate_pagination_url(next_url: &str, origin_host: &str) -> Result<String> 
     Ok(next_url.to_string())
 }
 
-/// Extract the host from a URL string for SSRF origin validation.
+/// Returns the host of a URL string, for SSRF origin validation.
 pub(crate) fn extract_origin_host(url: &str) -> Option<String> {
     Url::parse(url)
         .ok()
         .and_then(|u| u.host_str().map(|h| h.to_string()))
 }
 
-/// Create a paginator from configuration.
+/// Creates a paginator from configuration.
 pub(crate) fn create_paginator(
     config: &PaginationConfig,
     origin_host: String,
@@ -366,7 +366,7 @@ impl Paginator for NextUrlPaginator {
 
 // ── Helper functions ────────────────────────────────────────────────────────
 
-/// Extract a string value from a JSON document using a simple path expression.
+/// Returns a string value from a JSON document at a simple path expression.
 /// Supports dot-notation paths like "$.data[-1].id" or "$.nextRecordsUrl".
 pub(crate) fn extract_json_path_string(value: &JsonValue, path: &str) -> Option<String> {
     let result = navigate_path(value, path)?;
@@ -379,19 +379,19 @@ pub(crate) fn extract_json_path_string(value: &JsonValue, path: &str) -> Option<
     }
 }
 
-/// Extract a u64 value from a JSON document using a path expression.
+/// Returns a u64 value from a JSON document at a path expression.
 pub(crate) fn extract_json_path_u64(value: &JsonValue, path: &str) -> Option<u64> {
     let result = navigate_path(value, path)?;
     result.as_u64()
 }
 
-/// Extract a boolean value from a JSON document using a path expression.
+/// Returns a boolean value from a JSON document at a path expression.
 pub(crate) fn extract_json_path_bool(value: &JsonValue, path: &str) -> Option<bool> {
     let result = navigate_path(value, path)?;
     result.as_bool()
 }
 
-/// Navigate a JSON value using a simple JSONPath-like expression.
+/// Navigates a JSON value with a simple JSONPath-like expression.
 /// Supports: $.field, $.field.nested, $.array[0], $.array[-1]
 pub(crate) fn navigate_path<'a>(value: &'a JsonValue, path: &str) -> Option<&'a JsonValue> {
     let path = path
@@ -409,7 +409,7 @@ pub(crate) fn navigate_path<'a>(value: &'a JsonValue, path: &str) -> Option<&'a 
     Some(current)
 }
 
-/// Split a path into segments, handling bracket notation.
+/// Splits a path into segments, handling bracket notation.
 fn split_path_segments(path: &str) -> Vec<String> {
     let mut segments = Vec::new();
     let mut current = String::new();
@@ -453,7 +453,7 @@ fn split_path_segments(path: &str) -> Vec<String> {
     segments
 }
 
-/// Navigate a single path segment.
+/// Navigates a single path segment.
 fn navigate_segment<'a>(value: &'a JsonValue, segment: &str) -> Option<&'a JsonValue> {
     if let Some(index_str) = segment.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
         // Array index
@@ -479,7 +479,7 @@ fn navigate_segment<'a>(value: &'a JsonValue, segment: &str) -> Option<&'a JsonV
     }
 }
 
-/// Parse the Link header to find the URL with rel="next".
+/// Returns the URL with `rel="next"` from the Link header.
 /// Uses bracket-aware splitting to handle commas inside URL angle brackets.
 /// Parses parameters per RFC 5988 (split on `;`, trim, exact-match `rel="next"`).
 fn parse_link_header_next(headers: &HeaderMap) -> Option<String> {
@@ -502,7 +502,8 @@ fn parse_link_header_next(headers: &HeaderMap) -> Option<String> {
     None
 }
 
-/// Check if a Link header part has an exact `rel="next"` or `rel='next'` parameter.
+/// Returns whether a Link header part has an exact `rel="next"` or
+/// `rel='next'` parameter.
 /// Splits on `;` per RFC 5988 and performs exact-match on each parameter value.
 fn has_rel_next(part: &str) -> bool {
     for param in part.split(';') {
@@ -514,7 +515,7 @@ fn has_rel_next(part: &str) -> bool {
     false
 }
 
-/// Split a Link header value on commas that are outside angle brackets.
+/// Splits a Link header value on commas that are outside angle brackets.
 fn split_link_header(header: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut depth = 0u32;

@@ -81,7 +81,7 @@ fn default_max_duration_ms() -> NonZeroU64 {
     const { NonZeroU64::new(DEFAULT_MAX_DURATION_MS).expect("nonzero constant") }
 }
 
-/// The published configuration: the source's own connection and key options
+/// Returns the published configuration: the source's own connection and key options
 /// (from the shared `drasi_postgres_common::capture::definition`) plus
 /// the snapshot's explicit table list and bounds, with the serde defaults.
 pub fn definition() -> drasi_plugin_sdk::config::Schema {
@@ -114,6 +114,10 @@ pub fn definition() -> drasi_plugin_sdk::config::Schema {
 
 impl PostgresBootstrapConfig {
     /// Parses and statically validates a configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an unknown key, a wrong type or an invalid value.
     pub fn from_value(value: &serde_json::Value) -> Result<Self> {
         let config: Self = serde_json::from_value(value.clone())?;
         config.validate()?;

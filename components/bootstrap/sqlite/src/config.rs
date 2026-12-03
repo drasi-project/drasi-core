@@ -77,7 +77,7 @@ impl Configuration {
     }
 }
 
-/// The published file-bootstrap configuration.
+/// Returns the published file-bootstrap configuration.
 pub fn file_definition() -> Schema {
     let integer = |name: &str, description: &str, default: u64| {
         Field::new(name, ValueType::Integer, false, description)

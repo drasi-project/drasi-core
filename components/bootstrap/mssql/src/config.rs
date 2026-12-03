@@ -17,7 +17,7 @@ pub const MAX_STOP_TIMEOUT_MS: u64 = 3_600_000;
 #[derive(Clone, Debug)]
 pub struct Configuration {
     pub labels: Vec<String>,
-    /// How long `stop` waits for snapshot cleanup.
+    /// Milliseconds `stop` waits for snapshot cleanup.
     pub stop_timeout_ms: u64,
     pub settings: CdcSettings,
 }
@@ -48,7 +48,7 @@ impl Configuration {
     }
 }
 
-/// The read-only snapshot's published configuration: `labels` and
+/// Returns the read-only snapshot's published configuration: `labels` and
 /// `stopTimeoutMs` beside the source's own settings options (from the shared
 /// `drasi_mssql_common::capture::definition`), without the source-only
 /// `barrierTable`.

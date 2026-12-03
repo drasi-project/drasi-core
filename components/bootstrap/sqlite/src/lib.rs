@@ -3,13 +3,15 @@
 
 //! SQLite bootstrap providers.
 //!
-//! - `drasi.sqlite/snapshot` reads a database file read-only and emits
+//! - `drasi.sqlite/snapshot` ([`SqliteSnapshotFactory`]) reads a database
+//!   file read-only and emits
 //!   every selected row with the source's element identities. It does not
 //!   establish a replay boundary: order it before live writes. It serves the
 //!   source whose bootstrap input it is connected to (that source's namespace
 //!   and stream) and declares its element identities, which the graph
 //!   compares with the source's when the edge binds.
-//! - `drasi.sqlite/coordinated-bootstrap` pairs with a
+//! - `drasi.sqlite/coordinated-bootstrap` ([`coordinated_factory`]) pairs
+//!   with a
 //!   `drasi.sqlite/replay-transactions` source configured with
 //!   `coordinatedSnapshot: true`; the source's coordinator takes the snapshot
 //!   with the source's own settings before it admits live writes. It takes no
@@ -17,7 +19,8 @@
 //!
 //! Every provider reads only the tables whose label a query declares.
 //! Configuration is flat camelCase, with the same field names (`path`,
-//! `tables`, `tableKeys`) as the source factories.
+//! `tables`, `tableKeys`) as the source factories. See `README.md` in this
+//! crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -54,11 +57,20 @@ pub use drasi_plugin_sdk::QuiescentBootstrapProvider;
 pub use drasi_sqlite_common::TableKey;
 pub use snapshot::SqliteBootstrapProvider;
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// Factory kind of the read-only file snapshot.
 pub const SQLITE_SNAPSHOT: &str = "drasi.sqlite/snapshot";
 
+/// Creates [`SQLITE_SNAPSHOT`] providers.
 pub struct SqliteSnapshotFactory;
 
+/// Returns the plugin definition with every provider factory of this crate,
+/// linked statically or exported by the dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new_with_bootstrap(
         PLUGIN_ID,
@@ -83,7 +95,7 @@ impl BootstrapFactory for SqliteSnapshotFactory {
         }
     }
 
-    /// A quiescent, unpaired provider in its served source's namespace whose
+    /// Describes a quiescent, unpaired provider in its served source's namespace whose
     /// element identities (tables and keys) must equal that source's.
     fn describe(&self, configuration: &serde_json::Value) -> Result<BootstrapOutputDescription> {
         let config = parse(configuration)?;

@@ -24,7 +24,7 @@ use tokio::sync::RwLock;
 
 use super::config::{ApiKeyLocation, AuthConfig};
 
-/// Find the largest byte index <= `max` that is a valid UTF-8 char boundary.
+/// Returns the largest byte index <= `max` that is a valid UTF-8 char boundary.
 fn find_char_boundary(s: &str, max: usize) -> usize {
     if max >= s.len() {
         return s.len();
@@ -103,7 +103,7 @@ impl Oauth2TokenProvider {
         }
     }
 
-    /// Get a valid access token, refreshing if expired.
+    /// Returns a valid access token, refreshing it if expired.
     pub(crate) async fn token(&self) -> Result<String> {
         // Check cache first under read lock
         {
@@ -215,7 +215,7 @@ fn cached_token(response: Oauth2TokenResponse) -> Result<CachedToken> {
     })
 }
 
-/// The authentication of one endpoint, with the configured (Host-resolved)
+/// Resolves the authentication of one endpoint, with the configured (Host-resolved)
 /// secret values. `timeout` bounds each OAuth2 token request.
 pub(crate) fn resolve_auth(
     config: &AuthConfig,
@@ -295,7 +295,7 @@ fn resolve_auth_inner(
     }
 }
 
-/// Apply resolved authentication to a request builder.
+/// Applies resolved authentication to a request builder.
 pub(crate) async fn apply_auth(
     builder: reqwest::RequestBuilder,
     auth: &ResolvedAuth,

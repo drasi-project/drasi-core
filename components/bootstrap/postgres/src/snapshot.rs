@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Ordinary read-only PostgreSQL snapshots, independent of replication.
+//! Standalone read-only PostgreSQL snapshots, independent of replication.
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -60,7 +60,7 @@ impl PostgresBootstrapProvider {
         })
     }
 
-    /// Read only the configured tables whose label (`schema.table`, or
+    /// Reads only the configured tables whose label (`schema.table`, or
     /// `table` in `public`) the query declares; `None` reads them all. The
     /// configured selection stays the upper bound.
     pub fn with_labels(mut self, labels: Option<BootstrapLabels>) -> Self {

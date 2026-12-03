@@ -38,7 +38,7 @@ const DEFAULT_MAX_PAGES: u64 = 10_000;
 /// `Retry-After` delay.
 const MAX_RETRY_DELAY: Duration = Duration::from_secs(60);
 
-/// Safely truncate a string to at most `max_chars` characters without panicking
+/// Truncates a string to at most `max_chars` characters without panicking
 /// on multi-byte UTF-8 boundaries.
 fn safe_truncate(s: &str, max_chars: usize) -> &str {
     if s.len() <= max_chars {
@@ -137,7 +137,7 @@ impl HttpSnapshotReader {
         })
     }
 
-    /// Fetch all pages from a single endpoint and emit bootstrap events.
+    /// Fetches all pages from a single endpoint and emits bootstrap events.
     async fn fetch_endpoint<F, Fut>(
         &self,
         endpoint: &EndpointConfig,
@@ -324,7 +324,7 @@ impl HttpSnapshotReader {
         Ok(total_sent)
     }
 
-    /// Fetch a URL with retry logic, including body parsing validation.
+    /// Fetches a URL with retries, including body parsing validation.
     /// Both transport errors AND body parsing failures (e.g., truncated responses)
     /// are treated as retriable errors. This handles the case where an intermediary
     /// (proxy, load balancer, CDN) returns a properly-terminated HTTP response with
@@ -401,7 +401,7 @@ impl HttpSnapshotReader {
         Err(last_error.unwrap_or_else(|| anyhow::anyhow!("Request failed with no error details")))
     }
 
-    /// Make a single HTTP request.
+    /// Makes a single HTTP request.
     /// Returns raw response text and headers for proper content-type handling.
     async fn make_request(
         &self,
@@ -546,7 +546,7 @@ impl std::fmt::Display for StatusError {
 
 impl std::error::Error for StatusError {}
 
-/// Resolve the content type from the override or response headers.
+/// Resolves the content type from the override or response headers.
 fn resolve_content_type(
     override_ct: &Option<ContentType>,
     headers: &reqwest::header::HeaderMap,
@@ -559,7 +559,7 @@ fn resolve_content_type(
     })
 }
 
-/// Check if an element should be included based on the bootstrap request's label filters.
+/// Returns whether an element passes the bootstrap request's label filters.
 fn should_include_change(
     change: &response::MappedChange,
     request: &SnapshotRequest<'_>,

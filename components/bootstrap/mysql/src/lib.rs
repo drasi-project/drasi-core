@@ -1,18 +1,20 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Query-owned MySQL initialization.
+//! MySQL bootstrap providers: query-owned initialization.
 //!
-//! - `drasi.mysql/coordinated-bootstrap` pairs with a
+//! - `drasi.mysql/coordinated-bootstrap` ([`coordinated_factory`]) pairs with a
 //!   `drasi.mysql/transactions` source configured with `startFrom: snapshot`
 //!   through its declared coordination protocol. The source's coordinator
 //!   opens its provider from the source's own identity, stream, server id,
 //!   tables, keys and retention, so it takes no configuration.
-//! - `drasi.mysql/snapshot` is a standalone repeatable-read snapshot in the
+//! - `drasi.mysql/snapshot` ([`MySqlSnapshotFactory`]) is a standalone
+//!   repeatable-read snapshot in the
 //!   namespace of the source it is connected to; it takes the same flat
 //!   settings as the source (see `config`) plus `labels`.
 //!
-//! Every provider reads only the tables whose label a query declares.
+//! Every provider reads only the tables whose label a query declares. See
+//! `README.md` in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -46,11 +48,16 @@ use drasi_plugin_sdk::{
 };
 use std::sync::Arc;
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// Factory kind of the provider paired with a `drasi.mysql/transactions`
+/// source.
 pub const MYSQL_COORDINATED_BOOTSTRAP: &str = "drasi.mysql/coordinated-bootstrap";
+/// Factory kind of the standalone snapshot.
 pub const MYSQL_SNAPSHOT: &str = "drasi.mysql/snapshot";
 
-/// Paired with `drasi.mysql/transactions` (`startFrom: snapshot`).
+/// Returns the [`MYSQL_COORDINATED_BOOTSTRAP`] factory, paired with
+/// `drasi.mysql/transactions` (`startFrom: snapshot`).
 pub fn coordinated_factory() -> PairedBootstrapFactory {
     PairedBootstrapFactory::new(
         MYSQL_COORDINATED_BOOTSTRAP,
@@ -58,6 +65,12 @@ pub fn coordinated_factory() -> PairedBootstrapFactory {
     )
 }
 
+/// Returns the plugin definition with every provider factory of this crate,
+/// linked statically or exported by the dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new_with_bootstrap(
         PLUGIN_ID,
@@ -71,7 +84,7 @@ pub fn plugin() -> Result<PluginDefinition> {
     )
 }
 
-/// The standalone snapshot (`drasi.mysql/snapshot`).
+/// Creates [`MYSQL_SNAPSHOT`] providers.
 pub struct MySqlSnapshotFactory;
 
 impl BootstrapFactory for MySqlSnapshotFactory {

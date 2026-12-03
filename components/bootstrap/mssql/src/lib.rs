@@ -3,16 +3,19 @@
 
 //! SQL Server bootstrap providers.
 //!
-//! - `drasi.mssql/coordinated-bootstrap` pairs with a `drasi.mssql/changes` source that
-//!   owns a `barrierTable`, through its declared coordination protocol. The
+//! - `drasi.mssql/coordinated-bootstrap` ([`coordinated_factory`]) pairs
+//!   with a `drasi.mssql/changes` source that owns a `barrierTable`, through
+//!   its declared coordination protocol. The
 //!   source's coordinator opens each provider from the source's own settings,
 //!   tables, keys and barrier table, so the provider takes no configuration
 //!   and its markers are the ones the source erases.
-//! - `drasi.mssql/snapshot` is a read-only snapshot in the namespace of the
+//! - `drasi.mssql/snapshot` ([`MsSqlSnapshotFactory`]) is a read-only
+//!   snapshot in the namespace of the
 //!   source it is connected to, with the same flat settings as the source
 //!   (no `barrierTable`) plus `labels` and `stopTimeoutMs`.
 //!
-//! Every provider reads only the tables whose label a query declares.
+//! Every provider reads only the tables whose label a query declares. See
+//! `README.md` in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -42,20 +45,31 @@ mod snapshot;
 pub use config::{definition, Configuration, MAX_STOP_TIMEOUT_MS};
 pub use snapshot::MsSqlReadOnlySnapshot;
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// Factory kind of the provider paired with a `drasi.mssql/changes` source.
 pub const MSSQL_COORDINATED_BOOTSTRAP: &str = "drasi.mssql/coordinated-bootstrap";
+/// Factory kind of the read-only snapshot.
 pub const MSSQL_SNAPSHOT: &str = "drasi.mssql/snapshot";
+/// Creates [`MSSQL_SNAPSHOT`] providers.
 pub struct MsSqlSnapshotFactory;
 
 fn snapshot_metadata() -> BootstrapFactoryMetadata {
     BootstrapFactoryMetadata::new(MSSQL_SNAPSHOT, &definition())
 }
 
-/// Paired with a `drasi.mssql/changes` source that owns a `barrierTable`.
+/// Returns the [`MSSQL_COORDINATED_BOOTSTRAP`] factory, paired with a
+/// `drasi.mssql/changes` source that owns a `barrierTable`.
 pub fn coordinated_factory() -> PairedBootstrapFactory {
     PairedBootstrapFactory::new(MSSQL_COORDINATED_BOOTSTRAP, coordination::protocol())
 }
 
+/// Returns the plugin definition with every provider factory of this crate,
+/// linked statically or exported by the dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new_with_bootstrap(
         PLUGIN_ID,

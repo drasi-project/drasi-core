@@ -1,5 +1,16 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
+
+//! HTTP bootstrap provider (`drasi.network/http-bootstrap`, factory
+//! [`HttpBootstrapFactory`]).
+//!
+//! Reads a REST API's paged JSON (or XML, YAML or text) responses and maps
+//! each item to graph elements with templates, in the namespace and stream
+//! of the source whose bootstrap input it is connected to. Each query's
+//! declared labels narrow the configured `nodeLabels`/`relationLabels`. The
+//! provider is quiescent and unpaired; it retries throttled and failed
+//! requests and fails a snapshot rather than report a partial one as
+//! complete. See `README.md` in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -31,11 +42,20 @@ use std::sync::Arc;
 pub use config::{definition, HttpBootstrapConfig};
 pub use snapshot::HttpBootstrapProvider;
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// The provider's factory kind.
 pub const NETWORK_HTTP_BOOTSTRAP: &str = "drasi.network/http-bootstrap";
 
+/// Creates [`NETWORK_HTTP_BOOTSTRAP`] providers.
 pub struct HttpBootstrapFactory;
 
+/// Returns the plugin definition, linked statically or exported by the
+/// dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new_with_bootstrap(
         PLUGIN_ID,
@@ -54,7 +74,7 @@ impl BootstrapFactory for HttpBootstrapFactory {
         BootstrapFactoryMetadata::new(NETWORK_HTTP_BOOTSTRAP, &config::definition())
     }
 
-    /// A quiescent, unpaired provider in the namespace of the source it is
+    /// Describes a quiescent, unpaired provider in the namespace of the source it is
     /// connected to.
     fn describe(&self, configuration: &serde_json::Value) -> Result<BootstrapOutputDescription> {
         self.metadata().configuration.validate(configuration)?;

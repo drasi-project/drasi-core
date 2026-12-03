@@ -25,6 +25,11 @@ pub struct BootstrapConfig {
 
 impl BootstrapConfig {
     /// Parses `value`, rejecting unknown and foreign fields.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an unknown or foreign field, a wrong type or an
+    /// invalid value.
     pub fn from_value(value: &Value) -> Result<Self> {
         let mut object = value
             .as_object()
@@ -39,7 +44,7 @@ impl BootstrapConfig {
         Ok(Self { labels, settings })
     }
 
-    /// The engine configuration for the served `source`, with `serverId`
+    /// Returns the engine configuration for the served `source`, with `serverId`
     /// derived from its identity like the source derives it.
     pub fn engine_config(&self, source: &ComponentId) -> Result<MySqlConfig> {
         let config = self
@@ -50,7 +55,7 @@ impl BootstrapConfig {
     }
 }
 
-/// The published standalone configuration: `labels` beside the native
+/// Returns the published standalone configuration: `labels` beside the
 /// source's own settings options (`drasi_mysql_common::capture::definition`).
 pub fn definition() -> Schema {
     let mut options = definition::options();

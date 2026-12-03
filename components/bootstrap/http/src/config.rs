@@ -37,7 +37,7 @@ fn shutdown_ms() -> u64 {
     DEFAULT_SHUTDOWN_TIMEOUT_MS
 }
 
-/// The published configuration: the fields of [`HttpBootstrapConfig`] with
+/// Returns the published configuration: the fields of [`HttpBootstrapConfig`] with
 /// their serde defaults and the bounds `validate` enforces. `settings` is
 /// the typed `rest` bootstrap settings object (camelCase at
 /// every level; an unknown key at any level is refused when parsed); its
@@ -143,40 +143,58 @@ pub fn definition() -> drasi_plugin_sdk::config::Schema {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HttpBootstrapConfig {
+    /// The REST endpoints, their requests, pagination and mappings.
     pub settings: RestConfig,
+    /// Upper bound on the node labels read; empty reads every label.
     #[serde(default)]
     pub node_labels: Vec<String>,
+    /// Upper bound on the relation labels read; empty reads every label.
     #[serde(default)]
     pub relation_labels: Vec<String>,
+    /// Largest response body accepted, in bytes.
     #[serde(default = "response_bytes")]
     pub max_response_bytes: usize,
+    /// Elements buffered between the HTTP reader and the query.
     #[serde(default = "output_capacity")]
     pub output_capacity: usize,
+    /// Deadline for the whole snapshot, in milliseconds.
     #[serde(default = "duration_ms")]
     pub max_duration_ms: u64,
+    /// Bound on waiting for the reader to stop, in milliseconds.
     #[serde(default = "shutdown_ms")]
     pub shutdown_timeout_ms: u64,
+    /// Redirects followed within the endpoint's origin; 0 follows none and
+    /// fails on a redirect status.
     #[serde(default)]
     pub max_redirects: u32,
+    /// The HTTP protocol version used.
     #[serde(default)]
     pub http_version: HttpVersion,
+    /// Additional CA certificates (PEM) trusted for every endpoint.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_pem: Option<String>,
+    /// Client certificate chain (PEM) for mutual TLS.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_certificate_pem: Option<String>,
+    /// Private key (PEM) of the client certificate; a secret.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_private_key_pem: Option<SecretString>,
 }
 
 impl HttpBootstrapConfig {
     /// Parses and validates a configuration; unknown keys at any level fail.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an unknown key, a wrong type, an invalid value or
+    /// invalid TLS material.
     pub fn from_value(value: &serde_json::Value) -> Result<Self> {
         let config: Self = serde_json::from_value(value.clone())?;
         config.validate()?;
         Ok(config)
     }
 
-    /// The client TLS settings of every endpoint.
+    /// Returns the client TLS settings of every endpoint.
     pub fn client_tls(&self) -> ClientTls {
         ClientTls {
             ca_pem: self.tls_ca_pem.clone(),

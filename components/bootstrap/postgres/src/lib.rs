@@ -3,18 +3,23 @@
 
 //! PostgreSQL bootstrap providers.
 //!
-//! - `drasi.postgres/snapshot` is a standalone, read-only snapshot. It serves
+//! - `drasi.postgres/snapshot` ([`PostgresSnapshotFactory`]) is a
+//!   standalone, read-only snapshot. It serves
 //!   the source whose bootstrap input it is connected to (that source's
 //!   namespace and stream, from the graph relation) and declares a quiescent
 //!   completion.
-//! - The coordinated providers pair with the PostgreSQL source through its
-//!   declared coordination protocol. The source's
+//! - The coordinated providers (`drasi.postgres/coordinated-bootstrap`,
+//!   [`coordinated_factory`], for whole commits;
+//!   `drasi.postgres/coordinated-row-bootstrap`, [`coordinated_row_factory`],
+//!   for row changes) pair with the PostgreSQL source through its declared
+//!   coordination protocol. The source's
 //!   coordinator creates their providers from the source's own identity,
 //!   stream and settings (see `drasi_source_postgres::bootstrap`),
 //!   so they take no configuration and can only create slots under that
 //!   source's managed prefix.
 //!
-//! Every provider reads only the tables whose label the query declares.
+//! Every provider reads only the tables whose label the query declares. See
+//! `README.md` in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -44,19 +49,24 @@ use std::sync::Arc;
 pub use config::{definition, PostgresBootstrapConfig};
 pub use snapshot::PostgresBootstrapProvider;
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// Factory kind of the provider paired with a whole-commit source.
 pub const POSTGRES_COORDINATED_BOOTSTRAP: &str = "drasi.postgres/coordinated-bootstrap";
+/// Factory kind of the standalone read-only snapshot.
 pub const POSTGRES_SNAPSHOT: &str = "drasi.postgres/snapshot";
+/// Factory kind of the provider paired with a row-change source.
 pub const POSTGRES_COORDINATED_ROW_BOOTSTRAP: &str = "drasi.postgres/coordinated-row-bootstrap";
 
+/// Creates [`POSTGRES_SNAPSHOT`] providers.
 pub struct PostgresSnapshotFactory;
 
 fn paired(name: &str, protocol: &str) -> PairedBootstrapFactory {
     PairedBootstrapFactory::new(name, coordination::protocol(protocol))
 }
 
-/// Paired with `drasi.postgres/transactions` configured with
-/// `coordinatedSnapshot: true`.
+/// Returns the [`POSTGRES_COORDINATED_BOOTSTRAP`] factory, paired with
+/// `drasi.postgres/transactions` configured with `coordinatedSnapshot: true`.
 pub fn coordinated_factory() -> PairedBootstrapFactory {
     paired(
         POSTGRES_COORDINATED_BOOTSTRAP,
@@ -64,8 +74,8 @@ pub fn coordinated_factory() -> PairedBootstrapFactory {
     )
 }
 
-/// Paired with `drasi.postgres/changes` configured with
-/// `coordinatedSnapshot: true`.
+/// Returns the [`POSTGRES_COORDINATED_ROW_BOOTSTRAP`] factory, paired with
+/// `drasi.postgres/changes` configured with `coordinatedSnapshot: true`.
 pub fn coordinated_row_factory() -> PairedBootstrapFactory {
     paired(
         POSTGRES_COORDINATED_ROW_BOOTSTRAP,
@@ -73,6 +83,12 @@ pub fn coordinated_row_factory() -> PairedBootstrapFactory {
     )
 }
 
+/// Returns the plugin definition with every provider factory of this crate,
+/// linked statically or exported by the dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new_with_bootstrap(
         PLUGIN_ID,
@@ -95,7 +111,7 @@ impl BootstrapFactory for PostgresSnapshotFactory {
         }
     }
 
-    /// Quiescent, unpaired, in the served source's namespace.
+    /// Describes a quiescent, unpaired provider in the served source's namespace.
     fn describe(&self, configuration: &serde_json::Value) -> Result<BootstrapOutputDescription> {
         self.metadata().configuration.validate(configuration)?;
         PostgresBootstrapConfig::from_value(configuration)?;

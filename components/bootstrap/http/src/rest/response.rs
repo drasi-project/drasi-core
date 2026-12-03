@@ -29,7 +29,7 @@ use super::config::{ElementMappingConfig, ElementType, OperationType};
 use super::pagination;
 use drasi_http_common::template::{BootstrapItemContext, TemplateEngine};
 
-/// Extract items array from a response body using the configured items path.
+/// Extracts the items array from a response body at the configured items path.
 pub(crate) fn extract_items(body: &JsonValue, items_path: &str) -> Result<Vec<JsonValue>> {
     // Use the shared path navigator that supports bracket notation and negative indexes
     let items_value = pagination::navigate_path(body, items_path).ok_or_else(|| {
@@ -58,7 +58,7 @@ pub(crate) enum MappedChange {
     Delete { metadata: ElementMetadata },
 }
 
-/// Map a list of items to Drasi graph elements using the configured mappings.
+/// Maps a list of items to Drasi graph elements with the configured mappings.
 #[cfg(test)]
 pub(crate) fn map_items_to_elements(
     items: &[JsonValue],
@@ -69,7 +69,7 @@ pub(crate) fn map_items_to_elements(
     mapped_items(items, mappings, source_id, engine).collect()
 }
 
-/// Map one item at a time so bounded snapshot consumers can apply backpressure.
+/// Maps one item at a time so bounded snapshot readers can apply backpressure.
 pub(crate) fn mapped_items<'a>(
     items: &'a [JsonValue],
     mappings: &'a [ElementMappingConfig],
@@ -89,7 +89,7 @@ pub(crate) fn mapped_items<'a>(
     })
 }
 
-/// Map a single item to a `MappedChange`.
+/// Maps a single item to a [`MappedChange`].
 fn map_single_item(
     context: &BootstrapItemContext,
     mapping: &ElementMappingConfig,
@@ -191,7 +191,7 @@ fn map_single_item(
     })
 }
 
-/// Convert a HashMap<String, JsonValue> to ElementPropertyMap with the
+/// Converts a `HashMap<String, JsonValue>` to an `ElementPropertyMap` with the
 /// shared converter (`ElementValue::from_external_json`): large unsigned
 /// integers stay exact, and a value it cannot convert is an error rather than
 /// a silently dropped property.
@@ -351,7 +351,7 @@ mod tests {
 }
 
 /// One XML document reaches templates as the same value whether it arrives
-/// as a webhook body or a bootstrap response (HTA-14).
+/// as a webhook body or a bootstrap response.
 #[cfg(test)]
 mod parity_tests {
     use drasi_http_common::content::{parse_content, ContentType};

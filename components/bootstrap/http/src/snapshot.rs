@@ -32,7 +32,7 @@ pub struct HttpBootstrapProvider {
 }
 
 impl HttpBootstrapProvider {
-    /// A provider emitting `served`'s namespace and stream, selecting only
+    /// Creates a provider emitting in `served`'s namespace and stream, selecting only
     /// elements whose labels the query declared (`labels`, `None` = all)
     /// within the configured labels.
     pub fn new(
@@ -57,7 +57,7 @@ impl HttpBootstrapProvider {
     }
 }
 
-/// Whether the query's declared labels select a mapped change. The configured
+/// Returns whether the query's declared labels select a mapped change. The configured
 /// labels already bounded what the reader produced.
 pub(crate) fn requested(labels: Option<&BootstrapLabels>, change: &SourceChange) -> bool {
     let Some(labels) = labels else {

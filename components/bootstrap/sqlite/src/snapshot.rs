@@ -61,7 +61,7 @@ impl SqliteBootstrapProvider {
         })
     }
 
-    /// Read only the configured tables whose label (the table name) the query
+    /// Reads only the configured tables whose label (the table name) the query
     /// declares; `None` reads every configured table.
     pub fn with_labels(mut self, labels: Option<BootstrapLabels>) -> Self {
         self.labels = labels;
