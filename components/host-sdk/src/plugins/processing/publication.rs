@@ -128,9 +128,8 @@ pub(super) async fn drive(
     .await
 }
 
-// INVARIANT: the plugin's callback table was validated to have this entry when it was
-// bound, and the request service never completes successfully.
-#[allow(clippy::expect_used, clippy::unreachable)]
+// INVARIANT: the request service never completes successfully.
+#[allow(clippy::unreachable)]
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn drive_inner(
     owner: &Transaction,
@@ -151,15 +150,15 @@ pub(super) async fn drive_inner(
         let operation = {
             let mut raw = abi::OperationHandle::null();
             let table = scope.table();
+            let begin = work.0.begin.ok_or_else(|| {
+                operation_error(anyhow::anyhow!(
+                    "plugin callback table lacks an entry it was validated to have"
+                ))
+            })?;
             // SAFETY: a successful request returned this operation handle, and this side owns
             // it.
             unsafe {
-                take_status(work.0.begin.expect("validated")(
-                    work.0.context,
-                    &table,
-                    &mut raw,
-                ))
-                .map_err(operation_error)?;
+                take_status(begin(work.0.context, &table, &mut raw)).map_err(operation_error)?;
                 OperationFuture::new(raw).map_err(operation_error)?
             }
         };
