@@ -54,7 +54,6 @@ mod reaction_delivery;
 mod specification;
 mod topology;
 pub use controller::reconcile::{DesiredMutation, ReconciliationPreview, ReconciliationReport};
-pub(crate) use specification::{ComponentUpdateExecution, ConstructionBindings};
 pub use specification::{
     ComponentCreationError, ComponentFactory, ComponentSpecification, ComponentUpdateContext,
     ConfigurationField, ConfigurationResolver, ConfigurationResolverResource, ConfigurationSchema,
@@ -63,6 +62,7 @@ pub use specification::{
     PortFormatCatalogue, PortPrimaries, ResourceCleanup, ResourceConstructor, ResourceHandle,
     ResourceOwnership, ResourceRequirement, ResourceRole, ResourceSpecification, PORT_FORMATS_KEY,
 };
+pub(crate) use specification::{ComponentUpdateExecution, ConstructionBindings};
 pub use topology::{
     BindingToken, ComponentConstruction, DesiredComponent, DesiredPipe, DesiredRelationship,
     DesiredTopology, FactoryRegistry, TopologyBindings, DESIRED_TOPOLOGY_VERSION,
