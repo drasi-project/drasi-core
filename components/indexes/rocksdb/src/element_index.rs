@@ -21,6 +21,7 @@ use std::{
 use crate::IndexDb;
 use async_trait::async_trait;
 use bit_set::BitSet;
+use drasi_contracts::sync::RwLockExt;
 use drasi_core::hashing::SpookyHasher;
 use drasi_core::{
     interface::{
@@ -348,11 +349,11 @@ impl ElementIndex for RocksDbElementIndex {
 
     async fn set_joins(&self, joins: &[IndexJoin]) -> Result<(), IndexError> {
         let joins_by_label = index_joins_by_label(joins)?;
-        let mut join_spec_by_label = self.context.join_spec_by_label.write().map_err(|error| {
-            IndexError::other(std::io::Error::other(format!(
-                "RocksDB join configuration lock poisoned: {error}"
-            )))
-        })?;
+        let mut join_spec_by_label = self
+            .context
+            .join_spec_by_label
+            .write_checked("RocksDB join configuration")
+            .map_err(IndexError::other)?;
         join_spec_by_label.clone_from(&joins_by_label);
         Ok(())
     }
@@ -627,10 +628,10 @@ fn update_source_joins(
 ) -> Result<(), IndexError> {
     match new_element {
         StoredElement::Node(n) => {
-            let join_spec_by_label = match context.join_spec_by_label.read() {
-                Ok(joins) => joins,
-                Err(_) => return Err(IndexError::CorruptedData),
-            };
+            let join_spec_by_label = context
+                .join_spec_by_label
+                .read_checked("RocksDB join configuration")
+                .map_err(IndexError::other)?;
             for (label, joins) in join_spec_by_label.iter() {
                 if !n.metadata.labels.contains(label) {
                     continue;
@@ -779,10 +780,10 @@ fn delete_source_joins(
 ) -> Result<(), IndexError> {
     match old_element {
         StoredElement::Node(n) => {
-            let join_spec_by_label = match context.join_spec_by_label.read() {
-                Ok(joins) => joins,
-                Err(_) => return Err(IndexError::CorruptedData),
-            };
+            let join_spec_by_label = context
+                .join_spec_by_label
+                .read_checked("RocksDB join configuration")
+                .map_err(IndexError::other)?;
             for (label, joins) in join_spec_by_label.iter() {
                 if !n.metadata.labels.contains(label) {
                     continue;

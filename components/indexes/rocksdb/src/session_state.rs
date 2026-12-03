@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use drasi_contracts::sync::MutexExt;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::IndexDb;
@@ -130,8 +131,8 @@ impl RocksDbSessionState {
     pub(crate) fn begin(&self) -> Result<(), IndexError> {
         let mut guard = self
             .inner
-            .lock()
-            .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+            .lock_checked("RocksDB session state")
+            .map_err(IndexError::other)?;
 
         if guard.depth > 0 {
             guard.depth += 1;
@@ -170,8 +171,8 @@ impl RocksDbSessionState {
     pub(crate) fn commit(&self) -> Result<(), IndexError> {
         let mut guard = self
             .inner
-            .lock()
-            .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+            .lock_checked("RocksDB session state")
+            .map_err(IndexError::other)?;
 
         match guard.depth {
             0 => Err(IndexError::other(SessionStateError(
@@ -208,8 +209,8 @@ impl RocksDbSessionState {
     pub(crate) fn rollback(&self) -> Result<(), IndexError> {
         let mut guard = self
             .inner
-            .lock()
-            .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+            .lock_checked("RocksDB session state")
+            .map_err(IndexError::other)?;
 
         if guard.depth == 0 {
             return Ok(());
@@ -225,8 +226,8 @@ impl RocksDbSessionState {
     /// Lock the session inner state. Private; crate-level callers use `with_txn()`.
     fn lock(&self) -> Result<MutexGuard<'_, SessionInner>, IndexError> {
         self.inner
-            .lock()
-            .map_err(|e| IndexError::other(PoisonError(e.to_string())))
+            .lock_checked("RocksDB session state")
+            .map_err(IndexError::other)
     }
 
     /// Whether a session transaction is currently open.
@@ -310,10 +311,7 @@ impl Drop for RocksDbSessionState {
         // Drop must never panic (panic-in-Drop can double-panic and abort the
         // process, and would skip the cleanup below — which for RocksDB is
         // load-bearing for the 'static transmute safety invariant).
-        let inner = match self.inner.get_mut() {
-            Ok(inner) => inner,
-            Err(poisoned) => poisoned.into_inner(),
-        };
+        let inner = self.inner.get_mut_recover();
 
         if inner.depth > 0 {
             log::warn!(
@@ -365,17 +363,6 @@ impl SessionControl for RocksDbSessionControl {
         self.state.rollback()
     }
 }
-
-#[derive(Debug)]
-struct PoisonError(String);
-
-impl std::fmt::Display for PoisonError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "mutex poisoned: {}", self.0)
-    }
-}
-
-impl std::error::Error for PoisonError {}
 
 #[derive(Debug)]
 struct SessionStateError(String);

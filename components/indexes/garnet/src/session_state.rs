@@ -18,6 +18,7 @@ use std::{
 };
 
 use async_trait::async_trait;
+use drasi_contracts::sync::MutexExt;
 use drasi_core::interface::{IndexError, SessionControl};
 use redis::{aio::MultiplexedConnection, Pipeline, ToRedisArgs};
 
@@ -503,8 +504,8 @@ impl GarnetSessionState {
     pub(crate) fn begin(&self) -> Result<(), IndexError> {
         let mut guard = self
             .inner
-            .lock()
-            .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+            .lock_checked("Garnet session state")
+            .map_err(IndexError::other)?;
 
         if guard.depth > 0 {
             guard.depth += 1;
@@ -536,8 +537,8 @@ impl GarnetSessionState {
         let mut buffer = {
             let mut guard = self
                 .inner
-                .lock()
-                .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+                .lock_checked("Garnet session state")
+                .map_err(IndexError::other)?;
 
             match guard.depth {
                 0 => {
@@ -587,8 +588,8 @@ impl GarnetSessionState {
     pub(crate) fn rollback(&self) -> Result<(), IndexError> {
         let mut guard = self
             .inner
-            .lock()
-            .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+            .lock_checked("Garnet session state")
+            .map_err(IndexError::other)?;
 
         if guard.depth == 0 {
             return Ok(());
@@ -608,8 +609,8 @@ impl GarnetSessionState {
     /// `guard.is_some()`, etc. directly.
     pub(crate) fn lock(&self) -> Result<MutexGuard<'_, SessionInner>, IndexError> {
         self.inner
-            .lock()
-            .map_err(|e| IndexError::other(PoisonError(e.to_string())))
+            .lock_checked("Garnet session state")
+            .map_err(IndexError::other)
     }
 
     /// Runs `f` against the active session buffer.
@@ -644,8 +645,10 @@ impl GarnetSessionState {
 impl Drop for GarnetSessionState {
     fn drop(&mut self) {
         // Drop must never panic (panic-in-Drop can double-panic and abort the
-        // process). Use get_mut() since &mut self guarantees exclusive access.
-        if let Ok(inner) = self.inner.get_mut() {
+        // process). Use get_mut() since &mut self guarantees exclusive access;
+        // a poisoned lock is recovered so the buffer is still discarded.
+        {
+            let inner = self.inner.get_mut_recover();
             if inner.depth > 0 {
                 log::warn!(
                     "GarnetSessionState dropped with depth {} — rolling back",
@@ -691,17 +694,6 @@ impl SessionControl for GarnetSessionControl {
         self.state.rollback()
     }
 }
-
-#[derive(Debug)]
-struct PoisonError(String);
-
-impl std::fmt::Display for PoisonError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "mutex poisoned: {}", self.0)
-    }
-}
-
-impl std::error::Error for PoisonError {}
 
 #[derive(Debug)]
 struct SessionStateError(String);
