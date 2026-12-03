@@ -1,7 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! An extension symbol alone is a malformed family, never a legacy plugin.
+//! A library that exports only one plugin table is malformed, never a
+//! non-plugin library.
 
 use drasi_plugin_abi::{self as abi, bootstrap_coordination::*};
 

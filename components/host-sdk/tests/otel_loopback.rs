@@ -309,7 +309,7 @@ async fn otlp_exports_reach_the_graph_through_the_loaded_library() -> Result<()>
 
 mod durable {
     //! Durable admission and persisted projection state of the loaded OTel
-    //! library: what the legacy OTel source's WAL and state store provided.
+    //! library.
 
     use super::*;
     use async_trait::async_trait;

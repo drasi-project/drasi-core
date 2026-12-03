@@ -1,8 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Plugin presentation, build provenance and kind listings of the
-//! computation-family plugins, linked in process and loaded from a built
+//! Plugin presentation, build provenance and kind listings of the plugins,
+//! linked in process and loaded from a built
 //! library (see `make build-test-plugins`).
 
 use anyhow::Result;
@@ -99,7 +99,7 @@ fn workspace() -> PathBuf {
         .to_owned()
 }
 
-/// A staged computation-family library; see `make build-test-plugins`.
+/// A staged plugin library; see `make build-test-plugins`.
 fn staged(package: &str) -> Result<PathBuf> {
     let target = match std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from) {
         Some(path) if path.is_absolute() => path,

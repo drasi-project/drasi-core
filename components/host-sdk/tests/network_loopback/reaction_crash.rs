@@ -4,8 +4,7 @@
 //! Process-exit recovery of the HTTP and gRPC reactions over a durable QoS edge:
 //! a child process exits while the destination handles an input, a second
 //! child redelivers exactly the unacknowledged inputs, and a clean restart
-//! redelivers nothing. This is what the legacy reactions' checkpoints in the
-//! state store provided.
+//! redelivers nothing.
 
 use super::*;
 use drasi_core::graph::IndexProvider;
@@ -355,9 +354,8 @@ fn http_and_grpc_reactions_redeliver_exactly_unacknowledged_input_after_process_
 }
 
 /// A stopped reaction whose explicitly lossy journal pruned its unhandled input
-/// skips to the oldest retained input when it restarts and keeps running:
-/// what `AutoSkipGap` did for the legacy log, profiler and HTTP reactions
-/// after an outbox overflow. The skip is the pipe's, whichever Handled reaction
+/// skips to the oldest retained input when it restarts and keeps running.
+/// The skip is the pipe's, whichever Handled reaction
 /// reads it (the profiler reads only query results; the SSE reaction is
 /// acceptance-only and retains nothing for a stopped reaction).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -1,7 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Standalone CW-81 contract, not the mixed SQLite/query/non-query CW-82 profile.
+//! The scheduled-processing contract of a plugin transformer on its own
+//! (physical deadlines, wakeups and restart), not mixed with sources and queries.
 //! Run `make build-test-plugins` before this target.
 
 #[path = "../common/hooks.rs"]

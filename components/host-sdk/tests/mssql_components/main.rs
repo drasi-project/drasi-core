@@ -4,8 +4,8 @@
 //! Real SQL Server tests never skip ARM/emulation failures. Build the three
 //! matching plugin libraries, then run with Podman available.
 //!
-//! Live qualification is deferred (CW-78). The stored-procedure reaction is an
-//! external consumer with a destination cursor; its live scenarios need the
+//! The stored-procedure reaction's live scenarios are not yet qualified. It is
+//! an external delivery reaction with a destination cursor; its live scenarios need the
 //! fixture to pre-create `<schema>.drasi_delivery_progress` (and its dead-letter table) and grant the
 //! application login SELECT, INSERT, UPDATE and DELETE on it.
 
