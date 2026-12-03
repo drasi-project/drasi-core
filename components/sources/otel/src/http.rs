@@ -167,9 +167,10 @@ async fn decode<T: Message + Default>(http: &Http, request: Request) -> Result<T
 fn gunzip(compressed: &[u8], limit: usize) -> Result<Bytes, Rejection> {
     let mut output = Vec::new();
     let mut decoder = flate2::read::GzDecoder::new(compressed).take(limit as u64 + 1);
-    decoder
-        .read_to_end(&mut output)
-        .map_err(|_| Box::new(error(StatusCode::BAD_REQUEST, 3, "body is not valid gzip")))?;
+    decoder.read_to_end(&mut output).map_err(|failure| {
+        log::debug!("OTLP/HTTP body is not valid gzip: {failure}");
+        Box::new(error(StatusCode::BAD_REQUEST, 3, "body is not valid gzip"))
+    })?;
     if output.len() > limit {
         return Err(Box::new(error(
             StatusCode::PAYLOAD_TOO_LARGE,
