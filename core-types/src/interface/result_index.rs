@@ -28,41 +28,65 @@ use super::IndexError;
 /// Stored accumulator values shared by evaluators and index providers.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ValueAccumulator {
+    /// A running sum.
     Sum {
+        /// The sum.
         value: f64,
     },
+    /// A running average, kept as its sum and count.
     Avg {
+        /// The sum of the values.
         sum: f64,
+        /// The number of values.
         count: i64,
     },
+    /// A running count.
     Count {
+        /// The count.
         value: i64,
     },
+    /// A recorded time, in milliseconds since the Unix epoch.
     TimeMarker {
+        /// The time.
         timestamp: u64,
     },
+    /// A hash of an aggregation's grouping snapshot.
     Signature(u64),
+    /// The running state of a linear regression gradient (Welford's method).
     LinearGradient {
+        /// The number of points.
         count: i64,
+        /// The mean of the x values.
         mean_x: f64,
+        /// The mean of the y values.
         mean_y: f64,
+        /// The sum of squared x deviations.
         m2: f64,
+        /// The co-moment of x and y.
         cov: f64,
     },
+    /// A stored value.
     Value(ElementValue),
+    /// A stored map of values.
     Map(ElementPropertyMap),
 }
 
+/// The result index of a query: its accumulators, sorted sets and result
+/// sequence.
 pub trait ResultIndex: AccumulatorIndex + ResultSequenceCounter {}
 
+/// Accumulator state of a query, keyed by [`ResultKey`] and [`ResultOwner`].
 #[async_trait]
 pub trait AccumulatorIndex: LazySortedSetStore {
+    /// Removes every accumulator.
     async fn clear(&self) -> Result<(), IndexError>;
+    /// Returns the accumulator of a key and owner, if set.
     async fn get(
         &self,
         key: &ResultKey,
         owner: &ResultOwner,
     ) -> Result<Option<ValueAccumulator>, IndexError>;
+    /// Sets the accumulator of a key and owner, or removes it for `None`.
     async fn set(
         &self,
         key: ResultKey,
@@ -71,18 +95,24 @@ pub trait AccumulatorIndex: LazySortedSetStore {
     ) -> Result<(), IndexError>;
 }
 
+/// Counted sorted sets of numbers, used by aggregations such as `min` and
+/// `max`.
 #[async_trait]
 pub trait LazySortedSetStore: Send + Sync {
+    /// Returns the smallest value in the set greater than `value` (the smallest
+    /// value for `None`) and its count.
     async fn get_next(
         &self,
         set_id: u64,
         value: Option<OrderedFloat<f64>>,
     ) -> Result<Option<(OrderedFloat<f64>, isize)>, IndexError>;
+    /// Returns the count of `value` in the set.
     async fn get_value_count(
         &self,
         set_id: u64,
         value: OrderedFloat<f64>,
     ) -> Result<isize, IndexError>;
+    /// Adds `delta` to the count of `value` in the set.
     async fn increment_value_count(
         &self,
         set_id: u64,
@@ -91,9 +121,12 @@ pub trait LazySortedSetStore: Send + Sync {
     ) -> Result<(), IndexError>;
 }
 
+/// The last result sequence a query emitted and the source change it came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResultSequence {
+    /// The result sequence.
     pub sequence: u64,
+    /// The identifier of the source change that produced it.
     pub source_change_id: Arc<str>,
 }
 
@@ -114,26 +147,42 @@ impl Default for ResultSequence {
 /// [`CheckpointStore`](super::CheckpointStore).
 #[async_trait]
 pub trait ResultSequenceCounter: Send + Sync {
+    /// Records the sequence and the source change that produced it.
     async fn apply_sequence(&self, sequence: u64, source_change_id: &str)
         -> Result<(), IndexError>;
+    /// Returns the recorded sequence, or the default when none was recorded.
     async fn get_sequence(&self) -> Result<ResultSequence, IndexError>;
 }
 
+/// The owner of an accumulator under a [`ResultKey`]: a function or a query
+/// part.
 #[derive(Debug, Clone, PartialEq, Hash, Serialize, Deserialize)]
 pub enum ResultOwner {
+    /// The aggregating function at this position in the query.
     Function(usize),
+    /// The current grouping snapshot of this query part.
     PartCurrent(usize),
+    /// The default grouping snapshot of this query part.
     PartDefault(usize),
+    /// The transaction time this query part last evaluated an input at.
     PartTransactionTime(usize),
+    /// The real time this query part last evaluated an input at.
     PartRealtime(usize),
     /// Source-time deletion frontier; append variants to preserve existing key hashes.
     ElementTombstone,
 }
 
+/// The key of accumulator state.
+///
+/// Equality and hashing use grouping identity
+/// ([`VariableValue::eq_for_groupby`]).
 #[derive(Debug, Clone)]
 pub enum ResultKey {
+    /// The values of an aggregation's grouping keys.
     GroupBy(Arc<Vec<VariableValue>>),
+    /// The grouping hash of an input row.
     InputHash(u64),
+    /// A graph element.
     Element(ElementReference),
 }
 
@@ -195,6 +244,8 @@ impl PartialEq for ResultKey {
 }
 
 impl ResultKey {
+    /// Returns the [`GroupBy`](ResultKey::GroupBy) key of `keys` in `variables`;
+    /// a missing variable counts as null.
     pub fn groupby_from_variables(keys: &[String], variables: &QueryVariables) -> ResultKey {
         let mut grouping_keys = Vec::new();
         for key in keys.iter() {

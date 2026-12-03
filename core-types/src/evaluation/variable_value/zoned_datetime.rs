@@ -22,6 +22,7 @@ use core::fmt::{self, Display};
 use serde::{Deserialize, Serialize};
 use std::hash::Hash;
 
+/// A date and time with a UTC offset and, when known, its IANA time-zone name.
 #[derive(Debug, Clone, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub struct ZonedDateTime {
     datetime: DateTime<FixedOffset>,
@@ -29,6 +30,7 @@ pub struct ZonedDateTime {
 }
 
 impl ZonedDateTime {
+    /// Returns a date and time with an optional time-zone name.
     pub fn new(datetime: DateTime<FixedOffset>, timezone_name: Option<String>) -> Self {
         ZonedDateTime {
             datetime,
@@ -36,6 +38,11 @@ impl ZonedDateTime {
         }
     }
 
+    /// Returns the UTC date and time of a Unix timestamp in milliseconds.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the timestamp is outside the range `chrono` can represent.
     pub fn from_epoch_millis(epoch_millis: i64) -> Self {
         let offset = *UTC_FIXED_OFFSET;
         let datetime = offset.timestamp_millis_opt(epoch_millis).unwrap();
@@ -45,6 +52,15 @@ impl ZonedDateTime {
         }
     }
 
+    /// Parses an ISO 8601 date and time, optionally followed by an IANA time-zone
+    /// name in brackets (`2015-07-21T21:40:32[Europe/London]`).
+    ///
+    /// Without a bracketed zone the result is normalized to UTC.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EvaluationError::FormatError`] when the text is not a valid date
+    /// and time, names an unknown zone, or names a local time the zone skips.
     pub fn from_string(input: &str) -> Result<Self, EvaluationError> {
         if let Some(bracket_pos) = input.find('[') {
             let base_str = &input[..bracket_pos];
@@ -113,10 +129,12 @@ impl ZonedDateTime {
         }
     }
 
+    /// Returns the date and time with its UTC offset.
     pub fn datetime(&self) -> &DateTime<FixedOffset> {
         &self.datetime
     }
 
+    /// Returns the IANA time-zone name, when the value was created with one.
     pub fn timezone_name(&self) -> &Option<String> {
         &self.timezone_name
     }

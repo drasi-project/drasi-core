@@ -14,20 +14,27 @@
 
 use crate::models::ElementTimestamp;
 
+/// A time range for reading archived element versions.
 #[derive(Debug, Clone, Hash, Eq, PartialEq)]
 pub struct TimestampRange<T> {
+    /// The start of the range.
     pub from: TimestampBound<T>,
+    /// The end time of the range.
     pub to: ElementTimestamp,
 }
 
+/// The start of a [`TimestampRange`].
 #[derive(Debug, Clone, Hash, Eq, PartialEq)]
 pub enum TimestampBound<T> {
+    /// Starts from the version current at this time, which may be earlier.
     StartFromPrevious(T),
+    /// Starts at this time.
     Included(T),
 }
 
 impl<T> TimestampBound<T> {
     // &TimestampBound<T> -> TimestampBound<&T>
+    /// Returns a bound borrowing the timestamp.
     pub fn as_ref(&self) -> TimestampBound<&T> {
         match *self {
             TimestampBound::StartFromPrevious(ref t) => TimestampBound::StartFromPrevious(t),
@@ -36,6 +43,7 @@ impl<T> TimestampBound<T> {
     }
 
     // &mut TimestampBound<T> -> TimestampBound<&mut T>
+    /// Returns a bound borrowing the timestamp mutably.
     pub fn as_mut(&mut self) -> TimestampBound<&mut T> {
         match *self {
             TimestampBound::StartFromPrevious(ref mut t) => TimestampBound::StartFromPrevious(t),
@@ -43,6 +51,7 @@ impl<T> TimestampBound<T> {
         }
     }
 
+    /// Returns the bound's timestamp.
     pub fn timestamp(&self) -> &T {
         match self {
             TimestampBound::StartFromPrevious(t) => t,
@@ -52,6 +61,7 @@ impl<T> TimestampBound<T> {
 }
 
 impl<T: Clone> TimestampBound<&T> {
+    /// Returns a bound owning a clone of the timestamp.
     pub fn cloned(self) -> TimestampBound<T> {
         match self {
             TimestampBound::StartFromPrevious(t) => TimestampBound::StartFromPrevious(t.clone()),

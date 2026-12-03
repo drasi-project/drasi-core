@@ -19,6 +19,10 @@ use core::hash::{Hash, Hasher};
 use serde::de::{self, Deserialize, Deserializer, Visitor};
 use serde_json::Number;
 
+/// A 64-bit floating-point number.
+///
+/// Values made from text or JSON are finite; `From` conversions keep any
+/// `f64`, including non-finite values.
 #[derive(Clone, Default)]
 pub struct Float {
     value: f64,
@@ -91,12 +95,12 @@ impl Hash for Float {
 }
 
 impl Float {
-    /// Return the exact IEEE-754 representation, including nonfinite values and signed zero.
+    /// Returns the exact IEEE-754 bits, including non-finite values and signed zero.
     pub fn to_bits(&self) -> u64 {
         self.value.to_bits()
     }
 
-    /// Convert an integral float without rounding or saturating at an integer boundary.
+    /// Converts an integral float without rounding or saturating at an integer boundary.
     pub(super) fn as_integer_exact(&self) -> Option<Integer> {
         let value = self.value;
         if value.fract() != 0.0 {
@@ -119,11 +123,13 @@ impl Float {
         self == other || self.value.to_bits() == other.value.to_bits()
     }
 
+    /// Returns whether the value is finite.
     #[inline]
     pub fn is_f64(&self) -> bool {
         self.value.is_finite()
     }
 
+    /// Returns the value if it is finite.
     pub fn as_f64(&self) -> Option<f64> {
         match self.value {
             n if n.is_finite() => Some(n),
@@ -131,6 +137,7 @@ impl Float {
         }
     }
 
+    /// Returns a float for a finite `f`, otherwise `None`.
     #[inline]
     pub fn from_f64(f: f64) -> Option<Float> {
         if f.is_finite() {
@@ -140,6 +147,7 @@ impl Float {
         }
     }
 
+    /// Returns a float for a finite `f`, otherwise `None`.
     #[inline]
     pub fn from_f32(f: f32) -> Option<Float> {
         if f.is_finite() {

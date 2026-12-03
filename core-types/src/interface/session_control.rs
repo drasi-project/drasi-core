@@ -25,13 +25,13 @@ use super::IndexError;
 /// Session state lives inside backend implementations, shared via `Arc`.
 #[async_trait]
 pub trait SessionControl: Send + Sync {
-    /// Begin a new session-scoped transaction.
+    /// Begins a new session-scoped transaction.
     async fn begin(&self) -> Result<(), IndexError>;
 
-    /// Commit the current session-scoped transaction.
+    /// Commits the current session-scoped transaction.
     async fn commit(&self) -> Result<(), IndexError>;
 
-    /// Roll back the current session-scoped transaction.
+    /// Rolls back the current session-scoped transaction.
     ///
     /// This is synchronous to be safe for use in `Drop` implementations.
     /// Returns an error if the rollback itself fails (e.g., mutex poisoned).
@@ -70,7 +70,7 @@ pub struct SessionGuard {
 }
 
 impl SessionGuard {
-    /// Begin a new session, returning an RAII guard.
+    /// Begins a new session, returning an RAII guard.
     ///
     /// Calls `control.begin()` and returns a guard that will automatically
     /// roll back on drop unless `commit()` is called.
@@ -82,7 +82,7 @@ impl SessionGuard {
         })
     }
 
-    /// Commit the session-scoped transaction.
+    /// Commits the session-scoped transaction.
     ///
     /// Marks the guard as committed so that `Drop` will not roll back.
     /// The committed flag is set only after a successful commit — if

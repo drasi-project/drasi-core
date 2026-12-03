@@ -17,6 +17,8 @@ use core::fmt::{self, Display};
 use std::hash::Hash;
 use std::ops;
 
+/// A duration: an exact time span plus calendar years and months, whose length
+/// depends on the date they are added to.
 #[derive(Clone, Eq, Hash, PartialEq)]
 pub struct Duration {
     duration: ChronoDuration,
@@ -60,6 +62,7 @@ impl ops::Sub<Duration> for Duration {
 }
 
 impl Duration {
+    /// Returns a duration of an exact span plus calendar years and months.
     pub fn new(duration: ChronoDuration, year: i64, month: i64) -> Self {
         Duration {
             duration,
@@ -68,14 +71,17 @@ impl Duration {
         }
     }
 
+    /// Returns the exact time span.
     pub fn duration(&self) -> &ChronoDuration {
         &self.duration
     }
 
+    /// Returns the calendar years.
     pub fn year(&self) -> &i64 {
         &self.year
     }
 
+    /// Returns the calendar months.
     pub fn month(&self) -> &i64 {
         &self.month
     }

@@ -21,7 +21,8 @@
 //!
 //! # Architecture
 //!
-//! - [`SourceSchema`] — per-source schema reported by `Source::describe_schema()`
+//! - [`SourceSchema`] — per-source schema a source reports through
+//!   `drasi_contracts::SourceSchemaReader::describe_schema`
 //! - [`GraphSchema`] — merged view across all sources and queries (used by inspection APIs)
 //! - [`normalize_table_label`] — utility for deriving node labels from qualified table names
 
@@ -30,14 +31,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Best-effort schema information reported by a source.
 ///
-/// Sources may return this from `Source::describe_schema()` so higher layers
+/// Sources return it from `drasi_contracts::SourceSchemaReader` so higher layers
 /// (such as inspection APIs or MCP adapters) can understand the graph shape
 /// without reverse-engineering source-specific configuration.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceSchema {
+    /// The node labels the source produces.
     #[serde(default)]
     pub nodes: Vec<NodeSchema>,
+    /// The relation labels the source produces.
     #[serde(default)]
     pub relations: Vec<RelationSchema>,
 }
@@ -52,12 +55,15 @@ impl SourceSchema {
 /// Schema for a single node label.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct NodeSchema {
+    /// The node label.
     pub label: String,
+    /// The node's known properties.
     #[serde(default)]
     pub properties: Vec<PropertySchema>,
 }
 
 impl NodeSchema {
+    /// Returns a node schema with no properties.
     pub fn new(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
@@ -66,20 +72,25 @@ impl NodeSchema {
     }
 }
 
-/// Schema for a single relationship label.
+/// Schema for a single relation label.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct RelationSchema {
+    /// The relation label.
     pub label: String,
+    /// The label of the relation's start node, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
+    /// The label of the relation's end node, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
+    /// The relation's known properties.
     #[serde(default)]
     pub properties: Vec<PropertySchema>,
 }
 
 impl RelationSchema {
+    /// Returns a relation schema with unknown ends and no properties.
     pub fn new(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
@@ -94,14 +105,18 @@ impl RelationSchema {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct PropertySchema {
+    /// The property name.
     pub name: String,
+    /// The property's type, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_type: Option<PropertyType>,
+    /// A description of the property, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
 }
 
 impl PropertySchema {
+    /// Returns a property schema with unknown type and no description.
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -115,28 +130,40 @@ impl PropertySchema {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum PropertyType {
+    /// Text.
     String,
+    /// An integer.
     Integer,
+    /// A floating-point number.
     Float,
+    /// A boolean.
     Boolean,
+    /// A date or time.
     Timestamp,
+    /// Structured JSON data.
     Json,
 }
 
-/// Merged graph schema used by inspection APIs and future MCP tools.
+/// The merged graph schema of every source and query, used by inspection APIs.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct GraphSchema {
+    /// The node schemas, by label.
     #[serde(default)]
     pub nodes: BTreeMap<String, GraphNodeSchema>,
+    /// The relation schemas, by label.
     #[serde(default)]
     pub relations: BTreeMap<String, GraphRelationSchema>,
+    /// The sources that could not describe their schema.
     #[serde(default)]
     pub sources_without_schema: BTreeSet<crate::ComponentId>,
 }
 
 impl GraphSchema {
-    /// Merge a source-provided schema into the aggregate graph view.
+    /// Merges a source's schema into the merged view.
+    ///
+    /// Properties merge by name, keeping the first known type and description;
+    /// a relation keeps the first reported `from` and `to`.
     pub fn merge_source_schema(&mut self, source_id: &crate::ComponentId, schema: &SourceSchema) {
         for node in &schema.nodes {
             let entry = self.nodes.entry(node.label.clone()).or_default();
@@ -169,7 +196,7 @@ impl GraphSchema {
         }
     }
 
-    /// Mark node labels as being referenced by a query.
+    /// Records that a query references these node labels.
     pub fn mark_queried_nodes<'a, I>(&mut self, labels: I, query_id: &crate::ComponentId)
     where
         I: IntoIterator<Item = &'a str>,
@@ -180,7 +207,7 @@ impl GraphSchema {
         }
     }
 
-    /// Mark relationship labels as being referenced by a query.
+    /// Records that a query references these relation labels.
     pub fn mark_queried_relations<'a, I>(&mut self, labels: I, query_id: &crate::ComponentId)
     where
         I: IntoIterator<Item = &'a str>,
@@ -191,7 +218,7 @@ impl GraphSchema {
         }
     }
 
-    /// Record a source that exists but could not describe its schema.
+    /// Records a source that exists but could not describe its schema.
     pub fn record_source_without_schema(&mut self, source_id: &crate::ComponentId) {
         self.sources_without_schema.insert(source_id.clone());
     }
@@ -201,26 +228,34 @@ impl GraphSchema {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct GraphNodeSchema {
+    /// The sources that produce the label.
     #[serde(default)]
     pub sources: BTreeSet<crate::ComponentId>,
+    /// The queries that reference the label.
     #[serde(default)]
     pub queried_by: BTreeSet<crate::ComponentId>,
+    /// The label's known properties, merged across sources and sorted by name.
     #[serde(default)]
     pub properties: Vec<PropertySchema>,
 }
 
-/// Aggregated relationship schema across one or more sources.
+/// Aggregated relation schema across one or more sources.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct GraphRelationSchema {
+    /// The sources that produce the label.
     #[serde(default)]
     pub sources: BTreeSet<crate::ComponentId>,
+    /// The queries that reference the label.
     #[serde(default)]
     pub queried_by: BTreeSet<crate::ComponentId>,
+    /// The label of the relation's start node, as first reported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
+    /// The label of the relation's end node, as first reported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
+    /// The label's known properties, merged across sources and sorted by name.
     #[serde(default)]
     pub properties: Vec<PropertySchema>,
 }
@@ -242,7 +277,7 @@ fn merge_properties(target: &mut Vec<PropertySchema>, incoming: &[PropertySchema
     target.sort_by(|a, b| a.name.cmp(&b.name));
 }
 
-/// Strip an optional schema prefix from a qualified table name to derive a node label.
+/// Returns the node label of a table name, without its schema prefix.
 ///
 /// For example, `"public.users"` becomes `"users"` and `"orders"` stays `"orders"`.
 /// This is used by database sources (Postgres, MSSQL) when converting configured

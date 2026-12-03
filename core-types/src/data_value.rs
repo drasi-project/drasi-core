@@ -40,18 +40,25 @@ use crate::{
 /// A value that cannot be converted to or from [`DataValue`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash, thiserror::Error)]
 pub enum DataValueError {
+    /// The integer fits neither `u64` nor `i64`.
     #[error("invalid query integer")]
     InvalidInteger,
+    /// The UTC offset is out of range.
     #[error("invalid fixed offset")]
     InvalidFixedOffset,
+    /// The duration's nanosecond remainder is not below one second.
     #[error("invalid duration remainder")]
     InvalidDurationRemainder,
+    /// The duration does not fit a [`chrono::Duration`].
     #[error("duration is out of range")]
     DurationOutOfRange,
+    /// The binary operator tag is unknown.
     #[error("invalid binary expression tag")]
     InvalidBinaryTag(u8),
+    /// The unary operator tag is unknown.
     #[error("invalid unary expression tag")]
     InvalidUnaryTag(u8),
+    /// The function position does not fit `usize` on this platform.
     #[error("function position {0} does not fit this platform")]
     PositionOutOfRange(u64),
 }
@@ -62,39 +69,64 @@ pub enum DataValueError {
 /// `Signed`. `Float` holds [`Float::to_bits`] verbatim.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DataValue {
+    /// The null value.
     Null,
+    /// A boolean.
     Bool(bool),
+    /// A negative integer.
     Signed(i64),
+    /// A non-negative integer.
     Unsigned(u64),
     /// Raw IEEE-754 bits, including signed zero, infinities and NaN payloads.
     Float(u64),
+    /// A string.
     String(String),
+    /// A list of values.
     List(Vec<DataValue>),
+    /// A map from keys to values.
     Object(BTreeMap<String, DataValue>),
+    /// A calendar date.
     Date(NaiveDate),
+    /// A time of day without a time zone.
     LocalTime(NaiveTime),
     /// Local time and its offset in seconds east of UTC.
     ZonedTime(NaiveTime, i32),
+    /// A date and time without a time zone.
     LocalDateTime(NaiveDateTime),
     /// Instant plus the optional original timezone name.
     ZonedDateTime(DateTime<FixedOffset>, Option<String>),
+    /// A duration: an exact part and calendar years and months.
     Duration {
+        /// Whole seconds of the exact part.
         seconds: i64,
+        /// Nanosecond remainder of the exact part, below one second in magnitude.
         nanos: i32,
+        /// Calendar years.
         years: i64,
+        /// Calendar months.
         months: i64,
     },
     /// List range bounds; `None` is unbounded.
     Range(Option<i64>, Option<i64>),
+    /// A graph element.
     Element(Element),
+    /// The metadata of a graph element.
     Metadata(ElementMetadata),
+    /// A reference to a graph element.
     Reference(ElementReference),
+    /// An unevaluated query expression.
     Expression(DataExpression),
+    /// A result that is not available yet (see [`VariableValue::Awaiting`]).
     Awaiting,
 }
 
 impl DataValue {
-    /// Convert a query value into its lossless data form.
+    /// Converts a query value into its lossless data form.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DataValueError::InvalidInteger`] for an integer that fits
+    /// neither `u64` nor `i64`.
     pub fn encode(value: &VariableValue) -> Result<Self, DataValueError> {
         Ok(match value {
             VariableValue::Null => Self::Null,
@@ -142,7 +174,12 @@ impl DataValue {
         })
     }
 
-    /// Rebuild the query value, rejecting values that no valid query value can hold.
+    /// Rebuilds the query value.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`DataValueError`] for data no valid query value can hold: an
+    /// out-of-range offset or duration, or an unknown expression tag.
     pub fn decode(self) -> Result<VariableValue, DataValueError> {
         Ok(match self {
             Self::Null => VariableValue::Null,
@@ -215,7 +252,11 @@ impl TryFrom<DataValue> for VariableValue {
     }
 }
 
-/// Convert a named set of query values, such as a result row or property map.
+/// Converts a named set of query values, such as a result row or property map.
+///
+/// # Errors
+///
+/// Returns the first value's [`DataValueError`], as [`DataValue::encode`].
 pub fn encode_variables<K: AsRef<str>>(
     values: &BTreeMap<K, VariableValue>,
 ) -> Result<BTreeMap<String, DataValue>, DataValueError> {
@@ -225,7 +266,11 @@ pub fn encode_variables<K: AsRef<str>>(
         .collect()
 }
 
-/// Rebuild a named set of query values encoded by [`encode_variables`].
+/// Rebuilds a named set of query values encoded by [`encode_variables`].
+///
+/// # Errors
+///
+/// Returns the first value's [`DataValueError`], as [`DataValue::decode`].
 pub fn decode_variables<K: From<String> + Ord>(
     values: BTreeMap<String, DataValue>,
 ) -> Result<BTreeMap<K, VariableValue>, DataValueError> {
@@ -238,6 +283,7 @@ pub fn decode_variables<K: From<String> + Ord>(
 /// Data form of a query AST expression carried by an expression-valued result.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DataExpression {
+    /// A unary expression.
     Unary(DataUnary),
     /// Operator tag and both operands. Tags 0..=19 are And, Or, Eq, Ne, Lt, Le, Gt, Ge,
     /// In, Add, Subtract, Multiply, Divide, Modulo, Exponent, HasLabel, Index,
@@ -245,13 +291,19 @@ pub enum DataExpression {
     Binary(u8, Box<DataExpression>, Box<DataExpression>),
     /// Function name, arguments and the function's position in the query.
     Function(String, Vec<DataExpression>, u64),
+    /// A `CASE` expression: optional subject, `WHEN`/`THEN` pairs and optional
+    /// `ELSE`.
     Case(
         Option<Box<DataExpression>>,
         Vec<(DataExpression, DataExpression)>,
         Option<Box<DataExpression>>,
     ),
+    /// A list expression.
     List(Vec<DataExpression>),
+    /// A map expression.
     Object(BTreeMap<String, DataExpression>),
+    /// A list comprehension: item name, source list, optional filter and optional
+    /// mapping.
     Iterator(
         String,
         Box<DataExpression>,
@@ -265,32 +317,52 @@ pub enum DataExpression {
 pub enum DataUnary {
     /// Tag 0 `Not`, 1 `Exists`, 2 `IsNull`, 3 `IsNotNull`.
     Operator(u8, Box<DataExpression>),
+    /// A literal.
     Literal(DataLiteral),
+    /// A property of a named variable: variable name and property key.
     Property(String, String),
+    /// A property of an expression's value: the expression and property key.
     ExpressionProperty(Box<DataExpression>, String),
+    /// A query parameter by name.
     Parameter(String),
+    /// An identifier.
     Identifier(String),
+    /// A named variable and the expression that defines it.
     Variable(String, Box<DataExpression>),
+    /// An expression and its alias.
     Alias(Box<DataExpression>, String),
+    /// A list range with optional start and end expressions.
     Range(Option<Box<DataExpression>>, Option<Box<DataExpression>>),
 }
 
 /// Data form of a query AST literal.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DataLiteral {
+    /// An integer literal.
     Integer(i64),
     /// Raw IEEE-754 bits of the real literal.
     Real(u64),
+    /// A boolean literal.
     Boolean(bool),
+    /// A text literal.
     Text(String),
+    /// A date literal, as written.
     Date(String),
+    /// A local time literal, as written.
     LocalTime(String),
+    /// A zoned time literal, as written.
     ZonedTime(String),
+    /// A local date-time literal, as written.
     LocalDateTime(String),
+    /// A zoned date-time literal, as written.
     ZonedDateTime(String),
+    /// A duration literal, as written.
     Duration(String),
+    /// A map literal.
     Object(Vec<(String, DataLiteral)>),
+    /// An expression literal.
     Expression(Box<DataExpression>),
+    /// The null literal.
     Null,
 }
 
@@ -327,7 +399,7 @@ macro_rules! binary_from {
 }
 
 impl DataExpression {
-    /// Convert a query expression into its data form.
+    /// Converts a query expression into its data form.
     pub fn encode(value: &Expression) -> Self {
         match value {
             Expression::UnaryExpression(value) => Self::Unary(DataUnary::encode(value)),
@@ -372,7 +444,12 @@ impl DataExpression {
         }
     }
 
-    /// Rebuild the query expression, rejecting unknown operator tags.
+    /// Rebuilds the query expression.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`DataValueError`] for an unknown operator tag or a function
+    /// position that does not fit `usize`.
     pub fn decode(self) -> Result<Expression, DataValueError> {
         Ok(match self {
             Self::Unary(value) => Expression::UnaryExpression(value.decode()?),

@@ -17,7 +17,9 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FailureMode {
+    /// The process restarts.
     ProcessRestart,
+    /// The machine loses power.
     PowerLoss,
     /// Permanent loss of the local machine or storage, not just a process restart.
     StorageLoss,
@@ -27,9 +29,12 @@ pub enum FailureMode {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FailureSurvival {
+    /// No declaration either way.
     #[default]
     Unknown,
+    /// The data may be lost.
     NotGuaranteed,
+    /// The data survives.
     Guaranteed,
 }
 
@@ -49,36 +54,44 @@ impl FailureSurvival {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StorageDurability {
+    /// Whether committed data survives a process restart.
     pub process_restart: FailureSurvival,
+    /// Whether committed data survives power loss.
     pub power_loss: FailureSurvival,
+    /// Whether committed data survives loss of the local storage.
     pub storage_loss: FailureSurvival,
 }
 
 impl StorageDurability {
+    /// No declaration for any failure.
     pub const UNKNOWN: Self = Self {
         process_restart: FailureSurvival::Unknown,
         power_loss: FailureSurvival::Unknown,
         storage_loss: FailureSurvival::Unknown,
     };
 
+    /// Survives no failure.
     pub const VOLATILE: Self = Self {
         process_restart: FailureSurvival::NotGuaranteed,
         power_loss: FailureSurvival::NotGuaranteed,
         storage_loss: FailureSurvival::NotGuaranteed,
     };
 
+    /// Survives a process restart only.
     pub const LOCAL_PROCESS_RESTART: Self = Self {
         process_restart: FailureSurvival::Guaranteed,
         power_loss: FailureSurvival::NotGuaranteed,
         storage_loss: FailureSurvival::NotGuaranteed,
     };
 
+    /// Survives a process restart and power loss, not storage loss.
     pub const LOCAL_POWER_LOSS: Self = Self {
         process_restart: FailureSurvival::Guaranteed,
         power_loss: FailureSurvival::Guaranteed,
         storage_loss: FailureSurvival::NotGuaranteed,
     };
 
+    /// Returns the declared survival of `failure`.
     pub const fn survival(self, failure: FailureMode) -> FailureSurvival {
         match failure {
             FailureMode::ProcessRestart => self.process_restart,
@@ -97,6 +110,12 @@ impl StorageDurability {
         }
     }
 
+    /// Checks that committed data is guaranteed to survive `failure`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DurabilityRequirementError`] when survival is not
+    /// [`Guaranteed`](FailureSurvival::Guaranteed), including when it is unknown.
     pub fn require(
         self,
         failure: FailureMode,
@@ -111,10 +130,13 @@ impl StorageDurability {
     }
 }
 
+/// A store does not guarantee the survival a caller requires.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("storage survival for {required:?} is {actual:?}, not guaranteed")]
 pub struct DurabilityRequirementError {
+    /// The failure the caller requires the data to survive.
     pub required: FailureMode,
+    /// The store's declared survival of that failure.
     pub actual: FailureSurvival,
 }
 

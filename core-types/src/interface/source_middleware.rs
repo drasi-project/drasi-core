@@ -20,8 +20,11 @@ use crate::models::{SourceChange, SourceMiddlewareConfig};
 
 use super::{ElementIndex, MiddlewareError, MiddlewareSetupError};
 
+/// A transform applied to a source's changes before a query evaluates them.
 #[async_trait]
 pub trait SourceMiddleware: Send + Sync {
+    /// Transforms one change into zero or more changes; `element_index` holds the
+    /// query's current elements.
     async fn process(
         &self,
         source_change: SourceChange,
@@ -29,8 +32,11 @@ pub trait SourceMiddleware: Send + Sync {
     ) -> Result<Vec<SourceChange>, MiddlewareError>;
 }
 
+/// Creates source middleware of one kind.
 pub trait SourceMiddlewareFactory: Send + Sync {
+    /// Returns the middleware kind this factory creates.
     fn name(&self) -> String;
+    /// Creates a middleware instance from its configuration.
     fn create(
         &self,
         config: &SourceMiddlewareConfig,

@@ -35,6 +35,7 @@ pub use element_value::{ElementValue, TypedElementValue};
 pub use source_change::{SourceChange, SourceChangeError};
 pub use timestamp_range::{TimestampBound, TimestampRange};
 
+/// A value that cannot be converted to the requested type.
 #[derive(Debug, Error)]
 pub struct ConversionError {}
 
@@ -44,28 +45,43 @@ impl Display for ConversionError {
     }
 }
 
+/// A source label a query subscription reads.
 #[derive(Debug, Clone)]
 pub struct QuerySourceElement {
+    /// The label, as the source names it.
     pub source_label: String,
 }
 
+/// A query's subscription to one source: the labels it reads and its
+/// middleware pipeline.
 #[derive(Debug, Clone)]
 pub struct QuerySubscription {
+    /// The source's identifier.
     pub id: Arc<str>,
+    /// The node labels the query reads from the source.
     pub nodes: Vec<QuerySourceElement>,
+    /// The relation labels the query reads from the source.
     pub relations: Vec<QuerySourceElement>,
+    /// The names of the middleware the source's changes pass through, in order.
     pub pipeline: Vec<Arc<str>>,
 }
 
+/// One side of a synthetic join: a label and the property whose value matches.
 #[derive(Debug, Hash, PartialEq, Eq, Clone, Serialize, Deserialize)]
 pub struct QueryJoinKey {
+    /// The label of the joined elements.
     pub label: String,
+    /// The property whose value the join compares.
     pub property: String,
 }
 
+/// A synthetic relation the query derives between elements whose key
+/// properties have equal values.
 #[derive(Debug, Hash, PartialEq, Eq, Clone, Serialize, Deserialize)]
 pub struct QueryJoin {
+    /// The join's name, which is the derived relation's label.
     pub id: String,
+    /// The joined labels and their key properties.
     pub keys: Vec<QueryJoinKey>,
 }
 
@@ -125,33 +141,47 @@ fn synthetic_join_identity_distinguishes_direction_sources_labels_and_separators
     );
 }
 
+/// A continuous query's definition: its text, language mode and sources.
 #[derive(Debug, Clone)]
 pub struct QueryConfig {
+    /// The query's mode, as written in its definition; nothing here interprets
+    /// it.
     pub mode: String,
+    /// The query text.
     pub query: String,
+    /// The sources the query subscribes to, its joins and middleware.
     pub sources: QuerySources,
+    /// The storage profile for the query's indexes, or the default.
     pub storage_profile: Option<String>,
 }
 
+/// The source side of a query definition.
 #[derive(Debug, Clone)]
 pub struct QuerySources {
+    /// The query's source subscriptions.
     pub subscriptions: Vec<QuerySubscription>,
+    /// The synthetic joins between source labels.
     pub joins: Vec<QueryJoin>,
+    /// The middleware the subscriptions' pipelines name.
     pub middleware: Vec<SourceMiddlewareConfig>,
 }
 
+/// The configuration of one named source middleware instance.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SourceMiddlewareConfig {
+    /// The middleware kind.
     #[serde(
         serialize_with = "serialize_arc_str",
         deserialize_with = "deserialize_arc_str"
     )]
     pub kind: Arc<str>,
+    /// The instance name pipelines refer to.
     #[serde(
         serialize_with = "serialize_arc_str",
         deserialize_with = "deserialize_arc_str"
     )]
     pub name: Arc<str>,
+    /// The kind-specific settings.
     pub config: Map<String, Value>,
 }
 
@@ -171,6 +201,7 @@ where
 }
 
 impl SourceMiddlewareConfig {
+    /// Returns a middleware configuration.
     pub fn new(kind: &str, name: &str, config: Map<String, Value>) -> Self {
         SourceMiddlewareConfig {
             kind: Arc::from(kind),

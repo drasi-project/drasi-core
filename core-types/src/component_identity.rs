@@ -10,14 +10,23 @@ use uuid::Uuid;
 /// Invalid component identity, name, or framework-owned helper key.
 #[derive(Debug, thiserror::Error)]
 pub enum ComponentIdentityError {
+    /// The text is not a UUID.
     #[error("invalid component ID {value:?}: expected a UUID, not a component name")]
     InvalidComponentId {
+        /// The rejected text.
         value: String,
+        /// Why the text is not a UUID.
         #[source]
         source: uuid::Error,
     },
+    /// The text is empty or contains whitespace or control characters.
     #[error("invalid {kind} {value:?}: expected nonempty text without whitespace or controls")]
-    InvalidIdentifier { kind: &'static str, value: String },
+    InvalidIdentifier {
+        /// What the text identifies, such as "stream identifier".
+        kind: &'static str,
+        /// The rejected text.
+        value: String,
+    },
 }
 
 fn validate_identifier(kind: &'static str, value: &str) -> Result<(), ComponentIdentityError> {
@@ -30,7 +39,7 @@ fn validate_identifier(kind: &'static str, value: &str) -> Result<(), ComponentI
     Ok(())
 }
 
-/// Immutable UUID shared by a component instance and its computation-graph node.
+/// Immutable UUID shared by a component instance and its graph node.
 ///
 /// Possessing an ID does not authorize adding a component with that identity.
 /// The owning DrasiLib applies its creation policy separately.
@@ -54,12 +63,12 @@ pub struct ComponentId {
 }
 
 impl ComponentId {
-    /// Allocate an identity for a new component, independently of its name.
+    /// Allocates an identity for a new component, independently of its name.
     pub fn generate() -> Self {
         Self::from_uuid(Uuid::new_v4())
     }
 
-    /// Preserve a supplied UUID without assigning a different identity.
+    /// Returns the identity of a supplied UUID, unchanged.
     pub fn from_uuid(uuid: Uuid) -> Self {
         Self {
             uuid,
@@ -67,10 +76,17 @@ impl ComponentId {
         }
     }
 
-    /// Identify a framework-owned helper from its owner's UUID and a fixed key.
+    /// Derives the identity of a framework-owned helper from its owner's UUID
+    /// and a fixed key.
     ///
     /// The key describes the helper's purpose, never the owner's editable name.
-    /// This does not grant permission to add the helper to a DrasiLib instance.
+    /// The same owner and key always give the same identity. This does not
+    /// grant permission to add the helper to a DrasiLib instance.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ComponentIdentityError::InvalidIdentifier`] for an empty key or
+    /// a key with whitespace or control characters.
     pub fn derive_owned(owner: &Self, key: &str) -> Result<Self, ComponentIdentityError> {
         validate_identifier("component helper key", key)?;
         let mut hash = Sha256::new();
@@ -86,7 +102,12 @@ impl ComponentId {
         Ok(Self::from_uuid(Uuid::from_bytes(bytes)))
     }
 
-    /// Parse a UUID. Component names and old string IDs are not accepted.
+    /// Parses a component ID from UUID text.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ComponentIdentityError::InvalidComponentId`] for text that is
+    /// not a UUID, such as a component name.
     pub fn try_new(value: impl Into<Arc<str>>) -> Result<Self, ComponentIdentityError> {
         let value = value.into();
         let uuid = Uuid::parse_str(&value).map_err(|source| {
@@ -98,12 +119,12 @@ impl ComponentId {
         Ok(Self::from_uuid(uuid))
     }
 
-    /// The UUID value, independent of its textual representation.
+    /// Returns the UUID, independent of its text form.
     pub const fn as_uuid(&self) -> &Uuid {
         &self.uuid
     }
 
-    /// Canonical lowercase, hyphenated UUID text.
+    /// Returns the canonical lowercase, hyphenated UUID text.
     pub fn as_str(&self) -> &str {
         &self.text
     }
@@ -159,14 +180,19 @@ impl ComponentName {
     pub const JSON_SCHEMA_PATTERN: &'static str =
         r"^[^\u0000-\u0020\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$";
 
-    /// Reject empty names, whitespace, and control characters without trimming.
+    /// Returns a validated name, without trimming.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ComponentIdentityError::InvalidIdentifier`] for an empty name
+    /// or a name with whitespace or control characters.
     pub fn try_new(value: impl Into<Arc<str>>) -> Result<Self, ComponentIdentityError> {
         let value = value.into();
         validate_identifier("component name", &value)?;
         Ok(Self(value))
     }
 
-    /// The exact validated, case-sensitive name.
+    /// Returns the exact validated, case-sensitive name.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -195,12 +221,19 @@ impl<'de> Deserialize<'de> for ComponentName {
 pub struct StreamId(Arc<str>);
 
 impl StreamId {
+    /// Returns a stream identifier.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ComponentIdentityError::InvalidIdentifier`] for empty text or text
+    /// with whitespace or control characters.
     pub fn try_new(value: impl Into<Arc<str>>) -> Result<Self, ComponentIdentityError> {
         let value = value.into();
         validate_identifier("stream identifier", &value)?;
         Ok(Self(value))
     }
 
+    /// Returns the identifier's text.
     pub fn as_str(&self) -> &str {
         &self.0
     }

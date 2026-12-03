@@ -32,35 +32,50 @@ use super::{Element, ElementMetadata, ElementReference, ElementTimestamp};
 ///   element from the properties it sets.
 #[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
 pub enum SourceChange {
+    /// Adds an element, replacing an existing version of the same identity.
     Insert {
+        /// The complete element.
         element: Element,
     },
+    /// Replaces an element with an explicitly complete new version.
     Replace {
+        /// The complete element.
         element: Element,
     },
+    /// Sets and removes properties of an element.
     Update {
+        /// The element with the properties to set.
         element: Element,
+        /// The names of the properties to remove.
         removed_properties: BTreeSet<String>,
     },
+    /// Deletes an element.
     Delete {
+        /// The deleted element's identity, labels and deletion time.
         metadata: ElementMetadata,
     },
+    /// Re-evaluates an element at a time scheduled by a future function.
     Future {
+        /// The scheduled re-evaluation.
         future_ref: FutureElementRef,
     },
 }
 
+/// A malformed [`SourceChange`].
 #[derive(Debug, Clone, Eq, PartialEq, Error)]
 pub enum SourceChangeError {
+    /// An update both sets and removes the same property.
     #[error("update of {element} both sets and removes property {property:?}")]
     ConflictingProperty {
+        /// The updated element.
         element: ElementReference,
+        /// The conflicting property.
         property: String,
     },
 }
 
 impl SourceChange {
-    /// An update that sets the element's properties and removes nothing.
+    /// Returns an update that sets the element's properties and removes nothing.
     pub fn update(element: Element) -> Self {
         SourceChange::Update {
             element,
@@ -68,7 +83,12 @@ impl SourceChange {
         }
     }
 
-    /// An update that also removes the named properties; a name may not also be set.
+    /// Returns an update that also removes the named properties.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SourceChangeError::ConflictingProperty`] when a removed name
+    /// is also set.
     pub fn update_with_removals(
         element: Element,
         removed_properties: BTreeSet<String>,
@@ -81,15 +101,19 @@ impl SourceChange {
         Ok(change)
     }
 
-    /// An explicit full replacement of the element.
+    /// Returns an explicit full replacement of the element.
     pub fn replace(element: Element) -> Self {
         SourceChange::Replace { element }
     }
 
-    /// Rejects an update that both sets and removes one property.
+    /// Checks that an update does not both set and remove one property.
     ///
     /// Deserialization and public enum construction cannot enforce this, so every
     /// admission boundary calls it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SourceChangeError::ConflictingProperty`] naming the property.
     pub fn validate(&self) -> Result<(), SourceChangeError> {
         if let SourceChange::Update {
             element,
@@ -110,6 +134,7 @@ impl SourceChange {
         Ok(())
     }
 
+    /// Returns the identity of the changed element.
     pub fn reference(&self) -> &ElementReference {
         match self {
             SourceChange::Insert { element }
@@ -120,6 +145,8 @@ impl SourceChange {
         }
     }
 
+    /// Returns the change's transaction time: the element's effective time, or a
+    /// future re-evaluation's original time.
     pub fn transaction_time(&self) -> ElementTimestamp {
         match self {
             SourceChange::Insert { element }
@@ -130,6 +157,8 @@ impl SourceChange {
         }
     }
 
+    /// Returns the change's real time: the element's effective time, or a future
+    /// re-evaluation's due time.
     pub fn realtime(&self) -> ElementTimestamp {
         match self {
             SourceChange::Insert { element }
@@ -143,15 +172,11 @@ impl SourceChange {
 
 #[cfg(test)]
 mod serde_roundtrip_tests {
-    //! T1 — codec round-trip fidelity (regression for issue #602).
-    //!
-    //! After #602, `SourceChange` payloads cross the cdylib FFI boundary as
-    //! serialized MessagePack bytes (via `rmp-serde`) instead of as reinterpreted
-    //! `repr(Rust)` opaque pointers. These tests pin the lossless round-trip that
-    //! the serialized transfer depends on. They fail to even compile against the
-    //! pre-fix code (the model types did not derive `serde`), and they exercise
-    //! edge values (`NaN`/`Infinity`) that the legacy `ElementValue -> serde_json`
-    //! projection cannot represent (it `unwrap()`s on `Number::from_f64`).
+    //! Codec round-trip fidelity. `SourceChange` payloads cross the plugin
+    //! boundary as serialized MessagePack (`rmp-serde`), never as `repr(Rust)`
+    //! pointers, so these tests pin the lossless round-trip that transfer
+    //! depends on, including edge values (`NaN`, infinities) that plain JSON
+    //! numbers cannot represent.
 
     use super::*;
     use crate::interface::FutureElementRef;

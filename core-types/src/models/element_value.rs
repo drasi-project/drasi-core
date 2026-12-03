@@ -31,29 +31,44 @@ use chrono::{DateTime, FixedOffset, NaiveDateTime};
 use ordered_float::OrderedFloat;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+/// A property value of a graph element.
 #[derive(Debug, Clone, Hash, Eq, PartialEq, Default, Serialize, Deserialize)]
 pub enum ElementValue {
+    /// The null value.
     #[default]
     Null,
+    /// A boolean.
     Bool(bool),
+    /// A floating-point number, stored by its exact bits.
     Float(#[serde(with = "float_image")] OrderedFloat<f64>),
+    /// An integer.
     Integer(i64),
+    /// A string.
     String(Arc<str>),
+    /// A list of values.
     List(Vec<ElementValue>),
+    /// A map of values.
     Object(ElementPropertyMap),
+    /// A date and time without a time zone.
     LocalDateTime(NaiveDateTime),
     // ElementValue stores zoned datetimes as fixed offsets only; optional
     // IANA timezone names from VariableValue are not represented here.
+    /// A date and time with a UTC offset.
     ZonedDateTime(DateTime<FixedOffset>),
-    /// Rich values retain their typed representation without enlarging primitive properties.
+    /// A value outside the primitive forms (such as a duration or a date),
+    /// kept in its typed form so primitive properties stay small.
     Typed(Box<TypedElementValue>),
 }
 
 impl ElementValue {
-    /// Decode the typed JSON projection, rejecting malformed typed-value envelopes.
+    /// Decodes the typed JSON projection of a value.
     ///
     /// Plain JSON construction remains available through `From`; this method
     /// additionally restores typed values produced by the JSON projection.
+    ///
+    /// # Errors
+    ///
+    /// Returns a JSON error for a malformed typed-value envelope.
     pub fn try_from_data_json(value: &serde_json::Value) -> Result<Self, serde_json::Error> {
         use serde::de::Error;
 
@@ -104,6 +119,7 @@ impl ElementValue {
 pub struct TypedElementValue(DataValue);
 
 impl TypedElementValue {
+    /// Returns the value's lossless data form.
     pub fn as_data_value(&self) -> &DataValue {
         &self.0
     }
@@ -323,7 +339,11 @@ impl ElementValue {
     /// exactly as in `From<&serde_json::Value>` (an unsigned integer above
     /// `i64::MAX` stays exact), but an object is always an object: Drasi's
     /// internal date-time envelope is never decoded from external data.
-    /// Fails only for a number no element value can hold.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError`](super::ConversionError) only for a number no
+    /// element value can hold.
     pub fn from_external_json(value: &serde_json::Value) -> Result<Self, super::ConversionError> {
         Ok(match value {
             serde_json::Value::Null => ElementValue::Null,
@@ -404,6 +424,9 @@ impl TryInto<ElementPropertyMap> for &VariableValue {
     }
 }
 
+/// The properties of a graph element, by name.
+///
+/// Indexing with a missing name yields [`ElementValue::Null`].
 #[derive(Debug, Clone, Hash, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ElementPropertyMap {
     values: BTreeMap<Arc<str>, ElementValue>,
@@ -416,24 +439,29 @@ impl Default for ElementPropertyMap {
 }
 
 impl ElementPropertyMap {
+    /// Returns an empty map.
     pub fn new() -> Self {
         ElementPropertyMap {
             values: BTreeMap::new(),
         }
     }
 
+    /// Returns the value of a property, if present.
     pub fn get(&self, key: &str) -> Option<&ElementValue> {
         self.values.get(key)
     }
 
+    /// Sets the value of a property.
     pub fn insert(&mut self, key: &str, value: ElementValue) {
         self.values.insert(Arc::from(key), value);
     }
 
+    /// Returns whether the property is present.
     pub fn contains_key(&self, key: &str) -> bool {
         self.values.contains_key(key)
     }
 
+    /// Adds the properties of `other` that this map does not have.
     pub fn merge(&mut self, other: &ElementPropertyMap) {
         for (key, value) in other.values.iter() {
             self.values
@@ -453,6 +481,7 @@ impl ElementPropertyMap {
         }
     }
 
+    /// Returns an iterator applying `f` to every name and value, in name order.
     pub fn map_iter<'a, T>(
         &'a self,
         f: impl Fn(&'a Arc<str>, &'a ElementValue) -> T + 'a,

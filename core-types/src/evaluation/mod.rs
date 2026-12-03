@@ -3,8 +3,11 @@
 
 //! Query value definitions and their errors, not expression execution.
 
+/// Temporal constants and the format hints of temporal parse errors.
 pub mod temporal_constants;
+/// The values query expressions evaluate to.
 pub mod variable_value;
+/// The evaluation context types, re-exported from [`crate::query`].
 pub mod context {
     pub use crate::query::{QueryPartEvaluationContext, QueryVariables};
 }
@@ -15,49 +18,81 @@ use std::{
     fmt::{self, Display},
 };
 
+/// An error evaluating a query expression or applying a change to a query.
 #[derive(Debug)]
 pub enum EvaluationError {
+    /// Division or modulo by zero.
     DivideByZero,
+    /// An operand has the wrong type.
     InvalidType {
+        /// A description of the expected type.
         expected: String,
     },
+    /// The identifier is not bound in the evaluation context.
     UnknownIdentifier(String),
+    /// No function is registered under the name.
     UnknownFunction(String), // Unknown Cypher function
+    /// An index store failed.
     IndexError(IndexError),
+    /// A source middleware failed.
     MiddlewareError(MiddlewareError),
+    /// A value could not be parsed.
     ParseError,
+    /// An arithmetic result overflowed.
     OverflowError,
+    /// A function failed.
     FunctionError(FunctionError),
+    /// Stored evaluation state could not be read.
     CorruptData,
+    /// An argument is invalid.
     InvalidArgument,
+    /// The property does not exist.
     UnknownProperty {
+        /// The property's name.
         property_name: String,
     },
+    /// A temporal or other text value has the wrong format.
     FormatError {
+        /// A description of the expected format.
         expected: String,
     },
+    /// A source change's effective time is not a plausible millisecond
+    /// timestamp (it appears to be in microseconds or nanoseconds).
     InvalidSourceTime {
+        /// The changed element.
         reference: crate::models::ElementReference,
+        /// The rejected source timestamp, in milliseconds since the Unix epoch.
         timestamp: u64,
     },
+    /// A change gives an existing element a different kind (node or relation).
     ElementKindConflict {
+        /// The changed element.
         reference: crate::models::ElementReference,
+        /// The stored element's kind.
         existing: &'static str,
+        /// The incoming element's kind.
         incoming: &'static str,
     },
+    /// The source change is malformed.
     InvalidSourceChange(crate::models::SourceChangeError),
     /// The expression is valid AST that the evaluator does not implement.
     /// Neither query parser produces one; only directly built AST can.
     UnsupportedExpression(&'static str),
 }
 
+/// A function's evaluation error, with the function's name.
+///
+/// Equality compares only the error, not the name.
 #[derive(Debug)]
 pub struct FunctionError {
+    /// The name of the function that failed.
     pub function_name: String,
+    /// What went wrong.
     pub error: FunctionEvaluationError,
 }
 
 impl FunctionError {
+    /// Returns an error of `function_name`.
     pub fn new(function_name: &str, error: FunctionEvaluationError) -> Self {
         FunctionError {
             function_name: function_name.to_string(),
@@ -65,6 +100,7 @@ impl FunctionError {
         }
     }
 
+    /// Returns an invalid-argument error for the argument at `index`.
     pub fn invalid_argument(function_name: &str, index: usize) -> Self {
         Self::new(
             function_name,
@@ -72,18 +108,22 @@ impl FunctionError {
         )
     }
 
+    /// Returns an error for a wrong number of arguments.
     pub fn invalid_argument_count(function_name: &str) -> Self {
         Self::new(function_name, FunctionEvaluationError::InvalidArgumentCount)
     }
 
+    /// Returns an arithmetic overflow error.
     pub fn overflow(function_name: &str) -> Self {
         Self::new(function_name, FunctionEvaluationError::OverflowError)
     }
 
+    /// Returns an error for unreadable stored function state.
     pub fn corrupt_data(function_name: &str) -> Self {
         Self::new(function_name, FunctionEvaluationError::CorruptData)
     }
 
+    /// Returns an invalid-format error with a description of the expected format.
     pub fn invalid_format(function_name: &str, expected: impl Into<String>) -> Self {
         Self::new(
             function_name,
@@ -93,6 +133,7 @@ impl FunctionError {
         )
     }
 
+    /// Returns an invalid-type error with a description of the expected type.
     pub fn invalid_type(function_name: &str, expected: impl Into<String>) -> Self {
         Self::new(
             function_name,
@@ -109,15 +150,30 @@ impl PartialEq for FunctionError {
     }
 }
 
+/// What went wrong in a function evaluation.
 #[derive(Debug)]
 pub enum FunctionEvaluationError {
+    /// The argument at this index is invalid.
     InvalidArgument(usize),
+    /// The function was called with a wrong number of arguments.
     InvalidArgumentCount,
+    /// An index store failed.
     IndexError(IndexError),
+    /// An arithmetic result overflowed.
     OverflowError,
-    InvalidFormat { expected: String },
+    /// An argument has the wrong format.
+    InvalidFormat {
+        /// A description of the expected format.
+        expected: String,
+    },
+    /// Stored function state (an accumulator) could not be read.
     CorruptData,
-    InvalidType { expected: String },
+    /// An argument has the wrong type.
+    InvalidType {
+        /// A description of the expected type.
+        expected: String,
+    },
+    /// Evaluating an argument failed.
     EvaluationError(Box<EvaluationError>),
 }
 

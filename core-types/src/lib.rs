@@ -1,9 +1,15 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Shared graph elements, result values and failure-survival descriptions.
-//! There is no query evaluator, language parser, storage backend or runtime here.
+//! The shared value and identity types of Drasi: graph elements and source
+//! changes, the values query expressions evaluate to and their lossless data
+//! form, component and storage identities, source schemas, the index and store
+//! interfaces providers implement, and storage durability declarations.
+//!
+//! There is no query evaluator, language parser, storage backend or runtime
+//! here. Plugins reach this crate as `drasi_plugin_sdk::types`.
 
+#![warn(missing_docs)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
     not(test),
@@ -16,12 +22,15 @@
         clippy::undocumented_unsafe_blocks
     )
 )]
+/// Component, name and stream identities.
 pub mod component_identity;
 pub mod data_value;
 pub mod evaluation;
 pub mod interface;
+/// Graph elements, their values and source changes.
 pub mod models;
 pub mod profiling;
+/// Query rows, row changes and `MATCH` slot graphs.
 pub mod query;
 pub mod schema;
 pub mod storage_identity;

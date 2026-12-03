@@ -14,18 +14,23 @@ use crate::{ComponentId, StreamId};
 pub struct StorageScope(Vec<String>);
 
 impl StorageScope {
+    /// Returns a scope of one namespace segment.
     pub fn new(namespace: impl Into<String>) -> Self {
         Self(vec![namespace.into()])
     }
 
+    /// Returns the namespace segments, outermost first.
     pub fn segments(&self) -> &[String] {
         &self.0
     }
 
+    /// Returns this scope with `inner`'s segments appended.
     pub fn nested(&self, inner: &Self) -> Self {
         Self(self.0.iter().chain(&inner.0).cloned().collect())
     }
 
+    /// Returns the scope's stable storage key; each segment is length-prefixed and
+    /// hex-encoded, so distinct scopes never share a key.
     pub fn storage_key(&self) -> String {
         let mut key = String::from("drasi_scope_v1");
         for segment in &self.0 {
@@ -37,6 +42,8 @@ impl StorageScope {
         key
     }
 
+    /// Returns the storage key of a component's state in this scope; in the empty
+    /// scope it is the component ID itself.
     pub fn component_key(&self, id: &ComponentId) -> String {
         if self.0.is_empty() {
             id.to_string()
@@ -49,17 +56,24 @@ impl StorageScope {
 /// A component's state or a separately named, non-component store.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum StorePartition {
+    /// A component's own state.
     Component {
+        /// The namespace of the state.
         scope: StorageScope,
+        /// The owning component.
         id: ComponentId,
     },
+    /// A named store that belongs to no component.
     Named {
+        /// The namespace of the store.
         scope: StorageScope,
+        /// The store's name.
         key: String,
     },
 }
 
 impl StorePartition {
+    /// Returns the partition of a component's state in the empty scope.
     pub fn component(id: ComponentId) -> Self {
         Self::Component {
             scope: StorageScope::default(),
@@ -67,6 +81,7 @@ impl StorePartition {
         }
     }
 
+    /// Returns a named store in the empty scope.
     pub fn named(key: impl Into<String>) -> Self {
         Self::Named {
             scope: StorageScope::default(),
@@ -74,6 +89,7 @@ impl StorePartition {
         }
     }
 
+    /// Returns this partition nested inside `outer`.
     pub fn in_scope(&self, outer: &StorageScope) -> Self {
         match self {
             Self::Component { scope, id } => Self::Component {
@@ -87,6 +103,7 @@ impl StorePartition {
         }
     }
 
+    /// Returns the partition's stable storage key.
     pub fn storage_key(&self) -> String {
         match self {
             Self::Component { scope, id } => scope.component_key(id),
@@ -104,19 +121,34 @@ impl StorePartition {
 /// Logical output ownership, including journals that are not components.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum OutputPartition {
+    /// A component's output.
     Component(ComponentId),
+    /// A named journal that is not a component.
     Journal(String),
+    /// A named metadata store of another output.
     Metadata {
+        /// The output the metadata belongs to.
         output: Box<OutputPartition>,
+        /// The metadata store's name.
         key: String,
     },
+    /// An output kept within a group: a named journal, or the processor's own
+    /// group when `journal` is `None`.
     Group {
+        /// The group's journal, or `None` for the processor group.
         journal: Option<String>,
+        /// The grouped output.
         partition: Box<OutputPartition>,
     },
 }
 
 impl OutputPartition {
+    /// Checks that every journal and metadata name is nonempty and has no NUL.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`IndexError`](crate::interface::IndexError) naming the
+    /// invalid identity.
     pub fn validate(&self) -> Result<(), super::interface::IndexError> {
         let valid_key = |key: &str| {
             if key.is_empty() || key.contains('\0') {
@@ -144,6 +176,8 @@ impl OutputPartition {
         }
     }
 
+    /// Returns this output inside the group of `journal`, or the processor group
+    /// for `None`.
     pub fn in_group(&self, journal: Option<&str>) -> Self {
         Self::Group {
             journal: journal.map(str::to_owned),
@@ -151,6 +185,7 @@ impl OutputPartition {
         }
     }
 
+    /// Returns the named metadata store of this output.
     pub fn metadata(&self, key: impl Into<String>) -> Self {
         Self::Metadata {
             output: Box::new(self.clone()),
@@ -158,6 +193,7 @@ impl OutputPartition {
         }
     }
 
+    /// Returns the partition's stable storage key.
     pub fn storage_key(&self) -> String {
         match self {
             Self::Component(id) => id.to_string(),
@@ -182,31 +218,45 @@ impl OutputPartition {
 /// Source/stream cursors and framework state occupy disjoint key spaces.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum CheckpointKey {
+    /// A source's input position.
     Source(ComponentId),
+    /// A stream's input position.
     Stream(StreamId),
     /// One input path through stateless relays: `producer`'s positions as
     /// they reach the owner along `streams`, from the producer's output to
     /// the owner's input. Each path has its own cursor.
     Path {
+        /// The producer whose positions the path carries.
         producer: ComponentId,
+        /// The streams of the path, from the producer's output to the owner's input.
         streams: Vec<StreamId>,
     },
+    /// Named framework state.
     Metadata(String),
+    /// State associated with another checkpoint, such as its bootstrap marker.
     Associated {
+        /// The checkpoint the state belongs to.
         checkpoint: Box<CheckpointKey>,
+        /// The state's name.
         name: String,
     },
+    /// A checkpoint kept in an output journal.
     Journal {
+        /// The journal.
         journal: OutputPartition,
+        /// The checkpoint's name within the journal.
         key: String,
     },
 }
 
 impl CheckpointKey {
+    /// Returns whether the key holds input progress (a source, stream or path
+    /// position).
     pub fn is_progress(&self) -> bool {
         matches!(self, Self::Source(_) | Self::Stream(_) | Self::Path { .. })
     }
 
+    /// Returns the key of named state associated with this checkpoint.
     pub fn associated(&self, name: impl Into<String>) -> Self {
         Self::Associated {
             checkpoint: Box::new(self.clone()),
@@ -214,6 +264,8 @@ impl CheckpointKey {
         }
     }
 
+    /// Returns the checkpoint this key is associated with under `name`, if it is
+    /// such a key.
     pub fn associated_checkpoint(&self, name: &str) -> Option<&Self> {
         match self {
             Self::Associated {
@@ -224,6 +276,7 @@ impl CheckpointKey {
         }
     }
 
+    /// Returns the name of a [`Metadata`](CheckpointKey::Metadata) key.
     pub fn metadata_name(&self) -> Option<&str> {
         match self {
             Self::Metadata(name) => Some(name),
@@ -231,6 +284,12 @@ impl CheckpointKey {
         }
     }
 
+    /// Returns the key's stable storage form: the component ID for a source,
+    /// otherwise a prefixed JSON encoding.
+    ///
+    /// # Errors
+    ///
+    /// Returns the JSON error if the key cannot be encoded.
     pub fn storage_key(&self) -> Result<String, serde_json::Error> {
         match self {
             Self::Source(id) => Ok(id.to_string()),
@@ -241,6 +300,13 @@ impl CheckpointKey {
         }
     }
 
+    /// Parses a key written by [`CheckpointKey::storage_key`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::CorruptedData`](crate::interface::IndexError::CorruptedData)
+    /// for a prefixed source key, or an [`IndexError`](crate::interface::IndexError)
+    /// for undecodable JSON or an invalid component ID.
     pub fn from_storage_key(key: &str) -> Result<Self, super::interface::IndexError> {
         if let Some(value) = key.strip_prefix("\0drasi-checkpoint:v2:") {
             let key: Self =

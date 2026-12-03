@@ -12,14 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Persistent outbox writer trait for reaction recovery.
+//! The persistent outbox of an output, for reaction recovery.
 //!
-//! The outbox is a bounded ring buffer of serialized [`QueryResult`] entries,
-//! keyed by query ID and sequence number. Reactions read the outbox on restart
-//! to replay events missed while they were stopped.
-//!
-//! [`QueryResult`]: Used in the `lib` crate; this trait operates on serialized
-//! bytes so that storage backends (RocksDB, Garnet) don't depend on `drasi-lib`.
+//! The outbox is a bounded ring buffer of serialized results, keyed by output
+//! partition and sequence number. Reactions read it on restart to replay
+//! results they missed while stopped. The trait works on serialized bytes so
+//! storage backends (RocksDB, Garnet) do not depend on `drasi-lib`.
 //!
 //! ## Key semantics
 //!
@@ -41,17 +39,26 @@ use super::{IndexError, OutputPartition};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OutboxPageLimits {
+    /// The most records in one page.
     pub max_records: NonZeroUsize,
+    /// The most stored payload bytes in one page, except a lone first record.
     pub max_bytes: NonZeroUsize,
 }
 
 impl OutboxPageLimits {
+    /// Returns whether a page holding `records` records of `bytes` bytes can take
+    /// one more record of `next_bytes` bytes.
     pub fn admits(&self, records: usize, bytes: usize, next_bytes: usize) -> bool {
         records < self.max_records.get()
             && (records == 0
                 || (bytes <= self.max_bytes.get() && next_bytes <= self.max_bytes.get() - bytes))
     }
 
+    /// Checks that a page read from storage respects these limits.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::CorruptedData`] when it does not.
     pub fn validate_page(&self, entries: &[(u64, Vec<u8>)]) -> Result<(), IndexError> {
         let mut bytes = 0;
         for (records, (_, value)) in entries.iter().enumerate() {
@@ -66,11 +73,12 @@ impl OutboxPageLimits {
 
 /// Persistent outbox storage for query result replay.
 ///
-/// Implementations store serialized `QueryResult` bytes keyed by `(query_id, sequence)`.
+/// Implementations store serialized result bytes keyed by output partition and
+/// sequence.
 /// The `lib` layer handles serialization/deserialization.
 #[async_trait]
 pub trait OutboxWriter: Send + Sync {
-    /// Append a serialized query result entry.
+    /// Appends a serialized query result entry.
     ///
     /// If the outbox already contains an entry at this sequence, it is overwritten.
     /// This does not evict older entries. Durable output uses
@@ -82,7 +90,7 @@ pub trait OutboxWriter: Send + Sync {
         data: &[u8],
     ) -> Result<(), IndexError>;
 
-    /// Read all entries with sequence strictly greater than `after_sequence`.
+    /// Reads all entries with sequence strictly greater than `after_sequence`.
     ///
     /// Returns entries in ascending sequence order as `(sequence, data)` pairs.
     /// Returns an empty vec if no entries exist after the given sequence.
@@ -92,7 +100,7 @@ pub trait OutboxWriter: Send + Sync {
         after_sequence: u64,
     ) -> Result<Vec<(u64, Vec<u8>)>, IndexError>;
 
-    /// Read a bounded prefix of the entries strictly after `after_sequence`.
+    /// Reads a bounded prefix of the entries strictly after `after_sequence`.
     /// Empty means EOF, not an unsupported operation or a record that does not fit.
     /// Callers needing a consistent multi-page view must exclude concurrent writers.
     /// Implementations must not materialize all history and truncate afterwards.
@@ -105,7 +113,7 @@ pub trait OutboxWriter: Send + Sync {
         Err(IndexError::NotSupported)
     }
 
-    /// Read the highest sequence number stored for this query.
+    /// Reads the highest sequence number stored for this query.
     ///
     /// Returns `None` if the outbox is empty for this query.
     async fn read_latest_sequence(
@@ -113,12 +121,12 @@ pub trait OutboxWriter: Send + Sync {
         output: &OutputPartition,
     ) -> Result<Option<u64>, IndexError>;
 
-    /// Delete all outbox entries for a query.
+    /// Deletes all outbox entries for a query.
     ///
     /// Used during `AutoReset` recovery and reaction deprovisioning.
     async fn clear(&self, output: &OutputPartition) -> Result<(), IndexError>;
 
-    /// Append `data` at `sequence`, then delete entries below `retain_from`.
+    /// Appends `data` at `sequence`, then deletes entries below `retain_from`.
     ///
     /// Durable output uses this so append cannot commit without the matching
     /// eviction. The default calls [`append`](Self::append) then
@@ -134,7 +142,7 @@ pub trait OutboxWriter: Send + Sync {
         self.trim_before(output, retain_from).await
     }
 
-    /// Delete outbox entries with sequence strictly less than `retain_from`.
+    /// Deletes outbox entries with sequence strictly less than `retain_from`.
     ///
     /// Returns the number of entries removed. When a session is active,
     /// deletes are staged in that session so they commit atomically with a
@@ -154,7 +162,7 @@ pub trait OutboxWriter: Send + Sync {
         self.trim_to_capacity(output, keep).await
     }
 
-    /// Trim the outbox to at most `capacity` entries, removing the oldest.
+    /// Trims the outbox to at most `capacity` entries, removing the oldest.
     ///
     /// Count-based eviction for the default [`trim_before`](Self::trim_before)
     /// and for tests. Durable output uses sequence-based

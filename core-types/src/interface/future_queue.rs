@@ -19,15 +19,24 @@ use crate::models::{ElementReference, ElementTimestamp};
 
 use super::{FutureElementRef, IndexError};
 
+/// How [`FutureQueue::push`] treats existing entries of the same function and
+/// group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PushType {
+    /// Adds the entry.
     Always,
+    /// Adds the entry only when the function and group have none.
     IfNotExists,
+    /// Replaces the function and group's entries with this one.
     Overwrite,
 }
 
+/// The queue of scheduled future re-evaluations of a query, ordered by due
+/// time.
 #[async_trait]
 pub trait FutureQueue: Send + Sync {
+    /// Schedules a re-evaluation of `element_ref` for the function at
+    /// `position_in_query` and its group; returns whether it was added.
     async fn push(
         &self,
         push_type: PushType,
@@ -38,19 +47,24 @@ pub trait FutureQueue: Send + Sync {
         due_time: ElementTimestamp,
     ) -> Result<bool, IndexError>;
 
+    /// Removes the scheduled re-evaluations of a function and group.
     async fn remove(
         &self,
         position_in_query: usize,
         group_signature: u64,
     ) -> Result<(), IndexError>;
 
+    /// Removes and returns the earliest due re-evaluation.
     async fn pop(&self) -> Result<Option<FutureElementRef>, IndexError>;
 
+    /// Returns the due time of the earliest re-evaluation.
     async fn peek_due_time(&self) -> Result<Option<ElementTimestamp>, IndexError>;
 
+    /// Removes every scheduled re-evaluation.
     async fn clear(&self) -> Result<(), IndexError>;
 }
 
+/// Receives notice that scheduled re-evaluations are due.
 #[async_trait]
 pub trait FutureQueueConsumer: Send + Sync {
     /// Called when the polling loop determines items are due.

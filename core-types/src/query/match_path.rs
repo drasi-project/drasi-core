@@ -21,13 +21,19 @@ use std::sync::Arc;
 
 use drasi_query_ast::ast;
 
+/// The slots of a query part's `MATCH` patterns: one per node or relation,
+/// shared across patterns by alias, with their connections.
 #[derive(Debug)]
 pub struct MatchPath {
+    /// The slots, in order of first appearance.
     pub slots: Vec<MatchPathSlot>,
     pub(crate) optional_paths: HashSet<usize>,
 }
 
 impl MatchPath {
+    /// Builds the slot graph of a query part's `MATCH` clauses.
+    ///
+    /// It does not currently fail.
     pub fn from_query(query_part: &ast::QueryPart) -> Result<Self, EvaluationError> {
         let mut slots = Vec::new();
 
@@ -96,11 +102,14 @@ impl MatchPath {
         })
     }
 
+    /// Returns the indexes of the `OPTIONAL MATCH` clauses.
     pub fn optional_paths(&self) -> &HashSet<usize> {
         &self.optional_paths
     }
 
-    /// Prepare the part of synthetic-join configuration needed by an index.
+    /// Returns the synthetic-join configuration an index needs: each join with
+    /// the slots whose labels name it.
+    ///
     /// The complete path, including predicates and topology, stays with the evaluator.
     pub fn index_joins(&self, joins: &[Arc<QueryJoin>]) -> Vec<IndexJoin> {
         joins
@@ -126,6 +135,8 @@ impl MatchPath {
             .collect()
     }
 
+    /// Returns the optional slots that share a path with `anchor_slot_num`, on
+    /// paths without any of `empty_slots`.
     pub fn get_optional_slots_on_common_paths(
         &self,
         anchor_slot_num: usize,
@@ -159,23 +170,34 @@ impl MatchPath {
     }
 }
 
+/// One node or relation of a `MATCH` pattern.
 #[derive(Debug)]
 pub struct MatchPathSlot {
+    /// What an element must match to fill the slot.
     pub spec: SlotElementSpec,
+    /// The slots connected into this slot.
     pub in_slots: Vec<usize>,
+    /// The slots this slot connects out to.
     pub out_slots: Vec<usize>,
+    /// The `MATCH` clauses the slot appears in.
     pub paths: HashSet<usize>,
+    /// Whether the slot appears only in `OPTIONAL MATCH` clauses.
     pub optional: bool,
 }
 
+/// What an element must match to fill a slot.
 #[derive(Debug)]
 pub struct SlotElementSpec {
+    /// The slot's alias, if any.
     pub annotation: Option<Arc<str>>,
+    /// The labels the element must have.
     pub labels: Vec<Arc<str>>,
+    /// The property predicates the element must satisfy.
     pub predicates: Vec<Expression>,
 }
 
 impl SlotElementSpec {
+    /// Returns a slot spec.
     pub fn new(
         annotation: Option<Arc<str>>,
         labels: Vec<Arc<str>>,
@@ -188,6 +210,7 @@ impl SlotElementSpec {
         }
     }
 
+    /// Returns the spec of a node pattern.
     pub fn from_node_match(node_match: &ast::NodeMatch) -> SlotElementSpec {
         let annotation = &node_match.annotation.name;
         let labels = node_match.labels.clone();
@@ -196,6 +219,7 @@ impl SlotElementSpec {
         SlotElementSpec::new(annotation.clone(), labels, predicates)
     }
 
+    /// Returns the spec of a relation pattern.
     pub fn from_relation_match(node_match: &ast::RelationMatch) -> SlotElementSpec {
         let annotation = &node_match.annotation.name;
         let labels = node_match.labels.clone();

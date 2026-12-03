@@ -7,6 +7,7 @@ pub use crate::storage_identity::{CheckpointKey, OutputPartition, StorageScope, 
 
 mod checkpoint;
 mod checkpoint_store;
+/// Declarations of what committed data survives.
 pub mod durability;
 mod element_index;
 mod future_queue;
@@ -39,15 +40,22 @@ pub use session_control::{NoOpSessionControl, SessionControl, SessionGuard};
 pub use source_middleware::{SourceMiddleware, SourceMiddlewareFactory};
 use std::{error::Error, fmt::Display};
 
+/// An index or store failure.
 #[derive(Debug)]
 pub enum IndexError {
+    /// An I/O failure.
     IoError,
+    /// The index does not support the operation.
     NotSupported,
     /// A temporal read was attempted on an index whose archive is not enabled.
     ArchiveNotEnabled,
+    /// Stored data could not be decoded or is inconsistent.
     CorruptedData,
+    /// The connection to the store failed.
     ConnectionFailed(Box<dyn std::error::Error + Send + Sync>),
+    /// The named store does not exist.
     UnknownStore(String),
+    /// Any other failure.
     Other(Box<dyn std::error::Error + Send + Sync>),
 }
 
@@ -95,10 +103,12 @@ impl Error for IndexError {
 }
 
 impl IndexError {
+    /// Wraps any error as [`IndexError::Other`].
     pub fn other<E: std::error::Error + Send + Sync + 'static>(e: E) -> Self {
         IndexError::Other(Box::new(e))
     }
 
+    /// Wraps a connection error as [`IndexError::ConnectionFailed`].
     pub fn connection_failed<E: std::error::Error + Send + Sync + 'static>(e: E) -> Self {
         IndexError::ConnectionFailed(Box::new(e))
     }

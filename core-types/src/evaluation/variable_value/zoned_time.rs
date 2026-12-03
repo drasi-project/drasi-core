@@ -16,6 +16,7 @@ use chrono::{FixedOffset, NaiveTime};
 use core::fmt::{self, Display};
 use std::hash::Hash;
 
+/// A time of day with a UTC offset.
 #[derive(Clone, Eq, PartialEq, Hash, Copy)]
 pub struct ZonedTime {
     time: NaiveTime,
@@ -50,14 +51,17 @@ impl Display for ZonedTime {
 }
 
 impl ZonedTime {
+    /// Returns a time of day with a UTC offset.
     pub fn new(time: NaiveTime, offset: FixedOffset) -> Self {
         ZonedTime { time, offset }
     }
 
+    /// Returns the time of day.
     pub fn time(&self) -> &NaiveTime {
         &self.time
     }
 
+    /// Returns the UTC offset.
     pub fn offset(&self) -> &FixedOffset {
         &self.offset
     }

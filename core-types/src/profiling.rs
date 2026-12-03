@@ -19,35 +19,36 @@
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Profiling metadata that tracks timestamps at each stage of event processing
+/// Timestamps, in nanoseconds since the Unix epoch, recorded at each stage of
+/// event processing.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct ProfilingMetadata {
-    /// Timestamp provided by the external source (if available)
+    /// The time the external source assigned to the event, if any.
     pub source_ns: Option<u64>,
-    /// Reactivator start timestamp from external source event
+    /// The time the external source's reactivator started handling the event.
     pub reactivator_start_ns: Option<u64>,
-    /// Reactivator end timestamp from external source event
+    /// The time the external source's reactivator finished handling the event.
     pub reactivator_end_ns: Option<u64>,
-    /// Timestamp when the source received the event
+    /// The time the source received the event.
     pub source_receive_ns: Option<u64>,
-    /// Timestamp when the source sent the event to the channel
+    /// The time the source sent the event on.
     pub source_send_ns: Option<u64>,
-    /// Timestamp when the query received the event
+    /// The time the query received the event.
     pub query_receive_ns: Option<u64>,
-    /// Timestamp before calling drasi-core processing
+    /// The time just before drasi-core processing started.
     pub query_core_call_ns: Option<u64>,
-    /// Timestamp after drasi-core processing returned
+    /// The time drasi-core processing returned.
     pub query_core_return_ns: Option<u64>,
-    /// Timestamp when the query sent the result
+    /// The time the query sent the result.
     pub query_send_ns: Option<u64>,
-    /// Timestamp when the reaction received the result
+    /// The time the reaction received the result.
     pub reaction_receive_ns: Option<u64>,
-    /// Timestamp when the reaction completed processing
+    /// The time the reaction finished processing the result.
     pub reaction_complete_ns: Option<u64>,
 }
 
 impl ProfilingMetadata {
-    /// Create a new profiling metadata with the current timestamp as source_receive_ns
+    /// Returns profiling metadata with `source_receive_ns` set to now.
     pub fn new() -> Self {
         Self {
             source_receive_ns: Some(timestamp_ns()),
@@ -55,7 +56,7 @@ impl ProfilingMetadata {
         }
     }
 
-    /// Calculate elapsed time from source receive to query receive
+    /// Returns the nanoseconds from source receive to query receive.
     pub fn elapsed_source_to_query(&self) -> Option<u64> {
         match (self.source_send_ns, self.query_receive_ns) {
             (Some(send), Some(receive)) => Some(receive.saturating_sub(send)),
@@ -63,7 +64,7 @@ impl ProfilingMetadata {
         }
     }
 
-    /// Calculate elapsed time for query processing (drasi-core)
+    /// Returns the nanoseconds spent in drasi-core query processing.
     pub fn elapsed_query_processing(&self) -> Option<u64> {
         match (self.query_core_call_ns, self.query_core_return_ns) {
             (Some(call), Some(ret)) => Some(ret.saturating_sub(call)),
@@ -71,7 +72,7 @@ impl ProfilingMetadata {
         }
     }
 
-    /// Calculate elapsed time from query send to reaction receive
+    /// Returns the nanoseconds from query send to reaction receive.
     pub fn elapsed_query_to_reaction(&self) -> Option<u64> {
         match (self.query_send_ns, self.reaction_receive_ns) {
             (Some(send), Some(receive)) => Some(receive.saturating_sub(send)),
@@ -79,7 +80,7 @@ impl ProfilingMetadata {
         }
     }
 
-    /// Calculate elapsed time for reaction processing
+    /// Returns the nanoseconds spent in reaction processing.
     pub fn elapsed_reaction_processing(&self) -> Option<u64> {
         match (self.reaction_receive_ns, self.reaction_complete_ns) {
             (Some(receive), Some(complete)) => Some(complete.saturating_sub(receive)),
@@ -87,14 +88,16 @@ impl ProfilingMetadata {
         }
     }
 
-    /// Calculate total end-to-end elapsed time
+    /// Returns the end-to-end nanoseconds, from source receive (or the source's
+    /// own time) to reaction completion (or query send).
     pub fn elapsed_total(&self) -> Option<u64> {
         let start = self.source_receive_ns.or(self.source_ns)?;
         let end = self.reaction_complete_ns.or(self.query_send_ns)?;
         Some(end.saturating_sub(start))
     }
 
-    /// Check if profiling is enabled (has any timestamps)
+    /// Returns whether a source or query timestamp is recorded, which marks the
+    /// event as profiled.
     pub fn is_enabled(&self) -> bool {
         self.source_receive_ns.is_some()
             || self.source_ns.is_some()
@@ -102,7 +105,7 @@ impl ProfilingMetadata {
             || self.query_receive_ns.is_some()
     }
 
-    /// Merge another profiling metadata into this one, preserving existing values
+    /// Fills timestamps missing here from `other`, keeping existing values.
     pub fn merge(&mut self, other: &ProfilingMetadata) {
         if self.source_ns.is_none() {
             self.source_ns = other.source_ns;
@@ -140,7 +143,7 @@ impl ProfilingMetadata {
     }
 }
 
-/// Get current timestamp in nanoseconds since UNIX epoch
+/// Returns the current time in nanoseconds since the Unix epoch.
 pub fn timestamp_ns() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

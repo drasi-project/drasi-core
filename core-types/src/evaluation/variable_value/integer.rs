@@ -19,6 +19,7 @@ use core::hash::{Hash, Hasher};
 use serde::de::{self, Deserialize, Deserializer, Visitor};
 use serde_json::Number;
 
+/// An integer in the range `i64::MIN..=u64::MAX`.
 #[derive(Clone, PartialEq, Hash)]
 pub struct Integer {
     n: N,
@@ -73,6 +74,7 @@ impl Integer {
         }
     }
 
+    /// Returns whether the value fits in an `i64`.
     #[inline]
     pub fn is_i64(&self) -> bool {
         match self.n {
@@ -81,6 +83,7 @@ impl Integer {
         }
     }
 
+    /// Returns whether the value is non-negative, so it fits in a `u64`.
     #[inline]
     pub fn is_u64(&self) -> bool {
         match self.n {
@@ -89,6 +92,7 @@ impl Integer {
         }
     }
 
+    /// Returns the value as an `i64`, if it fits.
     #[inline]
     pub fn as_i64(&self) -> Option<i64> {
         match self.n {
@@ -103,6 +107,7 @@ impl Integer {
         }
     }
 
+    /// Returns the value as a `u64`, if it is non-negative.
     #[inline]
     pub fn as_u64(&self) -> Option<u64> {
         match self.n {

@@ -12,10 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Checkpoint Store Trait
+//! The checkpoint store of a query or transformer.
 //!
 //! Atomic checkpoint persistence for source sequence tracking, opaque source
-//! position bytes (for native stream resumption), and config hashing.
+//! position bytes (for resuming a source's own change stream), and config hashing.
 //!
 //! Implementations are paired with an index backend and share the same session
 //! state. [`CheckpointStore::stage_checkpoint`] and
@@ -49,7 +49,7 @@ use super::{CheckpointKey, IndexError, OutputPartition, SourceCheckpoint};
 /// # Source positions
 ///
 /// Each source feeding a query has its own checkpoint entry. The opaque
-/// `source_position` bytes allow native stream resumption — on restart, the
+/// `source_position` bytes let a source resume its own change stream — on restart, the
 /// query reads each source's position and passes it via `resume_from`.
 #[async_trait]
 pub trait CheckpointStore: Send + Sync {
@@ -61,7 +61,7 @@ pub trait CheckpointStore: Send + Sync {
     /// return `true`.
     fn is_persistent(&self) -> bool;
 
-    /// Stage a source checkpoint into the active session transaction.
+    /// Stages a source checkpoint into the active session transaction.
     ///
     /// For persistent backends, must be called inside an open session (between
     /// `SessionControl::begin` and `SessionControl::commit`). Returns an error
@@ -75,7 +75,7 @@ pub trait CheckpointStore: Send + Sync {
         source_position: Option<&Bytes>,
     ) -> Result<(), IndexError>;
 
-    /// Read the committed checkpoint for a single source.
+    /// Reads the committed checkpoint for a single source.
     ///
     /// Returns `None` if no checkpoint has been written for `source_id`.
     /// Reads committed state directly; does not require an active session.
@@ -84,7 +84,7 @@ pub trait CheckpointStore: Send + Sync {
         key: &CheckpointKey,
     ) -> Result<Option<SourceCheckpoint>, IndexError>;
 
-    /// Read all committed source checkpoints, keyed by source id.
+    /// Reads all committed source checkpoints, keyed by source id.
     ///
     /// Returns an empty map if no checkpoints have been written.
     /// Reads committed state directly; does not require an active session.
@@ -92,31 +92,31 @@ pub trait CheckpointStore: Send + Sync {
         &self,
     ) -> Result<HashMap<CheckpointKey, SourceCheckpoint>, IndexError>;
 
-    /// Delete all source checkpoints and the config hash.
+    /// Deletes all source checkpoints and the config hash.
     ///
-    /// Used during auto-reset recovery and `delete_query(cleanup: true)`.
+    /// Used by an automatic reset and when the query is removed.
     /// Standalone commit; not part of any outer session transaction.
     async fn clear_checkpoints(&self) -> Result<(), IndexError>;
 
-    /// Delete checkpoints/configuration inside the active session transaction.
+    /// Deletes checkpoints/configuration inside the active session transaction.
     /// Unlike `clear_checkpoints`, rollback must restore every removed entry.
     async fn stage_clear_checkpoints(&self) -> Result<(), IndexError> {
         Err(IndexError::NotSupported)
     }
 
-    /// Write the query config hash.
+    /// Writes the query config hash.
     ///
     /// Used at startup to detect query configuration changes that require a
     /// full re-bootstrap. Standalone commit.
     async fn write_config_hash(&self, hash: u64) -> Result<(), IndexError>;
 
-    /// Read the stored config hash.
+    /// Reads the stored config hash.
     ///
     /// Returns `None` if no hash has been written. Called at startup before
     /// any session transaction begins.
     async fn read_config_hash(&self) -> Result<Option<u64>, IndexError>;
 
-    /// Stage the last persisted result sequence into the active session transaction.
+    /// Stages the last persisted result sequence into the active session transaction.
     ///
     /// For persistent backends, must be called inside an open session (between
     /// `SessionControl::begin` and `SessionControl::commit`) together with outbox
@@ -135,7 +135,7 @@ pub trait CheckpointStore: Send + Sync {
         sequence: u64,
     ) -> Result<(), IndexError>;
 
-    /// Write the last persisted result sequence for a query.
+    /// Writes the last persisted result sequence for a query.
     ///
     /// Standalone commit — does not require an active session. Used by wipe/reset
     /// paths. Event processing should call
@@ -152,7 +152,7 @@ pub trait CheckpointStore: Send + Sync {
         Ok(())
     }
 
-    /// Read the last committed result sequence for a query.
+    /// Reads the last committed result sequence for a query.
     ///
     /// Returns `None` if no result sequence has been written.
     /// Used during crash recovery to determine the outbox replay point.
@@ -165,7 +165,7 @@ pub trait CheckpointStore: Send + Sync {
         Ok(None)
     }
 
-    /// Persist the query output generation.
+    /// Persists the query output generation.
     ///
     /// Bumped when output is wiped/rebuilt so reactions can distinguish a new
     /// sequence 1 from a previous generation. Default: no-op.
@@ -177,7 +177,7 @@ pub trait CheckpointStore: Send + Sync {
         Ok(())
     }
 
-    /// Read the persisted output generation.
+    /// Reads the persisted output generation.
     ///
     /// Returns `None` if none has been written (treated as generation 0).
     async fn read_output_generation(

@@ -30,29 +30,56 @@ use zoned_time::ZonedTime;
 
 use crate::models::{Element, ElementMetadata, ElementReference};
 
+/// A value a query expression evaluates to: a Cypher/GQL value, a graph
+/// element or an evaluation marker.
+///
+/// Equality is structural, with numeric values compared across [`Integer`] and
+/// [`Float`]; [`VariableValue::eq_for_groupby`] and
+/// [`VariableValue::hash_for_groupby`] define grouping identity. Only the
+/// JSON-like variants and the date and local-time variants serialize.
 #[allow(clippy::derived_hash_with_manual_eq)]
 #[derive(Clone, Hash, Eq, Default)]
 pub enum VariableValue {
+    /// The null value.
     #[default]
     Null,
+    /// A boolean.
     Bool(bool),
+    /// A floating-point number.
     Float(Float),
+    /// An integer.
     Integer(Integer),
+    /// A string.
     String(String),
+    /// A list of values.
     List(Vec<VariableValue>),
+    /// A map from keys to values, ordered by key.
     Object(BTreeMap<String, VariableValue>), //Do we need our own map type?
 
+    /// A calendar date without a time zone.
     Date(NaiveDate), //NaiveDate does not support TimeZone, which is consistent with Neo4j's documentation
+    /// A time of day without a time zone.
     LocalTime(NaiveTime),
+    /// A time of day with a UTC offset.
     ZonedTime(ZonedTime),
+    /// A date and time without a time zone.
     LocalDateTime(NaiveDateTime), // no timezone info
+    /// A date and time with a time zone.
     ZonedDateTime(ZonedDateTime),
+    /// A duration.
     Duration(Duration),
+    /// An unevaluated query expression, passed to a function that evaluates it.
     Expression(AstExpression),
+    /// A list slice range.
     ListRange(ListRange),
+    /// A graph element (node or relation).
     Element(Arc<Element>),
+    /// The metadata of a graph element.
     ElementMetadata(ElementMetadata),
+    /// A reference to a graph element.
     ElementReference(ElementReference),
+    /// A result that is not available yet: a future function is waiting for a
+    /// later evaluation, and the row is held back until then.
     Awaiting,
 }
 
@@ -84,9 +111,12 @@ impl From<VariableValue> for Value {
     }
 }
 
+/// A list slice range, `start..end`.
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct ListRange {
+    /// The first index of the range.
     pub start: RangeBound,
+    /// The end of the range, exclusive.
     pub end: RangeBound,
 }
 
@@ -96,9 +126,12 @@ impl Display for ListRange {
     }
 }
 
+/// One bound of a [`ListRange`].
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub enum RangeBound {
+    /// A list index; negative counts from the end.
     Index(i64),
+    /// No bound: the start or end of the list.
     Unbounded,
 }
 
@@ -112,14 +145,18 @@ impl Display for RangeBound {
 }
 
 impl VariableValue {
+    /// Returns the list element or object entry at `index`, if present.
     pub fn get<I: Index>(&self, index: I) -> Option<&VariableValue> {
         index.index_into(self)
     }
 
+    /// Returns a mutable reference to the list element or object entry at
+    /// `index`, if present.
     pub fn get_mut<I: Index>(&mut self, index: I) -> Option<&mut VariableValue> {
         index.index_into_mut(self)
     }
 
+    /// Returns the map of an [`Object`](VariableValue::Object).
     pub fn as_object(&self) -> Option<&BTreeMap<String, VariableValue>> {
         match self {
             VariableValue::Object(map) => Some(map),
@@ -127,6 +164,7 @@ impl VariableValue {
         }
     }
 
+    /// Returns the mutable map of an [`Object`](VariableValue::Object).
     pub fn as_object_mut(&mut self) -> Option<&mut BTreeMap<String, VariableValue>> {
         match self {
             VariableValue::Object(map) => Some(map),
@@ -134,10 +172,12 @@ impl VariableValue {
         }
     }
 
+    /// Returns whether the value is an [`Object`](VariableValue::Object).
     pub fn is_object(&self) -> bool {
         self.as_object().is_some()
     }
 
+    /// Returns the values of a [`List`](VariableValue::List).
     pub fn as_array(&self) -> Option<&Vec<VariableValue>> {
         match self {
             VariableValue::List(list) => Some(list),
@@ -145,6 +185,7 @@ impl VariableValue {
         }
     }
 
+    /// Returns the mutable values of a [`List`](VariableValue::List).
     pub fn as_array_mut(&mut self) -> Option<&mut Vec<VariableValue>> {
         match self {
             VariableValue::List(list) => Some(list),
@@ -152,10 +193,12 @@ impl VariableValue {
         }
     }
 
+    /// Returns whether the value is a [`List`](VariableValue::List).
     pub fn is_array(&self) -> bool {
         self.as_array().is_some()
     }
 
+    /// Returns the text of a [`String`](VariableValue::String).
     pub fn as_str(&self) -> Option<&str> {
         match self {
             VariableValue::String(s) => Some(s),
@@ -163,14 +206,18 @@ impl VariableValue {
         }
     }
 
+    /// Returns whether the value is a [`String`](VariableValue::String).
     pub fn is_string(&self) -> bool {
         self.as_str().is_some()
     }
 
+    /// Returns whether the value is an [`Integer`](VariableValue::Integer) or a
+    /// [`Float`](VariableValue::Float).
     pub fn is_number(&self) -> bool {
         matches!(*self, VariableValue::Integer(_) | VariableValue::Float(_))
     }
 
+    /// Returns whether the value is an integer that fits in an `i64`.
     pub fn is_i64(&self) -> bool {
         match self {
             VariableValue::Integer(n) => n.is_i64(),
@@ -178,6 +225,7 @@ impl VariableValue {
         }
     }
 
+    /// Returns whether the value is a float that fits in an `f64`.
     pub fn is_f64(&self) -> bool {
         match self {
             VariableValue::Float(n) => n.is_f64(),
@@ -185,6 +233,7 @@ impl VariableValue {
         }
     }
 
+    /// Returns whether the value is an integer that fits in a `u64`.
     pub fn is_u64(&self) -> bool {
         match self {
             VariableValue::Integer(n) => n.is_u64(),
@@ -192,6 +241,7 @@ impl VariableValue {
         }
     }
 
+    /// Returns an integer as an `i64`, if it fits.
     pub fn as_i64(&self) -> Option<i64> {
         match self {
             VariableValue::Integer(n) => n.as_i64(),
@@ -199,6 +249,7 @@ impl VariableValue {
         }
     }
 
+    /// Returns a float, or an integer converted to `f64`.
     pub fn as_f64(&self) -> Option<f64> {
         match self {
             VariableValue::Float(n) => n.as_f64(),
@@ -207,6 +258,7 @@ impl VariableValue {
         }
     }
 
+    /// Returns an integer as a `u64`, if it fits.
     pub fn as_u64(&self) -> Option<u64> {
         match self {
             VariableValue::Integer(n) => n.as_u64(),
@@ -214,6 +266,7 @@ impl VariableValue {
         }
     }
 
+    /// Returns the value of a [`Bool`](VariableValue::Bool).
     pub fn as_bool(&self) -> Option<bool> {
         match *self {
             VariableValue::Bool(b) => Some(b),
@@ -221,10 +274,12 @@ impl VariableValue {
         }
     }
 
+    /// Returns whether the value is a [`Bool`](VariableValue::Bool).
     pub fn is_boolean(&self) -> bool {
         self.as_bool().is_some()
     }
 
+    /// Returns `Some(())` for [`Null`](VariableValue::Null).
     pub fn as_null(&self) -> Option<()> {
         match *self {
             VariableValue::Null => Some(()),
@@ -232,10 +287,12 @@ impl VariableValue {
         }
     }
 
+    /// Returns whether the value is [`Null`](VariableValue::Null).
     pub fn is_null(&self) -> bool {
         self.as_null().is_some()
     }
 
+    /// Returns the date of a [`Date`](VariableValue::Date).
     pub fn as_date(&self) -> Option<NaiveDate> {
         match *self {
             VariableValue::Date(d) => Some(d),
@@ -243,10 +300,12 @@ impl VariableValue {
         }
     }
 
+    /// Returns whether the value is a [`Date`](VariableValue::Date).
     pub fn is_date(&self) -> bool {
         self.as_date().is_some()
     }
 
+    /// Returns the time of a [`LocalTime`](VariableValue::LocalTime).
     pub fn as_local_time(&self) -> Option<NaiveTime> {
         match *self {
             VariableValue::LocalTime(t) => Some(t),
@@ -254,6 +313,7 @@ impl VariableValue {
         }
     }
 
+    /// Returns the time of a [`ZonedTime`](VariableValue::ZonedTime).
     pub fn as_time(&self) -> Option<ZonedTime> {
         match self {
             VariableValue::ZonedTime(t) => Some(*t),
@@ -261,6 +321,8 @@ impl VariableValue {
         }
     }
 
+    /// Returns the date and time of a
+    /// [`LocalDateTime`](VariableValue::LocalDateTime).
     pub fn as_local_date_time(&self) -> Option<NaiveDateTime> {
         match *self {
             VariableValue::LocalDateTime(t) => Some(t),
@@ -268,6 +330,8 @@ impl VariableValue {
         }
     }
 
+    /// Returns the date and time of a
+    /// [`ZonedDateTime`](VariableValue::ZonedDateTime).
     pub fn as_zoned_date_time(&self) -> Option<ZonedDateTime> {
         match self {
             VariableValue::ZonedDateTime(t) => Some(t.clone()),
@@ -275,6 +339,8 @@ impl VariableValue {
         }
     }
 
+    /// Returns the `year`, `month` or `day` of a [`Date`](VariableValue::Date) as
+    /// text; `None` for another property or value.
     pub fn get_date_property(&self, property: String) -> Option<String> {
         if self.is_date() {
             match property.as_str() {
@@ -297,6 +363,7 @@ impl VariableValue {
         }
     }
 
+    /// Returns the duration of a [`Duration`](VariableValue::Duration).
     pub fn as_duration(&self) -> Option<Duration> {
         match self {
             VariableValue::Duration(d) => Some(d.clone()),
@@ -304,6 +371,7 @@ impl VariableValue {
         }
     }
 
+    /// Returns the expression of an [`Expression`](VariableValue::Expression).
     pub fn as_expression(&self) -> Option<AstExpression> {
         match self {
             VariableValue::Expression(e) => Some(e.clone()),
@@ -311,6 +379,7 @@ impl VariableValue {
         }
     }
 
+    /// Returns the range of a [`ListRange`](VariableValue::ListRange).
     pub fn as_list_range(&self) -> Option<ListRange> {
         match self {
             VariableValue::ListRange(r) => Some(r.clone()),
@@ -318,6 +387,11 @@ impl VariableValue {
         }
     }
 
+    /// Looks up a nested value by JSON Pointer (RFC 6901), through objects and
+    /// lists.
+    ///
+    /// An empty pointer returns the value itself; a pointer that does not start
+    /// with `/` or does not resolve returns `None`.
     pub fn pointer(&self, pointer: &str) -> Option<&VariableValue> {
         if pointer.is_empty() {
             return Some(self);
@@ -336,7 +410,7 @@ impl VariableValue {
             })
     }
 
-    /// Hash the identity compared by `eq_for_groupby`, including nested values.
+    /// Hashes the identity compared by `eq_for_groupby`, including nested values.
     ///
     /// Exactly integral floats use the equivalent integer's grouping hash; integers are
     /// never rounded through `f64`. Elements use their stable reference.
@@ -370,7 +444,7 @@ impl VariableValue {
         }
     }
 
-    /// Compare grouping identities, paired with `hash_for_groupby`.
+    /// Compares grouping identities, paired with `hash_for_groupby`.
     ///
     /// Elements compare by reference, not mutable properties. Numeric equality
     /// is exact: an integral float shares an integer's group only when conversion
@@ -497,13 +571,21 @@ impl Display for VariableValue {
     }
 }
 
+/// JSON deserialization of [`VariableValue`].
 pub mod de;
+/// The [`Duration`] value type.
 pub mod duration;
+/// The [`Float`] value type.
 pub mod float;
 mod from;
 mod index;
+/// The [`Integer`] value type.
 pub mod integer;
 mod partial_eq;
+/// Serde serialization of [`VariableValue`]; variants without a serialized
+/// form return an error.
 pub mod ser;
+/// The [`ZonedDateTime`] value type.
 pub mod zoned_datetime;
+/// The [`ZonedTime`] value type.
 pub mod zoned_time;

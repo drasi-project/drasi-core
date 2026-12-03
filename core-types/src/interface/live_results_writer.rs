@@ -46,7 +46,7 @@ pub struct RowMutation<'a> {
 /// The `lib` layer handles serialization/deserialization of row data.
 #[async_trait]
 pub trait LiveResultsWriter: Send + Sync {
-    /// Apply a batch of row mutations atomically.
+    /// Applies a batch of row mutations atomically.
     ///
     /// - `data = Some(bytes)`: Upsert the row (insert or replace).
     /// - `data = None`: Delete the row if it exists.
@@ -59,7 +59,7 @@ pub trait LiveResultsWriter: Send + Sync {
         mutations: &[RowMutation<'_>],
     ) -> Result<(), IndexError>;
 
-    /// Read all live rows for a query.
+    /// Reads all live rows for a query.
     ///
     /// Returns `(row_signature, serialized_data)` pairs in unspecified order.
     /// Returns an empty vec if no rows exist for this query.
@@ -68,7 +68,7 @@ pub trait LiveResultsWriter: Send + Sync {
         component_id: &ComponentId,
     ) -> Result<Vec<(u64, Vec<u8>)>, IndexError>;
 
-    /// Read committed rows in strictly increasing signature order, after the
+    /// Reads committed rows in strictly increasing signature order, after the
     /// optional exclusive cursor. `None` includes signature zero.
     ///
     /// Reuses the outbox's record/payload budget, including its single oversized
@@ -83,12 +83,12 @@ pub trait LiveResultsWriter: Send + Sync {
         Err(IndexError::NotSupported)
     }
 
-    /// Delete all live rows for a query.
+    /// Deletes all live rows for a query.
     ///
     /// Used during `AutoReset` recovery and reaction deprovisioning.
     async fn clear(&self, component_id: &ComponentId) -> Result<(), IndexError>;
 
-    /// Count the number of live rows for a query.
+    /// Counts the number of live rows for a query.
     ///
     /// Useful for diagnostics and capacity monitoring.
     async fn row_count(&self, component_id: &ComponentId) -> Result<usize, IndexError>;

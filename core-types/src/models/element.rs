@@ -24,14 +24,17 @@ use crate::evaluation::variable_value::VariableValue;
 
 use super::{ElementPropertyMap, ElementValue};
 
+/// The identity of a graph element: a namespace and an element ID within it.
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ElementReference {
     /// Data-set namespace, not necessarily a source component's identity.
     pub namespace: Arc<str>,
+    /// The element's ID within the namespace.
     pub element_id: Arc<str>,
 }
 
 impl ElementReference {
+    /// Returns a reference to `element_id` in `namespace`.
     pub fn new(namespace: &str, element_id: &str) -> Self {
         ElementReference {
             namespace: Arc::from(namespace),
@@ -96,9 +99,12 @@ pub fn validate_effective_from(value: ElementTimestamp) -> Result<(), String> {
     Ok(())
 }
 
+/// The identity, labels and effective time of a graph element.
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ElementMetadata {
+    /// The element's identity.
     pub reference: ElementReference,
+    /// The element's labels.
     pub labels: Arc<[Arc<str>]>,
 
     /// The effective time from which this element is valid. Measured in milliseconds since UNIX epoch.
@@ -117,22 +123,32 @@ impl Display for ElementMetadata {
     }
 }
 
+/// A graph element: a node or a relation, with its properties.
 #[derive(Debug, Clone, Hash, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Element {
     // Incoming changes get turned into an Element
+    /// A node.
     Node {
+        /// The node's identity, labels and effective time.
         metadata: ElementMetadata,
+        /// The node's properties.
         properties: ElementPropertyMap,
     },
+    /// A directed relation between two nodes.
     Relation {
+        /// The relation's identity, labels and effective time.
         metadata: ElementMetadata,
+        /// The node the relation starts from.
         in_node: ElementReference,
+        /// The node the relation ends at.
         out_node: ElementReference,
+        /// The relation's properties.
         properties: ElementPropertyMap,
     },
 }
 
 impl Element {
+    /// Returns the element's identity.
     pub fn reference(&self) -> &ElementReference {
         match self {
             Element::Node { metadata, .. } => &metadata.reference,
@@ -140,6 +156,8 @@ impl Element {
         }
     }
 
+    /// Returns the time from which this version of the element is valid, in
+    /// milliseconds since the Unix epoch.
     pub fn effective_from(&self) -> ElementTimestamp {
         match self {
             Element::Node { metadata, .. } => metadata.effective_from,
@@ -147,6 +165,7 @@ impl Element {
         }
     }
 
+    /// Returns the element's metadata.
     pub fn metadata(&self) -> &ElementMetadata {
         match self {
             Element::Node { metadata, .. } => metadata,
@@ -154,6 +173,7 @@ impl Element {
         }
     }
 
+    /// Returns the value of a property, or null when the element does not have it.
     pub fn get_property(&self, name: &str) -> &ElementValue {
         let props = match self {
             Element::Node { properties, .. } => properties,
@@ -162,6 +182,7 @@ impl Element {
         &props[name]
     }
 
+    /// Returns the element's properties.
     pub fn properties(&self) -> &ElementPropertyMap {
         match self {
             Element::Node { properties, .. } => properties,
@@ -173,6 +194,10 @@ impl Element {
     // match.
     #[allow(clippy::panic)]
     /// Keeps properties of `other` that this element omits, except explicitly removed names.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the elements differ in kind (node or relation) or identity.
     pub fn merge_missing_properties_except(&mut self, other: &Element, removed: &BTreeSet<String>) {
         match (self, other) {
             (
@@ -209,10 +234,12 @@ impl Element {
         }
     }
 
+    /// Returns the element as a [`VariableValue::Element`].
     pub fn to_expression_variable(&self) -> VariableValue {
         VariableValue::Element(Arc::new(self.clone()))
     }
 
+    /// Sets the time from which this version of the element is valid.
     pub fn update_effective_time(&mut self, timestamp: ElementTimestamp) {
         match self {
             Element::Node { metadata, .. } => metadata.effective_from = timestamp,
