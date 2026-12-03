@@ -15,7 +15,16 @@
 //!   [`RwLockExt::read_checked`] or [`RwLockExt::write_checked`], naming the
 //!   lock so the error says which state is unusable.
 //!
-//! Nothing panics on a poisoned lock.
+//! Exclusive access (`get_mut`, `into_inner`, for example in `Drop`) follows
+//! the same two policies: [`MutexExt::get_mut_recover`],
+//! [`MutexExt::into_inner_recover`] and their [`RwLockExt`] twins, or
+//! [`MutexExt::get_mut_checked`] and [`RwLockExt::get_mut_checked`].
+//!
+//! Nothing panics on a poisoned lock, and nothing skips its work because a
+//! lock is poisoned: the work either recovers the data or fails. Recovery
+//! does not log. The panic that poisoned the lock is reported where it
+//! happened (by the worker's observer or the panic hook), and a lock stays
+//! poisoned, so a record per access would repeat on every later access.
 
 use std::sync::{Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
@@ -37,6 +46,21 @@ pub trait MutexExt<T: ?Sized> {
     /// Locks, recovering the guard if a panic poisoned the lock. Only for data
     /// that stays valid after a panic.
     fn lock_recover(&self) -> MutexGuard<'_, T>;
+
+    /// Borrows the data exclusively, failing with [`Poisoned`] naming `what`
+    /// if a panic poisoned the lock.
+    fn get_mut_checked(&mut self, what: &'static str) -> Result<&mut T, Poisoned>;
+
+    /// Borrows the data exclusively, recovering it if a panic poisoned the
+    /// lock. Only for data that stays valid after a panic.
+    fn get_mut_recover(&mut self) -> &mut T;
+
+    /// Takes the data, recovering it if a panic poisoned the lock. Only for
+    /// data that stays valid after a panic.
+    fn into_inner_recover(self) -> T
+    where
+        Self: Sized,
+        T: Sized;
 }
 
 impl<T: ?Sized> MutexExt<T> for Mutex<T> {
@@ -46,6 +70,21 @@ impl<T: ?Sized> MutexExt<T> for Mutex<T> {
 
     fn lock_recover(&self) -> MutexGuard<'_, T> {
         self.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn get_mut_checked(&mut self, what: &'static str) -> Result<&mut T, Poisoned> {
+        self.get_mut().map_err(|_| Poisoned { what })
+    }
+
+    fn get_mut_recover(&mut self) -> &mut T {
+        self.get_mut().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn into_inner_recover(self) -> T
+    where
+        T: Sized,
+    {
+        self.into_inner().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -66,6 +105,21 @@ pub trait RwLockExt<T: ?Sized> {
     /// Write-locks, recovering the guard if a panic poisoned the lock. Only for
     /// data that stays valid after a panic.
     fn write_recover(&self) -> RwLockWriteGuard<'_, T>;
+
+    /// Borrows the data exclusively, failing with [`Poisoned`] naming `what`
+    /// if a panic poisoned the lock.
+    fn get_mut_checked(&mut self, what: &'static str) -> Result<&mut T, Poisoned>;
+
+    /// Borrows the data exclusively, recovering it if a panic poisoned the
+    /// lock. Only for data that stays valid after a panic.
+    fn get_mut_recover(&mut self) -> &mut T;
+
+    /// Takes the data, recovering it if a panic poisoned the lock. Only for
+    /// data that stays valid after a panic.
+    fn into_inner_recover(self) -> T
+    where
+        Self: Sized,
+        T: Sized;
 }
 
 impl<T: ?Sized> RwLockExt<T> for RwLock<T> {
@@ -83,6 +137,21 @@ impl<T: ?Sized> RwLockExt<T> for RwLock<T> {
 
     fn write_recover(&self) -> RwLockWriteGuard<'_, T> {
         self.write().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn get_mut_checked(&mut self, what: &'static str) -> Result<&mut T, Poisoned> {
+        self.get_mut().map_err(|_| Poisoned { what })
+    }
+
+    fn get_mut_recover(&mut self) -> &mut T {
+        self.get_mut().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn into_inner_recover(self) -> T
+    where
+        T: Sized,
+    {
+        self.into_inner().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -124,5 +193,31 @@ mod tests {
         assert_eq!(*rwlock.read_recover(), 2);
         *rwlock.write_recover() = 3;
         assert_eq!(*rwlock.read_recover(), 3);
+    }
+
+    #[test]
+    fn exclusive_access_follows_the_same_policy() {
+        let mutex = Arc::new(Mutex::new(1));
+        poison(mutex.clone(), |mutex| {
+            let _guard = mutex.lock_recover();
+            panic!("poison the mutex");
+        });
+        let mut mutex = Arc::try_unwrap(mutex).expect("sole owner");
+        assert_eq!(
+            mutex.get_mut_checked("counter").err(),
+            Some(Poisoned { what: "counter" })
+        );
+        *mutex.get_mut_recover() = 2;
+        assert_eq!(mutex.into_inner_recover(), 2);
+
+        let rwlock = Arc::new(RwLock::new(3));
+        poison(rwlock.clone(), |rwlock| {
+            let _guard = rwlock.write_recover();
+            panic!("poison the rwlock");
+        });
+        let mut rwlock = Arc::try_unwrap(rwlock).expect("sole owner");
+        assert!(rwlock.get_mut_checked("table").is_err());
+        *rwlock.get_mut_recover() = 4;
+        assert_eq!(rwlock.into_inner_recover(), 4);
     }
 }
