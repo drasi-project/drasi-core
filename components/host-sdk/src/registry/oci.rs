@@ -61,7 +61,8 @@ fn validate_binary_abi(
         "missing ABI metadata; artifacts must be published with validated ABI metadata";
     let metadata_abi = metadata.abi_version.as_deref().context(missing_metadata)?;
     let binary_abi = drasi_plugin_abi::read_abi_version_marker(binary)
-        .map_err(|error| anyhow::anyhow!("unsupported plugin ABI: {error}"))?;
+        .map_err(anyhow::Error::msg)
+        .context("unsupported plugin ABI")?;
     if manifest_abi != metadata_abi || metadata_abi != binary_abi {
         bail!(
             "ABI metadata mismatch: manifest={manifest_abi}, metadata={metadata_abi}, binary={binary_abi}"
@@ -78,6 +79,16 @@ pub struct OciRegistryClient {
     client: oci_client::Client,
     config: RegistryConfig,
     verifier: CosignVerifier,
+}
+
+/// Whether a tag-list decode failed only because the page's `tags` is null.
+///
+/// GHCR returns `{"tags": null}` instead of `{"tags": []}` on the page after
+/// the last one, which is its normal end of pagination. oci-client decodes
+/// `tags` as `Vec<String>`, which rejects null, and gives no typed signal for
+/// it, so this is a deliberate match on serde's message for a data error.
+fn is_null_tags(error: &serde_json::Error) -> bool {
+    error.is_data() && error.to_string().contains("invalid type: null")
 }
 
 impl OciRegistryClient {
@@ -165,18 +176,13 @@ impl OciRegistryClient {
                 .await
             {
                 Ok(resp) => resp,
-                Err(e) => {
-                    // GHCR returns {"tags": null} instead of {"tags": []} on the
-                    // page after the last real page. The oci-client crate
-                    // deserializes `tags` as Vec<String> which rejects null.
-                    // This is normal end-of-pagination behavior.
-                    let err_str = format!("{e:#}");
-                    if err_str.contains("invalid type: null") {
-                        debug!("Registry returned null tags for {oci_ref}; end of pagination");
-                        break;
-                    }
-                    return Err(e).context("failed to list tags");
+                Err(oci_client::errors::OciDistributionError::JsonError(error))
+                    if is_null_tags(&error) =>
+                {
+                    debug!("Registry returned null tags for {oci_ref}; end of pagination");
+                    break;
                 }
+                Err(e) => return Err(e).context("failed to list tags"),
             };
 
             let page = response.tags;
@@ -586,5 +592,23 @@ mod abi_tests {
                 .contains(&format!("host={ABI}, binary={newer}")),
             "{error}"
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_a_null_tag_list_ends_pagination() {
+        #[derive(serde::Deserialize)]
+        #[allow(dead_code)]
+        struct Page {
+            tags: Vec<String>,
+        }
+        let null = serde_json::from_str::<Page>(r#"{"tags": null}"#).err();
+        assert!(null.as_ref().is_some_and(super::is_null_tags));
+        let wrong = serde_json::from_str::<Page>(r#"{"tags": [1]}"#).err();
+        assert!(!wrong.as_ref().is_some_and(super::is_null_tags));
+        let truncated = serde_json::from_str::<Page>(r#"{"tags": ["#).err();
+        assert!(!truncated.as_ref().is_some_and(super::is_null_tags));
     }
 }
