@@ -5,7 +5,7 @@
 //! bound Host services delivered together through the single create entry;
 //! capability hooks required by their typed handlers.
 
-use super::*;
+use super::super::*;
 use crate::lifecycle::{DisposeReason, StateIntent, StopMode};
 use async_trait::async_trait;
 use drasi_contracts::{

@@ -4,7 +4,7 @@
 //! Provider factories: declaration rules, the static-only index category and
 //! the exported providers extension.
 
-use super::*;
+use super::super::*;
 use crate::{
     config::Field,
     config::Schema,
