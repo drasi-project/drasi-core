@@ -21,15 +21,15 @@ use std::collections::HashSet;
 use std::future::Future;
 use std::time::Duration;
 
-use drasi_contracts::reconnect;
-use drasi_core_types::models::SourceChange;
+use drasi_plugin_sdk::contracts::runtime::reconnect;
+use drasi_plugin_sdk::types::models::SourceChange;
 
 use super::auth::{self, ResolvedAuth};
 use super::config::{EndpointConfig, HttpBootstrapConfig, HttpMethod};
 use super::pagination::{self, NextPage, Paginator};
 use super::response;
-use crate::content::{parse_content, ContentType};
-use crate::template::TemplateEngine;
+use drasi_http_common::content::{parse_content, ContentType};
+use drasi_http_common::template::TemplateEngine;
 
 /// Default maximum number of pages to fetch per endpoint to prevent infinite loops.
 const DEFAULT_MAX_PAGES: u64 = 10_000;
@@ -57,14 +57,14 @@ struct ResolvedEndpoint {
     auth: Option<ResolvedAuth>,
 }
 
-pub struct SnapshotRequest<'a> {
-    pub source_id: &'a drasi_core_types::ComponentId,
-    pub node_labels: &'a [String],
-    pub relation_labels: &'a [String],
+pub(crate) struct SnapshotRequest<'a> {
+    pub(crate) source_id: &'a drasi_plugin_sdk::types::ComponentId,
+    pub(crate) node_labels: &'a [String],
+    pub(crate) relation_labels: &'a [String],
 }
 
 /// Fetches and maps the same REST protocol for both bootstrap execution models.
-pub struct HttpSnapshotReader {
+pub(crate) struct HttpSnapshotReader {
     config: HttpBootstrapConfig,
     client: Client,
     endpoints: Vec<ResolvedEndpoint>,
@@ -73,7 +73,7 @@ pub struct HttpSnapshotReader {
 }
 
 impl HttpSnapshotReader {
-    pub fn validate_bounded_config(config: &HttpBootstrapConfig) -> Result<()> {
+    pub(crate) fn validate_bounded_config(config: &HttpBootstrapConfig) -> Result<()> {
         config.validate()?;
         for endpoint in &config.endpoints {
             let url = reqwest::Url::parse(&endpoint.url)?;
@@ -92,16 +92,9 @@ impl HttpSnapshotReader {
         }
         Ok(())
     }
-    /// A reader of `config`'s endpoints through `client`. The caller builds
-    /// the client (TLS, redirects, HTTP version); the reader bounds each
-    /// request by `timeoutMs`.
-    pub fn new(config: HttpBootstrapConfig, client: Client) -> Result<Self> {
-        Self::build(config, client, None)
-    }
-
     /// Snapshots fail closed on mapping errors, pagination cycles and
     /// page-limit exhaustion rather than reporting a partial snapshot as complete.
-    pub fn bounded(
+    pub(crate) fn bounded(
         config: HttpBootstrapConfig,
         client: Client,
         max_response_bytes: usize,
@@ -601,7 +594,7 @@ fn should_include_change(
 }
 
 impl HttpSnapshotReader {
-    pub async fn read<F, Fut>(&self, request: SnapshotRequest<'_>, mut emit: F) -> Result<u64>
+    pub(crate) async fn read<F, Fut>(&self, request: SnapshotRequest<'_>, mut emit: F) -> Result<u64>
     where
         F: FnMut(SourceChange) -> Fut,
         Fut: Future<Output = Result<()>>,
@@ -677,10 +670,10 @@ mod tests {
             "retryDelayMs": 1
         }))
         .unwrap();
-        let client = crate::client::builder().unwrap().build().unwrap();
+        let client = drasi_http_common::client::builder().unwrap().build().unwrap();
         let reader = HttpSnapshotReader::bounded(config, client, 1 << 20).unwrap();
         let source =
-            drasi_core_types::ComponentId::try_new("4a4b64d8-9d8b-5ddd-867d-2f925822946c").unwrap();
+            drasi_plugin_sdk::types::ComponentId::try_new("4a4b64d8-9d8b-5ddd-867d-2f925822946c").unwrap();
         let started = std::time::Instant::now();
         let read = reader
             .read(

@@ -20,6 +20,7 @@
 mod component;
 mod config;
 mod render;
+mod routing;
 
 use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::PluginDefinition;
@@ -27,6 +28,7 @@ use std::sync::Arc;
 
 pub use component::{sse_payload, SseReactionFactory};
 pub use config::SseReactionConfig;
+pub use routing::{SseExtension, SseRoute};
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const NETWORK_SSE_REACTION: &str = "drasi.network/sse-reaction";

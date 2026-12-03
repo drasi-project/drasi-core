@@ -18,7 +18,7 @@
 //! using the template engine.
 
 use anyhow::{anyhow, Context, Result};
-use drasi_core_types::models::{
+use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue,
 };
 use serde_json::Value as JsonValue;
@@ -27,10 +27,10 @@ use std::sync::Arc;
 
 use super::config::{ElementMappingConfig, ElementType, OperationType};
 use super::pagination;
-use crate::template::{BootstrapItemContext, TemplateEngine};
+use drasi_http_common::template::{BootstrapItemContext, TemplateEngine};
 
 /// Extract items array from a response body using the configured items path.
-pub fn extract_items(body: &JsonValue, items_path: &str) -> Result<Vec<JsonValue>> {
+pub(crate) fn extract_items(body: &JsonValue, items_path: &str) -> Result<Vec<JsonValue>> {
     // Use the shared path navigator that supports bracket notation and negative indexes
     let items_value = pagination::navigate_path(body, items_path).ok_or_else(|| {
         anyhow!("Items path '{items_path}' did not resolve to a value in response")
@@ -47,7 +47,7 @@ pub fn extract_items(body: &JsonValue, items_path: &str) -> Result<Vec<JsonValue
 }
 
 /// A mapped change result representing the operation to emit for an item.
-pub enum MappedChange {
+pub(crate) enum MappedChange {
     /// Insert or Update — carries the full element.
     Upsert {
         element: Element,
@@ -59,20 +59,21 @@ pub enum MappedChange {
 }
 
 /// Map a list of items to Drasi graph elements using the configured mappings.
-pub fn map_items_to_elements(
+#[cfg(test)]
+pub(crate) fn map_items_to_elements(
     items: &[JsonValue],
     mappings: &[ElementMappingConfig],
-    source_id: &drasi_core_types::ComponentId,
+    source_id: &drasi_plugin_sdk::types::ComponentId,
     engine: &TemplateEngine,
 ) -> Vec<Result<MappedChange>> {
     mapped_items(items, mappings, source_id, engine).collect()
 }
 
 /// Map one item at a time so bounded snapshot consumers can apply backpressure.
-pub fn mapped_items<'a>(
+pub(crate) fn mapped_items<'a>(
     items: &'a [JsonValue],
     mappings: &'a [ElementMappingConfig],
-    source_id: &'a drasi_core_types::ComponentId,
+    source_id: &'a drasi_plugin_sdk::types::ComponentId,
     engine: &'a TemplateEngine,
 ) -> impl Iterator<Item = Result<MappedChange>> + 'a {
     items.iter().enumerate().flat_map(move |(index, item)| {
@@ -92,7 +93,7 @@ pub fn mapped_items<'a>(
 fn map_single_item(
     context: &BootstrapItemContext,
     mapping: &ElementMappingConfig,
-    source_id: &drasi_core_types::ComponentId,
+    source_id: &drasi_plugin_sdk::types::ComponentId,
     engine: &TemplateEngine,
 ) -> Result<MappedChange> {
     let template = &mapping.template;
@@ -253,7 +254,7 @@ mod tests {
         let results = map_items_to_elements(
             &items,
             &mappings,
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000001d")
+            &drasi_plugin_sdk::types::ComponentId::try_new("00000000-0000-0000-0000-00000000001d")
                 .expect("fixture UUID"),
             &engine,
         );
@@ -290,7 +291,7 @@ mod tests {
         let results = map_items_to_elements(
             &items,
             &mappings,
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000001d")
+            &drasi_plugin_sdk::types::ComponentId::try_new("00000000-0000-0000-0000-00000000001d")
                 .expect("fixture UUID"),
             &TemplateEngine::new(),
         );
@@ -323,7 +324,7 @@ mod tests {
         let results = map_items_to_elements(
             &items,
             &mappings,
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000001d")
+            &drasi_plugin_sdk::types::ComponentId::try_new("00000000-0000-0000-0000-00000000001d")
                 .expect("fixture UUID"),
             &engine,
         );
@@ -346,5 +347,71 @@ mod tests {
             },
             _ => panic!("Expected Upsert"),
         }
+    }
+}
+
+/// One XML document reaches templates as the same value whether it arrives
+/// as a webhook body or a bootstrap response (HTA-14).
+#[cfg(test)]
+mod parity_tests {
+    use drasi_http_common::content::{parse_content, ContentType};
+    use drasi_http_common::template::{BootstrapItemContext, TemplateEngine, WebhookContext};
+    use drasi_plugin_sdk::types::ComponentId;
+    use std::collections::HashMap;
+    use serde_json::json;
+
+    const XML: &str = r#"<orders><order id="7"><sku>A&amp;B</sku><qty>3</qty></order><order id="8"><sku>C</sku><qty>1</qty></order></orders>"#;
+
+    fn source_id() -> ComponentId {
+        ComponentId::try_new("00000000-0000-0000-0000-00000000001d").expect("fixture UUID")
+    }
+
+    #[test]
+    fn one_xml_document_renders_identically_on_both_paths() {
+        let engine = TemplateEngine::new();
+        let document = parse_content(XML.as_bytes(), ContentType::Xml).expect("valid XML");
+        // The bootstrap reader extracts the items at `order`.
+        let items = super::extract_items(&document, "order").expect("items");
+        assert_eq!(items.len(), 2);
+        for (index, item) in items.iter().enumerate() {
+            let bootstrap = BootstrapItemContext {
+                item: item.clone(),
+                index,
+                source_id: source_id(),
+            };
+            let webhook = WebhookContext {
+                payload: document["order"][index].clone(),
+                route: HashMap::new(),
+                query: HashMap::new(),
+                headers: HashMap::new(),
+                method: "POST".into(),
+                path: "/hooks".into(),
+                source_id: source_id(),
+            };
+            for (bootstrap_template, webhook_template) in [
+                ("{{item.@id}}", "{{payload.@id}}"),
+                ("{{item.sku}}", "{{payload.sku}}"),
+                ("{{item.qty}}", "{{payload.qty}}"),
+                (
+                    r#"order-{{lookup item "@id"}}"#,
+                    r#"order-{{lookup payload "@id"}}"#,
+                ),
+                ("{{lowercase item.sku}}", "{{lowercase payload.sku}}"),
+            ] {
+                assert_eq!(
+                    engine
+                        .render_value(bootstrap_template, &bootstrap)
+                        .expect("bootstrap"),
+                    engine
+                        .render_value(webhook_template, &webhook)
+                        .expect("webhook"),
+                    "{bootstrap_template}"
+                );
+            }
+        }
+        // Element text is a plain string, never quick-xml's {"$text": ...}.
+        assert_eq!(items[0]["sku"], json!("A&B"));
+        assert_eq!(items[0]["qty"], json!("3"));
+        assert_eq!(items[0]["@id"], json!("7"));
     }
 }

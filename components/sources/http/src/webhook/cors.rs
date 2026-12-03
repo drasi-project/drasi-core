@@ -1,13 +1,13 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use super::config::CorsConfig;
+use crate::config::webhook::CorsConfig;
 use anyhow::{ensure, Result};
 use axum::http::{HeaderName, HeaderValue, Method};
 use std::time::Duration;
 use tower_http::cors::{Any, CorsLayer};
 
-pub fn build_cors_layer(config: &CorsConfig) -> Result<CorsLayer> {
+pub(crate) fn build_cors_layer(config: &CorsConfig) -> Result<CorsLayer> {
     let origins_any = config.allow_origins == ["*"];
     let headers_any = config.allow_headers == ["*"];
     ensure!(

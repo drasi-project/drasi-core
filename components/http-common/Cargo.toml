@@ -5,50 +5,39 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Shared HTTP source message definitions and graph-change conversion"
+description = "HTTP payload parsing, source mapping templates and outbound HTTP clients shared by the HTTP plugins"
 readme = "README.md"
 
 [features]
 default = []
-adaptive = []
-reaction = [
-    "dep:drasi-reaction-common", "client", "dep:utoipa",
+# reqwest clients on rustls with an explicit ring provider (`client`), and the
+# configured outbound client with ClientTls, redirects and an HTTP version
+# (`http_client`).
+client = [
+    "dep:reqwest", "reqwest/http2", "dep:rustls", "dep:webpki-roots",
+    "dep:drasi-network-common", "drasi-network-common/client-tls",
 ]
-# reqwest clients on rustls with an explicit ring provider (`client`).
-client = ["dep:reqwest", "dep:rustls", "dep:webpki-roots"]
-bootstrap = [
-    "client", "dep:drasi-contracts", "dep:drasi-mapping-common", "dep:yaml_serde",
-    "dep:quick-xml", "dep:url", "dep:tokio",
-]
-webhook = [
-    "dep:drasi-contracts", "dep:drasi-mapping-common", "dep:axum", "dep:yaml_serde",
-    "dep:quick-xml", "dep:regex", "dep:tower-http",
-]
+# Payload parsing (`content`) and the source mapping templates (`template`)
+# shared by the HTTP source and the HTTP bootstrap provider.
+mapping = ["dep:drasi-mapping-common", "dep:yaml_serde", "dep:quick-xml"]
 
 [dependencies]
 drasi-core-types = { workspace = true }
-drasi-contracts = { workspace = true, optional = true }
 drasi-mapping-common = { workspace = true, optional = true }
-drasi-reaction-common = { workspace = true, optional = true }
-utoipa = { workspace = true, optional = true }
+drasi-network-common = { workspace = true, optional = true }
 anyhow = "1"
-chrono = "0.4"
-log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-axum = { version = "0.8", optional = true }
 yaml_serde = { version = "0.10", optional = true }
 quick-xml = { version = "0.41", features = ["serialize"], optional = true }
-regex = { version = "1.10", optional = true }
-tower-http = { version = "0.6", features = ["cors"], optional = true }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "form", "query"], optional = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 webpki-roots = { version = "1", optional = true }
-url = { version = "2", optional = true }
-tokio = { version = "1", features = ["sync", "time"], optional = true }
 
 [dev-dependencies]
+drasi-network-common = { workspace = true, features = ["client-tls", "listener"] }
+drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
 axum = "0.8"
 rcgen = "0.13"
 tokio = { version = "1", features = ["full"] }

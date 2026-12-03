@@ -11,10 +11,10 @@
 
 use anyhow::Result;
 use bytes::Bytes;
+use drasi_http_common::http_client::{self, HttpVersion};
 use drasi_network_common::{
     client_tls::ClientTls,
     config::{sanitize, DELIVERY_ID_HEADER},
-    http_client::{self, HttpVersion},
     retry::{parse_retry_after, Retry, RetryPolicy},
 };
 use drasi_plugin_sdk::contracts::DeliveryFailure;
@@ -32,7 +32,7 @@ pub(crate) struct ClientSettings<'a> {
     pub tls: &'a ClientTls,
 }
 
-/// Builds the shared outbound client (`drasi_network_common::http_client`)
+/// Builds the shared outbound client (`drasi_http_common::http_client`)
 /// over HTTP/1.1 that never follows redirects. Per-attempt timeouts are set
 /// on each request so they can change in place.
 pub(crate) fn build_client(settings: &ClientSettings<'_>) -> Result<reqwest::Client> {

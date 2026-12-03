@@ -3,7 +3,7 @@
 
 //! The outbound HTTP client of the HTTP reactions and the HTTP bootstrap
 //! provider: reqwest on rustls with the ring provider passed explicitly
-//! (`drasi_http_common::client`), trusting the bundled Mozilla roots plus the
+//! ([`crate::client`]), trusting the bundled Mozilla roots plus the
 //! CAs of a [`ClientTls`] and presenting its client certificate (mutual TLS),
 //! with a redirect limit and an HTTP version.
 //!
@@ -11,9 +11,9 @@
 //! the request, so a configured endpoint cannot redirect a request, and the
 //! credentials it carries, to another server.
 
-use crate::client_tls::ClientTls;
+use crate::client::{self, IdentityPem};
 use anyhow::Result;
-use drasi_http_common::client::{self, IdentityPem};
+use drasi_network_common::client_tls::ClientTls;
 use serde::{Deserialize, Serialize};
 
 /// Upper bound on a configured redirect limit.
@@ -95,7 +95,7 @@ pub fn builder(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
+    use drasi_network_common::{
         config::{SecretString, TlsMaterial},
         server::{serve, ServerOptions},
     };

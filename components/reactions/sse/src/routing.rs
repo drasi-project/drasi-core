@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! SSE template configuration types used by the SSE reaction, which renders through
+//! SSE template configuration types: the SSE reaction renders them through
 //! `drasi-template-common`.
 
 use serde::{Deserialize, Serialize};
@@ -13,5 +13,5 @@ pub struct SseExtension {
     pub path: Option<String>,
 }
 
-pub type TemplateSpec = crate::TemplateSpec<SseExtension>;
-pub type SseRoute = crate::RouteTemplates<SseExtension>;
+pub(crate) type TemplateSpec = drasi_reaction_common::TemplateSpec<SseExtension>;
+pub type SseRoute = drasi_reaction_common::RouteTemplates<SseExtension>;

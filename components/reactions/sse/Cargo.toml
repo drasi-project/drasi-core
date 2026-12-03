@@ -22,7 +22,7 @@ kind = "reaction-sse"
 drasi-template-common = { workspace = true }
 drasi-plugin-sdk = { workspace = true }
 drasi-network-common = { workspace = true, features = ["listener"] }
-drasi-reaction-common = { workspace = true, features = ["sse"] }
+drasi-reaction-common = { workspace = true }
 anyhow = "1"
 log = "0.4"
 async-trait = "0.1"

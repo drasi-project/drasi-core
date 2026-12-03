@@ -30,6 +30,7 @@ mod component;
 pub mod config;
 pub mod delivery;
 pub mod delivery_reaction;
+pub mod output;
 mod render;
 mod transport;
 

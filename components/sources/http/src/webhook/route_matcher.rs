@@ -18,7 +18,7 @@
 //! - Route pattern matching with path parameters
 //! - Mapping condition evaluation (header/field matching)
 
-use super::config::{HttpMethod, MappingCondition, WebhookMapping, WebhookRoute};
+use crate::config::webhook::{HttpMethod, MappingCondition, WebhookMapping, WebhookRoute};
 use regex::Regex;
 use serde_json::Value as JsonValue;
 use std::collections::HashMap;
@@ -56,15 +56,15 @@ fn get_cached_regex(pattern: &str) -> Option<Regex> {
 
 /// Result of route matching
 #[derive(Debug, Clone)]
-pub struct RouteMatch<'a> {
+pub(crate) struct RouteMatch<'a> {
     /// The matched route configuration
-    pub route: &'a WebhookRoute,
+    pub(crate) route: &'a WebhookRoute,
     /// Extracted path parameters
-    pub path_params: HashMap<String, String>,
+    pub(crate) path_params: HashMap<String, String>,
 }
 
 /// Route matcher for webhook routes
-pub struct RouteMatcher {
+pub(crate) struct RouteMatcher {
     /// Compiled route patterns
     routes: Vec<CompiledRoute>,
 }
@@ -83,7 +83,7 @@ struct CompiledRoute {
 
 impl RouteMatcher {
     /// Create a new route matcher from webhook routes
-    pub fn new(routes: &[WebhookRoute]) -> Self {
+    pub(crate) fn new(routes: &[WebhookRoute]) -> Self {
         let compiled: Vec<CompiledRoute> = routes
             .iter()
             .enumerate()
@@ -94,7 +94,7 @@ impl RouteMatcher {
     }
 
     /// Match an incoming request against configured routes
-    pub fn match_route<'a>(
+    pub(crate) fn match_route<'a>(
         &self,
         path: &str,
         method: &HttpMethod,
@@ -171,7 +171,7 @@ fn compile_route(index: usize, route: &WebhookRoute) -> Option<CompiledRoute> {
 }
 
 /// Evaluate mapping conditions to find matching mappings
-pub fn find_matching_mappings<'a>(
+pub(crate) fn find_matching_mappings<'a>(
     mappings: &'a [WebhookMapping],
     headers: &HashMap<String, String>,
     payload: &JsonValue,
@@ -264,7 +264,7 @@ fn resolve_json_path<'a>(value: &'a JsonValue, path: &str) -> Option<&'a JsonVal
 }
 
 /// Convert Axum method to our HttpMethod enum
-pub fn convert_method(method: &axum::http::Method) -> Option<HttpMethod> {
+pub(crate) fn convert_method(method: &axum::http::Method) -> Option<HttpMethod> {
     match *method {
         axum::http::Method::GET => Some(HttpMethod::Get),
         axum::http::Method::POST => Some(HttpMethod::Post),
@@ -276,7 +276,7 @@ pub fn convert_method(method: &axum::http::Method) -> Option<HttpMethod> {
 }
 
 /// Convert Axum headers to HashMap
-pub fn headers_to_map(headers: &axum::http::HeaderMap) -> HashMap<String, String> {
+pub(crate) fn headers_to_map(headers: &axum::http::HeaderMap) -> HashMap<String, String> {
     headers
         .iter()
         .filter_map(|(name, value)| {
@@ -290,7 +290,7 @@ pub fn headers_to_map(headers: &axum::http::HeaderMap) -> HashMap<String, String
 
 #[cfg(test)]
 mod tests {
-    use super::super::config::{ElementTemplate, ElementType, OperationType};
+    use crate::config::webhook::{ElementTemplate, ElementType, OperationType};
     use super::*;
 
     fn create_test_route(path: &str, methods: Vec<HttpMethod>) -> WebhookRoute {

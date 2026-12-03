@@ -13,7 +13,7 @@ axum = "0.7"
 drasi-lib = { path = "../..", features = ["otel-context"] }
 drasi-core = { path = "../../../core" }
 drasi-host-sdk = { path = "../../../components/host-sdk", features = ["otel-context"] }
-drasi-http-common = { path = "../../../components/http-common" }
+drasi-network-common = { path = "../../../components/network-common", features = ["http-source"] }
 drasi-source-http = { path = "../../../components/sources/http" }
 drasi-source-postgres = { path = "../../../components/sources/postgres" }
 drasi-transformer-arithmetic = { path = "../../../components/transformers/arithmetic" }

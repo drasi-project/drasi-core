@@ -13,14 +13,14 @@
 //! fallback to the canonical payload (D-5).
 
 use anyhow::{Context, Result};
-use drasi_grpc_common::output::config::{GrpcRoute, GrpcRouting};
+use crate::config::{GrpcRoute, GrpcRouting};
 use drasi_plugin_sdk::contracts::{ChangeNotification, ChangeRoute};
 use drasi_reaction_common::TemplateSpec;
 use drasi_template_common::{change_context, Templates};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 
-type Spec = TemplateSpec<drasi_grpc_common::output::config::GrpcTemplateExtension>;
+type Spec = TemplateSpec<crate::config::routing::GrpcTemplateExtension>;
 
 /// One operation's compiled body and metadata templates.
 struct Compiled {

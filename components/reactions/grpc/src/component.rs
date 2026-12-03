@@ -11,13 +11,11 @@ use crate::{
 };
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-use drasi_grpc_common::{
-    convert_json_to_proto_struct,
-    output::changes::{
-        build_proto_change, change_wire_size, latest_change_timestamp, request_overhead,
-        ChangeBatchKey,
-    },
+use crate::changes::{
+    build_proto_change, change_wire_size, latest_change_timestamp, request_overhead,
+    ChangeBatchKey,
 };
+use drasi_grpc_common::convert_json_to_proto_struct;
 use drasi_network_common::{
     batching::AdaptivePolicy,
     config::{delivery_id, sanitize, COMPONENT_HEADER, DELIVERY_ID_HEADER, PORT_HEADER},

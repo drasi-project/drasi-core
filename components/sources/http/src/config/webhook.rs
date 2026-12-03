@@ -5,7 +5,7 @@
 //! unknown key at any level is refused.
 
 use anyhow::Context;
-use drasi_contracts::SecretString;
+use drasi_plugin_sdk::contracts::SecretString;
 use serde::{Deserialize, Serialize};
 
 pub use drasi_mapping_common::{
@@ -171,7 +171,7 @@ impl WebhookConfig {
                 .with_context(|| format!("Validation error in route[{idx}]"))?;
         }
         if let Some(cors) = self.cors.as_ref().filter(|cors| cors.enabled) {
-            let _ = super::cors::build_cors_layer(cors)?;
+            let _ = crate::webhook::cors::build_cors_layer(cors)?;
         }
         Ok(())
     }

@@ -7,8 +7,9 @@
 //! `CONFIGURATION.md`. [`GrpcReactionConfig::definition`] publishes the same
 //! defaults the constructor applies.
 
+pub mod routing;
+
 use anyhow::{ensure, Context, Result};
-pub use drasi_grpc_common::output::config::{GrpcRoute, GrpcRouting, OutputFormat};
 pub use drasi_network_common::batching::AdaptiveBatchSettings;
 use drasi_network_common::batching::BatchLimit;
 use drasi_network_common::client_tls::ClientTls;
@@ -16,6 +17,7 @@ use drasi_network_common::config::{
     duration, normalized_headers, timeout_ms, SecretString, MAX_RETRIES, RESERVED_HEADERS,
 };
 use drasi_network_common::retry::{DEFAULT_RETRY_BUDGET_MS, MAX_RETRY_BUDGET_MS};
+pub use routing::{GrpcRoute, GrpcRouting, OutputFormat};
 pub use drasi_plugin_sdk::contracts::PermanentFailurePolicy;
 use drasi_plugin_sdk::contracts::{OutputAliases, ReactionOutputs};
 use serde::{Deserialize, Serialize};

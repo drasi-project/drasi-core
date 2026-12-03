@@ -24,6 +24,7 @@
         clippy::undocumented_unsafe_blocks
     )
 )]
+mod changes;
 mod component;
 pub mod config;
 mod render;

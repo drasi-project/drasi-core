@@ -6,6 +6,11 @@
 //! standard graph-change decoding; only the configured output binding names
 //! the data, and no query annotation is read.
 
+#[cfg(feature = "http-source")]
+pub mod http;
+#[cfg(feature = "http-source")]
+mod time;
+
 #[cfg(feature = "grpc-source")]
 use crate::proto::source;
 #[cfg(any(feature = "http-source", feature = "grpc-source"))]
@@ -23,7 +28,7 @@ use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue,
 };
 #[cfg(feature = "http-source")]
-pub use drasi_http_common::{HttpElement, HttpSourceChange};
+pub use http::{HttpElement, HttpSourceChange};
 #[cfg(feature = "grpc-source")]
 use serde_json::Value;
 #[cfg(feature = "grpc-source")]
@@ -95,7 +100,7 @@ pub fn http_change(mut change: HttpSourceChange, source_id: &ComponentId) -> Res
     }
     // Reuse the existing published DTO converter, including the deliberately
     // different HTTP nested-value and nanoseconds-to-milliseconds semantics.
-    drasi_http_common::convert_http_to_source_change(&change, source_id.as_str())
+    http::convert_http_to_source_change(&change, source_id.as_str())
 }
 
 #[cfg(feature = "grpc-source")]

@@ -19,11 +19,10 @@
 
 use anyhow::{anyhow, Context, Result};
 use drasi_core_types::models::ElementValue;
-#[cfg(feature = "webhook")]
 use drasi_core_types::models::SourceChange;
 use drasi_core_types::ComponentId;
 pub use drasi_mapping_common::json_to_element_value;
-use drasi_mapping_common::SourceMappingEngine;
+use drasi_mapping_common::{SourceMapping, SourceMappingEngine};
 use serde::Serialize;
 use serde_json::Value as JsonValue;
 use std::collections::HashMap;
@@ -123,10 +122,9 @@ impl TemplateEngine {
     }
 
     /// Processes a webhook mapping into a source change.
-    #[cfg(feature = "webhook")]
     pub fn process_mapping(
         &self,
-        mapping: &crate::webhook::config::WebhookMapping,
+        mapping: &SourceMapping,
         context: &WebhookContext,
         namespace: &str,
     ) -> Result<SourceChange> {
@@ -153,10 +151,12 @@ fn context_to_json(context: &impl Serialize) -> Result<JsonValue> {
     serde_json::to_value(context).context("template context")
 }
 
-#[cfg(all(test, feature = "webhook"))]
+#[cfg(test)]
 mod webhook_tests {
     use super::*;
-    use crate::webhook::config::{ElementTemplate, ElementType, OperationType, WebhookMapping};
+    use drasi_mapping_common::{
+        ElementTemplate, ElementType, OperationType, SourceMapping as WebhookMapping,
+    };
     use drasi_core_types::models::{Element, ElementValue, SourceChange};
 
     fn create_test_context() -> WebhookContext {
@@ -484,7 +484,7 @@ mod webhook_tests {
     }
 }
 
-#[cfg(all(test, feature = "bootstrap"))]
+#[cfg(test)]
 mod bootstrap_tests {
     use super::*;
     use serde_json::json;
@@ -615,69 +615,5 @@ mod bootstrap_tests {
         let result = engine.render_value("{{item.id}}", &context).unwrap();
         assert_eq!(result, json!("42"));
         assert!(result.is_string());
-    }
-}
-
-/// One XML document reaches templates as the same value whether it arrives
-/// as a webhook body or a bootstrap response (HTA-14).
-#[cfg(all(test, feature = "webhook", feature = "bootstrap"))]
-mod parity_tests {
-    use super::*;
-    use crate::content::{parse_content, ContentType};
-    use serde_json::json;
-
-    const XML: &str = r#"<orders><order id="7"><sku>A&amp;B</sku><qty>3</qty></order><order id="8"><sku>C</sku><qty>1</qty></order></orders>"#;
-
-    fn source_id() -> ComponentId {
-        ComponentId::try_new("00000000-0000-0000-0000-00000000001d").expect("fixture UUID")
-    }
-
-    #[test]
-    fn one_xml_document_renders_identically_on_both_paths() {
-        let engine = TemplateEngine::new();
-        let document = parse_content(XML.as_bytes(), ContentType::Xml).expect("valid XML");
-        // The bootstrap reader extracts the items at `order`.
-        let items = crate::bootstrap::response::extract_items(&document, "order").expect("items");
-        assert_eq!(items.len(), 2);
-        for (index, item) in items.iter().enumerate() {
-            let bootstrap = BootstrapItemContext {
-                item: item.clone(),
-                index,
-                source_id: source_id(),
-            };
-            let webhook = WebhookContext {
-                payload: document["order"][index].clone(),
-                route: HashMap::new(),
-                query: HashMap::new(),
-                headers: HashMap::new(),
-                method: "POST".into(),
-                path: "/hooks".into(),
-                source_id: source_id(),
-            };
-            for (bootstrap_template, webhook_template) in [
-                ("{{item.@id}}", "{{payload.@id}}"),
-                ("{{item.sku}}", "{{payload.sku}}"),
-                ("{{item.qty}}", "{{payload.qty}}"),
-                (
-                    r#"order-{{lookup item "@id"}}"#,
-                    r#"order-{{lookup payload "@id"}}"#,
-                ),
-                ("{{lowercase item.sku}}", "{{lowercase payload.sku}}"),
-            ] {
-                assert_eq!(
-                    engine
-                        .render_value(bootstrap_template, &bootstrap)
-                        .expect("bootstrap"),
-                    engine
-                        .render_value(webhook_template, &webhook)
-                        .expect("webhook"),
-                    "{bootstrap_template}"
-                );
-            }
-        }
-        // Element text is a plain string, never quick-xml's {"$text": ...}.
-        assert_eq!(items[0]["sku"], json!("A&B"));
-        assert_eq!(items[0]["qty"], json!("3"));
-        assert_eq!(items[0]["@id"], json!("7"));
     }
 }

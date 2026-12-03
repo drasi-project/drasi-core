@@ -13,7 +13,7 @@
 
 use anyhow::{Context, Result};
 use drasi_plugin_sdk::contracts::{ChangeNotification, ChangeRoute, DeliveryFailure};
-use drasi_reaction_common::sse::SseRoute;
+use crate::routing::SseRoute;
 use drasi_template_common::{change_context, Templates};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
@@ -33,7 +33,7 @@ pub(crate) struct SseRenderer {
     templates: Templates,
 }
 
-fn specs(config: &SseRoute) -> impl Iterator<Item = &drasi_reaction_common::sse::TemplateSpec> {
+fn specs(config: &SseRoute) -> impl Iterator<Item = &crate::routing::TemplateSpec> {
     [
         config.added.as_ref(),
         config.updated.as_ref(),
@@ -127,7 +127,7 @@ impl SseRenderer {
         &self,
         alias: &str,
         route: ChangeRoute,
-    ) -> Option<&drasi_reaction_common::sse::TemplateSpec> {
+    ) -> Option<&crate::routing::TemplateSpec> {
         drasi_template_common::routing::select(
             &self.routes,
             self.default_template.as_ref(),

@@ -1314,14 +1314,18 @@ version = "0.11.3"
 dependencies = [
  "anyhow",
  "async-trait",
+ "axum",
  "chrono",
  "drasi-http-common",
  "drasi-network-common",
  "drasi-plugin-sdk",
  "futures",
+ "log",
+ "reqwest",
  "serde",
  "serde_json",
  "tokio",
+ "url",
 ]
 
 [[package]]
@@ -1544,19 +1548,14 @@ dependencies = [
 name = "drasi-grpc-common"
 version = "0.11.3"
 dependencies = [
- "anyhow",
  "chrono",
- "drasi-contracts",
  "drasi-core-types",
- "drasi-reaction-common",
  "prost",
  "prost-types",
- "serde",
  "serde_json",
  "tonic",
  "tonic-prost",
  "tonic-prost-build",
- "utoipa",
 ]
 
 [[package]]
@@ -1650,24 +1649,18 @@ version = "0.11.3"
 dependencies = [
  "anyhow",
  "axum",
- "chrono",
- "drasi-contracts",
  "drasi-core-types",
  "drasi-mapping-common",
- "drasi-reaction-common",
- "log",
+ "drasi-network-common",
+ "drasi-plugin-sdk",
  "quick-xml",
  "rcgen",
- "regex",
  "reqwest",
  "rustls",
  "serde",
  "serde_json",
  "thiserror 2.0.20",
  "tokio",
- "tower-http",
- "url",
- "utoipa",
  "webpki-roots",
  "yaml_serde",
 ]
@@ -1943,7 +1936,6 @@ dependencies = [
  "drasi-contracts",
  "drasi-core-types",
  "drasi-grpc-common",
- "drasi-http-common",
  "drasi-plugin-sdk",
  "futures",
  "hex",
@@ -2125,6 +2117,8 @@ dependencies = [
  "drasi-reaction-common",
  "drasi-template-common",
  "log",
+ "prost",
+ "prost-types",
  "reqwest",
  "rustls",
  "serde",
@@ -2132,6 +2126,7 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tonic",
+ "utoipa",
 ]
 
 [[package]]
@@ -2146,6 +2141,7 @@ dependencies = [
  "drasi-lib",
  "drasi-network-common",
  "drasi-plugin-sdk",
+ "drasi-reaction-common",
  "drasi-template-common",
  "log",
  "reqwest",
@@ -2154,6 +2150,7 @@ dependencies = [
  "thiserror 2.0.20",
  "tokio",
  "tokio-util",
+ "utoipa",
 ]
 
 [[package]]
@@ -2333,14 +2330,17 @@ dependencies = [
  "async-trait",
  "axum",
  "drasi-http-common",
+ "drasi-mapping-common",
  "drasi-network-common",
  "drasi-plugin-sdk",
  "http-body-util",
  "log",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",
  "tokio",
+ "tower-http",
  "url",
 ]
 

@@ -3,17 +3,14 @@
 
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-use drasi_http_common::bootstrap::{
+use crate::rest::{
     config::HttpBootstrapConfig as RestConfig,
     reader::{HttpSnapshotReader, SnapshotRequest},
 };
-use drasi_network_common::{
-    client_tls::ClientTls,
-    config::SecretString,
-    http_client::{self, HttpVersion, MAX_REDIRECTS},
-};
+use drasi_http_common::http_client::{self, HttpVersion, MAX_REDIRECTS};
+use drasi_network_common::{client_tls::ClientTls, config::SecretString};
 use drasi_plugin_sdk::contracts::{
-    workers::{SnapshotRun, SnapshotWorker},
+    runtime::workers::{SnapshotRun, SnapshotWorker},
     BootstrapLabels, BootstrapSnapshot, ChangeEnvelope, ComponentId, GraphChangeCodec,
 };
 use drasi_plugin_sdk::types::models::{Element, SourceChange};
@@ -52,7 +49,7 @@ fn shutdown_ms() -> u64 {
 
 /// The published configuration: the fields of [`HttpBootstrapConfig`] with
 /// their serde defaults and the bounds `validate` enforces. `settings` is
-/// the typed `drasi_http_common` bootstrap settings object (camelCase at
+/// the typed `rest` bootstrap settings object (camelCase at
 /// every level; an unknown key at any level is refused when parsed); its
 /// endpoints' authentication secrets are secret positions.
 pub fn definition() -> drasi_plugin_sdk::config::Schema {

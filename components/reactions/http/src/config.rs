@@ -5,7 +5,9 @@
 //! published defaults and every check that does not need the graph's edges.
 
 use anyhow::{ensure, Context, Result};
-pub use drasi_http_common::reaction::config::HttpRouting;
+pub mod routing;
+
+pub use routing::HttpRouting;
 pub use drasi_network_common::batching::AdaptiveBatchSettings;
 pub use drasi_network_common::config::{duration, SecretString};
 use drasi_network_common::{
@@ -269,12 +271,12 @@ impl HttpReactionConfig {
             ensure!(seen.insert(*status), "duplicate successStatusCodes entry");
         }
         let base_url = self.base_url()?;
-        drasi_http_common::reaction::config::validate_base_url(&base_url).context("baseUrl")?;
+        routing::validate_base_url(&base_url).context("baseUrl")?;
         if let Some(templates) = &self.output_templates {
             templates.validate()?;
         }
         if !self.url.is_empty() {
-            drasi_http_common::reaction::config::resolve_http_url(&base_url, &self.url)
+            routing::resolve_http_url(&base_url, &self.url)
                 .context("url")?;
         }
         self.validate_batching()?;
@@ -291,7 +293,7 @@ impl HttpReactionConfig {
             (Some(_), None) => anyhow::bail!("adaptive requires batchEndpoint"),
             (None, None) => Ok(()),
             (Some(adaptive), Some(endpoint)) => {
-                drasi_http_common::reaction::config::validate_batch_endpoint(endpoint)
+                routing::validate_batch_endpoint(endpoint)
                     .context("batchEndpoint")?;
                 adaptive.validate(drasi_network_common::batching::BatchLimit::REACTION)?;
                 Ok(())
@@ -323,7 +325,7 @@ impl HttpReactionConfig {
                 }
                 let url = &spec.extension.url;
                 if !url.is_empty() && !url.contains("{{") {
-                    drasi_http_common::reaction::config::resolve_http_url(base_url, url)
+                    routing::resolve_http_url(base_url, url)
                         .context("template url")?;
                 }
             }

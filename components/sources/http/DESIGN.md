@@ -210,14 +210,15 @@ stopped source. A refused apply leaves the object unchanged.
 ## Data mapping
 
 Standard events use the shared `HttpSourceChange` conversion from
-`drasi-http-common`:
+`drasi-network-common` (`wire::http`):
 
 - timestamps are nanoseconds and become millisecond `effective_from`;
 - an event without a timestamp is stamped with the receive time;
 - labels and element IDs must be non-empty and contain no control characters;
 - the element namespace is the source's component UUID.
 
-Webhook mappings use the shared `drasi-mapping-common` template engine.
+Webhook mappings use the shared `drasi-mapping-common` mapping engine, which
+renders through `drasi-template-common`'s source-mapping rule set.
 
 ## Source schema
 

@@ -24,7 +24,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// # Returns
 ///
 /// Returns the duration in milliseconds, or an error if system time is before Unix epoch.
-pub fn system_time_millis() -> Result<u64> {
+pub(crate) fn system_time_millis() -> Result<u64> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .context("System time is before Unix epoch (January 1, 1970)")

@@ -4,6 +4,9 @@
 //! Webhook routes: authentication, parsing, matching and mapping of arbitrary
 //! HTTP payloads into graph changes.
 
+pub(crate) mod cors;
+pub(crate) mod route_matcher;
+
 use crate::component::{accepted_response, invalid, rejection, EventResponse, HttpIngress};
 use crate::ingress::{IngressError, IngressErrorKind};
 use axum::{
@@ -15,13 +18,10 @@ use axum::{
 };
 use drasi_http_common::content::{parse_content, ContentType};
 use drasi_http_common::template::{TemplateEngine, WebhookContext};
-use drasi_http_common::webhook::{
-    config::{
-        AuthConfig, ErrorBehavior, SignatureAlgorithm, SignatureEncoding, WebhookConfig,
-        WebhookRoute,
-    },
-    route_matcher::{convert_method, find_matching_mappings, headers_to_map, RouteMatcher},
+use crate::config::webhook::{
+    AuthConfig, ErrorBehavior, SignatureAlgorithm, SignatureEncoding, WebhookConfig, WebhookRoute,
 };
+use route_matcher::{convert_method, find_matching_mappings, headers_to_map, RouteMatcher};
 use drasi_network_common::security::{self, Authenticator, RequestSignature};
 use drasi_plugin_sdk::contracts::ProducerSession;
 use std::sync::Arc;

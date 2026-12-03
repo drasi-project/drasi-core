@@ -10,10 +10,6 @@ categories.workspace = true
 description = "Shared reaction configuration and rendering without a query runtime"
 readme = "README.md"
 
-[features]
-default = []
-sse = []
-
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 drasi-contracts = { workspace = true }

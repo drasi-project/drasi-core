@@ -37,7 +37,7 @@ fn find_char_boundary(s: &str, max: usize) -> usize {
 }
 
 /// Resolved authentication that can be applied to requests.
-pub enum ResolvedAuth {
+pub(crate) enum ResolvedAuth {
     Bearer {
         token: String,
     },
@@ -59,7 +59,7 @@ pub enum ResolvedAuth {
 }
 
 /// OAuth2 token provider with caching.
-pub struct Oauth2TokenProvider {
+pub(crate) struct Oauth2TokenProvider {
     token_url: String,
     client_id: String,
     client_secret: String,
@@ -84,7 +84,7 @@ struct Oauth2TokenResponse {
 }
 
 impl Oauth2TokenProvider {
-    pub fn new(
+    pub(crate) fn new(
         token_url: String,
         client_id: String,
         client_secret: String,
@@ -104,7 +104,7 @@ impl Oauth2TokenProvider {
     }
 
     /// Get a valid access token, refreshing if expired.
-    pub async fn token(&self) -> Result<String> {
+    pub(crate) async fn token(&self) -> Result<String> {
         // Check cache first under read lock
         {
             let cache = self.cached_token.read().await;
@@ -217,13 +217,13 @@ fn cached_token(response: Oauth2TokenResponse) -> Result<CachedToken> {
 
 /// The authentication of one endpoint, with the configured (Host-resolved)
 /// secret values. `timeout` bounds each OAuth2 token request.
-pub fn resolve_auth(config: &AuthConfig, client: &Client, timeout: Duration) -> ResolvedAuth {
+pub(crate) fn resolve_auth(config: &AuthConfig, client: &Client, timeout: Duration) -> ResolvedAuth {
     resolve_auth_inner(config, client, timeout, None)
 }
 
 /// [`resolve_auth`] with OAuth2 token responses read up to
 /// `max_response_bytes`.
-pub fn resolve_auth_bounded(
+pub(crate) fn resolve_auth_bounded(
     config: &AuthConfig,
     client: &Client,
     timeout: Duration,
@@ -292,7 +292,7 @@ fn resolve_auth_inner(
 }
 
 /// Apply resolved authentication to a request builder.
-pub async fn apply_auth(
+pub(crate) async fn apply_auth(
     builder: reqwest::RequestBuilder,
     auth: &ResolvedAuth,
 ) -> Result<reqwest::RequestBuilder> {
@@ -356,7 +356,7 @@ mod tests {
         });
 
         let token_url = format!("http://127.0.0.1:{}/token", addr.port()); // DevSkim: ignore DS137138
-        let client = crate::client::builder()
+        let client = drasi_http_common::client::builder()
             .expect("client builder")
             .build()
             .expect("client");
@@ -417,7 +417,7 @@ mod tests {
         });
 
         let token_url = format!("http://127.0.0.1:{}/token", addr.port()); // DevSkim: ignore DS137138
-        let client = crate::client::builder()
+        let client = drasi_http_common::client::builder()
             .expect("client builder")
             .build()
             .expect("client");
@@ -461,7 +461,7 @@ mod tests {
         });
 
         let token_url = format!("http://127.0.0.1:{}/token", addr.port()); // DevSkim: ignore DS137138
-        let client = crate::client::builder()
+        let client = drasi_http_common::client::builder()
             .expect("client builder")
             .build()
             .expect("client");

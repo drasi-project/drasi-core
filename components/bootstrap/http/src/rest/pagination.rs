@@ -23,7 +23,7 @@ use super::config::PaginationConfig;
 
 /// Describes how to modify the next request for pagination.
 #[derive(Debug)]
-pub enum NextPage {
+pub(crate) enum NextPage {
     /// Modify query parameters on the original URL.
     QueryParams(Vec<(String, String)>),
     /// Use a completely new URL for the next request.
@@ -31,7 +31,7 @@ pub enum NextPage {
 }
 
 /// Trait for pagination state machines.
-pub trait Paginator: Send + Sync {
+pub(crate) trait Paginator: Send + Sync {
     /// Initialize the paginator, returning any query params for the first request.
     fn initial_params(&self) -> Vec<(String, String)>;
 
@@ -72,14 +72,14 @@ fn validate_pagination_url(next_url: &str, origin_host: &str) -> Result<String> 
 }
 
 /// Extract the host from a URL string for SSRF origin validation.
-pub fn extract_origin_host(url: &str) -> Option<String> {
+pub(crate) fn extract_origin_host(url: &str) -> Option<String> {
     Url::parse(url)
         .ok()
         .and_then(|u| u.host_str().map(|h| h.to_string()))
 }
 
 /// Create a paginator from configuration.
-pub fn create_paginator(config: &PaginationConfig, origin_host: String) -> Box<dyn Paginator> {
+pub(crate) fn create_paginator(config: &PaginationConfig, origin_host: String) -> Box<dyn Paginator> {
     match config {
         PaginationConfig::OffsetLimit {
             offset_param,
@@ -365,7 +365,7 @@ impl Paginator for NextUrlPaginator {
 
 /// Extract a string value from a JSON document using a simple path expression.
 /// Supports dot-notation paths like "$.data[-1].id" or "$.nextRecordsUrl".
-pub fn extract_json_path_string(value: &JsonValue, path: &str) -> Option<String> {
+pub(crate) fn extract_json_path_string(value: &JsonValue, path: &str) -> Option<String> {
     let result = navigate_path(value, path)?;
     match result {
         JsonValue::String(s) => Some(s.clone()),
@@ -377,20 +377,20 @@ pub fn extract_json_path_string(value: &JsonValue, path: &str) -> Option<String>
 }
 
 /// Extract a u64 value from a JSON document using a path expression.
-pub fn extract_json_path_u64(value: &JsonValue, path: &str) -> Option<u64> {
+pub(crate) fn extract_json_path_u64(value: &JsonValue, path: &str) -> Option<u64> {
     let result = navigate_path(value, path)?;
     result.as_u64()
 }
 
 /// Extract a boolean value from a JSON document using a path expression.
-pub fn extract_json_path_bool(value: &JsonValue, path: &str) -> Option<bool> {
+pub(crate) fn extract_json_path_bool(value: &JsonValue, path: &str) -> Option<bool> {
     let result = navigate_path(value, path)?;
     result.as_bool()
 }
 
 /// Navigate a JSON value using a simple JSONPath-like expression.
 /// Supports: $.field, $.field.nested, $.array[0], $.array[-1]
-pub fn navigate_path<'a>(value: &'a JsonValue, path: &str) -> Option<&'a JsonValue> {
+pub(crate) fn navigate_path<'a>(value: &'a JsonValue, path: &str) -> Option<&'a JsonValue> {
     let path = path
         .strip_prefix("$.")
         .unwrap_or(path.strip_prefix("$").unwrap_or(path));

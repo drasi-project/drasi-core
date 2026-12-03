@@ -12,8 +12,8 @@ default = []
 # An HTTP/TLS listener with bearer-token authentication, rate limiting and
 # connection limits, shared by the HTTP source and the SSE reaction.
 listener = ["dep:rustls", "dep:rustls-pemfile", "dep:subtle", "dep:axum", "dep:hyper", "dep:hyper-util", "dep:tokio-rustls", "dep:tower"]
-ingress = ["listener", "dep:drasi-http-common", "drasi-http-common/adaptive"]
-http-source = ["ingress", "request-signatures", "dep:drasi-http-common"]
+ingress = ["listener"]
+http-source = ["ingress", "request-signatures"]
 # HMAC request signatures (webhooks) in the listener's Authenticator.
 request-signatures = ["listener", "dep:hmac", "dep:sha1", "dep:sha2", "dep:hex", "dep:base64"]
 # The connection-limited, TLS-capable incoming stream for tonic servers.
@@ -22,16 +22,13 @@ grpc-source = ["ingress", "grpc-listener", "dep:drasi-grpc-common", "drasi-grpc-
 reaction = ["client-tls"]
 # rustls (ring) client connections for database protocols: PostgreSQL, MySQL.
 client-tls = ["dep:rustls", "dep:rustls-native-certs", "dep:tokio-rustls"]
-# The outbound HTTP client (reqwest on rustls, ClientTls, redirects, HTTP version).
-http-client = ["client-tls", "dep:reqwest", "reqwest/http2", "dep:drasi-http-common", "drasi-http-common/client"]
-http-reaction = ["reaction", "http-client", "dep:reqwest", "dep:drasi-http-common", "drasi-http-common/adaptive"]
-grpc-reaction = ["reaction", "dep:drasi-grpc-common", "drasi-grpc-common/reaction", "dep:reqwest", "dep:drasi-http-common", "drasi-http-common/adaptive"]
+http-reaction = ["reaction", "dep:reqwest"]
+grpc-reaction = ["reaction", "dep:drasi-grpc-common", "drasi-grpc-common/reaction", "dep:reqwest"]
 
 [dependencies]
 drasi-plugin-sdk = { workspace = true }
 drasi-core-types = { workspace = true }
 drasi-contracts = { workspace = true }
-drasi-http-common = { workspace = true, optional = true }
 drasi-grpc-common = { workspace = true, optional = true }
 anyhow = "1"
 log = "0.4"

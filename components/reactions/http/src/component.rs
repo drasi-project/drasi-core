@@ -4,6 +4,8 @@
 //! The HTTP reaction component: lifecycle, management, rendering and delivery.
 
 use crate::{
+    config::routing::{parse_http_method, resolve_http_url, HttpCallSpec, HttpRouting, OperationType},
+    output::BatchEnvelope,
     config::{duration, HttpReactionConfig, UnroutedChanges},
     render::Renderer,
     transport::{self, build_client, Attempts, ClientSettings, Request},
@@ -12,10 +14,6 @@ use crate::{
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
-use drasi_http_common::reaction::{
-    config::{parse_http_method, resolve_http_url, HttpCallSpec, HttpRouting, OperationType},
-    output::BatchEnvelope,
-};
 use drasi_network_common::{
     batching::AdaptivePolicy,
     config::{delivery_id, COMPONENT_HEADER, PORT_HEADER},

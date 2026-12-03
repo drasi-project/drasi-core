@@ -4,7 +4,8 @@
 //! Configuration for `drasi.network/http-source`.
 
 use anyhow::{ensure, Result};
-pub use drasi_http_common::webhook::config::WebhookConfig;
+pub mod webhook;
+pub use webhook::WebhookConfig;
 use drasi_network_common::batching::{AdaptiveBatchSettings, BatchLimit};
 use drasi_network_common::config::{self as shared, IngressConfig, ListenerSettings};
 use drasi_plugin_sdk::contracts::StreamId;

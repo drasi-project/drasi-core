@@ -6,7 +6,7 @@
 //! never falls back to another body, URL or header (D-5).
 
 use anyhow::{Context, Result};
-use drasi_http_common::reaction::config::HttpRouting;
+use crate::config::HttpRouting;
 use drasi_template_common::Templates;
 use serde_json::Value;
 

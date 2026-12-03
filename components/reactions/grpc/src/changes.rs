@@ -21,13 +21,13 @@
 use std::collections::HashMap;
 
 use anyhow::Result;
-use drasi_contracts::{ChangeNotification, GraphChangeKind, GraphElementKind};
+use drasi_plugin_sdk::contracts::{ChangeNotification, GraphChangeKind, GraphElementKind};
 use prost::Message;
 use serde_json::Value;
 
-use crate::convert_json_to_proto_struct;
-use crate::output::config::OutputFormat;
-use crate::reaction::{
+use crate::config::OutputFormat;
+use drasi_grpc_common::convert_json_to_proto_struct;
+use drasi_grpc_common::reaction::{
     element_shape::Kind, Change as ProtoChange, ChangeBatch, ChangeOperation as ProtoOperation,
     ElementIdentity, ElementShape, OutputIdentity, ProcessChangesRequest,
 };
@@ -61,7 +61,7 @@ fn shape(notification: &ChangeNotification) -> Option<ElementShape> {
 
 /// Build one `ChangeService` item. The canonical payload, carried only with
 /// [`OutputFormat::CanonicalJson`], is the change notification object.
-pub fn build_proto_change(
+pub(crate) fn build_proto_change(
     format: OutputFormat,
     notification: &ChangeNotification,
 ) -> Result<ProtoChange> {
@@ -98,15 +98,15 @@ pub fn build_proto_change(
 /// Output (alias, component and port) and rendered request metadata: changes
 /// with the same key share one RPC and are never reordered.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ChangeBatchKey {
-    pub alias: String,
-    pub component: drasi_contracts::ComponentId,
-    pub port: drasi_contracts::PortId,
+pub(crate) struct ChangeBatchKey {
+    pub(crate) alias: String,
+    pub(crate) component: drasi_plugin_sdk::contracts::ComponentId,
+    pub(crate) port: drasi_plugin_sdk::contracts::PortId,
     metadata: Vec<(String, String)>,
 }
 
 impl ChangeBatchKey {
-    pub fn new(output: &ChangeNotification, metadata: HashMap<String, String>) -> Self {
+    pub(crate) fn new(output: &ChangeNotification, metadata: HashMap<String, String>) -> Self {
         let mut metadata: Vec<(String, String)> = metadata.into_iter().collect();
         metadata.sort();
         Self {
@@ -118,11 +118,11 @@ impl ChangeBatchKey {
     }
 
     /// `component/port`, the label used in logs.
-    pub fn endpoint(&self) -> String {
+    pub(crate) fn endpoint(&self) -> String {
         format!("{}/{}", self.component, self.port)
     }
 
-    pub fn output_identity(&self) -> OutputIdentity {
+    pub(crate) fn output_identity(&self) -> OutputIdentity {
         OutputIdentity {
             alias: self.alias.clone(),
             component: self.component.to_string(),
@@ -130,13 +130,13 @@ impl ChangeBatchKey {
         }
     }
 
-    pub fn metadata_map(&self) -> HashMap<String, String> {
+    pub(crate) fn metadata_map(&self) -> HashMap<String, String> {
         self.metadata.iter().cloned().collect()
     }
 }
 
 /// Encoded size of an RPC around its changes, at the widest timestamp.
-pub fn request_overhead(key: &ChangeBatchKey) -> usize {
+pub(crate) fn request_overhead(key: &ChangeBatchKey) -> usize {
     ProcessChangesRequest {
         changes: Some(ChangeBatch {
             output: Some(key.output_identity()),
@@ -152,11 +152,11 @@ pub fn request_overhead(key: &ChangeBatchKey) -> usize {
         + 10
 }
 
-pub fn change_wire_size(change: &ProtoChange) -> usize {
+pub(crate) fn change_wire_size(change: &ProtoChange) -> usize {
     change.encoded_len() + 6
 }
 
-pub fn latest_change_timestamp(changes: &[ProtoChange]) -> Option<prost_types::Timestamp> {
+pub(crate) fn latest_change_timestamp(changes: &[ProtoChange]) -> Option<prost_types::Timestamp> {
     changes
         .iter()
         .filter_map(|change| change.timestamp)
@@ -164,15 +164,17 @@ pub fn latest_change_timestamp(changes: &[ProtoChange]) -> Option<prost_types::T
 }
 
 /// An ordered run of changes for one [`ChangeBatchKey`].
+#[cfg(test)]
 #[derive(Debug, Clone)]
-pub struct PendingChanges {
-    pub key: ChangeBatchKey,
-    pub changes: Vec<ProtoChange>,
-    pub seen_sequence: u64,
+pub(crate) struct PendingChanges {
+    pub(crate) key: ChangeBatchKey,
+    pub(crate) changes: Vec<ProtoChange>,
+    pub(crate) seen_sequence: u64,
 }
 
+#[cfg(test)]
 impl PendingChanges {
-    pub fn new(key: ChangeBatchKey, change: ProtoChange) -> Self {
+    pub(crate) fn new(key: ChangeBatchKey, change: ProtoChange) -> Self {
         Self {
             key,
             seen_sequence: change.sequence,
@@ -180,12 +182,12 @@ impl PendingChanges {
         }
     }
 
-    pub fn push(&mut self, change: ProtoChange) {
+    pub(crate) fn push(&mut self, change: ProtoChange) {
         self.seen_sequence = self.seen_sequence.max(change.sequence);
         self.changes.push(change);
     }
 
-    pub fn can_accept(&self, key: &ChangeBatchKey) -> bool {
+    pub(crate) fn can_accept(&self, key: &ChangeBatchKey) -> bool {
         &self.key == key
     }
 }
@@ -194,11 +196,11 @@ impl PendingChanges {
 mod tests {
     use super::*;
     use chrono::DateTime;
-    use drasi_contracts::{
+    use drasi_plugin_sdk::contracts::{
         ComponentId, GraphChangeBatch, GraphChangeCodec, PortId, ReactionOutput, ReactionOutputs,
         StreamId,
     };
-    use drasi_core_types::models::{
+    use drasi_plugin_sdk::types::models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     };
     use std::collections::BTreeMap;
@@ -322,7 +324,7 @@ mod tests {
         pending.push(built[1].clone());
         assert!(pending.can_accept(&key));
         let mut other_port = key.clone();
-        other_port.port = drasi_contracts::PortId::try_new("errors").expect("fixture PortId");
+        other_port.port = drasi_plugin_sdk::contracts::PortId::try_new("errors").expect("fixture PortId");
         assert!(
             !pending.can_accept(&other_port),
             "a second port of one component is another output"

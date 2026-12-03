@@ -12,9 +12,11 @@
 //! batch they can hold: [`MAX_BATCH_SIZE`] for reactions, the configured
 //! `ingressCapacity` for a source.
 
+pub mod adaptive;
+
+pub use adaptive::AdaptiveBatchConfig;
+use adaptive::ThroughputMonitor;
 use drasi_contracts::ReactionBatching;
-pub use drasi_http_common::adaptive_batcher::AdaptiveBatchConfig;
-use drasi_http_common::adaptive_batcher::ThroughputMonitor;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 

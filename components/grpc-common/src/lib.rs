@@ -17,8 +17,6 @@
         clippy::undocumented_unsafe_blocks
     )
 )]
-#[cfg(feature = "output")]
-pub mod output;
 mod value;
 pub use value::{convert_json_to_proto_struct, convert_json_to_proto_value};
 

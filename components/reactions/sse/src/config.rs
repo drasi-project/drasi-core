@@ -13,7 +13,7 @@ use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
     wire::UpdateRequest,
 };
-use drasi_reaction_common::sse::SseRoute;
+use crate::routing::SseRoute;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::HashMap, time::Duration};

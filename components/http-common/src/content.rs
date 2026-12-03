@@ -80,18 +80,6 @@ impl ContentType {
     }
 }
 
-#[cfg(feature = "bootstrap")]
-impl From<&crate::bootstrap::config::ContentTypeOverride> for ContentType {
-    fn from(value: &crate::bootstrap::config::ContentTypeOverride) -> Self {
-        use crate::bootstrap::config::ContentTypeOverride;
-        match value {
-            ContentTypeOverride::Json => ContentType::Json,
-            ContentTypeOverride::Xml => ContentType::Xml,
-            ContentTypeOverride::Yaml => ContentType::Yaml,
-        }
-    }
-}
-
 /// Parse content body into a JSON value based on content type
 ///
 /// All content types are normalized to `serde_json::Value` for uniform

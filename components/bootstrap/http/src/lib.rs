@@ -13,6 +13,7 @@
         clippy::undocumented_unsafe_blocks
     )
 )]
+pub mod rest;
 pub(crate) mod snapshot;
 #[cfg(test)]
 mod tests;

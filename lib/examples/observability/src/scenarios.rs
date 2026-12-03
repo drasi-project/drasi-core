@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use anyhow::{bail, ensure, Context, Result};
-use drasi_http_common::{HttpElement, HttpSourceChange};
+use drasi_network_common::wire::{HttpElement, HttpSourceChange};
 use drasi_lib::observability::{ExecutionContext, TelemetryProfile, TelemetrySettings};
 use metrics_exporter_prometheus::PrometheusHandle;
 use serde_json::{json, Value};

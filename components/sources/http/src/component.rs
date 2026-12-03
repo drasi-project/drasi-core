@@ -543,7 +543,7 @@ impl MapStatus for Response {
 fn router(
     ingress: Arc<HttpIngress>,
     webhook_mode: bool,
-    cors: Option<&drasi_http_common::webhook::config::CorsConfig>,
+    cors: Option<&crate::config::webhook::CorsConfig>,
 ) -> Result<Router> {
     let mut routes = Router::new()
         .route("/health", get(health))
@@ -563,7 +563,7 @@ fn router(
         ))
         .with_state(ingress);
     Ok(match cors {
-        Some(cors) => routes.layer(drasi_http_common::webhook::cors::build_cors_layer(cors)?),
+        Some(cors) => routes.layer(crate::webhook::cors::build_cors_layer(cors)?),
         None => routes,
     })
 }

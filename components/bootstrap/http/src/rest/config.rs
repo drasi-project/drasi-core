@@ -14,7 +14,8 @@
 
 //! Configuration shared by HTTP bootstrap providers.
 
-use drasi_contracts::SecretString;
+use drasi_http_common::content::ContentType;
+use drasi_plugin_sdk::contracts::SecretString;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -392,6 +393,16 @@ pub enum ContentTypeOverride {
     Json,
     Xml,
     Yaml,
+}
+
+impl From<&ContentTypeOverride> for ContentType {
+    fn from(value: &ContentTypeOverride) -> Self {
+        match value {
+            ContentTypeOverride::Json => ContentType::Json,
+            ContentTypeOverride::Xml => ContentType::Xml,
+            ContentTypeOverride::Yaml => ContentType::Yaml,
+        }
+    }
 }
 
 /// Mapping configuration from response items to Drasi graph elements.

@@ -27,7 +27,7 @@ use drasi_contracts::{
     GraphProducerProgress, OutputEnvelope, PortId,
 };
 use drasi_core_types::models::SourceChange;
-use drasi_http_common::adaptive_batcher::{AdaptiveBatchConfig, ThroughputMonitor};
+use crate::batching::adaptive::{AdaptiveBatchConfig, ThroughputMonitor};
 use drasi_plugin_sdk::lifecycle::{
     run_within, CancellationToken as LifecycleCancellation, LifecycleError, LifecycleResult,
     StopMode,

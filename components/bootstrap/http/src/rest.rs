@@ -3,8 +3,8 @@
 
 //! REST snapshot protocol of the HTTP bootstrap provider.
 
-pub mod auth;
+pub(crate) mod auth;
 pub mod config;
-pub mod pagination;
-pub mod reader;
-pub mod response;
+pub(crate) mod pagination;
+pub(crate) mod reader;
+pub(crate) mod response;

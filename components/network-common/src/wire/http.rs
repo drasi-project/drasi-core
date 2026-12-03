@@ -81,7 +81,7 @@ pub fn convert_http_to_source_change(
     let timestamp_or_now = |ts: Option<u64>| -> u64 {
         ts.map(|nanos| nanos / 1_000_000) // Convert nanoseconds to milliseconds
             .unwrap_or_else(|| {
-                crate::time::system_time_millis().unwrap_or_else(|e| {
+                super::time::system_time_millis().unwrap_or_else(|e| {
                     log::warn!("Failed to get system time for HTTP event: {e}, using fallback");
                     chrono::Utc::now().timestamp_millis() as u64
                 })

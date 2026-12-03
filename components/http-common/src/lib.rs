@@ -1,7 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! HTTP source message definitions and conversion shared by the HTTP plugins. This crate contains no listener, component factory or plugin SDK.
+//! HTTP helpers shared by the HTTP plugins: payload parsing and the source
+//! mapping templates (feature `mapping`), and the outbound HTTP clients
+//! (feature `client`). This crate contains no listener or component factory.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -15,21 +17,11 @@
         clippy::undocumented_unsafe_blocks
     )
 )]
-#[cfg(feature = "adaptive")]
-pub mod adaptive_batcher;
-#[cfg(feature = "bootstrap")]
-pub mod bootstrap;
 #[cfg(feature = "client")]
 pub mod client;
-#[cfg(any(feature = "bootstrap", feature = "webhook"))]
+#[cfg(feature = "mapping")]
 pub mod content;
-mod models;
-#[cfg(feature = "reaction")]
-pub mod reaction;
-#[cfg(any(feature = "bootstrap", feature = "webhook"))]
+#[cfg(feature = "client")]
+pub mod http_client;
+#[cfg(feature = "mapping")]
 pub mod template;
-pub mod time;
-#[cfg(feature = "webhook")]
-pub mod webhook;
-
-pub use models::{convert_http_to_source_change, HttpElement, HttpSourceChange};
