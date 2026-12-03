@@ -201,7 +201,7 @@ source and its other subscribers are not restarted, delayed or renumbered.
   for that subscriber alone.
 - **Returning.** The coordination offer declares `catch_up`, with or without
   a `barrierTable`. A returning subscriber's paired provider is opened by
-  `open_catch_up` (`drasi_mssql_common::cdc::catch_up`): on **its own
+  `open_catch_up` (`drasi_mssql_common::capture::catch_up`): on **its own
   session**, it checks that the saved position `P` is still retained under
   the same binding, takes the head `H = sys.fn_cdc_get_max_lsn()`, and reads
   the change tables from `P` through `H` in bounded pages. Each change is
