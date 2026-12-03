@@ -58,7 +58,9 @@ pub struct LoadedPlugin {
 /// The plugins one directory scan loaded, and the candidates that failed.
 #[derive(Default)]
 pub struct PluginLoadBatch {
+    /// The plugins that loaded.
     pub loaded: Vec<LoadedPlugin>,
+    /// The files that failed to load, with the failure message.
     pub failures: Vec<(PathBuf, String)>,
 }
 
@@ -74,6 +76,7 @@ pub struct PluginLoader {
 }
 
 impl PluginLoader {
+    /// Returns a loader for this directory and file patterns.
     pub fn new(config: PluginLoaderConfig) -> Self {
         Self { config }
     }
@@ -310,16 +313,24 @@ pub fn plugin_kind_from_filename(filename: &str) -> Option<String> {
 /// instances or calling its entry function.
 #[derive(Debug, Clone)]
 pub struct PluginMetadataSummary {
+    /// The plugin's ID.
     pub plugin_id: String,
+    /// The plugin's version.
     pub version: String,
     /// The plugin SDK package version the library was built with, when it
     /// reports its build information.
     pub sdk_version: String,
+    /// The plugin ABI version the library exports.
     pub abi_version: String,
+    /// The drasi-core version the library was built with.
     pub core_version: String,
+    /// The target triple the library was built for.
     pub target_triple: String,
+    /// The git commit the library was built from; empty when not reported.
     pub git_commit: String,
+    /// When the library was built; empty when not reported.
     pub build_timestamp: String,
+    /// The library's path.
     pub file_path: PathBuf,
 }
 

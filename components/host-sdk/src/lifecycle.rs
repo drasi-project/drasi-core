@@ -34,9 +34,13 @@ use crate::plugin_types::{PluginEvent, PluginKindEntry, PluginStatus};
 /// Tracks the runtime state of a single loaded plugin library.
 #[derive(Debug)]
 pub struct LoadedPluginState {
+    /// The plugin's registration ID (`<id>@<version>`).
     pub plugin_id: String,
+    /// The plugin's load status.
     pub status: PluginStatus,
+    /// The kinds the plugin provides.
     pub kinds: Vec<PluginKindEntry>,
+    /// A human-readable summary of the plugin's metadata, if available.
     pub metadata_info: Option<String>,
 }
 

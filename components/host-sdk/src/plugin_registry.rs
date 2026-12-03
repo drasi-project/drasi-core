@@ -49,6 +49,13 @@ impl PluginRegistry {
         self.version
     }
 
+    /// Registers a loaded plugin and returns the kinds it provides.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`crate::HostError`] of kind `Load` if the plugin is already
+    /// registered or one of its component, bootstrap or provider kinds
+    /// conflicts with a registered one; the registry is then unchanged.
     pub fn register_plugin(
         &mut self,
         plugin: Arc<crate::plugins::PluginLibrary>,
@@ -88,6 +95,7 @@ impl PluginRegistry {
             .collect()
     }
 
+    /// Returns the metadata of every registered plugin.
     pub fn plugin_metadata(&self) -> Vec<crate::plugins::PluginMetadata> {
         self.plugins
             .values()
@@ -117,6 +125,13 @@ impl PluginRegistry {
         )
     }
 
+    /// Returns a component factory registry with the standard factories and
+    /// every registered plugin's component factories, for
+    /// [`drasi_lib::DrasiLibBuilder::with_component_factories`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if two factories have the same kind and version.
     pub fn factory_registry(&self) -> anyhow::Result<drasi_lib::graph::FactoryRegistry> {
         let mut registry = drasi_lib::graph::FactoryRegistry::standard();
         for plugin in self.plugins.values() {
@@ -125,6 +140,7 @@ impl PluginRegistry {
         Ok(registry)
     }
 
+    /// Returns the metadata of every registered bootstrap provider factory.
     pub fn bootstrap_metadata(&self) -> Vec<crate::plugins::BootstrapFactoryMetadata> {
         self.plugins
             .values()
@@ -137,6 +153,7 @@ impl PluginRegistry {
             .collect()
     }
 
+    /// Returns the kind and delivery mode of every registered delivery reaction factory.
     pub fn delivery_reaction_metadata(
         &self,
     ) -> Vec<crate::plugins::PluginDeliveryReactionFactoryMetadata> {
@@ -155,6 +172,11 @@ impl PluginRegistry {
             .collect()
     }
 
+    /// Returns every registered bootstrap provider factory, by implementation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if two plugins register the same bootstrap kind.
     pub fn bootstrap_factories(&self) -> anyhow::Result<crate::plugins::PluginBootstrapFactories> {
         let mut factories = crate::plugins::PluginBootstrapFactories::new();
         for plugin in self.plugins.values() {
@@ -170,8 +192,14 @@ impl PluginRegistry {
         Ok(factories)
     }
 
-    /// Every registered provider factory: secret stores, identity providers
-    /// and in-process index providers. Identities are unique across plugins.
+    /// Returns every registered provider factory: secret stores, identity
+    /// providers and in-process index providers.
+    ///
+    /// Identities are unique across plugins.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if two plugins register the same provider identity.
     pub fn provider_registry(&self) -> anyhow::Result<crate::plugins::ProviderRegistry> {
         let mut registry = crate::plugins::ProviderRegistry::new();
         for plugin in self.plugins.values() {
@@ -180,7 +208,7 @@ impl PluginRegistry {
         Ok(registry)
     }
 
-    /// Declarations of every registered provider factory.
+    /// Returns the declarations of every registered provider factory.
     pub fn provider_metadata(&self) -> Vec<crate::plugins::ProviderFactoryMetadata> {
         self.plugins
             .values()
@@ -194,8 +222,13 @@ impl PluginRegistry {
             .collect()
     }
 
-    /// The JSON Schema of a registered provider's configuration, for
+    /// Returns the JSON Schema of a registered provider's configuration, for
     /// discovery and documentation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if no provider of this category, kind and version is
+    /// registered.
     pub fn provider_configuration_schema(
         &self,
         category: crate::plugins::ProviderCategory,
@@ -210,6 +243,12 @@ impl PluginRegistry {
         ))
     }
 
+    /// Returns a transactional transformer registry with the standard
+    /// transformers and every registered plugin's transactional factories.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if two factories have the same kind.
     pub fn transactional_transformer_registry(
         &self,
         middleware: Arc<drasi_core::middleware::MiddlewareTypeRegistry>,
