@@ -1051,7 +1051,7 @@ async fn indexed_processing_linked_plugin_uses_host_transaction() -> anyhow::Res
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn indexed_processing_separately_loaded_plugin_uses_host_transaction() -> anyhow::Result<()> {
-    let plugin = crate::plugins::factory::recovery_tests::recovery_fixture()?;
+    let plugin = crate::plugins::factory::tests::recovery_fixture()?;
     loaded_plugin_case(&plugin).await
 }
 
@@ -1110,7 +1110,7 @@ impl EnvelopeReaction for OneReaction {
 }
 
 async fn graph_case() -> anyhow::Result<()> {
-    let plugin = crate::plugins::factory::recovery_tests::recovery_fixture()?;
+    let plugin = crate::plugins::factory::tests::recovery_fixture()?;
     let factory = plugin
         .factories()
         .iter()

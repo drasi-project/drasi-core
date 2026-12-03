@@ -393,7 +393,7 @@ async fn delivery_reaction_transactional_state_and_completion_commit_together() 
 #[tokio::test(flavor = "current_thread")]
 async fn delivery_reaction_separate_library_preserves_both_completion_modes() -> anyhow::Result<()>
 {
-    let plugin = crate::plugins::factory::recovery_tests::recovery_fixture()?;
+    let plugin = crate::plugins::factory::tests::recovery_fixture()?;
     external_reconstruction(&plugin).await?;
     transactional_reconstruction(&plugin).await
 }
@@ -845,7 +845,7 @@ async fn delivery_reaction_recipe_preserves_progress_and_isolates_instance_owner
     use crate::management::HostManagementResources;
     use drasi_lib::management::ManagementResourceResolver;
     let directory = tempfile::tempdir()?;
-    let plugin = crate::plugins::factory::recovery_tests::recovery_fixture()?;
+    let plugin = crate::plugins::factory::tests::recovery_fixture()?;
     let resolver = HostManagementResources::new(
         &crate::PluginRegistry::new(),
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),

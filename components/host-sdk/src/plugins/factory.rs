@@ -76,9 +76,9 @@ fn runtime_descriptor(metadata: &FactoryMetadata) -> FactoryDescriptor {
 mod component_factory;
 mod creation;
 pub(crate) mod query;
-#[cfg(test)]
-pub(super) mod recovery_tests;
 mod requests;
+#[cfg(test)]
+pub(super) mod tests;
 
 pub struct PluginComponentFactory {
     /// The telemetry table: execution-context operations.

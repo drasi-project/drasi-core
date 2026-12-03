@@ -283,7 +283,7 @@ fn nodes() -> anyhow::Result<Vec<Arc<PluginBootstrapNodeFactory>>> {
         })],
         vec![GraphChangeCodec::schema()],
     )?)?;
-    let dynamic = crate::plugins::factory::recovery_tests::recovery_fixture()?;
+    let dynamic = crate::plugins::factory::tests::recovery_fixture()?;
     Ok(vec![
         Arc::new(PluginBootstrapNodeFactory::new(
             linked.bootstrap_factories()[0].clone(),
@@ -317,7 +317,7 @@ async fn static_and_dynamic_provider_nodes_bootstrap_a_query_over_its_edge() -> 
 
 #[tokio::test(flavor = "current_thread")]
 async fn durable_provider_node_does_not_rebootstrap_a_query_with_progress() -> anyhow::Result<()> {
-    let plugin = crate::plugins::factory::recovery_tests::recovery_fixture()?;
+    let plugin = crate::plugins::factory::tests::recovery_fixture()?;
     let node = Arc::new(PluginBootstrapNodeFactory::new(
         plugin.bootstrap_factories()[1].clone(),
     ));
@@ -340,7 +340,7 @@ async fn durable_provider_node_does_not_rebootstrap_a_query_with_progress() -> a
 
 #[test]
 fn provider_nodes_validate_their_progress_dependencies() -> anyhow::Result<()> {
-    let plugin = crate::plugins::factory::recovery_tests::recovery_fixture()?;
+    let plugin = crate::plugins::factory::tests::recovery_fixture()?;
     let node = PluginBootstrapNodeFactory::new(plugin.bootstrap_factories()[1].clone());
     assert_eq!(node.descriptor().role, ComponentRole::BootstrapProvider);
     let mut specification = node.specification_from_config(

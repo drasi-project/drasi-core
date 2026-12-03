@@ -153,7 +153,7 @@ fn position_policy_malformed_extension_rejects_before_entry() {
 fn input_progress_binding_is_optional_scoped_and_not_atomic() -> anyhow::Result<()> {
     for plugin in [
         plugin()?,
-        crate::plugins::factory::recovery_tests::recovery_fixture()?,
+        crate::plugins::factory::tests::recovery_fixture()?,
     ] {
         let handled = reaction_factory(&plugin, ReactionCompletion::Handled);
         let requirement = &handled.descriptor().dependencies["input_progress"];
@@ -434,7 +434,7 @@ mod graph_inputs {
     async fn input_progress_proxy_never_publishes_on_its_own() -> anyhow::Result<()> {
         for library in [
             plugin()?,
-            crate::plugins::factory::recovery_tests::recovery_fixture()?,
+            crate::plugins::factory::tests::recovery_fixture()?,
         ] {
             let owner = Arc::new(QuerySourceProgress::new(GRAPH, id(101))?);
             let before = sdk::__host::progress::encode_snapshot(&owner.snapshot())?;
@@ -496,7 +496,7 @@ mod graph_inputs {
     async fn input_progress_factory_resolves_a_real_checkpoint_resource() -> anyhow::Result<()> {
         for library in [
             plugin()?,
-            crate::plugins::factory::recovery_tests::recovery_fixture()?,
+            crate::plugins::factory::tests::recovery_fixture()?,
         ] {
             for wrong_type in [false, true] {
                 let factory = reaction_factory(&library, ReactionCompletion::Handled);

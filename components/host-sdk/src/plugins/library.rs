@@ -1035,9 +1035,7 @@ mod declared_extension_tests {
             drasi_plugin_sdk::PluginDefinition::new(
                 "fixture/declared-extension",
                 "1",
-                vec![Arc::new(
-                    crate::plugins::factory::recovery_tests::ProbeFactory(true),
-                )],
+                vec![Arc::new(crate::plugins::factory::tests::ProbeFactory(true))],
                 vec![drasi_lib::graph::GraphChangeCodec::schema()],
             )?,
         )?;

@@ -14,7 +14,7 @@ use drasi_plugin_sdk::{
     wire,
 };
 #[cfg(test)]
-mod query_tests;
+mod tests;
 use std::{
     collections::BTreeMap,
     ffi::c_void,

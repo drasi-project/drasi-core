@@ -302,7 +302,7 @@ fn reprepare_factories() -> anyhow::Result<Vec<Arc<PluginBootstrapFactory>>> {
         vec![Arc::new(bootstrap_fixture::Factory { progress: false })],
         vec![GraphChangeCodec::schema()],
     )?)?;
-    let dynamic = crate::plugins::factory::recovery_tests::recovery_fixture()?;
+    let dynamic = crate::plugins::factory::tests::recovery_fixture()?;
     Ok(vec![
         linked.bootstrap_factories()[0].clone(),
         dynamic.bootstrap_factories()[0].clone(),
@@ -613,7 +613,7 @@ async fn persisted_query(
 #[tokio::test(flavor = "current_thread")]
 async fn bootstrap_real_library_commits_snapshot_and_recovers_without_resnapshot(
 ) -> anyhow::Result<()> {
-    let plugin = crate::plugins::factory::recovery_tests::recovery_fixture()?;
+    let plugin = crate::plugins::factory::tests::recovery_fixture()?;
     let factory = &plugin.bootstrap_factories()[1];
     let directory = tempfile::tempdir()?;
     for count in [3, 99] {
@@ -658,7 +658,7 @@ async fn bootstrap_real_library_commits_snapshot_and_recovers_without_resnapshot
 #[tokio::test(flavor = "current_thread")]
 async fn bootstrap_real_library_preserves_initialization_intent_after_cancelled_start(
 ) -> anyhow::Result<()> {
-    let plugin = crate::plugins::factory::recovery_tests::recovery_fixture()?;
+    let plugin = crate::plugins::factory::tests::recovery_fixture()?;
     let directory = tempfile::tempdir()?;
     for mode in ["pending", "require-replay"] {
         let owner = progress();

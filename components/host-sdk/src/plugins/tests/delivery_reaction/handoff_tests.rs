@@ -114,7 +114,7 @@ async fn delivery_reaction_completion_crash_worker() -> anyhow::Result<()> {
         _ => anyhow::bail!("unknown crash mode"),
     };
     let after: bool = std::env::var("DRASI_DELIVERY_REACTION_CRASH_AFTER")?.parse()?;
-    let plugin = crate::plugins::factory::recovery_tests::recovery_fixture()?;
+    let plugin = crate::plugins::factory::tests::recovery_fixture()?;
     let boundary = Arc::new(Boundary {
         remaining: AtomicUsize::new(0),
         after,
@@ -153,7 +153,7 @@ async fn delivery_reaction_completion_crash_worker() -> anyhow::Result<()> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn delivery_reaction_completion_recovers_after_process_exit() -> anyhow::Result<()> {
-    let plugin = crate::plugins::factory::recovery_tests::recovery_fixture()?;
+    let plugin = crate::plugins::factory::tests::recovery_fixture()?;
     for mode in [
         sdk::DeliveryReactionMode::External,
         sdk::DeliveryReactionMode::Transactional,
@@ -245,7 +245,7 @@ async fn delivery_reaction_completion_recovers_after_process_exit() -> anyhow::R
 #[tokio::test(flavor = "current_thread")]
 async fn delivery_reaction_real_library_recovers_uncertain_completion_without_losing_operations(
 ) -> anyhow::Result<()> {
-    let plugin = crate::plugins::factory::recovery_tests::recovery_fixture()?;
+    let plugin = crate::plugins::factory::tests::recovery_fixture()?;
     for mode in [
         sdk::DeliveryReactionMode::External,
         sdk::DeliveryReactionMode::Transactional,
@@ -401,7 +401,7 @@ impl EnvelopeSource for HandedSource {
 async fn delivery_reaction_storage_failure_is_retryable_and_resumes_without_loss(
 ) -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let plugin = crate::plugins::factory::recovery_tests::recovery_fixture()?;
+    let plugin = crate::plugins::factory::tests::recovery_fixture()?;
     for mode in [
         sdk::DeliveryReactionMode::External,
         sdk::DeliveryReactionMode::Transactional,
