@@ -873,54 +873,6 @@ impl Runtime {
         }
         Ok(())
     }
-    /// Stop every component of one public kind like an instance stop does,
-    /// including a failed component, so the sweep releases what it retains
-    /// and acknowledges the failure.
-    pub(crate) async fn stop_kind(&self, kind: &str) -> anyhow::Result<()> {
-        let mut failures = Vec::new();
-        let control = self.control()?;
-        let publication = control.registry_snapshot();
-        let mut components: BTreeSet<_> = publication
-            .desired
-            .nodes
-            .iter()
-            .filter(|node| Self::public_component_kind(&publication.desired, node) == Some(kind))
-            .map(|node| node.descriptor.id().clone())
-            .collect();
-        if kind == "query" {
-            components.extend(self.query_declarations_at(&publication)?.into_keys());
-            for id in &components {
-                if graph_query::query_needs_stop(&publication, id) {
-                    if let Err(error) = graph_query::stop_query(&control, id, None).await {
-                        failures.push(error);
-                    }
-                }
-            }
-        } else {
-            let members: BTreeMap<_, _> = components
-                .into_iter()
-                .filter_map(|id| {
-                    let observed = publication.observed.components.get(&id)?;
-                    needs_stop(observed).then_some((id, observed.generation))
-                })
-                .collect();
-            if !members.is_empty() {
-                match control.stop_members(members).await {
-                    Ok(report) if report.summary == OperationSummary::Completed => {}
-                    Ok(report) => failures.push(super::LifecycleReportError::Stop(report).into()),
-                    Err(error) => failures.push(anyhow::Error::new(error)),
-                }
-            }
-        }
-        if !failures.is_empty() {
-            return Err(crate::error::OperationFailures::new(
-                format!("stopping {kind} components failed"),
-                failures,
-            )
-            .into());
-        }
-        Ok(())
-    }
     pub(crate) async fn shutdown(&self) -> anyhow::Result<()> {
         if let Some(parent) = self.parent.get() {
             parent.shutdown().await?;

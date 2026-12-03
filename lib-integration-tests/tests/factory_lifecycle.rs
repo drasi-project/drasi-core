@@ -956,43 +956,22 @@ async fn factory_query_apis_restore_committed_results_without_a_second_evaluator
         .await?,
         vec![json!({"total":1.0})]
     );
-    let reader = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core::ComponentName::try_new("query").expect("fixture component name"),
-        )
-        .await
-        .map_err(anyhow::Error::msg)?;
-    let first = reader.fetch_snapshot().await?;
-    assert_eq!(first.as_of_sequence, 1);
-    assert!(!reader.is_volatile());
+    let query = drasi_core::ComponentName::try_new("query").expect("fixture component name");
+    let first = core.get_query_output_metrics_by_name(&query).await?;
+    assert_eq!(first.outbox_latest_seq, 1);
+    let first_rows = core.get_query_results_by_name(&query).await?;
     assert!(
-        reader
-            .subscribe(
-                drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003de")
-                    .expect("fixture UUID")
-            )
-            .await
-            .is_err(),
+        core.subscribe_query_results_by_name(&query).await.is_err(),
         "a result catalogue alone is not a subscription outlet"
     );
     core.shutdown().await?;
-    assert!(reader.fetch_snapshot().await.is_err());
-    drop((reader, core, resources));
+    assert!(core.get_query_results_by_name(&query).await.is_err());
+    drop((core, resources));
     let (core, resources) = open(directory.path(), true).await?;
     core.start().await?;
-    let reader = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core::ComponentName::try_new("query").expect("fixture component name"),
-        )
-        .await
-        .map_err(anyhow::Error::msg)?;
-    let restored = reader.fetch_snapshot().await?;
-    assert_eq!(restored.as_of_sequence, first.as_of_sequence);
-    assert_eq!(restored.output_generation, first.output_generation);
-    assert_eq!(restored.config_hash, first.config_hash);
-    assert_eq!(restored.to_vec(), first.to_vec());
+    let restored = core.get_query_output_metrics_by_name(&query).await?;
+    assert_eq!(restored.outbox_latest_seq, first.outbox_latest_seq);
+    assert_eq!(core.get_query_results_by_name(&query).await?, first_rows);
     resources.append("left", 2).await?;
     wait_delivery(&resources, "left", 2).await?;
     assert_eq!(
@@ -1002,7 +981,12 @@ async fn factory_query_apis_restore_committed_results_without_a_second_evaluator
         .await?,
         vec![json!({"total":2.0})]
     );
-    assert_eq!(reader.fetch_outbox(0).await?.latest_sequence, 2);
+    assert_eq!(
+        core.get_query_output_metrics_by_name(&query)
+            .await?
+            .outbox_latest_seq,
+        2
+    );
     core.shutdown().await?;
     assert_eq!(effect_sequences(directory.path(), "left")?, [1, 2]);
     Ok(())

@@ -22,7 +22,6 @@ use crate::component_graph::ComponentGraphView;
 use crate::config::{DrasiLibConfig, RuntimeConfig};
 use crate::error::DrasiError;
 use crate::observability::ComponentLogRegistry;
-use crate::queries::QueryManager;
 use drasi_core::middleware::MiddlewareTypeRegistry;
 use inspection::InspectionApi;
 use state_guard::StateGuard;
@@ -196,9 +195,6 @@ pub struct ShutdownOutcome {
 pub struct DrasiLib {
     pub(crate) config: Arc<RuntimeConfig>,
     observability: crate::observability::RuntimeObservability,
-    pub(crate) source_manager: Arc<crate::managers::SourceManager>,
-    pub(crate) query_manager: Arc<QueryManager>,
-    pub(crate) reaction_manager: Arc<crate::managers::ReactionManager>,
     pub(crate) running: Arc<RwLock<bool>>,
     pub(crate) is_shutdown: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) state_guard: StateGuard,
@@ -218,9 +214,6 @@ impl Clone for DrasiLib {
         Self {
             config: Arc::clone(&self.config),
             observability: self.observability.clone(),
-            source_manager: self.source_manager.clone(),
-            query_manager: self.query_manager.clone(),
-            reaction_manager: self.reaction_manager.clone(),
             running: Arc::clone(&self.running),
             is_shutdown: Arc::clone(&self.is_shutdown),
             state_guard: self.state_guard.clone(),
@@ -288,10 +281,6 @@ impl DrasiLib {
             log_registry.clone(),
             observability.clone(),
         );
-        let source_manager = Arc::new(crate::managers::SourceManager::new(graph_runtime.clone()));
-        let query_manager = Arc::new(QueryManager::new(graph_runtime.clone()));
-        let reaction_manager =
-            Arc::new(crate::managers::ReactionManager::new(graph_runtime.clone()));
         let state_guard = StateGuard::new();
 
         let inspection =
@@ -300,9 +289,6 @@ impl DrasiLib {
         Self {
             config,
             observability,
-            source_manager,
-            query_manager,
-            reaction_manager,
             running: Arc::new(RwLock::new(false)),
             is_shutdown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             state_guard,
@@ -957,26 +943,6 @@ impl DrasiLib {
     // ============================================================================
     // Handle Access (for advanced usage)
     // ============================================================================
-
-    /// Returns the query manager, a facade over this instance's graph queries.
-    ///
-    /// Most callers use the instance's query methods instead
-    /// ([`get_query_info_by_name`](Self::get_query_info_by_name),
-    /// [`start_query_by_name`](Self::start_query_by_name) and the others). The
-    /// manager owns no queries or tasks of its own.
-    pub fn query_manager(&self) -> &QueryManager {
-        &self.query_manager
-    }
-
-    /// Returns the source manager, a facade over this instance's graph sources.
-    pub fn source_manager(&self) -> &crate::managers::SourceManager {
-        &self.source_manager
-    }
-
-    /// Returns the reaction manager, a facade over this instance's graph reactions.
-    pub fn reaction_manager(&self) -> &crate::managers::ReactionManager {
-        &self.reaction_manager
-    }
 
     /// Returns the component log registry that captures this instance's logs.
     ///

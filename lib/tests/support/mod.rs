@@ -14,6 +14,7 @@ pub mod metrics;
 pub mod persistent_faults;
 pub mod pipe_profiles;
 pub mod query;
+pub mod results;
 pub mod runtime;
 
 use drasi_lib::{

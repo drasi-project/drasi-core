@@ -502,7 +502,7 @@ async fn public_operations_share_the_single_graph_runtime() {
 }
 
 #[tokio::test]
-async fn query_manager_is_a_shared_graph_backed_facade() {
+async fn a_cloned_instance_shares_its_graph_backed_query() {
     let core = builder()
         .with_query(config(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
@@ -519,9 +519,9 @@ async fn query_manager_is_a_shared_graph_backed_facade() {
     .await
     .unwrap();
     let clone = core.clone();
-    assert!(std::ptr::eq(core.query_manager(), clone.query_manager()));
     assert_eq!(
-        core.inspect_inventory()
+        clone
+            .inspect_inventory()
             .await
             .unwrap()
             .scopes
@@ -530,13 +530,12 @@ async fn query_manager_is_a_shared_graph_backed_facade() {
             .count(),
         1
     );
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        )
-        .await
-        .unwrap();
+    let query = crate::test_helpers::instance::query_instance(
+        &clone,
+        &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
+    )
+    .await
+    .unwrap();
     assert!(query.as_any().is::<GraphQuery>());
     core.shutdown().await.unwrap();
 }
@@ -3121,13 +3120,12 @@ async fn retired_query_handles_cannot_operate_on_the_replacement_and_unbound_que
         .build()
         .await
         .unwrap();
-    let old = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        )
-        .await
-        .unwrap();
+    let old = crate::test_helpers::instance::query_instance(
+        &core,
+        &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
+    )
+    .await
+    .unwrap();
     let old_id = component_id_by_name(&core, "query");
     core.remove_query_by_id(&old_id).await.unwrap();
     let replacement = core
@@ -3252,13 +3250,12 @@ async fn early_query_activation_failure_is_visible_and_bulk_stop_allows_another_
         .downcast_ref::<crate::error::PartialStartError>()
         .is_some());
     assert!(core.is_running().await);
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        )
-        .await
-        .unwrap();
+    let query = crate::test_helpers::instance::query_instance(
+        &core,
+        &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
+    )
+    .await
+    .unwrap();
     assert_eq!(query.status().await, ComponentStatus::Error);
     assert!(matches!(
         query.fetch_snapshot().await,

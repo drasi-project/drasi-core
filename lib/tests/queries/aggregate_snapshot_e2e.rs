@@ -14,7 +14,7 @@
 
 //! Regressions for #680 through bootstrap, live diffs, and DrasiLib snapshots.
 
-use crate::support::query as query_support;
+use crate::support::{query as query_support, results};
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
@@ -26,13 +26,11 @@ use drasi_lib::{
     application::ApplicationBootstrapProvider,
     channels::ResultDiff,
     config::{QueryConfig, QueryJoinConfig, QueryJoinKeyConfig},
-    queries::Query as RunningQuery,
-    query_results::QuerySubscriptionResponse,
+    query_results::QueryResultSubscription,
     DrasiLib, Query,
 };
 use serde_json::{json, Value};
 use tokio::{sync::RwLock, time::timeout};
-use tokio_stream::StreamExt;
 
 /// A built-in application source named `name`, ready to add to an instance.
 fn application_source(
@@ -222,17 +220,8 @@ fn summary(total_value: f64, total_cost: f64, position_count: i64) -> Value {
     })
 }
 
-async fn keyed_snapshot(query: &dyn RunningQuery) -> Result<HashMap<u64, Value>> {
-    let snapshot = timeout(TIMEOUT, query.fetch_snapshot()).await??;
-    Ok(snapshot.stream_keyed().collect().await)
-}
-
-async fn assert_summary_snapshot(
-    core: &DrasiLib,
-    query: &dyn RunningQuery,
-    expected: Value,
-) -> Result<u64> {
-    let rows = keyed_snapshot(query).await?;
+async fn assert_summary_snapshot(core: &DrasiLib, expected: Value) -> Result<u64> {
+    let rows = results::keyed_snapshot(core, "portfolio-summary-query").await?;
     assert_eq!(
         core.get_query_results_by_name(
             &drasi_core_types::ComponentName::try_new("portfolio-summary-query")
@@ -256,12 +245,12 @@ async fn assert_summary_snapshot(
 }
 
 async fn assert_live_update(
-    subscription: &mut QuerySubscriptionResponse,
+    subscription: &mut QueryResultSubscription,
     signature: u64,
     before: Value,
     after: Value,
 ) -> Result<()> {
-    let result = timeout(TIMEOUT, subscription.receiver.recv()).await??;
+    let result = results::next(subscription).await?;
     assert_eq!(
         result.results,
         vec![ResultDiff::Update {
@@ -361,22 +350,8 @@ async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() 
         rows.clone(),
     )
     .await?;
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("portfolio-summary-query")
-                .expect("fixture component name"),
-        )
-        .await
-        .map_err(anyhow::Error::msg)?;
-    let signature =
-        assert_summary_snapshot(&core, query.as_ref(), summary(2000.0, 1800.0, 2)).await?;
-    let mut subscription = query
-        .subscribe(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000376")
-                .expect("fixture UUID"),
-        )
-        .await?;
+    let signature = assert_summary_snapshot(&core, summary(2000.0, 1800.0, 2)).await?;
+    let mut subscription = results::subscribe(&core, "portfolio-summary-query").await?;
 
     for (time, price_value, before, after) in [(2, 115, 2000.0, 2050.0), (3, 125, 2050.0, 2150.0)] {
         price_feed
@@ -393,7 +368,7 @@ async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() 
         )
         .await?;
         assert_eq!(
-            assert_summary_snapshot(&core, query.as_ref(), summary(after, 1800.0, 2)).await?,
+            assert_summary_snapshot(&core, summary(after, 1800.0, 2)).await?,
             signature
         );
     }
@@ -417,7 +392,7 @@ async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() 
     )
     .await?;
     assert_eq!(
-        assert_summary_snapshot(&core, query.as_ref(), summary(1250.0, 800.0, 1)).await?,
+        assert_summary_snapshot(&core, summary(1250.0, 800.0, 1)).await?,
         signature
     );
 
@@ -430,7 +405,7 @@ async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() 
             },
         })
         .await?;
-    let deletion = timeout(TIMEOUT, subscription.receiver.recv()).await??;
+    let deletion = results::next(&mut subscription).await?;
     assert_eq!(
         deletion.results,
         vec![ResultDiff::Delete {
@@ -438,7 +413,9 @@ async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() 
             row_signature: signature,
         }]
     );
-    assert!(keyed_snapshot(query.as_ref()).await?.is_empty());
+    assert!(results::keyed_snapshot(&core, "portfolio-summary-query")
+        .await?
+        .is_empty());
     assert!(core
         .get_query_results_by_name(
             &drasi_core_types::ComponentName::try_new("portfolio-summary-query")
@@ -447,7 +424,6 @@ async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() 
         .await?
         .is_empty());
     drop(subscription);
-    drop(query);
 
     // Explicitly recreate the in-memory query, first from an empty portfolio,
     // then from a complete snapshot. Stop/start alone is not a reset contract.
@@ -471,15 +447,9 @@ async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() 
         rows.clone(),
     )
     .await?;
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("portfolio-summary-query")
-                .expect("fixture component name"),
-        )
-        .await
-        .map_err(anyhow::Error::msg)?;
-    assert!(keyed_snapshot(query.as_ref()).await?.is_empty());
+    assert!(results::keyed_snapshot(&core, "portfolio-summary-query")
+        .await?
+        .is_empty());
     assert!(core
         .get_query_results_by_name(
             &drasi_core_types::ComponentName::try_new("portfolio-summary-query")
@@ -487,7 +457,6 @@ async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() 
         )
         .await?
         .is_empty());
-    drop(query);
 
     core.remove_query_by_name(
         &drasi_core_types::ComponentName::try_new("portfolio-summary-query")
@@ -502,16 +471,8 @@ async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() 
         rows.clone(),
     )
     .await?;
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("portfolio-summary-query")
-                .expect("fixture component name"),
-        )
-        .await
-        .map_err(anyhow::Error::msg)?;
     assert_eq!(
-        assert_summary_snapshot(&core, query.as_ref(), summary(2000.0, 1800.0, 2)).await?,
+        assert_summary_snapshot(&core, summary(2000.0, 1800.0, 2)).await?,
         signature
     );
     core.shutdown().await?;
@@ -572,14 +533,7 @@ async fn aggregate_snapshot_floor_comfort_keeps_independent_equal_valued_groups(
         Arc::new(RwLock::new(inserts(rows))),
     )
     .await?;
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("comfort").expect("fixture component name"),
-        )
-        .await
-        .map_err(anyhow::Error::msg)?;
-    let initial = keyed_snapshot(query.as_ref()).await?;
+    let initial = results::keyed_snapshot(&core, "comfort").await?;
     assert_eq!(initial.len(), 2);
     let signatures: HashMap<String, u64> = initial
         .iter()
@@ -597,12 +551,7 @@ async fn aggregate_snapshot_floor_comfort_keeps_independent_equal_valued_groups(
         ),
     ]);
     assert_eq!(initial, expected);
-    let mut subscription = query
-        .subscribe(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000377")
-                .expect("fixture UUID"),
-        )
-        .await?;
+    let mut subscription = results::subscribe(&core, "comfort").await?;
     for (time, floor, room_id, temperature, comfort) in [
         (2, "floor-a", "floor-a-room-1", 82, 50.0),
         (3, "floor-a", "floor-a-room-2", 82, 54.0),
@@ -620,7 +569,7 @@ async fn aggregate_snapshot_floor_comfort_keeps_independent_equal_valued_groups(
             .await?;
         assert_live_update(&mut subscription, signature, before, after.clone()).await?;
         expected.insert(signature, after);
-        assert_eq!(keyed_snapshot(query.as_ref()).await?, expected);
+        assert_eq!(results::keyed_snapshot(&core, "comfort").await?, expected);
         let mut actual = core
             .get_query_results_by_name(
                 &drasi_core_types::ComponentName::try_new("comfort")
@@ -653,20 +602,7 @@ async fn grouping_numeric_public_snapshot_updates_one_row() -> Result<()> {
             .build()?)
         .build().await?;
     core.start().await?;
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("numeric-summary")
-                .expect("fixture component name"),
-        )
-        .await
-        .map_err(anyhow::Error::msg)?;
-    let mut subscription = query
-        .subscribe(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000378")
-                .expect("fixture UUID"),
-        )
-        .await?;
+    let mut subscription = results::subscribe(&core, "numeric-summary").await?;
     handle
         .send(SourceChange::Insert {
             element: node(
@@ -678,7 +614,7 @@ async fn grouping_numeric_public_snapshot_updates_one_row() -> Result<()> {
             ),
         })
         .await?;
-    let first = timeout(TIMEOUT, subscription.receiver.recv()).await??;
+    let first = results::next(&mut subscription).await?;
     let signature = match first.results.as_slice() {
         [ResultDiff::Add { row_signature, .. }] => *row_signature,
         other => panic!("expected one added group, got {other:?}"),
@@ -695,7 +631,7 @@ async fn grouping_numeric_public_snapshot_updates_one_row() -> Result<()> {
             ),
         })
         .await?;
-    let update = timeout(TIMEOUT, subscription.receiver.recv()).await??;
+    let update = results::next(&mut subscription).await?;
     assert_eq!(
         core.get_query_results_by_name(
             &drasi_core_types::ComponentName::try_new("numeric-summary")
@@ -763,27 +699,14 @@ async fn terminal_aggregate_public_notifications_skip_unchanged_zero() -> Result
         .build()
         .await?;
     core.start().await?;
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("terminal-summary")
-                .expect("fixture component name"),
-        )
-        .await
-        .map_err(anyhow::Error::msg)?;
-    let mut subscription = query
-        .subscribe(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000379")
-                .expect("fixture UUID"),
-        )
-        .await?;
+    let mut subscription = results::subscribe(&core, "terminal-summary").await?;
     let zero = node("terminal", "Position", "zero", 1, json!({"value": 0}));
     handle
         .send(SourceChange::Insert {
             element: zero.clone(),
         })
         .await?;
-    let first = timeout(TIMEOUT, subscription.receiver.recv()).await??;
+    let first = results::next(&mut subscription).await?;
     assert_eq!(first.sequence, 1);
     assert!(
         matches!(first.results.as_slice(), [ResultDiff::Aggregation { after, .. }]
@@ -810,7 +733,7 @@ async fn terminal_aggregate_public_notifications_skip_unchanged_zero() -> Result
             element: node("terminal", "Position", "next", 3, json!({"value": 5})),
         })
         .await?;
-    let next = timeout(TIMEOUT, subscription.receiver.recv()).await??;
+    let next = results::next(&mut subscription).await?;
     assert!(
         matches!(next.results.as_slice(), [ResultDiff::Aggregation { before: Some(before), after, .. }]
         if before == &json!({"totalValue": 0.0}) && after == &json!({"totalValue": 5.0})),
@@ -818,7 +741,6 @@ async fn terminal_aggregate_public_notifications_skip_unchanged_zero() -> Result
         next.results
     );
     assert_eq!(next.sequence, 2);
-    assert_eq!(query.fetch_outbox(0).await?.results.len(), 2);
     assert_eq!(
         core.get_query_results_by_name(
             &drasi_core_types::ComponentName::try_new("terminal-summary")
@@ -834,7 +756,7 @@ async fn terminal_aggregate_public_notifications_skip_unchanged_zero() -> Result
                 .clone(),
         })
         .await?;
-    let deleted = timeout(TIMEOUT, subscription.receiver.recv()).await??;
+    let deleted = results::next(&mut subscription).await?;
     assert_eq!(deleted.sequence, 3);
     assert!(
         matches!(deleted.results.as_slice(), [ResultDiff::Aggregation {

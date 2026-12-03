@@ -621,22 +621,20 @@ async fn library_read_api() -> Result<()> {
     let graph = Graph::new(&database, &directory.path().join("indexes"), 1).await?;
     let exercise = async {
         graph.start().await?;
-        let query = graph
-            .core
-            .query_manager()
-            .get_query_instance_by_name(&component_name()?)
-            .await?;
-        assert_eq!(query.config().query, TEXT);
-        assert!(!query.is_volatile());
-        let initial = query.fetch_snapshot().await?;
-        assert_eq!(initial.as_of_sequence, 0);
-        assert_eq!(initial.to_vec(), vec![json!({"total":30.0})]);
+        assert_eq!(
+            graph
+                .core
+                .get_query_output_metrics_by_name(&component_name()?)
+                .await?
+                .outbox_latest_seq,
+            0
+        );
         assert_eq!(
             graph
                 .core
                 .get_query_results_by_name(&component_name()?)
                 .await?,
-            initial.to_vec()
+            vec![json!({"total":30.0})]
         );
         assert_eq!(
             graph
@@ -650,18 +648,18 @@ async fn library_read_api() -> Result<()> {
             .apply(json!([{"op":"update","table":"items","id":"1","data":{"amount":12}}]))
             .await?;
         graph.output(0).await?;
-        let snapshot = query.fetch_snapshot().await?;
-        assert_eq!(snapshot.to_vec(), vec![json!({"total":32.0})]);
-        assert_eq!(snapshot.as_of_sequence, 1);
-        let outbox = query.fetch_outbox(0).await?;
-        assert_eq!(outbox.results.len(), 1);
-        assert_eq!(outbox.latest_sequence, 1);
-        assert_eq!(outbox.config_hash, snapshot.config_hash);
-        assert_eq!(outbox.output_generation, snapshot.output_generation);
-        assert_eq!(query.output_generation().await, snapshot.output_generation);
-        let head = query.fetch_outbox(u64::MAX).await?;
-        assert!(head.results.is_empty());
-        assert_eq!(head.latest_sequence, 1);
+        assert_eq!(
+            graph
+                .core
+                .get_query_results_by_name(&component_name()?)
+                .await?,
+            vec![json!({"total":32.0})]
+        );
+        let outbox = graph
+            .core
+            .get_query_output_metrics_by_name(&component_name()?)
+            .await?;
+        assert_eq!((outbox.outbox_size, outbox.outbox_latest_seq), (1, 1));
         let progress = graph.progress.snapshot();
         graph.query.stop().await?;
         let stopped = graph.progress.snapshot();
@@ -675,7 +673,11 @@ async fn library_read_api() -> Result<()> {
                 && stopped.reset_generation == progress.reset_generation,
             "query stop discarded confirmed durable input progress"
         );
-        assert!(query.fetch_snapshot().await.is_err());
+        assert!(graph
+            .core
+            .get_query_results_by_name(&component_name()?)
+            .await
+            .is_err());
         Ok::<_, anyhow::Error>(())
     }
     .await;

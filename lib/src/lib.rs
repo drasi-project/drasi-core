@@ -185,9 +185,8 @@
 //!
 //! ## Errors
 //!
-//! [`DrasiLib`] operations and its facades ([`managers`], [`queries::QueryManager`],
-//! [`component_graph`], the configuration types and builders) return
-//! [`error::Result`], which carries [`DrasiError`]. Match
+//! [`DrasiLib`] operations, [`component_graph`], the configuration types and
+//! builders return [`error::Result`], which carries [`DrasiError`]. Match
 //! [`DrasiError::classification`] for the public category and use
 //! [`DrasiError::downcast_ref`] for retained typed causes such as
 //! [`error::PartialStartError`] or [`error::OperationFailures`]. Graph control
@@ -265,7 +264,6 @@ pub mod channels;
 /// Implementation of the root-exported `DrasiLib`, its per-kind operations
 /// and the inspection behind it.
 mod lib_core;
-pub mod managers;
 pub mod queries;
 pub mod query_results;
 

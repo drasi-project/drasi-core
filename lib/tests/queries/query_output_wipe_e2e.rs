@@ -14,7 +14,7 @@
 
 //! In-process wipe tests for #823 using a persistent RocksDB index.
 
-use crate::support::query as query_support;
+use crate::support::{query as query_support, results};
 
 use anyhow::Result;
 use drasi_core::graph::IndexProvider;
@@ -194,14 +194,7 @@ async fn wait_for_status(
 async fn wait_for_seq(core: &DrasiLib, min_seq: u64) -> Result<u64> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        let query = core
-            .query_manager()
-            .get_query_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            )
-            .await
-            .map_err(anyhow::Error::msg)?;
-        let snapshot = query.fetch_snapshot().await?;
+        let snapshot = results::snapshot(core, "q1").await?;
         if snapshot.as_of_sequence >= min_seq {
             return Ok(snapshot.as_of_sequence);
         }
@@ -254,23 +247,16 @@ async fn unassessed_query_change_preserves_output_in_process() -> Result<()> {
     insert_person(&handle, "p3", "Carol", 40).await?;
     assert_eq!(wait_for_seq(&core, 3).await?, 3);
 
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        )
-        .await
-        .map_err(anyhow::Error::msg)?;
-    let before = query.fetch_outbox(0).await?;
+    let before = results::outbox(&core, "q1").await?;
     assert_eq!(
-        before
-            .results
-            .iter()
-            .map(|r| r.sequence)
-            .collect::<Vec<_>>(),
-        vec![1, 2, 3]
+        (
+            before.outbox_size,
+            before.outbox_earliest_seq,
+            before.outbox_latest_seq
+        ),
+        (3, 1, 3)
     );
-    let hash_v1 = before.config_hash;
+    let hash_v1 = results::snapshot(&core, "q1").await?.config_hash;
 
     let error = core
         .update_query_by_name(
@@ -290,33 +276,25 @@ async fn unassessed_query_change_preserves_output_in_process() -> Result<()> {
     )
     .await?;
 
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        )
-        .await
-        .map_err(anyhow::Error::msg)?;
-    let snapshot = query.fetch_snapshot().await?;
+    let snapshot = results::snapshot(&core, "q1").await?;
     assert_eq!(snapshot.as_of_sequence, 3);
     assert_eq!(snapshot.len(), 3, "rejection must retain committed rows");
     assert_eq!(snapshot.config_hash, hash_v1);
-    assert_eq!(query.fetch_outbox(0).await?.results.len(), 3);
-    let outbox = query.fetch_outbox(3).await?;
-    assert!(
-        outbox.results.is_empty(),
+    let outbox = results::outbox(&core, "q1").await?;
+    assert_eq!(
+        (outbox.outbox_size, outbox.outbox_latest_seq),
+        (3, 3),
         "no new result is produced by a rejected configuration"
     );
-    assert_eq!(outbox.latest_sequence, 3);
 
     insert_person(&handle, "p4", "Dana", 22).await?;
     assert_eq!(wait_for_seq(&core, 4).await?, 4);
-    let after = query.fetch_outbox(3).await?;
+    let after = results::outbox(&core, "q1").await?;
+    assert_eq!((after.outbox_size, after.outbox_latest_seq), (4, 4));
     assert_eq!(
-        after.results.iter().map(|r| r.sequence).collect::<Vec<_>>(),
-        vec![4]
+        results::snapshot(&core, "q1").await?.config_hash,
+        snapshot.config_hash
     );
-    assert_eq!(after.config_hash, snapshot.config_hash);
 
     core.shutdown().await?;
     Ok(())
@@ -342,20 +320,11 @@ async fn delete_and_recreate_same_query_id_starts_at_sequence_zero() -> Result<(
         ComponentStatus::Running,
     )
     .await?;
-
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        )
-        .await
-        .map_err(anyhow::Error::msg)?;
-    let snapshot = query.fetch_snapshot().await?;
+    let snapshot = results::snapshot(&core, "q1").await?;
     assert_eq!(snapshot.as_of_sequence, 0);
     assert!(snapshot.is_empty());
-    let outbox = query.fetch_outbox(0).await?;
-    assert!(outbox.results.is_empty());
-    assert_eq!(outbox.latest_sequence, 0);
+    let outbox = results::outbox(&core, "q1").await?;
+    assert_eq!((outbox.outbox_size, outbox.outbox_latest_seq), (0, 0));
 
     insert_person(&handle, "p3", "Carol", 40).await?;
     assert_eq!(wait_for_seq(&core, 1).await?, 1);
@@ -371,16 +340,7 @@ async fn delete_and_recreate_advances_output_generation() -> Result<()> {
 
     insert_person(&handle, "p1", "Alice", 30).await?;
     assert_eq!(wait_for_seq(&core, 1).await?, 1);
-    let gen_before = {
-        let query = core
-            .query_manager()
-            .get_query_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            )
-            .await
-            .map_err(anyhow::Error::msg)?;
-        query.fetch_snapshot().await?.output_generation
-    };
+    let gen_before = results::snapshot(&core, "q1").await?.output_generation;
 
     core.remove_query_by_name(
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
@@ -393,15 +353,7 @@ async fn delete_and_recreate_advances_output_generation() -> Result<()> {
         ComponentStatus::Running,
     )
     .await?;
-
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        )
-        .await
-        .map_err(anyhow::Error::msg)?;
-    let snapshot = query.fetch_snapshot().await?;
+    let snapshot = results::snapshot(&core, "q1").await?;
     assert!(
         snapshot.output_generation > gen_before,
         "recreate must advance past persisted generation {gen_before}, got {}",
@@ -441,25 +393,17 @@ async fn stop_query_same_config_preserves_output() -> Result<()> {
         ComponentStatus::Running,
     )
     .await?;
-
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        )
-        .await
-        .map_err(anyhow::Error::msg)?;
-    let snapshot = query.fetch_snapshot().await?;
+    let snapshot = results::snapshot(&core, "q1").await?;
     assert_eq!(snapshot.as_of_sequence, 2);
     assert_eq!(snapshot.len(), 2);
-    let outbox = query.fetch_outbox(0).await?;
+    let outbox = results::outbox(&core, "q1").await?;
     assert_eq!(
-        outbox
-            .results
-            .iter()
-            .map(|r| r.sequence)
-            .collect::<Vec<_>>(),
-        vec![1, 2]
+        (
+            outbox.outbox_size,
+            outbox.outbox_earliest_seq,
+            outbox.outbox_latest_seq
+        ),
+        (2, 1, 2)
     );
 
     insert_person(&handle, "p3", "Carol", 40).await?;
@@ -565,14 +509,7 @@ async fn volatile_recreation_and_removal_succeed() -> Result<()> {
         ComponentStatus::Running,
     )
     .await?;
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        )
-        .await
-        .map_err(anyhow::Error::msg)?;
-    let snapshot = query.fetch_snapshot().await?;
+    let snapshot = results::snapshot(&core, "q1").await?;
     assert_eq!(snapshot.as_of_sequence, 0);
     assert!(snapshot.is_empty());
 

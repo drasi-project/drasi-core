@@ -316,15 +316,13 @@ async fn build_feed_core(
 async fn wait_for_snapshot_seq(core: &DrasiLib, min_seq: u64) -> Result<u64> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
-        let query = core
-            .query_manager()
-            .get_query_instance_by_name(
+        let snapshot = core
+            .subscribe_query_results_by_name(
                 &drasi_core::ComponentName::try_new("people-query")
                     .expect("fixture component name"),
             )
-            .await
-            .map_err(anyhow::Error::msg)?;
-        let snapshot = query.fetch_snapshot().await?;
+            .await?
+            .snapshot;
         if snapshot.as_of_sequence >= min_seq && !snapshot.to_vec().is_empty() {
             return Ok(snapshot.as_of_sequence);
         }
@@ -386,16 +384,13 @@ async fn happy_path_commits_source_checkpoint_result_sequence_outbox_and_live_ro
         let seq = wait_for_snapshot_seq(&core, 1).await?;
         assert_eq!(seq, 1);
 
-        let query = core
-            .query_manager()
-            .get_query_instance_by_name(
-                &drasi_core::ComponentName::try_new("people-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .map_err(anyhow::Error::msg)?;
-        let snapshot = query.fetch_snapshot().await?;
-        let outbox = query.fetch_outbox(0).await?;
+        let people =
+            drasi_core::ComponentName::try_new("people-query").expect("fixture component name");
+        let snapshot = core
+            .subscribe_query_results_by_name(&people)
+            .await?
+            .snapshot;
+        let outbox = core.get_query_output_metrics_by_name(&people).await?;
         assert_eq!(snapshot.as_of_sequence, 1);
         assert_eq!(snapshot.to_vec().len(), 1);
         assert!(
@@ -406,17 +401,20 @@ async fn happy_path_commits_source_checkpoint_result_sequence_outbox_and_live_ro
             "snapshot row must contain Alice"
         );
         assert_eq!(
-            outbox
-                .results
-                .iter()
-                .map(|r| r.sequence)
-                .collect::<Vec<_>>(),
-            vec![1]
+            (
+                outbox.outbox_size,
+                outbox.outbox_earliest_seq,
+                outbox.outbox_latest_seq
+            ),
+            (1, 1, 1)
         );
-        let profiling = outbox
-            .results
-            .first()
-            .and_then(|result| result.profiling.as_ref())
+        let delivered = timeout(Duration::from_secs(10), results.next())
+            .await
+            .context("query result")?
+            .context("query result stream closed")??;
+        let profiling = delivered
+            .profiling
+            .as_ref()
             .expect("staged result must keep query profiling");
         assert!(
             profiling.query_receive_ns.is_some() && profiling.query_core_call_ns.is_some(),
@@ -426,10 +424,6 @@ async fn happy_path_commits_source_checkpoint_result_sequence_outbox_and_live_ro
             profiling.query_core_return_ns.is_some() && profiling.query_send_ns.is_some(),
             "post-commit query timings must be overlaid on the staged result: {profiling:?}"
         );
-        let delivered = timeout(Duration::from_secs(10), results.next())
-            .await
-            .context("query result")?
-            .context("query result stream closed")??;
         drop(results);
         core.shutdown().await?;
         vec![delivered.sequence]

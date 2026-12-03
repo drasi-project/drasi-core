@@ -198,7 +198,7 @@ async fn test_source_query_diff_cycle_on_multi_thread_runtime() {
 }
 
 async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
-    for operation in ["query", "query-instance", "all-queries", "instance"] {
+    for operation in ["query", "instance"] {
         let (source, source_handle) =
             application_source("source", "00000000-0000-0000-0000-00000000004d");
         let query = |id| {
@@ -278,19 +278,6 @@ async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
                     )
                     .await?
             }
-            "query-instance" => {
-                drasi
-                    .query_manager()
-                    .get_query_instance_by_name(
-                        &drasi_core::ComponentName::try_new("query")
-                            .expect("fixture component name"),
-                    )
-                    .await
-                    .map_err(anyhow::Error::msg)?
-                    .stop()
-                    .await?;
-            }
-            "all-queries" => drasi.query_manager().stop_all().await?,
             "instance" => drasi.stop().await?,
             _ => unreachable!(),
         }
@@ -302,7 +289,7 @@ async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
                 "{operation} left query helper '{member}' active"
             );
         }
-        if matches!(operation, "query" | "query-instance") {
+        if operation == "query" {
             assert_eq!(
                 drasi
                     .get_query_status_by_name(
@@ -313,18 +300,11 @@ async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
                 ComponentStatus::Running
             );
             let mut results = drasi
-                .query_manager()
-                .get_query_instance_by_name(
+                .subscribe_query_results_by_name(
                     &drasi_core::ComponentName::try_new("sibling").expect("fixture component name"),
                 )
-                .await
-                .map_err(anyhow::Error::msg)?
-                .subscribe(
-                    drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000355")
-                        .expect("fixture UUID"),
-                )
                 .await?
-                .receiver;
+                .stream;
             source_handle
                 .send_node_insert(
                     "item",
@@ -334,7 +314,9 @@ async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
                         .build(),
                 )
                 .await?;
-            let result = timeout(Duration::from_secs(5), results.recv()).await??;
+            let result = timeout(Duration::from_secs(5), results.next())
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("sibling result stream ended"))??;
             assert_eq!(result.query_id, sibling_id);
             assert!(matches!(&result.results[..], [ResultDiff::Add { data, .. }]
                 if data == &serde_json::json!({"name": "widget"})));
@@ -358,16 +340,6 @@ async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
                 .await
                 .expect_err("a fully stopped query must retain the already-stopped error");
             assert!(format!("{error:#}").contains("already stopped"));
-        } else if operation == "query-instance" {
-            drasi
-                .query_manager()
-                .get_query_instance_by_name(
-                    &drasi_core::ComponentName::try_new("query").expect("fixture component name"),
-                )
-                .await
-                .map_err(anyhow::Error::msg)?
-                .stop()
-                .await?;
         }
         drasi.shutdown().await?;
     }

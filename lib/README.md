@@ -638,7 +638,7 @@ let deps: Vec<ComponentNode> = core
 core.can_remove_component_by_name(&orders_db).await?;
 ```
 
-Graph inspection and manager inventory, configuration, labels and subscriptions
+Graph inspection and component inventory, configuration, labels and subscriptions
 return `Result`; unavailable state is an error, not an empty result or a panic.
 
 ### Relationship Types

@@ -24,7 +24,7 @@ use drasi_lib::{
         GraphChangeCodec, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
         StreamId,
     },
-    query_results::{FetchError, SnapshotResponse, SnapshotStream},
+    query_results::{SnapshotResponse, SnapshotStream},
     DrasiLib, Query, RecoveryPolicy, StorageBackendRef,
 };
 use std::{
@@ -238,15 +238,16 @@ async fn snapshot_named(
     name: &drasi_core::ComponentName,
     minimum: u64,
 ) -> Result<SnapshotResponse> {
-    let id = core.component_by_name(name)?.id().clone();
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
-        let diagnostic = match core.query_manager().get_query_instance_by_id(&id).await {
-            Ok(query) => match query.fetch_snapshot().await {
-                Ok(snapshot) if snapshot.as_of_sequence >= minimum => return Ok(snapshot),
-                Ok(snapshot) => format!("output is only at sequence {}", snapshot.as_of_sequence),
-                Err(error) => error.to_string(),
-            },
+        let diagnostic = match core.subscribe_query_results_by_name(name).await {
+            Ok(subscription) if subscription.snapshot.as_of_sequence >= minimum => {
+                return Ok(subscription.snapshot)
+            }
+            Ok(subscription) => format!(
+                "output is only at sequence {}",
+                subscription.snapshot.as_of_sequence
+            ),
             Err(error) => error.to_string(),
         };
         if Instant::now() >= deadline {
@@ -291,35 +292,19 @@ async fn configured_persistent_query_reopens_snapshot_and_trimmed_outbox_without
     assert_eq!(reopened.as_of_sequence, head);
     assert_eq!(reopened.output_generation, generation);
     assert_eq!(keyed(reopened).await, keyed(before).await);
-    {
-        let query_id = core
-            .component_by_name(
-                &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
-            )?
-            .id()
-            .clone();
-        let query = core
-            .query_manager()
-            .get_query_instance_by_id(&query_id)
-            .await
-            .map_err(anyhow::Error::msg)?;
-        assert!(!query.is_volatile());
-        assert_eq!(query.output_generation().await, generation);
-        assert!(matches!(
-            query.fetch_outbox(0).await,
-            Err(FetchError::OutboxGap(_))
-        ));
-        let retained = query.fetch_outbox(head - 2).await?;
-        assert_eq!(
-            retained
-                .results
-                .iter()
-                .map(|result| result.sequence)
-                .collect::<Vec<_>>(),
-            vec![head - 1, head]
-        );
-        assert_eq!(retained.output_generation, generation);
-    }
+    let retained = core
+        .get_query_output_metrics_by_name(
+            &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
+        )
+        .await?;
+    assert_eq!(
+        (
+            retained.outbox_size,
+            retained.outbox_earliest_seq,
+            retained.outbox_latest_seq
+        ),
+        (2, head - 1, head)
+    );
     insert(&source, "five").await?;
     let after = snapshot(&core, head + 1).await?;
     assert_eq!(after.as_of_sequence, head + 1);
@@ -337,23 +322,10 @@ async fn deleting_and_recreating_a_query_preserves_a_distinct_persistent_output_
     let (core, source) = build(directory.path(), instance, query_config.clone()).await?;
     insert(&source, "old").await?;
     let old = snapshot(&core, 1).await?;
-    let query_id = core
-        .component_by_name(
-            &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
-        )?
-        .id()
-        .clone();
-    let old_reader = core
-        .query_manager()
-        .get_query_instance_by_id(&query_id)
-        .await
-        .map_err(anyhow::Error::msg)?;
     core.remove_query_by_name(
         &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
     )
     .await?;
-    assert_eq!(old_reader.output_generation().await, old.output_generation);
-    drop(old_reader);
     core.add_query(query_config).await?;
     ready(&core).await?;
     let recreated = snapshot(&core, 0).await?;

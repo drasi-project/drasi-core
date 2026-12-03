@@ -13,11 +13,13 @@
 // limitations under the License.
 
 #[cfg(test)]
-mod manager_tests {
+mod query_api_tests {
     use crate::component_events::*;
     use crate::config::{QueryConfig, QueryInputConfig, QueryLanguage};
 
-    use crate::test_helpers::managers::{QueryManager, SourceManager};
+    use crate::test_helpers::creation::CoreFixtures;
+    use crate::test_helpers::instance::{query_instance, start_query_and_wait_by_name};
+    use crate::DrasiLib;
 
     use std::sync::Arc;
 
@@ -110,62 +112,44 @@ mod manager_tests {
         }
     }
 
-    async fn create_test_manager() -> (
-        Arc<QueryManager>,
-        Arc<SourceManager>,
-        crate::component_graph::ComponentGraphView,
-    ) {
-        let core = crate::test_helpers::managers::empty_core().await;
-        (
-            Arc::new(QueryManager(core.clone())),
-            Arc::new(SourceManager(core.clone())),
-            core.component_graph(),
-        )
+    async fn create_test_core() -> (Arc<DrasiLib>, crate::component_graph::ComponentGraphView) {
+        let core = crate::test_helpers::instance::empty_core().await;
+        (core.clone(), core.component_graph())
     }
 
-    /// Alias for backward compatibility
-    async fn create_test_manager_with_graph() -> (
-        Arc<QueryManager>,
-        Arc<SourceManager>,
-        crate::component_graph::ComponentGraphView,
-    ) {
-        create_test_manager().await
-    }
-
-    /// Helper: register a query in the graph, then provision it in the query manager.
-    /// Registers placeholder source nodes for any referenced sources not already in the graph.
+    /// Helper: declare a query on the instance.
     async fn add_query(
-        manager: &QueryManager,
+        core: &DrasiLib,
         _graph: &crate::component_graph::ComponentGraphView,
         config: QueryConfig,
     ) -> anyhow::Result<()> {
-        manager.declare(config).await
+        Ok(core.add_query(config).await?)
     }
 
-    /// Helper: teardown a query in the manager, then deregister from the graph.
+    /// Helper: remove a query from the instance.
     async fn delete_query(
-        manager: &QueryManager,
+        core: &DrasiLib,
         _graph: &crate::component_graph::ComponentGraphView,
         id: &drasi_core_types::ComponentName,
     ) -> anyhow::Result<()> {
-        Ok(manager.teardown_query_by_name(id).await?)
+        Ok(core.remove_query_by_name(id).await?)
     }
 
     #[tokio::test]
     async fn test_add_query() {
-        let (manager, _source_manager, graph) = create_test_manager().await;
+        let (core, graph) = create_test_core().await;
 
         let config = create_test_query_config(
             drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
             vec![drasi_core_types::ComponentName::try_new("source1")
                 .expect("fixture component name")],
         );
-        let result = add_query(&manager, &graph, config.clone()).await;
+        let result = add_query(&core, &graph, config.clone()).await;
 
         assert!(result.is_ok());
 
         // Verify query was added
-        let queries = manager.list_queries().await.unwrap();
+        let queries = core.list_queries().await.unwrap();
         assert_eq!(queries.len(), 1);
         assert_eq!(
             queries[0].name,
@@ -175,7 +159,7 @@ mod manager_tests {
 
     #[tokio::test]
     async fn test_add_duplicate_query() {
-        let (manager, _source_manager, graph) = create_test_manager().await;
+        let (core, graph) = create_test_core().await;
 
         let config = create_test_query_config(
             drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
@@ -183,32 +167,32 @@ mod manager_tests {
         );
 
         // Add query first time
-        assert!(add_query(&manager, &graph, config.clone()).await.is_ok());
+        assert!(add_query(&core, &graph, config.clone()).await.is_ok());
 
         // Try to add same query again
-        let result = add_query(&manager, &graph, config).await;
+        let result = add_query(&core, &graph, config).await;
         assert!(result.is_err());
         let error = result.unwrap_err();
         assert!(
             format!("{error:#}").contains("component name already belongs to 'test-query'"),
             "unexpected duplicate-query error: {error:#}"
         );
-        assert_eq!(manager.list_queries().await.unwrap().len(), 1);
+        assert_eq!(core.list_queries().await.unwrap().len(), 1);
     }
 
     #[tokio::test]
     async fn test_delete_query() {
-        let (manager, _source_manager, graph) = create_test_manager().await;
+        let (core, graph) = create_test_core().await;
 
         let config = create_test_query_config(
             drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
             vec![],
         );
-        add_query(&manager, &graph, config).await.unwrap();
+        add_query(&core, &graph, config).await.unwrap();
 
         // Delete the query
         let result = delete_query(
-            &manager,
+            &core,
             &graph,
             &drasi_core_types::ComponentName::try_new("test-query")
                 .expect("fixture component name"),
@@ -217,19 +201,19 @@ mod manager_tests {
         assert!(result.is_ok());
 
         // Verify query was removed
-        let queries = manager.list_queries().await.unwrap();
+        let queries = core.list_queries().await.unwrap();
         assert_eq!(queries.len(), 0);
     }
 
     #[tokio::test]
     async fn test_start_query() {
-        let (manager, source_manager, graph) = create_test_manager_with_graph().await;
+        let (core, graph) = create_test_core().await;
 
         // Subscribe to graph events BEFORE adding components
         let mut event_rx = graph.subscribe().unwrap();
 
         // Add a source first using instance-based approach
-        let _source = source_manager.add_application("source1").await.unwrap();
+        let _source = core.add_application_source("source1").await.unwrap();
 
         // Add and start a query
         let config = graph_input(create_test_query_config(
@@ -237,9 +221,9 @@ mod manager_tests {
             vec![drasi_core_types::ComponentName::try_new("source1")
                 .expect("fixture component name")],
         ));
-        add_query(&manager, &graph, config).await.unwrap();
+        add_query(&core, &graph, config).await.unwrap();
 
-        let result = manager
+        let result = core
             .start_query_by_name(
                 &drasi_core_types::ComponentName::try_new("test-query")
                     .expect("fixture component name"),
@@ -248,8 +232,7 @@ mod manager_tests {
         assert!(result.is_ok());
 
         // Check for status event from graph broadcast
-        let query_id = manager
-            .0
+        let query_id = core
             .component_by_name(&crate::ComponentName::try_new("test-query").unwrap())
             .unwrap()
             .id()
@@ -279,13 +262,13 @@ mod manager_tests {
 
     #[tokio::test]
     async fn test_stop_query() {
-        let (manager, source_manager, graph) = create_test_manager().await;
+        let (core, graph) = create_test_core().await;
 
         // Subscribe to graph events BEFORE adding components
         let mut event_rx = graph.subscribe().unwrap();
 
         // Add a source using instance-based approach
-        let _source = source_manager.add_application("source1").await.unwrap();
+        let _source = core.add_application_source("source1").await.unwrap();
 
         // Add and start a query
         let config = graph_input(create_test_query_config(
@@ -293,15 +276,14 @@ mod manager_tests {
             vec![drasi_core_types::ComponentName::try_new("source1")
                 .expect("fixture component name")],
         ));
-        add_query(&manager, &graph, config).await.unwrap();
+        add_query(&core, &graph, config).await.unwrap();
 
-        manager
-            .start_query_by_name(
-                &drasi_core_types::ComponentName::try_new("test-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
+        core.start_query_by_name(
+            &drasi_core_types::ComponentName::try_new("test-query")
+                .expect("fixture component name"),
+        )
+        .await
+        .unwrap();
 
         // Wait for query to reach Running state
         crate::test_helpers::wait_for_component_status_by_name(
@@ -314,7 +296,7 @@ mod manager_tests {
         .await;
 
         // Stop the query
-        let result = manager
+        let result = core
             .stop_query_by_name(
                 &drasi_core_types::ComponentName::try_new("test-query")
                     .expect("fixture component name"),
@@ -323,8 +305,7 @@ mod manager_tests {
         assert!(result.is_ok());
 
         // Check for stop event
-        let query_id = manager
-            .0
+        let query_id = core
             .component_by_name(&crate::ComponentName::try_new("test-query").unwrap())
             .unwrap()
             .id()
@@ -344,9 +325,9 @@ mod manager_tests {
 
     #[tokio::test]
     async fn test_missing_subscription_waits_without_leaking_tasks() {
-        let (manager, source_manager, graph) = create_test_manager().await;
+        let (core, graph) = create_test_core().await;
 
-        let _source1 = source_manager.add_application("source1").await.unwrap();
+        let _source1 = core.add_application_source("source1").await.unwrap();
 
         let config = graph_input(create_test_query_config(
             drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
@@ -357,9 +338,9 @@ mod manager_tests {
                     .expect("fixture component name"),
             ],
         ));
-        add_query(&manager, &graph, config).await.unwrap();
+        add_query(&core, &graph, config).await.unwrap();
 
-        let result = manager
+        let result = core
             .start_query_by_name(
                 &drasi_core_types::ComponentName::try_new("test-query")
                     .expect("fixture component name"),
@@ -367,7 +348,7 @@ mod manager_tests {
             .await;
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("source2"));
-        let status = manager
+        let status = core
             .get_query_status_by_name(
                 &drasi_core_types::ComponentName::try_new("test-query")
                     .expect("fixture component name"),
@@ -375,33 +356,33 @@ mod manager_tests {
             .await
             .unwrap();
         assert_ne!(status, ComponentStatus::Error);
-        let query = manager
-            .get_query_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("test-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
+        let query = query_instance(
+            &core,
+            &drasi_core_types::ComponentName::try_new("test-query")
+                .expect("fixture component name"),
+        )
+        .await
+        .unwrap();
         assert_eq!(
             query.subscription_count().await,
             0,
             "Waiting for another source must not leak partially started subscriptions"
         );
         delete_query(
-            &manager,
+            &core,
             &graph,
             &drasi_core_types::ComponentName::try_new("test-query")
                 .expect("fixture component name"),
         )
         .await
         .unwrap();
-        let _source2 = source_manager.add_application("source2").await.unwrap();
-        assert!(manager.list_queries().await.unwrap().is_empty());
+        let _source2 = core.add_application_source("source2").await.unwrap();
+        assert!(core.list_queries().await.unwrap().is_empty());
     }
 
     #[tokio::test]
     async fn test_add_gql_query() {
-        let (manager, _source_manager, graph) = create_test_manager().await;
+        let (core, graph) = create_test_core().await;
 
         let config = create_test_gql_query_config(
             drasi_core_types::ComponentName::try_new("test-gql-query")
@@ -409,12 +390,12 @@ mod manager_tests {
             vec![drasi_core_types::ComponentName::try_new("source1")
                 .expect("fixture component name")],
         );
-        let result = add_query(&manager, &graph, config.clone()).await;
+        let result = add_query(&core, &graph, config.clone()).await;
 
         assert!(result.is_ok());
 
         // Verify query was added
-        let queries = manager.list_queries().await.unwrap();
+        let queries = core.list_queries().await.unwrap();
         assert_eq!(queries.len(), 1);
         assert_eq!(
             queries[0].name,
@@ -425,13 +406,13 @@ mod manager_tests {
 
     #[tokio::test]
     async fn test_start_gql_query() {
-        let (manager, source_manager, graph) = create_test_manager_with_graph().await;
+        let (core, graph) = create_test_core().await;
 
         // Subscribe to graph events BEFORE adding components
         let mut event_rx = graph.subscribe().unwrap();
 
         // Add a source first using instance-based approach
-        let _source = source_manager.add_application("source1").await.unwrap();
+        let _source = core.add_application_source("source1").await.unwrap();
 
         // Add and start a GQL query
         let config = graph_input(create_test_gql_query_config(
@@ -440,9 +421,9 @@ mod manager_tests {
             vec![drasi_core_types::ComponentName::try_new("source1")
                 .expect("fixture component name")],
         ));
-        add_query(&manager, &graph, config).await.unwrap();
+        add_query(&core, &graph, config).await.unwrap();
 
-        let result = manager
+        let result = core
             .start_query_by_name(
                 &drasi_core_types::ComponentName::try_new("test-gql-query")
                     .expect("fixture component name"),
@@ -451,8 +432,7 @@ mod manager_tests {
         assert!(result.is_ok());
 
         // Check for status event from graph broadcast
-        let query_id = manager
-            .0
+        let query_id = core
             .component_by_name(&crate::ComponentName::try_new("test-gql-query").unwrap())
             .unwrap()
             .id()
@@ -482,7 +462,7 @@ mod manager_tests {
 
     #[tokio::test]
     async fn test_mixed_language_queries() {
-        let (manager, _source_manager, graph) = create_test_manager().await;
+        let (core, graph) = create_test_core().await;
 
         // Add a Cypher query
         let cypher_config = create_test_query_config(
@@ -491,7 +471,7 @@ mod manager_tests {
             vec![drasi_core_types::ComponentName::try_new("source1")
                 .expect("fixture component name")],
         );
-        assert!(add_query(&manager, &graph, cypher_config).await.is_ok());
+        assert!(add_query(&core, &graph, cypher_config).await.is_ok());
 
         // Add a GQL query
         let gql_config = create_test_gql_query_config(
@@ -499,10 +479,10 @@ mod manager_tests {
             vec![drasi_core_types::ComponentName::try_new("source1")
                 .expect("fixture component name")],
         );
-        assert!(add_query(&manager, &graph, gql_config).await.is_ok());
+        assert!(add_query(&core, &graph, gql_config).await.is_ok());
 
         // Verify both queries were added
-        let queries = manager.list_queries().await.unwrap();
+        let queries = core.list_queries().await.unwrap();
         assert_eq!(queries.len(), 2);
 
         let query_names: Vec<_> = queries.iter().map(|entry| entry.name.clone()).collect();
@@ -512,17 +492,16 @@ mod manager_tests {
 
     #[tokio::test]
     async fn test_get_query_config() {
-        let (manager, _source_manager, graph) = create_test_manager().await;
+        let (core, graph) = create_test_core().await;
 
         let config = create_test_query_config(
             drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
             vec![drasi_core_types::ComponentName::try_new("source1")
                 .expect("fixture component name")],
         );
-        add_query(&manager, &graph, config.clone()).await.unwrap();
+        add_query(&core, &graph, config.clone()).await.unwrap();
 
-        let id = manager
-            .0
+        let id = core
             .component_by_name(
                 &drasi_core_types::ComponentName::try_new("test-query")
                     .expect("fixture component name"),
@@ -530,7 +509,7 @@ mod manager_tests {
             .unwrap()
             .id()
             .clone();
-        let retrieved = manager.get_query_config_by_name(&config.name).await;
+        let retrieved = core.get_query_config_by_name(&config.name).await;
         assert!(retrieved.is_ok());
 
         let retrieved = retrieved.unwrap();
@@ -542,55 +521,52 @@ mod manager_tests {
 
     #[tokio::test]
     async fn test_update_query_requires_factory_assessment() {
-        let (manager, _source_manager, graph) = create_test_manager().await;
+        let (core, graph) = create_test_core().await;
 
         let mut config = create_test_query_config(
             drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
             vec![],
         );
-        add_query(&manager, &graph, config.clone()).await.unwrap();
-        let handle = manager
-            .0
+        add_query(&core, &graph, config.clone()).await.unwrap();
+        let handle = core
             .component_by_name(
                 &drasi_core_types::ComponentName::try_new("test-query")
                     .expect("fixture component name"),
             )
             .unwrap();
-        let before = manager.0.desired_configuration().unwrap();
+        let before = core.desired_configuration().unwrap();
 
         // Update config
         config.query = "MATCH (n:Updated) RETURN n".to_string();
 
-        let error = manager
+        let error = core
             .update_query_by_name(&config.name, config.clone())
             .await
             .unwrap_err();
         assert!(format!("{error:#}").contains("does not support"));
 
         // Verify update
-        let retrieved = manager.0.get_query_config_by_id(handle.id()).await.unwrap();
+        let retrieved = core.get_query_config_by_id(handle.id()).await.unwrap();
         assert_ne!(retrieved.query, config.query);
-        assert_eq!(manager.0.desired_configuration().unwrap(), before);
+        assert_eq!(core.desired_configuration().unwrap(), before);
         assert_eq!(
-            manager
-                .0
-                .component_by_name(
-                    &drasi_core_types::ComponentName::try_new("test-query")
-                        .expect("fixture component name")
-                )
-                .unwrap()
-                .generation(),
+            core.component_by_name(
+                &drasi_core_types::ComponentName::try_new("test-query")
+                    .expect("fixture component name")
+            )
+            .unwrap()
+            .generation(),
             handle.generation()
         );
-        manager.0.shutdown().await.unwrap();
+        core.shutdown().await.unwrap();
     }
 
     #[tokio::test]
     async fn test_query_lifecycle() {
-        let (manager, source_manager, graph) = create_test_manager().await;
+        let (core, graph) = create_test_core().await;
 
         // Add a source using instance-based approach
-        let _source = source_manager.add_application("source1").await.unwrap();
+        let _source = core.add_application_source("source1").await.unwrap();
 
         // Add a query that subscribes to the source
         let query_config = graph_input(create_test_query_config(
@@ -598,10 +574,10 @@ mod manager_tests {
             vec![drasi_core_types::ComponentName::try_new("source1")
                 .expect("fixture component name")],
         ));
-        add_query(&manager, &graph, query_config).await.unwrap();
+        add_query(&core, &graph, query_config).await.unwrap();
 
         // Verify query is in Added state
-        let status = manager
+        let status = core
             .get_query_status_by_name(
                 &drasi_core_types::ComponentName::try_new("test-query")
                     .expect("fixture component name"),
@@ -614,13 +590,12 @@ mod manager_tests {
         let mut event_rx = graph.subscribe().unwrap();
 
         // Start the query
-        manager
-            .start_query_by_name(
-                &drasi_core_types::ComponentName::try_new("test-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
+        core.start_query_by_name(
+            &drasi_core_types::ComponentName::try_new("test-query")
+                .expect("fixture component name"),
+        )
+        .await
+        .unwrap();
 
         // Verify query is running
         crate::test_helpers::wait_for_component_status_by_name(
@@ -631,7 +606,7 @@ mod manager_tests {
             std::time::Duration::from_secs(5),
         )
         .await;
-        let status = manager
+        let status = core
             .get_query_status_by_name(
                 &drasi_core_types::ComponentName::try_new("test-query")
                     .expect("fixture component name"),
@@ -641,13 +616,12 @@ mod manager_tests {
         assert!(matches!(status, ComponentStatus::Running));
 
         // Stop the query
-        manager
-            .stop_query_by_name(
-                &drasi_core_types::ComponentName::try_new("test-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
+        core.stop_query_by_name(
+            &drasi_core_types::ComponentName::try_new("test-query")
+                .expect("fixture component name"),
+        )
+        .await
+        .unwrap();
 
         // Verify query is stopped
         crate::test_helpers::wait_for_component_status_by_name(
@@ -658,7 +632,7 @@ mod manager_tests {
             std::time::Duration::from_secs(5),
         )
         .await;
-        let status = manager
+        let status = core
             .get_query_status_by_name(
                 &drasi_core_types::ComponentName::try_new("test-query")
                     .expect("fixture component name"),
@@ -687,7 +661,7 @@ mod manager_tests {
     /// Test that query with auto_start=false can be added and remains stopped
     #[tokio::test]
     async fn test_query_auto_start_false_not_started_on_add() {
-        let (manager, _source_manager, graph) = create_test_manager().await;
+        let (core, graph) = create_test_core().await;
 
         // Add query with auto_start=false (no sources needed since we won't start it)
         let config = create_test_query_config_with_auto_start(
@@ -696,10 +670,10 @@ mod manager_tests {
             vec![],
             false,
         );
-        add_query(&manager, &graph, config).await.unwrap();
+        add_query(&core, &graph, config).await.unwrap();
 
         // Query should be in Added state
-        let status = manager
+        let status = core
             .get_query_status_by_name(
                 &drasi_core_types::ComponentName::try_new("no-auto-start-query")
                     .expect("fixture component name"),
@@ -715,10 +689,10 @@ mod manager_tests {
     /// Test that query with auto_start=false can be manually started
     #[tokio::test]
     async fn test_query_auto_start_false_can_be_manually_started() {
-        let (manager, source_manager, graph) = create_test_manager().await;
+        let (core, graph) = create_test_core().await;
 
         // Add a source
-        let _source = source_manager.add_application("source1").await.unwrap();
+        let _source = core.add_application_source("source1").await.unwrap();
 
         // Add query with auto_start=false
         let config = graph_input(create_test_query_config_with_auto_start(
@@ -728,10 +702,10 @@ mod manager_tests {
                 .expect("fixture component name")],
             false,
         ));
-        add_query(&manager, &graph, config).await.unwrap();
+        add_query(&core, &graph, config).await.unwrap();
 
         // Query should be in Added state initially
-        let status = manager
+        let status = core
             .get_query_status_by_name(
                 &drasi_core_types::ComponentName::try_new("manual-query")
                     .expect("fixture component name"),
@@ -747,13 +721,12 @@ mod manager_tests {
         let mut event_rx = graph.subscribe().unwrap();
 
         // Manually start the query
-        manager
-            .start_query_by_name(
-                &drasi_core_types::ComponentName::try_new("manual-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
+        core.start_query_by_name(
+            &drasi_core_types::ComponentName::try_new("manual-query")
+                .expect("fixture component name"),
+        )
+        .await
+        .unwrap();
 
         // Wait for query to reach Running state
         crate::test_helpers::wait_for_component_status_by_name(
@@ -766,7 +739,7 @@ mod manager_tests {
         .await;
 
         // Query should now be running
-        let status = manager
+        let status = core
             .get_query_status_by_name(
                 &drasi_core_types::ComponentName::try_new("manual-query")
                     .expect("fixture component name"),
@@ -782,7 +755,7 @@ mod manager_tests {
     /// Test that get_query_config preserves auto_start value
     #[tokio::test]
     async fn test_query_config_preserves_auto_start() {
-        let (manager, _source_manager, graph) = create_test_manager().await;
+        let (core, graph) = create_test_core().await;
 
         // Add query with auto_start=false
         let config = create_test_query_config_with_auto_start(
@@ -790,10 +763,10 @@ mod manager_tests {
             vec![],
             false,
         );
-        add_query(&manager, &graph, config).await.unwrap();
+        add_query(&core, &graph, config).await.unwrap();
 
         // Retrieve config and verify auto_start is preserved
-        let retrieved = manager
+        let retrieved = core
             .get_query_config_by_name(
                 &drasi_core_types::ComponentName::try_new("test-query")
                     .expect("fixture component name"),
@@ -812,9 +785,9 @@ mod manager_tests {
             vec![],
             true,
         );
-        add_query(&manager, &graph, config2).await.unwrap();
+        add_query(&core, &graph, config2).await.unwrap();
 
-        let retrieved2 = manager
+        let retrieved2 = core
             .get_query_config_by_name(
                 &drasi_core_types::ComponentName::try_new("test-query-2")
                     .expect("fixture component name"),
@@ -834,34 +807,32 @@ mod manager_tests {
     /// Test that deleting a query cleans up its event history
     #[tokio::test]
     async fn test_delete_query_cleans_up_event_history() {
-        let (manager, _source_manager, graph) = create_test_manager().await;
+        let (core, graph) = create_test_core().await;
         let query_name = drasi_core_types::ComponentName::try_new("cleanup-events-query")
             .expect("fixture component name");
 
         // Add a query
         let config = create_test_query_config(query_name.clone(), vec![]);
-        add_query(&manager, &graph, config).await.unwrap();
-        let query_id = manager
-            .0
-            .component_by_name(&query_name)
-            .unwrap()
-            .id()
-            .clone();
+        add_query(&core, &graph, config).await.unwrap();
+        let query_id = core.component_by_name(&query_name).unwrap().id().clone();
 
-        manager
-            .start_query_and_wait_by_name(&query_name)
+        start_query_and_wait_by_name(&core, &query_name)
             .await
             .unwrap();
 
         // Verify events exist
-        let events = manager.get_query_events_by_name(&query_name).await.unwrap();
+        let events: Vec<_> =
+            futures::StreamExt::collect(core.get_query_events_by_name(&query_name).await.unwrap())
+                .await;
         assert!(!events.is_empty(), "Expected events after recording");
 
         // Delete the query
-        delete_query(&manager, &graph, &query_name).await.unwrap();
+        delete_query(&core, &graph, &query_name).await.unwrap();
 
         // Verify events are cleaned up
-        let events_after = manager.get_query_events_by_id(&query_id).await.unwrap();
+        let events_after: Vec<_> =
+            futures::StreamExt::collect(core.get_query_events_by_id(&query_id).await.unwrap())
+                .await;
         assert!(events_after.is_empty(), "Expected no events after deletion");
     }
 
@@ -872,7 +843,7 @@ mod manager_tests {
     /// Test that deleting a query cleans up its log history
     #[tokio::test]
     async fn test_delete_query_cleans_up_log_history() {
-        let (manager, _source_manager, graph) = create_test_manager().await;
+        let (core, graph) = create_test_core().await;
 
         // Add a query
         let config = create_test_query_config(
@@ -880,12 +851,12 @@ mod manager_tests {
                 .expect("fixture component name"),
             vec![],
         );
-        add_query(&manager, &graph, config).await.unwrap();
+        add_query(&core, &graph, config).await.unwrap();
 
         // Generate a log via subscribe (which creates the channel) then check
         // First subscribe to create the channel
-        let result = manager
-            .subscribe_logs_by_name(
+        let result = core
+            .subscribe_query_logs_by_name(
                 &drasi_core_types::ComponentName::try_new("cleanup-logs-query")
                     .expect("fixture component name"),
             )
@@ -894,7 +865,7 @@ mod manager_tests {
 
         // Delete the query
         delete_query(
-            &manager,
+            &core,
             &graph,
             &drasi_core_types::ComponentName::try_new("cleanup-logs-query")
                 .expect("fixture component name"),
@@ -903,8 +874,8 @@ mod manager_tests {
         .unwrap();
 
         // Verify logs are cleaned up (subscribe should fail for non-existent query)
-        let result = manager
-            .subscribe_logs_by_name(
+        let result = core
+            .subscribe_query_logs_by_name(
                 &drasi_core_types::ComponentName::try_new("cleanup-logs-query")
                     .expect("fixture component name"),
             )
@@ -989,7 +960,9 @@ mod output_state_integration_tests {
     use crate::component_events::*;
     use crate::config::{QueryConfig, QueryInputConfig, QueryLanguage};
     use crate::query_results::FetchError;
-    use crate::test_helpers::managers::{QueryManager, SourceManager};
+    use crate::test_helpers::creation::CoreFixtures;
+    use crate::test_helpers::instance::query_instance;
+    use crate::DrasiLib;
     use drasi_core::models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
     };
@@ -1038,25 +1011,17 @@ mod output_state_integration_tests {
         }
     }
 
-    async fn create_test_manager_with_graph() -> (
-        Arc<QueryManager>,
-        Arc<SourceManager>,
-        crate::component_graph::ComponentGraphView,
-    ) {
-        let core = crate::test_helpers::managers::empty_core().await;
-        (
-            Arc::new(QueryManager(core.clone())),
-            Arc::new(SourceManager(core.clone())),
-            core.component_graph(),
-        )
+    async fn create_test_core() -> (Arc<DrasiLib>, crate::component_graph::ComponentGraphView) {
+        let core = crate::test_helpers::instance::empty_core().await;
+        (core.clone(), core.component_graph())
     }
 
     async fn add_query(
-        manager: &QueryManager,
+        core: &DrasiLib,
         _graph: &crate::component_graph::ComponentGraphView,
         config: QueryConfig,
     ) -> anyhow::Result<()> {
-        manager.declare(config).await
+        Ok(core.add_query(config).await?)
     }
 
     /// Helper: create a SourceChange::Insert for a Person node
@@ -1079,20 +1044,20 @@ mod output_state_integration_tests {
 
     #[tokio::test]
     async fn test_fetch_snapshot_and_outbox_after_live_events() {
-        let (manager, source_manager, graph) = create_test_manager_with_graph().await;
+        let (core, graph) = create_test_core().await;
         let mut event_rx = graph.subscribe().unwrap();
 
         // Use a graph application source (no bootstrap channel → immediate Running)
-        let source = source_manager.add_application("live-src").await.unwrap();
+        let source = core.add_application_source("live-src").await.unwrap();
 
         let config = graph_input(create_test_query_config(
             drasi_core_types::ComponentName::try_new("live-query").expect("fixture component name"),
             vec![drasi_core_types::ComponentName::try_new("live-src")
                 .expect("fixture component name")],
         ));
-        add_query(&manager, &graph, config).await.unwrap();
+        add_query(&core, &graph, config).await.unwrap();
         // Graph inputs deliver data once the instance runs.
-        manager.0.start().await.unwrap();
+        core.start().await.unwrap();
 
         // Wait for Running
         crate::test_helpers::wait_for_component_status_by_name(
@@ -1104,13 +1069,13 @@ mod output_state_integration_tests {
         )
         .await;
 
-        let query = manager
-            .get_query_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("live-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
+        let query = query_instance(
+            &core,
+            &drasi_core_types::ComponentName::try_new("live-query")
+                .expect("fixture component name"),
+        )
+        .await
+        .unwrap();
 
         // Before any live events: snapshot should be empty, sequence 0
         let snap = query.fetch_snapshot().await.unwrap();
@@ -1130,7 +1095,7 @@ mod output_state_integration_tests {
             .await
             .unwrap()
             .receiver;
-        // Inject a live event via the source manager
+        // Inject a live event via the source core
         let source_arc = source.clone();
         let mock_source = &source_arc;
         let insert = make_person_insert("live-src", "p1", "Bob");
@@ -1153,15 +1118,15 @@ mod output_state_integration_tests {
             serde_json::to_value(&outbox.results[0]).unwrap(),
             serde_json::to_value(result.as_ref()).unwrap()
         );
-        manager.0.shutdown().await.unwrap();
+        core.shutdown().await.unwrap();
     }
 
     #[tokio::test]
     async fn test_fetch_outbox_gap_error() {
-        let (manager, source_manager, graph) = create_test_manager_with_graph().await;
+        let (core, graph) = create_test_core().await;
         let mut event_rx = graph.subscribe().unwrap();
 
-        let source = source_manager.add_application("gap-src").await.unwrap();
+        let source = core.add_application_source("gap-src").await.unwrap();
 
         // Use a very small outbox capacity to trigger eviction
         let config = QueryConfig {
@@ -1195,9 +1160,9 @@ mod output_state_integration_tests {
             result: Default::default(),
             bootstrap_provider: None,
         };
-        add_query(&manager, &graph, config).await.unwrap();
+        add_query(&core, &graph, config).await.unwrap();
         // Graph inputs deliver data once the instance runs.
-        manager.0.start().await.unwrap();
+        core.start().await.unwrap();
 
         crate::test_helpers::wait_for_component_status_by_name(
             &mut event_rx,
@@ -1208,13 +1173,12 @@ mod output_state_integration_tests {
         )
         .await;
 
-        let query = manager
-            .get_query_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("gap-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
+        let query = query_instance(
+            &core,
+            &drasi_core_types::ComponentName::try_new("gap-query").expect("fixture component name"),
+        )
+        .await
+        .unwrap();
 
         let mut output = query
             .subscribe(
@@ -1255,30 +1219,28 @@ mod output_state_integration_tests {
             [4, 5]
         );
         assert_eq!(retained.latest_sequence, 5);
-        manager.0.shutdown().await.unwrap();
+        core.shutdown().await.unwrap();
     }
 
     #[tokio::test]
     async fn test_wait_until_running_returns_not_running_on_error() {
-        let (manager, source_manager, graph) = create_test_manager_with_graph().await;
+        let (core, graph) = create_test_core().await;
         let mut event_rx = graph.subscribe().unwrap();
 
         // Use a graph application source
-        let _source = source_manager.add_application("err-src").await.unwrap();
+        let _source = core.add_application_source("err-src").await.unwrap();
 
         let config = graph_input(create_test_query_config(
             drasi_core_types::ComponentName::try_new("err-query").expect("fixture component name"),
             vec![drasi_core_types::ComponentName::try_new("err-src")
                 .expect("fixture component name")],
         ));
-        add_query(&manager, &graph, config).await.unwrap();
-        manager
-            .start_query_by_name(
-                &drasi_core_types::ComponentName::try_new("err-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
+        add_query(&core, &graph, config).await.unwrap();
+        core.start_query_by_name(
+            &drasi_core_types::ComponentName::try_new("err-query").expect("fixture component name"),
+        )
+        .await
+        .unwrap();
 
         // Wait for Running
         crate::test_helpers::wait_for_component_status_by_name(
@@ -1291,13 +1253,11 @@ mod output_state_integration_tests {
         .await;
 
         // Stop the query to put it into Stopped state
-        manager
-            .stop_query_by_name(
-                &drasi_core_types::ComponentName::try_new("err-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
+        core.stop_query_by_name(
+            &drasi_core_types::ComponentName::try_new("err-query").expect("fixture component name"),
+        )
+        .await
+        .unwrap();
 
         crate::test_helpers::wait_for_component_status_by_name(
             &mut event_rx,
@@ -1308,13 +1268,12 @@ mod output_state_integration_tests {
         )
         .await;
 
-        let query = manager
-            .get_query_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("err-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
+        let query = query_instance(
+            &core,
+            &drasi_core_types::ComponentName::try_new("err-query").expect("fixture component name"),
+        )
+        .await
+        .unwrap();
 
         // fetch_snapshot should return NotRunning when query is stopped
         let result = query.fetch_snapshot().await;
@@ -1335,10 +1294,10 @@ mod output_state_integration_tests {
     async fn test_noop_events_do_not_advance_sequence() {
         // Use a query that only matches "Person" labels, then send a node
         // with a non-matching label. This exercises the Noop filtering path.
-        let (manager, source_manager, graph) = create_test_manager_with_graph().await;
+        let (core, graph) = create_test_core().await;
         let mut event_rx = graph.subscribe().unwrap();
 
-        let source = source_manager.add_application("noop-src").await.unwrap();
+        let source = core.add_application_source("noop-src").await.unwrap();
 
         // Query that only matches Person nodes specifically
         let config = QueryConfig {
@@ -1372,9 +1331,9 @@ mod output_state_integration_tests {
             result: Default::default(),
             bootstrap_provider: None,
         };
-        add_query(&manager, &graph, config).await.unwrap();
+        add_query(&core, &graph, config).await.unwrap();
         // Graph inputs deliver data once the instance runs.
-        manager.0.start().await.unwrap();
+        core.start().await.unwrap();
 
         crate::test_helpers::wait_for_component_status_by_name(
             &mut event_rx,
@@ -1385,13 +1344,13 @@ mod output_state_integration_tests {
         )
         .await;
 
-        let query = manager
-            .get_query_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("noop-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
+        let query = query_instance(
+            &core,
+            &drasi_core_types::ComponentName::try_new("noop-query")
+                .expect("fixture component name"),
+        )
+        .await
+        .unwrap();
         let mut output = query
             .subscribe(
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000365")
@@ -1447,6 +1406,6 @@ mod output_state_integration_tests {
             serde_json::to_value(&outbox.results[0]).unwrap(),
             serde_json::to_value(result.as_ref()).unwrap()
         );
-        manager.0.shutdown().await.unwrap();
+        core.shutdown().await.unwrap();
     }
 }

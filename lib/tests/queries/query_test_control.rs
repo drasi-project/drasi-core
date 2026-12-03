@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use crate::support::query as query_support;
+use crate::support::{query as query_support, results};
 
 use std::{sync::Arc, time::Duration};
 
@@ -16,7 +16,7 @@ use drasi_lib::{
         ComponentLifecycle, ComponentSemanticKind, Endpoint, EnvelopeSource, GraphChangeCodec,
         OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,
     },
-    query_results::QuerySubscriptionResponse,
+    query_results::QueryResultSubscription,
     DrasiLib, Query,
 };
 use serde_json::json;
@@ -168,7 +168,7 @@ fn query(id: drasi_core_types::ComponentName, text: &str) -> Query {
 async fn subscribe(
     core: &DrasiLib,
     id: &drasi_core_types::ComponentName,
-) -> Result<QuerySubscriptionResponse> {
+) -> Result<QueryResultSubscription> {
     let inspector = core.inspect_query_graph_by_name(id).await?;
     let query_id = core.component_by_name(id)?.id().clone();
     let mut changes = inspector.subscribe();
@@ -186,21 +186,11 @@ async fn subscribe(
         }
     })
     .await??;
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(id)
-        .await
-        .map_err(anyhow::Error::msg)?;
-    query
-        .subscribe(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000051")
-                .expect("fixture UUID"),
-        )
-        .await
+    Ok(core.subscribe_query_results_by_name(id).await?)
 }
 
-async fn receive(subscription: &mut QuerySubscriptionResponse, sequence: u64) -> Result<()> {
-    let result = tokio::time::timeout(WAIT, subscription.receiver.recv()).await??;
+async fn receive(subscription: &mut QueryResultSubscription, sequence: u64) -> Result<()> {
+    let result = results::next(subscription).await?;
     assert_eq!(result.sequence, sequence);
     Ok(())
 }
@@ -209,12 +199,7 @@ async fn rows(
     core: &DrasiLib,
     id: &drasi_core_types::ComponentName,
 ) -> Result<(u64, Vec<serde_json::Value>)> {
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(id)
-        .await
-        .map_err(anyhow::Error::msg)?;
-    let snapshot = query.fetch_snapshot().await?;
+    let snapshot = core.subscribe_query_results_by_name(id).await?.snapshot;
     Ok((snapshot.as_of_sequence, snapshot.to_vec()))
 }
 
@@ -287,7 +272,7 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
         text: &str,
         provider: Option<Arc<dyn IndexProvider>>,
         small_output: bool,
-    ) -> Result<(DrasiLib, QuerySubscriptionResponse)> {
+    ) -> Result<(DrasiLib, QueryResultSubscription)> {
         let mut query = query(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             text,
@@ -581,7 +566,7 @@ datetime.realtime().epochMillis AS logicalTime";
         Ok(())
     }
 
-    async fn blocked_output() -> Result<(DrasiLib, QueryTestControl, QuerySubscriptionResponse)> {
+    async fn blocked_output() -> Result<(DrasiLib, QueryTestControl, QueryResultSubscription)> {
         let source = Input::new();
         let control = QueryTestControl::new(1000);
         let (core, mut output) = open(&source, &control, EXPIRY, None, true).await?;

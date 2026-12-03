@@ -160,17 +160,12 @@ async fn core_with_failed_bootstrap_query() -> Result<DrasiLib> {
 #[tokio::test]
 async fn query_enters_error_state_when_bootstrap_fails() -> Result<()> {
     let core = core_with_failed_bootstrap_query().await?;
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        )
-        .await
-        .map_err(anyhow::Error::msg)?;
-    assert_eq!(query.status().await, ComponentStatus::Error);
-    query.stop().await?;
-    assert_eq!(query.status().await, ComponentStatus::Stopped);
-    query.stop().await?;
+    let name = drasi_core_types::ComponentName::try_new("q1").expect("fixture component name");
+    assert_eq!(
+        core.get_query_status_by_name(&name).await?,
+        ComponentStatus::Error
+    );
+    core.stop_query_by_name(&name).await?;
     assert_eq!(
         wait_for_query_status(
             &core,
@@ -195,14 +190,12 @@ async fn query_enters_error_state_when_bootstrap_fails() -> Result<()> {
 #[tokio::test]
 async fn recreating_a_failed_query_does_not_restart_it() -> Result<()> {
     let core = core_with_failed_bootstrap_query().await?;
-    let old_query = core
-        .query_manager()
-        .get_query_instance_by_name(
+    let mut config = core
+        .get_query_config_by_name(
             &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )
-        .await
-        .map_err(anyhow::Error::msg)?;
-    let mut config = old_query.config().clone().into_authoring();
+        .await?
+        .into_authoring();
     config.query = "MATCH (p:Person) RETURN p".to_string();
     config.enable_bootstrap = false;
     config.id = None;
@@ -214,17 +207,14 @@ async fn recreating_a_failed_query_does_not_restart_it() -> Result<()> {
     .await?;
     let replacement = core.add_query_with_handle(config.clone()).await?;
     replacement.wait_created().await?;
-    assert_eq!(old_query.status().await, ComponentStatus::Stopped);
-    let new_query = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
+    assert_eq!(
+        core.get_query_config_by_name(
+            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name")
         )
-        .await
-        .map_err(anyhow::Error::msg)?;
-    assert!(!Arc::ptr_eq(&old_query, &new_query));
-    assert_eq!(new_query.config().query, config.query);
-    assert_eq!(new_query.status().await, ComponentStatus::Added);
+        .await?
+        .query,
+        config.query
+    );
     assert_eq!(
         core.get_query_status_by_name(
             &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name")
@@ -260,21 +250,12 @@ async fn recreating_a_failed_query_does_not_restart_it() -> Result<()> {
 #[tokio::test]
 async fn removing_a_failed_query_removes_its_instance() -> Result<()> {
     let core = core_with_failed_bootstrap_query().await?;
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        )
-        .await
-        .map_err(anyhow::Error::msg)?;
     core.remove_query_by_name(
         &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
     .await?;
-    assert_eq!(query.status().await, ComponentStatus::Stopped);
     assert!(core
-        .query_manager()
-        .get_query_instance_by_name(
+        .get_query_info_by_name(
             &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name")
         )
         .await
@@ -285,28 +266,8 @@ async fn removing_a_failed_query_removes_its_instance() -> Result<()> {
 
 #[tokio::test]
 async fn instance_stop_stops_a_query_whose_bootstrap_failed() -> Result<()> {
-    stop_all_stops_a_query_whose_bootstrap_failed(false).await
-}
-
-#[tokio::test]
-async fn query_manager_stop_all_stops_a_query_whose_bootstrap_failed() -> Result<()> {
-    stop_all_stops_a_query_whose_bootstrap_failed(true).await
-}
-
-async fn stop_all_stops_a_query_whose_bootstrap_failed(manager_only: bool) -> Result<()> {
     let core = core_with_failed_bootstrap_query().await?;
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-        )
-        .await
-        .map_err(anyhow::Error::msg)?;
-    if manager_only {
-        core.query_manager().stop_all().await?;
-    } else {
-        core.stop().await?;
-    }
+    core.stop().await?;
     assert_eq!(
         wait_for_query_status(
             &core,
@@ -316,10 +277,6 @@ async fn stop_all_stops_a_query_whose_bootstrap_failed(manager_only: bool) -> Re
         .await?,
         ComponentStatus::Stopped
     );
-    assert_eq!(query.status().await, ComponentStatus::Stopped);
-    if manager_only {
-        core.stop().await?;
-    }
     core.shutdown().await?;
     Ok(())
 }
@@ -395,37 +352,6 @@ fn assert_invalid_query_has_stopped_without_hiding_its_error(core: &DrasiLib) ->
         .expect("invalid definition remains visible");
     assert_eq!(failure.phase, FailurePhase::Creation);
     assert_eq!(failure.disposition, FailureDisposition::Terminal);
-    Ok(())
-}
-
-#[tokio::test]
-async fn query_runtime_stop_after_duplicate_label_failure() -> Result<()> {
-    let core = core_with_conflicting_query().await?;
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("conflicting-query")
-                .expect("fixture component name"),
-        )
-        .await
-        .map_err(anyhow::Error::msg)?;
-    assert_eq!(query.status().await, ComponentStatus::Error);
-
-    query.stop().await?;
-    assert_invalid_query_has_stopped_without_hiding_its_error(&core)?;
-    assert_eq!(query.status().await, ComponentStatus::Error);
-    query.stop().await?;
-    assert_eq!(
-        wait_for_query_status(
-            &core,
-            &drasi_core_types::ComponentName::try_new("conflicting-query")
-                .expect("fixture component name"),
-            ComponentStatus::Error
-        )
-        .await?,
-        ComponentStatus::Error
-    );
-    core.shutdown().await?;
     Ok(())
 }
 
@@ -515,14 +441,6 @@ async fn query_runtime_stop_preserves_successful_restart() -> Result<()> {
         .build()
         .await?;
     core.start().await?;
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("restart-query")
-                .expect("fixture component name"),
-        )
-        .await
-        .map_err(anyhow::Error::msg)?;
 
     for _ in 0..2 {
         core.start_query_by_name(
@@ -540,9 +458,11 @@ async fn query_runtime_stop_preserves_successful_restart() -> Result<()> {
             .await?,
             ComponentStatus::Running
         );
-        query.stop().await?;
-        query.stop().await?;
-        assert_eq!(query.status().await, ComponentStatus::Stopped);
+        core.stop_query_by_name(
+            &drasi_core_types::ComponentName::try_new("restart-query")
+                .expect("fixture component name"),
+        )
+        .await?;
         assert_eq!(
             wait_for_query_status(
                 &core,
@@ -655,20 +575,18 @@ async fn bootstrap_rows_reach_the_snapshot_but_not_the_outbox() -> Result<()> {
     let (core, release) = core_with_gated_bootstrap_query().await?;
     release.notify_one();
     wait_for_query_status(&core, &gated(), ComponentStatus::Running).await?;
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(&gated())
-        .await?;
-    let snapshot = query.fetch_snapshot().await?;
+    let snapshot = core
+        .subscribe_query_results_by_name(&gated())
+        .await?
+        .snapshot;
     assert_eq!(snapshot.as_of_sequence, 0);
     let rows: Vec<_> = futures::StreamExt::collect(snapshot.stream_keyed()).await;
     assert_eq!(
         rows.into_iter().map(|(_, row)| row).collect::<Vec<_>>(),
         vec![serde_json::json!({"name": "Alice"})]
     );
-    let outbox = query.fetch_outbox(0).await?;
-    assert!(outbox.results.is_empty(), "{:?}", outbox.results);
-    assert_eq!(outbox.latest_sequence, 0);
+    let outbox = core.get_query_output_metrics_by_name(&gated()).await?;
+    assert_eq!((outbox.outbox_size, outbox.outbox_latest_seq), (0, 0));
     core.shutdown().await?;
     Ok(())
 }
@@ -676,22 +594,18 @@ async fn bootstrap_rows_reach_the_snapshot_but_not_the_outbox() -> Result<()> {
 #[tokio::test]
 async fn a_snapshot_is_not_served_before_the_bootstrap_completes() -> Result<()> {
     let (core, release) = core_with_gated_bootstrap_query().await?;
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(&gated())
-        .await?;
-    let early = tokio::time::timeout(Duration::from_secs(5), query.fetch_snapshot()).await?;
+    let early = tokio::time::timeout(
+        Duration::from_secs(5),
+        core.get_query_results_by_name(&gated()),
+    )
+    .await?;
     assert!(
-        matches!(
-            early,
-            Err(drasi_lib::query_results::FetchError::NotRunning { .. })
-        ),
-        "a partial snapshot must not be served during bootstrap: {:?}",
-        early.map(|snapshot| snapshot.as_of_sequence)
+        early.is_err(),
+        "a partial snapshot must not be served during bootstrap: {early:?}"
     );
     release.notify_one();
     wait_for_query_status(&core, &gated(), ComponentStatus::Running).await?;
-    assert!(query.fetch_snapshot().await.is_ok());
+    assert!(core.get_query_results_by_name(&gated()).await.is_ok());
     core.shutdown().await?;
     Ok(())
 }

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use super::managers;
+use super::instance;
 use crate::test_helpers::creation::BuilderFixtures;
 use crate::{
     application::ApplicationSourceHandle,
@@ -81,12 +81,12 @@ async fn pipeline(
         Duration::from_secs(5),
     )
     .await;
-    let query = managers::QueryManager(core.clone())
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        )
-        .await
-        .unwrap();
+    let query = instance::query_instance(
+        &core,
+        &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
+    )
+    .await
+    .unwrap();
 
     {
         use crate::graph::{runtime::GraphQuery, *};

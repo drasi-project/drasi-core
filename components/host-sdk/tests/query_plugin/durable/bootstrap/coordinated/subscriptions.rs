@@ -147,20 +147,15 @@ async fn subscription_and_restart() -> Result<()> {
                 assert_result(&result, 3);
             }
 
-            let query = graph
+            let mut plain = graph
                 .core
-                .query_manager()
-                .get_query_instance_by_name(&component_name()?)
+                .subscribe_query_results_by_name(&component_name()?)
                 .await?;
-            let mut plain = query
-                .subscribe(
-                    drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000033f")
-                        .expect("fixture UUID"),
-                )
-                .await?;
-            assert_eq!(plain.as_of_sequence, 3);
+            assert_eq!(plain.snapshot.as_of_sequence, 3);
             update(&graph, 4).await?;
-            let result = tokio::time::timeout(DEADLINE, plain.receiver.recv()).await??;
+            let result = tokio::time::timeout(DEADLINE, plain.stream.next())
+                .await?
+                .context("the result stream ended")??;
             assert_result(&result, 4);
             next(&mut second, 4).await?;
             drop(plain);

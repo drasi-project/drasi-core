@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{collections::BTreeSet, time::Duration};
 
 use anyhow::{Context, Result};
 use drasi_lib::application::{ApplicationReaction, PropertyMapBuilder};
@@ -43,17 +43,6 @@ fn named_id(core: &DrasiLib, name: &drasi_core::ComponentName) -> Result<Compone
 fn named_component(core: &DrasiLib, name: &drasi_core::ComponentName) -> Result<ComponentHandle> {
     let id = named_id(core, name)?;
     Ok(core.component_by_id(&id)?)
-}
-
-async fn named_query(
-    core: &DrasiLib,
-    name: &drasi_core::ComponentName,
-) -> Result<Arc<dyn drasi_lib::queries::Query>> {
-    let id = named_id(core, name)?;
-    core.query_manager()
-        .get_query_instance_by_id(&id)
-        .await
-        .map_err(anyhow::Error::msg)
 }
 
 /// Query results reaching an application reaction connected to a query's output.
@@ -217,11 +206,6 @@ async fn query_mutations(plugin: bool) -> Result<()> {
         .await??;
     }
     let root = core.graph_info().await?.id;
-    let old = named_query(
-        &core,
-        &drasi_core::ComponentName::try_new("items").expect("fixture component name"),
-    )
-    .await?;
     left_input
         .send_node_insert(
             "before",
@@ -315,7 +299,10 @@ async fn query_mutations(plugin: bool) -> Result<()> {
         ComponentStatus::Running
     );
     assert_eq!(
-        old.fetch_snapshot().await?.to_vec(),
+        core.get_query_results_by_name(
+            &drasi_core::ComponentName::try_new("items").expect("fixture component name")
+        )
+        .await?,
         vec![json!({"value":7})]
     );
     right_input
@@ -402,7 +389,6 @@ async fn query_mutations(plugin: bool) -> Result<()> {
         .await
         .is_err());
     assert!(core.component_by_id(&items_id).is_err());
-    assert!(old.fetch_snapshot().await.is_err());
     assert_eq!(core.graph_info().await?.id, root);
     assert_eq!(
         core.get_query_status_by_name(

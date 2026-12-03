@@ -47,7 +47,7 @@ use tokio::sync::broadcast;
 use crate::component_events::{ComponentEvent, ComponentStatus};
 pub(crate) mod creation;
 pub(crate) use crate::test_support::lifecycle_contexts;
-pub(crate) mod managers;
+pub(crate) mod instance;
 pub(crate) mod replayable_source;
 mod runtime_behavior;
 

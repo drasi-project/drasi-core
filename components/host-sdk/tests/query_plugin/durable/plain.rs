@@ -237,19 +237,10 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
             rows.len() == 1 && rows[0]["total"].as_f64() == Some(7.0),
             "query did not retain its indexed state across restart: {rows:?}"
         );
-        let query = core
-            .query_manager()
-            .get_query_instance_by_name(&component_name()?)
+        core.get_query_results_by_name(&component_name()?).await?;
+        let metrics = core
+            .get_query_output_metrics_by_name(&component_name()?)
             .await?;
-        anyhow::ensure!(
-            query.fetch_outbox(0).await?.results.len() == 2,
-            "configured query lost retained output"
-        );
-        query.fetch_snapshot().await?;
-        let metrics = query
-            .output_metrics()
-            .context("query output metrics")?
-            .snapshot();
         assert_eq!(metrics.result_seq_advances, 2);
         assert_eq!(metrics.live_results_count, 1);
         assert_eq!(metrics.outbox_size, 2);
@@ -305,7 +296,10 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
         let sibling_generation = core
             .component_by_name(&ComponentName::try_new("later-query")?)?
             .generation();
-        let previous = query.fetch_snapshot().await?;
+        let previous = core
+            .subscribe_query_results_by_name(&component_name()?)
+            .await?
+            .snapshot;
         let mut changed = config.clone();
         changed.query =
             "MATCH (n:PluginItem) WHERE n.value > 8 RETURN sum(n.value) AS total".into();
@@ -314,19 +308,19 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
         core.component_by_name(&component_name()?)?
             .wait_started()
             .await?;
-        let rebuilt = core
-            .query_manager()
-            .get_query_instance_by_name(&component_name()?)
-            .await?;
-        let reset = rebuilt.fetch_snapshot().await?;
+        let reset = core
+            .subscribe_query_results_by_name(&component_name()?)
+            .await?
+            .snapshot;
         assert!(reset.is_empty());
         assert!(reset.output_generation > previous.output_generation);
         assert_ne!(reset.config_hash, previous.config_hash);
-        assert!(rebuilt
-            .fetch_outbox(reset.as_of_sequence)
-            .await?
-            .results
-            .is_empty());
+        assert_eq!(
+            core.get_query_output_metrics_by_name(&component_name()?)
+                .await?
+                .outbox_latest_seq,
+            reset.as_of_sequence
+        );
         let mut replacement = core
             .subscribe_query_results_by_name(&component_name()?)
             .await?
@@ -500,11 +494,12 @@ async fn configured_queries_transfer_large_results_and_retained_history() -> Res
             (0..u64::try_from(BATCHES * ROWS_PER_BATCH)?).collect::<Vec<_>>()
         );
         assert!(bytes > drasi_plugin_abi::output_reads::MAX_READ_BYTES);
-        let query = core
-            .query_manager()
-            .get_query_instance_by_name(&component_name()?)
-            .await?;
-        assert_eq!(query.fetch_outbox(0).await?.results.len(), BATCHES);
+        assert_eq!(
+            core.get_query_output_metrics_by_name(&component_name()?)
+                .await?
+                .outbox_size,
+            BATCHES
+        );
         let _late_subscription = core
             .subscribe_query_results_by_name(&component_name()?)
             .await?;

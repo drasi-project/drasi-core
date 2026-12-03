@@ -85,7 +85,7 @@ impl crate::graph::runtime::Runtime {
 /// [`DrasiError::OperationFailed`] for this component and operation.
 ///
 /// The original error is kept as the cause.
-pub fn map_component_error<T>(
+pub(crate) fn map_component_error<T>(
     result: AnyhowResult<T>,
     component_type: &str,
     component_id: &ComponentId,

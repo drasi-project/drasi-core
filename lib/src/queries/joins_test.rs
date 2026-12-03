@@ -16,7 +16,8 @@
 mod query_joins_tests {
     use crate::component_events::ComponentStatus;
     use crate::config::{QueryConfig, QueryJoinConfig, QueryJoinKeyConfig};
-    use crate::test_helpers::managers::{QueryManager, SourceManager};
+    use crate::test_helpers::creation::CoreFixtures;
+    use crate::DrasiLib;
     use drasi_core::models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
     };
@@ -110,52 +111,40 @@ mod query_joins_tests {
         }
     }
 
-    async fn create_test_environment() -> (
-        Arc<QueryManager>,
-        Arc<SourceManager>,
-        crate::component_graph::ComponentGraphView,
-    ) {
-        let core = crate::test_helpers::managers::empty_core().await;
-        (
-            Arc::new(QueryManager(core.clone())),
-            Arc::new(SourceManager(core.clone())),
-            core.component_graph(),
-        )
+    async fn create_test_environment() -> (Arc<DrasiLib>, crate::component_graph::ComponentGraphView)
+    {
+        let core = crate::test_helpers::instance::empty_core().await;
+        (core.clone(), core.component_graph())
     }
 
     /// Helper: add a graph application source and return its input handle.
     async fn add_source(
-        source_manager: &SourceManager,
+        core: &DrasiLib,
         _graph: &crate::component_graph::ComponentGraphView,
         name: &str,
     ) -> anyhow::Result<crate::application::ApplicationSourceHandle> {
-        source_manager.add_application(name).await
+        Ok(core.add_application_source(name).await?)
     }
 
-    /// Helper: register a query in the graph, then provision it in the query manager.
-    /// Registers placeholder source nodes for any referenced sources not already in the graph.
+    /// Helper: declare a query on the instance.
     async fn add_query(
-        manager: &QueryManager,
+        core: &DrasiLib,
         _graph: &crate::component_graph::ComponentGraphView,
         config: QueryConfig,
     ) -> anyhow::Result<()> {
-        manager.add(config).await
+        Ok(core.add_query(config).await?)
     }
 
     #[tokio::test]
     async fn test_basic_join_between_two_sources() {
-        let (query_manager, source_manager, graph) = create_test_environment().await;
+        let (core, graph) = create_test_environment().await;
 
         // Create two mock sources using instance-based approach
         let vehicles_source = "vehicles";
         let drivers_source = "drivers";
 
-        let vehicles_source = add_source(&source_manager, &graph, vehicles_source)
-            .await
-            .unwrap();
-        let drivers_source = add_source(&source_manager, &graph, drivers_source)
-            .await
-            .unwrap();
+        let vehicles_source = add_source(&core, &graph, vehicles_source).await.unwrap();
+        let drivers_source = add_source(&core, &graph, drivers_source).await.unwrap();
 
         // Create a query with a join between Vehicle and Driver
         let join_config = create_query_join_config(
@@ -173,19 +162,16 @@ mod query_joins_tests {
             vec![join_config],
         );
 
-        add_query(&query_manager, &graph, query_config)
-            .await
-            .unwrap();
+        add_query(&core, &graph, query_config).await.unwrap();
 
         // Start the query - it will subscribe directly to sources
         let mut event_rx = graph.subscribe().unwrap();
-        query_manager
-            .start_query_by_name(
-                &drasi_core_types::ComponentName::try_new("vehicle-driver-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
+        core.start_query_by_name(
+            &drasi_core_types::ComponentName::try_new("vehicle-driver-query")
+                .expect("fixture component name"),
+        )
+        .await
+        .unwrap();
 
         crate::test_helpers::wait_for_component_status_by_name(
             &mut event_rx,
@@ -243,7 +229,7 @@ mod query_joins_tests {
         // For now, we just verify the query starts successfully.
         let status = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                let s = query_manager
+                let s = core
                     .get_query_status_by_name(
                         &drasi_core_types::ComponentName::try_new("vehicle-driver-query")
                             .expect("fixture component name"),
@@ -264,18 +250,14 @@ mod query_joins_tests {
 
     #[tokio::test]
     async fn test_dynamic_updates_with_joins() {
-        let (query_manager, source_manager, graph) = create_test_environment().await;
+        let (core, graph) = create_test_environment().await;
 
         // Setup sources using instance-based approach
         let orders_source = "orders";
         let restaurants_source = "restaurants";
 
-        let orders_source = add_source(&source_manager, &graph, orders_source)
-            .await
-            .unwrap();
-        let restaurants_source = add_source(&source_manager, &graph, restaurants_source)
-            .await
-            .unwrap();
+        let orders_source = add_source(&core, &graph, orders_source).await.unwrap();
+        let restaurants_source = add_source(&core, &graph, restaurants_source).await.unwrap();
 
         // Create join config
         let join_config = create_query_join_config(
@@ -293,17 +275,14 @@ mod query_joins_tests {
             vec![join_config],
         );
 
-        add_query(&query_manager, &graph, query_config)
-            .await
-            .unwrap();
+        add_query(&core, &graph, query_config).await.unwrap();
         let mut event_rx = graph.subscribe().unwrap();
-        query_manager
-            .start_query_by_name(
-                &drasi_core_types::ComponentName::try_new("order-restaurant-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
+        core.start_query_by_name(
+            &drasi_core_types::ComponentName::try_new("order-restaurant-query")
+                .expect("fixture component name"),
+        )
+        .await
+        .unwrap();
 
         crate::test_helpers::wait_for_component_status_by_name(
             &mut event_rx,
@@ -356,7 +335,7 @@ mod query_joins_tests {
         // to receive results. For now, we just verify the query handles updates without errors.
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                if query_manager
+                if core
                     .get_query_status_by_name(
                         &drasi_core_types::ComponentName::try_new("order-restaurant-query")
                             .expect("fixture component name"),
@@ -393,7 +372,7 @@ mod query_joins_tests {
 
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                if query_manager
+                if core
                     .get_query_status_by_name(
                         &drasi_core_types::ComponentName::try_new("order-restaurant-query")
                             .expect("fixture component name"),
@@ -422,7 +401,7 @@ mod query_joins_tests {
         // Verify query is still running after updates and deletes
         let status = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                let s = query_manager
+                let s = core
                     .get_query_status_by_name(
                         &drasi_core_types::ComponentName::try_new("order-restaurant-query")
                             .expect("fixture component name"),
@@ -441,22 +420,16 @@ mod query_joins_tests {
 
     #[tokio::test]
     async fn test_multiple_joins_in_single_query() {
-        let (query_manager, source_manager, graph) = create_test_environment().await;
+        let (core, graph) = create_test_environment().await;
 
         // Create three sources using instance-based approach
         let orders_source = "orders";
         let drivers_source = "drivers";
         let restaurants_source = "restaurants";
 
-        let orders_source = add_source(&source_manager, &graph, orders_source)
-            .await
-            .unwrap();
-        let drivers_source = add_source(&source_manager, &graph, drivers_source)
-            .await
-            .unwrap();
-        let restaurants_source = add_source(&source_manager, &graph, restaurants_source)
-            .await
-            .unwrap();
+        let orders_source = add_source(&core, &graph, orders_source).await.unwrap();
+        let drivers_source = add_source(&core, &graph, drivers_source).await.unwrap();
+        let restaurants_source = add_source(&core, &graph, restaurants_source).await.unwrap();
 
         // Create multiple joins
         let restaurant_join = create_query_join_config(
@@ -482,17 +455,14 @@ mod query_joins_tests {
             vec![restaurant_join, driver_join],
         );
 
-        add_query(&query_manager, &graph, query_config)
-            .await
-            .unwrap();
+        add_query(&core, &graph, query_config).await.unwrap();
         let mut event_rx = graph.subscribe().unwrap();
-        query_manager
-            .start_query_by_name(
-                &drasi_core_types::ComponentName::try_new("full-order-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
+        core.start_query_by_name(
+            &drasi_core_types::ComponentName::try_new("full-order-query")
+                .expect("fixture component name"),
+        )
+        .await
+        .unwrap();
 
         crate::test_helpers::wait_for_component_status_by_name(
             &mut event_rx,
@@ -554,7 +524,7 @@ mod query_joins_tests {
         // NOTE: In the new broadcast architecture, would need subscription to verify results
         let status = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                let s = query_manager
+                let s = core
                     .get_query_status_by_name(
                         &drasi_core_types::ComponentName::try_new("full-order-query")
                             .expect("fixture component name"),
@@ -576,14 +546,14 @@ mod query_joins_tests {
 
     #[tokio::test]
     async fn test_join_with_non_matching_properties() {
-        let (query_manager, source_manager, graph) = create_test_environment().await;
+        let (core, graph) = create_test_environment().await;
 
         // Create sources using instance-based approach
         let source1 = "source1";
         let source2 = "source2";
 
-        let source1 = add_source(&source_manager, &graph, source1).await.unwrap();
-        let source2 = add_source(&source_manager, &graph, source2).await.unwrap();
+        let source1 = add_source(&core, &graph, source1).await.unwrap();
+        let source2 = add_source(&core, &graph, source2).await.unwrap();
 
         let join_config = create_query_join_config(
             "TEST_JOIN",
@@ -606,17 +576,14 @@ mod query_joins_tests {
             vec![join_config],
         );
 
-        add_query(&query_manager, &graph, query_config)
-            .await
-            .unwrap();
+        add_query(&core, &graph, query_config).await.unwrap();
         let mut event_rx = graph.subscribe().unwrap();
-        query_manager
-            .start_query_by_name(
-                &drasi_core_types::ComponentName::try_new("non-matching-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
+        core.start_query_by_name(
+            &drasi_core_types::ComponentName::try_new("non-matching-query")
+                .expect("fixture component name"),
+        )
+        .await
+        .unwrap();
 
         crate::test_helpers::wait_for_component_status_by_name(
             &mut event_rx,
@@ -659,7 +626,7 @@ mod query_joins_tests {
         // NOTE: Testing non-matching join behavior - query should still run
         let status = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                let s = query_manager
+                let s = core
                     .get_query_status_by_name(
                         &drasi_core_types::ComponentName::try_new("non-matching-query")
                             .expect("fixture component name"),
@@ -678,14 +645,14 @@ mod query_joins_tests {
 
     #[tokio::test]
     async fn test_join_with_null_properties() {
-        let (query_manager, source_manager, graph) = create_test_environment().await;
+        let (core, graph) = create_test_environment().await;
 
         // Create sources using instance-based approach
         let source1 = "source1";
         let source2 = "source2";
 
-        let source1 = add_source(&source_manager, &graph, source1).await.unwrap();
-        let source2 = add_source(&source_manager, &graph, source2).await.unwrap();
+        let source1 = add_source(&core, &graph, source1).await.unwrap();
+        let source2 = add_source(&core, &graph, source2).await.unwrap();
 
         let join_config = create_query_join_config(
             "NULL_TEST_JOIN",
@@ -708,17 +675,14 @@ mod query_joins_tests {
             vec![join_config],
         );
 
-        add_query(&query_manager, &graph, query_config)
-            .await
-            .unwrap();
+        add_query(&core, &graph, query_config).await.unwrap();
         let mut event_rx = graph.subscribe().unwrap();
-        query_manager
-            .start_query_by_name(
-                &drasi_core_types::ComponentName::try_new("null-property-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
+        core.start_query_by_name(
+            &drasi_core_types::ComponentName::try_new("null-property-query")
+                .expect("fixture component name"),
+        )
+        .await
+        .unwrap();
 
         crate::test_helpers::wait_for_component_status_by_name(
             &mut event_rx,
@@ -761,7 +725,7 @@ mod query_joins_tests {
         // NOTE: Testing null property handling - query should still run
         let status = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                let s = query_manager
+                let s = core
                     .get_query_status_by_name(
                         &drasi_core_types::ComponentName::try_new("null-property-query")
                             .expect("fixture component name"),
@@ -780,18 +744,14 @@ mod query_joins_tests {
 
     #[tokio::test]
     async fn test_join_with_duplicate_keys() {
-        let (query_manager, source_manager, graph) = create_test_environment().await;
+        let (core, graph) = create_test_environment().await;
 
         // Create sources using instance-based approach
         let products_source = "products";
         let categories_source = "categories";
 
-        let products_source = add_source(&source_manager, &graph, products_source)
-            .await
-            .unwrap();
-        let categories_source = add_source(&source_manager, &graph, categories_source)
-            .await
-            .unwrap();
+        let products_source = add_source(&core, &graph, products_source).await.unwrap();
+        let categories_source = add_source(&core, &graph, categories_source).await.unwrap();
 
         let join_config = create_query_join_config(
             "PRODUCT_CATEGORY",
@@ -814,17 +774,14 @@ mod query_joins_tests {
             vec![join_config],
         );
 
-        add_query(&query_manager, &graph, query_config)
-            .await
-            .unwrap();
+        add_query(&core, &graph, query_config).await.unwrap();
         let mut event_rx = graph.subscribe().unwrap();
-        query_manager
-            .start_query_by_name(
-                &drasi_core_types::ComponentName::try_new("product-category-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
+        core.start_query_by_name(
+            &drasi_core_types::ComponentName::try_new("product-category-query")
+                .expect("fixture component name"),
+        )
+        .await
+        .unwrap();
 
         crate::test_helpers::wait_for_component_status_by_name(
             &mut event_rx,
@@ -874,7 +831,7 @@ mod query_joins_tests {
         // NOTE: Testing duplicate key handling - query should process all products
         let status = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                let s = query_manager
+                let s = core
                     .get_query_status_by_name(
                         &drasi_core_types::ComponentName::try_new("product-category-query")
                             .expect("fixture component name"),
@@ -893,18 +850,14 @@ mod query_joins_tests {
 
     #[tokio::test]
     async fn test_bootstrap_with_joins() {
-        let (query_manager, source_manager, graph) = create_test_environment().await;
+        let (core, graph) = create_test_environment().await;
 
         // Create sources using instance-based approach
         let users_source = "users";
         let posts_source = "posts";
 
-        let users_source = add_source(&source_manager, &graph, users_source)
-            .await
-            .unwrap();
-        let posts_source = add_source(&source_manager, &graph, posts_source)
-            .await
-            .unwrap();
+        let users_source = add_source(&core, &graph, users_source).await.unwrap();
+        let posts_source = add_source(&core, &graph, posts_source).await.unwrap();
 
         // Create and start query with join FIRST
         let join_config = create_query_join_config(
@@ -926,17 +879,14 @@ mod query_joins_tests {
             vec![join_config],
         );
 
-        add_query(&query_manager, &graph, query_config)
-            .await
-            .unwrap();
+        add_query(&core, &graph, query_config).await.unwrap();
         let mut event_rx = graph.subscribe().unwrap();
-        query_manager
-            .start_query_by_name(
-                &drasi_core_types::ComponentName::try_new("user-posts-query")
-                    .expect("fixture component name"),
-            )
-            .await
-            .unwrap();
+        core.start_query_by_name(
+            &drasi_core_types::ComponentName::try_new("user-posts-query")
+                .expect("fixture component name"),
+        )
+        .await
+        .unwrap();
 
         crate::test_helpers::wait_for_component_status_by_name(
             &mut event_rx,
@@ -983,7 +933,7 @@ mod query_joins_tests {
         // Wait for query to process initial data
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                if query_manager
+                if core
                     .get_query_status_by_name(
                         &drasi_core_types::ComponentName::try_new("user-posts-query")
                             .expect("fixture component name"),
@@ -1018,7 +968,7 @@ mod query_joins_tests {
         // Verify query continues processing after bootstrap
         let status = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                let s = query_manager
+                let s = core
                     .get_query_status_by_name(
                         &drasi_core_types::ComponentName::try_new("user-posts-query")
                             .expect("fixture component name"),

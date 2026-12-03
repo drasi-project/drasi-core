@@ -692,10 +692,9 @@ async fn bootstrapped_query_delivers_live_updates_to_second_batch_consumers() ->
                     core.graph_control().map(|control| control.observed())
                 )))?;
                 core.component_by_name(&drasi_core_types::ComponentName::try_new("query").expect("fixture component name"))?.wait_started().await?;
-                let reader = core.query_manager().get_query_instance_by_name(&drasi_core_types::ComponentName::try_new("query").expect("fixture component name")).await.map_err(anyhow::Error::msg)?;
-                let snapshot = reader.fetch_snapshot().await?;
+                let output = core.get_query_output_metrics_by_name(&drasi_core_types::ComponentName::try_new("query").expect("fixture component name")).await?;
                 assert_eq!(core.get_query_results_by_name(&drasi_core_types::ComponentName::try_new("query").expect("fixture component name")).await?.len(), 1);
-                assert_eq!(snapshot.as_of_sequence, 0);
+                assert_eq!(output.outbox_latest_seq, 0);
             }
             let (late_sender, mut late_receiver) = tokio::sync::mpsc::unbounded_channel();
             let mut second = ComponentBatch::builder().reaction(ComponentName::try_new("late")?, Box::new(reaction(2, late_sender)?)).build()?;

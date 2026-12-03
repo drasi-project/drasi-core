@@ -198,8 +198,7 @@ async fn graph_snapshots_and_events_follow_the_controller_without_a_mutable_shad
         .unwrap();
         assert!(!view.snapshot().await.unwrap().contains_by_name(&query_name));
         assert!(core
-            .query_manager()
-            .get_query_instance_by_name(
+            .get_query_info_by_name(
                 &drasi_core_types::ComponentName::try_new("query").expect("fixture component name")
             )
             .await

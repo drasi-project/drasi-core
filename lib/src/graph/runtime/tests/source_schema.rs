@@ -275,7 +275,7 @@ async fn discovery() {
     );
     let name = ComponentName::try_new("plugin").expect("fixture component name");
     assert_eq!(
-        bounded(core.source_manager().get_source_schema_by_name(&name))
+        bounded(core.get_source_schema_by_name(&name))
             .await
             .unwrap(),
         Some(schema("Plugin"))
@@ -309,8 +309,7 @@ async fn discovery() {
             crate::DrasiError::ComponentNotFound { .. }
         ));
         assert!(matches!(
-            core.source_manager()
-                .get_source_schema_by_name(&name)
+            core.get_source_schema_by_name(&name)
                 .await
                 .unwrap_err()
                 .classification(),
@@ -335,8 +334,7 @@ async fn discovery() {
             None
         );
         assert_eq!(
-            core.source_manager()
-                .get_source_schema_by_name(&component_name)
+            core.get_source_schema_by_name(&component_name)
                 .await
                 .unwrap(),
             None
@@ -369,7 +367,7 @@ async fn discovery() {
         .unwrap_err()
         .downcast_ref::<SchemaReadFailure>()
         .is_some());
-    assert!(bounded(core.source_manager().get_source_schema_by_name(
+    assert!(bounded(core.get_source_schema_by_name(
         &ComponentName::try_new("plugin").expect("fixture component name")
     ))
     .await
@@ -573,46 +571,6 @@ async fn shutdown_fences_reads() {
     assert!(fixture.reader.upgrade().is_none());
 }
 
-async fn source_manager_stop_fences_reads() {
-    let fixture = fixture().await;
-    fixture.probe.blocked.store(true, Ordering::Release);
-    let read = tokio::spawn({
-        let core = fixture.core.clone();
-        async move {
-            core.source_manager()
-                .get_source_schema_by_name(
-                    &ComponentName::try_new("plugin").expect("fixture component name"),
-                )
-                .await
-        }
-    });
-    bounded(fixture.probe.entered.notified()).await;
-    bounded(fixture.core.stop_source_by_name(
-        &drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
-    ))
-    .await
-    .unwrap();
-    assert!(matches!(
-        bounded(read)
-            .await
-            .unwrap()
-            .unwrap_err()
-            .downcast_ref::<GraphError>(),
-        Some(GraphError::StaleGeneration)
-    ));
-    fixture.core.shutdown().await.unwrap();
-}
-
-#[tokio::test]
-async fn source_schema_manager_stop_current_thread() {
-    source_manager_stop_fences_reads().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn source_schema_manager_stop_multi_thread() {
-    source_manager_stop_fences_reads().await;
-}
-
 #[tokio::test]
 async fn source_schema_discovery_current_thread() {
     discovery().await;
@@ -719,27 +677,16 @@ async fn preinitialized_schema_capture_remains_readable() {
                 .ok_or_else(|| anyhow::anyhow!("initializing source is unpublished"))?;
             let captured_has_reader = captured.source_schema_reader(handle.id())?.is_some();
             let public = core.get_source_schema_by_name(&name);
-            let manager = core.source_manager();
-            let managed = manager.get_source_schema_by_name(&name);
-            tokio::pin!(public, managed);
+            tokio::pin!(public);
             let early_public = match futures::poll!(&mut public) {
                 std::task::Poll::Ready(result) => Some(result),
                 std::task::Poll::Pending => None,
             };
-            let early_managed = match futures::poll!(&mut managed) {
-                std::task::Poll::Ready(result) => Some(result),
-                std::task::Poll::Pending => None,
-            };
             let public_was_early = early_public.is_some();
-            let manager_was_early = early_managed.is_some();
             let calls_before_release = probe.calls.load(Ordering::Acquire);
             let public_result = match early_public {
                 Some(result) => result,
                 None => schema_probe_bounded(&mut public).await?,
-            };
-            let managed_result = match early_managed {
-                Some(result) => result,
-                None => schema_probe_bounded(&mut managed).await?,
             };
             let current = handle.observed();
             let current_generation = handle.generation();
@@ -760,11 +707,9 @@ async fn preinitialized_schema_capture_remains_readable() {
                 captured_observation,
                 captured_has_reader,
                 public_was_early,
-                manager_was_early,
                 calls_before_release,
                 created,
                 public_result,
-                managed_result,
                 (current, current_generation, current_has_reader),
                 captured_result,
                 calls_after_reads,
@@ -780,11 +725,9 @@ async fn preinitialized_schema_capture_remains_readable() {
             captured_observation,
             captured_has_reader,
             public_was_early,
-            manager_was_early,
             calls_before_release,
             created,
             public_result,
-            managed_result,
             (current, current_generation, current_has_reader),
             captured_result,
             calls_after_reads,
@@ -799,19 +742,14 @@ async fn preinitialized_schema_capture_remains_readable() {
             public_was_early,
             "{name}: stable capture waited for initialization: {public_result:?}"
         );
-        assert!(
-            manager_was_early,
-            "{name}: stable manager capture waited for initialization: {managed_result:?}"
-        );
         assert_eq!(public_result.unwrap(), expected);
-        assert_eq!(managed_result.unwrap(), expected);
         assert_eq!(
             current.unwrap().generation,
             current_generation,
             "construction must not make the caller's current explicit handle stale"
         );
         captured_result.unwrap();
-        assert_eq!(calls_before_release, if has_reader { 2 } else { 0 });
+        assert_eq!(calls_before_release, if has_reader { 1 } else { 0 });
         assert_eq!(calls_after_reads, calls_before_release);
     }
 }
@@ -864,15 +802,13 @@ async fn schema_missing_factory_remains_explicit() {
         }))
         .await??;
         let public = schema_probe_bounded(core.get_source_schema_by_name(&name)).await?;
-        let managed =
-            schema_probe_bounded(core.source_manager().get_source_schema_by_name(&name)).await?;
-        Ok((public, managed, blocked.observed()))
+        Ok((public, blocked.observed()))
     }
     .await;
     let shutdown = core.shutdown().await;
     eprintln!("missing factory: {evidence:?}");
     shutdown.unwrap();
-    let (blocked_public, blocked_managed, blocked_observation) = evidence.unwrap();
+    let (blocked_public, blocked_observation) = evidence.unwrap();
     let blocked_observation = blocked_observation.unwrap();
     assert_eq!(blocked_observation.realization, RealizationState::Blocked);
     assert!(!blocked_observation.waiting_for.is_empty());
@@ -881,7 +817,6 @@ async fn schema_missing_factory_remains_explicit() {
         blocked_public.is_err(),
         "missing factory is unavailable, not a constructed source with no schema"
     );
-    assert!(blocked_managed.is_err());
 }
 
 async fn schema_failed_initialization_retains_cause() {
@@ -907,19 +842,14 @@ async fn schema_failed_initialization_retains_cause() {
         }))
         .await??;
         let public = schema_probe_bounded(core.get_source_schema_by_name(&failed_name)).await?;
-        let managed = schema_probe_bounded(
-            core.source_manager()
-                .get_source_schema_by_name(&failed_name),
-        )
-        .await?;
-        Ok((public, managed, failed.observed()))
+        Ok((public, failed.observed()))
     }
     .await;
     release_schema_probe(&probe);
     let shutdown = core.shutdown().await;
     eprintln!("failed initialization: {evidence:?}");
     shutdown.unwrap();
-    let (failed_public, failed_managed, failed_observation) = evidence.unwrap();
+    let (failed_public, failed_observation) = evidence.unwrap();
     let failed_observation = failed_observation.unwrap();
     assert!(failed_observation.failure.is_some());
     assert!(matches!(
@@ -931,19 +861,12 @@ async fn schema_failed_initialization_retains_cause() {
         failed_public.is_err(),
         "failed initialization must not be replaced by a successful None"
     );
-    assert!(failed_managed.is_err());
     let failed_public = failed_public.unwrap_err();
-    let failed_managed = failed_managed.unwrap_err();
-    for error in [
-        failed_public.downcast_ref::<GraphError>().unwrap(),
-        failed_managed.downcast_ref::<GraphError>().unwrap(),
-    ] {
-        assert!(matches!(
-            error.underlying(),
-            GraphError::Component { operation: "initialize", source, .. }
-                if source.downcast_ref::<SchemaInitializationFailure>().is_some()
-        ));
-    }
+    assert!(matches!(
+        failed_public.downcast_ref::<GraphError>().unwrap().underlying(),
+        GraphError::Component { operation: "initialize", source, .. }
+            if source.downcast_ref::<SchemaInitializationFailure>().is_some()
+    ));
     assert_eq!(probe.calls.load(Ordering::Acquire), 0);
 }
 
@@ -1068,15 +991,9 @@ async fn fresh_schema_reads_join_real_deferred_construction() {
                 .ok_or_else(|| anyhow::anyhow!("constructing source is unpublished"))?;
             let captured_has_reader = captured.source_schema_reader(handle.id())?.is_some();
             let public = core.get_source_schema_by_name(&name);
-            let manager = core.source_manager();
-            let managed = manager.get_source_schema_by_name(&name);
             let aggregate = core.graph_schema();
-            tokio::pin!(public, managed, aggregate);
+            tokio::pin!(public, aggregate);
             let early_public = match futures::poll!(&mut public) {
-                std::task::Poll::Ready(result) => Some(result),
-                std::task::Poll::Pending => None,
-            };
-            let early_managed = match futures::poll!(&mut managed) {
                 std::task::Poll::Ready(result) => Some(result),
                 std::task::Poll::Pending => None,
             };
@@ -1084,21 +1001,13 @@ async fn fresh_schema_reads_join_real_deferred_construction() {
                 std::task::Poll::Ready(result) => Some(result),
                 std::task::Poll::Pending => None,
             };
-            let early = (
-                early_public.is_some(),
-                early_managed.is_some(),
-                early_aggregate.is_some(),
-            );
+            let early = (early_public.is_some(), early_aggregate.is_some());
             let calls_before_release = probe.calls.load(Ordering::Acquire);
             probe.release_construction.notify_one();
             schema_probe_bounded(probe.initializing.notified()).await?;
             let public_result = match early_public {
                 Some(result) => result,
                 None => schema_probe_bounded(&mut public).await?,
-            };
-            let managed_result = match early_managed {
-                Some(result) => result,
-                None => schema_probe_bounded(&mut managed).await?,
             };
             let aggregate_result = match early_aggregate {
                 Some(result) => result,
@@ -1123,7 +1032,6 @@ async fn fresh_schema_reads_join_real_deferred_construction() {
                 early,
                 calls_before_release,
                 public_result,
-                managed_result,
                 aggregate_result,
                 (readable_while_initializing, current_has_reader),
                 captured_result,
@@ -1143,7 +1051,6 @@ async fn fresh_schema_reads_join_real_deferred_construction() {
             early,
             calls_before_release,
             public_result,
-            managed_result,
             aggregate_result,
             (readable_while_initializing, current_has_reader),
             captured_result,
@@ -1169,14 +1076,13 @@ async fn fresh_schema_reads_join_real_deferred_construction() {
         } else {
             captured_result.unwrap();
         }
-        if early != (false, false, false) {
+        if early != (false, false) {
             premature_reads.push(format!(
-                "{name}: public/manager/aggregate early={early:?}; public={public_result:?}; manager={managed_result:?}; aggregate={aggregate_result:?}"
+                "{name}: public/aggregate early={early:?}; public={public_result:?}; aggregate={aggregate_result:?}"
             ));
             continue;
         }
         assert_eq!(public_result.unwrap(), expected);
-        assert_eq!(managed_result.unwrap(), expected);
         let aggregate = aggregate_result.unwrap();
         if expected.is_some() {
             assert!(aggregate.nodes["Constructed"].sources.contains(&id));
@@ -1185,7 +1091,7 @@ async fn fresh_schema_reads_join_real_deferred_construction() {
             assert!(aggregate.nodes.is_empty());
             assert!(aggregate.sources_without_schema.contains(&id));
         }
-        assert_eq!(calls_after_reads, if has_reader { 3 } else { 0 });
+        assert_eq!(calls_after_reads, if has_reader { 2 } else { 0 });
     }
     assert!(
         premature_reads.is_empty(),
@@ -1209,7 +1115,7 @@ async fn source_schema_discovery_multi_thread() {
     discovery().await;
 }
 
-async fn fresh_schema_initial_creation_capture(manager_path: bool) {
+async fn fresh_schema_initial_creation_capture() {
     use super::super::inspection::{SourceSchemaCaptureObservation, SourceSchemaCaptureTest};
 
     struct Evidence {
@@ -1282,14 +1188,7 @@ async fn fresh_schema_initial_creation_capture(manager_path: bool) {
             publication.source_schema_reader(&id)?.is_none(),
             "absent source unexpectedly published a reader"
         );
-        let manager = core.source_manager();
-        let read = async {
-            if manager_path {
-                manager.get_source_schema_by_name(&name).await
-            } else {
-                core.get_source_schema_by_name(&name).await
-            }
-        };
+        let read = core.get_source_schema_by_name(&name);
         tokio::pin!(read);
         let early = match futures::poll!(&mut read) {
             std::task::Poll::Ready(result) => Some(result),
@@ -1377,10 +1276,7 @@ async fn fresh_schema_initial_creation_capture(manager_path: bool) {
         .lock()
         .expect("source schema test observation lock")
         .clone();
-    eprintln!(
-        "fresh absent467 {} initial-creation capture: observations={observations:#?}",
-        if manager_path { "manager" } else { "public" }
-    );
+    eprintln!("fresh absent467 initial-creation capture: observations={observations:#?}");
     match &evidence {
         Ok(evidence) => eprintln!(
             "declared={:?}; creating={:?}; early_capture={:?}; early_result={}; result={:?}",
@@ -1439,22 +1335,12 @@ async fn fresh_schema_initial_creation_capture(manager_path: bool) {
 
 #[tokio::test]
 async fn source_schema_fresh_public_initial_creation_fence_current_thread() {
-    fresh_schema_initial_creation_capture(false).await;
+    fresh_schema_initial_creation_capture().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn source_schema_fresh_public_initial_creation_fence_multi_thread() {
-    fresh_schema_initial_creation_capture(false).await;
-}
-
-#[tokio::test]
-async fn source_schema_fresh_manager_initial_creation_fence_current_thread() {
-    fresh_schema_initial_creation_capture(true).await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn source_schema_fresh_manager_initial_creation_fence_multi_thread() {
-    fresh_schema_initial_creation_capture(true).await;
+    fresh_schema_initial_creation_capture().await;
 }
 
 #[tokio::test]

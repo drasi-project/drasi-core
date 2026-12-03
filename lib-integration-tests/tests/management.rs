@@ -165,11 +165,9 @@ async fn durable_query_semantic_update_completes_and_reopens_without_repeating_r
         .wait_started()
         .await?;
     let previous = core
-        .query_manager()
-        .get_query_instance_by_name(&component_name("query"))
+        .subscribe_query_results_by_name(&component_name("query"))
         .await?
-        .fetch_snapshot()
-        .await?;
+        .snapshot;
     query.query = "MATCH (n:Item) WHERE n.value > 1 RETURN n.value AS value".into();
     core.update_query_by_name(&component_name("query"), query)
         .await?;
@@ -177,11 +175,9 @@ async fn durable_query_semantic_update_completes_and_reopens_without_repeating_r
         .wait_started()
         .await?;
     let reset = core
-        .query_manager()
-        .get_query_instance_by_name(&component_name("query"))
+        .subscribe_query_results_by_name(&component_name("query"))
         .await?
-        .fetch_snapshot()
-        .await?;
+        .snapshot;
     assert_ne!(reset.config_hash, previous.config_hash);
     assert!(reset.output_generation > previous.output_generation);
     assert!(core.desired_configuration()?.pending_updates.is_empty());
@@ -194,11 +190,9 @@ async fn durable_query_semantic_update_completes_and_reopens_without_repeating_r
         .wait_started()
         .await?;
     let recovered = reopened
-        .query_manager()
-        .get_query_instance_by_name(&component_name("query"))
+        .subscribe_query_results_by_name(&component_name("query"))
         .await?
-        .fetch_snapshot()
-        .await?;
+        .snapshot;
     assert_eq!(recovered.config_hash, reset.config_hash);
     assert_eq!(recovered.output_generation, reset.output_generation);
     assert_eq!(recovered.as_of_sequence, reset.as_of_sequence);

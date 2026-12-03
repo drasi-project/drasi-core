@@ -359,24 +359,17 @@ async fn preconstructed_query_exposes_its_existing_results_without_a_catalogue(
             .await?,
             vec![json!({"value":42})]
         );
-        let query = core
-            .query_manager()
-            .get_query_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("direct")
-                    .expect("fixture component name"),
-            )
-            .await
-            .map_err(anyhow::Error::msg)?;
-        assert_eq!(query.fetch_outbox(0).await?.results.len(), 1);
-        assert!(query
-            .subscribe(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001d4")
-                    .expect("fixture UUID")
-            )
-            .await
-            .is_err());
+        let direct =
+            drasi_core_types::ComponentName::try_new("direct").expect("fixture component name");
+        assert_eq!(
+            core.get_query_output_metrics_by_name(&direct)
+                .await?
+                .outbox_size,
+            1
+        );
+        assert!(core.subscribe_query_results_by_name(&direct).await.is_err());
         core.shutdown().await?;
-        assert!(query.fetch_snapshot().await.is_err());
+        assert!(core.get_query_results_by_name(&direct).await.is_err());
         Ok::<_, anyhow::Error>(())
     })
     .await?

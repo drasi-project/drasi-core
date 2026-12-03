@@ -617,13 +617,12 @@ async fn quiesced_queries_keep_generation_fenced_snapshot_and_history_reads() {
     .wait_started()
     .await
     .unwrap();
-    let query = core
-        .query_manager()
-        .get_query_instance_by_name(
-            &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        )
-        .await
-        .unwrap();
+    let query = crate::test_helpers::instance::query_instance(
+        &core,
+        &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
+    )
+    .await
+    .unwrap();
     let mut subscription = query
         .subscribe(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000368")
@@ -671,7 +670,7 @@ async fn source_core(id: &str, auto_start: bool) -> DrasiLib {
 
 #[tokio::test]
 async fn empty_instance_accepts_node_first_additions_without_placeholder() {
-    let core = crate::test_helpers::managers::empty_core().await;
+    let core = crate::test_helpers::instance::empty_core().await;
     let control = core.graph_control().unwrap();
     assert!(control.desired_snapshot().nodes.is_empty());
     assert!(control.observed().components.is_empty());
@@ -797,13 +796,12 @@ async fn clean_restart_preserves_query_generation_and_snapshot() {
                 sequence
             );
         }
-        let query = core
-            .query_manager()
-            .get_query_instance_by_name(
-                &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-            )
-            .await
-            .unwrap();
+        let query = crate::test_helpers::instance::query_instance(
+            &core,
+            &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
+        )
+        .await
+        .unwrap();
         let before = query.fetch_snapshot().await.unwrap();
         let generation = query.output_generation().await;
         let handle = core
@@ -1137,9 +1135,7 @@ async fn many_queries_share_one_graph() {
                     .expect("fixture component name");
                 let handle = core.component_by_name(&name).unwrap();
                 handle.wait_started().await.unwrap();
-                let query = core
-                    .query_manager()
-                    .get_query_instance_by_name(&name)
+                let query = crate::test_helpers::instance::query_instance(&core, &name)
                     .await
                     .unwrap();
                 receivers.push((
@@ -1406,28 +1402,6 @@ async fn stop_all_components_stops_running() {
         )
         .await
         .unwrap(),
-        ComponentStatus::Stopped
-    );
-    core.shutdown().await.unwrap();
-}
-
-#[tokio::test]
-async fn source_manager_stop_all_stops_a_running_graph_source() {
-    let core = source_core("kind-stop-src", true).await;
-    let name = crate::ComponentName::try_new("kind-stop-src").expect("fixture component name");
-    let mut events = core.subscribe_all_component_events();
-    core.start().await.unwrap();
-    crate::test_helpers::wait_for_component_status_by_name(
-        &mut events,
-        &core.component_graph(),
-        &name,
-        ComponentStatus::Running,
-        Duration::from_secs(5),
-    )
-    .await;
-    core.source_manager().stop_all().await.unwrap();
-    assert_eq!(
-        core.get_source_status_by_name(&name).await.unwrap(),
         ComponentStatus::Stopped
     );
     core.shutdown().await.unwrap();

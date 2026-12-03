@@ -14,15 +14,14 @@
 
 //! Query APIs.
 //!
-//! Use [`crate::Query`] to configure a query and [`crate::DrasiLib`] to operate it.
-//! The manager delegates to the instance graph's query component. The
+//! Use [`crate::Query`] to configure a query and [`crate::DrasiLib`] to operate it;
+//! each operation acts on the instance graph's query component. The
 //! result-reading types ([`crate::query_results::SnapshotResponse`],
 //! [`crate::query_results::OutboxResponse`], [`crate::query_results::FetchError`])
 //! are in [`crate::query_results`]. Query execution and recovery state belong
 //! to the instance graph, not separate query base/state/dedup utilities.
 
 mod label_extractor;
-mod manager;
 mod traits;
 
 #[cfg(test)]
@@ -31,6 +30,8 @@ mod tests;
 #[cfg(test)]
 mod joins_test;
 
+#[cfg(test)]
+mod temporal_tests;
+
 pub use label_extractor::{LabelExtractor, QueryLabels};
-pub use manager::QueryManager;
 pub use traits::Query;
