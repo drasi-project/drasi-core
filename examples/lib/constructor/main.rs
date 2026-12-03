@@ -187,7 +187,7 @@ async fn run(core: &Arc<DrasiLib>, factories: &FactoryRegistry) -> Result<()> {
         storage_backend: None,
         recovery_policy: None,
         outbox_capacity: 1000,
-        bootstrap_timeout_secs: 300,
+        bootstrap_timeout_ms: 300_000,
         bootstrap_provider: None,
     };
 

@@ -141,8 +141,8 @@ fn builder(store: &Arc<ProbeStore>) -> crate::DrasiLibBuilder {
     DrasiLib::builder()
         .with_id("shutdown-outcome")
         .with_configuration_store(store.clone())
-        .with_shutdown_timeout_secs(1)
-        .with_cleanup_timeout_secs(30)
+        .with_shutdown_timeout_ms(1_000)
+        .with_cleanup_timeout_ms(30_000)
 }
 
 fn assert_join_panic(error: &crate::DrasiError) {

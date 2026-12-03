@@ -402,8 +402,8 @@ async fn scenario(
         .with_id(INSTANCE)
         .with_allow_external_component_ids(true)
         .with_feedback_shutdown(coordinated)
-        .with_cleanup_timeout_secs(2)
-        .with_shutdown_timeout_secs(10)
+        .with_cleanup_timeout_ms(2_000)
+        .with_shutdown_timeout_ms(10_000)
         .with_components(batch)
         .build()
         .await
@@ -802,7 +802,7 @@ async fn full_journal_with_independent_consumer(batched: bool) {
         .with_id(INSTANCE)
         .with_allow_external_component_ids(true)
         .with_feedback_shutdown(true)
-        .with_cleanup_timeout_secs(5)
+        .with_cleanup_timeout_ms(5_000)
         .with_components(batch.build().expect("batch"))
         .build()
         .await

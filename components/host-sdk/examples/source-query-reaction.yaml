@@ -1508,4 +1508,4 @@ queries:
     - id: 00000000-0000-4000-8000-000000000001
     enableBootstrap: false
     outboxCapacity: 1000
-    bootstrapTimeoutSecs: 300
+    bootstrapTimeoutMs: 300000

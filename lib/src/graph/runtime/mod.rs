@@ -273,36 +273,34 @@ impl Runtime {
         let mut builder = Graph::builder("__drasi_lib_runtime__")
             .feedback_shutdown(self.config.feedback_shutdown)
             .with_observability(self.observability.clone())
-            .activation_timeout(std::time::Duration::from_secs(
+            .activation_timeout(
                 self.config
-                    .activation_timeout_secs
-                    .unwrap_or(DEFAULT_ACTIVATION_TIMEOUT.as_secs()),
+                    .activation_timeout_ms
+                    .map_or(DEFAULT_ACTIVATION_TIMEOUT, std::time::Duration::from_millis),
+            )
+            .startup_timeout(
+                self.config
+                    .startup_timeout_ms
+                    .map_or(DEFAULT_STARTUP_TIMEOUT, std::time::Duration::from_millis),
+            )
+            .shutdown_timeout(
+                self.config
+                    .shutdown_timeout_ms
+                    .map_or(DEFAULT_SHUTDOWN_TIMEOUT, std::time::Duration::from_millis),
+            )
+            .construction_timeout(self.config.construction_timeout_ms.map_or(
+                DEFAULT_CONSTRUCTION_TIMEOUT,
+                std::time::Duration::from_millis,
             ))
-            .startup_timeout(std::time::Duration::from_secs(
-                self.config
-                    .startup_timeout_secs
-                    .unwrap_or(DEFAULT_STARTUP_TIMEOUT.as_secs()),
+            .resource_construction_timeout(self.config.resource_construction_timeout_ms.map_or(
+                DEFAULT_RESOURCE_CONSTRUCTION_TIMEOUT,
+                std::time::Duration::from_millis,
             ))
-            .shutdown_timeout(std::time::Duration::from_secs(
+            .cleanup_timeout(
                 self.config
-                    .shutdown_timeout_secs
-                    .unwrap_or(DEFAULT_SHUTDOWN_TIMEOUT.as_secs()),
-            ))
-            .construction_timeout(std::time::Duration::from_secs(
-                self.config
-                    .construction_timeout_secs
-                    .unwrap_or(DEFAULT_CONSTRUCTION_TIMEOUT.as_secs()),
-            ))
-            .resource_construction_timeout(std::time::Duration::from_secs(
-                self.config
-                    .resource_construction_timeout_secs
-                    .unwrap_or(DEFAULT_RESOURCE_CONSTRUCTION_TIMEOUT.as_secs()),
-            ))
-            .cleanup_timeout(std::time::Duration::from_secs(
-                self.config
-                    .cleanup_timeout_secs
-                    .unwrap_or(DEFAULT_CLEANUP_TIMEOUT.as_secs()),
-            ));
+                    .cleanup_timeout_ms
+                    .map_or(DEFAULT_CLEANUP_TIMEOUT, std::time::Duration::from_millis),
+            );
         for (name, provider) in self.config.index_providers.providers() {
             // Provider names are configuration keys, not validated graph identifiers.
             let id = index_resource_id(name)?;

@@ -378,7 +378,7 @@ impl DrasiLib {
     /// and starts when it starts. After the graph components start, managed
     /// configuration is reconciled. The whole operation is bounded by the
     /// startup timeout
-    /// ([`DrasiLibBuilder::with_startup_timeout_secs`](crate::DrasiLibBuilder::with_startup_timeout_secs)).
+    /// ([`DrasiLibBuilder::with_startup_timeout_ms`](crate::DrasiLibBuilder::with_startup_timeout_ms)).
     ///
     /// The startup runs as an instance-owned task: cancelling this future
     /// stops waiting but does not abandon the startup, and a later
@@ -420,7 +420,7 @@ impl DrasiLib {
         let mut cancellation = self.instance_graph.startup_cancellation();
         let deadline = self.lifecycle_deadline(
             "startup",
-            self.config.startup_timeout_secs,
+            self.config.startup_timeout_ms,
             crate::graph::DEFAULT_STARTUP_TIMEOUT,
         )?;
         let lifecycle = deadline
@@ -642,7 +642,7 @@ impl DrasiLib {
     /// Stopping interrupts an unfinished [`start`](Self::start) and joins it
     /// first. On the next `start()`, only components with `auto_start = true`
     /// are started again. The operation is bounded by the shutdown timeout
-    /// ([`DrasiLibBuilder::with_shutdown_timeout_secs`](crate::DrasiLibBuilder::with_shutdown_timeout_secs)).
+    /// ([`DrasiLibBuilder::with_shutdown_timeout_ms`](crate::DrasiLibBuilder::with_shutdown_timeout_ms)).
     ///
     /// # Errors
     ///
@@ -673,7 +673,7 @@ impl DrasiLib {
     pub async fn stop(&self) -> crate::error::Result<()> {
         let deadline = self.lifecycle_deadline(
             "stop",
-            self.config.shutdown_timeout_secs,
+            self.config.shutdown_timeout_ms,
             crate::graph::DEFAULT_SHUTDOWN_TIMEOUT,
         )?;
         self.instance_graph.interrupt_startup();
@@ -805,7 +805,7 @@ impl DrasiLib {
     ) -> crate::error::Result<()> {
         let deadline = self.lifecycle_deadline(
             "shutdown",
-            self.config.shutdown_timeout_secs,
+            self.config.shutdown_timeout_ms,
             crate::graph::DEFAULT_SHUTDOWN_TIMEOUT,
         )?;
         self.is_shutdown
@@ -929,13 +929,13 @@ impl DrasiLib {
     fn lifecycle_deadline(
         &self,
         operation: &'static str,
-        seconds: Option<u64>,
+        milliseconds: Option<u64>,
         default: std::time::Duration,
     ) -> crate::error::Result<crate::graph::OperationDeadline> {
         Ok(crate::graph::OperationDeadline::new(
             self.config.id.as_str(),
             operation,
-            std::time::Duration::from_secs(seconds.unwrap_or(default.as_secs())),
+            milliseconds.map_or(default, std::time::Duration::from_millis),
         )
         .map_err(anyhow::Error::from)?)
     }

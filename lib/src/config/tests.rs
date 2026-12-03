@@ -18,18 +18,71 @@ mod schema_tests {
     use serde_json::json;
 
     #[test]
+    fn settings_use_camel_case_keys_and_refuse_old_ones() {
+        let config: DrasiLibConfig = serde_json::from_value(json!({
+            "priorityQueueCapacity": 5,
+            "shutdownTimeoutMs": 1500,
+            "queries": [{
+                "name": "q",
+                "query": "MATCH (n) RETURN n",
+                "autoStart": false,
+                "dispatchMode": "broadcast",
+                "bootstrapTimeoutMs": 2500
+            }]
+        }))
+        .unwrap();
+        assert_eq!(config.priority_queue_capacity, Some(5));
+        assert_eq!(config.shutdown_timeout_ms, Some(1500));
+        assert!(!config.queries[0].auto_start);
+        assert_eq!(config.queries[0].bootstrap_timeout_ms, 2500);
+        for old in [
+            json!({"priority_queue_capacity": 5}),
+            json!({"shutdown_timeout_secs": 1}),
+            json!({"feedback_shutdown": true}),
+        ] {
+            assert!(
+                serde_json::from_value::<DrasiLibConfig>(old.clone()).is_err(),
+                "{old}"
+            );
+        }
+        for old in [
+            json!({"auto_start": false}),
+            json!({"dispatch_mode": "broadcast"}),
+            json!({"bootstrapTimeoutSecs": 300}),
+            json!({"joins": [{"id": "J", "keys": [], "label": "x"}]}),
+        ] {
+            let mut query = json!({"name": "q", "query": "MATCH (n) RETURN n"});
+            query
+                .as_object_mut()
+                .unwrap()
+                .extend(old.as_object().unwrap().clone());
+            assert!(
+                serde_json::from_value::<QueryConfig>(query).is_err(),
+                "{old}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_default_instance_id_is_drasi_lib() {
+        let config: DrasiLibConfig = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(config.id, "drasi-lib");
+        assert_eq!(DrasiLibConfig::default().id, "drasi-lib");
+    }
+
+    #[test]
     fn feedback_shutdown_is_opt_in_and_round_trips() {
         let default = DrasiLibConfig::default();
         assert!(!default.feedback_shutdown);
         assert!(serde_json::to_value(default)
             .unwrap()
-            .get("feedback_shutdown")
+            .get("feedbackShutdown")
             .is_none());
         let enabled: DrasiLibConfig =
-            serde_json::from_value(json!({"feedback_shutdown": true})).unwrap();
+            serde_json::from_value(json!({"feedbackShutdown": true})).unwrap();
         assert!(enabled.feedback_shutdown);
         assert_eq!(
-            serde_json::to_value(enabled).unwrap()["feedback_shutdown"],
+            serde_json::to_value(enabled).unwrap()["feedbackShutdown"],
             true
         );
     }
@@ -37,18 +90,15 @@ mod schema_tests {
     #[test]
     fn lifecycle_limits_validate_and_round_trip() {
         for field in [
-            "startup_timeout_secs",
-            "shutdown_timeout_secs",
-            "construction_timeout_secs",
-            "resource_construction_timeout_secs",
-            "cleanup_timeout_secs",
-            "activation_timeout_secs",
+            "startupTimeoutMs",
+            "shutdownTimeoutMs",
+            "constructionTimeoutMs",
+            "resourceConstructionTimeoutMs",
+            "cleanupTimeoutMs",
+            "activationTimeoutMs",
         ] {
-            for seconds in [0, u64::MAX] {
-                let config: DrasiLibConfig =
-                    serde_json::from_value(json!({(field): seconds})).unwrap();
-                assert!(config.validate().is_err(), "{field} accepted {seconds}");
-            }
+            let config: DrasiLibConfig = serde_json::from_value(json!({(field): 0})).unwrap();
+            assert!(config.validate().is_err(), "{field} accepted 0");
             let config: DrasiLibConfig = serde_json::from_value(json!({(field): 37})).unwrap();
             config.validate().unwrap();
             assert_eq!(serde_json::to_value(config).unwrap()[field], 37);
@@ -99,7 +149,7 @@ mod schema_tests {
                 {"component": "source1", "pipeline": []},
                 {"component": "source2", "pipeline": []}
             ],
-            "auto_start": false
+            "autoStart": false
         });
 
         let config: Result<QueryConfig, _> = serde_json::from_value(valid_json);
@@ -200,7 +250,7 @@ mod schema_tests {
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 1000,
-            bootstrap_timeout_secs: 300,
+            bootstrap_timeout_ms: 300_000,
             result: Default::default(),
             bootstrap_provider: None,
         });
@@ -262,7 +312,7 @@ mod persistence_tests {
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 1000,
-            bootstrap_timeout_secs: 300,
+            bootstrap_timeout_ms: 300_000,
             result: Default::default(),
             bootstrap_provider: None,
         });
@@ -340,7 +390,7 @@ mod persistence_tests {
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 1000,
-            bootstrap_timeout_secs: 300,
+            bootstrap_timeout_ms: 300_000,
             result: Default::default(),
             bootstrap_provider: None,
         });
@@ -400,7 +450,7 @@ mod runtime_tests {
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 1000,
-            bootstrap_timeout_secs: 300,
+            bootstrap_timeout_ms: 300_000,
             result: Default::default(),
             bootstrap_provider: None,
         };
@@ -454,7 +504,7 @@ mod runtime_tests {
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 1000,
-            bootstrap_timeout_secs: 300,
+            bootstrap_timeout_ms: 300_000,
             result: Default::default(),
             bootstrap_provider: None,
         };
@@ -741,12 +791,12 @@ mod runtime_tests {
             allow_external_component_ids: false,
             priority_queue_capacity: None,
             dispatch_buffer_capacity: None,
-            activation_timeout_secs: None,
-            startup_timeout_secs: None,
-            shutdown_timeout_secs: None,
-            construction_timeout_secs: None,
-            resource_construction_timeout_secs: None,
-            cleanup_timeout_secs: None,
+            activation_timeout_ms: None,
+            startup_timeout_ms: None,
+            shutdown_timeout_ms: None,
+            construction_timeout_ms: None,
+            resource_construction_timeout_ms: None,
+            cleanup_timeout_ms: None,
             feedback_shutdown: false,
             queries: vec![QueryConfig {
                 id: None,
@@ -765,7 +815,7 @@ mod runtime_tests {
                 storage_backend: None,
                 recovery_policy: None,
                 outbox_capacity: 1000,
-                bootstrap_timeout_secs: 300,
+                bootstrap_timeout_ms: 300_000,
                 result: Default::default(),
                 bootstrap_provider: None,
             }],
@@ -793,12 +843,12 @@ mod runtime_tests {
             allow_external_component_ids: false,
             priority_queue_capacity: Some(50000),
             dispatch_buffer_capacity: Some(5000),
-            activation_timeout_secs: None,
-            startup_timeout_secs: None,
-            shutdown_timeout_secs: None,
-            construction_timeout_secs: None,
-            resource_construction_timeout_secs: None,
-            cleanup_timeout_secs: None,
+            activation_timeout_ms: None,
+            startup_timeout_ms: None,
+            shutdown_timeout_ms: None,
+            construction_timeout_ms: None,
+            resource_construction_timeout_ms: None,
+            cleanup_timeout_ms: None,
             feedback_shutdown: false,
             queries: vec![
                 QueryConfig {
@@ -818,7 +868,7 @@ mod runtime_tests {
                     storage_backend: None,
                     recovery_policy: None,
                     outbox_capacity: 1000,
-                    bootstrap_timeout_secs: 300,
+                    bootstrap_timeout_ms: 300_000,
                     result: Default::default(),
                     bootstrap_provider: None,
                 },
@@ -839,7 +889,7 @@ mod runtime_tests {
                     storage_backend: None,
                     recovery_policy: None,
                     outbox_capacity: 1000,
-                    bootstrap_timeout_secs: 300,
+                    bootstrap_timeout_ms: 300_000,
                     result: Default::default(),
                     bootstrap_provider: None,
                 },
@@ -876,12 +926,12 @@ mod runtime_tests {
             allow_external_component_ids: false,
             priority_queue_capacity: None,
             dispatch_buffer_capacity: None,
-            activation_timeout_secs: None,
-            startup_timeout_secs: None,
-            shutdown_timeout_secs: None,
-            construction_timeout_secs: None,
-            resource_construction_timeout_secs: None,
-            cleanup_timeout_secs: None,
+            activation_timeout_ms: None,
+            startup_timeout_ms: None,
+            shutdown_timeout_ms: None,
+            construction_timeout_ms: None,
+            resource_construction_timeout_ms: None,
+            cleanup_timeout_ms: None,
             feedback_shutdown: false,
             queries: vec![],
         };
@@ -897,12 +947,12 @@ mod runtime_tests {
             allow_external_component_ids: false,
             priority_queue_capacity: None,
             dispatch_buffer_capacity: None,
-            activation_timeout_secs: None,
-            startup_timeout_secs: None,
-            shutdown_timeout_secs: None,
-            construction_timeout_secs: None,
-            resource_construction_timeout_secs: None,
-            cleanup_timeout_secs: None,
+            activation_timeout_ms: None,
+            startup_timeout_ms: None,
+            shutdown_timeout_ms: None,
+            construction_timeout_ms: None,
+            resource_construction_timeout_ms: None,
+            cleanup_timeout_ms: None,
             feedback_shutdown: false,
             queries: vec![],
         };
@@ -982,7 +1032,7 @@ mod dispatch_mode_tests {
             inputs:
               - component: source1
                 pipeline: []
-            dispatch_mode: broadcast
+            dispatchMode: broadcast
         "#;
 
         let config: QueryConfig = yaml_serde::from_str(yaml).unwrap();
@@ -1029,7 +1079,7 @@ mod dispatch_mode_tests {
             inputs:
               - component: source1
                 pipeline: []
-            dispatch_mode: channel
+            dispatchMode: channel
         "#;
 
         let config: QueryConfig = yaml_serde::from_str(yaml).unwrap();
@@ -1106,7 +1156,7 @@ mod dispatch_mode_tests {
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 1000,
-            bootstrap_timeout_secs: 300,
+            bootstrap_timeout_ms: 300_000,
             result: Default::default(),
             bootstrap_provider: None,
         };

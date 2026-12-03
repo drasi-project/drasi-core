@@ -394,12 +394,12 @@ impl InspectionApi {
             allow_external_component_ids: self.config.allow_external_component_ids,
             priority_queue_capacity: self.config.global_priority_queue_capacity,
             dispatch_buffer_capacity: self.config.global_dispatch_buffer_capacity,
-            activation_timeout_secs: self.config.activation_timeout_secs,
-            startup_timeout_secs: self.config.startup_timeout_secs,
-            shutdown_timeout_secs: self.config.shutdown_timeout_secs,
-            construction_timeout_secs: self.config.construction_timeout_secs,
-            resource_construction_timeout_secs: self.config.resource_construction_timeout_secs,
-            cleanup_timeout_secs: self.config.cleanup_timeout_secs,
+            activation_timeout_ms: self.config.activation_timeout_ms,
+            startup_timeout_ms: self.config.startup_timeout_ms,
+            shutdown_timeout_ms: self.config.shutdown_timeout_ms,
+            construction_timeout_ms: self.config.construction_timeout_ms,
+            resource_construction_timeout_ms: self.config.resource_construction_timeout_ms,
+            cleanup_timeout_ms: self.config.cleanup_timeout_ms,
             feedback_shutdown: self.config.feedback_shutdown,
             queries: self
                 .runtime

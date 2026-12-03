@@ -122,7 +122,7 @@ pub(crate) fn query_configuration(
         storage_backend: None,
         recovery_policy,
         outbox_capacity: definition.outbox_capacity.get(),
-        bootstrap_timeout_secs: 300,
+        bootstrap_timeout_ms: 300_000,
         source_transactions: execution.source_transactions,
         bootstrap_provider: None,
     })

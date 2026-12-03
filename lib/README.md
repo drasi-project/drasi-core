@@ -267,7 +267,7 @@ preconstructed objects with their own UUIDs requires
 
 | Method | Type | Default |
 |--------|------|---------|
-| `with_id(impl Into<String>)` | Stable instance identity; use distinct IDs for coexisting instances | `"drasi-lib"` (the config struct separately defaults to a UUID) |
+| `with_id(impl Into<String>)` | Stable instance identity; use distinct IDs for coexisting instances | `"drasi-lib"` (also the config struct's default) |
 | `with_telemetry(TelemetryOptions)` | Runtime-only trace/metric collection policy | `Off` |
 | `with_component_logging(ComponentLogRuntime)` | Supply host-composed capture instead of automatic setup | Automatic default logging |
 | `with_query_factory(Arc<dyn ComponentFactory>)` | Explicit query implementation | None; no fallback |
@@ -334,7 +334,7 @@ let config = Query::gql(ComponentName::try_new("active-orders")?)
 | `with_recovery_policy(RecoveryPolicy)` | Gap-recovery behavior for persistent queries (`Strict` fails on gap, `AutoReset` wipes + re-bootstraps) | `Strict` (via global default) |
 | `with_middleware(SourceMiddlewareConfig)` | Add middleware transformation | `[]` |
 | `with_bootstrap_provider(ComponentReference)` | Bootstrap only from this local provider, never from the inputs | — |
-| `with_bootstrap_timeout_secs(u64)` | How long snapshot and outbox reads wait for bootstrap to finish | `300` |
+| `with_bootstrap_timeout_ms(u64)` | How long snapshot and outbox reads wait for bootstrap to finish, in milliseconds | `300000` |
 | `build() -> anyhow::Result<QueryConfig>` | Build the configuration | — |
 
 ---
@@ -1395,8 +1395,8 @@ declared programmatically or through [managed configuration](docs/managed-config
 
 ```yaml
 id: my-app
-priority_queue_capacity: 50000
-dispatch_buffer_capacity: 5000
+priorityQueueCapacity: 50000
+dispatchBufferCapacity: 5000
 
 queries:
   - name: high-temp-alerts
@@ -1407,7 +1407,7 @@ queries:
     queryLanguage: cypher
     inputs:
       - sensors
-    auto_start: true
+    autoStart: true
     enableBootstrap: true
 
   - name: cross-source
@@ -1457,19 +1457,29 @@ let core = builder.with_components(components).build().await?;
 ```
 
 This excerpt uses in-memory indexes. Register the index providers that queries
-name in their `storage_backend` with `with_index_provider`; configuration does
+name in their `storageBackend` with `with_index_provider`; configuration does
 not construct providers. The three sources must use the names referenced in
 the YAML above. The query factory is supplied explicitly; there is no engine
 selector. See the [ComputationGraph configuration reference](docs/computation-graph-configuration.md).
 
 ### `DrasiLibConfig` Fields
 
-| Field | Type | Default |
-|-------|------|---------|
-| `id` | `String` | UUID |
-| `priority_queue_capacity` | `Option<usize>` | `10,000` |
-| `dispatch_buffer_capacity` | `Option<usize>` | `1,000` |
-| `queries` | `Vec<QueryConfig>` | `[]` |
+Keys are camelCase and unknown keys are refused. Durations are milliseconds.
+
+| Field | YAML Key | Type | Default |
+|-------|----------|------|---------|
+| `id` | `id` | `String` | `drasi-lib` |
+| `allow_external_component_ids` | `allowExternalComponentIds` | `bool` | `false` |
+| `priority_queue_capacity` | `priorityQueueCapacity` | `Option<usize>` | `10,000` |
+| `dispatch_buffer_capacity` | `dispatchBufferCapacity` | `Option<usize>` | `1,000` |
+| `activation_timeout_ms` | `activationTimeoutMs` | `Option<u64>` | `300000` |
+| `startup_timeout_ms` | `startupTimeoutMs` | `Option<u64>` | `600000` |
+| `shutdown_timeout_ms` | `shutdownTimeoutMs` | `Option<u64>` | `60000` |
+| `construction_timeout_ms` | `constructionTimeoutMs` | `Option<u64>` | `5000` |
+| `resource_construction_timeout_ms` | `resourceConstructionTimeoutMs` | `Option<u64>` | `30000` |
+| `cleanup_timeout_ms` | `cleanupTimeoutMs` | `Option<u64>` | `5000` |
+| `feedback_shutdown` | `feedbackShutdown` | `bool` | `false` |
+| `queries` | `queries` | `Vec<QueryConfig>` | `[]` |
 
 ### `QueryConfig` Fields
 
@@ -1482,16 +1492,17 @@ selector. See the [ComputationGraph configuration reference](docs/computation-gr
 | `inputs` | `inputs` | `Vec<QueryInputConfig>` (a component name or `{component, port, nodes, relations, pipeline}`) | `[]` |
 | `result` | `result` | `QueryResultConfig` (`{label}`) | `{}` |
 | `middleware` | `middleware` | `Vec<SourceMiddlewareConfig>` | `[]` |
-| `auto_start` | `auto_start` | `bool` | `true` |
+| `auto_start` | `autoStart` | `bool` | `true` |
 | `enable_bootstrap` | `enableBootstrap` | `bool` | `true` |
 | `joins` | `joins` | `Option<Vec<QueryJoinConfig>>` | `None` |
-| `priority_queue_capacity` | `priority_queue_capacity` | `Option<usize>` | Instance default, otherwise `10,000` |
-| `dispatch_buffer_capacity` | `dispatch_buffer_capacity` | `Option<usize>` | Instance default, otherwise `1,000` |
-| `dispatch_mode` | `dispatch_mode` | `Option<DispatchMode>` | `Channel` |
-| `storage_backend` | `storage_backend` | `Option<StorageBackendRef>` | Instance default, otherwise in-memory |
+| `priority_queue_capacity` | `priorityQueueCapacity` | `Option<usize>` | Instance default, otherwise `10,000` |
+| `dispatch_buffer_capacity` | `dispatchBufferCapacity` | `Option<usize>` | Instance default, otherwise `1,000` |
+| `dispatch_mode` | `dispatchMode` | `Option<DispatchMode>` (`channel` or `broadcast`) | `channel` |
+| `storage_backend` | `storageBackend` | `Option<StorageBackendRef>` | Instance default, otherwise in-memory |
 | `outbox_capacity` | `outboxCapacity` | `usize` | `1,000` |
-| `bootstrap_timeout_secs` | `bootstrapTimeoutSecs` | `u64` | `300` |
-| `recovery_policy` | `recoveryPolicy` | `Option<RecoveryPolicy>` | `Strict` (via global default) |
+| `bootstrap_timeout_ms` | `bootstrapTimeoutMs` | `u64` (milliseconds) | `300000` |
+| `recovery_policy` | `recoveryPolicy` | `Option<RecoveryPolicy>` | `strict` (via global default) |
+| `bootstrap_provider` | `bootstrapProvider` | `Option<ComponentReference>` | `None` |
 
 ---
 

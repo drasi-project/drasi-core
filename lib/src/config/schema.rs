@@ -72,7 +72,7 @@ use drasi_core::models::SourceMiddlewareConfig;
 ///   - name: my_query
 ///     query: "MATCH (n) RETURN n"
 ///     inputs: [data_source]
-///     dispatch_mode: broadcast  # or channel (default)
+///     dispatchMode: broadcast  # or channel (default)
 /// ```
 ///
 /// ```no_run
@@ -96,7 +96,7 @@ use drasi_core::models::SourceMiddlewareConfig;
 /// # }
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "camelCase")]
 pub enum DispatchMode {
     /// Broadcast mode: single channel with multiple receivers (1-to-N fanout)
     Broadcast,
@@ -172,20 +172,24 @@ pub enum QueryLanguage {
 ///
 /// A typical configuration has these sections:
 ///
-/// 1. **id**: Unique instance identifier (optional; deserialization defaults to a
-///    random UUID, the builder to `drasi-lib`)
-/// 2. **priority_queue_capacity**: Default capacity of query input queues (optional)
-/// 3. **dispatch_buffer_capacity**: Default capacity of query result buffers (optional)
-/// 4. the timeouts, in seconds (optional)
+/// 1. **id**: Instance identifier (optional; default `drasi-lib`, as for the
+///    builder)
+/// 2. **priorityQueueCapacity**: Default capacity of query input queues (optional)
+/// 3. **dispatchBufferCapacity**: Default capacity of query result buffers (optional)
+/// 4. the timeouts, in milliseconds (`activationTimeoutMs`, `startupTimeoutMs`,
+///    `shutdownTimeoutMs`, `constructionTimeoutMs`,
+///    `resourceConstructionTimeoutMs`, `cleanupTimeoutMs`; optional)
 /// 5. **queries**: Continuous queries to process data
+///
+/// Keys are camelCase; unknown keys are refused.
 ///
 /// # Capacity Settings
 ///
-/// - **priority_queue_capacity**: Default capacity of each query's timestamp-ordered
+/// - **priorityQueueCapacity**: Default capacity of each query's timestamp-ordered
 ///   input queue. Higher values buffer more events but consume more memory.
 ///   Default: 10000
 ///
-/// - **dispatch_buffer_capacity**: Default capacity of each query's result dispatch
+/// - **dispatchBufferCapacity**: Default capacity of each query's result dispatch
 ///   buffer. Higher values improve throughput under load but consume more memory.
 ///   Default: 1000
 ///
@@ -226,12 +230,13 @@ pub enum QueryLanguage {
 /// uniqueness of query IDs and names, and each query's declarations.
 /// Components are validated when they are added.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DrasiLibConfig {
-    /// Unique identifier for this DrasiLib instance (deserialization defaults to a random UUID).
-    #[serde(default = "default_id")]
+    /// Identifier of this DrasiLib instance (default: `drasi-lib`).
+    #[serde(default = "default_instance_id")]
     pub id: String,
     /// Permit caller-assigned UUIDs and preconstructed objects. Immutable after construction.
-    #[serde(default, rename = "allowExternalComponentIds")]
+    #[serde(default)]
     pub allow_external_component_ids: bool,
     /// Default input queue capacity of queries (default: 10000 if not specified).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -239,24 +244,28 @@ pub struct DrasiLibConfig {
     /// Default result dispatch buffer capacity of queries (default: 1000 if not specified).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dispatch_buffer_capacity: Option<usize>,
-    /// Per-component activation deadline in seconds (default: 300).
+    /// Per-component activation deadline in milliseconds (default: 300000).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub activation_timeout_secs: Option<u64>,
-    /// Overall startup deadline, including lifecycle admission and managed reconciliation (default: 600).
+    pub activation_timeout_ms: Option<u64>,
+    /// Overall startup deadline in milliseconds, including lifecycle admission
+    /// and managed reconciliation (default: 600000).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub startup_timeout_secs: Option<u64>,
-    /// Overall stop/shutdown deadline; unfinished work remains owned (default: 60).
+    pub startup_timeout_ms: Option<u64>,
+    /// Overall stop/shutdown deadline in milliseconds; unfinished work remains
+    /// owned (default: 60000).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shutdown_timeout_secs: Option<u64>,
-    /// Per-component construction/configuration deadline (default: 5).
+    pub shutdown_timeout_ms: Option<u64>,
+    /// Per-component construction/configuration deadline in milliseconds
+    /// (default: 5000).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub construction_timeout_secs: Option<u64>,
-    /// Per-resource construction deadline (default: 30).
+    pub construction_timeout_ms: Option<u64>,
+    /// Per-resource construction deadline in milliseconds (default: 30000).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub resource_construction_timeout_secs: Option<u64>,
-    /// Per-owner cleanup deadline, independent of the overall shutdown budget (default: 5).
+    pub resource_construction_timeout_ms: Option<u64>,
+    /// Per-owner cleanup deadline in milliseconds, independent of the overall
+    /// shutdown budget (default: 5000).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleanup_timeout_secs: Option<u64>,
+    pub cleanup_timeout_ms: Option<u64>,
     /// Coordinate a finite same-graph feedback drain before whole-graph stop.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub feedback_shutdown: bool,
@@ -268,16 +277,16 @@ pub struct DrasiLibConfig {
 impl Default for DrasiLibConfig {
     fn default() -> Self {
         Self {
-            id: default_id(),
+            id: default_instance_id(),
             allow_external_component_ids: false,
             priority_queue_capacity: None,
             dispatch_buffer_capacity: None,
-            activation_timeout_secs: None,
-            startup_timeout_secs: None,
-            shutdown_timeout_secs: None,
-            construction_timeout_secs: None,
-            resource_construction_timeout_secs: None,
-            cleanup_timeout_secs: None,
+            activation_timeout_ms: None,
+            startup_timeout_ms: None,
+            shutdown_timeout_ms: None,
+            construction_timeout_ms: None,
+            resource_construction_timeout_ms: None,
+            cleanup_timeout_ms: None,
             feedback_shutdown: false,
             queries: Vec::new(),
         }
@@ -290,13 +299,13 @@ macro_rules! query_configuration {
     ($(#[$meta:meta])* $name:ident, $input:ty { $($identity:tt)* }) => {
 $(#[$meta])*
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct $name {
     $($identity)*
     /// Query string (Cypher or GQL depending on query_language)
     pub query: String,
     /// Query language to use (default: Cypher)
-    #[serde(default, rename = "queryLanguage")]
+    #[serde(default)]
     pub query_language: QueryLanguage,
     /// Middleware configurations for this query
     #[serde(default)]
@@ -311,7 +320,7 @@ pub struct $name {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub joins: Option<Vec<QueryJoinConfig>>,
     /// Whether to enable bootstrap (default: true)
-    #[serde(default = "default_enable_bootstrap", rename = "enableBootstrap")]
+    #[serde(default = "default_enable_bootstrap")]
     pub enable_bootstrap: bool,
     /// Priority queue capacity for this query (default: server global, or 10000 if not specified)
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -329,25 +338,18 @@ pub struct $name {
     /// Recovery policy when a source cannot honor a requested resume position.
     /// `None` inherits the global default (itself defaulting to `Strict`).
     /// See [`RecoveryPolicy`].
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        rename = "recoveryPolicy"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovery_policy: Option<RecoveryPolicy>,
     /// Maximum number of recent QueryResult emissions retained in the outbox ring buffer.
     /// Reactions use this buffer for gap recovery via `fetch_outbox`.
     /// Default: 1000. Minimum: 1 (values below 1 are clamped to 1).
-    #[serde(default = "default_outbox_capacity", rename = "outboxCapacity")]
+    #[serde(default = "default_outbox_capacity")]
     pub outbox_capacity: usize,
-    /// Maximum time in seconds that `fetch_snapshot` / `fetch_outbox` will wait for
-    /// the query to finish bootstrapping before returning `FetchError::TimedOut`.
-    /// Default: 300 (5 minutes).
-    #[serde(
-        default = "default_bootstrap_timeout_secs",
-        rename = "bootstrapTimeoutSecs"
-    )]
-    pub bootstrap_timeout_secs: u64,
+    /// Maximum time in milliseconds that `fetch_snapshot` / `fetch_outbox` will
+    /// wait for the query to finish bootstrapping before returning
+    /// `FetchError::TimedOut`. Default: 300000 (5 minutes).
+    #[serde(default = "default_bootstrap_timeout_ms")]
+    pub bootstrap_timeout_ms: u64,
 }
     };
 }
@@ -377,7 +379,7 @@ query_configuration!(
 /// # Bootstrap Processing
 ///
 /// - **enableBootstrap**: Controls whether the query processes initial data (default: true)
-/// - **priority_queue_capacity**: Capacity of the live-event inbox during bootstrap
+/// - **priorityQueueCapacity**: Capacity of the live-event inbox during bootstrap
 ///
 /// During bootstrap, events are buffered to maintain ordering while initial data loads.
 /// After bootstrap completes, queries switch to incremental processing mode.
@@ -396,12 +398,16 @@ query_configuration!(
 /// - **queryLanguage**: Cypher or GQL (default: Cypher)
 /// - **inputs**: Ordered upstream components, each a name or an object with `component`, optional `port`, and optional label/pipeline mappings
 /// - **result**: Optional result options; `result.label` names published result nodes
-/// - **auto_start**: Start automatically (default: true)
+/// - **autoStart**: Start automatically (default: true)
 /// - **joins**: Optional synthetic join definitions
 /// - **enableBootstrap**: Process initial data (default: true)
-/// - **priority_queue_capacity**: Out-of-order event queue size (overrides global)
-/// - **dispatch_buffer_capacity**: Output buffer size (overrides global)
-/// - **dispatch_mode**: Broadcast or Channel routing
+/// - **priorityQueueCapacity**: Out-of-order event queue size (overrides global)
+/// - **dispatchBufferCapacity**: Output buffer size (overrides global)
+/// - **dispatchMode**: `broadcast` or `channel` routing
+/// - **storageBackend**, **recoveryPolicy**, **outboxCapacity**,
+///   **bootstrapTimeoutMs** (milliseconds) and **bootstrapProvider**: see the fields
+///
+/// Keys are camelCase; unknown keys are refused.
 ///
 /// # Examples
 ///
@@ -414,7 +420,7 @@ query_configuration!(
 ///     queryLanguage: cypher  # Optional, this is default
 ///     inputs:
 ///       - orders_db
-///     auto_start: true
+///     autoStart: true
 ///     enableBootstrap: true
 /// ```
 ///
@@ -460,8 +466,8 @@ query_configuration!(
 ///     query: "MATCH (n:Event) WHERE n.timestamp > timestamp() - 60000 RETURN n"
 ///     inputs:
 ///       - event_stream
-///     priority_queue_capacity: 100000  # Large queue for many out-of-order events
-///     dispatch_buffer_capacity: 10000  # Large output buffer
+///     priorityQueueCapacity: 100000  # Large queue for many out-of-order events
+///     dispatchBufferCapacity: 10000  # Large output buffer
 /// ```
 ///
 /// ## GQL Query
@@ -488,11 +494,7 @@ QueryConfig, QueryInputConfig {
     pub auto_start: bool,
     /// Local bootstrap provider component. When set, the query bootstraps only
     /// from this provider and never asks its inputs. Requires enabled bootstrap.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        rename = "bootstrapProvider"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bootstrap_provider: Option<ComponentReference>,
 });
 
@@ -510,11 +512,7 @@ AssignedQueryConfig, QueryInputConfig {
     pub auto_start: bool,
     /// Local bootstrap provider component. When set, the query bootstraps only
     /// from this provider and never asks its inputs. Requires enabled bootstrap.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        rename = "bootstrapProvider"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bootstrap_provider: Option<ComponentReference>,
 });
 
@@ -523,11 +521,7 @@ query_configuration!(
 QuerySettings, QueryInputConfig {
     /// Local bootstrap provider component. When set, the query bootstraps only
     /// from this provider and never asks its inputs. Requires enabled bootstrap.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        rename = "bootstrapProvider"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bootstrap_provider: Option<ComponentReference>,
 });
 
@@ -541,11 +535,7 @@ ResolvedQueryConfig, drasi_contracts::QueryInputConfig {
     #[serde(default)]
     pub source_transactions: Option<drasi_contracts::SourceTransactionLimits>,
     /// Local bootstrap provider component.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        rename = "bootstrapProvider"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bootstrap_provider: Option<ComponentId>,
 });
 
@@ -568,7 +558,7 @@ macro_rules! query_configuration_methods {
                     storage_backend: self.storage_backend,
                     recovery_policy: self.recovery_policy,
                     outbox_capacity: self.outbox_capacity,
-                    bootstrap_timeout_secs: self.bootstrap_timeout_secs,
+                    bootstrap_timeout_ms: self.bootstrap_timeout_ms,
                     bootstrap_provider: self.bootstrap_provider,
                 }
             }
@@ -666,7 +656,7 @@ impl QuerySettings {
             storage_backend: self.storage_backend,
             recovery_policy: self.recovery_policy,
             outbox_capacity: self.outbox_capacity,
-            bootstrap_timeout_secs: self.bootstrap_timeout_secs,
+            bootstrap_timeout_ms: self.bootstrap_timeout_ms,
             bootstrap_provider: self.bootstrap_provider,
         }
     }
@@ -696,7 +686,7 @@ impl AssignedQueryConfig {
             storage_backend: self.storage_backend,
             recovery_policy: self.recovery_policy,
             outbox_capacity: self.outbox_capacity,
-            bootstrap_timeout_secs: self.bootstrap_timeout_secs,
+            bootstrap_timeout_ms: self.bootstrap_timeout_ms,
             bootstrap_provider: self
                 .bootstrap_provider
                 .as_ref()
@@ -729,7 +719,7 @@ impl AssignedQueryConfig {
             storage_backend: self.storage_backend,
             recovery_policy: self.recovery_policy,
             outbox_capacity: self.outbox_capacity,
-            bootstrap_timeout_secs: self.bootstrap_timeout_secs,
+            bootstrap_timeout_ms: self.bootstrap_timeout_ms,
             bootstrap_provider: self.bootstrap_provider,
         }
     }
@@ -769,7 +759,7 @@ impl ResolvedQueryConfig {
             storage_backend: self.storage_backend,
             recovery_policy: self.recovery_policy,
             outbox_capacity: self.outbox_capacity,
-            bootstrap_timeout_secs: self.bootstrap_timeout_secs,
+            bootstrap_timeout_ms: self.bootstrap_timeout_ms,
             bootstrap_provider: self.bootstrap_provider.map(ComponentReference::by_id),
         }
     }
@@ -794,21 +784,21 @@ impl DrasiLibConfig {
 
     fn check(&self) -> Result<()> {
         for (name, value) in [
-            ("activation_timeout_secs", self.activation_timeout_secs),
-            ("startup_timeout_secs", self.startup_timeout_secs),
-            ("shutdown_timeout_secs", self.shutdown_timeout_secs),
-            ("construction_timeout_secs", self.construction_timeout_secs),
+            ("activationTimeoutMs", self.activation_timeout_ms),
+            ("startupTimeoutMs", self.startup_timeout_ms),
+            ("shutdownTimeoutMs", self.shutdown_timeout_ms),
+            ("constructionTimeoutMs", self.construction_timeout_ms),
             (
-                "resource_construction_timeout_secs",
-                self.resource_construction_timeout_secs,
+                "resourceConstructionTimeoutMs",
+                self.resource_construction_timeout_ms,
             ),
-            ("cleanup_timeout_secs", self.cleanup_timeout_secs),
+            ("cleanupTimeoutMs", self.cleanup_timeout_ms),
         ] {
-            if let Some(seconds) = value {
+            if let Some(milliseconds) = value {
                 anyhow::ensure!(
-                    seconds > 0
+                    milliseconds > 0
                         && std::time::Instant::now()
-                            .checked_add(std::time::Duration::from_secs(seconds))
+                            .checked_add(std::time::Duration::from_millis(milliseconds))
                             .is_some(),
                     "{name} must be positive and representable"
                 );
@@ -836,8 +826,10 @@ impl DrasiLibConfig {
     }
 }
 
-fn default_id() -> String {
-    uuid::Uuid::new_v4().to_string()
+/// The default instance identifier, `drasi-lib`, for a deserialized
+/// configuration and the builder alike.
+pub(crate) fn default_instance_id() -> String {
+    "drasi-lib".to_string()
 }
 
 fn default_auto_start() -> bool {
@@ -852,8 +844,8 @@ fn default_outbox_capacity() -> usize {
     crate::query_results::DEFAULT_OUTBOX_CAPACITY
 }
 
-fn default_bootstrap_timeout_secs() -> u64 {
-    300
+fn default_bootstrap_timeout_ms() -> u64 {
+    300_000
 }
 
 #[cfg(test)]

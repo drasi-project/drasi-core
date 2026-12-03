@@ -133,12 +133,12 @@ pub struct DrasiLibBuilder {
     server_id: Option<String>,
     priority_queue_capacity: Option<usize>,
     dispatch_buffer_capacity: Option<usize>,
-    activation_timeout_secs: Option<u64>,
-    startup_timeout_secs: Option<u64>,
-    shutdown_timeout_secs: Option<u64>,
-    construction_timeout_secs: Option<u64>,
-    resource_construction_timeout_secs: Option<u64>,
-    cleanup_timeout_secs: Option<u64>,
+    activation_timeout_ms: Option<u64>,
+    startup_timeout_ms: Option<u64>,
+    shutdown_timeout_ms: Option<u64>,
+    construction_timeout_ms: Option<u64>,
+    resource_construction_timeout_ms: Option<u64>,
+    cleanup_timeout_ms: Option<u64>,
     feedback_shutdown: bool,
     query_configs: Vec<QueryConfig>,
     query_factory: Option<Arc<dyn crate::graph::ComponentFactory>>,
@@ -254,12 +254,12 @@ impl DrasiLibBuilder {
             server_id: None,
             priority_queue_capacity: None,
             dispatch_buffer_capacity: None,
-            activation_timeout_secs: None,
-            startup_timeout_secs: None,
-            shutdown_timeout_secs: None,
-            construction_timeout_secs: None,
-            resource_construction_timeout_secs: None,
-            cleanup_timeout_secs: None,
+            activation_timeout_ms: None,
+            startup_timeout_ms: None,
+            shutdown_timeout_ms: None,
+            construction_timeout_ms: None,
+            resource_construction_timeout_ms: None,
+            cleanup_timeout_ms: None,
             feedback_shutdown: false,
             query_configs: Vec::new(),
             query_factory: None,
@@ -422,56 +422,56 @@ impl DrasiLibBuilder {
     }
 
     /// Sets the deadline of each component's activation, including input,
-    /// start and output binding, in seconds.
+    /// start and output binding, in milliseconds.
     ///
-    /// Default: 300 seconds. Zero or an unrepresentable deadline fails `build`,
-    /// as for every timeout setting.
-    pub fn with_activation_timeout_secs(mut self, seconds: u64) -> Self {
-        self.activation_timeout_secs = Some(seconds);
+    /// Default: 300000 (5 minutes). Zero or an unrepresentable deadline fails
+    /// `build`, as for every timeout setting.
+    pub fn with_activation_timeout_ms(mut self, milliseconds: u64) -> Self {
+        self.activation_timeout_ms = Some(milliseconds);
         self
     }
 
     /// Sets the deadline of the whole instance startup, including managed
-    /// reconciliation, in seconds.
+    /// reconciliation, in milliseconds.
     ///
-    /// Default: 600 seconds.
-    pub fn with_startup_timeout_secs(mut self, seconds: u64) -> Self {
-        self.startup_timeout_secs = Some(seconds);
+    /// Default: 600000 (10 minutes).
+    pub fn with_startup_timeout_ms(mut self, milliseconds: u64) -> Self {
+        self.startup_timeout_ms = Some(milliseconds);
         self
     }
 
-    /// Sets the deadline of instance stop and shutdown, in seconds.
+    /// Sets the deadline of instance stop and shutdown, in milliseconds.
     ///
     /// An expired deadline does not abandon unfinished work; it stays owned
-    /// for a retry. Default: 60 seconds.
-    pub fn with_shutdown_timeout_secs(mut self, seconds: u64) -> Self {
-        self.shutdown_timeout_secs = Some(seconds);
+    /// for a retry. Default: 60000 (1 minute).
+    pub fn with_shutdown_timeout_ms(mut self, milliseconds: u64) -> Self {
+        self.shutdown_timeout_ms = Some(milliseconds);
         self
     }
 
     /// Sets the deadline of each component construction or configuration
-    /// callback, in seconds.
+    /// callback, in milliseconds.
     ///
-    /// Default: 5 seconds.
-    pub fn with_construction_timeout_secs(mut self, seconds: u64) -> Self {
-        self.construction_timeout_secs = Some(seconds);
+    /// Default: 5000 (5 seconds).
+    pub fn with_construction_timeout_ms(mut self, milliseconds: u64) -> Self {
+        self.construction_timeout_ms = Some(milliseconds);
         self
     }
 
-    /// Sets the deadline of each resource constructor, in seconds.
+    /// Sets the deadline of each resource constructor, in milliseconds.
     ///
-    /// Default: 30 seconds.
-    pub fn with_resource_construction_timeout_secs(mut self, seconds: u64) -> Self {
-        self.resource_construction_timeout_secs = Some(seconds);
+    /// Default: 30000 (30 seconds).
+    pub fn with_resource_construction_timeout_ms(mut self, milliseconds: u64) -> Self {
+        self.resource_construction_timeout_ms = Some(milliseconds);
         self
     }
 
-    /// Sets the deadline of each owner's cleanup, in seconds, separately from
-    /// the total shutdown deadline.
+    /// Sets the deadline of each owner's cleanup, in milliseconds, separately
+    /// from the total shutdown deadline.
     ///
-    /// Default: 5 seconds.
-    pub fn with_cleanup_timeout_secs(mut self, seconds: u64) -> Self {
-        self.cleanup_timeout_secs = Some(seconds);
+    /// Default: 5000 (5 seconds).
+    pub fn with_cleanup_timeout_ms(mut self, milliseconds: u64) -> Self {
+        self.cleanup_timeout_ms = Some(milliseconds);
         self
     }
 
@@ -582,16 +582,18 @@ impl DrasiLibBuilder {
         };
         // Build the configuration
         let config = DrasiLibConfig {
-            id: self.server_id.unwrap_or_else(|| "drasi-lib".to_string()),
+            id: self
+                .server_id
+                .unwrap_or_else(crate::config::schema::default_instance_id),
             allow_external_component_ids: self.allow_external_component_ids,
             priority_queue_capacity: self.priority_queue_capacity,
             dispatch_buffer_capacity: self.dispatch_buffer_capacity,
-            activation_timeout_secs: self.activation_timeout_secs,
-            startup_timeout_secs: self.startup_timeout_secs,
-            shutdown_timeout_secs: self.shutdown_timeout_secs,
-            construction_timeout_secs: self.construction_timeout_secs,
-            resource_construction_timeout_secs: self.resource_construction_timeout_secs,
-            cleanup_timeout_secs: self.cleanup_timeout_secs,
+            activation_timeout_ms: self.activation_timeout_ms,
+            startup_timeout_ms: self.startup_timeout_ms,
+            shutdown_timeout_ms: self.shutdown_timeout_ms,
+            construction_timeout_ms: self.construction_timeout_ms,
+            resource_construction_timeout_ms: self.resource_construction_timeout_ms,
+            cleanup_timeout_ms: self.cleanup_timeout_ms,
             feedback_shutdown: self.feedback_shutdown,
             queries: self.query_configs.clone(),
         };
@@ -686,7 +688,7 @@ pub struct Query {
     storage_backend: Option<crate::indexes::StorageBackendRef>,
     recovery_policy: Option<crate::RecoveryPolicy>,
     outbox_capacity: usize,
-    bootstrap_timeout_secs: u64,
+    bootstrap_timeout_ms: u64,
     bootstrap_provider: Option<crate::config::ComponentReference>,
 }
 
@@ -710,7 +712,7 @@ impl Query {
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: crate::query_results::DEFAULT_OUTBOX_CAPACITY,
-            bootstrap_timeout_secs: 300,
+            bootstrap_timeout_ms: 300_000,
             bootstrap_provider: None,
         }
     }
@@ -734,7 +736,7 @@ impl Query {
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: crate::query_results::DEFAULT_OUTBOX_CAPACITY,
-            bootstrap_timeout_secs: 300,
+            bootstrap_timeout_ms: 300_000,
             bootstrap_provider: None,
         }
     }
@@ -899,13 +901,15 @@ impl Query {
         self
     }
 
-    /// Sets how long snapshot and outbox reads wait for bootstrap, in seconds.
+    /// Sets how long snapshot and outbox reads wait for bootstrap, in
+    /// milliseconds.
     ///
     /// `fetch_snapshot` and `fetch_outbox` return
     /// [`FetchError::TimedOut`](crate::query_results::FetchError::TimedOut)
-    /// when the query has not finished bootstrapping in time. Default: 300.
-    pub fn with_bootstrap_timeout_secs(mut self, secs: u64) -> Self {
-        self.bootstrap_timeout_secs = secs;
+    /// when the query has not finished bootstrapping in time. Default: 300000
+    /// (5 minutes).
+    pub fn with_bootstrap_timeout_ms(mut self, milliseconds: u64) -> Self {
+        self.bootstrap_timeout_ms = milliseconds;
         self
     }
 
@@ -932,7 +936,7 @@ impl Query {
             storage_backend: self.storage_backend,
             recovery_policy: self.recovery_policy,
             outbox_capacity: self.outbox_capacity,
-            bootstrap_timeout_secs: self.bootstrap_timeout_secs,
+            bootstrap_timeout_ms: self.bootstrap_timeout_ms,
             bootstrap_provider: self.bootstrap_provider,
         })
     }

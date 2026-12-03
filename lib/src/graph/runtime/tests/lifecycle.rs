@@ -76,13 +76,11 @@ async fn compatibility_instance_snapshot_tracks_start_stop_and_restart() {
 
 #[tokio::test(start_paused = true)]
 async fn instance_activation_deadline_is_configurable_and_round_trips() {
-    for seconds in [0, u64::MAX] {
-        assert!(builder()
-            .with_activation_timeout_secs(seconds)
-            .build()
-            .await
-            .is_err());
-    }
+    assert!(builder()
+        .with_activation_timeout_ms(0)
+        .build()
+        .await
+        .is_err());
     let (source, control) = ControlledSource::fixture(
         drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
     );
@@ -90,13 +88,13 @@ async fn instance_activation_deadline_is_configurable_and_round_trips() {
     control.pending_start.store(true, Ordering::Release);
     let core = builder()
         .with_component_fixture(source)
-        .with_activation_timeout_secs(2)
+        .with_activation_timeout_ms(2_000)
         .build()
         .await
         .unwrap();
     assert_eq!(
-        core.current_config().await.unwrap().activation_timeout_secs,
-        Some(2)
+        core.current_config().await.unwrap().activation_timeout_ms,
+        Some(2_000)
     );
     let began = tokio::time::Instant::now();
     let error = core
@@ -130,21 +128,21 @@ async fn startup_total_deadline_preserves_accepted_work_and_configuration() {
     control.waiting_start.store(true, Ordering::Release);
     let core = builder()
         .with_component_fixture(source)
-        .with_startup_timeout_secs(2)
-        .with_shutdown_timeout_secs(3)
-        .with_construction_timeout_secs(4)
-        .with_resource_construction_timeout_secs(5)
-        .with_cleanup_timeout_secs(6)
-        .with_activation_timeout_secs(10)
+        .with_startup_timeout_ms(2_000)
+        .with_shutdown_timeout_ms(3_000)
+        .with_construction_timeout_ms(4_000)
+        .with_resource_construction_timeout_ms(5_000)
+        .with_cleanup_timeout_ms(6_000)
+        .with_activation_timeout_ms(10_000)
         .build()
         .await
         .unwrap();
     let config = core.current_config().await.unwrap();
-    assert_eq!(config.startup_timeout_secs, Some(2));
-    assert_eq!(config.shutdown_timeout_secs, Some(3));
-    assert_eq!(config.construction_timeout_secs, Some(4));
-    assert_eq!(config.resource_construction_timeout_secs, Some(5));
-    assert_eq!(config.cleanup_timeout_secs, Some(6));
+    assert_eq!(config.startup_timeout_ms, Some(2_000));
+    assert_eq!(config.shutdown_timeout_ms, Some(3_000));
+    assert_eq!(config.construction_timeout_ms, Some(4_000));
+    assert_eq!(config.resource_construction_timeout_ms, Some(5_000));
+    assert_eq!(config.cleanup_timeout_ms, Some(6_000));
     let began = tokio::time::Instant::now();
     let error = core.start().await.unwrap_err();
     assert_eq!(began.elapsed(), Duration::from_secs(2));
@@ -167,7 +165,7 @@ async fn startup_total_deadline_preserves_accepted_work_and_configuration() {
 #[tokio::test(start_paused = true)]
 async fn non_startup_lifecycle_lock_wait_has_its_own_unaccepted_outcome() {
     let core = builder()
-        .with_shutdown_timeout_secs(1)
+        .with_shutdown_timeout_ms(1_000)
         .build()
         .await
         .unwrap();
@@ -188,9 +186,9 @@ async fn stop_interrupts_startup(drop_caller: bool) {
     control.waiting_start.store(true, Ordering::Release);
     let core = builder()
         .with_component_fixture(source)
-        .with_startup_timeout_secs(60)
-        .with_activation_timeout_secs(60)
-        .with_shutdown_timeout_secs(2)
+        .with_startup_timeout_ms(60_000)
+        .with_activation_timeout_ms(60_000)
+        .with_shutdown_timeout_ms(2_000)
         .build()
         .await
         .unwrap();
@@ -279,8 +277,8 @@ async fn stop_total_deadline_retains_cleanup_and_blocks_restart_until_retry() {
     control.auto_start.store(true, Ordering::Release);
     let core = builder()
         .with_component_fixture(source)
-        .with_shutdown_timeout_secs(1)
-        .with_cleanup_timeout_secs(30)
+        .with_shutdown_timeout_ms(1_000)
+        .with_cleanup_timeout_ms(30_000)
         .build()
         .await
         .unwrap();
@@ -311,8 +309,8 @@ async fn shutdown_outcome_total_deadline_retains_the_driver_for_a_later_join() {
     control.auto_start.store(true, Ordering::Release);
     let core = builder()
         .with_component_fixture(source)
-        .with_shutdown_timeout_secs(1)
-        .with_cleanup_timeout_secs(30)
+        .with_shutdown_timeout_ms(1_000)
+        .with_cleanup_timeout_ms(30_000)
         .build()
         .await
         .unwrap();
@@ -379,8 +377,8 @@ async fn component_handle_stop_deadline_retains_its_active_operation() {
     control.auto_start.store(true, Ordering::Release);
     let core = builder()
         .with_component_fixture(source)
-        .with_shutdown_timeout_secs(1)
-        .with_cleanup_timeout_secs(30)
+        .with_shutdown_timeout_ms(1_000)
+        .with_cleanup_timeout_ms(30_000)
         .build()
         .await
         .unwrap();

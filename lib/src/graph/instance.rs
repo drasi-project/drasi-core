@@ -1214,7 +1214,7 @@ mod tests {
 
     async fn shutdown_outcome_joins_failed_graph_driver() -> anyhow::Result<()> {
         let core = crate::DrasiLib::builder()
-            .with_shutdown_timeout_secs(2)
+            .with_shutdown_timeout_ms(2_000)
             .build()
             .await?;
         let entry = core.instance_graph.entry.lock().unwrap().clone().unwrap();

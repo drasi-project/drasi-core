@@ -1043,8 +1043,8 @@ async fn instance_stop_retains_pending_managed_construction(
     factories.register(Arc::new(factory))?;
     let core = lib_integration_tests::query_builder()
         .with_component_factories(factories)
-        .with_construction_timeout_secs(60)
-        .with_shutdown_timeout_secs(2)
+        .with_construction_timeout_ms(60_000)
+        .with_shutdown_timeout_ms(2_000)
         .build()
         .await?;
     core.start().await?;
@@ -1132,7 +1132,7 @@ async fn instance_start_joins_managed_activation() -> Result<()> {
     factories.register(Arc::new(factory))?;
     let core = lib_integration_tests::query_builder()
         .with_component_factories(factories)
-        .with_startup_timeout_secs(3)
+        .with_startup_timeout_ms(3_000)
         .build()
         .await?;
     core.apply_desired_state(0, "create", desired(&[("held", 11, false)]))

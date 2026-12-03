@@ -136,7 +136,7 @@ impl GraphQuery {
         operation: impl std::future::Future<Output = Result<T, FetchError>>,
     ) -> Result<T, FetchError> {
         tokio::time::timeout(
-            Duration::from_secs(self.config.bootstrap_timeout_secs),
+            Duration::from_millis(self.config.bootstrap_timeout_ms),
             self.guard_read(operation),
         )
         .await
@@ -241,7 +241,7 @@ impl Query for GraphQuery {
                     status: self.status_now(),
                 }
             })?;
-            api.snapshot(Duration::from_secs(self.config.bootstrap_timeout_secs))
+            api.snapshot(Duration::from_millis(self.config.bootstrap_timeout_ms))
                 .await
                 .map_err(|error| {
                     log::warn!("Query snapshot failed: {error:#}");
@@ -269,7 +269,7 @@ impl Query for GraphQuery {
             })?;
             api.outbox(
                 after,
-                Duration::from_secs(self.config.bootstrap_timeout_secs),
+                Duration::from_millis(self.config.bootstrap_timeout_ms),
             )
             .await
         })

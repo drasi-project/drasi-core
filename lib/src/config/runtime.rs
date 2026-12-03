@@ -262,19 +262,19 @@ pub struct RuntimeConfig {
     pub global_priority_queue_capacity: Option<usize>,
     /// Original global dispatch buffer capacity (before applying to queries)
     pub global_dispatch_buffer_capacity: Option<usize>,
-    /// Per-component activation deadline in seconds, if set; `None` keeps the
-    /// default (300) and stays omitted in snapshots.
-    pub activation_timeout_secs: Option<u64>,
-    /// Instance startup deadline in seconds, if set (default 600).
-    pub startup_timeout_secs: Option<u64>,
-    /// Instance stop and shutdown deadline in seconds, if set (default 60).
-    pub shutdown_timeout_secs: Option<u64>,
-    /// Per-component construction deadline in seconds, if set (default 5).
-    pub construction_timeout_secs: Option<u64>,
-    /// Per-resource construction deadline in seconds, if set (default 30).
-    pub resource_construction_timeout_secs: Option<u64>,
-    /// Per-owner cleanup deadline in seconds, if set (default 5).
-    pub cleanup_timeout_secs: Option<u64>,
+    /// Per-component activation deadline in milliseconds, if set; `None` keeps
+    /// the default (300000) and stays omitted in snapshots.
+    pub activation_timeout_ms: Option<u64>,
+    /// Instance startup deadline in milliseconds, if set (default 600000).
+    pub startup_timeout_ms: Option<u64>,
+    /// Instance stop and shutdown deadline in milliseconds, if set (default 60000).
+    pub shutdown_timeout_ms: Option<u64>,
+    /// Per-component construction deadline in milliseconds, if set (default 5000).
+    pub construction_timeout_ms: Option<u64>,
+    /// Per-resource construction deadline in milliseconds, if set (default 30000).
+    pub resource_construction_timeout_ms: Option<u64>,
+    /// Per-owner cleanup deadline in milliseconds, if set (default 5000).
+    pub cleanup_timeout_ms: Option<u64>,
     /// Opt-in same-graph feedback drain at whole-graph stop.
     pub feedback_shutdown: bool,
     /// Global default recovery policy for all queries.
@@ -297,15 +297,15 @@ impl std::fmt::Debug for RuntimeConfig {
                 "global_dispatch_buffer_capacity",
                 &self.global_dispatch_buffer_capacity,
             )
-            .field("activation_timeout_secs", &self.activation_timeout_secs)
-            .field("startup_timeout_secs", &self.startup_timeout_secs)
-            .field("shutdown_timeout_secs", &self.shutdown_timeout_secs)
-            .field("construction_timeout_secs", &self.construction_timeout_secs)
+            .field("activation_timeout_ms", &self.activation_timeout_ms)
+            .field("startup_timeout_ms", &self.startup_timeout_ms)
+            .field("shutdown_timeout_ms", &self.shutdown_timeout_ms)
+            .field("construction_timeout_ms", &self.construction_timeout_ms)
             .field(
-                "resource_construction_timeout_secs",
-                &self.resource_construction_timeout_secs,
+                "resource_construction_timeout_ms",
+                &self.resource_construction_timeout_ms,
             )
-            .field("cleanup_timeout_secs", &self.cleanup_timeout_secs)
+            .field("cleanup_timeout_ms", &self.cleanup_timeout_ms)
             .field("feedback_shutdown", &self.feedback_shutdown)
             .field("default_recovery_policy", &self.default_recovery_policy)
             .finish()
@@ -352,12 +352,12 @@ impl RuntimeConfig {
             queries,
             global_priority_queue_capacity,
             global_dispatch_buffer_capacity,
-            activation_timeout_secs: config.activation_timeout_secs,
-            startup_timeout_secs: config.startup_timeout_secs,
-            shutdown_timeout_secs: config.shutdown_timeout_secs,
-            construction_timeout_secs: config.construction_timeout_secs,
-            resource_construction_timeout_secs: config.resource_construction_timeout_secs,
-            cleanup_timeout_secs: config.cleanup_timeout_secs,
+            activation_timeout_ms: config.activation_timeout_ms,
+            startup_timeout_ms: config.startup_timeout_ms,
+            shutdown_timeout_ms: config.shutdown_timeout_ms,
+            construction_timeout_ms: config.construction_timeout_ms,
+            resource_construction_timeout_ms: config.resource_construction_timeout_ms,
+            cleanup_timeout_ms: config.cleanup_timeout_ms,
             feedback_shutdown: config.feedback_shutdown,
             default_recovery_policy,
         }

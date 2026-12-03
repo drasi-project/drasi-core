@@ -371,11 +371,11 @@ async fn instance(
     factories.register(Arc::new(RegisteredFactory(factory.clone())))?;
     let mut builder = DrasiLib::builder()
         .with_id("managed-update-fixture")
-        .with_startup_timeout_secs(5)
-        .with_shutdown_timeout_secs(5)
-        .with_construction_timeout_secs(2)
-        .with_activation_timeout_secs(2)
-        .with_cleanup_timeout_secs(2)
+        .with_startup_timeout_ms(5_000)
+        .with_shutdown_timeout_ms(5_000)
+        .with_construction_timeout_ms(2_000)
+        .with_activation_timeout_ms(2_000)
+        .with_cleanup_timeout_ms(2_000)
         .with_component_factories(factories);
     if let Some(store) = store {
         builder = builder.with_configuration_store(Arc::new(Provider(store)));

@@ -69,7 +69,7 @@ mod query_api_tests {
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 1000,
-            bootstrap_timeout_secs: 300,
+            bootstrap_timeout_ms: 300_000,
             result: Default::default(),
             bootstrap_provider: None,
         }
@@ -106,7 +106,7 @@ mod query_api_tests {
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 1000,
-            bootstrap_timeout_secs: 300,
+            bootstrap_timeout_ms: 300_000,
             result: Default::default(),
             bootstrap_provider: None,
         }
@@ -914,7 +914,7 @@ mod query_core_tests {
                 storage_backend: None,
                 recovery_policy: None,
                 outbox_capacity: 1000,
-                bootstrap_timeout_secs: 300,
+                bootstrap_timeout_ms: 300_000,
                 result: Default::default(),
                 bootstrap_provider: None,
             };
@@ -942,7 +942,7 @@ mod query_core_tests {
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 1000,
-            bootstrap_timeout_secs: 300,
+            bootstrap_timeout_ms: 300_000,
             result: Default::default(),
             bootstrap_provider: None,
         };
@@ -1005,7 +1005,7 @@ mod output_state_integration_tests {
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 1000,
-            bootstrap_timeout_secs: 300,
+            bootstrap_timeout_ms: 300_000,
             result: Default::default(),
             bootstrap_provider: None,
         }
@@ -1156,7 +1156,7 @@ mod output_state_integration_tests {
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 2, // Very small — will evict quickly
-            bootstrap_timeout_secs: 300,
+            bootstrap_timeout_ms: 300_000,
             result: Default::default(),
             bootstrap_provider: None,
         };
@@ -1327,7 +1327,7 @@ mod output_state_integration_tests {
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 100,
-            bootstrap_timeout_secs: 300,
+            bootstrap_timeout_ms: 300_000,
             result: Default::default(),
             bootstrap_provider: None,
         };

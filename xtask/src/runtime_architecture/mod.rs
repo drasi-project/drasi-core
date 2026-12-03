@@ -2066,7 +2066,7 @@ mod tests {
                 ("storage_backend", "Option < StorageBackendRef >"),
                 ("recovery_policy", "Option < RecoveryPolicy >"),
                 ("outbox_capacity", "usize"),
-                ("bootstrap_timeout_secs", "u64"),
+                ("bootstrap_timeout_ms", "u64"),
             ]);
             let actual: Vec<_> = owner
                 .fields
