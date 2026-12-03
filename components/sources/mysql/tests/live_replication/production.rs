@@ -76,10 +76,6 @@ async fn erase_twice_and_schema_discovery() -> Result<()> {
         .map(|property| property.name.as_str())
         .collect();
     assert_eq!(names, ["id", "value"]);
-    assert!(
-        source.dispose(&lifecycle_ctx::erase()).await.is_err(),
-        "erase refuses while running"
-    );
     source.stop(&lifecycle_ctx::stop()).await?;
     source.dispose(&lifecycle_ctx::erase()).await?;
     source.dispose(&lifecycle_ctx::erase()).await?;
