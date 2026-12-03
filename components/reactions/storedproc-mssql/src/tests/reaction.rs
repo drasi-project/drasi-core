@@ -40,7 +40,7 @@ fn factory_is_an_external_delivery_reaction_with_management_and_erase() -> Resul
     let plugin = crate::plugin()?;
     ExportedPlugin::new(plugin)?;
     #[cfg(feature = "dynamic-plugin")]
-    assert!(!crate::drasi_plugin_metadata().is_null());
+    drasi_plugin_sdk::testing::exported_metadata(crate::drasi_plugin_metadata)?;
     let factory = MsSqlStoredProcFactory;
     let metadata = factory.metadata();
     assert_eq!(metadata.role, ComponentRole::Reaction);

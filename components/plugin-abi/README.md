@@ -4,7 +4,10 @@ This dependency-free crate freezes the C layouts for plugins.
 The ABI version is **0.1.0**, independent of crate releases and of the
 Source/Reaction/Bootstrap SDK ABI **0.19.0**.
 Its two symbols are
-`drasi_plugin_metadata` and `drasi_plugin_entry`.
+`drasi_plugin_metadata` and `drasi_plugin_entry`. Both return a `Status`: when
+the plugin's definition failed, each returns a failure whose message says why
+(`MetadataFn` leaves its output null), and the Host reports "plugin definition
+failed: ..." with the library it was loading.
 The extension tables are listed once, with their symbols and table types, in
 `extensions!`: the plugin SDK generates its exported entry points from that list
 and the Host its symbol resolution and validation (each table implements

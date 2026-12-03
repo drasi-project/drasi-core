@@ -122,7 +122,7 @@ fn factory_metadata_declares_delivery_reaction_management_erase_and_secrets() ->
     let exported = ExportedPlugin::new(plugin()?)?;
     let _ = exported.metadata();
     #[cfg(feature = "dynamic-plugin")]
-    assert!(!drasi_plugin_metadata().is_null());
+    drasi_plugin_sdk::testing::exported_metadata(drasi_plugin_metadata)?;
     let factory = PostgresStoredProcFactory;
     let metadata = factory.metadata();
     assert_eq!(metadata.role, ComponentRole::Reaction);

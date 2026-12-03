@@ -136,32 +136,34 @@ impl Pages {
                     break;
                 }
                 bytes += size;
-                rows.push(self.rows.next().expect("peeked snapshot record"));
+                rows.extend(self.rows.next());
                 self.remaining_rows -= 1;
             } else if self.remaining_envelopes != 0 {
-                if self.pending_frame.is_none() {
-                    let envelope = self.envelopes.next().expect("counted retained envelope");
-                    self.pending_frame = Some(codec.encode(&envelope).map_err(|error| {
-                        Failure::failed(format!("retained output cannot be encoded: {error}"))
-                    })?);
-                }
-                let size = self
-                    .pending_frame
-                    .as_ref()
-                    .expect("encoded envelope")
-                    .len()
-                    .saturating_add(256);
+                let frame = match self.pending_frame.take() {
+                    Some(frame) => frame,
+                    None => {
+                        let envelope = self.envelopes.next().ok_or_else(|| {
+                            Failure::failed("retained output ended before its counted envelopes")
+                        })?;
+                        codec.encode(&envelope).map_err(|error| {
+                            Failure::failed(format!("retained output cannot be encoded: {error}"))
+                        })?
+                    }
+                };
+                let size = frame.len().saturating_add(256);
                 if size > MAX_READ_BYTES - 256 {
+                    self.pending_frame = Some(frame);
                     return limit("one replay envelope exceeds the page byte limit".into());
                 }
                 if (!rows.is_empty() || !envelopes.is_empty())
                     && bytes.saturating_add(size) > TARGET_PAGE_BYTES
                 {
+                    self.pending_frame = Some(frame);
                     break;
                 }
                 bytes += size;
                 envelopes.push(WireFrame {
-                    envelope: Cow::Owned(self.pending_frame.take().expect("encoded envelope")),
+                    envelope: Cow::Owned(frame),
                 });
                 self.remaining_envelopes -= 1;
             } else {

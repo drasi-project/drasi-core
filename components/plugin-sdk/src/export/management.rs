@@ -93,7 +93,7 @@ pub(super) async fn execute_apply(instance: Arc<Instance>, call: Call) -> anyhow
         .state()?
         .update
         .as_mut()
-        .expect("accepted update")
+        .ok_or_else(|| Failure::protocol("the approved update was withdrawn during apply"))?
         .attempted = true;
     let scope = call.scope();
     let context = ApplyContext::new(scope.clone(), UpdateBoundary::from(update.plan.mode));

@@ -131,7 +131,7 @@ impl SourceProbe for RestProbe {
 fn factory_metadata_constructs_without_database_io() -> anyhow::Result<()> {
     ExportedPlugin::new(plugin()?)?;
     #[cfg(feature = "dynamic-plugin")]
-    assert!(!drasi_plugin_metadata().is_null());
+    drasi_plugin_sdk::testing::exported_metadata(drasi_plugin_metadata)?;
     for mode in MODES {
         let metadata = SqliteSourceFactory(mode).metadata();
         assert_eq!(

@@ -318,7 +318,7 @@ impl Lease {
         }
         if matches!(state.slot, Slot::Idle(_)) {
             let Slot::Idle(mut follow) = std::mem::replace(&mut state.slot, Slot::Closed) else {
-                unreachable!("checked idle");
+                return Poll::Ready(Err(Failure::protocol("output follow lease is not idle")));
             };
             state.slot = Slot::Running(Box::pin(async move {
                 let result = follow.next().await;

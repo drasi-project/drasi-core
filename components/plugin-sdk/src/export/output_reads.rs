@@ -836,7 +836,7 @@ impl HandleState {
             }
             (Provider::Replay(provider), REPLAY_AFTER) => CapturedRead::Replay(
                 provider
-                    .replay_after(cursor.expect("validated cursor"))
+                    .replay_after(cursor.ok_or_else(missing_cursor)?)
                     .await?,
             ),
             (Provider::Query(provider), QUERY_SNAPSHOT) => {
@@ -845,7 +845,7 @@ impl HandleState {
             }
             (Provider::Query(provider), QUERY_REPLAY) => {
                 let (replay, generation) = provider
-                    .query_replay(cursor.expect("validated cursor"))
+                    .query_replay(cursor.ok_or_else(missing_cursor)?)
                     .await?;
                 CapturedRead::QueryReplay(replay, generation)
             }
@@ -898,7 +898,7 @@ impl HandleState {
                 self.check_snapshot(snapshot)?;
             }
             CapturedRead::Replay(replay) | CapturedRead::QueryReplay(replay, _) => {
-                self.check_replay(cursor.expect("validated cursor"), replay)?;
+                self.check_replay(cursor.ok_or_else(missing_cursor)?, replay)?;
             }
             CapturedRead::QueryView {
                 snapshot, retained, ..
@@ -969,7 +969,8 @@ impl HandleState {
                 ))
             }
             (Provider::Replay(provider), REPLAY_AFTER) => {
-                let after = cursor.expect("validated replay cursor");
+                let after =
+                    cursor.ok_or_else(|| Failure::protocol("a replay read requires its cursor"))?;
                 let result = provider
                     .replay_after(after)
                     .await
@@ -1006,7 +1007,8 @@ impl HandleState {
                 finish(Outcome::from_result(result))
             }
             (Provider::Query(provider), QUERY_REPLAY) => {
-                let after = cursor.expect("validated query cursor");
+                let after = cursor
+                    .ok_or_else(|| Failure::protocol("a query replay requires its cursor"))?;
                 let result = provider
                     .query_replay(after)
                     .await
@@ -1227,6 +1229,12 @@ unsafe extern "C" fn request(
         );
         unsafe { transport::write_out(out, operation) }
     })
+}
+
+/// A replay read decoded without its cursor; decoding requires one, so this
+/// is a protocol failure rather than a panic.
+fn missing_cursor() -> OutputReadError {
+    OutputReadError::invalid("a replay read requires its cursor")
 }
 
 #[cfg(test)]

@@ -58,7 +58,7 @@ impl PluginLibrary {
         // temporary export backing is released. Statically linked code cannot unload.
         let plugin = unsafe {
             Self::from_exports(
-                || exported.metadata(),
+                || Ok(exported.metadata()),
                 |out| exported.entry(out),
                 Extensions::exported(&exported),
             )?
@@ -188,7 +188,7 @@ impl PluginLibrary {
     ) -> anyhow::Result<Arc<Self>> {
         unsafe {
             Self::from_exports(
-                || metadata(),
+                || exported_metadata(metadata),
                 |out| take_status(entry(out)),
                 extensions.resolve(),
             )
@@ -196,13 +196,13 @@ impl PluginLibrary {
     }
 
     unsafe fn from_exports(
-        metadata: impl FnOnce() -> *const abi::Metadata,
+        metadata: impl FnOnce() -> anyhow::Result<*const abi::Metadata>,
         entry: impl FnOnce(
             *mut abi::PluginHandle,
         ) -> Result<(), drasi_plugin_sdk::__host::transport::Failure>,
         extensions: Extensions,
     ) -> anyhow::Result<Arc<Self>> {
-        let manifest = unsafe { read_metadata(metadata())? };
+        let manifest = unsafe { read_metadata(metadata()?)? };
         let tables = unsafe { extensions.read()? };
         let mut configurations = unsafe { read_configuration(tables.configuration, &manifest)? };
         let info = unsafe { read_info(tables.info)? };
@@ -459,6 +459,15 @@ pub(crate) fn try_load_library(
     }))
 }
 
+/// Calls a plugin's metadata symbol. A plugin whose definition failed says
+/// why; the loader's callers log the error with the library they loaded.
+unsafe fn exported_metadata(metadata: abi::MetadataFn) -> anyhow::Result<*const abi::Metadata> {
+    let mut out = std::ptr::null();
+    unsafe { take_status(metadata(&mut out)) }
+        .map_err(|failure| anyhow::anyhow!("plugin definition failed: {}", failure.message))?;
+    Ok(out)
+}
+
 unsafe fn read_metadata(metadata: *const abi::Metadata) -> anyhow::Result<PluginMetadata> {
     let metadata = unsafe { checked_table(metadata)? };
     let target = std::str::from_utf8(unsafe { borrowed_bytes(metadata.target, 4096)? })?;
@@ -618,7 +627,7 @@ pub(crate) fn try_read_metadata(
     std::mem::forget(library);
     anyhow::ensure!(has_entry, "plugin entry symbol is missing");
     let metadata = metadata.ok_or_else(|| anyhow::anyhow!("plugin metadata symbol is missing"))?;
-    let manifest = unsafe { read_metadata(metadata())? };
+    let manifest = unsafe { read_metadata(exported_metadata(metadata)?)? };
     let tables = unsafe { extensions.resolve().read()? };
     unsafe { read_configuration(tables.configuration, &manifest)? };
     let info = unsafe { read_info(tables.info)? };
@@ -760,7 +769,7 @@ mod activation_credentials_tests {
             let entered = std::cell::Cell::new(false);
             let result = unsafe {
                 PluginLibrary::from_exports(
-                    || export.metadata(),
+                    || Ok(export.metadata()),
                     |out| {
                         entered.set(true);
                         export.entry(out)
@@ -899,7 +908,7 @@ mod bootstrap_coordination_tests {
             let entered = std::cell::Cell::new(false);
             let result = unsafe {
                 PluginLibrary::from_exports(
-                    || export.metadata(),
+                    || Ok(export.metadata()),
                     |out| {
                         entered.set(true);
                         export.entry(out)
@@ -941,7 +950,7 @@ mod declared_extension_tests {
         let entered = std::cell::Cell::new(false);
         let error = unsafe {
             PluginLibrary::from_exports(
-                || export.metadata(),
+                || Ok(export.metadata()),
                 |out| {
                     entered.set(true);
                     export.entry(out)
@@ -963,7 +972,7 @@ mod declared_extension_tests {
         assert!(!entered.get());
         let plugin = unsafe {
             PluginLibrary::from_exports(
-                || export.metadata(),
+                || Ok(export.metadata()),
                 |out| export.entry(out),
                 Extensions::exported(&export),
             )?

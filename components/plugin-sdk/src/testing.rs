@@ -1192,6 +1192,16 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
     }
 }
 
+/// Calls a plugin's exported `drasi_plugin_metadata` symbol as a Host does:
+/// `Ok` when the plugin's definition exports, otherwise the definition's
+/// error as the Host reports it.
+pub fn exported_metadata(metadata: crate::abi::MetadataFn) -> anyhow::Result<()> {
+    let mut out = std::ptr::null();
+    unsafe { crate::transport::take_status(metadata(&mut out)) }?;
+    anyhow::ensure!(!out.is_null(), "the plugin exported no metadata");
+    Ok(())
+}
+
 #[cfg(test)]
 mod camel_case_tests {
     use crate::config::ensure_camel_case;

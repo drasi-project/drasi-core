@@ -30,8 +30,10 @@ fn export() -> &'static Export {
     })
 }
 
-unsafe extern "C" fn single_metadata() -> *const abi::Metadata {
-    export().exported.metadata()
+unsafe extern "C" fn single_metadata(out: *mut *const abi::Metadata) -> abi::Status {
+    drasi_plugin_sdk::__host::transport::status_boundary(|| unsafe {
+        drasi_plugin_sdk::__host::transport::write_out(out, export().exported.metadata())
+    })
 }
 unsafe extern "C" fn single_entry(out: *mut abi::PluginHandle) -> abi::Status {
     transport::status_boundary(|| unsafe { export().exported.entry(out) })
@@ -416,8 +418,10 @@ fn coordination_free_export() -> &'static sdk::__host::ExportedPlugin {
         sdk::__host::ExportedPlugin::new(coordination_free_definition(false).unwrap()).unwrap()
     })
 }
-unsafe extern "C" fn coordination_free_metadata() -> *const abi::Metadata {
-    coordination_free_export().metadata()
+unsafe extern "C" fn coordination_free_metadata(out: *mut *const abi::Metadata) -> abi::Status {
+    drasi_plugin_sdk::__host::transport::status_boundary(|| unsafe {
+        drasi_plugin_sdk::__host::transport::write_out(out, coordination_free_export().metadata())
+    })
 }
 unsafe extern "C" fn coordination_free_entry(out: *mut abi::PluginHandle) -> abi::Status {
     transport::status_boundary(|| unsafe { coordination_free_export().entry(out) })

@@ -1377,8 +1377,10 @@ fn transaction_factory_opt_in_and_linear_schema_contract_are_enforced() {
 
 #[test]
 fn rejects_missing_or_incompatible_metadata_before_entry() {
-    unsafe extern "C" fn no_metadata() -> *const abi::Metadata {
-        std::ptr::null()
+    unsafe extern "C" fn no_metadata(out: *mut *const abi::Metadata) -> abi::Status {
+        drasi_plugin_sdk::__host::transport::status_boundary(|| unsafe {
+            drasi_plugin_sdk::__host::transport::write_out(out, std::ptr::null())
+        })
     }
     unsafe extern "C" fn must_not_enter(_: *mut abi::PluginHandle) -> abi::Status {
         // Returning an error lets this test fail, without unwinding through C.
@@ -1395,6 +1397,22 @@ fn rejects_missing_or_incompatible_metadata_before_entry() {
     }
     .unwrap_err_string()
     .contains("null"));
+    unsafe extern "C" fn failed_definition(_: *mut *const abi::Metadata) -> abi::Status {
+        sdk::__host::transport::status_result(Err(sdk::__host::transport::Failure::failed(
+            "factory example declares an invalid configuration",
+        )))
+    }
+    assert_eq!(
+        unsafe {
+            PluginLibrary::from_entry_points(
+                failed_definition,
+                must_not_enter,
+                crate::plugins::tests::foreign_entry_points(),
+            )
+        }
+        .unwrap_err_string(),
+        "plugin definition failed: factory example declares an invalid configuration"
+    );
     #[repr(transparent)]
     struct SharedMetadata(abi::Metadata);
     unsafe impl Sync for SharedMetadata {}
@@ -1406,8 +1424,10 @@ fn rejects_missing_or_incompatible_metadata_before_entry() {
         target: abi::BorrowedBytes::empty(),
         manifest: abi::BorrowedBytes::empty(),
     });
-    unsafe extern "C" fn bad_metadata() -> *const abi::Metadata {
-        &BAD.0
+    unsafe extern "C" fn bad_metadata(out: *mut *const abi::Metadata) -> abi::Status {
+        drasi_plugin_sdk::__host::transport::status_boundary(|| unsafe {
+            drasi_plugin_sdk::__host::transport::write_out(out, &BAD.0)
+        })
     }
     let error = unsafe {
         PluginLibrary::from_entry_points(
@@ -1431,8 +1451,10 @@ fn rejects_missing_or_incompatible_metadata_before_entry() {
             len: UNSUPPORTED_WIRE_MANIFEST.len(),
         },
     });
-    unsafe extern "C" fn unsupported_wire_metadata() -> *const abi::Metadata {
-        &UNSUPPORTED_WIRE.0
+    unsafe extern "C" fn unsupported_wire_metadata(out: *mut *const abi::Metadata) -> abi::Status {
+        drasi_plugin_sdk::__host::transport::status_boundary(|| unsafe {
+            drasi_plugin_sdk::__host::transport::write_out(out, &UNSUPPORTED_WIRE.0)
+        })
     }
     let error = unsafe {
         PluginLibrary::from_entry_points(

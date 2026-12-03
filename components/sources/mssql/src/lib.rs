@@ -228,7 +228,7 @@ mod tests {
     fn factory_metadata_constructs_without_database_io() -> Result<()> {
         drasi_plugin_sdk::__host::ExportedPlugin::new(plugin()?)?;
         #[cfg(feature = "dynamic-plugin")]
-        assert!(!drasi_plugin_metadata().is_null());
+        drasi_plugin_sdk::testing::exported_metadata(drasi_plugin_metadata)?;
         let metadata = MsSqlChangesFactory.metadata();
         assert_eq!(metadata.role, ComponentRole::Source);
         assert_eq!(metadata.completion, None);

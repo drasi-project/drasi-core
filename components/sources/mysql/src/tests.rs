@@ -117,7 +117,7 @@ fn positional_factories_are_explicit_and_do_not_claim_coordinated_loading() -> R
 fn factory_metadata_constructs_without_database_io() -> Result<()> {
     ExportedPlugin::new(plugin()?)?;
     #[cfg(feature = "dynamic-plugin")]
-    assert!(!drasi_plugin_metadata().is_null());
+    drasi_plugin_sdk::testing::exported_metadata(drasi_plugin_metadata)?;
     let factories: [(&str, &dyn Factory, MySqlOutput, bool); 4] = [
         (
             MYSQL_CHANGES,

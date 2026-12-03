@@ -31,9 +31,13 @@ fn export() -> &'static sdk::__host::ExportedPlugin {
     })
 }
 
+/// # Safety
+/// `out` must be writable.
 #[no_mangle]
-pub extern "C" fn drasi_plugin_metadata() -> *const abi::Metadata {
-    std::panic::catch_unwind(|| export().metadata()).unwrap_or(std::ptr::null())
+pub unsafe extern "C" fn drasi_plugin_metadata(out: *mut *const abi::Metadata) -> abi::Status {
+    sdk::__host::transport::status_boundary(|| unsafe {
+        sdk::__host::transport::write_out(out, export().metadata())
+    })
 }
 
 /// # Safety

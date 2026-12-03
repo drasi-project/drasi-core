@@ -138,8 +138,10 @@ unsafe extern "C" fn create(
     })
 }
 
-unsafe extern "C" fn metadata() -> *const abi::Metadata {
-    fixture().exported.metadata()
+unsafe extern "C" fn metadata(out: *mut *const abi::Metadata) -> abi::Status {
+    drasi_plugin_sdk::__host::transport::status_boundary(|| unsafe {
+        drasi_plugin_sdk::__host::transport::write_out(out, fixture().exported.metadata())
+    })
 }
 unsafe extern "C" fn entry(out: *mut abi::PluginHandle) -> abi::Status {
     transport::status_boundary(|| unsafe { fixture().exported.entry(out) })

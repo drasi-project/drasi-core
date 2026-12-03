@@ -113,8 +113,10 @@ fn export() -> &'static sdk::__host::ExportedPlugin {
     static EXPORT: OnceLock<sdk::__host::ExportedPlugin> = OnceLock::new();
     EXPORT.get_or_init(|| sdk::__host::ExportedPlugin::new(definition().unwrap()).unwrap())
 }
-unsafe extern "C" fn metadata() -> *const abi::Metadata {
-    export().metadata()
+unsafe extern "C" fn metadata(out: *mut *const abi::Metadata) -> abi::Status {
+    drasi_plugin_sdk::__host::transport::status_boundary(|| unsafe {
+        drasi_plugin_sdk::__host::transport::write_out(out, export().metadata())
+    })
 }
 
 #[test]

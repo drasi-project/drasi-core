@@ -507,7 +507,11 @@ unsafe extern "C" fn open(
                 ));
             }
         }
-        let scope = owner.request.scope.as_ref().expect("validated scope");
+        let scope = owner
+            .request
+            .scope
+            .as_ref()
+            .ok_or_else(|| Failure::protocol("paired bootstrap request has no scope"))?;
         let inner = owner.invoke(|| {
             let inner = match &catch_up_after {
                 Some(after) => {

@@ -383,7 +383,10 @@ handle!(FactoryHandle, FactoryVtable);
 handle!(ComponentHandle, ComponentVtable);
 handle!(OperationHandle, OperationVtable);
 
-pub type MetadataFn = unsafe extern "C" fn() -> *const Metadata;
+/// On success, out receives the plugin's process-lifetime metadata. When the
+/// plugin's definition failed, the status is a failure whose message says why
+/// and out remains null.
+pub type MetadataFn = unsafe extern "C" fn(out: *mut *const Metadata) -> Status;
 /// On failure, out must remain null. On success, out owns one reference.
 pub type EntryFn = unsafe extern "C" fn(out: *mut PluginHandle) -> Status;
 

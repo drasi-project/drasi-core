@@ -91,6 +91,12 @@ fn definition() -> anyhow::Result<PluginDefinition> {
 export_plugin!(definition());
 ```
 
+`export_plugin!` evaluates the definition once, when the Host first reads the
+plugin's metadata. If it fails (or panics), the exported symbols return that
+error, and the Host refuses the library with "plugin definition failed: ..."
+and logs it. Build the definition with `?`; a plugin test can call
+`testing::exported_metadata(drasi_plugin_metadata)` to see the same error.
+
 ### Runtime-independent implementations
 
 Replace runtime-only imports with `contracts` data types and

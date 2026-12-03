@@ -80,7 +80,7 @@ fn consumer(request: &CreateRequest) -> Result<Box<dyn drasi_plugin_sdk::PluginD
 fn factory_is_an_external_delivery_reaction_with_flat_published_configuration() -> Result<()> {
     ExportedPlugin::new(plugin()?)?;
     #[cfg(feature = "dynamic-plugin")]
-    assert!(!drasi_plugin_metadata().is_null());
+    drasi_plugin_sdk::testing::exported_metadata(drasi_plugin_metadata)?;
     let factory = MySqlStoredProcFactory;
     let metadata = factory.metadata();
     assert_eq!(

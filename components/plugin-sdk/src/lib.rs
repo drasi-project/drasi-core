@@ -215,14 +215,15 @@ macro_rules! export_plugin {
             })
         }
         #[no_mangle]
-        pub extern "C" fn drasi_plugin_metadata() -> *const $crate::abi::Metadata {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-                || match __drasi_plugin_export() {
-                    Ok(export) => export.metadata(),
-                    Err(_) => std::ptr::null(),
+        pub unsafe extern "C" fn drasi_plugin_metadata(
+            out: *mut *const $crate::abi::Metadata,
+        ) -> $crate::abi::Status {
+            $crate::__host::transport::status_boundary(|| match __drasi_plugin_export() {
+                Ok(export) => unsafe {
+                    $crate::__host::transport::write_out(out, export.metadata())
                 },
-            ))
-            .unwrap_or(std::ptr::null())
+                Err(error) => Err($crate::__host::transport::Failure::failed(error.clone())),
+            })
         }
         $crate::abi::extensions!($crate::__export_extensions);
         #[no_mangle]

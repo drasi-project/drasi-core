@@ -196,7 +196,7 @@ impl StateAdministration {
             DISPOSE => {
                 let request = context
                     .and_then(|context| context.dispose)
-                    .expect("validated");
+                    .ok_or_else(|| Failure::protocol("DISPOSE requires its dispose request"))?;
                 let intent = (request.reason, request.intent);
                 if let Some(fixed) = state.dispose {
                     if fixed != intent {
@@ -259,7 +259,7 @@ impl StateAdministration {
             APPLY => {
                 let update = context
                     .and_then(|context| context.update.clone())
-                    .expect("validated update payload");
+                    .ok_or_else(|| Failure::protocol("APPLY requires its update payload"))?;
                 if state.applied.as_ref() == Some(&update) {
                     return Ok(true);
                 }

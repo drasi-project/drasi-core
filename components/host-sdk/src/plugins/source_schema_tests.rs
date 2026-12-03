@@ -252,8 +252,10 @@ fn exported() -> &'static sdk::__host::ExportedPlugin {
     })
 }
 
-unsafe extern "C" fn metadata() -> *const abi::Metadata {
-    exported().metadata()
+unsafe extern "C" fn metadata(out: *mut *const abi::Metadata) -> abi::Status {
+    drasi_plugin_sdk::__host::transport::status_boundary(|| unsafe {
+        drasi_plugin_sdk::__host::transport::write_out(out, exported().metadata())
+    })
 }
 unsafe extern "C" fn entry(out: *mut abi::PluginHandle) -> abi::Status {
     sdk::__host::transport::status_boundary(|| unsafe { exported().entry(out) })
