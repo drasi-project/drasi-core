@@ -465,7 +465,11 @@ async fn graph() -> anyhow::Result<()> {
             StreamId::try_new(format!("{producer}/out"))?,
         );
     }
-    for (from, to) in [("inventory", "audit"), ("audit", "low-stock"), ("low-stock", "alerts")] {
+    for (from, to) in [
+        ("inventory", "audit"),
+        ("audit", "low-stock"),
+        ("low-stock", "alerts"),
+    ] {
         batch = batch.connect(
             EdgeDefinition::new(endpoint(from, "out")?, endpoint(to, "in")?),
             Box::new(BoundedPipeConfig { capacity: 8 }),

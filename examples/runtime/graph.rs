@@ -137,7 +137,10 @@ fn named_component_id(name: &str) -> ComponentId {
 
 fn descriptor(id: &str, inputs: &[&str], outputs: &[&str]) -> Result<ComponentDescriptor> {
     let mut ports = Vec::new();
-    for (names, direction) in [(inputs, PortDirection::Input), (outputs, PortDirection::Output)] {
+    for (names, direction) in [
+        (inputs, PortDirection::Input),
+        (outputs, PortDirection::Output),
+    ] {
         for name in names {
             ports.push(PortDescriptor::new(
                 PortId::try_new(*name)?,
@@ -352,7 +355,11 @@ async fn run_pipeline(with_transforms: bool) -> anyhow::Result<()> {
                 endpoint("add-one", "out")?,
                 StreamId::try_new("add-one/out")?,
             );
-        vec![("source", "double"), ("double", "add-one"), ("add-one", "reaction")]
+        vec![
+            ("source", "double"),
+            ("double", "add-one"),
+            ("add-one", "reaction"),
+        ]
     } else {
         vec![("source", "reaction")]
     };
@@ -423,7 +430,9 @@ async fn run_lifecycle() -> anyhow::Result<()> {
         let preview = control
             .preview(
                 GraphRevision(1),
-                vec![DesiredMutation::Restart(GraphSelection::Exact(vec![component_id(77)]))],
+                vec![DesiredMutation::Restart(GraphSelection::Exact(vec![
+                    component_id(77),
+                ]))],
             )
             .await?;
         ensure!(preview.restarted().len() == 1 && preview.resumed().contains(&component_id(101)));
