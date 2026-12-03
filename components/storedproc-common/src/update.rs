@@ -15,7 +15,7 @@
 use crate::reaction::{plan, StoredProcBackend};
 use anyhow::{Context, Result};
 use drasi_contracts::{
-    lifecycle::Assessment, ComponentUpdateData, ComponentUpdateMode, ReactionOutputs,
+    component::lifecycle::Assessment, ComponentUpdateData, ComponentUpdateMode, ReactionOutputs,
 };
 use drasi_plugin_sdk::{
     update_planning::{ensure_same_component, inputs_changed},

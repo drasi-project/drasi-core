@@ -23,7 +23,7 @@ use anyhow::{Context, Result};
 use bytes::Bytes;
 use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{
-    pause::PauseControl, BootstrapPreparation, BootstrapSnapshot, BootstrapWatermark,
+    runtime::pause::PauseControl, BootstrapPreparation, BootstrapSnapshot, BootstrapWatermark,
     ChangeEnvelope, ComponentId, SourceCatchUp, SourceProgressView, StreamId,
 };
 use std::{

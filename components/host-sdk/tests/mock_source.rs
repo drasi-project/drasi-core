@@ -10,7 +10,7 @@
 #![cfg(feature = "test-support")]
 
 use anyhow::{Context, Result};
-use drasi_contracts::lifecycle::{DisposeReason, StateIntent, StopMode};
+use drasi_contracts::component::lifecycle::{DisposeReason, StateIntent, StopMode};
 use drasi_contracts::FailureKind;
 use drasi_core::models::{Element, ElementValue, SourceChange};
 use drasi_host_sdk::plugins::{self, conformance::LoadedTarget, PluginLibrary};

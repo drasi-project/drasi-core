@@ -4,7 +4,7 @@
 use async_trait::async_trait;
 use drasi_contracts::{
     emission_id,
-    workers::{
+    runtime::workers::{
         join_owned_worker, spawn_owned_component_worker, spawn_owned_scoped_worker,
         WorkerCompletion,
     },

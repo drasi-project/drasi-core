@@ -12,7 +12,7 @@ use anyhow::{Context, Result};
 use bytes::Bytes;
 use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{
-    workers::{join_owned_worker_gracefully, spawn_owned_scoped_worker, WorkerCompletion},
+    runtime::workers::{join_owned_worker_gracefully, spawn_owned_scoped_worker, WorkerCompletion},
     *,
 };
 use drasi_core_types::{interface::FailureMode, models::SourceChange};

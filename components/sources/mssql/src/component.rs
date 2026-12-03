@@ -19,10 +19,10 @@ use drasi_mssql_common::{
     },
     client::Authentication,
 };
-use drasi_plugin_sdk::contracts::pause::PauseControl;
+use drasi_plugin_sdk::contracts::runtime::pause::PauseControl;
 use drasi_plugin_sdk::contracts::sync::{MutexExt, RwLockExt};
 use drasi_plugin_sdk::contracts::{
-    workers::{
+    runtime::workers::{
         cancel_owned_worker, join_owned_worker, join_owned_worker_gracefully, own_component_worker,
         Shutdown, StopSignal, WorkerCleanupError, WorkerCompletion,
     },
@@ -440,7 +440,7 @@ impl MsSqlSource {
     }
 }
 
-/// Cancelled or past the deadline ([`drasi_plugin_sdk::contracts::lifecycle::Interrupted`])
+/// Cancelled or past the deadline ([`drasi_plugin_sdk::contracts::component::lifecycle::Interrupted`])
 /// as classified; retryable when transient; otherwise terminal.
 fn lifecycle_error(error: anyhow::Error) -> LifecycleError {
     if is_transient(&error) {

@@ -489,7 +489,7 @@ impl QosChannel {
         validate: impl FnOnce(&ChangeEnvelope) -> anyhow::Result<()> + Send,
     ) -> Result<AdmissionReceipt, PipeError> {
         let input = &message.envelope;
-        drasi_contracts::component_state::validate_mutations(state_mutations)
+        drasi_contracts::component::state::validate_mutations(state_mutations)
             .map_err(|error| PipeError::Backend(error.into()))?;
         self.check()?;
         let storage = self

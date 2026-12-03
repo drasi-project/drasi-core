@@ -901,12 +901,11 @@ async fn a_subscriber_added_after_its_producer_started_gets_the_ordering_rule() 
         // is a repeat.
         let repeat = GraphChangeCodec::encode_source_event(
             Arc::new(
-                drasi_contracts::exchange::SourceEventWrapper::new(
+                drasi_contracts::graph::exchange::SourceEventWrapper::new(
                     id(SOURCE),
-                    drasi_contracts::exchange::SourceEvent::Change(replayable_source::change(
-                        &id(SOURCE),
-                        4,
-                    )),
+                    drasi_contracts::graph::exchange::SourceEvent::Change(
+                        replayable_source::change(&id(SOURCE), 4),
+                    ),
                     chrono::Utc::now(),
                     100,
                 )

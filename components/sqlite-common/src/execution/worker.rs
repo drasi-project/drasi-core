@@ -12,7 +12,7 @@ use crate::{row_element as element, value_to_json as json, TableSchema as Table}
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
-use drasi_contracts::pause::{PauseGate, PauseState};
+use drasi_contracts::runtime::pause::{PauseGate, PauseState};
 use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{
     ChangeEnvelope, ComponentId, GraphChangeCodec, OutputEnvelope, PortId,

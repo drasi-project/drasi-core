@@ -20,7 +20,7 @@
 use super::{load, PluginComponentFactory, PluginComponentProxy, PluginLibrary};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::lifecycle::{
+use drasi_contracts::component::lifecycle::{
     DisposeReason, LifecycleError, LifecycleResult, OperationScope, StateIntent, StopMode,
 };
 use drasi_contracts::{ComponentId, InputBinding, InputEnvelope};

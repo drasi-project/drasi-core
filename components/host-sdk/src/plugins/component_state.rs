@@ -129,7 +129,7 @@ async fn apply(state: Arc<ComponentState>, code: u32, input: Vec<u8>) -> Result<
             let result = state
                 .get(&key)
                 .await
-                .map(|value| value.map(drasi_contracts::component_state::StateValue))
+                .map(|value| value.map(drasi_contracts::component::state::StateValue))
                 .map_err(|error| failure(StateFailureKind::Failed, error));
             Ok(wire::encode(&result)?)
         }

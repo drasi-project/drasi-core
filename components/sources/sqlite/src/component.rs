@@ -13,9 +13,9 @@ use crate::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
-    lifecycle::LifecycleError, ComponentDescriptor, ComponentId, FailureKind, GraphChangeCodec,
-    OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, SourceProgressView,
-    SourceSchemaReader, SourceTransactionCodec, StreamId,
+    component::lifecycle::LifecycleError, ComponentDescriptor, ComponentId, FailureKind,
+    GraphChangeCodec, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
+    SourceProgressView, SourceSchemaReader, SourceTransactionCodec, StreamId,
 };
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleResult,

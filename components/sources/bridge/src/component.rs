@@ -14,7 +14,7 @@ use drasi_bridge_common::{
     BridgeConfig, BridgeError, ErrorCode, LinkStatus, Profile, TlsResource,
 };
 use drasi_plugin_sdk::contracts::{
-    workers::{
+    runtime::workers::{
         join_owned_worker_gracefully, panic_message, spawn_component_worker, WorkerCleanupError,
     },
     ComponentDescriptor, ComponentRole, OutputEnvelope,

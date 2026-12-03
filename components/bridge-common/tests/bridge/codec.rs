@@ -1137,7 +1137,7 @@ fn query_output_namespaces_are_exact_and_embedded_references_are_still_checked()
         .is_err());
 
     // Another output's exact dataset, or one extending this dataset, is outside.
-    let other = drasi_contracts::output_identity::dataset_namespace(
+    let other = drasi_contracts::output::identity::dataset_namespace(
         "left",
         GRAPH,
         &ComponentId::try_new("88626ae8-e5e5-5551-a556-cd0f02753f2d")?,

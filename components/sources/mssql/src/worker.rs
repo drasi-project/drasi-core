@@ -46,11 +46,11 @@ use anyhow::{Context, Result};
 use drasi_mssql_common::cdc::{
     error::is_transient, CdcConnector, CdcSession, CdcSettings, Change, Cursor, Poller,
 };
-use drasi_plugin_sdk::contracts::pause::{PauseGate, PauseState};
+use drasi_plugin_sdk::contracts::runtime::pause::{PauseGate, PauseState};
 use drasi_plugin_sdk::contracts::sync::RwLockExt;
 use drasi_plugin_sdk::contracts::{
-    reconnect::{reconnect_loop, Reconnect, ReconnectStatus, Reconnection},
-    workers::StopRequest,
+    runtime::reconnect::{reconnect_loop, Reconnect, ReconnectStatus, Reconnection},
+    runtime::workers::StopRequest,
     ComponentId, GraphChangeCodec, OutputEnvelope, PortId, SourceProgressUpdates, StreamId,
 };
 use std::{

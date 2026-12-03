@@ -453,7 +453,7 @@ impl PluginComponent for Probe {
         });
         if self.state.panic_worker.swap(false, Ordering::SeqCst) {
             // Panics on the I/O runtime after `start` returned.
-            drasi_contracts::workers::try_spawn_owned_worker(
+            drasi_contracts::runtime::workers::try_spawn_owned_worker(
                 &tokio::sync::RwLock::new(None),
                 async { panic!("injected worker panic") },
             )

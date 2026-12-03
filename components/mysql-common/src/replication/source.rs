@@ -31,10 +31,10 @@ use super::{
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use drasi_contracts::{
-    lifecycle::{run_within, CancellationToken, Interrupted, StopMode},
-    pause::{PauseControl, PauseGate, PauseState},
-    reconnect::{reconnect_loop, Reconnect, ReconnectStatus, Reconnection},
-    workers::{
+    component::lifecycle::{run_within, CancellationToken, Interrupted, StopMode},
+    runtime::pause::{PauseControl, PauseGate, PauseState},
+    runtime::reconnect::{reconnect_loop, Reconnect, ReconnectStatus, Reconnection},
+    runtime::workers::{
         cancel_owned_worker, join_owned_worker, own_component_worker, Shutdown, StopSignal,
         WorkerCleanupError, WorkerCompletion,
     },
@@ -1772,7 +1772,7 @@ mod stop_tests {
             .await
             .expect_err("the held worker outlives the deadline");
         assert_eq!(
-            drasi_contracts::lifecycle::LifecycleError::from(error).kind(),
+            drasi_contracts::component::lifecycle::LifecycleError::from(error).kind(),
             drasi_contracts::FailureKind::Transient
         );
         assert!(source.worker.is_some(), "the worker stays owned");

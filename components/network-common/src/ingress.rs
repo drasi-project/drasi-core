@@ -18,7 +18,7 @@ use crate::config::IngressConfig;
 use crate::gate::RequestGate;
 use crate::security::{Authenticator, RateLimiter};
 use anyhow::{Context, Result};
-use drasi_contracts::workers::{
+use drasi_contracts::runtime::workers::{
     join_owned_worker_gracefully, spawn_owned_component_worker, WorkerCleanupError,
     WorkerCompletion,
 };

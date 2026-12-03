@@ -43,7 +43,7 @@ impl ContinuousQueryDefinition {
         execution: &QueryExecutionSettings,
     ) -> anyhow::Result<ResultNodeProjector> {
         Ok(ResultNodeProjector::try_new(
-            &drasi_contracts::output_identity::dataset_namespace(
+            &drasi_contracts::output::identity::dataset_namespace(
                 instance,
                 &self.graph_id,
                 &self.id,

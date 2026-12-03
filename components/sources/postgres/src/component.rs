@@ -11,10 +11,10 @@ use crate::whole::WholeEmission;
 use crate::worker::{decoder_resume, Emission, Worker, WorkerProgress};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_plugin_sdk::contracts::pause::{PauseControl, PauseGate};
+use drasi_plugin_sdk::contracts::runtime::pause::{PauseControl, PauseGate};
 use drasi_plugin_sdk::contracts::sync::RwLockExt;
 use drasi_plugin_sdk::contracts::{
-    workers::{
+    runtime::workers::{
         cancel_owned_worker, join_owned_worker, own_component_worker, Shutdown, StopSignal,
         WorkerCleanupError, WorkerCompletion,
     },

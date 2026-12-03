@@ -36,9 +36,9 @@ use ordered_float::OrderedFloat;
 use serde_json::json;
 
 use crate::{
-    exchange::{ResultDiff, SourceEvent, SourceEventWrapper},
+    graph::exchange::{ResultDiff, SourceEvent, SourceEventWrapper},
     profiling::ProfilingMetadata,
-    query_codec::QueryInputOrigin,
+    wire::query_codec::QueryInputOrigin,
 };
 
 use super::*;

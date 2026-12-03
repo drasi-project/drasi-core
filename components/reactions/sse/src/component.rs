@@ -20,7 +20,7 @@ use drasi_network_common::{
     server::{self, PeerAddress, ServerOptions},
 };
 use drasi_plugin_sdk::contracts::{
-    workers::{
+    runtime::workers::{
         join_owned_worker_gracefully, spawn_owned_component_worker, WorkerCleanupError,
         WorkerCompletion,
     },

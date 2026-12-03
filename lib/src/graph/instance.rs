@@ -475,7 +475,7 @@ pub(crate) fn shutdown_failure_is_terminal(error: &anyhow::Error) -> bool {
             GraphError::Reported { cause } => terminal_graph(cause),
             GraphError::Component { source, .. } => source.chain().all(|cause| {
                 !cause
-                    .downcast_ref::<drasi_contracts::lifecycle::LifecycleError>()
+                    .downcast_ref::<drasi_contracts::component::lifecycle::LifecycleError>()
                     .is_some_and(|error| error.is_retryable())
                     && cause
                         .downcast_ref::<super::LifecycleTimeoutError>()

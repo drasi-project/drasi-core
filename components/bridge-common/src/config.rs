@@ -3,7 +3,7 @@
 
 use std::{num::NonZeroUsize, path::Component, sync::Arc, time::Duration};
 
-use drasi_contracts::reconnect::BackoffPolicy;
+use drasi_contracts::runtime::reconnect::BackoffPolicy;
 use drasi_contracts::{
     BinaryEnvelopeCodec, ComponentDescriptor, ComponentId, ComponentRole, GraphChangeCodec,
     PipeCapability, PipeRequirements, PortDescriptor, PortDirection, PortId, ReactionCompletion,
@@ -238,7 +238,7 @@ impl Limits {
     }
 
     /// The sender's retry pacing: the shared backoff
-    /// (`drasi_contracts::reconnect`) from `retryDelayMs`, retrying until the
+    /// (`drasi_contracts::runtime::reconnect`) from `retryDelayMs`, retrying until the
     /// next wait would pass `retryBudgetMs`.
     pub fn retry_policy(&self) -> BackoffPolicy {
         BackoffPolicy {

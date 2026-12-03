@@ -26,7 +26,7 @@ use tokio::sync::{mpsc, watch, Mutex, Notify, OwnedSemaphorePermit, Semaphore};
 
 /// The first pause between cleanup attempts against a server that did not
 /// answer; it doubles per failed attempt, up to one I/O timeout, with the
-/// shared jitter (`drasi_contracts::reconnect`).
+/// shared jitter (`drasi_contracts::runtime::reconnect`).
 const CLEANUP_BACKOFF: Duration = Duration::from_millis(100);
 
 /// One SQL Server I/O step: a connection, then one bounded round trip.
@@ -737,7 +737,7 @@ async fn retry_cleanup(
             cancel.has_changed().is_ok(),
             "the SQL Server snapshot was retired before its cleanup finished: {failure:#}"
         );
-        let delay = drasi_contracts::reconnect::delay(CLEANUP_BACKOFF, io, failures, None);
+        let delay = drasi_contracts::runtime::reconnect::delay(CLEANUP_BACKOFF, io, failures, None);
         failures = failures.saturating_add(1);
         unless_retried(retry, tokio::time::sleep(delay)).await;
     }

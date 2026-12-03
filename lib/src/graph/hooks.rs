@@ -22,7 +22,7 @@
 //! These contexts are DrasiLib's own; the host proxy translates them
 //! into plugin operations.
 
-pub use drasi_contracts::lifecycle::{
+pub use drasi_contracts::component::lifecycle::{
     unsupported, ApplyError, Assessment, CancellationToken, DisposeReason, LifecycleError,
     LifecycleResult, OperationScope, StateIntent, StopMode, UpdateBoundary,
 };

@@ -231,7 +231,7 @@ pub(crate) fn retryable(failure: &Failure) -> bool {
 
 /// Mark an error terminal or retryable for graph resource construction.
 pub(crate) fn classify(error: anyhow::Error, retryable: bool) -> anyhow::Error {
-    use drasi_contracts::lifecycle::LifecycleError;
+    use drasi_contracts::component::lifecycle::LifecycleError;
     if retryable {
         LifecycleError::retryable(error).into()
     } else {

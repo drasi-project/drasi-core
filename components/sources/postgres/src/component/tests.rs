@@ -32,7 +32,7 @@ use std::{
 use tokio::sync::watch;
 
 fn unpaused() -> PauseGate {
-    drasi_plugin_sdk::contracts::pause::PauseControl::new().gate()
+    drasi_plugin_sdk::contracts::runtime::pause::PauseControl::new().gate()
 }
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 

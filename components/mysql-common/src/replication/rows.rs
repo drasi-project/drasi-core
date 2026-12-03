@@ -5,7 +5,7 @@ use super::binlog::{self, Position};
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use drasi_contracts::{
-    exchange::{SourceEvent, SourceEventWrapper},
+    graph::exchange::{SourceEvent, SourceEventWrapper},
     ComponentId, GraphChangeCodec, InputPositionComparator, OutputEnvelope, PortId,
     SourceProgressKey, SourceProgressSnapshot, SourceTransactionCodec, SourceTransactionLimits,
     StreamId, MAX_SOURCE_POSITION_BYTES,

@@ -8,7 +8,9 @@ use anyhow::{Context, Result};
 use bytes::Bytes;
 use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{
-    workers::{join_owned_worker_gracefully, spawn_owned_scoped_blocking_worker, WorkerCompletion},
+    runtime::workers::{
+        join_owned_worker_gracefully, spawn_owned_scoped_blocking_worker, WorkerCompletion,
+    },
     BootstrapPreparation, BootstrapState, BootstrapWatermark, ChangeEnvelope, ComponentId,
     SourceCatchUp, SourceProgressKey, SourceProgressView, StreamId,
 };

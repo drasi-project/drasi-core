@@ -15,7 +15,7 @@
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use drasi_plugin_sdk::contracts::{
-    exchange::{SourceEvent, SourceEventWrapper},
+    graph::exchange::{SourceEvent, SourceEventWrapper},
     GraphChangeCodec, OutputEnvelope, PortId, SourceProgressSnapshot, SourceTransactionLimits,
     StreamId,
 };

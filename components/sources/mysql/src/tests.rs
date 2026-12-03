@@ -3,7 +3,9 @@
 
 use super::*;
 use drasi_plugin_sdk::contracts::{
-    lifecycle::{CancellationToken, DisposeReason, OperationScope, StateIntent, StopMode},
+    component::lifecycle::{
+        CancellationToken, DisposeReason, OperationScope, StateIntent, StopMode,
+    },
     ComponentId, PortDirection,
 };
 use drasi_plugin_sdk::contracts::{ComponentRole, ImplementationIdentity};

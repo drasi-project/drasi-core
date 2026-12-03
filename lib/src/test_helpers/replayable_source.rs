@@ -38,7 +38,7 @@ use crate::graph::{
     PortDirection, PortId, QuerySourceProgress, SourceCatchUp, SourceProgressKey,
     SourceProgressSnapshot, StreamId, SubscriberBootstrapProvider,
 };
-use drasi_contracts::exchange::{SourceEvent, SourceEventWrapper};
+use drasi_contracts::graph::exchange::{SourceEvent, SourceEventWrapper};
 
 pub(crate) fn position(value: u64) -> Bytes {
     Bytes::copy_from_slice(&value.to_be_bytes())

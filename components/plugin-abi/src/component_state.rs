@@ -8,7 +8,7 @@
 //! and answers `Result<Option<bytes>, StateFailure>`; `KEYS` takes nothing and
 //! answers `Result<[key], StateFailure>`; `COMMIT` takes `[StateMutation]`
 //! and answers `Result<(), StateFailure>`, applying every mutation or none.
-//! Bounds and message shapes are `drasi_contracts::component_state`.
+//! Bounds and message shapes are `drasi_contracts::component::state`.
 //! A source with durable admission keeps this state with its admission
 //! journal, and an `ADMIT` request may carry state mutations that commit
 //! with the admitted input. The Host erases the state on erasing disposal.

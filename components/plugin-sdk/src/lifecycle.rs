@@ -10,12 +10,12 @@
 
 use std::{collections::BTreeMap, future::Future};
 
-pub use drasi_contracts::lifecycle::{
+pub use drasi_contracts::component::lifecycle::{
     nothing_to_do, run_within, unsupported, ApplyError, Assessment, CancellationToken,
     DisposeReason, Interrupted, LifecycleError, LifecycleResult, OperationScope, StateIntent,
     StopMode, UpdateBoundary,
 };
-pub use drasi_contracts::pause::{PauseControl, PauseGate, PauseState};
+pub use drasi_contracts::runtime::pause::{PauseControl, PauseGate, PauseState};
 /// The failure taxonomy a [`LifecycleError`] carries.
 pub use drasi_contracts::FailureKind;
 use tokio::{sync::watch, task::JoinSet};

@@ -251,7 +251,7 @@ fn a_saved_view_round_trips_and_refuses_another_version() {
         reserved: BTreeMap::from([(stream("out"), 1 << 21)]),
     };
     let bytes = recorded.encode().expect("encode");
-    assert!(bytes.len() <= drasi_contracts::component_state::MAX_STATE_VALUE_BYTES);
+    assert!(bytes.len() <= drasi_contracts::component::state::MAX_STATE_VALUE_BYTES);
     assert_eq!(Recorded::decode(&bytes).expect("decode"), recorded);
     let mut other: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
     other["version"] = 2.into();
@@ -376,9 +376,9 @@ fn view_position(snapshot: &SourceProgressSnapshot) -> Option<u64> {
 }
 
 fn emission(transport: u64, logical: u64, at: u64) -> OutputEnvelope {
-    let event = drasi_contracts::exchange::SourceEventWrapper::new(
+    let event = drasi_contracts::graph::exchange::SourceEventWrapper::new(
         id(SOURCE),
-        drasi_contracts::exchange::SourceEvent::Change(
+        drasi_contracts::graph::exchange::SourceEvent::Change(
             crate::test_helpers::replayable_source::change(&id(SOURCE), at),
         ),
         chrono::Utc::now(),

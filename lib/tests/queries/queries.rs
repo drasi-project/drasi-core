@@ -769,7 +769,7 @@ impl Transformer for GraphRelay {
 /// query receives it when its edge is installed, also through a stateless
 /// relay; without it, stable source sequences filter on direct edges.
 async fn independent_bootstrap_positions_filter_replay(relay: bool, positions: bool) {
-    use drasi_contracts::exchange::{SourceEvent, SourceEventWrapper};
+    use drasi_contracts::graph::exchange::{SourceEvent, SourceEventWrapper};
 
     let stale_delete = SourceChange::Delete {
         metadata: ElementMetadata {

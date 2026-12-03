@@ -7,7 +7,9 @@ use super::{
 };
 use anyhow::Context as _;
 use async_trait::async_trait;
-use drasi_contracts::{delivery, output_identity, DeliveryGuarantee, FailureKind};
+use drasi_contracts::{
+    delivery, output::identity as output_identity, DeliveryGuarantee, FailureKind,
+};
 use drasi_core::{
     graph::{BundleCleanup, IndexBundle, IndexProvider},
     interface::StorageDurability,

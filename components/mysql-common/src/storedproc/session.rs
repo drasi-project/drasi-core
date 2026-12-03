@@ -16,7 +16,7 @@ use crate::replication::{
     MySqlConnectionConfig,
 };
 use anyhow::{Context, Result};
-use drasi_contracts::lifecycle::CancellationToken;
+use drasi_contracts::component::lifecycle::CancellationToken;
 use std::{collections::BTreeSet, time::Duration};
 use tokio::time::Instant;
 
@@ -112,7 +112,7 @@ pub async fn connect(
         }
     };
     let bounded = tokio::time::timeout(limit, attempt);
-    let result = drasi_contracts::lifecycle::run_within(cancellation, None, async {
+    let result = drasi_contracts::component::lifecycle::run_within(cancellation, None, async {
         anyhow::Ok(bounded.await)
     })
     .await

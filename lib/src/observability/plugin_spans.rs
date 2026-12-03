@@ -6,10 +6,10 @@ use super::{
     RootSpanDecision, RootSpanRequest, TelemetryDiagnostics, TelemetryError, TelemetryLimits,
     TelemetryLoss, TelemetryLossSnapshot, TelemetrySubmission,
 };
-use drasi_contracts::sync::MutexExt;
-use drasi_contracts::workers::{
+use drasi_contracts::runtime::workers::{
     join_owned_worker_gracefully, spawn_owned_blocking_worker, WorkerCleanupError, WorkerCompletion,
 };
+use drasi_contracts::sync::MutexExt;
 use std::{
     collections::VecDeque,
     sync::{Arc, Condvar, Mutex},

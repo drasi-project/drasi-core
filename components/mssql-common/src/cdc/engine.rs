@@ -5,7 +5,7 @@ use super::{error::unsupported, Cursor, Table};
 use crate::{decoder::CdcOperation, value_to_string};
 use anyhow::{ensure, Context, Result};
 use drasi_contracts::{
-    exchange::{SourceEvent, SourceEventWrapper},
+    graph::exchange::{SourceEvent, SourceEventWrapper},
     ChangeEnvelope, ChangeOperation, ChangeSet, ComponentId, GraphChangeCodec, StreamId,
 };
 use drasi_core_types::models::{

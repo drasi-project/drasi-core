@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use anyhow::{Context, Result};
-use drasi_contracts::workers::{
+use drasi_contracts::runtime::workers::{
     join_owned_worker_gracefully, spawn_scoped_worker, WorkerCleanupError, WorkerCompletion,
 };
 use std::{future::Future, time::Duration};

@@ -3,7 +3,7 @@
 
 //! Delivery retry policy for network reactions.
 //!
-//! Retries use the shared pacing policy (`drasi_contracts::reconnect`):
+//! Retries use the shared pacing policy (`drasi_contracts::runtime::reconnect`):
 //! exponential backoff with equal jitter, raised to a delay the destination
 //! requests (HTTP `Retry-After`), and stop when either the attempt count or
 //! the total time budget is exhausted. A retry loop holds no
@@ -11,8 +11,8 @@
 //! (Stop with `Abort`, or a deadline) drops it immediately, including any
 //! backoff sleep; a Drain stop waits at most for the remaining budget.
 
-pub use drasi_contracts::reconnect::parse_retry_after;
-use drasi_contracts::reconnect::{Backoff, BackoffPolicy};
+pub use drasi_contracts::runtime::reconnect::parse_retry_after;
+use drasi_contracts::runtime::reconnect::{Backoff, BackoffPolicy};
 use std::time::Duration;
 
 /// First backoff ceiling; doubles per attempt up to [`MAX_BACKOFF`].

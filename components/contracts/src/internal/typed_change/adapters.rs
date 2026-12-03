@@ -25,9 +25,9 @@ use drasi_core_types::{
 };
 
 use crate::{
-    exchange::{QueryResult, ResultDiff, SourceEvent, SourceEventParts, SourceEventWrapper},
-    graph_codec::result_change::{result_changes, ResultChange},
+    graph::exchange::{QueryResult, ResultDiff, SourceEvent, SourceEventParts, SourceEventWrapper},
     profiling::ProfilingMetadata,
+    wire::graph_codec::result_change::{result_changes, ResultChange},
     ComponentId, QueryInputOrigin,
 };
 

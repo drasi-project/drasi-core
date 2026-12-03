@@ -211,7 +211,7 @@ impl Drop for Directory {
 
 /// The exact namespace of the `plant/query` output, as the runtime derives it.
 fn query_dataset() -> String {
-    drasi_contracts::output_identity::dataset_namespace(
+    drasi_contracts::output::identity::dataset_namespace(
         "left",
         GRAPH,
         &ComponentId::try_new(QUERY_ID).expect("component ID"),

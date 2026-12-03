@@ -13,7 +13,7 @@ use crate::{
 
 use super::{query_catalog::LocalQueryOutput, QueryChangeCodec, QueryResultsCatalog};
 use drasi_contracts::{
-    exchange::ResultDiff, ChangeEnvelope, ComponentId, OutputCursor, OutputReadError,
+    graph::exchange::ResultDiff, ChangeEnvelope, ComponentId, OutputCursor, OutputReadError,
     QueryOutputObservation, QueryOutputView, QueryResultSnapshot, QueryViewProvider,
     ResultNodeProjector, StreamId, SystemMetadata,
 };

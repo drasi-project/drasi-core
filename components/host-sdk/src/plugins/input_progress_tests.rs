@@ -632,7 +632,7 @@ mod graph_inputs {
         sequence: u64,
         signatures: &mut std::collections::BTreeMap<String, u64>,
     ) -> anyhow::Result<Value> {
-        use drasi_contracts::exchange::ResultDiff;
+        use drasi_contracts::graph::exchange::ResultDiff;
         let result = QueryChangeCodec::to_query_result(envelope)?;
         anyhow::ensure!(
             result.query_id == named_id(query) && result.sequence == sequence,

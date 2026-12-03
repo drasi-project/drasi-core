@@ -10,12 +10,12 @@
 //! an admitted event ([`crate::HostAdmission::admit_with_state`]), so state
 //! and input never diverge after a crash. Each [`ComponentStateService::commit`]
 //! applies all of its mutations or none, within the bounds of
-//! [`drasi_contracts::component_state`]. Erasing disposal removes
+//! [`drasi_contracts::component::state`]. Erasing disposal removes
 //! the state; normal stops and restarts keep it.
 
 use std::{fmt, sync::Arc};
 
-pub use drasi_contracts::component_state::{ComponentStateError, StateMutation};
+pub use drasi_contracts::component::state::{ComponentStateError, StateMutation};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -152,7 +152,7 @@ impl ComponentStateService {
     /// The committed value of `key`.
     pub async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, StateFailure> {
         let input = crate::wire::encode(&key).map_err(invalid)?;
-        let value: Option<drasi_contracts::component_state::StateValue> = self
+        let value: Option<drasi_contracts::component::state::StateValue> = self
             .call(abi::component_state::GET, &input, StateFailureKind::Failed)
             .await?;
         Ok(value.map(|value| value.0))
@@ -168,7 +168,7 @@ impl ComponentStateService {
     /// Applies every mutation or none. After [`StateFailureKind::Unknown`],
     /// read the state before retrying.
     pub async fn commit(&self, mutations: Vec<StateMutation>) -> Result<(), StateFailure> {
-        drasi_contracts::component_state::validate_mutations(&mutations).map_err(|refusal| {
+        drasi_contracts::component::state::validate_mutations(&mutations).map_err(|refusal| {
             StateFailure {
                 kind: StateFailureKind::Refused,
                 message: refusal.to_string(),

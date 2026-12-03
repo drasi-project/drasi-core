@@ -70,12 +70,12 @@ pub(super) fn classify(error: &anyhow::Error) -> FailureAction {
 }
 
 /// The delay before retry `attempt` (1-based), by the shared pacing policy
-/// (`drasi_contracts::reconnect`): exponential from [`INITIAL_DELAY`],
+/// (`drasi_contracts::runtime::reconnect`): exponential from [`INITIAL_DELAY`],
 /// capped at [`MAX_DELAY`], with jitter in the upper half so retrying reactions
 /// do not synchronise, and never shorter than a destination's retry-after
 /// hint, bounded by [`MAX_RETRY_AFTER`].
 pub(super) fn backoff(attempt: u32, retry_after: Option<Duration>) -> Duration {
-    drasi_contracts::reconnect::delay(
+    drasi_contracts::runtime::reconnect::delay(
         INITIAL_DELAY,
         MAX_DELAY,
         attempt.saturating_sub(1),

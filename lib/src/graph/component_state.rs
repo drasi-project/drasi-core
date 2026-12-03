@@ -22,8 +22,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{ComponentId, PipeError, QosChannel};
 
-use drasi_contracts::component_state::{validate_key, validate_mutations};
-pub use drasi_contracts::component_state::{
+use drasi_contracts::component::state::{validate_key, validate_mutations};
+pub use drasi_contracts::component::state::{
     ComponentStateError, StateMutation, MAX_STATE_BYTES, MAX_STATE_ENTRIES, MAX_STATE_KEY_BYTES,
     MAX_STATE_MUTATIONS, MAX_STATE_VALUE_BYTES,
 };

@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-pub use drasi_contracts::exchange::{
+pub use drasi_contracts::graph::exchange::{
     ControlOperation, SourceControl, SourceEvent, SourceEventParts, SourceEventWrapper,
 };
 
-pub use drasi_contracts::exchange::{QueryResult, ResultDiff};
+pub use drasi_contracts::graph::exchange::{QueryResult, ResultDiff};
 
 #[cfg(test)]
 mod tests {

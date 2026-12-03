@@ -94,7 +94,7 @@ pub struct AdmitRequest<'a> {
     /// Component state mutations committed with the input
     /// (see [`HostAdmission::admit_with_state`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub state: Vec<drasi_contracts::component_state::StateMutation>,
+    pub state: Vec<drasi_contracts::component::state::StateMutation>,
 }
 
 /// Admission operations one bound capability may have outstanding at once.
@@ -365,7 +365,7 @@ impl HostAdmission {
         session: &ProducerSession,
         sequence: u64,
         input: &ChangeEnvelope,
-        state: Vec<drasi_contracts::component_state::StateMutation>,
+        state: Vec<drasi_contracts::component::state::StateMutation>,
     ) -> Result<AdmissionReceipt, AdmissionError> {
         self.admit_request(
             session,
@@ -386,7 +386,7 @@ impl HostAdmission {
         session: &ProducerSession,
         sequence: u64,
         input: &ChangeEnvelope,
-        state: Vec<drasi_contracts::component_state::StateMutation>,
+        state: Vec<drasi_contracts::component::state::StateMutation>,
     ) -> Result<AdmissionReceipt, AdmissionError> {
         self.admit_request(
             session,
@@ -419,9 +419,9 @@ impl HostAdmission {
         sequence: u64,
         input: &drasi_contracts::EnvelopeMessage,
         wait: bool,
-        state: Vec<drasi_contracts::component_state::StateMutation>,
+        state: Vec<drasi_contracts::component::state::StateMutation>,
     ) -> Result<AdmissionReceipt, AdmissionError> {
-        drasi_contracts::component_state::validate_mutations(&state).map_err(invalid)?;
+        drasi_contracts::component::state::validate_mutations(&state).map_err(invalid)?;
         let envelope = self.codec.encode(&input.envelope).map_err(invalid)?;
         let payload = encode(&AdmitRequest {
             session: session.clone(),

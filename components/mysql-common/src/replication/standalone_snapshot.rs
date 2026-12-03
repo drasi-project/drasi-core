@@ -10,7 +10,7 @@ use super::{
 };
 use anyhow::{Context, Result};
 use drasi_contracts::{
-    workers::{SnapshotRun, SnapshotWorker},
+    runtime::workers::{SnapshotRun, SnapshotWorker},
     BootstrapSnapshot, ChangeEnvelope, ComponentId, OperationFailures, StreamId,
 };
 use futures::StreamExt;

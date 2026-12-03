@@ -805,7 +805,7 @@ async fn cancelled_cleanup_retains_the_server_and_blocks_restart() -> Result<()>
         server: tokio::sync::RwLock::new(None),
         address: "127.0.0.1:0".parse()?,
     });
-    drasi_plugin_sdk::contracts::workers::spawn_owned_component_worker(
+    drasi_plugin_sdk::contracts::runtime::workers::spawn_owned_component_worker(
         &reaction.running.as_ref().context("owner")?.server,
         async {
             let _ = wait.await;
@@ -847,7 +847,7 @@ async fn stop_after_a_listener_panic_succeeds_and_allows_restart() -> Result<()>
         address: "127.0.0.1:0".parse()?,
     });
     let (panicked, observed) = tokio::sync::oneshot::channel::<()>();
-    drasi_plugin_sdk::contracts::workers::spawn_owned_component_worker(
+    drasi_plugin_sdk::contracts::runtime::workers::spawn_owned_component_worker(
         &reaction.running.as_ref().context("owner")?.server,
         async move {
             let _guard = panicked;

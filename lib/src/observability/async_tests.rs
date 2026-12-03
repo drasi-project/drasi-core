@@ -820,10 +820,11 @@ impl SubscriberBootstrapProvider for ReplayBootstrap {
             let trace = BootstrapTrace::current().expect("query preparation binds lazy tracing");
             let context = trace.start()?;
             let scope = ExecutionScope::capture().with_context(context.clone());
-            let work = drasi_contracts::workers::spawn_scoped_worker(scope.scope(async move {
-                tokio::task::yield_now().await;
-                assert_eq!(ExecutionContext::current(), context);
-            }));
+            let work =
+                drasi_contracts::runtime::workers::spawn_scoped_worker(scope.scope(async move {
+                    tokio::task::yield_now().await;
+                    assert_eq!(ExecutionContext::current(), context);
+                }));
             work.await?;
             self.preparations.lock().unwrap().push(trace.start()?);
         }

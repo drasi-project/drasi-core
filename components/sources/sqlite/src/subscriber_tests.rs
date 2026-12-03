@@ -14,7 +14,7 @@ use crate::{
 };
 use bytes::Bytes;
 use drasi_plugin_sdk::contracts::{
-    workers::WorkerCleanupError, BootstrapPreparation, BootstrapState, BootstrapWatermark,
+    runtime::workers::WorkerCleanupError, BootstrapPreparation, BootstrapState, BootstrapWatermark,
     ChangeEnvelope, ComponentId, SourceCatchUp, SourceProgressKey, SourceProgressProvider,
     SourceProgressSnapshot, SourceProgressUpdates, SourceProgressView, SourceTransactionCodec,
 };

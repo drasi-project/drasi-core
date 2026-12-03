@@ -17,7 +17,7 @@
 //! source.
 
 use super::*;
-use drasi_contracts::exchange::ResultDiff;
+use drasi_contracts::graph::exchange::ResultDiff;
 use drasi_host_sdk::plugins::PluginBootstrapNodeFactory;
 use serde::{Deserialize, Serialize};
 use std::io::Write;

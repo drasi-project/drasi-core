@@ -10,11 +10,11 @@ use super::{
 };
 use anyhow::{Context, Result};
 #[cfg(feature = "rest")]
-use drasi_contracts::workers::spawn_owned_component_worker;
+use drasi_contracts::runtime::workers::spawn_owned_component_worker;
 use drasi_contracts::{
-    lifecycle::{CancellationToken, StopMode},
-    pause::PauseControl,
-    workers::{
+    component::lifecycle::{CancellationToken, StopMode},
+    runtime::pause::PauseControl,
+    runtime::workers::{
         cancel_owned_worker, join_owned_worker_gracefully, spawn_owned_component_blocking_worker,
         WorkerCleanupError, WorkerCompletion,
     },

@@ -457,7 +457,7 @@ pub(crate) struct PanicState {
     damaged: AtomicBool,
     changed: tokio::sync::watch::Sender<bool>,
     worker_failure: tokio::sync::watch::Sender<Option<String>>,
-    observer: OnceLock<drasi_contracts::workers::WorkerPanicObserver>,
+    observer: OnceLock<drasi_contracts::runtime::workers::WorkerPanicObserver>,
 }
 
 impl Default for PanicState {
@@ -504,7 +504,7 @@ impl PanicState {
 
     /// Installs this instance as the observer of workers registered while
     /// one of its operations is polled.
-    fn observe_workers(self: &Arc<Self>) -> drasi_contracts::workers::WorkerPanicScope {
+    fn observe_workers(self: &Arc<Self>) -> drasi_contracts::runtime::workers::WorkerPanicScope {
         let observer = self.observer.get_or_init(|| {
             let state = Arc::downgrade(self);
             Arc::new(move |message: &str| {
@@ -513,7 +513,7 @@ impl PanicState {
                 }
             })
         });
-        drasi_contracts::workers::observe_worker_panics(observer.clone())
+        drasi_contracts::runtime::workers::observe_worker_panics(observer.clone())
     }
 
     pub(crate) fn is_damaged(&self) -> bool {
@@ -533,7 +533,7 @@ struct Operation {
     damaged: Option<Arc<PanicState>>,
     cleanup: bool,
     /// Lifecycle hook token, signalled before the future is dropped on cancel.
-    cancellation: Option<drasi_contracts::lifecycle::CancellationToken>,
+    cancellation: Option<drasi_contracts::component::lifecycle::CancellationToken>,
     timing: Option<Arc<dyn crate::telemetry::HandledBranchTransport>>,
 }
 
@@ -588,7 +588,7 @@ pub(crate) fn export_cancellable_operation(
     runtime: Option<Arc<tokio::runtime::Runtime>>,
     damaged: Arc<PanicState>,
     cleanup: bool,
-    cancellation: drasi_contracts::lifecycle::CancellationToken,
+    cancellation: drasi_contracts::component::lifecycle::CancellationToken,
     timing: Option<Arc<dyn crate::telemetry::HandledBranchTransport>>,
 ) -> OperationHandle {
     export_owned_operation(
@@ -616,7 +616,7 @@ fn export_owned_operation(
     runtime: Option<Arc<tokio::runtime::Runtime>>,
     damaged: Option<Arc<PanicState>>,
     cleanup: bool,
-    cancellation: Option<drasi_contracts::lifecycle::CancellationToken>,
+    cancellation: Option<drasi_contracts::component::lifecycle::CancellationToken>,
     timing: Option<Arc<dyn crate::telemetry::HandledBranchTransport>>,
 ) -> OperationHandle {
     let future: Work = if let Some(state) = damaged.as_ref().filter(|_| !cleanup) {
@@ -1471,7 +1471,7 @@ mod tests {
 
     #[test]
     fn failures_carry_the_shared_lifecycle_classification() {
-        use drasi_contracts::{workers::WorkerCleanupError, SourceFailure};
+        use drasi_contracts::{runtime::workers::WorkerCleanupError, SourceFailure};
         let transport =
             anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::ConnectionRefused))
                 .context("connect");
@@ -1499,9 +1499,11 @@ mod tests {
             refused.kind,
             Some(drasi_contracts::FailureKind::Authentication)
         );
-        let classified = anyhow::Error::new(drasi_contracts::lifecycle::LifecycleError::terminal(
-            std::io::Error::from(std::io::ErrorKind::ConnectionReset),
-        ));
+        let classified = anyhow::Error::new(
+            drasi_contracts::component::lifecycle::LifecycleError::terminal(std::io::Error::from(
+                std::io::ErrorKind::ConnectionReset,
+            )),
+        );
         assert!(!Failure::from(classified).retryable);
     }
 }

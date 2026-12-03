@@ -13,7 +13,7 @@
 
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_contracts::lifecycle::LifecycleError;
+use drasi_contracts::component::lifecycle::LifecycleError;
 use drasi_core::graph::IndexProvider;
 use drasi_core::models::{Element, ElementMetadata, ElementReference, SourceChange};
 use drasi_index_rocksdb::{

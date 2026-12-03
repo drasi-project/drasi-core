@@ -286,7 +286,7 @@ async fn shared_query_definition_scopes_same_named_results_and_preserves_labels(
         assert_eq!(projection.projector().label(), "SelectedRow");
         assert_eq!(
             projection.projector().dataset(),
-            drasi_contracts::output_identity::dataset_namespace(
+            drasi_contracts::output::identity::dataset_namespace(
                 instance,
                 "shared-graph",
                 &id,

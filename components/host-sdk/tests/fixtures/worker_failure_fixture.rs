@@ -16,7 +16,7 @@ use std::{io::Write, path::PathBuf, sync::Arc, time::Duration};
 use anyhow::Context;
 use async_trait::async_trait;
 use drasi_contracts::{
-    workers::{join_owned_worker, spawn_owned_component_worker, WorkerCleanupError},
+    runtime::workers::{join_owned_worker, spawn_owned_component_worker, WorkerCleanupError},
     ComponentDescriptor, ComponentRole, GraphChangeCodec, ImplementationIdentity, InputEnvelope,
     PipeRequirements, PortDescriptor, PortDirection, PortId, ReactionCompletion,
 };

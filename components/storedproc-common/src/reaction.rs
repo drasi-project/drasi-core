@@ -532,7 +532,7 @@ pub fn bounded(limit: Duration, deadline: Option<Instant>) -> Duration {
 fn lifecycle<B: StoredProcBackend>(error: anyhow::Error) -> LifecycleError {
     if error
         .chain()
-        .any(|cause| cause.is::<drasi_contracts::lifecycle::Interrupted>())
+        .any(|cause| cause.is::<drasi_contracts::component::lifecycle::Interrupted>())
     {
         // Cancelled, or retryable after the deadline.
         error.into()

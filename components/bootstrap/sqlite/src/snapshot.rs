@@ -9,8 +9,8 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
-    lifecycle::CancellationToken,
-    workers::{SnapshotRun, SnapshotWorker},
+    component::lifecycle::CancellationToken,
+    runtime::workers::{SnapshotRun, SnapshotWorker},
     BootstrapLabels, BootstrapSnapshot, ChangeEnvelope, ComponentId, GraphChangeCodec, StreamId,
 };
 use drasi_plugin_sdk::types::models::SourceChange;

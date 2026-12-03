@@ -5,7 +5,7 @@ use super::*;
 use anyhow::Context;
 use drasi_plugin_sdk::contracts::ComponentUpdateData;
 use drasi_plugin_sdk::contracts::{
-    lifecycle::{DisposeReason, StateIntent, StopMode},
+    component::lifecycle::{DisposeReason, StateIntent, StopMode},
     ComponentId, InputBinding, OutputEndpoint, PortId, StreamId,
 };
 use drasi_plugin_sdk::contracts::{ComponentRole, ReactionCompletion};

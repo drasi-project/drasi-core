@@ -31,8 +31,8 @@
 use crate::rows::RowEmission;
 use crate::whole::WholeEmission;
 use anyhow::{Context, Result};
-use drasi_plugin_sdk::contracts::pause::{PauseGate, PauseState};
-use drasi_plugin_sdk::contracts::reconnect::{
+use drasi_plugin_sdk::contracts::runtime::pause::{PauseGate, PauseState};
+use drasi_plugin_sdk::contracts::runtime::reconnect::{
     reconnect_loop, Reconnect, ReconnectStatus, Reconnection,
 };
 use drasi_plugin_sdk::contracts::{

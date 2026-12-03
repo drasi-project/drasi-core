@@ -7,8 +7,8 @@
 
 use super::*;
 use drasi_plugin_sdk::contracts::{
-    lifecycle::{CancellationToken, OperationScope, StopMode},
-    workers::WorkerCleanupError,
+    component::lifecycle::{CancellationToken, OperationScope, StopMode},
+    runtime::workers::WorkerCleanupError,
     ComponentId, FailureKind, OutputEnvelope, SourceProgressProvider, SourceProgressSnapshot,
     SourceProgressUpdates, SourceProgressView, SourceTransactionCodec, SourceTransactionLimits,
     StreamId,

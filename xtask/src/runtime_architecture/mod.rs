@@ -2609,7 +2609,7 @@ mod tests {
             (
                 "drasi_lib::config::schema::ResolvedQueryConfig",
                 "inputs",
-                "drasi_contracts::query_configuration::QueryInputConfig",
+                "drasi_contracts::query::configuration::QueryInputConfig",
                 "0..*",
             ),
             (
@@ -2678,7 +2678,7 @@ mod tests {
             report.warnings
         );
         for name in [
-            "drasi_contracts::graph_codec::GraphControl",
+            "drasi_contracts::wire::graph_codec::GraphControl",
             "drasi_lib::graph::control::Endpoint",
             "drasi_lib::graph::qos_pipe::Endpoint",
         ] {

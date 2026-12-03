@@ -15,7 +15,7 @@
 //! envelopes, its reset generation, or the source's binlog dump thread.
 
 use super::*;
-use drasi_contracts::exchange::ResultDiff;
+use drasi_contracts::graph::exchange::ResultDiff;
 use drasi_host_sdk::plugins::PluginBootstrapNodeFactory;
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
