@@ -20,6 +20,6 @@ mod graph;
 mod node;
 mod wait;
 
-pub use graph::*;
-pub use node::*;
-pub use wait::*;
+pub use graph::ComponentGraphView;
+pub use node::{ComponentNode, GraphEdge, GraphSnapshot, RelationshipKind};
+pub use wait::{wait_for_status_by_id, wait_for_status_by_name};

@@ -237,12 +237,11 @@ pub use observability::{
 // Configuration Types
 // ============================================================================
 
-pub use config::snapshot::QueryConfigurationSnapshot;
 /// Configuration types
 pub use config::{
-    AssignedQueryConfig, ConfigurationSnapshot, DrasiLibConfig, QueryConfig, QueryInputConfig,
-    QueryLanguage, QueryResultConfig, QueryRuntime, ReactionRuntime, ReactionSnapshot,
-    RuntimeConfig, SourceRuntime, SourceSnapshot,
+    AssignedQueryConfig, ConfigurationSnapshot, DrasiLibConfig, QueryConfig,
+    QueryConfigurationSnapshot, QueryInputConfig, QueryLanguage, QueryResultConfig, QueryRuntime,
+    ReactionRuntime, ReactionSnapshot, RuntimeConfig, SourceRuntime, SourceSnapshot,
 };
 
 /// Schema discovery types.

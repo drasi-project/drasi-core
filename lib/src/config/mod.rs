@@ -14,9 +14,9 @@
 
 mod input;
 mod recovery;
-pub mod runtime;
-pub mod schema;
-pub mod snapshot;
+pub(crate) mod runtime;
+pub(crate) mod schema;
+pub(crate) mod snapshot;
 pub use input::QueryInputConfig;
 pub use recovery::RecoveryPolicy;
 
@@ -29,7 +29,11 @@ pub use runtime::{
 };
 
 // Re-export schema types
-pub use schema::*;
+pub use schema::{
+    AssignedQueryConfig, ComponentId, ComponentName, ComponentReference, DispatchMode,
+    DrasiLibConfig, QueryConfig, QueryJoinConfig, QueryJoinKeyConfig, QueryLanguage,
+    QueryResultConfig, QuerySettings, ResolvedQueryConfig,
+};
 
 // Re-export snapshot types
 pub use snapshot::{

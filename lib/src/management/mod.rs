@@ -6,7 +6,12 @@
 //! durable storage are supplied by the embedding host; plugin loading remains external.
 
 mod store;
-pub use store::*;
+pub use store::{
+    AcceptanceReceipt, AcceptedComponentCreation, AcceptedComponentIdentity,
+    CommittedConfiguration, ComponentIdAllocation, ConfigurationSession,
+    ConfigurationSnapshotSummary, ConfigurationStore, ConfigurationStoreGuarantees,
+    ManagementError,
+};
 mod authoring;
 mod memory;
 pub use authoring::{ConfigurationRequest, NewComponentDefinition};

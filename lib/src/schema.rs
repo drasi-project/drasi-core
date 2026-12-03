@@ -1,7 +1,10 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-pub use drasi_core_types::schema::*;
+pub use drasi_core_types::schema::{
+    normalize_table_label, GraphNodeSchema, GraphRelationSchema, GraphSchema, NodeSchema,
+    PropertySchema, PropertyType, RelationSchema, SourceSchema,
+};
 
 #[cfg(test)]
 mod tests {
