@@ -24,8 +24,8 @@ use drasi_plugin_sdk::lifecycle::{
 };
 use drasi_plugin_sdk::types::interface::StorageDurability;
 use drasi_plugin_sdk::{
-    wire::ApplyUpdateRequest, wire::UpdateRequest, ControlSender, HostSourceProgress,
-    PluginComponent, PluginManagement, PluginSource,
+    wire::ApplyUpdateRequest, wire::UpdateRequest, ControlSender, PluginComponent,
+    PluginManagement, PluginSource,
 };
 use drasi_sqlite_common::{
     execution::{
@@ -80,28 +80,6 @@ impl SqliteSource {
         );
         let source = SourceConfig::from_engine(&stream, &config)?;
         Self::build(id, source, Progress::None)
-    }
-
-    /// A journal source bound to one persistent consumer's progress.
-    pub fn new_replayable(
-        id: ComponentId,
-        stream: StreamId,
-        config: SqliteConfig,
-        progress: HostSourceProgress,
-    ) -> Result<Self> {
-        Self::validate_replay(&config)?;
-        let source = SourceConfig::from_engine(&stream, &config)?;
-        Self::build(id, source, Progress::Single(progress.reader()))
-    }
-
-    fn validate_replay(config: &SqliteConfig) -> Result<()> {
-        anyhow::ensure!(
-            config.replay.is_some()
-                && config.path.is_some()
-                && config.output == SqliteOutput::Transactions,
-            "SQLite replay requires a file, journal bounds and complete-transaction output"
-        );
-        Ok(())
     }
 
     pub(crate) fn build(id: ComponentId, config: SourceConfig, progress: Progress) -> Result<Self> {

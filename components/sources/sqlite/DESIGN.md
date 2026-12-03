@@ -459,8 +459,9 @@ worker or listener fails. The SDK has no metric facility yet, so counters
 
 ## Rust embedding
 
-A host that links the crate can construct `SqliteSource::new`,
-or `new_replayable` from a `SqliteConfig`, call
+A host that links the crate can construct a volatile source with
+`SqliteSource::new` from a `SqliteConfig` (journal sources are built by the
+factory, which binds their progress), call
 `handle()` for SQL (writes captured, refused while paused) and
 `with_rest_api` for an unauthenticated loopback listener. `bound_rest_address`
 returns the bound address (useful with port 0). These are not available

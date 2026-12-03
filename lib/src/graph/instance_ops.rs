@@ -61,15 +61,6 @@ impl DrasiLib {
             .map_err(Into::into)
     }
 
-    pub async fn rename_component_by_name(
-        &self,
-        current_name: &ComponentName,
-        name: ComponentName,
-    ) -> Result<()> {
-        let id = self.resolve_any_component_name(current_name)?;
-        self.rename_component_by_id(&id, name).await
-    }
-
     /// Accept one factory definition, then construct it with its assigned UUID.
     pub async fn create_component(
         &self,

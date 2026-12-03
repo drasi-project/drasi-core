@@ -924,6 +924,10 @@ async fn journal_drained(journal: &drasi_lib::graph::QosChannel, cut: u64) -> Re
         .all(|(_, position)| *position >= cut))
 }
 
+/// How often a durable bridge journal's progress is read while waiting for
+/// its sealed cut to drain.
+const JOURNAL_DRAIN_POLL: Duration = Duration::from_millis(5);
+
 struct Ingress {
     config: BridgeConfig,
     journal: Option<Arc<drasi_lib::graph::QosChannel>>,
@@ -956,21 +960,32 @@ impl Ingress {
         journal_drained(journal, cut.position).await
     }
 
+    /// Volatile: the receiver answers when the cut drains, so nothing polls.
+    /// Durable: the journal has no progress notification, so its progress is
+    /// read again every [`JOURNAL_DRAIN_POLL`].
     async fn wait_drained(
         &self,
         observer: &mut BridgeEndpointControl,
         cut: &IngressCut,
         timeout: Duration,
-    ) -> Result<bool> {
+    ) -> Result<()> {
+        let Some(journal) = &self.journal else {
+            observer
+                .wait_drained(cut, timeout)
+                .await
+                .context("bridge ingress has not drained its sealed cut")?;
+            return Ok(());
+        };
         let deadline = tokio::time::Instant::now() + timeout;
         loop {
-            if self.drained(observer, cut).await? {
-                return Ok(true);
+            if journal_drained(journal, cut.position).await? {
+                return Ok(());
             }
-            if tokio::time::Instant::now() >= deadline {
-                return Ok(false);
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
+            ensure!(
+                tokio::time::Instant::now() < deadline,
+                "bridge ingress has not drained its sealed cut"
+            );
+            tokio::time::sleep(JOURNAL_DRAIN_POLL).await;
         }
     }
 }
@@ -1069,10 +1084,7 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
                         let mut observer = input.observe().await?;
                         let cut = observer.sealed_cut().await?
                             .context("bridge ingress has no peer-sealed cut; its sender must finish first, and endpoints remain open")?;
-                        ensure!(
-                            input.wait_drained(&mut observer, &cut, timeout).await?,
-                            "bridge ingress has not drained its sealed cut"
-                        );
+                        input.wait_drained(&mut observer, &cut, timeout).await?;
                         inlet_cuts.insert(id.to_string(), cut.clone());
                         shared
                             .state
