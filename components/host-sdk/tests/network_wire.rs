@@ -268,7 +268,10 @@ fn input() -> Result<InputEnvelope> {
                 input_origin: Some(drasi_contracts::QueryInputOrigin::Source(
                     drasi_core_types::ComponentId::try_new(SOURCE_ID).expect("fixture UUID"),
                 )),
-                timestamp: chrono::Utc.with_ymd_and_hms(2026, 9, 23, 12, 0, 0).unwrap(),
+                timestamp: chrono::Utc
+                    .with_ymd_and_hms(2026, 9, 23, 12, 0, 0)
+                    .single()
+                    .expect("fixture timestamp"),
                 metadata: HashMap::from([("origin".into(), json!({"value":1}))]),
                 profiling: None,
             },

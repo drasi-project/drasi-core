@@ -116,7 +116,9 @@ mod tests {
     }
 
     fn sample_utc_datetime() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2024, 6, 15, 10, 30, 45).unwrap()
+        Utc.with_ymd_and_hms(2024, 6, 15, 10, 30, 45)
+            .single()
+            .unwrap()
     }
 
     #[test]
@@ -226,7 +228,10 @@ mod tests {
 
     #[test]
     fn parity_timestamptz_utc() {
-        let utc_dt = Utc.with_ymd_and_hms(2024, 6, 15, 10, 30, 45).unwrap();
+        let utc_dt = Utc
+            .with_ymd_and_hms(2024, 6, 15, 10, 30, 45)
+            .single()
+            .unwrap();
         let cdc = PostgresValue::TimestampTz(utc_dt).to_element_value();
         let bootstrap = decode_column_value_text("2024-06-15T10:30:45+00:00", 1184).unwrap();
         assert_eq!(cdc, bootstrap);

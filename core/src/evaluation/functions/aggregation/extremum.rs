@@ -127,9 +127,10 @@ impl Extremum {
             VariableValue::Float(_) | VariableValue::Integer(_) => {
                 VariableValue::Float(checked_float(self.name, value)?)
             }
-            VariableValue::ZonedDateTime(_) => {
-                VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(value as i64))
-            }
+            VariableValue::ZonedDateTime(_) => VariableValue::ZonedDateTime(
+                ZonedDateTime::from_epoch_millis(value as i64)
+                    .ok_or_else(|| FunctionError::overflow(self.name))?,
+            ),
             VariableValue::Duration(_) => VariableValue::Duration(Duration::new(
                 ChronoDuration::milliseconds(value as i64),
                 0,

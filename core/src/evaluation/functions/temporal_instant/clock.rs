@@ -56,7 +56,8 @@ impl ScalarFunction for ClockFunction {
         };
 
         if args.is_empty() {
-            let zdt = ZonedDateTime::from_epoch_millis(timestamp as i64);
+            let zdt = ZonedDateTime::from_epoch_millis(timestamp as i64)
+                .ok_or_else(|| FunctionError::overflow(&expression.name))?;
             return Ok(match self.result {
                 ClockResult::Date => VariableValue::Date(zdt.datetime().date_naive()),
                 ClockResult::LocalTime => VariableValue::LocalTime(zdt.datetime().time()),

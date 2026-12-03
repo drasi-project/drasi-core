@@ -52,6 +52,7 @@ async fn query_preserves_rich_properties_through_add_update_and_remove() {
     let zone = FixedOffset::east_opt(3600)
         .unwrap()
         .with_ymd_and_hms(2026, 1, 2, 3, 4, 5)
+        .single()
         .unwrap();
     let mut values = BTreeMap::from([
         (

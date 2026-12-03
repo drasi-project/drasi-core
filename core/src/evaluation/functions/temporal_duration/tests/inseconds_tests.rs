@@ -144,6 +144,7 @@ async fn test_zoned_datetime_inseconds() {
             .and_hms_milli_opt(16, 32, 24, 123)
             .unwrap()
             .and_local_timezone(FixedOffset::east_opt(3600).unwrap())
+            .single()
             .unwrap(),
         None,
     ));
@@ -153,6 +154,7 @@ async fn test_zoned_datetime_inseconds() {
             .and_hms_nano_opt(16, 32, 24, 24123412)
             .unwrap()
             .and_local_timezone(FixedOffset::west_opt(3600).unwrap())
+            .single()
             .unwrap(),
         None,
     ));

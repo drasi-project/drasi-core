@@ -43,6 +43,7 @@ async fn test_truncate_date_time_year() {
     let naive_date_time = NaiveDateTime::new(naive_date, naive_time);
     let date_time =
         NaiveDateTime::and_local_timezone(&naive_date_time, FixedOffset::east_opt(0).unwrap())
+            .single()
             .unwrap();
     let zoned_date_time = ZonedDateTime::new(date_time, None);
 
@@ -62,6 +63,7 @@ async fn test_truncate_date_time_year() {
         &expected_naive_date_time,
         FixedOffset::east_opt(0).unwrap(),
     )
+    .single()
     .unwrap();
     assert_eq!(
         result.unwrap(),
@@ -81,6 +83,7 @@ async fn test_truncate_date_time_day() {
     let naive_date_time = NaiveDateTime::new(naive_date, naive_time);
     let date_time =
         NaiveDateTime::and_local_timezone(&naive_date_time, FixedOffset::east_opt(3600).unwrap())
+            .single()
             .unwrap();
     let zoned_date_time = ZonedDateTime::new(date_time, None);
 
@@ -100,6 +103,7 @@ async fn test_truncate_date_time_day() {
         &expected_naive_date_time,
         FixedOffset::east_opt(3600).unwrap(),
     )
+    .single()
     .unwrap();
     assert_eq!(
         result.unwrap(),
@@ -119,6 +123,7 @@ async fn test_truncate_date_time_minute() {
     let naive_date_time = NaiveDateTime::new(naive_date, naive_time);
     let date_time =
         NaiveDateTime::and_local_timezone(&naive_date_time, FixedOffset::west_opt(10800).unwrap())
+            .single()
             .unwrap();
     let zoned_date_time = ZonedDateTime::new(date_time, None);
 
@@ -138,6 +143,7 @@ async fn test_truncate_date_time_minute() {
         &expected_naive_date_time,
         FixedOffset::west_opt(10800).unwrap(),
     )
+    .single()
     .unwrap();
     assert_eq!(
         result.unwrap(),
@@ -157,6 +163,7 @@ async fn test_truncate_date_time_millisecond() {
     let naive_date_time = NaiveDateTime::new(naive_date, naive_time);
     let date_time =
         NaiveDateTime::and_local_timezone(&naive_date_time, FixedOffset::west_opt(10800).unwrap())
+            .single()
             .unwrap();
     let zoned_date_time = ZonedDateTime::new(date_time, None);
 
@@ -176,6 +183,7 @@ async fn test_truncate_date_time_millisecond() {
         &expected_naive_date_time,
         FixedOffset::west_opt(10800).unwrap(),
     )
+    .single()
     .unwrap();
     assert_eq!(
         result.unwrap(),
@@ -195,6 +203,7 @@ async fn test_truncate_date_time_minute_with_timezone() {
     let naive_date_time = NaiveDateTime::new(naive_date, naive_time);
     let date_time =
         NaiveDateTime::and_local_timezone(&naive_date_time, FixedOffset::west_opt(10800).unwrap())
+            .single()
             .unwrap();
     let zoned_date_time = ZonedDateTime::new(date_time, Some("[Europe/Stockholm]".to_string()));
 
@@ -214,6 +223,7 @@ async fn test_truncate_date_time_minute_with_timezone() {
         &expected_naive_date_time,
         FixedOffset::west_opt(10800).unwrap(),
     )
+    .single()
     .unwrap();
     assert_eq!(
         result.unwrap(),

@@ -4,3 +4,9 @@ allow-unwrap-in-tests = true
 upper-case-acronyms-aggressive = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+
+# `LocalResult::unwrap` panics on a skipped or ambiguous local time and is not
+# caught by `unwrap_used`.
+disallowed-methods = [
+  { path = "chrono::offset::LocalResult::unwrap", reason = "panics on a skipped or ambiguous local time; use `single()`, `earliest()` or match the result" },
+]

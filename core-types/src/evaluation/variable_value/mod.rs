@@ -88,7 +88,7 @@ impl From<VariableValue> for Value {
         match val {
             VariableValue::Null => Value::Null,
             VariableValue::Bool(b) => Value::Bool(b),
-            VariableValue::Float(f) => Value::Number(f.into()),
+            VariableValue::Float(f) => f.into(),
             VariableValue::Integer(i) => Value::Number(i.into()),
             VariableValue::String(s) => Value::String(s),
             VariableValue::List(l) => Value::Array(l.into_iter().map(|x| x.into()).collect()),

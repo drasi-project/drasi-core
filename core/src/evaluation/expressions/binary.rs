@@ -125,11 +125,11 @@ impl ExpressionEvaluator {
             ast::BinaryExpression::Add(e1, e2) => arithmetic::add(
                 self.evaluate_expression(context, e1).await?,
                 self.evaluate_expression(context, e2).await?,
-            ),
+            )?,
             ast::BinaryExpression::Subtract(e1, e2) => arithmetic::subtract(
                 self.evaluate_expression(context, e1).await?,
                 self.evaluate_expression(context, e2).await?,
-            ),
+            )?,
             ast::BinaryExpression::Multiply(e1, e2) => arithmetic::multiply(
                 self.evaluate_expression(context, e1).await?,
                 self.evaluate_expression(context, e2).await?,

@@ -66,7 +66,9 @@ fn test_decode_timestamptz_text_full_offset() {
         PostgresValue::TimestampTz(ts) => {
             assert_eq!(
                 ts,
-                Utc.with_ymd_and_hms(2026, 5, 13, 22, 3, 45).unwrap()
+                Utc.with_ymd_and_hms(2026, 5, 13, 22, 3, 45)
+                    .single()
+                    .unwrap()
                     + chrono::Duration::microseconds(423627)
             );
         }
@@ -125,7 +127,9 @@ fn test_decode_timestamptz_text_short_offset() {
         PostgresValue::TimestampTz(ts) => {
             assert_eq!(
                 ts,
-                Utc.with_ymd_and_hms(2026, 5, 13, 22, 3, 45).unwrap()
+                Utc.with_ymd_and_hms(2026, 5, 13, 22, 3, 45)
+                    .single()
+                    .unwrap()
                     + chrono::Duration::microseconds(423627)
             );
         }
@@ -174,7 +178,9 @@ fn test_decode_timestamptz_text_short_negative_offset() {
             // is 5 hours ahead of the wall-clock time in the input.
             assert_eq!(
                 ts,
-                Utc.with_ymd_and_hms(2026, 5, 14, 3, 3, 45).unwrap()
+                Utc.with_ymd_and_hms(2026, 5, 14, 3, 3, 45)
+                    .single()
+                    .unwrap()
                     + chrono::Duration::microseconds(423627)
             );
         }
@@ -195,7 +201,9 @@ fn test_decode_timestamptz_text_z_suffix() {
         PostgresValue::TimestampTz(ts) => {
             assert_eq!(
                 ts,
-                Utc.with_ymd_and_hms(2026, 5, 13, 22, 3, 45).unwrap()
+                Utc.with_ymd_and_hms(2026, 5, 13, 22, 3, 45)
+                    .single()
+                    .unwrap()
                     + chrono::Duration::microseconds(423627)
             );
         }
@@ -279,7 +287,12 @@ fn test_decode_timestamptz_text_no_fractional_seconds() {
         .expect("should parse timestamptz without fractional seconds");
     match value {
         PostgresValue::TimestampTz(ts) => {
-            assert_eq!(ts, Utc.with_ymd_and_hms(2026, 5, 13, 22, 3, 45).unwrap());
+            assert_eq!(
+                ts,
+                Utc.with_ymd_and_hms(2026, 5, 13, 22, 3, 45)
+                    .single()
+                    .unwrap()
+            );
         }
         other => panic!("expected TimestampTz, got {other:?}"),
     }

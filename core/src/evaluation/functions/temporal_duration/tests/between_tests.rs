@@ -176,6 +176,7 @@ async fn test_between_date_zoned_date_time() {
         .and_hms_opt(11, 23, 34)
         .unwrap()
         .and_local_timezone(FixedOffset::east_opt(0).unwrap())
+        .single()
         .unwrap();
     let date_time2 = VariableValue::ZonedDateTime(ZonedDateTime::new(naive_datetime2, None));
     let args = vec![date1, date_time2];
@@ -287,6 +288,7 @@ async fn test_between_local_time_and_zoned_datetime() {
             .and_hms_opt(11, 23, 34)
             .unwrap()
             .and_local_timezone(FixedOffset::east_opt(0).unwrap())
+            .single()
             .unwrap(),
         None,
     ));
@@ -381,6 +383,7 @@ async fn test_between_zoned_time_zoned_date_time() {
             .and_hms_opt(11, 23, 34)
             .unwrap()
             .and_local_timezone(FixedOffset::east_opt(7200).unwrap())
+            .single()
             .unwrap(),
         None,
     ));
@@ -478,6 +481,7 @@ async fn test_between_local_date_time_zoned_date_time() {
             .and_hms_opt(18, 31, 53)
             .unwrap()
             .and_local_timezone(FixedOffset::west_opt(3600).unwrap())
+            .single()
             .unwrap(),
         None,
     ));
@@ -510,6 +514,7 @@ async fn test_between_zoned_datetime() {
             .and_hms_opt(11, 23, 34)
             .unwrap()
             .and_local_timezone(FixedOffset::west_opt(3600).unwrap())
+            .single()
             .unwrap(),
         None,
     ));
@@ -519,6 +524,7 @@ async fn test_between_zoned_datetime() {
             .and_hms_opt(18, 31, 53)
             .unwrap()
             .and_local_timezone(FixedOffset::east_opt(7200).unwrap())
+            .single()
             .unwrap(),
         None,
     ));
@@ -551,6 +557,7 @@ async fn test_between_zoned_datetime_date() {
             .and_hms_opt(11, 23, 34)
             .unwrap()
             .and_local_timezone(FixedOffset::west_opt(3600).unwrap())
+            .single()
             .unwrap(),
         None,
     ));
@@ -582,6 +589,7 @@ async fn test_between_zoned_datetime_local_time() {
             .and_hms_opt(11, 23, 34)
             .unwrap()
             .and_local_timezone(FixedOffset::west_opt(3600).unwrap())
+            .single()
             .unwrap(),
         None,
     ));
@@ -613,6 +621,7 @@ async fn test_between_zoned_datetime_zoned_time() {
             .and_hms_opt(11, 23, 34)
             .unwrap()
             .and_local_timezone(FixedOffset::west_opt(3600).unwrap())
+            .single()
             .unwrap(),
         None,
     ));
@@ -647,6 +656,7 @@ async fn test_between_zoned_datetime_local_date_time() {
             .and_hms_opt(11, 23, 34)
             .unwrap()
             .and_local_timezone(FixedOffset::west_opt(3600).unwrap())
+            .single()
             .unwrap(),
         None,
     ));

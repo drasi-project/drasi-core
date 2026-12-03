@@ -38,18 +38,15 @@ impl ZonedDateTime {
         }
     }
 
-    /// Returns the UTC date and time of a Unix timestamp in milliseconds.
-    ///
-    /// # Panics
-    ///
-    /// Panics when the timestamp is outside the range `chrono` can represent.
-    pub fn from_epoch_millis(epoch_millis: i64) -> Self {
+    /// Returns the UTC date and time of a Unix timestamp in milliseconds, or
+    /// `None` when the timestamp is outside the range `chrono` can represent.
+    pub fn from_epoch_millis(epoch_millis: i64) -> Option<Self> {
         let offset = *UTC_FIXED_OFFSET;
-        let datetime = offset.timestamp_millis_opt(epoch_millis).unwrap();
-        ZonedDateTime {
+        let datetime = offset.timestamp_millis_opt(epoch_millis).single()?;
+        Some(ZonedDateTime {
             datetime,
             timezone_name: None,
-        }
+        })
     }
 
     /// Parses an ISO 8601 date and time, optionally followed by an IANA time-zone
@@ -120,9 +117,10 @@ impl ZonedDateTime {
             input,
             &time::format_description::well_known::Iso8601::DEFAULT,
         ) {
-            Ok(dt) => Ok(Self::from_epoch_millis(
-                (dt.unix_timestamp_nanos() / 1_000_000) as i64,
-            )),
+            Ok(dt) => Self::from_epoch_millis((dt.unix_timestamp_nanos() / 1_000_000) as i64)
+                .ok_or_else(|| EvaluationError::FormatError {
+                    expected: temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR.to_string(),
+                }),
             Err(e) => Err(EvaluationError::FormatError {
                 expected: e.to_string(),
             }),
@@ -156,4 +154,17 @@ fn extract_iana_timezone(input: &str) -> Option<Tz> {
         Err(_) => return None,
     };
     Some(tz)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ZonedDateTime;
+
+    #[test]
+    fn from_epoch_millis_refuses_out_of_range_timestamps() {
+        assert!(ZonedDateTime::from_epoch_millis(i64::MAX).is_none());
+        assert!(ZonedDateTime::from_epoch_millis(i64::MIN).is_none());
+        let epoch = ZonedDateTime::from_epoch_millis(0).unwrap();
+        assert_eq!(epoch.datetime().timestamp_millis(), 0);
+    }
 }

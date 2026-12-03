@@ -22,8 +22,8 @@ use crate::evaluation::variable_value::zoned_time::ZonedTime;
 use crate::evaluation::variable_value::VariableValue;
 use crate::evaluation::EvaluationError;
 
-pub(super) fn add(n1: VariableValue, n2: VariableValue) -> VariableValue {
-    match (n1, n2) {
+pub(super) fn add(n1: VariableValue, n2: VariableValue) -> Result<VariableValue, EvaluationError> {
+    Ok(match (n1, n2) {
         (VariableValue::Integer(n1), VariableValue::Integer(n2)) => VariableValue::Integer(
             Integer::from(n1.as_i64().unwrap_or_default() + n2.as_i64().unwrap_or_default()),
         ),
@@ -80,14 +80,21 @@ pub(super) fn add(n1: VariableValue, n2: VariableValue) -> VariableValue {
                 ))
             }),
         (VariableValue::Duration(duration1), VariableValue::Duration(duration2)) => {
-            VariableValue::Duration(duration1 + duration2)
+            VariableValue::Duration(
+                duration1
+                    .checked_add(&duration2)
+                    .ok_or(EvaluationError::OverflowError)?,
+            )
         }
         _ => VariableValue::Null,
-    }
+    })
 }
 
-pub(super) fn subtract(n1: VariableValue, n2: VariableValue) -> VariableValue {
-    match (n1, n2) {
+pub(super) fn subtract(
+    n1: VariableValue,
+    n2: VariableValue,
+) -> Result<VariableValue, EvaluationError> {
+    Ok(match (n1, n2) {
         (VariableValue::Integer(n1), VariableValue::Integer(n2)) => VariableValue::Integer(
             Integer::from(n1.as_i64().unwrap_or_default() - n2.as_i64().unwrap_or_default()),
         ),
@@ -128,10 +135,14 @@ pub(super) fn subtract(n1: VariableValue, n2: VariableValue) -> VariableValue {
                 ))
             }),
         (VariableValue::Duration(duration1), VariableValue::Duration(duration2)) => {
-            VariableValue::Duration(duration1 - duration2)
+            VariableValue::Duration(
+                duration1
+                    .checked_sub(&duration2)
+                    .ok_or(EvaluationError::OverflowError)?,
+            )
         }
         _ => VariableValue::Null,
-    }
+    })
 }
 
 pub(super) fn multiply(n1: VariableValue, n2: VariableValue) -> VariableValue {

@@ -20,7 +20,9 @@ use crate::evaluation::functions::{
 use crate::evaluation::variable_value::duration::Duration;
 use crate::evaluation::variable_value::zoned_time::ZonedTime;
 use crate::evaluation::variable_value::VariableValue;
-use crate::evaluation::{ExpressionEvaluationContext, ExpressionEvaluator, InstantQueryClock};
+use crate::evaluation::{
+    EvaluationError, ExpressionEvaluationContext, ExpressionEvaluator, InstantQueryClock,
+};
 use crate::in_memory_index::in_memory_result_index::InMemoryResultIndex;
 use chrono::{Duration as ChronoDuration, FixedOffset, NaiveDate, NaiveTime};
 use std::sync::Arc;
@@ -868,6 +870,42 @@ async fn test_duration_comparison_greater_than() {
                 .await
                 .unwrap(),
             VariableValue::Bool(true)
+        );
+    }
+}
+
+#[tokio::test]
+async fn duration_arithmetic_overflow_is_an_error() {
+    let function_registry = create_duration_expression_test_function_registry();
+    let ari = Arc::new(InMemoryResultIndex::new());
+    let evaluator = ExpressionEvaluator::new(function_registry, ari);
+
+    let mut variables = QueryVariables::new();
+    variables.insert(
+        "max".into(),
+        VariableValue::Duration(Duration::new(ChronoDuration::MAX, 0, 0)),
+    );
+    variables.insert(
+        "min".into(),
+        VariableValue::Duration(Duration::new(ChronoDuration::MIN, 0, 0)),
+    );
+    variables.insert(
+        "years".into(),
+        VariableValue::Duration(Duration::new(ChronoDuration::zero(), i64::MAX, 0)),
+    );
+    variables.insert(
+        "one".into(),
+        VariableValue::Duration(Duration::new(ChronoDuration::seconds(1), 1, 0)),
+    );
+
+    for expr in ["$max + $one", "$min - $one", "$years + $one"] {
+        let parsed = drasi_query_cypher::parse_expression(expr).unwrap();
+        let context =
+            ExpressionEvaluationContext::new(&variables, Arc::new(InstantQueryClock::new(0, 0)));
+        let result = evaluator.evaluate_expression(&context, &parsed).await;
+        assert!(
+            matches!(result, Err(EvaluationError::OverflowError)),
+            "{expr}: {result:?}"
         );
     }
 }

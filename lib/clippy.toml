@@ -30,3 +30,9 @@ warn-on-all-wildcard-imports = true
 # Treat acronyms as one word in names (Rust API guidelines C-CASE).
 upper-case-acronyms-aggressive = true
 allow-panic-in-tests = true
+
+# `LocalResult::unwrap` panics on a skipped or ambiguous local time and is not
+# caught by `unwrap_used`.
+disallowed-methods = [
+  { path = "chrono::offset::LocalResult::unwrap", reason = "panics on a skipped or ambiguous local time; use `single()`, `earliest()` or match the result" },
+]

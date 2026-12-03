@@ -15,7 +15,6 @@
 use chrono::Duration as ChronoDuration;
 use core::fmt::{self, Display};
 use std::hash::Hash;
-use std::ops;
 
 /// A duration: an exact time span plus calendar years and months, whose length
 /// depends on the date they are added to.
@@ -29,36 +28,6 @@ pub struct Duration {
     // For years/months, we can't know the exact "duration" without knowing the starting date.
     // For example, 1 month could be 28, 29, 30, or 31 days depending on the starting date and
     // 1 year could be 365 or 366 days depending on the starting date.
-}
-
-impl ops::Add<Duration> for Duration {
-    type Output = Duration;
-    #[allow(clippy::unwrap_used)]
-    fn add(self, duration2: Duration) -> Duration {
-        let new_duration = self.duration().checked_add(duration2.duration()).unwrap();
-        let mut year = self.year() + duration2.year();
-        let mut month = self.month() + duration2.month();
-        if month > 12 {
-            year += 1;
-            month -= 12;
-        }
-        Duration::new(new_duration, year, month)
-    }
-}
-
-impl ops::Sub<Duration> for Duration {
-    type Output = Duration;
-    #[allow(clippy::unwrap_used)]
-    fn sub(self, duration2: Duration) -> Duration {
-        let new_duration = self.duration().checked_sub(duration2.duration()).unwrap();
-        let mut year = self.year() - duration2.year();
-        let mut month = self.month() - duration2.month();
-        if month < 1 {
-            year -= 1;
-            month += 12;
-        }
-        Duration::new(new_duration, year, month)
-    }
 }
 
 impl Duration {
@@ -84,6 +53,30 @@ impl Duration {
     /// Returns the calendar months.
     pub fn month(&self) -> &i64 {
         &self.month
+    }
+
+    /// Returns the sum of two durations, or `None` if a part overflows.
+    pub fn checked_add(&self, other: &Duration) -> Option<Duration> {
+        let duration = self.duration.checked_add(&other.duration)?;
+        let mut year = self.year.checked_add(other.year)?;
+        let mut month = self.month.checked_add(other.month)?;
+        if month > 12 {
+            year = year.checked_add(1)?;
+            month -= 12;
+        }
+        Some(Duration::new(duration, year, month))
+    }
+
+    /// Returns `self` minus `other`, or `None` if a part overflows.
+    pub fn checked_sub(&self, other: &Duration) -> Option<Duration> {
+        let duration = self.duration.checked_sub(&other.duration)?;
+        let mut year = self.year.checked_sub(other.year)?;
+        let mut month = self.month.checked_sub(other.month)?;
+        if month < 1 {
+            year = year.checked_sub(1)?;
+            month += 12;
+        }
+        Some(Duration::new(duration, year, month))
     }
 }
 

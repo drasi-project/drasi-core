@@ -126,6 +126,7 @@ async fn test_date_zoned_datetime() {
             .and_hms_opt(16, 32, 24)
             .unwrap()
             .and_local_timezone(FixedOffset::east_opt(3600).unwrap())
+            .single()
             .unwrap(),
         None,
     ));
@@ -176,6 +177,7 @@ async fn test_local_datetime_zoned_datetime() {
             .and_hms_opt(16, 32, 24)
             .unwrap()
             .and_local_timezone(FixedOffset::east_opt(3600).unwrap())
+            .single()
             .unwrap(),
         None,
     ));
@@ -201,6 +203,7 @@ async fn test_zoned_datetime_date() {
             .and_hms_opt(16, 32, 24)
             .unwrap()
             .and_local_timezone(FixedOffset::east_opt(3600).unwrap())
+            .single()
             .unwrap(),
         None,
     ));

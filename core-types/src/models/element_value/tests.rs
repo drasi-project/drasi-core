@@ -180,7 +180,10 @@ fn sample_naive_datetime() -> NaiveDateTime {
 
 fn sample_fixed_datetime() -> DateTime<FixedOffset> {
     let offset = FixedOffset::east_opt(3600).unwrap(); // +01:00
-    offset.with_ymd_and_hms(2024, 6, 15, 10, 30, 45).unwrap()
+    offset
+        .with_ymd_and_hms(2024, 6, 15, 10, 30, 45)
+        .single()
+        .unwrap()
 }
 
 // ── ElementValue → VariableValue ────────────────────────────────────
@@ -325,6 +328,7 @@ fn json_roundtrip_zoned_datetime() {
 fn json_roundtrip_zoned_datetime_utc() {
     let dt = Utc
         .with_ymd_and_hms(2024, 1, 1, 0, 0, 0)
+        .single()
         .unwrap()
         .fixed_offset();
     let original = ElementValue::ZonedDateTime(dt);
@@ -412,6 +416,7 @@ fn integer_roundtrip() {
 fn zoned_datetime_utc() {
     let dt = Utc
         .with_ymd_and_hms(2024, 1, 1, 0, 0, 0)
+        .single()
         .unwrap()
         .fixed_offset();
     let ev = ElementValue::ZonedDateTime(dt);

@@ -216,7 +216,10 @@ mod tests {
 
     #[test]
     fn timestamptz_to_element_value_is_zoned_datetime() {
-        let ts = Utc.with_ymd_and_hms(2024, 6, 15, 10, 30, 45).unwrap();
+        let ts = Utc
+            .with_ymd_and_hms(2024, 6, 15, 10, 30, 45)
+            .single()
+            .unwrap();
         assert_eq!(
             PostgresValue::TimestampTz(ts).to_element_value(),
             ElementValue::ZonedDateTime(ts.fixed_offset())

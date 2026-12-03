@@ -17,7 +17,7 @@ use core::cmp::Ordering;
 use core::fmt::{self, Debug, Display};
 use core::hash::{Hash, Hasher};
 use serde::de::{self, Deserialize, Deserializer, Visitor};
-use serde_json::Number;
+use serde_json::{Number, Value};
 
 /// A 64-bit floating-point number.
 ///
@@ -178,11 +178,32 @@ mod bit_tests {
     }
 }
 
-impl From<Float> for Number {
-    // INVARIANT: a finite float
-    #[allow(clippy::expect_used)]
+#[cfg(test)]
+mod json_tests {
+    use super::Float;
+    use crate::evaluation::variable_value::VariableValue;
+    use serde_json::{json, Value};
+
+    #[test]
+    fn non_finite_floats_become_json_null() {
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(
+                Value::from(VariableValue::Float(Float::from(value))),
+                Value::Null
+            );
+        }
+        assert_eq!(
+            Value::from(VariableValue::Float(Float::from(1.5))),
+            json!(1.5)
+        );
+    }
+}
+
+/// Converts like serde_json's `From<f64> for Value`: a non-finite float
+/// (NaN or infinity) becomes `null`, because JSON has no such numbers.
+impl From<Float> for Value {
     fn from(val: Float) -> Self {
-        Number::from_f64(val.value).expect("a finite float")
+        Number::from_f64(val.value).map_or(Value::Null, Value::Number)
     }
 }
 

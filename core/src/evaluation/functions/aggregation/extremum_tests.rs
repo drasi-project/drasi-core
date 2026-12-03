@@ -91,9 +91,9 @@ fn inputs() -> Vec<[VariableValue; 3]> {
             VariableValue::Integer(10.into()),
         ],
         [
-            VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(1_000)),
-            VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(-2_000)),
-            VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(5_000)),
+            VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(1_000).unwrap()),
+            VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(-2_000).unwrap()),
+            VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(5_000).unwrap()),
         ],
         [
             VariableValue::Duration(Duration::new(ChronoDuration::milliseconds(1_500), 0, 0)),

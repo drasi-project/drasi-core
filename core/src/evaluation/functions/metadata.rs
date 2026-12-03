@@ -65,9 +65,9 @@ impl ScalarFunction for ChangeDateTime {
                     validate_effective_from(ts).is_ok(),
                     "effective_from value {ts} appears to be in the wrong unit (expected milliseconds)",
                 );
-                Ok(VariableValue::ZonedDateTime(
-                    ZonedDateTime::from_epoch_millis(ts as i64),
-                ))
+                ZonedDateTime::from_epoch_millis(ts as i64)
+                    .map(VariableValue::ZonedDateTime)
+                    .ok_or_else(|| FunctionError::overflow(&expression.name))
             }
             _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }

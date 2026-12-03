@@ -139,7 +139,7 @@ pub async fn not_reported(config: &(impl QueryTestConfig + Send)) {
                 after: variablemap!(
                     "equipment" => VariableValue::String("Turbine 1".into()),
                     "sensor" => VariableValue::String("Temp".into()),
-                    "last_ts" => VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(time0 as i64))
+                    "last_ts" => VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(time0 as i64).unwrap())
                 ),
                 row_signature: IGNORED_ROW_SIGNATURE,
             }
@@ -151,7 +151,7 @@ pub async fn not_reported(config: &(impl QueryTestConfig + Send)) {
                 after: variablemap!(
                     "equipment" => VariableValue::String("Turbine 2".into()),
                     "sensor" => VariableValue::String("Temp".into()),
-                    "last_ts" => VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(time0 as i64))
+                    "last_ts" => VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(time0 as i64).unwrap())
                 ),
                 row_signature: IGNORED_ROW_SIGNATURE,
             }
@@ -163,7 +163,7 @@ pub async fn not_reported(config: &(impl QueryTestConfig + Send)) {
                 after: variablemap!(
                     "equipment" => VariableValue::String("Turbine 2".into()),
                     "sensor" => VariableValue::String("RPM".into()),
-                    "last_ts" => VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(time0 as i64))
+                    "last_ts" => VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(time0 as i64).unwrap())
                 ),
                 row_signature: IGNORED_ROW_SIGNATURE,
             }
@@ -210,7 +210,7 @@ pub async fn not_reported(config: &(impl QueryTestConfig + Send)) {
                 before: variablemap!(
                     "equipment" => VariableValue::String("Turbine 2".into()),
                     "sensor" => VariableValue::String("RPM".into()),
-                    "last_ts" => VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(init_time.and_utc().timestamp_millis()))
+                    "last_ts" => VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(init_time.and_utc().timestamp_millis()).unwrap())
                 ),
                 row_signature: IGNORED_ROW_SIGNATURE,
             }
@@ -230,7 +230,7 @@ pub async fn not_reported(config: &(impl QueryTestConfig + Send)) {
                 after: variablemap!(
                     "equipment" => VariableValue::String("Turbine 1".into()),
                     "sensor" => VariableValue::String("RPM".into()),
-                    "last_ts" => VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(time1 as i64))
+                    "last_ts" => VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(time1 as i64).unwrap())
                 ),
                 row_signature: IGNORED_ROW_SIGNATURE,
             }
@@ -431,7 +431,7 @@ pub async fn not_reported_with_true_now_or_later(config: &(impl QueryTestConfig 
                 after: variablemap!(
                     "equipment" => VariableValue::String("Turbine 1".into()),
                     "sensor" => VariableValue::String("Temp".into()),
-                    "last_ts" => VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(time0 as i64))
+                    "last_ts" => VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(time0 as i64).unwrap())
                 ),
                 row_signature: IGNORED_ROW_SIGNATURE,
             }
@@ -443,7 +443,7 @@ pub async fn not_reported_with_true_now_or_later(config: &(impl QueryTestConfig 
                 after: variablemap!(
                     "equipment" => VariableValue::String("Turbine 2".into()),
                     "sensor" => VariableValue::String("Temp".into()),
-                    "last_ts" => VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(time0 as i64))
+                    "last_ts" => VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(time0 as i64).unwrap())
                 ),
                 row_signature: IGNORED_ROW_SIGNATURE,
             }
@@ -455,7 +455,7 @@ pub async fn not_reported_with_true_now_or_later(config: &(impl QueryTestConfig 
                 after: variablemap!(
                     "equipment" => VariableValue::String("Turbine 2".into()),
                     "sensor" => VariableValue::String("RPM".into()),
-                    "last_ts" => VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(time0 as i64))
+                    "last_ts" => VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(time0 as i64).unwrap())
                 ),
                 row_signature: IGNORED_ROW_SIGNATURE,
             }
