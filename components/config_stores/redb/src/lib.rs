@@ -26,11 +26,16 @@
 //! (indefinite receipts) and 8 (opt-in receipt expiry) include this update journal;
 //! older formats are rejected without migration or deletion of existing records.
 //!
-//! ```ignore
+//! ```no_run
 //! use drasi_config_store_redb::RedbConfigurationStore;
 //! use std::sync::Arc;
 //!
+//! # fn main() -> anyhow::Result<()> {
+//! # let key = [0u8; 32];
+//! // `key` comes from outside the database, for example a secret store.
 //! let store = Arc::new(RedbConfigurationStore::new("configuration.redb", key)?);
+//! # Ok(())
+//! # }
 //! ```
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.

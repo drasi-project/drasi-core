@@ -66,7 +66,7 @@ pub struct RedbConfigurationStore {
 }
 
 impl RedbConfigurationStore {
-    /// IDs with an accepted configuration, including accepted empty definitions.
+    /// Returns the IDs with an accepted configuration, including accepted empty definitions.
     /// Used for identity discovery before a host opens an instance session.
     pub async fn configured_instance_ids(&self) -> Result<Vec<String>> {
         let owner = self.owner.clone();
@@ -85,10 +85,11 @@ impl RedbConfigurationStore {
         .context("configuration identity discovery worker failed")?
     }
 
-    /// Seed a previously unconfigured instance without replacing accepted state,
+    /// Seeds a previously unconfigured instance without replacing accepted state,
     /// including an explicitly accepted empty definition at revision zero.
     /// The exclusive session spans the existence check and the ordinary atomic
     /// definition/receipt commit. No component construction occurs here.
+    /// Returns whether the instance was seeded.
     pub async fn initialize_if_absent(
         &self,
         instance: &str,
@@ -99,8 +100,11 @@ impl RedbConfigurationStore {
             .await
     }
 
-    /// Invoke the host's seed validation only when no accepted definition exists.
-    /// Obsolete startup seeds must not override or prevent loading stored state.
+    /// Seeds a previously unconfigured instance like
+    /// [`Self::initialize_if_absent`], invoking the host's `seed` (and its
+    /// validation) only when no accepted definition exists, so a stale startup
+    /// seed can neither override nor prevent loading stored state. Returns
+    /// whether the instance was seeded.
     pub async fn initialize_if_absent_with(
         &self,
         instance: &str,
@@ -132,10 +136,22 @@ impl RedbConfigurationStore {
         result
     }
 
+    /// Opens or creates the store at `path` with the default options.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the database cannot be opened, is in a format this
+    /// release does not read, or does not open with `key`.
     pub fn new(path: impl AsRef<Path>, key: [u8; 32]) -> Result<Self> {
         Self::new_with_options(path, key, ConfigurationStoreOptions::default())
     }
 
+    /// Opens or creates the store at `path` with `options`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the database cannot be opened, is in a format this
+    /// release does not read, or does not open with `key`.
     pub fn new_with_options(
         path: impl AsRef<Path>,
         key: [u8; 32],

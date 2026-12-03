@@ -14,6 +14,7 @@ const REQUEST_PREFIX: &str = "drasi-config-v1";
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConfigurationStoreOptions {
+    /// Request IDs per receipt batch; `None` keeps every receipt.
     pub receipt_batch_capacity: Option<NonZeroUsize>,
 }
 
@@ -368,7 +369,7 @@ enum RotationPhase {
 }
 
 impl RedbConfigurationStore {
-    /// Re-encrypt configuration, receipts, snapshots and metadata atomically.
+    /// Re-encrypts configuration, receipts, snapshots and metadata atomically.
     /// All sessions must be closed. Provision the replacement key externally
     /// first; retain both keys until success, or confirm which key opens the
     /// database after an uncertain result. This does not rotate processing state.

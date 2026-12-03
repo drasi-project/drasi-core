@@ -1,8 +1,10 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Hermetic identity provider for tests: fixed credentials of a configured
-//! kind, optional failures and an echo of the request context.
+//! Hermetic identity provider for tests (`drasi.test/identity`, factory
+//! [`TestIdentityFactory`]): fixed credentials of a configured kind,
+//! optional failures and an echo of the request context. See `README.md` in
+//! this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -29,31 +31,46 @@ use std::sync::{
     Arc,
 };
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-/// The provider kind.
+/// The provider's factory kind.
 pub const TEST_IDENTITY: &str = "drasi.test/identity";
+/// The configuration version the factory accepts.
 pub const CONFIGURATION_VERSION: u32 = 1;
+/// The default `username` of returned credentials.
 pub const TEST_USERNAME: &str = "test-user";
+/// The password of `usernamePassword` credentials.
 pub const TEST_PASSWORD: &str = "test-pass";
+/// The token of `token` credentials.
 pub const TEST_TOKEN: &str = "test-token";
+/// The certificate (PEM) of `certificate` credentials.
 pub const TEST_CERTIFICATE: &str =
     "-----BEGIN CERTIFICATE-----\nZHJhc2ktdGVzdA==\n-----END CERTIFICATE-----\n";
+/// The private key (PEM) of `certificate` credentials.
 pub const TEST_KEY: &str =
     "-----BEGIN PRIVATE KEY-----\nZHJhc2ktdGVzdA==\n-----END PRIVATE KEY-----\n";
 
 static GET_CREDENTIALS_CALLS: AtomicUsize = AtomicUsize::new(0);
 
-/// Requests served by every provider of this library since the last reset.
+/// Returns the number of requests served by every provider of this library
+/// since the last reset.
 #[no_mangle]
 pub extern "C" fn drasi_test_identity_get_credentials_calls() -> usize {
     GET_CREDENTIALS_CALLS.load(Ordering::SeqCst)
 }
 
+/// Resets the request count of [`drasi_test_identity_get_credentials_calls`].
 #[no_mangle]
 pub extern "C" fn drasi_test_identity_reset() {
     GET_CREDENTIALS_CALLS.store(0, Ordering::SeqCst);
 }
 
+/// Returns the plugin definition, linked statically or exported by the
+/// dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new_with_providers(
         PLUGIN_ID,
@@ -104,6 +121,7 @@ fn configuration() -> Schema {
     ])
 }
 
+/// Creates [`TEST_IDENTITY`] providers.
 pub struct TestIdentityFactory;
 
 impl IdentityProviderFactory for TestIdentityFactory {

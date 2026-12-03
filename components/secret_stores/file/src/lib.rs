@@ -1,8 +1,10 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! File secret store: a JSON object mapping secret names to string values,
-//! read once when the store opens and kept in memory.
+//! File secret store (`drasi.file/secret-store`, factory
+//! [`FileSecretStoreFactory`]): a JSON object mapping secret names to string
+//! values, read once when the store opens and kept in memory. See `README.md`
+//! in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -24,11 +26,19 @@ use drasi_plugin_sdk::{
 };
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-/// The provider kind.
+/// The provider's factory kind.
 pub const FILE_SECRET_STORE: &str = "drasi.file/secret-store";
+/// The configuration version the factory accepts.
 pub const CONFIGURATION_VERSION: u32 = 1;
 
+/// Returns the plugin definition, linked statically or exported by the
+/// dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new_with_providers(
         PLUGIN_ID,
@@ -52,6 +62,7 @@ fn configuration() -> Schema {
     )])
 }
 
+/// Creates [`FILE_SECRET_STORE`] secret stores.
 pub struct FileSecretStoreFactory;
 
 impl SecretStoreFactory for FileSecretStoreFactory {
@@ -84,6 +95,7 @@ fn path(request: &ProviderCreateRequest) -> anyhow::Result<PathBuf> {
     Ok(PathBuf::from(path))
 }
 
+/// A secret store over one JSON file of secret names and string values.
 pub struct FileSecretStore {
     path: PathBuf,
     secrets: tokio::sync::OnceCell<HashMap<String, String>>,
