@@ -29,18 +29,27 @@ use std::{
 };
 use tokio::sync::watch;
 
-/// A coherent controller publication, not separately sampled desired/observed watches.
+/// One coherent controller publication of a graph's desired and observed state.
+///
+/// Desired and observed state come from the same publication, never from
+/// separately sampled watches.
 #[derive(Debug, Clone)]
 pub struct GraphInspection {
+    /// The publication's sequence number, increasing by one per publication.
     pub sequence: u64,
+    /// When the controller published it.
     pub timestamp: DateTime<Utc>,
+    /// The desired topology.
     pub desired: Arc<GraphSnapshot>,
+    /// The observed component, resource and binding state.
     pub observed: Arc<ObservedGraph>,
 }
 
 impl GraphInspection {
-    /// Unified component, resource, plugin version/family and pipe entities from
-    /// this publication. A family disappears with its last represented version.
+    /// Returns the component, resource, plugin version and family, and pipe
+    /// entities of this publication.
+    ///
+    /// A plugin family disappears with its last represented version.
     pub fn topology(&self) -> GraphTopology {
         GraphTopology::new(&self.desired, &self.observed)
     }
@@ -62,8 +71,10 @@ pub(crate) trait PublicationObserver: Send + Sync {
     fn publish(&self, previous: &GraphInspection, current: &GraphInspection);
 }
 
-/// Read-only inspection and bounded controller history. Snapshots have no live
-/// component/provider handles. Full history is bounded to the latest 256 publications.
+/// Read-only access to a graph's publications and their bounded history.
+///
+/// Snapshots have no live component or provider handles. The history keeps
+/// the latest 256 publications.
 #[derive(Clone)]
 pub struct GraphInspector(Arc<InspectionState>);
 
@@ -90,15 +101,27 @@ impl GraphInspector {
             .lock_recover()
             .push(Arc::downgrade(observer));
     }
+    /// Returns the latest publication.
     pub fn snapshot(&self) -> Arc<GraphInspection> {
         self.0.latest.borrow().clone()
     }
+    /// Returns the entities of the latest publication.
     pub fn topology(&self) -> GraphTopology {
         self.snapshot().topology()
     }
+    /// Returns a receiver of the latest publication.
+    ///
+    /// It holds only the latest value: a slow reader skips publications. Use
+    /// [`Self::history`] to read every transition.
     pub fn subscribe(&self) -> watch::Receiver<Arc<GraphInspection>> {
         self.0.latest.subscribe()
     }
+    /// Returns the retained publications after sequence `after`, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if publications after `after` were already dropped
+    /// from the history, or the history lock is poisoned.
     pub fn history(&self, after: u64) -> GraphResult<Vec<Arc<GraphInspection>>> {
         let history = self
             .0
@@ -207,6 +230,8 @@ pub struct TopologySource {
 }
 
 impl TopologySource {
+    /// Returns a topology source with this component ID that publishes `inspector`'s
+    /// graph on `stream`.
     // INVARIANT: port; topology descriptor
     #[allow(clippy::expect_used)]
     pub fn new(id: ComponentId, stream: StreamId, inspector: GraphInspector) -> Self {
@@ -680,6 +705,7 @@ impl EnvelopeSource for TopologySource {
     }
 }
 
+/// The factory of [`TopologySource`] components.
 pub struct TopologySourceFactory {
     descriptor: FactoryDescriptor,
 }

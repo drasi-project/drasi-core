@@ -43,13 +43,21 @@ impl Drop for QueryOperationTimer {
 /// as zero progress.
 #[derive(Debug, Clone)]
 pub struct QueryProgressMetricsSnapshot {
+    /// The query's UUID.
     pub query_id: crate::ComponentId,
+    /// The query component's generation; it changes when the query is replaced.
     pub component_generation: u64,
+    /// The lifecycle operation epoch within the generation.
     pub component_operation: u64,
+    /// The output generation; it changes when the query's output is reset.
     pub output_generation: u64,
+    /// A hash of the query's configuration.
     pub config_hash: u64,
+    /// Whether the query keeps its state in persistent storage.
     pub persistent: bool,
+    /// The last committed input sequence per input path.
     pub input_sequences: std::collections::BTreeMap<crate::graph::SourceProgressKey, u64>,
+    /// The last published result sequence.
     pub output_sequence: u64,
 }
 
@@ -70,7 +78,7 @@ pub struct QueryOutputMetrics {
 }
 
 impl QueryOutputMetrics {
-    /// Create a new zeroed metrics instance.
+    /// Returns zeroed metrics.
     pub fn new() -> Self {
         Self {
             outbox_size: AtomicUsize::new(0),
@@ -84,7 +92,7 @@ impl QueryOutputMetrics {
         }
     }
 
-    /// Record an outer-transaction duration (nanoseconds).
+    /// Records an outer-transaction duration, in nanoseconds.
     ///
     /// Updates last and max atomically.
     pub fn record_transaction_duration_ns(&self, duration_ns: u64) {
@@ -110,7 +118,7 @@ impl QueryOutputMetrics {
         }
     }
 
-    /// Update outbox metrics after a push/pop cycle.
+    /// Updates the outbox metrics after a push or pop.
     pub fn update_outbox(&self, size: usize, earliest_seq: u64, latest_seq: u64) {
         self.outbox_size.store(size, Ordering::Relaxed);
         self.outbox_earliest_seq
@@ -118,7 +126,7 @@ impl QueryOutputMetrics {
         self.outbox_latest_seq.store(latest_seq, Ordering::Relaxed);
     }
 
-    /// Increment the result sequence advance counter.
+    /// Increments the result sequence advance counter.
     pub fn record_seq_advance(&self) {
         self.record_seq_advances(1);
     }
@@ -128,17 +136,17 @@ impl QueryOutputMetrics {
             .fetch_add(advances, Ordering::Relaxed);
     }
 
-    /// Store the current live results count.
+    /// Stores the current number of live results.
     pub fn record_live_results_count(&self, count: usize) {
         self.live_results_count.store(count, Ordering::Relaxed);
     }
 
-    /// Increment the snapshot fetch counter.
+    /// Increments the snapshot fetch counter.
     pub fn record_snapshot_fetch(&self) {
         self.snapshot_fetch_count.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Take a point-in-time snapshot of all metrics.
+    /// Returns a point-in-time snapshot of all metrics.
     pub fn snapshot(&self) -> QueryOutputMetricsSnapshot {
         QueryOutputMetricsSnapshot {
             outbox_size: self.outbox_size.load(Ordering::Relaxed),

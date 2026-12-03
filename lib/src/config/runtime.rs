@@ -24,8 +24,11 @@ use crate::indexes::IndexProviders;
 /// Identity, current name and status from one coherent inventory publication.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ComponentListEntry {
+    /// The component's UUID.
     pub id: ComponentId,
+    /// The component's current name.
     pub name: ComponentName,
+    /// The component's current status.
     pub status: ComponentStatus,
 }
 
@@ -259,12 +262,18 @@ pub struct RuntimeConfig {
     pub global_priority_queue_capacity: Option<usize>,
     /// Original global dispatch buffer capacity (before applying to queries)
     pub global_dispatch_buffer_capacity: Option<usize>,
-    /// Explicit instance activation deadline, preserving omission in snapshots.
+    /// Per-component activation deadline in seconds, if set; `None` keeps the
+    /// default (300) and stays omitted in snapshots.
     pub activation_timeout_secs: Option<u64>,
+    /// Instance startup deadline in seconds, if set (default 600).
     pub startup_timeout_secs: Option<u64>,
+    /// Instance stop and shutdown deadline in seconds, if set (default 60).
     pub shutdown_timeout_secs: Option<u64>,
+    /// Per-component construction deadline in seconds, if set (default 5).
     pub construction_timeout_secs: Option<u64>,
+    /// Per-resource construction deadline in seconds, if set (default 30).
     pub resource_construction_timeout_secs: Option<u64>,
+    /// Per-owner cleanup deadline in seconds, if set (default 5).
     pub cleanup_timeout_secs: Option<u64>,
     /// Opt-in same-graph feedback drain at whole-graph stop.
     pub feedback_shutdown: bool,

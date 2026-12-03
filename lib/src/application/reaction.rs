@@ -24,23 +24,37 @@ use tokio::sync::{mpsc, Mutex};
 
 const INPUT_PORT: &str = "in";
 
+/// A failure of an [`ApplicationReaction`].
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum ApplicationReactionError {
+    /// The requested channel capacity is larger than the runtime supports.
     #[error("application channel capacity {capacity} exceeds the runtime maximum {maximum}")]
-    Capacity { capacity: usize, maximum: usize },
+    Capacity {
+        /// The requested capacity.
+        capacity: usize,
+        /// The largest supported capacity.
+        maximum: usize,
+    },
+    /// The reaction received input while not running.
     #[error("application reaction is not running")]
     NotRunning,
+    /// A previous stop has not finished.
     #[error("application reaction must finish stop before starting or handling more input")]
     CleanupRequired,
+    /// Input arrived on a port the reaction does not declare.
     #[error("application reaction received an undeclared input port: {0}")]
     InputPort(PortId),
+    /// The input's schema differs from the reaction's declared schema.
     #[error("input schema differs from the application reaction's full schema descriptor")]
     SchemaMismatch,
+    /// The application dropped its receiver.
     #[error("application receiver is closed")]
     ReceiverClosed,
+    /// The application callback panicked.
     #[error("application callback panicked: {0}")]
     CallbackPanicked(String),
+    /// An earlier callback panic poisoned the callback.
     #[error("application callback was poisoned by a panic; replace the component")]
     CallbackPoisoned,
 }
@@ -185,6 +199,7 @@ impl ApplicationReaction {
         self
     }
 
+    /// Returns the reaction's input endpoint, for connecting it to a producer.
     pub fn input(&self) -> Endpoint {
         Endpoint::new(
             self.descriptor.id().clone(),

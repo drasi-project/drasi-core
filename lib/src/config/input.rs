@@ -6,19 +6,29 @@ use serde::{Deserialize, Serialize};
 
 use super::{ComponentId, ComponentName, ComponentReference};
 
-/// Ordinary authoring input. Strings select names; `{"id":"UUID"}` selects an
-/// identity. Execution settings contain only resolved component identities.
+/// One input of a query declaration: an upstream component and how to read it.
+///
+/// In configuration, a string selects a component by name and
+/// `{"id":"UUID"}` by identity. Execution settings contain only resolved
+/// component identities.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QueryInputConfig {
+    /// The upstream component, by name or UUID.
     pub component: ComponentReference,
+    /// Whether this input loads initial state; `None` follows the query.
     pub enable_bootstrap: Option<bool>,
+    /// The upstream output port; `None` selects its primary output.
     pub port: Option<PortId>,
+    /// The node labels the query reads from this input.
     pub nodes: Vec<String>,
+    /// The relation labels the query reads from this input.
     pub relations: Vec<String>,
+    /// The names of the query middleware applied to this input, in order.
     pub pipeline: Vec<String>,
 }
 
 impl QueryInputConfig {
+    /// Returns an input reading `component`'s primary output.
     pub fn new(component: ComponentReference) -> Self {
         Self {
             component,
@@ -30,30 +40,42 @@ impl QueryInputConfig {
         }
     }
 
+    /// Returns an input reading the named component's primary output.
     pub fn by_name(name: ComponentName) -> Self {
         Self::new(ComponentReference::by_name(name))
     }
 
+    /// Returns an input reading the primary output of the component with this UUID.
     pub fn by_id(id: ComponentId) -> Self {
         Self::new(ComponentReference::by_id(id))
     }
 
+    /// Reads this output port instead of the primary output.
     pub fn with_port(mut self, port: PortId) -> Self {
         self.port = Some(port);
         self
     }
 
+    /// Returns whether this input loads initial state when the query's
+    /// bootstrap is `query_enabled`.
+    ///
     /// A live-only input opts out even when the query initializes its other
     /// inputs. No input overrides a query-wide disable.
     pub fn loads_initial_state(&self, query_enabled: bool) -> bool {
         query_enabled && self.enable_bootstrap.unwrap_or(true)
     }
 
+    /// Applies these query middleware, in order, to this input.
     pub fn with_pipeline(mut self, pipeline: Vec<String>) -> Self {
         self.pipeline = pipeline;
         self
     }
 
+    /// Checks the label and pipeline names.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::DrasiError::InvalidConfig`] for an invalid name.
     pub fn validate(&self) -> crate::error::Result<()> {
         drasi_contracts::validate_query_input_annotations(
             &self.nodes,

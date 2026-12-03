@@ -19,6 +19,8 @@
 //!
 //! # Usage
 //!
+//! The sketch is not compiled: these helpers are crate-private test code.
+//!
 //! ```ignore
 //! use crate::{ComponentName, test_helpers::wait_for_component_status_by_name};
 //!

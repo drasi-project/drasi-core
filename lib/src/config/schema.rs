@@ -150,8 +150,10 @@ pub enum DispatchMode {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum QueryLanguage {
+    /// openCypher (the default).
     #[default]
     Cypher,
+    /// ISO GQL.
     Gql,
 }
 
@@ -282,6 +284,75 @@ impl Default for DrasiLibConfig {
     }
 }
 
+// Each query configuration type shares these fields; the invocations below
+// carry each type's own documentation.
+macro_rules! query_configuration {
+    ($(#[$meta:meta])* $name:ident, $input:ty { $($identity:tt)* }) => {
+$(#[$meta])*
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct $name {
+    $($identity)*
+    /// Query string (Cypher or GQL depending on query_language)
+    pub query: String,
+    /// Query language to use (default: Cypher)
+    #[serde(default, rename = "queryLanguage")]
+    pub query_language: QueryLanguage,
+    /// Middleware configurations for this query
+    #[serde(default)]
+    pub middleware: Vec<SourceMiddlewareConfig>,
+    /// Upstream component inputs with optional ports, label interests and middleware pipelines
+    #[serde(default)]
+    pub inputs: Vec<$input>,
+    /// Result publication options
+    #[serde(default, skip_serializing_if = "QueryResultConfig::is_default")]
+    pub result: QueryResultConfig,
+    /// Optional synthetic joins for the query
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub joins: Option<Vec<QueryJoinConfig>>,
+    /// Whether to enable bootstrap (default: true)
+    #[serde(default = "default_enable_bootstrap", rename = "enableBootstrap")]
+    pub enable_bootstrap: bool,
+    /// Priority queue capacity for this query (default: server global, or 10000 if not specified)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority_queue_capacity: Option<usize>,
+    /// Dispatch buffer capacity for this query (default: server global, or 1000 if not specified)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dispatch_buffer_capacity: Option<usize>,
+    /// Dispatch mode for this query (default: Channel)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dispatch_mode: Option<DispatchMode>,
+    /// Storage backend for this query (default: in-memory)
+    /// Can reference a named backend or provide inline configuration
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub storage_backend: Option<StorageBackendRef>,
+    /// Recovery policy when a source cannot honor a requested resume position.
+    /// `None` inherits the global default (itself defaulting to `Strict`).
+    /// See [`RecoveryPolicy`].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "recoveryPolicy"
+    )]
+    pub recovery_policy: Option<RecoveryPolicy>,
+    /// Maximum number of recent QueryResult emissions retained in the outbox ring buffer.
+    /// Reactions use this buffer for gap recovery via `fetch_outbox`.
+    /// Default: 1000. Minimum: 1 (values below 1 are clamped to 1).
+    #[serde(default = "default_outbox_capacity", rename = "outboxCapacity")]
+    pub outbox_capacity: usize,
+    /// Maximum time in seconds that `fetch_snapshot` / `fetch_outbox` will wait for
+    /// the query to finish bootstrapping before returning `FetchError::TimedOut`.
+    /// Default: 300 (5 minutes).
+    #[serde(
+        default = "default_bootstrap_timeout_secs",
+        rename = "bootstrapTimeoutSecs"
+    )]
+    pub bootstrap_timeout_secs: u64,
+}
+    };
+}
+
+query_configuration!(
 /// The declaration of a continuous query.
 ///
 /// `QueryConfig` defines a continuous query that processes data changes from sources
@@ -406,77 +477,13 @@ impl Default for DrasiLibConfig {
 ///     inputs:
 ///       - users_db
 /// ```
-macro_rules! query_configuration {
-    ($name:ident, $input:ty { $($identity:tt)* }) => {
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct $name {
-    $($identity)*
-    /// Query string (Cypher or GQL depending on query_language)
-    pub query: String,
-    /// Query language to use (default: Cypher)
-    #[serde(default, rename = "queryLanguage")]
-    pub query_language: QueryLanguage,
-    /// Middleware configurations for this query
-    #[serde(default)]
-    pub middleware: Vec<SourceMiddlewareConfig>,
-    /// Upstream component inputs with optional ports, label interests and middleware pipelines
-    #[serde(default)]
-    pub inputs: Vec<$input>,
-    /// Result publication options
-    #[serde(default, skip_serializing_if = "QueryResultConfig::is_default")]
-    pub result: QueryResultConfig,
-    /// Optional synthetic joins for the query
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub joins: Option<Vec<QueryJoinConfig>>,
-    /// Whether to enable bootstrap (default: true)
-    #[serde(default = "default_enable_bootstrap", rename = "enableBootstrap")]
-    pub enable_bootstrap: bool,
-    /// Priority queue capacity for this query (default: server global, or 10000 if not specified)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub priority_queue_capacity: Option<usize>,
-    /// Dispatch buffer capacity for this query (default: server global, or 1000 if not specified)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dispatch_buffer_capacity: Option<usize>,
-    /// Dispatch mode for this query (default: Channel)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dispatch_mode: Option<DispatchMode>,
-    /// Storage backend for this query (default: in-memory)
-    /// Can reference a named backend or provide inline configuration
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub storage_backend: Option<StorageBackendRef>,
-    /// Recovery policy when a source cannot honor a requested resume position.
-    /// `None` inherits the global default (itself defaulting to `Strict`).
-    /// See [`RecoveryPolicy`].
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        rename = "recoveryPolicy"
-    )]
-    pub recovery_policy: Option<RecoveryPolicy>,
-    /// Maximum number of recent QueryResult emissions retained in the outbox ring buffer.
-    /// Reactions use this buffer for gap recovery via `fetch_outbox`.
-    /// Default: 1000. Minimum: 1 (values below 1 are clamped to 1).
-    #[serde(default = "default_outbox_capacity", rename = "outboxCapacity")]
-    pub outbox_capacity: usize,
-    /// Maximum time in seconds that `fetch_snapshot` / `fetch_outbox` will wait for
-    /// the query to finish bootstrapping before returning `FetchError::TimedOut`.
-    /// Default: 300 (5 minutes).
-    #[serde(
-        default = "default_bootstrap_timeout_secs",
-        rename = "bootstrapTimeoutSecs"
-    )]
-    pub bootstrap_timeout_secs: u64,
-}
-    };
-}
-
-query_configuration!(QueryConfig, QueryInputConfig {
+QueryConfig, QueryInputConfig {
     /// Omit for DrasiLib-owned creation. Explicit UUIDs require instance opt-in.
     #[serde(default)]
     pub id: Option<ComponentId>,
     /// Graph-owned, case-sensitive name.
     pub name: ComponentName,
+    /// Whether the query starts with the instance (default: true).
     #[serde(default = "default_auto_start")]
     pub auto_start: bool,
     /// Local bootstrap provider component. When set, the query bootstraps only
@@ -489,10 +496,16 @@ query_configuration!(QueryConfig, QueryInputConfig {
     pub bootstrap_provider: Option<ComponentReference>,
 });
 
-query_configuration!(AssignedQueryConfig, QueryInputConfig {
+query_configuration!(
+/// An accepted query declaration with its assigned UUID.
+///
+/// It has the fields of [`QueryConfig`], with a required `id`.
+AssignedQueryConfig, QueryInputConfig {
     /// Required accepted identity. Missing and null IDs are invalid.
     pub id: ComponentId,
+    /// Graph-owned, case-sensitive name.
     pub name: ComponentName,
+    /// Whether the query starts with the instance (default: true).
     #[serde(default = "default_auto_start")]
     pub auto_start: bool,
     /// Local bootstrap provider component. When set, the query bootstraps only
@@ -505,7 +518,9 @@ query_configuration!(AssignedQueryConfig, QueryInputConfig {
     pub bootstrap_provider: Option<ComponentReference>,
 });
 
-query_configuration!(QuerySettings, QueryInputConfig {
+query_configuration!(
+/// A query's settings without the declaration's identity, name and auto-start.
+QuerySettings, QueryInputConfig {
     /// Local bootstrap provider component. When set, the query bootstraps only
     /// from this provider and never asks its inputs. Requires enabled bootstrap.
     #[serde(
@@ -516,8 +531,13 @@ query_configuration!(QuerySettings, QueryInputConfig {
     pub bootstrap_provider: Option<ComponentReference>,
 });
 
-query_configuration!(ResolvedQueryConfig, drasi_contracts::QueryInputConfig {
+query_configuration!(
+/// A query configuration whose inputs and bootstrap provider are resolved to
+/// component UUIDs, as the query factory receives it.
+ResolvedQueryConfig, drasi_contracts::QueryInputConfig {
+    /// The query's UUID.
     pub id: ComponentId,
+    /// Limits on the source transactions the query accepts, if any.
     #[serde(default)]
     pub source_transactions: Option<drasi_contracts::SourceTransactionLimits>,
     /// Local bootstrap provider component.

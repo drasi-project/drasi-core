@@ -59,6 +59,13 @@ fn descriptor(id: ComponentId) -> Result<ComponentDescriptor> {
 }
 
 impl ApplicationSource {
+    /// Returns a volatile source fed through a bounded channel, and the handle
+    /// the application sends changes with.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `capacity` is larger than the runtime supports or
+    /// the identities are invalid.
     pub fn channel(
         construction_scope: impl Into<String>,
         graph_id: impl Into<String>,
@@ -122,12 +129,14 @@ impl ApplicationSource {
         })
     }
 
+    /// Sets the properties the source reports in its runtime information.
     pub fn with_properties(mut self, properties: HashMap<String, serde_json::Value>) -> Self {
         self.properties = properties;
         self
     }
 
-    /// Volatile channel handle. Durable callers use their admission service.
+    /// Returns the channel handle of a volatile source; `None` for a durable
+    /// source, whose callers use their admission service.
     pub fn handle(&self) -> Option<ApplicationSourceHandle> {
         match &self.input {
             Input::Channel(input) => Some(input.handle.clone()),
@@ -135,6 +144,7 @@ impl ApplicationSource {
         }
     }
 
+    /// Returns the source's output endpoint, for connecting it to subscribers.
     pub fn output(&self) -> Endpoint {
         Endpoint::new(
             self.descriptor.id().clone(),

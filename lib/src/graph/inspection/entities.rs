@@ -25,20 +25,31 @@ use crate::graph::{
     ResourceId, ResourceRole, ResourceSpecification,
 };
 
-/// An entity identity scoped to one graph. Pipes use full
-/// port endpoints; host subscriptions use component pairs in a separate namespace.
+/// The identity of an entity in one graph's inspection.
+///
+/// Pipes use full port endpoints; host subscriptions use component pairs in a
+/// separate namespace.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum GraphEntityId {
+    /// A graph component.
     Component(ComponentId),
+    /// A DrasiLib instance root, by instance ID.
     Instance(String),
+    /// The bootstrap provider attached to a component.
     BootstrapProvider(ComponentId),
+    /// A graph resource.
     Resource(ResourceId),
     /// A particular plugin ID/version pair.
     Plugin(PluginIdentity),
+    /// A plugin across all its versions, by plugin ID.
     PluginFamily(Arc<str>),
+    /// A pipe between two port endpoints.
     Pipe(EdgeDefinition),
+    /// A host subscription between two components.
     Subscription {
+        /// The producer.
         from: ComponentId,
+        /// The subscriber.
         to: ComponentId,
     },
 }
@@ -48,6 +59,7 @@ pub(in crate::graph) fn encode_entity_key(value: &str) -> String {
 }
 
 impl GraphEntityId {
+    /// Returns the component ID of a [`Self::Component`] entity.
     pub fn component_id(&self) -> Option<&ComponentId> {
         match self {
             Self::Component(id) => Some(id),
@@ -55,7 +67,7 @@ impl GraphEntityId {
         }
     }
 
-    /// Stable, collision-free graph-as-data key. Each identifier is encoded
+    /// Returns the entity's stable, collision-free graph-as-data key. Each identifier is encoded
     /// separately, so delimiters in user identifiers cannot alias another entity.
     /// Component keys are exactly their UUIDs. Other entity kinds are namespaced.
     pub fn key(&self) -> String {
@@ -92,20 +104,29 @@ impl std::fmt::Display for GraphEntityId {
     }
 }
 
+/// The kind of a [`GraphEntity`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GraphEntityKind {
+    /// A graph component.
     Component,
+    /// A graph resource.
     Resource,
+    /// A plugin version.
     Plugin,
+    /// A plugin across its versions.
     PluginFamily,
+    /// A pipe or host subscription.
     Pipe,
 }
 
-/// Known construction metadata, without configuration values or factory handles.
+/// How a component was constructed, without configuration values or factory handles.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ComponentEntityConstruction {
+    /// From a registered factory.
     Factory {
+        /// The factory's implementation identity.
         implementation: ImplementationIdentity,
+        /// The version of the configuration format.
         configuration_version: u32,
     },
     /// A preconstructed instance still needs an external binding on import.
@@ -115,22 +136,28 @@ pub enum ComponentEntityConstruction {
 
 pub use drasi_contracts::ComponentSemanticKind;
 
+/// A component in a [`GraphTopology`], with its desired and observed state.
 #[derive(Debug, Clone)]
 pub struct ComponentEntity {
-    /// Includes the complete declared port/schema interfaces.
+    /// The desired node, including its complete declared port and schema interfaces.
     pub desired: NodeSnapshot,
     /// Uses explicit descriptor metadata, falling back to the execution role.
     /// Implementation identity and configuration never determine this category.
     pub kind: ComponentSemanticKind,
+    /// How the component was constructed.
     pub construction: ComponentEntityConstruction,
     /// Authoritative host-observed origin, separate from the immutable descriptor.
     pub host_plugin_identity: Option<PluginIdentity>,
+    /// The observed state, absent before the component is first observed.
     pub observed: Option<ObservedComponent>,
 }
 
 impl ComponentEntity {
-    /// Prefer authoritative host observations, then explicit factory provenance,
-    /// then the wrapped instance's descriptor. No identity is inferred from types.
+    /// Returns the plugin the component comes from, if known.
+    ///
+    /// It prefers authoritative host observations, then explicit factory
+    /// provenance, then the wrapped instance's descriptor. No identity is
+    /// inferred from types.
     pub fn plugin_identity(&self) -> Option<&PluginIdentity> {
         self.host_plugin_identity
             .as_ref()
@@ -148,19 +175,26 @@ impl ComponentEntity {
 /// provider inferred from a component's Rust type or configuration values.
 #[derive(Debug, Clone)]
 pub struct ResourceEntity {
+    /// The resource's declaration.
     pub desired: ResourceSpecification,
+    /// The observed realization, if any.
     pub observed: Option<ObservedResource>,
 }
 
+/// A plugin version that components of the graph come from.
+///
 /// Derived from the current dependent components, not a plugin-loader inventory.
 /// Different versions of the same plugin always occupy different nodes.
 #[derive(Debug, Clone)]
 pub struct PluginEntity {
+    /// The plugin ID and version.
     pub identity: PluginIdentity,
+    /// The components that come from this plugin version.
     pub dependent_components: BTreeSet<ComponentId>,
 }
 
 impl PluginEntity {
+    /// Returns the number of components that come from this plugin version.
     pub fn dependent_component_count(&self) -> usize {
         self.dependent_components.len()
     }
@@ -170,62 +204,80 @@ impl PluginEntity {
 /// Components are counted once across those versions, within this graph scope.
 #[derive(Debug, Clone)]
 pub struct PluginFamilyEntity {
+    /// The plugin ID.
     pub id: Arc<str>,
+    /// The represented versions.
     pub versions: BTreeSet<PluginIdentity>,
+    /// The components that come from any represented version.
     pub dependent_components: BTreeSet<ComponentId>,
 }
 
 impl PluginFamilyEntity {
+    /// Returns the number of represented versions.
     pub fn version_count(&self) -> usize {
         self.versions.len()
     }
 
+    /// Returns the number of components that come from the family.
     pub fn dependent_component_count(&self) -> usize {
         self.dependent_components.len()
     }
 }
 
+/// How a data path is carried.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PipeRepresentation {
+    /// A graph pipe from a [`PipeProvider`].
     GraphProvider,
+    /// A subscription that a component host executes.
     HostSubscription,
 }
 
+/// A graph pipe in a [`GraphTopology`].
 #[derive(Debug, Clone)]
 pub struct PipeEntity {
+    /// The declared relationship.
     pub relationship: DesiredRelationship,
     /// Negotiated capabilities of a configured edge, absent for an unbound declaration.
     pub capabilities: Option<PipeCapabilities>,
+    /// The resources the pipe uses, with their roles.
     pub resources: BTreeMap<ResourceId, ResourceRole>,
     /// A retained relationship with no configured edge. This does not describe
     /// provider binding success; consult `binding()` for the observed state.
     pub declared_only: bool,
+    /// The observed binding, if any.
     pub observed: Option<ObservedRelationship>,
 }
 
 impl PipeEntity {
+    /// Returns how the data path is carried.
     pub fn representation(&self) -> PipeRepresentation {
         PipeRepresentation::GraphProvider
     }
 
+    /// Returns the observed binding state; `Declared` when not observed.
     pub fn binding(&self) -> BindingState {
         self.observed
             .as_ref()
             .map_or(BindingState::Declared, |state| state.binding)
     }
 
+    /// Returns the observed data availability; `Unknown` when not observed.
     pub fn availability(&self) -> DataAvailability {
         self.observed
             .as_ref()
             .map_or(DataAvailability::Unknown, |state| state.availability)
     }
 
+    /// Returns the observed binding generation, if any.
     pub fn generation(&self) -> Option<u64> {
         self.observed.as_ref().map(|state| state.generation)
     }
 
-    /// Retains the original local failure cause; graph-as-data emits only its phase.
+    /// Returns the observed binding failure, with its original local cause.
+    ///
+    /// Graph-as-data emits only its phase.
     pub fn failure(&self) -> Option<&ComponentFailure> {
         self.observed
             .as_ref()
@@ -233,59 +285,78 @@ impl PipeEntity {
     }
 }
 
-/// An actual configured data subscription executed by an ordinary component host.
-/// This is a pipe entity for topology, not a native `PipeProvider` instance.
+/// A configured data subscription that a component host executes.
+///
+/// This is a pipe entity for topology, not a [`PipeProvider`] instance.
 /// No ports, capacity, capabilities or binding state are inferred.
 #[derive(Debug, Clone)]
 pub struct SubscriptionPipeEntity {
+    /// The producer.
     pub from: ComponentId,
+    /// The subscriber.
     pub to: ComponentId,
+    /// The producer's observed state, if any.
     pub producer_observed: Option<ObservedComponent>,
+    /// The subscriber's observed state, if any.
     pub consumer_observed: Option<ObservedComponent>,
     /// Declared readiness gating, not confirmation of current peer readiness.
     pub producer_requires_downstream_ready: bool,
+    /// Declared readiness gating of the subscriber.
     pub consumer_requires_downstream_ready: bool,
 }
 
 impl SubscriptionPipeEntity {
+    /// Returns how the data path is carried.
     pub fn representation(&self) -> PipeRepresentation {
         PipeRepresentation::HostSubscription
     }
 
+    /// Returns the producer's observed generation, if any.
     pub fn producer_generation(&self) -> Option<ComponentGeneration> {
         self.producer_observed
             .as_ref()
             .map(|state| state.generation)
     }
 
+    /// Returns the subscriber's observed generation, if any.
     pub fn consumer_generation(&self) -> Option<ComponentGeneration> {
         self.consumer_observed
             .as_ref()
             .map(|state| state.generation)
     }
 
-    /// Published startup state only. Current peer readiness is not in the snapshot.
+    /// Returns whether the producer has started, from the published startup
+    /// state; current peer readiness is not in the snapshot.
     pub fn producer_started(&self) -> Option<bool> {
         self.producer_observed.as_ref().map(|state| state.started)
     }
 
-    /// Published startup state only. Current peer readiness is not in the snapshot.
+    /// Returns whether the subscriber has started, from the published startup
+    /// state; current peer readiness is not in the snapshot.
     pub fn consumer_started(&self) -> Option<bool> {
         self.consumer_observed.as_ref().map(|state| state.started)
     }
 }
 
+/// An entity of a [`GraphTopology`].
 #[derive(Debug, Clone)]
 pub enum GraphEntity {
+    /// A graph component.
     Component(ComponentEntity),
+    /// A graph resource.
     Resource(ResourceEntity),
+    /// A plugin version.
     Plugin(PluginEntity),
+    /// A plugin across its versions.
     PluginFamily(PluginFamilyEntity),
+    /// A graph pipe.
     Pipe(PipeEntity),
+    /// A host subscription.
     SubscriptionPipe(SubscriptionPipeEntity),
 }
 
 impl GraphEntity {
+    /// Returns the entity's kind.
     pub fn kind(&self) -> GraphEntityKind {
         match self {
             Self::Component(_) => GraphEntityKind::Component,
@@ -297,12 +368,14 @@ impl GraphEntity {
     }
 }
 
+/// The kind of a [`GraphEntityLink`].
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum GraphEntityLinkKind {
     /// A declared resource, component-provider, configuration or pipe dependency.
     UsesResource,
     /// A host adapter refers to the actual component in an owning graph scope.
     UsesComponent,
+    /// Component -> the plugin version it comes from.
     DependsOnPlugin,
     /// Plugin version -> unversioned plugin family, without lifecycle coupling.
     VersionOfPlugin,
@@ -313,10 +386,12 @@ pub enum GraphEntityLinkKind {
     ControlConnection,
     /// Producer component -> pipe, naming the component's output port.
     PipeInput {
+        /// The producer's output port.
         port: PortId,
     },
     /// Pipe -> consumer component, naming the component's input port.
     PipeOutput {
+        /// The consumer's input port.
         port: PortId,
     },
     /// Producer component -> host subscription pipe. No port is declared.
@@ -326,6 +401,8 @@ pub enum GraphEntityLinkKind {
 }
 
 impl GraphEntityLinkKind {
+    /// Returns whether the link is a dependency (resource, component, plugin
+    /// or data), rather than an adjacency or pipe endpoint.
     pub fn is_dependency(&self) -> bool {
         matches!(
             self,
@@ -338,10 +415,14 @@ impl GraphEntityLinkKind {
     }
 }
 
+/// A directed link between two entities of a [`GraphTopology`].
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct GraphEntityLink {
+    /// The dependent or upstream entity.
     pub from: GraphEntityId,
+    /// The dependency or downstream entity.
     pub to: GraphEntityId,
+    /// The link's kind.
     pub kind: GraphEntityLinkKind,
 }
 
@@ -353,14 +434,20 @@ pub struct GraphEntityLink {
 /// are retained rather than inventing placeholder components or pipe providers.
 #[derive(Debug, Clone)]
 pub struct GraphTopology {
+    /// The graph's ID.
     pub graph_id: Arc<str>,
+    /// The desired-topology revision of the publication.
     pub revision: GraphRevision,
+    /// The run epoch of the publication.
     pub run_epoch: u64,
+    /// Every entity, by identity.
     pub nodes: BTreeMap<GraphEntityId, GraphEntity>,
+    /// Every link between entities.
     pub links: BTreeSet<GraphEntityLink>,
 }
 
 impl GraphTopology {
+    /// Returns the dependency links from `dependent`.
     pub fn dependencies<'a>(
         &'a self,
         dependent: &'a GraphEntityId,
@@ -370,6 +457,7 @@ impl GraphTopology {
             .filter(move |link| &link.from == dependent && link.kind.is_dependency())
     }
 
+    /// Returns the dependency links to `dependency`.
     pub fn dependents<'a>(
         &'a self,
         dependency: &'a GraphEntityId,

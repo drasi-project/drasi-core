@@ -31,11 +31,14 @@ use crate::observability::ExecutionContext;
 /// A delivered change and the execution context it was published under.
 #[derive(Clone, Debug)]
 pub struct ChangeMessage<T> {
+    /// The change.
     pub payload: Arc<T>,
+    /// The tracing context the change was published under.
     pub execution_context: ExecutionContext,
 }
 
 impl<T> ChangeMessage<T> {
+    /// Returns a message with this payload and context.
     pub fn new(payload: Arc<T>, execution_context: ExecutionContext) -> Self {
         Self {
             payload,
@@ -43,29 +46,35 @@ impl<T> ChangeMessage<T> {
         }
     }
 
+    /// Returns a message with this payload and the current execution context.
     pub fn capture(payload: Arc<T>) -> Self {
         Self::new(payload, ExecutionContext::current())
     }
 }
 
-/// Trait for receiving changes from a dispatcher
+/// A receiver of a query's published changes.
 #[async_trait]
 pub trait ChangeReceiver<T>: Send + Sync
 where
     T: Clone + Send + Sync + 'static,
 {
-    /// Receive the next change
+    /// Receives the next change.
     async fn recv(&mut self) -> Result<Arc<T>>;
 
+    /// Receives the next change with its execution context.
+    ///
     /// A receiver without a portable context capability returns the default context.
     async fn recv_message(&mut self) -> Result<ChangeMessage<T>> {
         Ok(ChangeMessage::new(self.recv().await?, Default::default()))
     }
 }
 
-/// Subscription response from Query to Reaction
+/// A query's answer to a subscription: the receiver of its results and the
+/// result sequence at subscribe time.
 pub struct QuerySubscriptionResponse {
+    /// The query's UUID.
     pub query_id: drasi_core_types::ComponentId,
+    /// The receiver of the query's results after `as_of_sequence`.
     pub receiver: Box<dyn ChangeReceiver<QueryResult>>,
     /// Query result sequence at subscribe time. Trigger fresh start uses this
     /// as the skip cutoff so later live results already in `receiver` are not
@@ -88,7 +97,7 @@ pub struct KeyedSnapshotRow {
 /// Default outbox capacity if not configured.
 pub const DEFAULT_OUTBOX_CAPACITY: usize = 1000;
 
-/// Mix query identity hash with output generation.
+/// Returns the query identity hash mixed with the output generation.
 ///
 /// Generation 0 returns `config_hash` unchanged so existing reaction
 /// checkpoints keep matching. A wipe/rebuild changes the value reactions
@@ -119,6 +128,7 @@ pub enum FetchError {
     /// (e.g., Error, Stopped). The snapshot/outbox may be incomplete.
     #[error("Query is not running (status: {status:?})")]
     NotRunning {
+        /// The query's status.
         status: crate::component_events::ComponentStatus,
     },
     /// The bootstrap did not complete within the allowed timeout.
@@ -150,7 +160,9 @@ pub struct SnapshotResponse {
 /// Dropping the stream unregisters this connection-local reader. Neither the
 /// snapshot nor the reader is a durable consumer checkpoint.
 pub struct QueryResultSubscription {
+    /// The result set at subscribe time; apply it before the stream.
     pub snapshot: SnapshotResponse,
+    /// The result changes after the snapshot's sequence.
     pub stream: futures::stream::BoxStream<'static, crate::error::Result<Arc<QueryResult>>>,
 }
 

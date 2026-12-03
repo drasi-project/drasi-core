@@ -32,9 +32,13 @@ impl RecoveryTransitionRequired {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecoveryRetirementAuthorization {
+    /// The configuration revision the authorization applies to.
     pub from_revision: u64,
+    /// Must be `true`: the caller accepts losing the domain's pending obligations.
     pub allow_data_loss: bool,
+    /// Every resource of the protected recovery domain.
     pub resources: BTreeSet<ResourceId>,
+    /// Every component that uses the domain.
     pub components: BTreeSet<ComponentId>,
 }
 

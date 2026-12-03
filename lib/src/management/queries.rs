@@ -13,31 +13,47 @@ use crate::{
     graph::{ComponentConflict, ComponentId, ComponentName, ComponentSemanticKind},
 };
 
-/// Query authoring input. Omitted IDs are assigned by the configuration owner.
-/// The assigned specialization is the actual saved record, not a restore permit.
+/// A query declaration to accept, for [`crate::DrasiLib::create_managed_query`].
+///
+/// An omitted ID is assigned by the configuration owner. The assigned form,
+/// [`QueryRecord`], is what is stored; it is not a restore permit.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QueryDefinition {
+    /// A caller-chosen UUID; accepted only when the instance allows external
+    /// component IDs.
     pub id: Option<ComponentId>,
+    /// The query's case-sensitive name.
     pub name: ComponentName,
+    /// Whether the query starts with the instance.
     pub auto_start: bool,
     /// Query settings without `id`, `name` or `auto_start`; those belong to
     /// the enclosing definition.
     pub configuration: QuerySettings,
 }
 
-/// Fully assigned query definition persisted with the existing desired-state receipt.
+/// A query declaration with its assigned UUID, as stored in
+/// [`crate::management::DesiredInstance::queries`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QueryRecord {
+    /// The query's UUID.
     pub id: ComponentId,
+    /// The query's case-sensitive name.
     pub name: ComponentName,
+    /// Whether the query starts with the instance.
     pub auto_start: bool,
+    /// Query settings without `id`, `name` or `auto_start`.
     pub configuration: QuerySettings,
 }
 
 impl QueryDefinition {
-    /// Authoring input from a query configuration built in Rust.
+    /// Returns the definition of a query configuration built in Rust.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::DrasiError::InvalidConfig`] if the declaration is
+    /// invalid (for example a repeated input).
     pub fn new(configuration: QueryConfig) -> crate::error::Result<Self> {
         configuration.validate_declarations()?;
         let id = configuration.id.clone();
@@ -51,7 +67,9 @@ impl QueryDefinition {
         })
     }
 
-    /// Construct assigned data. Admission authority is still checked separately.
+    /// Returns the record with this assigned UUID.
+    ///
+    /// Whether the instance accepts the UUID is still checked on acceptance.
     pub fn with_assigned_id(self, id: ComponentId) -> QueryRecord {
         QueryRecord {
             id,
@@ -75,7 +93,7 @@ impl QueryRecord {
         }
     }
 
-    /// Decode assigned query settings for a Host adapter. This is data conversion,
+    /// Returns the assigned query configuration, for a Host adapter. This is data conversion,
     /// not permission to adopt the recorded UUID through a creation API.
     pub fn query_configuration(&self) -> AssignedQueryConfig {
         self.configuration.clone().with_identity(
