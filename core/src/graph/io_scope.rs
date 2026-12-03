@@ -187,14 +187,7 @@ impl Drop for CleanupPass<'_> {
         if self.jobs.is_empty() {
             return;
         }
-        let mut work = match self.scope.work.lock() {
-            Ok(work) => work,
-            Err(error) => {
-                log::error!("Retaining cleanup handles in a poisoned work registry: {error}");
-                error.into_inner()
-            }
-        };
-        work.jobs.append(&mut self.jobs);
+        self.scope.work.lock_recover().jobs.append(&mut self.jobs);
     }
 }
 

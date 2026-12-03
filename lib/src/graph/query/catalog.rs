@@ -43,14 +43,13 @@ pub(in crate::graph) struct CatalogQuery {
 #[cfg(test)]
 #[derive(Clone)]
 pub(crate) struct QueryOutputGenerationReader {
-    query: ComponentId,
     results: QueryResults,
 }
 
 #[cfg(test)]
 impl QueryOutputGenerationReader {
     pub(crate) fn generation(&self) -> u64 {
-        self.results.observed_generation(self.query.as_str())
+        self.results.observed_generation()
     }
 }
 
@@ -516,15 +515,13 @@ impl QueryResultsCatalog {
         &self,
         id: &ComponentId,
     ) -> anyhow::Result<QueryOutputGenerationReader> {
-        let id = id.clone();
         let query = self
-            .get(&id)?
+            .get(id)?
             .ok_or_else(|| anyhow::anyhow!("query is not registered"))?;
         let crate::graph::query::api::QueryApiOutput::Local(output) = query.output.as_ref() else {
             anyhow::bail!("query generation reads require an active component");
         };
         Ok(QueryOutputGenerationReader {
-            query: id,
             results: output.results.clone(),
         })
     }

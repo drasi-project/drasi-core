@@ -211,27 +211,20 @@ impl<P: SpanProcessor, S: ShouldSample + Clone + 'static> SpanProcessor
     for OpenTelemetrySpanProcessor<P, S>
 {
     fn on_start(&self, span: &mut Span, context: &Context) {
-        match self.shared.processor.lock() {
-            Ok(processor) => processor.on_start(span, context),
-            Err(error) => log::error!("Host span processor poisoned: {error}"),
-        }
+        self.shared.processor.lock_recover().on_start(span, context);
     }
     fn on_end(&self, span: SpanData) {
-        match self.shared.processor.lock() {
-            Ok(processor) => {
-                if self.shared.closed.load(Ordering::Acquire) {
-                    log::error!("Host span submitted after processor shutdown");
-                } else {
-                    processor.on_end(span);
-                }
-            }
-            Err(error) => log::error!("Host span processor poisoned: {error}"),
+        let processor = self.shared.processor.lock_recover();
+        if self.shared.closed.load(Ordering::Acquire) {
+            log::error!("Host span submitted after processor shutdown");
+        } else {
+            processor.on_end(span);
         }
     }
     fn force_flush(&self) -> OTelSdkResult {
         self.shared
             .processor
-            .lock()
+            .lock_checked("host span processor")
             .map_err(|error| OTelSdkError::InternalFailure(error.to_string()))?
             .force_flush()
     }
@@ -239,7 +232,7 @@ impl<P: SpanProcessor, S: ShouldSample + Clone + 'static> SpanProcessor
         let processor = self
             .shared
             .processor
-            .lock()
+            .lock_checked("host span processor")
             .map_err(|error| OTelSdkError::InternalFailure(error.to_string()))?;
         if !self.shared.closed.load(Ordering::Acquire) {
             processor.shutdown_with_timeout(timeout)?;
@@ -248,9 +241,6 @@ impl<P: SpanProcessor, S: ShouldSample + Clone + 'static> SpanProcessor
         Ok(())
     }
     fn set_resource(&mut self, resource: &Resource) {
-        match self.shared.processor.lock() {
-            Ok(mut processor) => processor.set_resource(resource),
-            Err(error) => log::error!("Host span processor resource binding failed: {error}"),
-        }
+        self.shared.processor.lock_recover().set_resource(resource);
     }
 }

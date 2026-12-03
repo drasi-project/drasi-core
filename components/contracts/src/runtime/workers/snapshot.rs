@@ -8,7 +8,7 @@ use std::{
     future::Future,
     sync::{
         atomic::{AtomicU64, Ordering},
-        Mutex, PoisonError,
+        Mutex,
     },
     time::Duration,
 };
@@ -167,12 +167,7 @@ impl<T: Send + 'static> SnapshotWorker<T> {
 
 impl<T> Drop for SnapshotWorker<T> {
     fn drop(&mut self) {
-        if let Some(run) = self
-            .run
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-        {
+        if let Some(run) = self.run.get_mut_recover().as_ref() {
             run.cancel();
         }
         if let Some(worker) = self.worker.get_mut() {

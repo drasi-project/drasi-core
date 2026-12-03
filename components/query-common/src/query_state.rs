@@ -413,16 +413,8 @@ impl QueryResults {
 
     /// Returns the last cleanup generation observed for `query`, kept even
     /// after a poisoned operation.
-    pub fn observed_generation(&self, query: &str) -> u64 {
-        self.state
-            .read()
-            .unwrap_or_else(|poisoned| {
-                log::error!(
-                    "Reading stored output generation for '{query}' from poisoned query state"
-                );
-                poisoned.into_inner()
-            })
-            .generation
+    pub fn observed_generation(&self) -> u64 {
+        self.state.read_recover().generation
     }
 
     pub async fn wait_ready(&self) -> Result<(), QueryHistoryError> {
@@ -514,16 +506,13 @@ impl Drop for QueryPublicationGuard {
         if self.complete {
             return;
         }
-        match self.results.state.write() {
-            Ok(mut state) => {
-                state.ready = false;
-                state.recovery_ready = false;
-                if let Err(error) = state.follow.retire() {
-                    log::error!("Failed to retire query result readers: {error:#}");
-                }
-            }
-            Err(error) => log::error!("Failed to fence poisoned query output state: {error}"),
+        let mut state = self.results.state.write_recover();
+        state.ready = false;
+        state.recovery_ready = false;
+        if let Err(error) = state.follow.retire() {
+            log::error!("Failed to retire query result readers: {error:#}");
         }
+        drop(state);
         self.results.notify.notify_waiters();
     }
 }
