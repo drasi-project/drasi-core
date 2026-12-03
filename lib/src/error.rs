@@ -24,7 +24,7 @@
 //!
 //! | Layer | Error Type | When to Use |
 //! |-------|-----------|-------------|
-//! | **Public API** | `crate::error::Result<T>` / `DrasiError` | Methods on `DrasiLib`, its managers and inspection facades |
+//! | **Public API** | `crate::error::Result<T>` / `DrasiError` | Methods on `DrasiLib`: component, query and inspection operations |
 //! | **Graph control** | [`crate::graph::GraphError`] | [`crate::graph::GraphControl`], [`crate::graph::Graph`] and component handles |
 //! | **Internal modules** | `anyhow::Result<T>` | Runtime internals — use `.context()` for rich chains |
 //! | **Component traits** | `anyhow::Result<T>` | `Transformer`, `EnvelopeReaction`, `SubscriberBootstrapProvider` methods |
@@ -41,7 +41,7 @@
 //!
 //! ## Rules
 //!
-//! - **Public API methods** (on `DrasiLib`, its managers and inspection facades) must return
+//! - **Public API methods** (on `DrasiLib`, including inspection) must return
 //!   `crate::error::Result<T>` with `DrasiError` variants
 //! - **Internal modules** should use `anyhow::Result` with `.context("what failed")`
 //! - **Plugin trait implementations** should use `anyhow::Result` with `.context()`

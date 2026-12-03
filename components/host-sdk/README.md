@@ -672,11 +672,16 @@ capabilities. `load` requires the plugin ABI. Plugin libraries are pinned for pr
 lifetime, including identified candidates whose initialization fails; hot
 unloading is unsupported.
 
-Loading, registry, fetch and lockfile operations return `HostError`. Its text
-and source chain are the cause's; `kind()` (`HostErrorKind::{Load, Registry,
-Fetch, Lockfile}`) says which operation failed and `downcast_ref` finds a typed
-cause. Other Host SDK APIs, such as factories, proxies and management
-resources, are graph component building blocks and return `anyhow::Result`.
+Loading, registry, fetch and lockfile operations return `HostError`: the
+loader, the plugin registry clients (OCI and local directory), the fetcher,
+lockfiles and `PluginRegistry::register_plugin`. Its text and source chain are
+the cause's; `kind()` (`HostErrorKind::{Load, Registry, Fetch, Lockfile}`) says
+which operation failed and `downcast_ref` finds a typed cause. Other Host SDK
+APIs are graph component building blocks and return `anyhow::Result`:
+factories, proxies, management resources, and the `PluginRegistry` methods
+that build them from registered plugins (`query_factory`, `factory_registry`,
+`bootstrap_factories`, `provider_registry`, `provider_configuration_schema`,
+`transactional_transformer_registry`).
 
 Registration also includes supported query-authoring recipe identities,
 so exported query specifications reconstruct through the same factory registry.

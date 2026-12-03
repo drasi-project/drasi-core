@@ -20,6 +20,11 @@
 //!
 //! This registry supports runtime mutation (registration) and
 //! should be wrapped in `Arc<RwLock<PluginRegistry>>` for concurrent access.
+//!
+//! Registering a plugin is a Host operation and returns
+//! [`HostError`](crate::HostError). The methods that derive factories and
+//! registries from registered plugins build graph components and return
+//! `anyhow::Result`, like the other component building blocks.
 
 use std::sync::Arc;
 
