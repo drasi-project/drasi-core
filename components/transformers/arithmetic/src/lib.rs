@@ -1,5 +1,15 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
+
+//! Arithmetic transformer (`drasi.standard/arithmetic`, factory
+//! [`ArithmeticTransformerFactory`]).
+//!
+//! Computes `(value + add) * multiply` on a configured integer property of
+//! each changed element, with checked overflow and explicit type errors, and
+//! writes the number of batches handled so far into `counterProperty`. Its
+//! output is volatile unless it takes part in a host transaction, where the
+//! host owns state and output commit, rollback and replay. See `README.md`
+//! in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -23,11 +33,20 @@ use drasi_plugin_sdk::{
 };
 use std::sync::Arc;
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// The transformer's factory kind.
 pub const STANDARD_ARITHMETIC: &str = "drasi.standard/arithmetic";
 
+/// Creates [`STANDARD_ARITHMETIC`] transformers.
 pub struct ArithmeticTransformerFactory;
 
+/// Returns the plugin definition, linked statically or exported by the
+/// dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
@@ -41,7 +60,8 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 drasi_plugin_sdk::export_plugin!(plugin());
 
 impl Factory for ArithmeticTransformerFactory {
-    /// Outputs carry a new volatile producer identity on every construction.
+    /// Describes a volatile transformer: outputs carry a new producer identity
+    /// on every construction.
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,

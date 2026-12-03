@@ -4,7 +4,9 @@
 //! A mixed-integer/linear optimization transformer. A declarative
 //! model over the current input dataset is re-solved in the background when
 //! inputs change; solution, status and scenario rows are emitted
-//! incrementally. See the crate README for the model and its semantics.
+//! incrementally. Factory: [`OptimizationTransformerFactory`]
+//! (`drasi.standard/optimization`). See the crate README for the model and
+//! its semantics.
 
 #![deny(unused, missing_docs)]
 #![warn(unreachable_pub)]
@@ -37,14 +39,20 @@ use std::sync::Arc;
 use crate::config::OptimizationConfig;
 
 /// Plugin library identity.
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-/// Configuration-only factory for the optimization transformer.
+/// The transformer's factory kind.
 pub const STANDARD_OPTIMIZATION: &str = "drasi.standard/optimization";
 
 /// Constructs independent, initially empty optimization transformers.
 pub struct OptimizationTransformerFactory;
 
-/// The plugin definition, suitable for static registration or native export.
+/// Returns the plugin definition, linked statically or exported by the
+/// dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
@@ -61,7 +69,8 @@ mod plugin_exports {
 }
 
 impl Factory for OptimizationTransformerFactory {
-    /// Outputs carry a new volatile producer identity on every construction.
+    /// Describes a volatile transformer: outputs carry a new producer identity
+    /// on every construction.
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,

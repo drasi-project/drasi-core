@@ -32,7 +32,7 @@ fn key(reference: &ElementReference) -> Result<String> {
     ))?)
 }
 
-/// Apply one input envelope's changes and return the net changes to the view.
+/// Applies one input envelope's changes and returns the net changes to the view.
 /// Every staged write belongs to the caller's operation: an error leaves the
 /// committed state untouched.
 pub(super) async fn transform(
@@ -156,7 +156,7 @@ pub(super) async fn transform(
     Ok(removals)
 }
 
-/// The committed emission of `output`, read once per batch.
+/// Returns the committed emission of `output`, read once per batch.
 async fn committed(
     store: &dyn StateStore,
     previous: &mut HashMap<ElementReference, Option<Emission>>,
@@ -180,7 +180,7 @@ fn remember(
     }
 }
 
-/// The committed images of the view's durable output records.
+/// Returns the committed images of the view's durable output records.
 #[cfg(test)]
 pub(super) fn committed_outputs(
     state: &transformer::MemoryState,

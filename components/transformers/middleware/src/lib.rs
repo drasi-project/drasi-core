@@ -1,5 +1,12 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
+
+//! Middleware transformers: the `drasi-middleware-common` pipeline of
+//! middleware kinds (`decoder`, `map`, `parse_json`, `promote`, `relabel`)
+//! as a stateless transformer (`drasi.standard/middleware`,
+//! [`MiddlewareTransformerFactory`]) and as a stateful one that maintains
+//! the transformed current state (`drasi.standard/stateful-middleware`,
+//! [`StatefulMiddlewareTransformerFactory`]). See `README.md` in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -25,7 +32,9 @@ use drasi_plugin_sdk::{
 };
 use std::sync::Arc;
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// Factory kind of the stateless middleware transformer.
 pub const STANDARD_MIDDLEWARE: &str = "drasi.standard/middleware";
 
 /// Stateless middleware. Its current state is its input's current state,
@@ -36,6 +45,12 @@ fn configuration_definition() -> drasi_plugin_sdk::config::Schema {
     drasi_plugin_sdk::config::Schema::new(drasi_middleware_common::Mode::Events.options())
 }
 
+/// Returns the plugin definition, linked statically or exported by the
+/// dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
@@ -52,7 +67,8 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 drasi_plugin_sdk::export_plugin!(plugin());
 
 impl Factory for MiddlewareTransformerFactory {
-    /// Outputs carry a new volatile producer identity on every construction.
+    /// Describes a volatile transformer: outputs carry a new producer identity
+    /// on every construction.
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,

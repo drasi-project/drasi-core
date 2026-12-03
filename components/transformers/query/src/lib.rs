@@ -1,5 +1,16 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
+
+//! Continuous query transformer (`drasi.query/indexed`, factory
+//! [`IndexedQueryFactory`]).
+//!
+//! Runs a Cypher (default) or GQL continuous query with the Drasi Core
+//! evaluator as a stateful transformer: the SDK's stateful-transformer
+//! runtime owns storage, bootstrap, recovery and the output, and the query's
+//! indexes live in the index provider bound as its `processing` resource.
+//! A query's source middleware is declared in its configuration and must
+//! name a kind of the factory's middleware registry ([`plugin`] uses
+//! [`default_middleware_registry`]). See `README.md` in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -41,10 +52,19 @@ use drasi_query_common::{query_builder, ContinuousQueryDefinition, QueryExecutio
 
 const QUERY_INDEXED: &str = "drasi.query/indexed";
 
+/// Returns the plugin definition with the default middleware registry,
+/// linked statically or exported by the dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     plugin_with_middleware_registry(default_middleware_registry())
 }
 
+/// Returns a registry of every source middleware kind `drasi-middleware`
+/// provides in this build (this crate's `middleware-*` features enable
+/// them).
 pub fn default_middleware_registry() -> Arc<MiddlewareTypeRegistry> {
     let mut registry = MiddlewareTypeRegistry::new();
     for factory in drasi_middleware::source_middleware_factories() {
@@ -53,6 +73,12 @@ pub fn default_middleware_registry() -> Arc<MiddlewareTypeRegistry> {
     Arc::new(registry)
 }
 
+/// Returns the plugin definition with `middleware` as the query factory's
+/// middleware registry.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin_with_middleware_registry(
     middleware: Arc<MiddlewareTypeRegistry>,
 ) -> anyhow::Result<PluginDefinition> {
@@ -181,11 +207,13 @@ impl From<SourceTransactionSettings> for drasi_plugin_sdk::contracts::SourceTran
     }
 }
 
+/// Creates `drasi.query/indexed` continuous queries.
 pub struct IndexedQueryFactory {
     middleware: Arc<MiddlewareTypeRegistry>,
 }
 
 impl IndexedQueryFactory {
+    /// Creates the factory with `middleware` as its middleware registry.
     pub fn new(middleware: Arc<MiddlewareTypeRegistry>) -> Self {
         Self { middleware }
     }

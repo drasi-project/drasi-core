@@ -48,7 +48,7 @@ impl ViewLogic {
     }
 }
 
-/// The output envelope for one input envelope's net changes, or `None` when
+/// Returns the output envelope for one input envelope's net changes, or `None` when
 /// the view did not change.
 pub(super) fn project(
     input: &ChangeEnvelope,

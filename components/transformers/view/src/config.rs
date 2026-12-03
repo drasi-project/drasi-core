@@ -31,7 +31,7 @@ impl Configuration {
         Ok(serde_json::from_value(serde_json::Value::Object(fields))?)
     }
 
-    /// The complete-image mapping pipeline this configuration declares.
+    /// Returns the complete-image mapping pipeline this configuration declares.
     pub(crate) fn mapper(&self) -> Result<Pipeline> {
         Pipeline::new(Mode::Images, &self.middleware, &self.pipeline)
     }

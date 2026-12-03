@@ -22,6 +22,7 @@ use drasi_plugin_sdk::{
 };
 use serde::Deserialize;
 
+/// Factory kind of the stateful middleware transformer.
 pub const STANDARD_STATEFUL_MIDDLEWARE: &str = "drasi.standard/stateful-middleware";
 
 /// The pipeline's own configuration; the runtime parses its shared options.

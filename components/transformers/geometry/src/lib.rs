@@ -7,7 +7,8 @@
 //! one implementation of the shared stateful-transformer runtime: its inputs,
 //! memberships and records are durable, and it bootstraps, follows, replays
 //! and rebuilds like any other stateful transformer. See the crate README for
-//! configuration and semantics.
+//! configuration and semantics. Factory: [`GeometryTransformerFactory`]
+//! (`drasi.standard/geometry`).
 
 #![deny(unused, missing_docs)]
 #![warn(unreachable_pub)]
@@ -43,15 +44,20 @@ use drasi_plugin_sdk::{
 };
 use std::sync::Arc;
 
-/// Plugin library identity.
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-/// Configuration-only factory for the planar geometry transformer.
+/// The transformer's factory kind.
 pub const STANDARD_GEOMETRY: &str = "drasi.standard/geometry";
 
 /// Constructs geometry transformers.
 pub struct GeometryTransformerFactory;
 
-/// The plugin definition, suitable for static registration or native export.
+/// Returns the plugin definition, linked statically or exported by the
+/// dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,

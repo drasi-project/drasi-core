@@ -5,7 +5,7 @@ use super::*;
 use drasi_plugin_sdk::contracts::{ComponentId, ComponentUpdateData};
 use serde_json::json;
 
-/// The v3 planner view of the factory assessment: unsupported is an error.
+/// The planner view of the factory assessment: unsupported is an error.
 trait PlanUpdate {
     fn plan_update(&self, request: &UpdateRequest) -> anyhow::Result<ComponentUpdatePlan>;
 }

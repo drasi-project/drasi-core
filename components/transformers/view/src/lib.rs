@@ -5,7 +5,8 @@
 //! middleware. The view is one implementation of the shared stateful-transformer
 //! runtime: its retained inputs, the outputs each input produced and its output
 //! are durable, and it bootstraps, follows, replays and rebuilds like any other
-//! stateful transformer. See the crate README for mapping semantics.
+//! stateful transformer. Factory: [`ViewTransformerFactory`]
+//! (`drasi.standard/view`). See the crate README for mapping semantics.
 
 #![deny(unused, missing_docs)]
 #![warn(unreachable_pub)]
@@ -40,9 +41,9 @@ use drasi_plugin_sdk::{
 };
 use std::sync::Arc;
 
-/// Plugin library identity.
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-/// The stateful view's implementation name.
+/// The view's factory kind.
 pub const STANDARD_VIEW: &str = "drasi.standard/view";
 
 /// Constructs stateful view transformers.
@@ -57,7 +58,12 @@ fn configuration_definition() -> Schema {
     )
 }
 
-/// The plugin definition, suitable for static registration or native export.
+/// Returns the plugin definition, linked statically or exported by the
+/// dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,

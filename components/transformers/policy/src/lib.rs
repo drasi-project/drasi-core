@@ -3,7 +3,9 @@
 
 //! A Rego policy transformer. Every input element is evaluated against
 //! configured Rego modules and data, and its decision is maintained as an
-//! output element. See the crate README for configuration and semantics.
+//! output element. Factory: [`PolicyTransformerFactory`]
+//! (`drasi.standard/policy`). See the crate README for configuration and
+//! semantics.
 
 #![deny(unused, missing_docs)]
 #![warn(unreachable_pub)]
@@ -37,15 +39,20 @@ use drasi_plugin_sdk::{
 };
 use std::sync::Arc;
 
-/// Plugin library identity.
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-/// Configuration-only factory for the Rego policy transformer.
+/// The transformer's factory kind.
 pub const STANDARD_POLICY: &str = "drasi.standard/policy";
 
 /// Constructs independent, initially empty policy transformers.
 pub struct PolicyTransformerFactory;
 
-/// The plugin definition, suitable for static registration or native export.
+/// Returns the plugin definition, linked statically or exported by the
+/// dynamic library.
+///
+/// # Errors
+///
+/// Returns an error if the SDK refuses the definition.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
@@ -62,7 +69,8 @@ mod plugin_exports {
 }
 
 impl Factory for PolicyTransformerFactory {
-    /// Outputs carry a new volatile producer identity on every construction.
+    /// Describes a volatile transformer: outputs carry a new producer identity
+    /// on every construction.
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
