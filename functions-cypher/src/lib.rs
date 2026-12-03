@@ -12,6 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+//! Registers the Cypher names of the functions `drasi-core` implements.
+//!
+//! The functions themselves live in `drasi-core`; this crate only binds their
+//! Cypher names in a [`FunctionRegistry`].
+
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
     not(test),
@@ -32,7 +37,9 @@ use drasi_core::evaluation::functions::FunctionRegistry;
 #[cfg(test)]
 mod tests;
 
+/// Adds the Cypher function names to a function registry.
 pub trait CypherFunctionSet {
+    /// Registers the default Cypher functions and returns the registry.
     fn with_cypher_function_set(self) -> Arc<FunctionRegistry>;
 }
 
@@ -43,6 +50,7 @@ impl CypherFunctionSet for Arc<FunctionRegistry> {
     }
 }
 
+/// Registers every default Cypher function name in `registry`.
 pub fn register_default_cypher_functions(registry: &FunctionRegistry) {
     register_text_functions(registry);
     register_numeric_functions(registry);

@@ -88,6 +88,8 @@ impl fmt::Debug for CreatedIndexes {
 ///
 /// # Example
 ///
+/// The sketch is not compiled: the method bodies are elided.
+///
 /// ```ignore
 /// use drasi_core::interface::{CreatedIndexes, IndexBackendPlugin, IndexError};
 ///
@@ -135,12 +137,14 @@ pub trait IndexBackendPlugin: Send + Sync {
 
     /// Returns true if this backend is volatile (data lost on restart).
     ///
-    /// This legacy flag selects bootstrap/replay behavior. A false value does
-    /// not prove a specific failure-survival boundary; use `durability()` for that.
+    /// This flag selects bootstrap and replay behavior. A false value does not
+    /// prove a specific failure-survival boundary; use [`Self::durability`] for that.
     fn is_volatile(&self) -> bool;
 
-    /// The successful commit boundary. Legacy persistence flags alone do not
-    /// establish which failures stored data survives.
+    /// Returns which failures data survives once a commit succeeds.
+    ///
+    /// [`Self::is_volatile`] alone does not establish it; the default derives
+    /// only `VOLATILE` or `UNKNOWN` from it.
     fn durability(&self) -> super::StorageDurability {
         if self.is_volatile() {
             super::StorageDurability::VOLATILE

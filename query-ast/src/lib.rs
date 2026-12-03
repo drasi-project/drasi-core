@@ -12,6 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+//! The query AST shared by the Cypher and GQL parsers, and the parser
+//! interfaces ([`api::QueryParser`], [`api::QueryConfiguration`]).
+//!
+//! `drasi-query-cypher` and `drasi-query-gql` parse into [`ast::Query`];
+//! `drasi-core` evaluates only this AST.
+
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
     not(test),

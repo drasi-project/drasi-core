@@ -13,6 +13,15 @@
 // limitations under the License.
 
 #![allow(clippy::redundant_closure_call)]
+//! The openCypher parser: parses a continuous query into the shared
+//! [`drasi_query_ast::ast::Query`].
+//!
+//! Use [`CypherParser`] through [`drasi_query_ast::api::QueryParser`], or the
+//! [`parse`] and [`parse_expression`] functions. The aggregating-function
+//! names of the [`QueryConfiguration`] decide grouping at parse time.
+//! `ORDER BY`, `LIMIT` and `SKIP` are not supported: continuous queries emit
+//! result changes, not ordered snapshots.
+
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
     not(test),
@@ -431,6 +440,11 @@ peg::parser! {
     }
 }
 
+/// Parses a openCypher query.
+///
+/// # Errors
+///
+/// Returns the parse error with its line and column.
 pub fn parse(
     input: &str,
     config: &dyn QueryConfiguration,
@@ -438,15 +452,22 @@ pub fn parse(
     cypher::query(input, config)
 }
 
+/// Parses a single openCypher expression.
+///
+/// # Errors
+///
+/// Returns the parse error with its line and column.
 pub fn parse_expression(input: &str) -> Result<ast::Expression, ParseError<LineCol>> {
     cypher::expression(input)
 }
 
+/// A openCypher [`QueryParser`] with a fixed [`QueryConfiguration`].
 pub struct CypherParser {
     config: Arc<dyn QueryConfiguration>,
 }
 
 impl CypherParser {
+    /// Returns a parser that uses `config` for its aggregating-function names.
     pub fn new(config: Arc<dyn QueryConfiguration>) -> Self {
         CypherParser { config }
     }

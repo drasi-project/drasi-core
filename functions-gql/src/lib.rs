@@ -12,6 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+//! Registers the GQL names of the functions `drasi-core` implements.
+//!
+//! The functions live in `drasi-core`; this crate binds their GQL names in a
+//! [`FunctionRegistry`], and adds the GQL `CAST` function.
+
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
     not(test),
@@ -35,7 +40,9 @@ mod tests;
 mod gql_scalar;
 use gql_scalar::Cast;
 
+/// Adds the GQL function names to a function registry.
 pub trait GqlFunctionSet {
+    /// Registers the default GQL functions and returns the registry.
     fn with_gql_function_set(self) -> Arc<FunctionRegistry>;
 }
 
@@ -46,6 +53,7 @@ impl GqlFunctionSet for Arc<FunctionRegistry> {
     }
 }
 
+/// Registers every default GQL function name in `registry`.
 pub fn register_default_gql_functions(registry: &FunctionRegistry) {
     register_text_functions(registry);
     register_numeric_functions(registry);

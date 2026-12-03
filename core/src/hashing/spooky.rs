@@ -1,7 +1,7 @@
-//! From http://burtleburtle.net/bob/hash/spooky.html
+//! From <http://burtleburtle.net/bob/hash/spooky.html>
 //!
-//! Quoted comments are from http://burtleburtle.net/bob/c/SpookyV2.h or
-//! http://burtleburtle.net/bob/c/SpookyV2.cpp
+//! Quoted comments are from <http://burtleburtle.net/bob/c/SpookyV2.h> or
+//! <http://burtleburtle.net/bob/c/SpookyV2.cpp>
 
 use std::hash::Hasher;
 use std::mem;
@@ -369,7 +369,7 @@ fn short(message: &[u8], length: usize, hash1: &mut Wrapping<u64>, hash2: &mut W
     *hash2 = h[1];
 }
 
-/// From http://burtleburtle.net/bob/hash/spooky.html
+/// From <http://burtleburtle.net/bob/hash/spooky.html>
 /// > SpookyHash is a public domain noncryptographic hash function producing well-distributed
 /// > 128-bit hash values for byte arrays of any length. It can produce 64-bit and 32-bit hash values
 /// > too, at the same speed, just use the bottom n bits. The C++ reference implementation is

@@ -13,6 +13,13 @@
 // limitations under the License.
 
 #![allow(clippy::redundant_closure_call)]
+//! The ISO GQL (ISO/IEC 39075, not GraphQL) parser: parses a continuous query
+//! into the shared [`drasi_query_ast::ast::Query`].
+//!
+//! Use [`GqlParser`] through [`drasi_query_ast::api::QueryParser`], or the
+//! [`parse`] and [`parse_expression`] functions. The aggregating-function
+//! names of the [`QueryConfiguration`] decide grouping at parse time.
+
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
     not(test),
@@ -493,6 +500,11 @@ enum StatementClause {
     Filter(Expression),
 }
 
+/// Parses a GQL query.
+///
+/// # Errors
+///
+/// Returns the parse error with its line and column.
 pub fn parse(
     input: &str,
     config: &dyn QueryConfiguration,
@@ -500,6 +512,11 @@ pub fn parse(
     gql::query(input, config)
 }
 
+/// Parses a single GQL expression.
+///
+/// # Errors
+///
+/// Returns the parse error with its line and column.
 pub fn parse_expression(input: &str) -> Result<ast::Expression, ParseError<LineCol>> {
     gql::expression(input)
 }
@@ -833,11 +850,13 @@ fn scope_contains_identifier(scope: &[Expression], target_id: &str) -> bool {
     })
 }
 
+/// A GQL [`QueryParser`] with a fixed [`QueryConfiguration`].
 pub struct GqlParser {
     config: Arc<dyn QueryConfiguration>,
 }
 
 impl GqlParser {
+    /// Returns a parser that uses `config` for its aggregating-function names.
     pub fn new(config: Arc<dyn QueryConfiguration>) -> Self {
         GqlParser { config }
     }

@@ -12,6 +12,24 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+//! The Drasi continuous query engine.
+//!
+//! It evaluates a parsed Cypher or GQL query (the shared AST of
+//! `drasi-query-ast`) against a labeled property graph and emits result diffs
+//! as source elements change, instead of one-shot results.
+//!
+//! - [`query`] builds a [`query::ContinuousQuery`] and processes source changes;
+//! - [`evaluation`] holds the expression and function evaluators, and
+//!   [`evaluation::functions`] the function registry that the language crates
+//!   (`drasi-functions-cypher`, `drasi-functions-gql`) populate;
+//! - [`interface`] defines the element, result and future-queue index
+//!   traits, with [`in_memory_index`] as their reference implementation;
+//! - [`middleware`] runs source-change middleware before evaluation;
+//! - [`graph`] holds the index providers and transactions that graph hosts
+//!   such as DrasiLib use to run queries;
+//! - [`models`] re-exports the shared element and change models of
+//!   `drasi-core-types`.
+
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
     not(test),

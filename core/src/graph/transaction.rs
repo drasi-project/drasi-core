@@ -56,7 +56,7 @@ impl fmt::Debug for TransactionDomain {
     }
 }
 
-/// Proof of complete participation for one constructed computation index bundle.
+/// Proof of complete participation for one constructed index bundle.
 /// It is not a delivery acknowledgement or an external-effect transaction.
 #[derive(Debug, Clone)]
 pub struct AtomicResultTransaction {

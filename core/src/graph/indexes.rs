@@ -24,7 +24,8 @@ use super::{
 };
 
 /// A constructed resource and its explicit, optional transaction participation.
-/// This does not extend the legacy writer/plugin traits.
+///
+/// It does not extend the index backend traits of [`crate::interface`].
 pub struct BundleResource<T: ?Sized> {
     resource: Arc<T>,
     domain: Option<TransactionDomain>,
@@ -204,8 +205,11 @@ impl IndexBundle {
     }
 }
 
-/// Explicit graph-only provider. A legacy plugin is never inferred to implement
-/// this interface or to support atomic computation output.
+/// An index provider for graph hosts: it constructs a component's isolated
+/// index bundle in a graph scope.
+///
+/// An [`IndexBackendPlugin`](crate::interface::IndexBackendPlugin) is never
+/// inferred to implement this interface or to support atomic query output.
 #[async_trait]
 pub trait IndexProvider: Send + Sync {
     /// Construct isolated resources for one component in the supplied graph scope.

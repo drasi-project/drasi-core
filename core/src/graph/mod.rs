@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Optional resources and query execution for the parallel computation graph.
+//! Optional resources and query execution for graph hosts such as DrasiLib.
 //!
 //! [`QueryExecution`] constructs its own evaluator from [`IndexBundle`].
 //! Atomic output requires every writer to participate in the actual index session.

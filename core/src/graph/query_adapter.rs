@@ -29,11 +29,11 @@ use crate::{
     query::{QueryBuilder, QueryEvaluator},
 };
 
-/// Query-local execution for the parallel graph, using the unchanged evaluator.
+/// Query-local execution for graph hosts, using the shared query evaluator.
 ///
 /// Construction consumes a graph resource bundle and binds every evaluator index
-/// through the existing builder. An arbitrary prebuilt legacy query cannot be
-/// paired with unrelated indexes or a descriptive transaction token.
+/// through the query builder. An arbitrary prebuilt query cannot be paired with
+/// unrelated indexes or a descriptive transaction token.
 pub struct QueryExecution {
     observer: Option<Arc<dyn super::QueryObserver>>,
     inner: QueryEvaluator,

@@ -12,6 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+//! Source-change middleware: transforms applied to a query input's changes
+//! before the query evaluates them.
+//!
+//! Each middleware kind is behind a Cargo feature of the same name (`decoder`,
+//! `jq`, `map`, `parse_json`, `promote`, `relabel`, `unwind`);
+//! [`source_middleware_factories`] returns the factories this build enables.
+//! The query plugin registers them; DrasiLib itself has none.
+
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
     not(test),
@@ -48,8 +56,10 @@ pub mod relabel;
 #[cfg(feature = "unwind")]
 pub mod unwind;
 
-/// Existing middleware implementations enabled in this build. Their interfaces
-/// depend only on shared data/index contracts, not on the query evaluator.
+/// Returns the factories of the middleware kinds enabled in this build.
+///
+/// Their interfaces depend only on shared data and index contracts, not on the
+/// query evaluator.
 pub fn source_middleware_factories(
 ) -> Vec<std::sync::Arc<dyn drasi_core_types::interface::SourceMiddlewareFactory>> {
     vec![

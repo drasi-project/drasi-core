@@ -22,17 +22,28 @@ const ERR_MISSING_GROUP_BY: &str = "Non-grouped RETURN expressions must appear i
 const ERR_UNALIASED_COMPLEX: &str = "Complex expression must have an alias";
 const ERR_ID_NOT_IN_SCOPE: &str = "Identifier not found in current scope";
 
+/// A parser of one query language into the shared AST.
 pub trait QueryParser: Send + Sync {
+    /// Parses a query.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`QueryParseError`] for invalid syntax or an invalid
+    /// projection.
     fn parse(&self, input: &str) -> Result<ast::Query, QueryParseError>;
 }
 
+/// What a parser needs to know about the function registry.
 pub trait QueryConfiguration: Send + Sync {
+    /// Returns the names of the aggregating functions, which decide grouping
+    /// at parse time.
     fn aggregating_function_names(&self) -> HashSet<String>;
 }
 
 /// Splits RETURN expressions into a projection: an item list, or grouping
 /// keys and aggregates when any expression aggregates.
 pub trait IntoProjectionClause {
+    /// Returns the projection of these RETURN expressions.
     fn into_projection_clause(self, config: &dyn QueryConfiguration) -> ProjectionClause;
 }
 

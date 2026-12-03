@@ -144,7 +144,7 @@ impl ContinuousQuery {
 
     /// Process a due future with a pre-commit hook that runs inside the session.
     ///
-    /// Same atomic pop-and-process semantics as [`process_due_futures`], but the
+    /// Same atomic pop-and-process semantics as [`Self::process_due_futures`], but the
     /// hook can stage output (result sequence, outbox, live results) before commit.
     /// There is no source checkpoint — futures are not source events.
     #[tracing::instrument(skip_all, err, level = "debug")]
