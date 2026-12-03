@@ -155,21 +155,16 @@ impl Map {
 
             log::info!("Processing mappings for label: {label}");
 
-            #[allow(unused_assignments)]
             let mut del_element_binding = Option::<Element>::None;
 
-            #[allow(clippy::unwrap_used)]
             let element = match &source_change {
                 SourceChange::Insert { element }
                 | SourceChange::Replace { element }
                 | SourceChange::Update { element, .. } => element,
-                SourceChange::Delete { metadata } => {
-                    del_element_binding = Some(Element::Node {
-                        metadata: metadata.clone(),
-                        properties: ElementPropertyMap::new(),
-                    });
-                    del_element_binding.as_ref().unwrap()
-                }
+                SourceChange::Delete { metadata } => &*del_element_binding.insert(Element::Node {
+                    metadata: metadata.clone(),
+                    properties: ElementPropertyMap::new(),
+                }),
                 _ => continue,
             };
 

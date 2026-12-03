@@ -17,13 +17,19 @@ use redis::{FromRedisValue, ToRedisArgs};
 
 use super::{StoredFutureElementRef, StoredFutureElementRefWithContext};
 
-#[allow(clippy::unwrap_used)]
+fn corrupt_future_ref(error: prost::DecodeError) -> redis::RedisError {
+    redis::RedisError::from((
+        redis::ErrorKind::TypeError,
+        "Stored future element reference is not decodable",
+        error.to_string(),
+    ))
+}
+
 impl FromRedisValue for StoredFutureElementRef {
     fn from_redis_value(v: &redis::Value) -> redis::RedisResult<Self> {
         match v {
             redis::Value::BulkString(data) => {
-                let future_ref = StoredFutureElementRef::decode(data.as_slice()).unwrap();
-                Ok(future_ref)
+                StoredFutureElementRef::decode(data.as_slice()).map_err(corrupt_future_ref)
             }
             _ => Err(redis::RedisError::from((
                 redis::ErrorKind::TypeError,
@@ -43,14 +49,12 @@ impl ToRedisArgs for &StoredFutureElementRef {
     }
 }
 
-#[allow(clippy::unwrap_used)]
 impl FromRedisValue for StoredFutureElementRefWithContext {
     fn from_redis_value(v: &redis::Value) -> redis::RedisResult<Self> {
         match v {
             redis::Value::BulkString(data) => {
-                let future_ref =
-                    StoredFutureElementRefWithContext::decode(data.as_slice()).unwrap();
-                Ok(future_ref)
+                StoredFutureElementRefWithContext::decode(data.as_slice())
+                    .map_err(corrupt_future_ref)
             }
             _ => Err(redis::RedisError::from((
                 redis::ErrorKind::TypeError,
@@ -67,5 +71,19 @@ impl ToRedisArgs for StoredFutureElementRefWithContext {
     {
         let data = self.encode_to_vec();
         out.write_arg(data.as_slice());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_corrupt_stored_future_reference_is_an_error() {
+        let corrupt = redis::Value::BulkString(vec![0xff, 0xff, 0xff]);
+        let error = StoredFutureElementRef::from_redis_value(&corrupt)
+            .expect_err("corrupt bytes must not decode");
+        assert_eq!(error.kind(), redis::ErrorKind::TypeError);
+        assert!(StoredFutureElementRefWithContext::from_redis_value(&corrupt).is_err());
     }
 }

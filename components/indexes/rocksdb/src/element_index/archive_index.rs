@@ -91,7 +91,6 @@ impl ElementArchiveIndex for RocksDbElementIndex {
         }
     }
 
-    #[allow(clippy::unwrap_used)]
     async fn get_element_versions(
         &self,
         element_ref: &ElementReference,
@@ -128,9 +127,10 @@ impl ElementArchiveIndex for RocksDbElementIndex {
                         if let Some(item) = iter.next() {
                             match item {
                                 Ok((key, _)) => {
-                                    let ts = match key.get(16..24) {
+                                    let ts = match key.get(16..).and_then(<[u8]>::first_chunk::<8>)
+                                    {
                                         // last 8 bytes is the timestamp
-                                        Some(v) => u64::from_be_bytes(v.try_into().unwrap()),
+                                        Some(v) => u64::from_be_bytes(*v),
                                         None => 0,
                                     };
                                     Ok(ts)
@@ -170,8 +170,8 @@ impl ElementArchiveIndex for RocksDbElementIndex {
                             if !key.starts_with(&element_key) {
                                 break;
                             }
-                            let ts = match key.get(16..24) {
-                                Some(v) => u64::from_be_bytes(v.try_into().unwrap()),
+                            let ts = match key.get(16..).and_then(<[u8]>::first_chunk::<8>) {
+                                Some(v) => u64::from_be_bytes(*v),
                                 None => {
                                     results.push(Err(IndexError::CorruptedData));
                                     break;
