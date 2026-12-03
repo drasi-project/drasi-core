@@ -8,11 +8,14 @@
 
 use crate::{BorrowedBytes, Header};
 
+/// The version of the plugin information manifest.
 pub const VERSION: u32 = 1;
 
+/// The plugin-information extension table.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct PluginInfo {
+    /// The table's version header.
     pub header: Header,
     /// UTF-8 JSON plugin information, bounded by `MAX_METADATA_BYTES`.
     pub manifest: BorrowedBytes,

@@ -6,16 +6,23 @@
 
 use crate::*;
 
+/// The largest encoded source schema, in bytes.
 pub const MAX_SCHEMA_BYTES: usize = 1024 * 1024;
 
+/// The source-schema extension table.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct PluginSourceSchema {
+    /// The table's version header.
     pub header: Header,
-    /// Returns the instance's immutable support declaration as MessagePack.
+    /// Returns the instance's immutable support declaration as MessagePack,
+    /// given its `ComponentHandle.state`.
     pub supported: Option<unsafe extern "C" fn(*mut c_void) -> Reply>,
-    /// Returns bounded MessagePack Option<SourceSchema>. Lifecycle changes fence
-    /// the result; unsupported and retired reads are explicit errors.
+    /// Begins a read of the source's data schema; the reply is bounded
+    /// MessagePack `Option<SourceSchema>`.
+    ///
+    /// Lifecycle changes fence the result; unsupported and retired reads are
+    /// explicit errors.
     pub begin: Option<unsafe extern "C" fn(*mut c_void, *mut OperationHandle) -> Status>,
 }
 

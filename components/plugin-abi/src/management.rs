@@ -18,14 +18,19 @@
 
 use crate::*;
 
+/// The per-component management extension table.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct PluginManagement {
+    /// The table's version header.
     pub header: Header,
-    /// Given ComponentHandle.state from this binary.
+    /// Assesses a proposed change, given a `ComponentHandle.state` from this
+    /// library and a JSON UpdateRequest.
     pub assess: Option<unsafe extern "C" fn(*mut c_void, BorrowedBytes) -> Reply>,
-    /// Given ComponentHandle.state from this binary. On success, out owns one
-    /// operation handle; on failure it remains null.
+    /// Begins applying an accepted change, given a `ComponentHandle.state`
+    /// from this library and a MessagePack ApplyRequest.
+    ///
+    /// On success `out` owns one operation handle; on failure it stays null.
     pub apply:
         Option<unsafe extern "C" fn(*mut c_void, BorrowedBytes, *mut OperationHandle) -> Status>,
 }

@@ -16,18 +16,27 @@
 use crate::{BorrowedBytes, Header, OperationHandle, Status};
 use std::ffi::c_void;
 
+/// Reads the value of a key.
 pub const GET: u32 = 1;
+/// Lists the stored keys.
 pub const KEYS: u32 = 2;
+/// Applies a list of mutations atomically.
 pub const COMMIT: u32 = 3;
 
+/// The Host-owned state table of one component.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct ComponentState {
+    /// The table's version header.
     pub header: Header,
+    /// Host-owned state passed to every callback.
     pub context: *mut c_void,
+    /// Adds a reference to `context`, for a copy kept after the call.
     pub retain: Option<unsafe extern "C" fn(*mut c_void)>,
+    /// Releases a reference taken with `retain`.
     pub release: Option<unsafe extern "C" fn(*mut c_void)>,
-    /// On success `out` owns the operation.
+    /// Begins a state request (a code with its MessagePack input); on success
+    /// `out` owns the operation.
     pub request: Option<
         unsafe extern "C" fn(*mut c_void, u32, BorrowedBytes, *mut OperationHandle) -> Status,
     >,

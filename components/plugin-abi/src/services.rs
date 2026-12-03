@@ -8,21 +8,28 @@
 
 use super::*;
 
-/// Every Host service bound to one construction. A null pointer (or zero
-/// `delivery reaction`) means that service is not bound for this construction. The
-/// Host binds only services the factory's manifest declares; the producer
-/// refuses an undeclared binding and a missing required one (indexed
-/// processing, delivery reaction delivery). Each pointer is borrowed
+/// Every Host service bound to one construction.
+///
+/// A null pointer (or a zero `delivery_reaction`) means that service is not
+/// bound for this construction. The Host binds only services the factory's
+/// manifest declares; the producer refuses an undeclared binding and a
+/// missing required one (indexed processing, delivery-reaction delivery). Each pointer is borrowed
 /// for the duration of the create call; the producer retains what it keeps.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct ServiceBindings {
+    /// The table's version header.
     pub header: Header,
+    /// Source admission, when the factory declares it.
     pub admission: *const SourceAdmission,
+    /// The source's subscriber progress, when the factory declares it.
     pub source_progress: *const recovery::SourceProgress,
+    /// Read-only snapshots of graph outputs, when the factory declares them.
     pub output_snapshots: *const output_snapshots::OutputSnapshots,
-    /// `Processing`, or the `ScheduledProcessing` prefix when the factory
-    /// declares scheduled processing.
+    /// Processing sessions: a [`Processing`](processing::Processing) table,
+    /// or the prefix of a
+    /// [`ScheduledProcessing`](processing::ScheduledProcessing) when the
+    /// factory declares scheduled processing.
     pub processing: *const processing::Processing,
     /// The source's retained bootstrap coordinator, created through
     /// `PluginBootstrapCoordination::create` from the same progress owners.
@@ -33,7 +40,7 @@ pub struct ServiceBindings {
     /// Durable component state, present when the factory declares the service
     /// and the Host has storage for it.
     pub state: *const component_state::ComponentState,
-    /// Nonzero when the Host-owned delivery reaction delivery service is bound.
+    /// Nonzero when the Host-owned delivery-reaction service is bound.
     pub delivery_reaction: u32,
 }
 
@@ -54,31 +61,49 @@ impl ServiceBindings {
     }
 }
 
-/// Host-owned source admission. An ADMIT request carries `wait`
+/// Host-owned source admission: how a source hands its inputs to the graph.
+///
+/// An ADMIT request carries `wait`
 /// (back-pressure instead of `Busy`/`CapacityExhausted`) and may carry
 /// component state mutations committed with the admitted input.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SourceAdmission {
+    /// The table's version header.
     pub header: Header,
+    /// Host-owned state passed to every callback.
     pub context: *mut c_void,
+    /// Adds a reference to `context`, for a copy kept after the call.
     pub retain: Option<unsafe extern "C" fn(*mut c_void)>,
+    /// Releases a reference taken with `retain`.
     pub release: Option<unsafe extern "C" fn(*mut c_void)>,
+    /// Begins an [`admission`] request with its MessagePack input; on success the
+    /// out handle owns the operation.
     pub request: Option<
         unsafe extern "C" fn(*mut c_void, u32, BorrowedBytes, *mut OperationHandle) -> Status,
     >,
-    /// First fatal listener/worker failure, as 1..=4096 UTF-8 bytes. Synchronous,
-    /// bounded and independent of request capacity; never performs storage I/O.
+    /// Reports the first fatal listener or worker failure, as 1..=4096 UTF-8
+    /// bytes.
+    ///
+    /// Synchronous, bounded and independent of request capacity; it never
+    /// performs storage I/O.
     pub report_failure: Option<unsafe extern "C" fn(*mut c_void, BorrowedBytes) -> Status>,
-    /// Immutable GraphProducerIdentity as bounded MessagePack; no storage I/O.
+    /// Returns the immutable GraphProducerIdentity as bounded MessagePack,
+    /// without storage I/O.
     pub describe: Option<unsafe extern "C" fn(*mut c_void) -> Reply>,
 }
 
+/// Request codes of [`SourceAdmission::request`].
 pub mod admission {
+    /// Registers a producer session.
     pub const REGISTER: u32 = 1;
+    /// Retires a producer session.
     pub const RETIRE: u32 = 2;
+    /// Returns a producer session's admission status.
     pub const STATUS: u32 = 3;
+    /// Returns the receipt of an earlier admission.
     pub const RECEIPT: u32 = 4;
+    /// Admits one input from a registered producer.
     pub const ADMIT: u32 = 5;
 }
 

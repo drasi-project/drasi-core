@@ -25,12 +25,15 @@
 use crate::{BorrowedBytes, Header, Reply};
 use std::ffi::c_void;
 
+/// The version of the activation-credentials creation envelope.
 pub const VERSION: u32 = 1;
 pub use crate::identity::{MAX_CREDENTIAL_FIELD_BYTES, MAX_CREDENTIAL_PAYLOAD_BYTES};
 
+/// The activation-credentials extension table.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct PluginActivationCredentials {
+    /// The table's version header.
     pub header: Header,
     /// Given FactoryHandle.state and the base CreateRequest, purely inspects the
     /// configured endpoint, returning `{hostname: string, port: u16}`. Inspection

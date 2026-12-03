@@ -1,16 +1,22 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Host-owned reaction collection. Call policy only at a serialized component-operation boundary.
+//! Reaction batching: the Host collects a reaction's inputs into batches under
+//! the reaction's declared policy. Call `policy` only at a serialized
+//! component-operation boundary.
 
 use crate::{Header, Reply};
 use std::ffi::c_void;
 
+/// The reaction-batching extension table.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct PluginBatching {
+    /// The table's version header.
     pub header: Header,
-    /// Bounded MessagePack Option<ReactionBatching> for a borrowed component handle.
+    /// Returns the batching policy of a component (its borrowed
+    /// `ComponentHandle.state`) as bounded MessagePack
+    /// `Option<ReactionBatching>`.
     pub policy: Option<unsafe extern "C" fn(*mut c_void) -> Reply>,
 }
 

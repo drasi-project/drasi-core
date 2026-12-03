@@ -8,8 +8,11 @@
 //! UTF-8 without control characters; values are at most `MAX_VALUE_BYTES`.
 //! There is deliberately no listing or enumeration request.
 
+/// The version of the secret-store request protocol.
 pub const PROTOCOL_VERSION: u32 = 1;
+/// The longest secret name, in bytes.
 pub const MAX_NAME_BYTES: usize = 1024;
+/// The longest secret value, in bytes.
 pub const MAX_VALUE_BYTES: usize = 64 * 1024;
 /// Upper bound of an encoded REQUEST payload.
 pub const MAX_REQUEST_BYTES: usize = MAX_NAME_BYTES + 64;

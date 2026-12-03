@@ -30,10 +30,13 @@ pub const MAX_CREATE_BYTES: usize = crate::MAX_METADATA_BYTES;
 
 /// Provider categories that cross this extension.
 pub mod category {
+    /// Secret stores ([`crate::secret_store`]).
     pub const SECRET_STORE: u32 = 1;
+    /// Identity providers ([`crate::identity`]).
     pub const IDENTITY: u32 = 2;
 }
 
+/// Operation codes of [`ProviderVtable::begin`].
 pub mod operation {
     /// Optional asynchronous readiness (open files, connect, warm caches).
     /// Exactly once, before any REQUEST.
@@ -47,15 +50,21 @@ pub mod operation {
 
 /// Failure reasons a provider reports in `data.reason`.
 pub mod reason {
+    /// The requested item does not exist.
     pub const NOT_FOUND: &str = "notFound";
+    /// The provider refused access.
     pub const DENIED: &str = "denied";
+    /// The request was malformed or out of bounds.
     pub const INVALID: &str = "invalid";
+    /// The backing system is unavailable; the only retryable reason.
     pub const UNAVAILABLE: &str = "unavailable";
 }
 
+/// The provider-factories extension table.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct PluginProviders {
+    /// The table's version header.
     pub header: Header,
     /// `PluginHandle.state` in; MessagePack provider factory metadata out,
     /// bounded by `MAX_METADATA_BYTES`.
@@ -77,12 +86,17 @@ impl crate::Extension for PluginProviders {
     }
 }
 
+/// A producer-owned provider handle: opaque state and its [`ProviderVtable`].
 #[repr(C)]
 pub struct ProviderHandle {
+    /// Producer-owned state, passed to every function of `vtable`.
     pub state: *mut c_void,
+    /// The producer's functions for `state`.
     pub vtable: *const ProviderVtable,
 }
 impl ProviderHandle {
+    /// Returns a null handle, the value an out parameter holds until a call
+    /// succeeds.
     pub const fn null() -> Self {
         Self {
             state: ptr::null_mut(),
@@ -91,9 +105,11 @@ impl ProviderHandle {
     }
 }
 
+/// The functions of a [`ProviderHandle`].
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct ProviderVtable {
+    /// The table's version header.
     pub header: Header,
     /// Final reference release. The owner first awaits CLOSE if OPEN ran.
     pub release: Option<unsafe extern "C" fn(*mut c_void)>,

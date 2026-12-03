@@ -11,6 +11,7 @@
 
 use super::*;
 
+/// The NUL-terminated name of the exported [`InstallFn`].
 pub const SYMBOL: &[u8] = b"drasi_plugin_logging\0";
 /// Installs the borrowed host table, which the plugin copies, and on success
 /// writes the plugin's [`PluginLogger`] to the second argument. Nothing is
@@ -21,11 +22,17 @@ pub type SetMaxLevelFn = unsafe extern "C" fn(u32) -> Status;
 
 /// Record levels, ordered like the `log` facade. `OFF` disables forwarding.
 pub mod level {
+    /// Forwards nothing.
     pub const OFF: u32 = 0;
+    /// Errors only.
     pub const ERROR: u32 = 1;
+    /// Warnings and more severe.
     pub const WARN: u32 = 2;
+    /// Information and more severe.
     pub const INFO: u32 = 3;
+    /// Debug records and more severe.
     pub const DEBUG: u32 = 4;
+    /// Every record.
     pub const TRACE: u32 = 5;
 }
 
@@ -35,9 +42,11 @@ pub mod level {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct HostLogger {
+    /// The table's version header.
     pub header: Header,
     /// The most verbose level the host records when the library is loaded.
     pub max_level: u32,
+    /// Host-owned state passed to `log`.
     pub context: *mut c_void,
     /// Level, UTF-8 target and UTF-8 message, each borrowed for the call.
     pub log: Option<unsafe extern "C" fn(*mut c_void, u32, BorrowedBytes, BorrowedBytes)>,
@@ -50,7 +59,9 @@ pub struct HostLogger {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct PluginLogger {
+    /// The table's version header.
     pub header: Header,
+    /// Sets the most verbose [`level`] the library forwards.
     pub set_max_level: Option<SetMaxLevelFn>,
 }
 

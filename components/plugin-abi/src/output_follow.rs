@@ -12,14 +12,16 @@
 
 use crate::*;
 
-/// Leases that may exist at once across one component's providers.
+/// The most leases that may exist at once across one component's providers.
 pub const MAX_LEASES: usize = 16;
-/// Encoded `begin` limits and `next` requests.
+/// The largest encoded `begin` limits or `next` request, in bytes.
 pub const MAX_REQUEST_BYTES: usize = 1024;
 
+/// The output-follow extension table.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct PluginOutputFollow {
+    /// The table's version header.
     pub header: Header,
     /// Opens a provider handle for a declared output port of a component created
     /// by the base factory. The port must be declared in factory metadata
@@ -37,13 +39,19 @@ impl crate::Extension for PluginOutputFollow {
     }
 }
 
+/// A producer-owned follow provider for one output port: opaque state and its
+/// [`OutputFollowProviderVtable`].
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct OutputFollowProviderHandle {
+    /// Producer-owned state, passed to every function of `vtable`.
     pub state: *mut c_void,
+    /// The producer's functions for `state`.
     pub vtable: *const OutputFollowProviderVtable,
 }
 impl OutputFollowProviderHandle {
+    /// Returns a null handle, the value an out parameter holds until a call
+    /// succeeds.
     pub const fn null() -> Self {
         Self {
             state: std::ptr::null_mut(),
@@ -52,13 +60,17 @@ impl OutputFollowProviderHandle {
     }
 }
 
+/// The functions of an [`OutputFollowProviderHandle`].
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct OutputFollowProviderVtable {
+    /// The table's version header.
     pub header: Header,
     /// Releases this handle. Leases already opened through it stay valid until
     /// their own release or retirement.
     pub release: Option<unsafe extern "C" fn(*mut c_void)>,
+    /// Opens a lease, starting with a coherent snapshot of the output.
+    ///
     /// Borrowed limits are copied before returning. On success both out values
     /// are written: a lease handle that exists immediately, and the operation
     /// that opens it. The reply is Snapshot WireReadMetadata; snapshot_page then
@@ -75,13 +87,19 @@ pub struct OutputFollowProviderVtable {
     >,
 }
 
+/// A producer-owned follow lease: opaque state and its
+/// [`OutputFollowLeaseVtable`].
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct OutputFollowLeaseHandle {
+    /// Producer-owned state, passed to every function of `vtable`.
     pub state: *mut c_void,
+    /// The producer's functions for `state`.
     pub vtable: *const OutputFollowLeaseVtable,
 }
 impl OutputFollowLeaseHandle {
+    /// Returns a null handle, the value an out parameter holds until a call
+    /// succeeds.
     pub const fn null() -> Self {
         Self {
             state: std::ptr::null_mut(),
@@ -90,9 +108,11 @@ impl OutputFollowLeaseHandle {
     }
 }
 
+/// The functions of an [`OutputFollowLeaseHandle`].
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct OutputFollowLeaseVtable {
+    /// The table's version header.
     pub header: Header,
     /// Synchronously ends the lease: its retention is released and every pending
     /// operation is cancelled or fails closed. Exactly once, on any thread.
@@ -103,8 +123,10 @@ pub struct OutputFollowLeaseVtable {
     /// A lease allows one active `next`; another reports BUSY.
     pub next:
         Option<unsafe extern "C" fn(*mut c_void, BorrowedBytes, *mut OperationHandle) -> Status>,
-    /// The next WireReadPage of the initial snapshot. Pages are one-pass; a
-    /// holder abandoning initialization must release the lease, not skip pages.
+    /// Begins the transfer of the next WireReadPage of the initial snapshot.
+    ///
+    /// Pages are one-pass; a holder abandoning initialization releases the
+    /// lease rather than skipping pages.
     pub snapshot_page: Option<unsafe extern "C" fn(*mut c_void, *mut OperationHandle) -> Status>,
 }
 

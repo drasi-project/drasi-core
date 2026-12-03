@@ -7,15 +7,25 @@
 
 use super::*;
 
+/// Transfers one batch of inputs to the reaction.
 pub const BEGIN_BATCH: u32 = 1;
+/// Handles one item of a transferred batch, named by generation, index and
+/// identity.
 pub const HANDLE: u32 = 2;
+/// The largest encoded `HANDLE` request, in bytes.
 pub const MAX_CONTROL_BYTES: usize = 4096;
 
+/// The delivery-reaction extension table.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct PluginDeliveryReaction {
+    /// The table's version header.
     pub header: Header,
+    /// Returns the reaction's delivery declaration as bounded MessagePack.
     pub inspect: Option<unsafe extern "C" fn(*mut c_void) -> Reply>,
+    /// Begins a [`BEGIN_BATCH`] or [`HANDLE`] operation, with a borrowed
+    /// transaction for a transactional reaction's `HANDLE`; on success the out
+    /// handle owns the operation.
     pub begin: Option<
         unsafe extern "C" fn(
             *mut c_void,
@@ -25,7 +35,9 @@ pub struct PluginDeliveryReaction {
             *mut OperationHandle,
         ) -> Status,
     >,
-    /// Revokes only the named batch. Returns BUSY while an operation is active.
+    /// Ends a transferred batch, revoking only that batch.
+    ///
+    /// Returns BUSY while an operation is active.
     /// Dropping a batch does not acknowledge input.
     pub end_batch: Option<unsafe extern "C" fn(*mut c_void, u64) -> Status>,
 }
