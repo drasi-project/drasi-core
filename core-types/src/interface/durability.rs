@@ -100,7 +100,7 @@ impl StorageDurability {
         }
     }
 
-    /// Common guarantee when both storage boundaries are required.
+    /// Returns the common guarantee when both storage boundaries are required.
     /// Failure modes are checked separately; replication does not imply sync.
     pub const fn intersection(self, other: Self) -> Self {
         Self {

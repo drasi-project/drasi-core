@@ -86,7 +86,7 @@ pub struct QueryJoin {
 }
 
 impl QueryJoin {
-    /// Stable identity for a directed synthetic relationship. Endpoint source
+    /// Returns the stable identity for a directed synthetic relationship. Endpoint source
     /// IDs and the join name are necessary even when element IDs happen to match.
     pub fn relationship_id(
         &self,

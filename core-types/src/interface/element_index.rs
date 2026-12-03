@@ -40,7 +40,7 @@ pub struct IndexJoin {
 /// match slots.
 pub type IndexJoinsByLabel = HashMap<String, Vec<(Arc<QueryJoin>, Vec<usize>)>>;
 
-/// Group configured joins by their source element labels, preserving key order
+/// Groups configured joins by their source element labels, preserving key order
 /// and repeated keys within each label.
 pub fn index_joins_by_label(joins: &[IndexJoin]) -> Result<IndexJoinsByLabel, IndexError> {
     let mut result = IndexJoinsByLabel::new();
