@@ -92,15 +92,15 @@ impl sdk::Factory for Factory {
         let emitter = ScopedMetricEmitter::current()?;
         let counter = emitter.counter(
             "frames_received",
-            MetricUnit::One,
+            MetricUnit::Events,
             "Frames observed in this binding",
         )?;
         let repeated = emitter.counter(
             "frames_received",
-            MetricUnit::One,
+            MetricUnit::Events,
             "Frames observed in this binding",
         )?;
-        let gauge = emitter.gauge("queued_frames", MetricUnit::One, "Queued frames")?;
+        let gauge = emitter.gauge("queued_frames", MetricUnit::Events, "Queued frames")?;
         let histogram = emitter.histogram(
             "decode.duration",
             MetricUnit::Seconds,

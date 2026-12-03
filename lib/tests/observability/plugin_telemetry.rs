@@ -45,21 +45,21 @@ fn direct_static_handles_match_replacement_accounting_and_isolate_instances() ->
     let graph_b = graph(&recorder, "two")?;
     let old = binding(&graph_a, "one", 1)?;
     let emitter = old.metrics();
-    let counter = emitter.counter("frames_received", MetricUnit::One, "Frames")?;
-    let gauge = emitter.gauge("queued_frames", MetricUnit::One, "Queued")?;
+    let counter = emitter.counter("frames_received", MetricUnit::Events, "Frames")?;
+    let gauge = emitter.gauge("queued_frames", MetricUnit::Events, "Queued")?;
     counter.absolute(100);
     gauge.set(7.0);
     let next = binding(&graph_a, "one", 2)?;
     let replacement = next
         .metrics()
-        .counter("frames_received", MetricUnit::One, "Frames")?;
+        .counter("frames_received", MetricUnit::Events, "Frames")?;
     for absolute in [10, 10, 8] {
         replacement.absolute(absolute);
     }
     replacement.clone().increment(5);
     let again = next
         .metrics()
-        .counter("frames_received", MetricUnit::One, "Frames")?;
+        .counter("frames_received", MetricUnit::Events, "Frames")?;
     again.absolute(15);
     again.absolute(20);
     counter.absolute(120);
@@ -78,7 +78,7 @@ fn direct_static_handles_match_replacement_accounting_and_isolate_instances() ->
     let other = binding(&graph_b, "two", 1)?;
     other
         .metrics()
-        .counter("frames_received", MetricUnit::One, "Frames")?
+        .counter("frames_received", MetricUnit::Events, "Frames")?
         .absolute(4);
     assert_eq!(
         recorder.count(
@@ -98,7 +98,7 @@ fn direct_static_handles_match_replacement_accounting_and_isolate_instances() ->
     );
     other
         .metrics()
-        .counter("frames_received", MetricUnit::One, "Frames")?
+        .counter("frames_received", MetricUnit::Events, "Frames")?
         .increment(1);
     assert_eq!(
         recorder.count(

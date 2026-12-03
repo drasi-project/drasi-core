@@ -9,7 +9,7 @@ use super::{
     MetricKind, MetricRegistration, MetricRegistrationGuard, MetricRegistrationState, MetricUnit,
     RegistrationLimits, ResolvedTelemetry, Result, TelemetryError, TelemetryScope,
 };
-use metrics::{Counter, Gauge, Histogram, Key, Label, Level, Metadata, Recorder, Unit};
+use metrics::{Counter, Gauge, Histogram, Key, Label, Level, Metadata, Recorder};
 use std::sync::Arc;
 
 const METADATA: Metadata<'static> = Metadata::new("drasi", Level::INFO, Some(module_path!()));
@@ -163,10 +163,7 @@ impl MetricRegistrationContext {
                 .map(|(key, value)| Label::new(key.clone(), value.clone()))
                 .collect::<Vec<_>>(),
         );
-        let unit = match registration.unit() {
-            MetricUnit::One => Unit::Count,
-            MetricUnit::Seconds => Unit::Seconds,
-        };
+        let unit = registration.unit().facade_unit();
         let description = registration.description().to_owned().into();
         let recorder = &self.0.recorder;
         Ok(match registration.kind() {
@@ -193,7 +190,7 @@ mod tests {
     };
     use super::*;
     use crate::{ComponentId, ComponentRole, ComponentSemanticKind};
-    use metrics::{CounterFn, GaugeFn, HistogramFn, KeyName, SharedString};
+    use metrics::{CounterFn, GaugeFn, HistogramFn, KeyName, SharedString, Unit};
     use std::sync::{
         atomic::{AtomicU64, AtomicUsize, Ordering},
         Mutex,
@@ -800,6 +797,20 @@ mod tests {
                 assert_eq!(
                     recorder.descriptions.lock().unwrap()[2].1,
                     Some(Unit::Seconds)
+                );
+                // The facade has no annotated units: exporters read them from
+                // the registrations.
+                assert_eq!(
+                    recorder.descriptions.lock().unwrap()[0].1,
+                    Some(Unit::Count)
+                );
+                assert_eq!(
+                    context
+                        .registrations()
+                        .unit("drasi.component.calls")
+                        .unwrap()
+                        .map(MetricUnit::as_str),
+                    Some("{call}")
                 );
                 for key in recorder.keys.lock().unwrap().iter() {
                     let labels: std::collections::BTreeMap<_, _> = key

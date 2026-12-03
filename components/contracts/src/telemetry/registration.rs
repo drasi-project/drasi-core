@@ -379,6 +379,19 @@ impl MetricRegistrationState {
         Ok(())
     }
 
+    /// The unit of an accepted metric. The `metrics` facade carries only its
+    /// own fixed units ([`MetricUnit::facade_unit`]), so an exporter that
+    /// writes units (OpenTelemetry) reads the annotated unit
+    /// ([`MetricUnit::as_str`]) here, or from the registration its
+    /// [`MetricRegistrationGuard`] receives.
+    pub fn unit(&self, name: &str) -> Result<Option<MetricUnit>> {
+        let state = self
+            .registrations
+            .lock()
+            .map_err(|_| TelemetryError::Poisoned)?;
+        Ok(state.definitions.get(name).map(|schema| schema.unit))
+    }
+
     pub fn counts(&self) -> Result<(usize, usize)> {
         let state = self
             .registrations

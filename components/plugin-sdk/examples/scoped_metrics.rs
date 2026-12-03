@@ -13,7 +13,7 @@ struct FrameMetrics {
 impl FrameMetrics {
     fn new(emitter: &ScopedMetricEmitter) -> Result<Self> {
         Ok(Self {
-            received: emitter.counter("frames_received", MetricUnit::One, "Upstream frames")?,
+            received: emitter.counter("frames_received", MetricUnit::Events, "Upstream frames")?,
             decode: emitter.histogram("decode.duration", MetricUnit::Seconds, "Frame decoding")?,
         })
     }

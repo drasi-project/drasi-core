@@ -1071,9 +1071,15 @@ on component replacement.
 16 labels (including identity), 64 bytes per label key, 1,024 bytes per label
 value, 1,024 instrument definitions and 16,384 distinct series per context.
 Limits must be positive; exhaustion and invalid enabled registrations return
-typed errors. Dimensionless catalogue units map to facade `Unit::Count`;
-durations use `Unit::Seconds`. Generation, trace IDs, sequences and raw errors
-are not metric labels.
+typed errors. Every catalogue metric has a UCUM unit (`MetricUnit::as_str`):
+counts name what they count with an OpenTelemetry annotation (`{envelope}`,
+`{change}`, `{row}`, `{event}` ...), durations are `s`, and `1` is only for
+boolean and info gauges. The `metrics` facade has no annotated units, so the
+recorder is described with `Unit::Count` (counts and `1`) or `Unit::Seconds`;
+an exporter that writes units reads the annotated unit from
+`MetricRegistrationState::unit(name)` or from the registration its
+`MetricRegistrationGuard` receives. Generation, trace IDs, sequences and raw
+errors are not metric labels.
 
 Library graphs use the library instance ID. Direct graphs with either signal
 enabled require `TelemetryOptions::with_instance_id(...)`; construction with

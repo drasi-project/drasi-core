@@ -18,11 +18,82 @@ pub enum MetricKind {
     Histogram,
 }
 
+/// A metric's unit, in the UCUM form OpenTelemetry uses ([`Self::as_str`]).
+///
+/// A count names what it counts with an annotation (`{envelope}`, `{row}`,
+/// ...), so the metadata says what a value of 3 means. `1` is only for
+/// dimensionless values: ratios, booleans and info gauges.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MetricUnit {
-    /// Dimensionless counts, including occupancy and boolean readiness gauges.
+    /// `1`: a dimensionless value (ratio, boolean or info gauge), never a count.
     One,
+    /// `s`.
     Seconds,
+    /// `{call}`: operation invocations.
+    Calls,
+    /// `{change}`: result-row changes.
+    Changes,
+    /// `{delivery}`: queued deliveries.
+    Deliveries,
+    /// `{enqueue}`: enqueue attempts.
+    Enqueues,
+    /// `{entry}`: retained entries.
+    Entries,
+    /// `{envelope}`: input or output envelopes.
+    Envelopes,
+    /// `{error}`: failed operations.
+    Errors,
+    /// `{event}`: events, such as the positions a checkpoint is behind.
+    Events,
+    /// `{gap}`: detected sequence gaps.
+    Gaps,
+    /// `{recovery}`: recovery-policy invocations.
+    Recoveries,
+    /// `{row}`: result rows.
+    Rows,
+}
+
+impl MetricUnit {
+    /// The unit as exporters write it: UCUM, with OpenTelemetry's annotated
+    /// count units.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::One => "1",
+            Self::Seconds => "s",
+            Self::Calls => "{call}",
+            Self::Changes => "{change}",
+            Self::Deliveries => "{delivery}",
+            Self::Enqueues => "{enqueue}",
+            Self::Entries => "{entry}",
+            Self::Envelopes => "{envelope}",
+            Self::Errors => "{error}",
+            Self::Events => "{event}",
+            Self::Gaps => "{gap}",
+            Self::Recoveries => "{recovery}",
+            Self::Rows => "{row}",
+        }
+    }
+
+    /// Whether the unit counts something (an annotated unit).
+    pub const fn is_count(self) -> bool {
+        !matches!(self, Self::One | Self::Seconds)
+    }
+
+    /// The nearest `metrics` facade unit. The facade has no annotated units,
+    /// so every count and `1` become [`metrics::Unit::Count`]; exporters that
+    /// write units read [`Self::as_str`] from the registration instead.
+    pub const fn facade_unit(self) -> metrics::Unit {
+        match self {
+            Self::Seconds => metrics::Unit::Seconds,
+            _ => metrics::Unit::Count,
+        }
+    }
+}
+
+impl std::fmt::Display for MetricUnit {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
 }
 
 pub const GRAPH_LABELS: &[&str] = &["instance_id", "graph_id"];
@@ -130,28 +201,28 @@ macro_rules! metric {
 pub const METRICS: &[MetricDefinition] = &[
     metric!("drasi.component.up", Gauge, One, Basic, true, [], "graph lifecycle/readiness owner", "One after successful start and required readiness; zero when stopped, failed, exhausted or quiesced, not while idle"),
     metric!("drasi.component.info", Gauge, One, Basic, true, ["component_name"], "graph component registry", "One for the component's current configured name; zero for a name it no longer has after a rename or removal"),
-    metric!("drasi.component.calls", Counter, One, Basic, true, ["operation"], "graph execution or actual service adapter", "One per invocation including failure/cancellation; wrapper and adapter must not double count"),
-    metric!("drasi.component.inputs_processed", Counter, One, Basic, true, ["completion"], "actual processing owner", "Successful input envelopes at the declared accepted/handled/transformed boundary; not continuation invocations"),
-    metric!("drasi.component.outputs_emitted", Counter, One, Basic, true, [], "output validation owner", "Validated output envelopes per attempt before fan-out, not subscriber deliveries"),
+    metric!("drasi.component.calls", Counter, Calls, Basic, true, ["operation"], "graph execution or actual service adapter", "One per invocation including failure/cancellation; wrapper and adapter must not double count"),
+    metric!("drasi.component.inputs_processed", Counter, Envelopes, Basic, true, ["completion"], "actual processing owner", "Successful input envelopes at the declared accepted/handled/transformed boundary; not continuation invocations"),
+    metric!("drasi.component.outputs_emitted", Counter, Envelopes, Basic, true, [], "output validation owner", "Validated output envelopes per attempt before fan-out, not subscriber deliveries"),
     metric!("drasi.component.operation.duration", Histogram, Seconds, Basic, true, ["operation", "outcome"], "operation owner", "Monotonic call duration, independent of trace sampling; source waiting is a distinct operation"),
-    metric!("drasi.source.events_dispatched", Counter, One, Basic, true, ["phase"], "source publication owner", "Envelope attempts accepted by all bound destinations, once before fan-out"),
-    metric!("drasi.query.events_processed", Counter, One, Basic, true, ["phase"], "query input owner", "Completed input envelopes; no increment for output-only replay or dedup skips"),
-    metric!("drasi.query.results_emitted", Counter, One, Basic, true, ["change_kind"], "query result publication owner", "New result-row changes published locally; replay is not a new computed result"),
-    metric!("drasi.reaction.results_processed", Counter, One, Basic, true, ["query_id"], "reaction processor", "Successfully handled non-Noop result-row changes, not envelopes, enqueue acceptance or checkpoint advances"),
-    metric!("drasi.queue.depth", Gauge, One, Basic, false, ["queue_id"], "physical queue provider", "Current pending deliveries; one series per actual queue, absent when unsupported"),
-    metric!("drasi.queue.depth_max", Gauge, One, Basic, false, ["queue_id"], "physical queue provider", "Peak pending deliveries for the binding; not duplicated for shared edges or multicast"),
-    metric!("drasi.queue.blocked_enqueues", Counter, One, Basic, false, ["queue_id"], "physical queue provider", "Provider-observed blocking events, not reconstructed from coalescing inspection"),
-    metric!("drasi.queue.drops", Counter, One, Basic, false, ["queue_id"], "physical queue provider", "Provider-observed discarded deliveries; lossy acceptance can still discard"),
+    metric!("drasi.source.events_dispatched", Counter, Envelopes, Basic, true, ["phase"], "source publication owner", "Envelope attempts accepted by all bound destinations, once before fan-out"),
+    metric!("drasi.query.events_processed", Counter, Envelopes, Basic, true, ["phase"], "query input owner", "Completed input envelopes; no increment for output-only replay or dedup skips"),
+    metric!("drasi.query.results_emitted", Counter, Changes, Basic, true, ["change_kind"], "query result publication owner", "New result-row changes published locally; replay is not a new computed result"),
+    metric!("drasi.reaction.results_processed", Counter, Changes, Basic, true, ["query_id"], "reaction processor", "Successfully handled non-Noop result-row changes, not envelopes, enqueue acceptance or checkpoint advances"),
+    metric!("drasi.queue.depth", Gauge, Deliveries, Basic, false, ["queue_id"], "physical queue provider", "Current pending deliveries; one series per actual queue, absent when unsupported"),
+    metric!("drasi.queue.depth_max", Gauge, Deliveries, Basic, false, ["queue_id"], "physical queue provider", "Peak pending deliveries for the binding; not duplicated for shared edges or multicast"),
+    metric!("drasi.queue.blocked_enqueues", Counter, Enqueues, Basic, false, ["queue_id"], "physical queue provider", "Provider-observed blocking events, not reconstructed from coalescing inspection"),
+    metric!("drasi.queue.drops", Counter, Deliveries, Basic, false, ["queue_id"], "physical queue provider", "Provider-observed discarded deliveries; lossy acceptance can still discard"),
     metric!("drasi.queue.edge_info", Gauge, One, Basic, false, ["queue_id", "from_component_id", "to_component_id"], "physical queue provider", "One for each graph edge bound to the physical queue; zero once that edge or the queue's binding is gone"),
-    metric!("drasi.reaction.checkpoint_lag", Gauge, One, Persistence, true, ["query_id"], "reaction checkpoint owner", "Known checkpoint lag only; no fabricated zero for opaque reactions"),
-    metric!("drasi.errors", Counter, One, Basic, true, ["error_kind"], "failed operation owner", "One failed operation, not each reporting or propagation of its cause"),
+    metric!("drasi.reaction.checkpoint_lag", Gauge, Events, Persistence, true, ["query_id"], "reaction checkpoint owner", "Known checkpoint lag only; no fabricated zero for opaque reactions"),
+    metric!("drasi.errors", Counter, Errors, Basic, true, ["error_kind"], "failed operation owner", "One failed operation, not each reporting or propagation of its cause"),
     metric!("drasi.query.engine.duration", Histogram, Seconds, Basic, true, ["phase"], "query evaluator", "Actual inner evaluation duration, excluding result hooks/commit and output-only replay"),
     metric!("drasi.query.commit.duration", Histogram, Seconds, Persistence, true, ["phase", "outcome"], "query transaction owner", "Actual session commit attempt duration, including failure/cancellation, excluding evaluation and result hooks"),
-    metric!("drasi.query.outbox.entries", Gauge, One, Persistence, true, [], "query output owner", "Known retained output entry count, not storage-engine or disk statistics"),
-    metric!("drasi.query.live_results", Gauge, One, Persistence, true, [], "query output owner", "Known live result cardinality at publication/recovery boundaries"),
-    metric!("drasi.reaction.dedup_skips", Counter, One, Persistence, true, ["query_id"], "reaction dedup owner", "Actual skipped result envelopes, once at the deciding adapter or worker"),
-    metric!("drasi.reaction.gaps_detected", Counter, One, Persistence, true, ["query_id"], "reaction recovery owner", "Actual gap detections, not coalesced inspection reports"),
-    metric!("drasi.reaction.recovery_triggers", Counter, One, Persistence, true, ["query_id", "policy"], "reaction recovery owner", "Actual recovery-policy invocations, not reset completions"),
+    metric!("drasi.query.outbox.entries", Gauge, Entries, Persistence, true, [], "query output owner", "Known retained output entry count, not storage-engine or disk statistics"),
+    metric!("drasi.query.live_results", Gauge, Rows, Persistence, true, [], "query output owner", "Known live result cardinality at publication/recovery boundaries"),
+    metric!("drasi.reaction.dedup_skips", Counter, Envelopes, Persistence, true, ["query_id"], "reaction dedup owner", "Actual skipped result envelopes, once at the deciding adapter or worker"),
+    metric!("drasi.reaction.gaps_detected", Counter, Gaps, Persistence, true, ["query_id"], "reaction recovery owner", "Actual gap detections, not coalesced inspection reports"),
+    metric!("drasi.reaction.recovery_triggers", Counter, Recoveries, Persistence, true, ["query_id", "policy"], "reaction recovery owner", "Actual recovery-policy invocations, not reset completions"),
     metric!("drasi.pipeline.end_to_end.duration", Histogram, Seconds, Deferred, true, ["query_id", "phase"], "host handled-branch timing owner", "Explicit opt-in; successful fully handled query-output envelope per reaction from a valid live source origin; not graph-wide completion"),
 ];
 
@@ -227,11 +298,51 @@ mod tests {
                 metric.kind == MetricKind::Histogram,
                 metric.unit == MetricUnit::Seconds
             );
+            if metric.kind == MetricKind::Counter {
+                assert!(metric.unit.is_count(), "{} counts", metric.name);
+            }
             let mut labels = BTreeSet::new();
             for key in metric.labels {
                 assert!(labels.insert(key));
                 assert!(!RESERVED_LABELS.contains(key));
             }
         }
+    }
+
+    /// Every unit is UCUM: `1`, `s`, or one lowercase `{annotation}`; `1` only
+    /// on gauges whose value is a boolean or info marker.
+    #[test]
+    fn every_metric_has_a_valid_unit() {
+        let dimensionless = [
+            "drasi.component.up",
+            "drasi.component.info",
+            "drasi.queue.edge_info",
+        ];
+        for metric in METRICS {
+            let unit = metric.unit.as_str();
+            let annotation = unit
+                .strip_prefix('{')
+                .and_then(|rest| rest.strip_suffix('}'));
+            assert!(
+                unit == "1"
+                    || unit == "s"
+                    || annotation.is_some_and(|word| {
+                        !word.is_empty() && word.bytes().all(|ch| ch.is_ascii_lowercase())
+                    }),
+                "{} has unit {unit}",
+                metric.name
+            );
+            assert_eq!(metric.unit.is_count(), annotation.is_some());
+            assert_eq!(
+                metric.unit == MetricUnit::One,
+                dimensionless.contains(&metric.name),
+                "{} is a count, not dimensionless",
+                metric.name
+            );
+        }
+        assert_eq!(
+            metric_definition("drasi.reaction.checkpoint_lag").map(|metric| metric.unit.as_str()),
+            Some("{event}")
+        );
     }
 }
