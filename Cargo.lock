@@ -1836,7 +1836,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "drasi-core-types",
- "handlebars",
+ "drasi-template-common",
  "ordered-float",
  "serde",
  "serde_json",

@@ -40,3 +40,15 @@ It has no component factories.
 
 The response to a render failure stays in each reaction, because it is part of
 each reaction's configuration contract.
+
+## Source mappings
+
+`mapping::MappingTemplates` renders the source payload mappings of
+`drasi-mapping-common` (the HTTP source's webhooks and the HTTP bootstrap
+provider), so Handlebars is used only in this crate. Its rule set is
+deliberately different from the reactions': not strict (a missing field
+renders as an empty string), Handlebars' HTML escaping for `{{x}}` (`{{{x}}}`
+writes the value as it is), and the helpers `lowercase`, `uppercase`, `now`,
+`concat`, `default` and a `json` that writes `null` for a missing value, beside
+the Handlebars built-ins. `drasi-mapping-common`'s tests pin the rendering of
+every helper and value type.

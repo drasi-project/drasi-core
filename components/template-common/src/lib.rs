@@ -29,6 +29,10 @@
 //! every value is bound through `{{param …}}` and nothing else may write a
 //! value into the statement. [`routing`] chooses which configured template
 //! a change renders with, and checks route keys with the same rule.
+//!
+//! Source payload mappings (`drasi-mapping-common`) render through the same
+//! engine with their own rule set, [`mapping`], so Handlebars is used only in
+//! this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -42,6 +46,7 @@
         clippy::undocumented_unsafe_blocks
     )
 )]
+pub mod mapping;
 mod parameters;
 pub mod routing;
 mod validate;

@@ -29,9 +29,9 @@ workspace = true
 
 [dependencies]
 drasi-core-types.workspace = true
+drasi-template-common.workspace = true
 anyhow = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-handlebars = "6"
 chrono = "0.4"
 ordered-float = "3.0"
