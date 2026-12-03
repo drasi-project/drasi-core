@@ -49,16 +49,15 @@ use super::{CheckpointKey, IndexError, OutputPartition, SourceCheckpoint};
 /// # Source positions
 ///
 /// Each source feeding a query has its own checkpoint entry. The opaque
-/// `source_position` bytes let a source resume its own change stream — on restart, the
-/// query reads each source's position and passes it via `resume_from`.
+/// `source_position` bytes let a source resume its own change stream: on
+/// restart, the source reads its subscribers' saved positions.
 #[async_trait]
 pub trait CheckpointStore: Send + Sync {
-    /// Whether this store persists checkpoints across process restarts.
+    /// Returns whether this store persists checkpoints across process restarts.
     ///
-    /// The orchestration layer uses this to decide whether to propagate
-    /// `resume_from` to sources on restart. Volatile
-    /// (in-memory) stores return `false`; persistent stores (RocksDB, Garnet)
-    /// return `true`.
+    /// The orchestration layer uses this to decide whether sources resume from
+    /// saved positions on restart. Volatile (in-memory) stores return `false`;
+    /// persistent stores (RocksDB, Garnet) return `true`.
     fn is_persistent(&self) -> bool;
 
     /// Stages a source checkpoint into the active session transaction.
