@@ -150,7 +150,7 @@ impl QueryOutputState {
         Ok(())
     }
 
-    /// Retained outputs after `after`, or the typed gap when retention (or the
+    /// Returns the retained outputs after `after`, or the typed gap when retention (or the
     /// committed head) cannot supply them.
     pub fn replay_after(&self, after: u64) -> Result<Vec<ChangeEnvelope>, QueryHistoryError> {
         let oldest = self
@@ -219,7 +219,7 @@ impl QueryOutputState {
     }
 }
 
-/// Read-only access to one graph-owned CQ's typed snapshot and retained outputs.
+/// Reads-only access to one graph-owned CQ's typed snapshot and retained outputs.
 ///
 /// ```compile_fail
 /// fn cannot_mutate(results: drasi_query_common::QueryResults) {
@@ -319,7 +319,7 @@ impl QueryOutputOwner {
         Ok(())
     }
 
-    /// Validate acknowledgements without advancing durable progress. The
+    /// Validates acknowledgements without advancing durable progress. The
     /// processing owner must commit the returned position before publishing it.
     pub fn validate_delivery(
         &self,
@@ -411,7 +411,8 @@ impl QueryResults {
         self.notify.notified()
     }
 
-    /// Cleanup observations retain the last generation even after a poisoned operation.
+    /// Returns the last cleanup generation observed for `query`, kept even
+    /// after a poisoned operation.
     pub fn observed_generation(&self, query: &str) -> u64 {
         self.state
             .read()

@@ -22,18 +22,18 @@ use anyhow::{anyhow, Result};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
 pub enum CdcOperation {
-    /// Delete operation (before image)
+    /// Delete operation (before image).
     Delete = 1,
-    /// Insert operation (after image)
+    /// Insert operation (after image).
     Insert = 2,
-    /// Update operation - before image (rarely used)
+    /// Update operation: before image (rarely used).
     UpdateBefore = 3,
-    /// Update operation - after image
+    /// Update operation: after image.
     UpdateAfter = 4,
 }
 
 impl CdcOperation {
-    /// Parse operation from MS SQL CDC __$operation value
+    /// Parses operation from MS SQL CDC __$operation value.
     pub fn from_i32(value: i32) -> Result<Self> {
         match value {
             1 => Ok(Self::Delete),
@@ -44,17 +44,17 @@ impl CdcOperation {
         }
     }
 
-    /// Check if this is an update operation (before or after)
+    /// Checks if this is an update operation (before or after).
     pub fn is_update(&self) -> bool {
         matches!(self, Self::UpdateBefore | Self::UpdateAfter)
     }
 
-    /// Check if this is the after image of an update
+    /// Checks if this is the after image of an update.
     pub fn is_update_after(&self) -> bool {
         matches!(self, Self::UpdateAfter)
     }
 
-    /// Get human-readable name
+    /// Returns human-readable name.
     pub fn name(&self) -> &'static str {
         match self {
             Self::Delete => "DELETE",
@@ -74,7 +74,7 @@ impl std::fmt::Display for CdcOperation {
 /// CDC column names (prefixed with __$)
 pub mod cdc_columns {
 
-    /// Check if a column name is a CDC metadata column
+    /// Checks if a column name is a CDC metadata column.
     pub fn is_metadata_column(name: &str) -> bool {
         name.starts_with("__$")
     }

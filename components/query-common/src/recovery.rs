@@ -9,7 +9,9 @@ use drasi_contracts::{
     QueryRecoveryError, QueryRecoveryIdentity, QueryRecoveryPolicy, Record, RecordId,
 };
 
-/// Only identified query-state recovery errors authorize automatic rebuilding.
+/// Returns whether `error` authorizes an automatic rebuild: an identified
+/// query-state recovery error under [`QueryRecoveryPolicy::AutoReset`], or
+/// a configuration change also when `reset_configuration` is set.
 /// Storage/transport failures and foreign ownership never do.
 pub fn should_reset_query_error(
     error: &anyhow::Error,
@@ -25,7 +27,8 @@ pub fn should_reset_query_error(
     }
 }
 
-/// A reset may change configuration, but cannot take another producer's state.
+/// Checks that a reset takes only this query's state: a reset may change
+/// configuration, but cannot take another producer's state.
 pub fn validate_query_reset_owner(
     expected: &QueryRecoveryIdentity,
     stored: Option<&QueryRecoveryIdentity>,
@@ -42,7 +45,7 @@ pub fn validate_query_reset_owner(
     Ok(())
 }
 
-/// Validate committed output before adopting it. Storage decoding and commit
+/// Validates committed output before adopting it. Storage decoding and commit
 /// authority stay with the host; the query's existing recovery rules are shared.
 pub fn validate_query_recovery(
     cursor: &OutputCursor,

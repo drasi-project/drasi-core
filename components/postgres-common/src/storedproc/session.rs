@@ -9,8 +9,8 @@
 //! classification. The cursor (format 4) and dead-letter tables are
 //! configurable ([`ProgressTable`]) and prepared by an explicit,
 //! privilege-checked step ([`PgSession::prepare`]). Every row carries the
-//! owner digest, so several consumers share a table without sharing a stream
-//! limit, and erasing one consumer deletes only its rows. Earlier formats are
+//! owner digest, so several reactions share a table without sharing a stream
+//! limit, and erasing one reaction deletes only its rows. Earlier formats are
 //! refused, not migrated.
 
 use async_trait::async_trait;

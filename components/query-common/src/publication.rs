@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 pub const PENDING_QUERY_OUTPUT: &str = "\0computation:pending-output:v1";
 
-/// Existing non-atomic publication protocol. The evaluating marker commits
+/// The non-atomic publication protocol. The evaluating marker commits
 /// before evaluation; a prepared sequence commits with evaluation/input state;
 /// completion commits only after output publication succeeds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

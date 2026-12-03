@@ -118,7 +118,7 @@ impl SnapshotProvider {
         }
     }
 
-    /// Read only the tables whose label (the table name) the query declares.
+    /// Reads only the tables whose label (the table name) the query declares.
     pub fn with_labels(mut self, requested: Option<BootstrapLabels>) -> Self {
         self.requested = requested;
         self

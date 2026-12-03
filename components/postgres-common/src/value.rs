@@ -54,7 +54,7 @@ pub enum PostgresValue {
 }
 
 impl PostgresValue {
-    /// Convert to JSON (lossy for temporals). Prefer [`Self::to_element_value`] for Drasi paths.
+    /// Converts to JSON (lossy for temporals). Prefer [`Self::to_element_value`] for Drasi paths.
     pub fn to_json(&self) -> JsonValue {
         match self {
             PostgresValue::Null => JsonValue::Null,
@@ -174,7 +174,7 @@ pub fn encode_base64(input: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(input)
 }
 
-/// Parse PostgreSQL text-format bytea (`\xdeadbeef` or escaped).
+/// Parses PostgreSQL text-format bytea (`\xdeadbeef` or escaped).
 pub fn parse_bytea_text(text: &str) -> anyhow::Result<Vec<u8>> {
     let trimmed = text.trim();
     if let Some(hex) = trimmed

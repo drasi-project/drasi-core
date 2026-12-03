@@ -327,7 +327,7 @@ pub async fn server_version(
 /// publication, the publication's operations, the selected tables with their
 /// key columns, key column types and replica identity, and any row filters.
 /// Non-key columns are deliberately excluded, so adding, dropping or retyping
-/// a non-key column does not invalidate committed cursors (decision D-7). A
+/// a non-key column does not invalidate committed cursors. A
 /// change to anything bound is reported as [`SourceFailure::SchemaChanged`]
 /// when a cursor is checked.
 pub async fn source_binding(
@@ -447,9 +447,9 @@ pub async fn source_binding(
 }
 
 /// Checks the slot this configuration streams from: it must exist in this
-/// database, be persistent, and still retain its WAL (decision D-8: a finite
-/// `max_slot_wal_keep_size` is allowed, and an invalidated slot is reported
-/// as [`SourceFailure::PositionUnavailable`]).
+/// database, be persistent, and still retain its WAL. A finite
+/// `max_slot_wal_keep_size` is allowed; an invalidated slot is reported as
+/// [`SourceFailure::PositionUnavailable`].
 pub async fn validate_retention(
     connection: &mut Connection,
     config: &PostgresTransactionConfig,

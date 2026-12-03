@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The one content parser for HTTP request and response bodies, shared by the
-//! webhook routes and the REST bootstrap reader (HTA-14).
+//! webhook routes and the REST bootstrap reader.
 //!
 //! JSON, XML, YAML and plain text are all normalized to a `serde_json::Value`,
 //! so a template sees the same value whichever path delivered the document.
@@ -51,7 +51,7 @@ pub enum ContentType {
 }
 
 impl ContentType {
-    /// Parse content type from Content-Type header value
+    /// Parses content type from Content-Type header value.
     ///
     /// `text/plain` is [`ContentType::Text`]; an unknown or absent type is
     /// JSON.
@@ -80,7 +80,7 @@ impl ContentType {
     }
 }
 
-/// Parse content body into a JSON value based on content type
+/// Parses content body into a JSON value based on content type.
 ///
 /// All content types are normalized to `serde_json::Value` for uniform
 /// template processing.
@@ -93,18 +93,18 @@ pub fn parse_content(body: &[u8], content_type: ContentType) -> Result<JsonValue
     }
 }
 
-/// Parse JSON content
+/// Parses JSON content.
 fn parse_json(body: &[u8]) -> Result<JsonValue> {
     Ok(serde_json::from_slice(body)?)
 }
 
-/// Parse YAML content and convert to JSON value
+/// Parses YAML content and converts it to a JSON value.
 fn parse_yaml(body: &[u8]) -> Result<JsonValue> {
     let yaml_value: yaml_serde::Value = yaml_serde::from_slice(body)?;
     Ok(yaml_to_json(yaml_value))
 }
 
-/// Convert YAML value to JSON value
+/// Converts YAML value to JSON value.
 fn yaml_to_json(yaml: yaml_serde::Value) -> JsonValue {
     match yaml {
         yaml_serde::Value::Null => JsonValue::Null,
@@ -141,7 +141,7 @@ fn yaml_to_json(yaml: yaml_serde::Value) -> JsonValue {
     }
 }
 
-/// Parse XML content and convert to JSON value
+/// Parses XML content and converts it to a JSON value.
 fn parse_xml(body: &[u8]) -> Result<JsonValue> {
     let xml_str = std::str::from_utf8(body).map_err(|source| ContentError::Utf8 {
         kind: "XML",
@@ -150,7 +150,7 @@ fn parse_xml(body: &[u8]) -> Result<JsonValue> {
     xml_to_json(xml_str)
 }
 
-/// Convert XML string to JSON value
+/// Converts XML string to JSON value.
 ///
 /// Uses a simplified conversion where:
 /// - Elements become objects
@@ -306,7 +306,7 @@ fn insert_xml_child(
     }
 }
 
-/// Parse plain text content
+/// Parses plain text content.
 fn parse_text(body: &[u8]) -> Result<JsonValue> {
     let text = std::str::from_utf8(body).map_err(|source| ContentError::Utf8 {
         kind: "text",

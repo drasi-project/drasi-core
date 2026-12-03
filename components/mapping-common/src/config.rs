@@ -42,7 +42,7 @@ pub struct SourceMapping {
     /// Element type to create
     pub element_type: ElementType,
 
-    /// Timestamp configuration for effective_from
+    /// Timestamp configuration for `effectiveFrom`
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effective_from: Option<EffectiveFromConfig>,
 
@@ -92,7 +92,7 @@ pub enum ElementType {
     Relation,
 }
 
-/// Configuration for effective_from timestamp
+/// Configuration of the `effectiveFrom` timestamp
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum EffectiveFromConfig {
@@ -102,12 +102,12 @@ pub enum EffectiveFromConfig {
     Explicit {
         /// Template for the timestamp value
         value: String,
-        /// Format of the timestamp
+        /// Format of the timestamp.
         format: TimestampFormat,
     },
 }
 
-/// Timestamp format for effective_from
+/// Timestamp format for `effectiveFrom`
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum TimestampFormat {
@@ -145,7 +145,7 @@ pub struct ElementTemplate {
 }
 
 impl SourceMapping {
-    /// Validate mapping configuration
+    /// Validates mapping configuration.
     pub fn validate(&self) -> anyhow::Result<()> {
         // Must have either static operation or dynamic operation_from
         if self.operation.is_none() && self.operation_from.is_none() {
@@ -169,7 +169,7 @@ impl SourceMapping {
 }
 
 impl ElementTemplate {
-    /// Validate element template configuration
+    /// Validates element template configuration.
     pub fn validate(&self, element_type: &ElementType) -> anyhow::Result<()> {
         if self.id.is_empty() {
             return Err(anyhow::anyhow!("template.id cannot be empty"));

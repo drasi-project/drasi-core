@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Shared gRPC wire contracts, with no component implementations or plugin SDK.
-//! Source and reaction contracts use separate modules because their historical
+//! Source and reaction contracts use separate modules because their
 //! `drasi.v1.QueryResult` messages have different layouts.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.

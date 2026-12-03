@@ -15,8 +15,9 @@
 //! Source payload mapping engine for Drasi.
 //!
 //! Transforms arbitrary JSON payloads into graph change events (`SourceChange`)
-//! using Handlebars templates. This crate provides a shared mapping mechanism
-//! used by sources that receive arbitrary payloads (HTTP webhooks, Kafka messages, etc.).
+//! using Handlebars templates. This crate provides the shared mapping
+//! mechanism for components that receive arbitrary payloads: the HTTP
+//! source's webhook routes and the HTTP bootstrap provider.
 //!
 //! # Overview
 //!

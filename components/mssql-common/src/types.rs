@@ -23,7 +23,8 @@ use drasi_core_types::models::ElementValue;
 use std::sync::Arc;
 use tiberius::Row;
 
-/// Extract a column value from a row by index and convert to ElementValue.
+/// Extracts a column value from a row by index and converts it to an
+/// `ElementValue`.
 ///
 /// Uses column type metadata to select the correct conversion. Bootstrap and
 /// CDC both call this function so the same stored value always yields the same
@@ -161,7 +162,7 @@ pub fn extract_column_value(row: &Row, col_idx: usize) -> Result<ElementValue> {
     }
 }
 
-/// Convert ElementValue to a string representation for element ID generation
+/// Converts ElementValue to a string representation for element ID generation.
 pub fn value_to_string(value: &ElementValue) -> String {
     match value {
         ElementValue::Integer(i) => i.to_string(),

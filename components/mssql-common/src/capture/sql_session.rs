@@ -8,7 +8,7 @@
 //! cannot be cancelled in place: the per-round-trip command timeout and
 //! dropping the session both close the connection.
 //!
-//! Live verification of this SQL against SQL Server is deferred (CW-78).
+//! This SQL has not yet been verified against a live SQL Server.
 
 use super::{
     catalog::Table,

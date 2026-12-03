@@ -35,13 +35,12 @@ use std::sync::Arc;
 /// The context is a `serde_json::Value` that each source builds with its own
 /// variables. For example:
 /// - HTTP source: `{ "payload": ..., "headers": ..., "route": ..., "query": ... }`
-/// - Kafka source: `{ "payload": ..., "key": ..., "topic": ..., "partition": ..., "offset": ... }`
 pub struct SourceMappingEngine {
     templates: MappingTemplates,
 }
 
 impl SourceMappingEngine {
-    /// Create a new mapping engine with the mapping rule set of
+    /// Creates a new mapping engine with the mapping rule set of
     /// `drasi_template_common::mapping`.
     pub fn new() -> Self {
         Self {
@@ -49,14 +48,14 @@ impl SourceMappingEngine {
         }
     }
 
-    /// Render a template string with the given context
+    /// Renders a template string with the given context.
     pub fn render_string(&self, template: &str, context: &JsonValue) -> Result<String> {
         self.templates
             .render(template, context)
             .context("Template render error")
     }
 
-    /// Render a template and preserve the JSON value type
+    /// Renders a template and preserves the JSON value type.
     ///
     /// If the template is a simple variable reference like `{{payload.field}}`,
     /// this returns the original JSON value. Otherwise, it returns the rendered string.
@@ -81,7 +80,7 @@ impl SourceMappingEngine {
         }
     }
 
-    /// Process a source mapping and create a SourceChange.
+    /// Processes a source mapping and creates a `SourceChange`.
     ///
     /// The `context` should be a JSON object containing all variables available
     /// to templates (e.g., payload, key, topic, headers, etc.).
@@ -115,7 +114,7 @@ impl SourceMappingEngine {
         }
     }
 
-    /// Resolve the operation type from mapping configuration
+    /// Resolves the operation type from mapping configuration.
     fn resolve_operation(
         &self,
         mapping: &SourceMapping,
@@ -154,7 +153,7 @@ impl SourceMappingEngine {
             .ok_or_else(|| anyhow!("No operation mapping found for value '{value_str}'"))
     }
 
-    /// Resolve effective_from timestamp
+    /// Resolves the `effectiveFrom` timestamp.
     fn resolve_effective_from(&self, mapping: &SourceMapping, context: &JsonValue) -> Result<u64> {
         let Some(ref config) = mapping.effective_from else {
             return Ok(current_time_millis());
@@ -173,7 +172,7 @@ impl SourceMappingEngine {
         parse_timestamp(&rendered, format)
     }
 
-    /// Build an Element from the template
+    /// Builds an Element from the template.
     fn build_element(
         &self,
         mapping: &SourceMapping,
@@ -247,7 +246,7 @@ impl SourceMappingEngine {
         }
     }
 
-    /// Render properties from template
+    /// Renders properties from template.
     fn render_properties(
         &self,
         template: &ElementTemplate,
@@ -283,7 +282,7 @@ impl SourceMappingEngine {
         Ok(props)
     }
 
-    /// Render a single property value
+    /// Renders a single property value.
     fn render_property_value(
         &self,
         value: &JsonValue,
@@ -329,14 +328,14 @@ impl Default for SourceMappingEngine {
     }
 }
 
-/// Convert an external JSON value to an `ElementValue` with the shared
+/// Converts an external JSON value to an `ElementValue` with the shared
 /// converter ([`ElementValue::from_external_json`]): large unsigned integers
 /// stay exact and Drasi's internal envelopes are never decoded.
 pub fn json_to_element_value(value: &JsonValue) -> Result<ElementValue> {
     ElementValue::from_external_json(value).context("Invalid number value")
 }
 
-/// Extract a simple variable path from a template like `{{payload.field}}`
+/// Extracts a simple variable path from a template like `{{payload.field}}`.
 fn extract_simple_path(template: &str) -> Option<String> {
     let trimmed = template.trim();
     if trimmed.starts_with("{{") && trimmed.ends_with("}}") {
@@ -349,7 +348,7 @@ fn extract_simple_path(template: &str) -> Option<String> {
     None
 }
 
-/// Resolve a dot-separated path in a JSON value
+/// Resolves a dot-separated path in a JSON value.
 fn resolve_path<'a>(value: &'a JsonValue, path: &str) -> Option<&'a JsonValue> {
     let mut current = value;
     for part in path.split('.') {
@@ -365,7 +364,7 @@ fn resolve_path<'a>(value: &'a JsonValue, path: &str) -> Option<&'a JsonValue> {
     Some(current)
 }
 
-/// Get current time in milliseconds
+/// Returns current time in milliseconds.
 fn current_time_millis() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -373,7 +372,7 @@ fn current_time_millis() -> u64 {
         .unwrap_or(0)
 }
 
-/// Parse a timestamp string into milliseconds since epoch
+/// Parses a timestamp string into milliseconds since epoch.
 fn parse_timestamp(value: &str, format: Option<&TimestampFormat>) -> Result<u64> {
     if let Some(fmt) = format {
         return parse_with_format(value, fmt);
@@ -417,7 +416,7 @@ fn parse_timestamp(value: &str, format: Option<&TimestampFormat>) -> Result<u64>
     ))
 }
 
-/// Parse timestamp with explicit format
+/// Parses timestamp with explicit format.
 fn parse_with_format(value: &str, format: &TimestampFormat) -> Result<u64> {
     match format {
         TimestampFormat::Iso8601 => {

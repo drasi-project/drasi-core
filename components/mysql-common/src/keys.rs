@@ -16,7 +16,15 @@
 
 use drasi_core_types::{evaluation::variable_value::VariableValue, models::ElementValue};
 
-/// Identity shared by initial loading and live changes; legacy IDs are unchanged.
+/// Returns the element ID of a row, shared by initial loading and live
+/// changes: `mysql:v1:` and the JSON of the database, the table and its key
+/// columns sorted by name (`-0.0` normalized to `0.0`).
+///
+/// # Errors
+///
+/// Returns an error for an empty database, table or key, a duplicate key
+/// column, or a key value that cannot identify a row (null, object, list of
+/// non-bytes, or non-finite float).
 pub fn transaction_element_id(
     database: &str,
     table: &str,

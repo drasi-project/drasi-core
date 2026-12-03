@@ -5,8 +5,8 @@ use super::*;
 use mysql_common::{packets::ComStmtExecuteRequestBuilder, Value};
 
 impl Connection {
-    /// Execute through the same mysql_common prepared-statement encoder used by
-    /// the legacy driver. Every result set is consumed before success.
+    /// Executes `sql` with `parameters` through the `mysql_common`
+    /// prepared-statement encoder. Every result set is consumed before success.
     pub async fn execute_parameters(&mut self, sql: &str, parameters: &[Value]) -> Result<()> {
         timeout(
             self.packets.timeout,

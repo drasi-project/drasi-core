@@ -384,7 +384,7 @@ impl SqliteSnapshot {
         self.prepare_for(state, &self.progress).await
     }
 
-    /// Prepare one subscriber's snapshot, checked against that subscriber's
+    /// Prepares one subscriber's snapshot, checked against that subscriber's
     /// own saved progress.
     pub async fn prepare_for(
         &self,
@@ -619,7 +619,7 @@ impl SqliteSnapshot {
         Ok(Some(Bytes::from(serde_json::to_vec(&handover)?)))
     }
 
-    /// Prepare a returning subscriber's catch-up after `after`, its saved
+    /// Prepares a returning subscriber's catch-up after `after`, its saved
     /// checkpoint for this source: `ResetRequired` when the journal no
     /// longer retains every change after it. The retained changes are then
     /// held for this subscriber until its catch-up ends; a stopped

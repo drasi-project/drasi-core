@@ -127,8 +127,8 @@ pub fn json_value(text: &str) -> ElementValue {
     }
 }
 
-/// `0x`-prefixed lowercase hex, the binary text form shared with the legacy
-/// source.
+/// Returns `bytes` as `0x`-prefixed lowercase hex, the text form of SQL
+/// Server binary values.
 pub fn binary_text(bytes: &[u8]) -> ElementValue {
     ElementValue::String(Arc::from(format!("0x{}", hex::encode(bytes))))
 }

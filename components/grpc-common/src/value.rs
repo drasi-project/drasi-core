@@ -19,15 +19,10 @@
 
 use std::collections::BTreeMap;
 
-/// Convert JSON value to protobuf Struct
+/// Converts a JSON value to a protobuf `Struct`; a value that is not an
+/// object is wrapped as `{"value": ...}`.
 ///
 /// Shared by the gRPC components when constructing messages.
-///
-/// # Arguments
-/// * `value` - JSON value to convert
-///
-/// # Returns
-/// A protobuf Struct representation of the JSON value
 pub fn convert_json_to_proto_struct(value: &serde_json::Value) -> prost_types::Struct {
     use prost_types::Struct;
 
@@ -48,16 +43,7 @@ pub fn convert_json_to_proto_struct(value: &serde_json::Value) -> prost_types::S
     }
 }
 
-/// Convert JSON value to protobuf Value
-///
-/// Helper for converting individual JSON values to Protocol Buffer Value type.
-/// This is public to support conversion utilities in other gRPC-based reactions.
-///
-/// # Arguments
-/// * `value` - JSON value to convert
-///
-/// # Returns
-/// A protobuf Value representation of the JSON value
+/// Converts a JSON value to a protobuf `Value`.
 pub fn convert_json_to_proto_value(value: &serde_json::Value) -> prost_types::Value {
     use prost_types::{value::Kind, ListValue, Value};
 

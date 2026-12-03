@@ -1,5 +1,13 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
+
+//! SQLite code shared by the SQLite source and its bootstrap providers:
+//! value conversion and the element identities (`sqlite:v1:` for primary or
+//! configured keys, `sqlite:rowid:v1:` for physical rowids), which capture
+//! and every snapshot must compute the same way; bounded schema discovery
+//! ([`schema`]); the source's capture engine, journal and coordination
+//! ([`capture`]); and, with the `rest` feature, the REST routes
+//! (`rest_api`). See `README.md` in this crate.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(

@@ -22,20 +22,21 @@
 use anyhow::{anyhow, Context, Result};
 use std::cmp::Ordering;
 
-/// MS SQL Log Sequence Number (LSN)
+/// A SQL Server log sequence number (LSN).
 ///
-/// LSN is a 10-byte binary value that represents a position in the transaction log.
-/// It's used to track CDC progress and coordinate between bootstrap and streaming.
+/// An LSN is a 10-byte binary value that represents a position in the
+/// transaction log. It tracks CDC progress and coordinates bootstrap and
+/// streaming.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Lsn([u8; 10]);
 
 impl Lsn {
-    /// Create a zero LSN (minimum possible value)
+    /// Creates a zero LSN (minimum possible value).
     pub fn zero() -> Self {
         Lsn([0u8; 10])
     }
 
-    /// Create LSN from hex string
+    /// Creates LSN from hex string.
     ///
     /// # Arguments
     /// * `hex` - Hex string like "0x00000027000000680004" or "00000027000000680004"
@@ -67,7 +68,7 @@ impl Lsn {
         Ok(Lsn(bytes))
     }
 
-    /// Convert LSN to hex string
+    /// Converts LSN to hex string.
     ///
     /// Returns a hex string with "0x" prefix, suitable for SQL queries and logging.
     ///
@@ -81,7 +82,7 @@ impl Lsn {
         format!("0x{}", hex::encode(self.0))
     }
 
-    /// Create LSN from raw bytes (from StateStore or SQL query result)
+    /// Creates LSN from raw bytes (from StateStore or SQL query result).
     ///
     /// # Arguments
     /// * `bytes` - Exactly 10 bytes
@@ -98,19 +99,19 @@ impl Lsn {
         Ok(Lsn(arr))
     }
 
-    /// Convert LSN to bytes for StateStore persistence
+    /// Converts LSN to bytes for StateStore persistence.
     ///
     /// Returns a `Vec<u8>` of length 10
     pub fn to_bytes(&self) -> Vec<u8> {
         self.0.to_vec()
     }
 
-    /// Get raw byte array
+    /// Returns raw byte array.
     pub fn as_bytes(&self) -> &[u8; 10] {
         &self.0
     }
 
-    /// Return the next LSN (current value + 1), treating the 10-byte value
+    /// Returns the next LSN (current value + 1), treating the 10-byte value
     /// as a big-endian unsigned integer.
     ///
     /// Returns `None` if the LSN is already at its maximum value (all 0xFF).

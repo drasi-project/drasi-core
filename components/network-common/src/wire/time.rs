@@ -17,7 +17,7 @@
 use anyhow::{Context, Result};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Get the current SystemTime duration since Unix epoch in milliseconds.
+/// Returns the current SystemTime duration since Unix epoch in milliseconds.
 ///
 /// This function properly handles the case where system time is before Unix epoch.
 ///

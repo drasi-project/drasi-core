@@ -5,7 +5,7 @@
 //! settings, authentication, connecting (with one Azure SQL redirect) and
 //! failure classification by error number or type.
 //!
-//! The native CDC source, its bootstrap providers and the stored-procedure
+//! The CDC source, its bootstrap providers and the stored-procedure
 //! reaction each own their configuration struct and project it into
 //! [`ConnectionSettings`], so the TLS, trust and authentication rules are
 //! implemented once. Classification never inspects message text.

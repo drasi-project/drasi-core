@@ -281,7 +281,7 @@ impl Position {
 pub enum Decision {
     /// Already settled (applied or skipped): nothing to do.
     Duplicate,
-    /// Apply it after writing the cursor as stated, then advance from
+    /// Applies it after writing the cursor as stated, then advance from
     /// `completed`. `escaped` means an earlier attempt's effect escaped its
     /// transaction, so the effect must not run again.
     Apply {

@@ -24,7 +24,7 @@ use serde_json::Value as JsonValue;
 use std::sync::Arc;
 use uuid::Uuid;
 
-/// Decode a pgoutput/text column into a [`PostgresValue`].
+/// Decodes a pgoutput/text column into a [`PostgresValue`].
 ///
 /// Unknown or unparseable values fall back to `Text` rather than hard-failing,
 /// except where a clear type-specific parse is expected and fails in a way that
@@ -157,7 +157,7 @@ fn decode_timestamptz_text(trimmed: &str, original: &str) -> Result<PostgresValu
     Ok(PostgresValue::Text(original.to_string()))
 }
 
-/// Decode text directly to [`ElementValue`] using the canonical mapping.
+/// Decodes text directly to [`ElementValue`] using the canonical mapping.
 pub fn decode_text_to_element_value(text: &str, type_oid: i32) -> Result<ElementValue> {
     Ok(decode_text_to_postgres_value(text, type_oid as u32)?.to_element_value())
 }
@@ -167,7 +167,7 @@ pub fn decode_column_value_text(text: &str, type_oid: i32) -> Result<ElementValu
     decode_text_to_element_value(text, type_oid)
 }
 
-/// Parse a PostgreSQL 1-D array text literal like `{1,2,NULL,"a"}`.
+/// Parses a PostgreSQL 1-D array text literal like `{1,2,NULL,"a"}`.
 ///
 /// Quote markers are tracked separately from element content so a quoted
 /// `"NULL"` string is preserved while an unquoted `NULL` becomes
@@ -227,7 +227,7 @@ fn parse_array_element(raw: &str, element_oid: u32, was_quoted: bool) -> Result<
     decode_text_to_postgres_value(t, element_oid)
 }
 
-/// Format helper used when a column cannot be converted — preserve as string ElementValue.
+/// Formats helper used when a column cannot be converted — preserve as string ElementValue.
 pub fn string_element(s: impl AsRef<str>) -> ElementValue {
     ElementValue::String(Arc::from(s.as_ref()))
 }

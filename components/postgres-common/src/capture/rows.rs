@@ -17,8 +17,9 @@ pub struct RowPosition {
     pub managed_slot: Option<String>,
 }
 
-/// Compare coverage of the same PostgreSQL stream, not consumer-local logical
-/// counters. A snapshot boundary is after its commit; the last row of that
+/// Compares the coverage of two positions of the same PostgreSQL stream, not
+/// subscriber-local logical counters. A snapshot boundary is after its
+/// commit; the last row of that
 /// commit has equal coverage. A snapshot's zero count does not describe the
 /// transaction's row count.
 pub fn compare_row_positions(left: &RowPosition, right: &RowPosition) -> Result<Ordering> {

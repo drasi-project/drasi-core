@@ -14,7 +14,7 @@
 
 //! Shared MySQL value formatting helpers used by bootstrap and CDC paths.
 //!
-//! Canonical rules for bootstrap ↔ CDC parity:
+//! Canonical rules, the same for bootstrap and CDC:
 //! - `ENUM` → member label string
 //! - `SET` → comma-separated member labels in declaration order
 //! - `TIMESTAMP` → UTC `YYYY-MM-DD HH:MM:SS[.ffffff]`
@@ -23,7 +23,7 @@
 
 use chrono::{TimeZone, Utc};
 
-/// Format a MySQL DATETIME/DATE value.
+/// Formats a MySQL DATETIME/DATE value.
 ///
 /// When `fsp` is `Some(n)`, always emit exactly `n` fractional digits (padded/truncated).
 /// When `fsp` is `None`, emit 6 fractional digits only if `micros != 0`.
@@ -42,7 +42,7 @@ pub fn format_datetime(
     append_fractional(base, micros, fsp)
 }
 
-/// Format a MySQL TIME value as `HHH:MM:SS[.ffffff]` with hours including day overflow.
+/// Formats a MySQL TIME value as `HHH:MM:SS[.ffffff]` with hours including day overflow.
 #[allow(clippy::too_many_arguments)]
 pub fn format_time(
     negative: bool,
@@ -59,7 +59,7 @@ pub fn format_time(
     append_fractional(base, micros, fsp)
 }
 
-/// Format a Unix-epoch TIMESTAMP (seconds + optional micros) as a UTC datetime string.
+/// Formats a Unix-epoch TIMESTAMP (seconds + optional micros) as a UTC datetime string.
 ///
 /// MySQL reserves epoch second 0 for the zero TIMESTAMP sentinel
 /// (`0000-00-00 00:00:00`), not Unix epoch. Map that back so CDC matches
@@ -81,7 +81,7 @@ pub fn format_timestamp_epoch(secs: i64, micros: u32, fsp: Option<u8>) -> String
     }
 }
 
-/// Parse a TIMESTAMP2 binlog text payload (`"secs"` or `"secs.micros"`) into components.
+/// Parses a TIMESTAMP2 binlog text payload (`"secs"` or `"secs.micros"`) into components.
 pub fn parse_timestamp_epoch_text(text: &str) -> Option<(i64, u32)> {
     let text = text.trim();
     if text.is_empty() {
@@ -135,7 +135,7 @@ pub fn normalize_time_text(text: &str) -> String {
     format_time(negative, days, hours, m, s, micros, fsp)
 }
 
-/// Map a 1-based ENUM ordinal to its label. Unknown ordinals stringify the ordinal.
+/// Maps a 1-based ENUM ordinal to its label. Unknown ordinals stringify the ordinal.
 pub fn enum_label(ordinal: u64, labels: &[String]) -> String {
     if ordinal == 0 {
         // MySQL uses 0 for the empty/invalid enum error value.
@@ -147,7 +147,7 @@ pub fn enum_label(ordinal: u64, labels: &[String]) -> String {
         .unwrap_or_else(|| ordinal.to_string())
 }
 
-/// Decode a little-endian SET bitmask into a comma-separated label list.
+/// Decodes a little-endian SET bitmask into a comma-separated label list.
 ///
 /// Member `i` corresponds to bit `i` (0-based). Labels appear in declaration order.
 pub fn set_labels(bitmask: &[u8], labels: &[String]) -> String {
@@ -176,7 +176,7 @@ pub fn canonicalize_json_text(text: &str) -> String {
     }
 }
 
-/// Parse a fractional-second suffix into microseconds.
+/// Parses a fractional-second suffix into microseconds.
 ///
 /// Accepts 1..=6 digits and right-pads with zeros. Returns `None` for empty,
 /// non-digit, or longer-than-6 inputs.

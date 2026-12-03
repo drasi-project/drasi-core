@@ -58,7 +58,7 @@ impl<'a> PayloadGuard<'a> {
         Ok(())
     }
 
-    /// Check one complete record: its identity, its payload, and for graph
+    /// Checks one complete record: its identity, its payload, and for graph
     /// records that both name the same element.
     pub(crate) fn record(
         &mut self,

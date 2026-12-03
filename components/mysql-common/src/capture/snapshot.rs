@@ -221,7 +221,7 @@ impl MySqlSnapshot {
         })
     }
 
-    /// Read only the selected tables whose label (the table name) the query
+    /// Reads only the selected tables whose label (the table name) the query
     /// declares; `None` reads every selected table. The handover still binds
     /// the source's whole selection.
     pub fn with_labels(mut self, labels: Option<BootstrapLabels>) -> Self {

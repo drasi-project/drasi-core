@@ -17,10 +17,10 @@ use serde::{Deserialize, Serialize};
 pub const QUERY_BOOTSTRAP_INPUT_PORT: &str = "bootstrap";
 
 /// The query's optional bootstrap output, serving its own output snapshot to
-/// downstream consumers that request it.
+/// downstream components that request it.
 pub const QUERY_BOOTSTRAP_OUTPUT_PORT: &str = "snapshot";
 
-/// The existing query definition, independent of how its component is hosted.
+/// A continuous query's definition, independent of how its component is hosted.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ContinuousQueryDefinition {

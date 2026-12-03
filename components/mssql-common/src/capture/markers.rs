@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Snapshot barrier markers owned by one source (decision D-1).
+//! Snapshot barrier markers owned by one source.
 //!
 //! A coordinated snapshot inserts one row into the administrator-provisioned
 //! barrier table and deletes it after the attempt. Its `token` is a

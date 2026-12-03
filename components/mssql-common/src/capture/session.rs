@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The database seam of the native CDC engine.
+//! The database seam of the CDC engine.
 //!
 //! [`CdcSession`] is every question the poller asks SQL Server; the Tiberius
 //! implementation lives in [`super::sql_session`]. Paging, cursor checks,

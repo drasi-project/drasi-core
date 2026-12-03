@@ -162,7 +162,7 @@ impl QueryOutputProvider {
         ))
     }
 
-    /// Query-facing metadata is captured alongside the same canonical snapshot
+    /// Returns the query-facing view, captured alongside the same canonical snapshot
     /// and history used by the generic providers, never from a shadow row store.
     pub fn query_view(&self) -> ReadResult<QueryOutputView> {
         self.query_view_with_cursor().map(|(_, view)| view)

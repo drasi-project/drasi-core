@@ -28,7 +28,7 @@ use std::{
 
 /// Default MySQL port.
 pub const DEFAULT_PORT: u16 = 3306;
-/// Default replication heartbeat period (the legacy source's 30 s).
+/// Default replication heartbeat period, in milliseconds.
 pub const DEFAULT_HEARTBEAT_INTERVAL_MS: u64 = 30_000;
 /// Default bound on one MySQL packet, binlog event or catalog result.
 pub const DEFAULT_MAX_PROTOCOL_BYTES: usize = 16 * 1024 * 1024;

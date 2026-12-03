@@ -110,7 +110,7 @@ pub struct RestOptions {
     /// `true` refuses every request with 503 and `Retry-After`.
     pub stopping: watch::Receiver<bool>,
     /// Largest page `GET /api/tables/{table}` returns; `None` returns every
-    /// row in one response (the legacy behaviour).
+    /// row in one response.
     pub page_limit: Option<usize>,
     /// Enables the authenticated `POST /api/sql` route.
     pub sql_api: bool,
@@ -354,7 +354,8 @@ async fn list_tables(State(state): State<Arc<RestApiState>>) -> Result<Json<Valu
     Ok(Json(serde_json::json!(names)))
 }
 
-/// Without a page limit, every row in one array (legacy). With one, at most
+/// Lists a table's rows: without a page limit, every row in one array; with
+/// one, at most
 /// `limit` rows from `offset`, ordered by the table key; `X-Next-Offset`
 /// names the next page when more rows exist.
 async fn list_rows(

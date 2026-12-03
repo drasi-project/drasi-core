@@ -53,7 +53,7 @@ pub const TIMESTAMPTZ_ARRAY: u32 = 1185;
 pub const DATE_ARRAY: u32 = 1182;
 pub const TIME_ARRAY: u32 = 1183;
 
-/// Map an `information_schema.columns.data_type` / `udt_name` pair to a type OID.
+/// Maps an `information_schema.columns.data_type` / `udt_name` pair to a type OID.
 /// Prefer querying `pg_attribute.atttypid` when possible; this is a fallback.
 pub fn oid_from_information_schema(data_type: &str, udt_name: Option<&str>) -> u32 {
     // Arrays report data_type = ARRAY and the element type in udt_name (e.g. `_int4`).

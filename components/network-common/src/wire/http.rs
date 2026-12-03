@@ -22,21 +22,21 @@ use std::sync::Arc;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "lowercase")]
 pub enum HttpSourceChange {
-    /// Insert a new element
+    /// Insert a new element.
     #[serde(rename = "insert")]
     Insert {
         element: HttpElement,
         #[serde(skip_serializing_if = "Option::is_none")]
         timestamp: Option<u64>,
     },
-    /// Update an existing element
+    /// Updates an existing element.
     #[serde(rename = "update")]
     Update {
         element: HttpElement,
         #[serde(skip_serializing_if = "Option::is_none")]
         timestamp: Option<u64>,
     },
-    /// Delete an element
+    /// Deletes an element.
     #[serde(rename = "delete")]
     Delete {
         id: String,
@@ -69,7 +69,7 @@ pub enum HttpElement {
     },
 }
 
-/// Convert HttpSourceChange to drasi_core_types::models::SourceChange
+/// Converts HttpSourceChange to drasi_core_types::models::SourceChange.
 pub fn convert_http_to_source_change(
     http_change: &HttpSourceChange,
     source_id: &str,
@@ -122,7 +122,7 @@ pub fn convert_http_to_source_change(
     }
 }
 
-/// Create Element from HttpElement
+/// Creates Element from HttpElement.
 fn create_element_from_http(
     http_element: &HttpElement,
     source_id: &str,
@@ -204,7 +204,7 @@ fn create_element_from_http(
     }
 }
 
-/// Convert an external JSON value with the shared converter
+/// Converts an external JSON value with the shared converter
 /// (`ElementValue::from_external_json`): large unsigned integers stay exact.
 fn convert_json_to_element_value(
     value: &serde_json::Value,

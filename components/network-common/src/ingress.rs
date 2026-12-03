@@ -273,7 +273,7 @@ impl Ingress {
 
     /// Reserves one of `ingressCapacity` request slots, failing fast when the
     /// source is stopping or saturated. Pause does not refuse the slot: it
-    /// gates data admission only (see [`Self::enter_admission`]), so health
+    /// gates data admission only, so health
     /// and producer-session metadata requests are answered while paused.
     pub fn request_permit(&self) -> Result<OwnedSemaphorePermit, IngressError> {
         if self.shutdown.is_cancelled() {

@@ -132,7 +132,7 @@ pub struct SqliteConfig {
     pub shutdown_timeout_ms: NonZeroU64,
 }
 
-/// Per-connection behaviour that is not part of the legacy serialized
+/// Per-connection behaviour that is not part of the serialized
 /// [`SqliteConfig`] shape. Every connection the source opens (the live worker
 /// and coordinated snapshot workers) applies the same options.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

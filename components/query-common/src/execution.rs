@@ -31,7 +31,14 @@ impl PreparedQueryInput {
     }
 }
 
-/// Select the existing ordinary-batch or complete-source-transaction contract.
+/// Prepares one query input under the ordinary-batch or the
+/// complete-source-transaction (`SOURCE_TRANSACTION`) contract.
+///
+/// # Errors
+///
+/// Returns an error if a producer-sequenced input has no output identity,
+/// or a source transaction is missing its limits or does not decode within
+/// them.
 pub fn prepare_query_input<const SOURCE_TRANSACTION: bool>(
     input: &ChangeEnvelope,
     limits: Option<SourceTransactionLimits>,
@@ -59,7 +66,7 @@ pub fn prepare_query_input<const SOURCE_TRANSACTION: bool>(
     }
 }
 
-/// Existing per-input query execution metadata. Transactions remain owned by
+/// Per-input query execution metadata. Transactions remain owned by
 /// the hosting adapter; completion timing is added only after its commit.
 pub struct QueryOperation<'a> {
     input: &'a ChangeEnvelope,
@@ -119,12 +126,12 @@ impl<'a> QueryOperation<'a> {
         self
     }
 
-    /// Detach the operation from its input, keeping the timings already taken.
+    /// Detaches the operation from its input, keeping the timings already taken.
     pub fn into_parts(self) -> (QueryInputOrigin, ProfilingMetadata) {
         (self.input_origin, self.profiling)
     }
 
-    /// Reattach parts from [`Self::into_parts`] to the same input.
+    /// Reattaches parts from [`Self::into_parts`] to the same input.
     pub fn from_parts(
         input: &'a ChangeEnvelope,
         input_origin: QueryInputOrigin,

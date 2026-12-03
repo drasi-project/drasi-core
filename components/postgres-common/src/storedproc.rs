@@ -3,7 +3,7 @@
 
 //! Transactional PostgreSQL destinations.
 //!
-//! The stored-procedure reaction keeps its per-consumer destination cursor in
+//! The stored-procedure reaction keeps its per-reaction destination cursor in
 //! [`session`].
 
 pub mod session;

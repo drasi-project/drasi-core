@@ -869,7 +869,7 @@ fn strict_json_object<T: mysql_common::binlog::jsonb::StorageFormat>(
     Ok(result.into())
 }
 
-/// Build per-column conversion context from TableMapEvent type/metadata + optional ENUM/SET labels.
+/// Builds per-column conversion context from TableMapEvent type/metadata + optional ENUM/SET labels.
 fn build_column_contexts(table: &TableMapEvent<'_>, column_count: usize) -> Vec<ColumnContext> {
     // Optional metadata lists ENUM/SET definitions in column order among those types only.
     let mut enum_defs: Vec<Vec<String>> = Vec::new();

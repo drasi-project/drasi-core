@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The flat SQL Server configuration shared by the native CDC source
+//! The flat SQL Server configuration shared by the CDC source
 //! and its bootstrap providers, so both select the same tables, keys and
 //! value mapping and compute the same binding.
 //!

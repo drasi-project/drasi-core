@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The one template engine for HTTP source mappings, shared by webhook
-//! routes and the REST bootstrap reader (HTA-14).
+//! routes and the REST bootstrap reader.
 //!
 //! It delegates to the shared [`SourceMappingEngine`] (`drasi-mapping-common`):
 //! the same Handlebars configuration, helpers (`lowercase`, `uppercase`,

@@ -254,7 +254,7 @@ impl<B> Default for StoredProcFactory<B> {
 }
 
 impl<B: StoredProcBackend> StoredProcFactory<B> {
-    /// Constructs the consumer for a creation request without I/O.
+    /// Constructs the reaction for a creation request without I/O.
     pub fn build(&self, request: &CreateRequest) -> Result<StoredProcReaction<B>> {
         update::ensure_preserving_reconstruction(
             B::NAME,
@@ -284,7 +284,7 @@ impl<B: StoredProcBackend> StoredProcFactory<B> {
 }
 
 impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
-    /// A consumer whose inputs deliver with its configured
+    /// Describes a reaction whose inputs deliver with its configured
     /// `deliveryGuarantee` and which applies its `onPermanentFailure`.
     fn describe(
         &self,
@@ -369,7 +369,7 @@ impl<B: StoredProcBackend> drasi_plugin_sdk::ActivationCredentialEndpoint for St
     }
 }
 
-/// The stored-procedure consumer (`DeliveryReactionMode::External`): the host
+/// The stored-procedure reaction (`DeliveryReactionMode::External`): the host
 /// `DeliveryRunner` owns input progress and retention; the database commits
 /// each operation's procedure call together with its destination cursor row.
 pub struct StoredProcReaction<B: StoredProcBackend> {
@@ -389,7 +389,7 @@ pub struct StoredProcReaction<B: StoredProcBackend> {
 }
 
 impl<B: StoredProcBackend> StoredProcReaction<B> {
-    /// Configuration-only construction: checks the routes against the
+    /// Creates the reaction from its configuration alone: checks the routes against the
     /// incoming edges (`outputs`) and compiles every template.
     pub fn new(
         descriptor: ComponentDescriptor,
@@ -414,7 +414,7 @@ impl<B: StoredProcBackend> StoredProcReaction<B> {
         })
     }
 
-    /// The destination cursor owner of this consumer.
+    /// Returns the destination cursor owner of this reaction.
     pub fn owner(&self) -> &str {
         &self.owner
     }
@@ -608,8 +608,8 @@ impl<B: StoredProcBackend> PluginComponent for StoredProcReaction<B> {
         Ok(())
     }
 
-    /// Host-driven (D-6): the runner calls no `handle` while paused and has
-    /// already awaited or dropped the in-flight one.
+    /// Marks the in-place update boundary; the runner calls no `handle` while
+    /// paused and has already awaited or dropped the in-flight one.
     async fn pause(&mut self, _ctx: &PauseContext) -> LifecycleResult {
         self.paused = true;
         Ok(())
@@ -631,7 +631,7 @@ impl<B: StoredProcBackend> PluginComponent for StoredProcReaction<B> {
         self.release(graceful, budget).await.map_err(lifecycle::<B>)
     }
 
-    /// `Erase` deletes only this consumer's cursor and dead-letter rows,
+    /// Under `Erase`, deletes only this reaction's cursor and dead-letter rows,
     /// idempotently (absent tables have nothing to erase); `Preserve` keeps
     /// them. The SDK disposes only a stopped reaction, whose Stop already
     /// released its connection.

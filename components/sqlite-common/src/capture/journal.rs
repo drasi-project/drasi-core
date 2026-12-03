@@ -564,7 +564,7 @@ impl Journal {
         identity(self.epoch, sequence)
     }
 
-    /// Append one record in the caller's write transaction. A full journal
+    /// Appends one record in the caller's write transaction. A full journal
     /// fails the write while a running subscriber holds its history; while
     /// every subscriber is stopped it retires its oldest records instead.
     /// Returns the new head, byte count and retired position, which the
@@ -748,13 +748,13 @@ impl Journal {
         Ok(rewound)
     }
 
-    /// Publish this journal's bounds to `bounds` from now on.
+    /// Publishes this journal's bounds to `bounds` from now on.
     pub(super) fn bind_bounds(&mut self, bounds: Arc<JournalBounds>) {
         self.bounds = Some(bounds);
         self.publish_bounds();
     }
 
-    /// Publish the epoch and retired position after they may have moved.
+    /// Publishes the epoch and retired position after they may have moved.
     pub(super) fn publish_bounds(&self) {
         if let Some(bounds) = &self.bounds {
             bounds.set(self.epoch, self.retired);

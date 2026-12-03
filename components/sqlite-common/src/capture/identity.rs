@@ -5,7 +5,7 @@
 //! columns its element IDs are derived from (configured keys, the primary
 //! key, or the rowid).
 //!
-//! As PostgreSQL's binding covers only key columns (decision D-7), nothing
+//! As PostgreSQL's binding covers only key columns, nothing
 //! else is bound. Adding a table, adding, dropping or renaming a non-key
 //! column, and creating or dropping indexes, views and triggers keep every
 //! element ID and are allowed, from the source's own SQL or from DDL applied

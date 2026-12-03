@@ -116,9 +116,9 @@ pub enum ServerVerification {
     /// Encrypt without checking the certificate or the host name.
     #[serde(rename = "none")]
     Skip,
-    /// Check the certificate chain, but not that it names the host.
+    /// Checks the certificate chain, but not that it names the host.
     Chain,
-    /// Check the certificate chain and that it names the host. The default.
+    /// Checks the certificate chain and that it names the host. The default.
     #[default]
     Full,
 }

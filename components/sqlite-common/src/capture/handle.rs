@@ -133,7 +133,7 @@ impl SqliteHandle {
     pub async fn query(&self, sql: impl Into<String>) -> Result<Vec<SqliteRow>> {
         self.query_parameterized(sql, Vec::new()).await
     }
-    /// Query operations must be read-only. Their result rows and bytes are bounded.
+    /// Queries operations must be read-only. Their result rows and bytes are bounded.
     pub async fn query_parameterized(
         &self,
         sql: impl Into<String>,

@@ -140,7 +140,7 @@ impl<'de> Deserialize<'de> for NoUnknownFields {
 }
 
 impl TemplateSpec {
-    /// Create a new TemplateSpec with no extensions (for reactions that don't need custom fields).
+    /// Creates a new TemplateSpec with no extensions (for reactions that don't need custom fields).
     ///
     /// # Example
     ///
@@ -158,7 +158,7 @@ impl TemplateSpec {
 }
 
 impl<T: Default> TemplateSpec<T> {
-    /// Create a new TemplateSpec with a custom extension.
+    /// Creates a new TemplateSpec with a custom extension.
     ///
     /// # Example
     ///
@@ -185,7 +185,7 @@ impl<T: Default> TemplateSpec<T> {
 }
 
 impl<T: Default> Default for TemplateSpec<T> {
-    /// Create a default TemplateSpec with empty template and default extension.
+    /// Creates a default TemplateSpec with empty template and default extension.
     ///
     /// This allows using the `..Default::default()` syntax:
     ///
@@ -292,7 +292,7 @@ impl<T: Default> RouteTemplates<T> {
     }
 }
 
-/// Resolve presentation routing without substituting a query UUID for its name.
+/// Resolves presentation routing without substituting a query UUID for its name.
 pub fn input_alias<'a>(
     alias: Option<&'a str>,
     name: Option<&'a drasi_contracts::ComponentName>,
@@ -315,11 +315,11 @@ pub fn input_aliases(inputs: &[drasi_contracts::ComponentReference]) -> Vec<Stri
 /// Operation type for query results
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OperationType {
-    /// Add operation (new row)
+    /// Adds operation (new row).
     Add,
-    /// Update operation (modified row)
+    /// Updates operation (modified row).
     Update,
-    /// Delete operation (removed row)
+    /// Deletes operation (removed row).
     Delete,
 }
 
@@ -337,7 +337,7 @@ impl std::str::FromStr for OperationType {
 }
 
 impl OperationType {
-    /// Convert to string representation
+    /// Converts to string representation.
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Add => "add",

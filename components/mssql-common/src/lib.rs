@@ -16,9 +16,10 @@
 //!
 //! This crate contains the client connection, change-data-capture engine and
 //! type conversion shared by SQL Server sources and bootstrap providers. The
-//! `storedproc` feature also exposes the stored-procedure reaction's rendering,
-//! routing, parameter binding and session. These use shared value types and contracts, not a query engine or
-//! component runtime. Select `native-tls` (default) or `rustls` for connections.
+//! `storedproc` feature also exposes the stored-procedure reaction's
+//! rendering, routing, parameter binding and session. These use shared value
+//! types and contracts, not a query engine or component runtime. Select
+//! `native-tls` (default) or `rustls` for connections.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(

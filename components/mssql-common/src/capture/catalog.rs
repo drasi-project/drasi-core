@@ -4,7 +4,7 @@
 //! The selected tables, their capture instances, keys and value mapping, and
 //! the binding a committed cursor depends on.
 //!
-//! Decision D-7: the binding covers only the facts a cursor relies on — the
+//! The binding covers only the facts a cursor relies on — the
 //! database identity, each selected table's object, capture instance and key
 //! columns with their types. Host, port and non-key columns are not bound,
 //! so a DNS or availability-group listener rename keeps every cursor, and a
@@ -248,7 +248,7 @@ pub fn select_captures(
 
 /// Reads the CDC catalog of the selected tables. With `check_permissions`,
 /// fails with an actionable message when the login cannot read a change
-/// table (MS-07).
+/// table.
 pub async fn read_catalog(
     session: &mut dyn CdcSession,
     settings: &CdcSettings,

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The one adaptive batching configuration and policy shared by every native
+//! The one adaptive batching configuration and policy shared by every
 //! network plugin that batches: the HTTP and gRPC reactions (host collection
 //! limits) and the HTTP source's volatile ingress prefetch.
 //!

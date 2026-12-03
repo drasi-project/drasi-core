@@ -12,11 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Shared types for MySQL source and bootstrap plugins
+//! MySQL code shared by the MySQL source and bootstrap plugins.
 //!
-//! This crate contains configuration, key formatting, identifier
-//! validation, and value-formatting helpers used by both
-//! `drasi-source-mysql` and `drasi-bootstrap-mysql`.
+//! This crate contains the binlog replication engine and the shared
+//! configuration ([`capture`]), row-event decoding ([`decoder`]), key
+//! formatting ([`keys`]), identifier validation ([`identifiers`]) and
+//! value-formatting helpers ([`types`]) used by both `drasi-source-mysql` and
+//! `drasi-bootstrap-mysql`. The `storedproc` feature adds the
+//! stored-procedure reaction's connection and session (`storedproc`).
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(

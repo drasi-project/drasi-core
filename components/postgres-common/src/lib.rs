@@ -94,8 +94,14 @@ pub fn quote_literal(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
 
-/// Unambiguous key encoding for complete-transaction sources and their snapshots.
-/// The legacy underscore-joined encoding remains unchanged.
+/// Returns the element ID of a row for complete-transaction sources and their
+/// snapshots: `pg:v1:` and the JSON of the namespace, the table and its key
+/// columns sorted by name, so distinct keys never collide.
+///
+/// # Errors
+///
+/// Returns an error for an empty namespace, table or key, or duplicate key
+/// columns.
 pub fn transaction_element_id(
     namespace: &str,
     table: &str,
