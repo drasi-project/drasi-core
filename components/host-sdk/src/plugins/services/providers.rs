@@ -404,6 +404,9 @@ impl Drop for ProviderProxy {
         let owner = self.owner.clone();
         let name = self.metadata.implementation.name.clone();
         // The library remains pinned; CLOSE completes before the owner releases.
+        // Deliberately detached: Drop cannot wait, and this only runs when the
+        // provider was not closed with `close`, which owners call to wait. The
+        // task is bounded by PROVIDER_DEADLINE.
         runtime.spawn(async move {
             let closed = match owner.begin(operation::CLOSE, &[]) {
                 Ok(future) => tokio::time::timeout(PROVIDER_DEADLINE, future)
