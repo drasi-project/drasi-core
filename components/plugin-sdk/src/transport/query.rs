@@ -9,8 +9,11 @@ use std::{ffi::c_void, sync::Arc};
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QueryBeginReply {
+    /// The observation's owner token.
     pub owner: [u8; 16],
+    /// The owner's lease.
     pub lease: u64,
+    /// The observation's encoded execution context.
     pub context: Vec<u8>,
 }
 

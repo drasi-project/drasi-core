@@ -77,7 +77,7 @@ pub(super) fn validate_position_policy(
     Ok(())
 }
 
-/// The declared snapshot inputs must be exactly the input ports for which the
+/// Checks that the declared snapshot inputs are exactly the input ports for which the
 /// constructed reaction registered a handler. Reading a handler performs no I/O.
 pub(super) fn validate_snapshot_inputs(
     metadata: &FactoryMetadata,
@@ -105,7 +105,7 @@ pub(super) fn validate_snapshot_inputs(
     Ok(())
 }
 
-/// The single create entry: every bound Host service arrives in one table.
+/// Creates a component, the single create entry: every bound Host service arrives in one table.
 pub(super) unsafe extern "C" fn create_component(
     state: *mut c_void,
     input: BorrowedBytes,

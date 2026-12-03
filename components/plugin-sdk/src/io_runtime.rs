@@ -43,7 +43,7 @@ pub const MAX_IO_WORKERS: usize = 64;
 /// Sets the I/O worker count of every plugin without its own variable.
 pub const IO_WORKERS_VARIABLE: &str = "DRASI_PLUGIN_WORKERS";
 
-/// The variable that sets the I/O worker count of the plugin with this id.
+/// Returns the variable that sets the I/O worker count of the plugin with this id.
 pub fn io_workers_variable(plugin_id: &str) -> String {
     let suffix: String = plugin_id
         .chars()

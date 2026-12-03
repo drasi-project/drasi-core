@@ -53,6 +53,13 @@ pub struct StatefulTransformer<L: TransformerLogic> {
 }
 
 impl<L: TransformerLogic> StatefulTransformer<L> {
+    /// Creates the transformer from its logic, output settings and bound
+    /// indexed processing.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for invalid runtime options in the configuration, or
+    /// when the settings cannot form the processing engine.
     pub fn new(
         request: &CreateRequest,
         descriptor: ComponentDescriptor,
@@ -112,12 +119,12 @@ impl<L: TransformerLogic> StatefulTransformer<L> {
         })
     }
 
-    /// The logic this transformer runs.
+    /// Returns the logic this transformer runs.
     pub fn logic(&self) -> &Arc<L> {
         &self.logic
     }
 
-    /// The materialized output this transformer publishes.
+    /// Returns the materialized output this transformer publishes.
     pub fn output(&self) -> &Arc<TransformerOutput> {
         &self.output
     }

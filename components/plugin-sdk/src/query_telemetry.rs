@@ -14,28 +14,44 @@ use std::{
     thread::{self, ThreadId},
 };
 
+/// The plugin's binding to the Host's query telemetry, for a transformer that
+/// declares query instrumentation.
 #[derive(Clone)]
 pub struct QueryTelemetry {
     binding: Option<PluginTelemetry>,
 }
 
 impl QueryTelemetry {
+    /// Captures the telemetry binding of the current execution scope.
+    ///
+    /// # Errors
+    ///
+    /// Never fails today; the result is kept for future bindings.
     pub fn capture() -> Result<Self> {
         Ok(Self {
             binding: ExecutionScope::current_plugin_telemetry(),
         })
     }
 
+    /// Returns whether the Host accepts query observations.
     pub fn enabled(&self) -> bool {
         self.binding
             .as_ref()
             .is_some_and(PluginTelemetry::supports_query_observations)
     }
 
+    /// Returns whether the Host accepts query observations; the same as
+    /// [`Self::enabled`].
     pub fn available(&self) -> bool {
         self.enabled()
     }
 
+    /// Begins an observation of `kind` in `phase`, or returns `None` when
+    /// observations are disabled or the Host declines.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid request or when the Host refuses it.
     pub fn begin(
         &self,
         kind: QueryObservationKind,
@@ -74,6 +90,11 @@ impl QueryTelemetry {
         }))
     }
 
+    /// Records an event in the current observation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid event or when the Host refuses it.
     pub fn event(&self, event: QueryObservationEvent) -> Result<()> {
         event.validate()?;
         if !self.enabled() {
@@ -230,19 +251,28 @@ impl QueryScope {
     }
 }
 
+/// An open query observation. Dropping it unfinished finishes it as
+/// cancelled.
 pub struct QueryObservationGuard {
     scope: QueryScope,
 }
 
 impl QueryObservationGuard {
+    /// Returns the observation's execution context.
     pub fn context(&self) -> ExecutionContext {
         self.scope.0.execution.context().clone()
     }
 
+    /// Runs `work` inside the observation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the observation cannot be entered.
     pub fn in_scope(&self, work: &mut dyn FnMut()) -> Result<()> {
         self.scope.in_scope(work)
     }
 
+    /// Returns `future` wrapped to be polled inside the observation.
     pub fn scope<F, T, E>(&self, future: F) -> QueryScopedFuture<F>
     where
         F: Future<Output = std::result::Result<T, E>>,
@@ -254,6 +284,12 @@ impl QueryObservationGuard {
         }
     }
 
+    /// Finishes the observation. While scoped work still runs on another
+    /// thread, the last thread to leave finishes it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid result or when the Host refuses it.
     pub fn finish(
         &mut self,
         outcome: QueryObservationOutcome,
@@ -287,6 +323,8 @@ impl Drop for QueryObservationGuard {
     }
 }
 
+/// A future polled inside a query observation; see
+/// [`QueryObservationGuard::scope`].
 pub struct QueryScopedFuture<F> {
     scope: QueryScope,
     future: Option<Pin<Box<F>>>,

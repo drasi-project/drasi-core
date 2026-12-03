@@ -1,9 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Wire records for output reads. Values reuse the shared graph/record
+//! Wires records for output reads. Values reuse the shared graph/record
 //! codecs: records carry their schema-encoded payload unchanged and replayed
-//! envelopes are the binary computation envelope frames. Provider results,
+//! envelopes are binary envelope frames. Provider results,
 //! including typed provider errors, are an [`Outcome`] in a successful reply;
 //! lifecycle and transport failures use ABI status codes.
 
@@ -30,11 +30,14 @@ impl std::error::Error for OutputReadLimit {}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WireCursor {
+    /// The producer epoch.
     pub producer: GraphProducerIdentity,
+    /// The committed logical sequence.
     pub sequence: u64,
 }
 
 impl WireCursor {
+    /// Returns the wire form of a cursor.
     pub fn new(cursor: &OutputCursor) -> Self {
         Self {
             producer: cursor.producer().clone(),
@@ -42,6 +45,11 @@ impl WireCursor {
         }
     }
 
+    /// Returns the cursor.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutputReadError::Invalid`] for an invalid producer identity.
     pub fn into_cursor(self) -> Result<OutputCursor, OutputReadError> {
         OutputCursor::try_new(self.producer, self.sequence)
     }
@@ -52,77 +60,112 @@ impl WireCursor {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WireRecord<'a> {
+    /// The record identity's namespace.
     #[serde(borrow)]
     pub namespace: Cow<'a, str>,
+    /// The record identity's key.
     #[serde(borrow, with = "serde_bytes")]
     pub identity: Cow<'a, [u8]>,
+    /// The record image: 0 for a full image.
     pub image: u32,
+    /// The schema-encoded record payload.
     #[serde(borrow, with = "serde_bytes")]
     pub payload: Cow<'a, [u8]>,
 }
 
+/// A complete output snapshot at one cursor.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WireSnapshot<'a> {
+    /// The cursor the snapshot was taken at.
     pub cursor: WireCursor,
+    /// The dataset scope.
     pub dataset: String,
+    /// The records' schema.
     pub schema: SchemaDescriptor,
+    /// The records.
     #[serde(borrow)]
     pub records: Vec<WireRecord<'a>>,
 }
 
-/// One binary computation envelope, encoded by the plugin's registered codec.
+/// One binary envelope, encoded by the plugin's registered codec.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WireFrame<'a> {
+    /// The encoded envelope.
     #[serde(borrow, with = "serde_bytes")]
     pub envelope: Cow<'a, [u8]>,
 }
 
+/// Committed output after a cursor, through the committed head.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WireReplay<'a> {
+    /// The cursor the replay starts after.
     pub after: WireCursor,
+    /// The committed head the replay reaches.
     pub head: WireCursor,
+    /// The replayed envelopes, in order.
     #[serde(borrow)]
     pub envelopes: Vec<WireFrame<'a>>,
 }
 
+/// A query output snapshot and its result generation.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WireQuerySnapshot<'a> {
+    /// The snapshot.
     #[serde(borrow)]
     pub snapshot: WireSnapshot<'a>,
+    /// The canonical result generation.
     pub generation: u64,
 }
 
+/// A query output replay and its result generation.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WireQueryReplay<'a> {
+    /// The replay.
     #[serde(borrow)]
     pub replay: WireReplay<'a>,
+    /// The canonical result generation.
     pub generation: u64,
 }
 
+/// A query output's committed head and result generation.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WireQueryHead {
+    /// The committed head.
     pub cursor: WireCursor,
+    /// The canonical result generation.
     pub generation: u64,
 }
 
+/// Metadata-only gauges of a query output.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WireQueryObservation {
+    /// The committed head.
     pub cursor: WireCursor,
+    /// The canonical result generation.
     pub generation: u64,
+    /// The hash of the query's configuration.
     pub config_hash: u64,
+    /// The number of live result rows.
     pub live_results: u64,
+    /// The number of retained outbox entries.
     pub outbox_size: u64,
+    /// The oldest retained sequence, if any.
     pub oldest_sequence: Option<u64>,
 }
 
 impl WireQueryObservation {
+    /// Returns the wire form of an observation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutputReadError::Invalid`] for a count that does not fit `u64`.
     pub fn new(value: &drasi_contracts::QueryOutputObservation) -> Result<Self, OutputReadError> {
         Ok(Self {
             cursor: WireCursor::new(&value.cursor),
@@ -136,6 +179,12 @@ impl WireQueryObservation {
         })
     }
 
+    /// Returns the observation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutputReadError::Invalid`] for an invalid cursor or a count that
+    /// does not fit `usize`.
     pub fn into_observation(
         self,
     ) -> Result<drasi_contracts::QueryOutputObservation, OutputReadError> {
@@ -152,31 +201,45 @@ impl WireQueryObservation {
     }
 }
 
+/// One coherent query snapshot and its retained-history suffix.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WireQueryView<'a> {
+    /// The snapshot.
     #[serde(borrow)]
     pub snapshot: WireSnapshot<'a>,
+    /// The retained history after the snapshot.
     #[serde(borrow)]
     pub retained: WireReplay<'a>,
+    /// The canonical result generation.
     pub generation: u64,
+    /// The hash of the query's configuration.
     pub config_hash: u64,
 }
 
+/// The metadata of a paged snapshot transfer.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WireSnapshotMetadata {
+    /// The cursor the snapshot was taken at.
     pub cursor: WireCursor,
+    /// The dataset scope.
     pub dataset: String,
+    /// The records' schema.
     pub schema: SchemaDescriptor,
+    /// The total number of records.
     pub records: u64,
 }
 
+/// The metadata of a paged replay transfer.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WireReplayMetadata {
+    /// The cursor the replay starts after.
     pub after: WireCursor,
+    /// The committed head the replay reaches.
     pub head: WireCursor,
+    /// The total number of envelopes.
     pub envelopes: u64,
 }
 
@@ -185,31 +248,49 @@ pub struct WireReplayMetadata {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum WireReadMetadata {
+    /// A snapshot transfer.
     Snapshot(WireSnapshotMetadata),
+    /// A replay transfer.
     Replay(WireReplayMetadata),
+    /// A query snapshot transfer.
     QuerySnapshot {
+        /// The snapshot metadata.
         snapshot: WireSnapshotMetadata,
+        /// The canonical result generation.
         generation: u64,
     },
+    /// A query replay transfer.
     QueryReplay {
+        /// The replay metadata.
         replay: WireReplayMetadata,
+        /// The canonical result generation.
         generation: u64,
     },
+    /// A query view transfer: a snapshot and its retained history.
     QueryView {
+        /// The snapshot metadata.
         snapshot: WireSnapshotMetadata,
+        /// The retained-history metadata.
         retained: WireReplayMetadata,
+        /// The canonical result generation.
         generation: u64,
+        /// The hash of the query's configuration.
         config_hash: u64,
     },
 }
 
+/// One bounded page of a transfer.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WireReadPage<'a> {
+    /// The page number, from one.
     pub index: u64,
+    /// Whether this is the last page.
     pub done: bool,
+    /// The page's snapshot records.
     #[serde(borrow)]
     pub records: Vec<WireRecord<'a>>,
+    /// The page's replayed envelopes.
     #[serde(borrow)]
     pub envelopes: Vec<WireFrame<'a>>,
 }
@@ -219,12 +300,20 @@ pub struct WireReadPage<'a> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WireFollowLimits {
+    /// The most envelopes the lease retains.
     pub max_envelopes: u64,
+    /// The most encoded bytes the lease retains.
     pub max_bytes: u64,
+    /// The lease's lifetime, in nanoseconds.
     pub lifetime_nanos: u64,
 }
 
 impl WireFollowLimits {
+    /// Returns the wire form of follow limits.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutputReadError::Invalid`] for a bound that does not fit `u64`.
     pub fn new(limits: &OutputFollowLimits) -> Result<Self, OutputReadError> {
         let invalid = || OutputReadError::invalid("output follow limits exceed the wire range");
         Ok(Self {
@@ -234,6 +323,12 @@ impl WireFollowLimits {
         })
     }
 
+    /// Returns the validated follow limits.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutputReadError::Invalid`] for a zero or oversized bound or an
+    /// invalid lifetime.
     pub fn into_limits(self) -> Result<OutputFollowLimits, OutputReadError> {
         let invalid = |message: &str| OutputReadError::invalid(message.to_owned());
         let limits = OutputFollowLimits {
@@ -257,6 +352,7 @@ impl WireFollowLimits {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WireNext {
+    /// The index of the last item the holder observed.
     pub acknowledged: u64,
 }
 
@@ -264,7 +360,9 @@ pub struct WireNext {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WireFollowItem<'a> {
+    /// The item's index within the lease, from one.
     pub index: u64,
+    /// The encoded envelope.
     #[serde(borrow, with = "serde_bytes")]
     pub envelope: Cow<'a, [u8]>,
 }
@@ -273,30 +371,46 @@ pub struct WireFollowItem<'a> {
 /// the corresponding typed [`OutputReadError`].
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Outcome<T> {
+    /// The provider's answer.
     Ok(T),
+    /// See [`OutputReadError::NotReady`].
     NotReady(String),
+    /// See [`OutputReadError::Gap`].
     Gap {
+        /// The sequence the read asked to start after.
         requested: u64,
+        /// The oldest retained sequence, if any.
         oldest: Option<u64>,
+        /// The latest committed sequence.
         latest: u64,
     },
+    /// See [`OutputReadError::EpochChanged`].
     EpochChanged {
+        /// The epoch the cursor belongs to.
         requested: GraphProducerIdentity,
+        /// The output's current epoch.
         current: GraphProducerIdentity,
     },
+    /// See [`OutputReadError::Retired`].
     Retired,
+    /// See [`OutputReadError::LeaseExpired`].
     LeaseExpired,
     /// The provider reports its own output as unknown; the reader names it.
     UnknownOutput,
+    /// See [`OutputReadError::UnknownComponent`]; the reader names the component.
     UnknownComponent,
     /// The provider reports its own capability as absent; the reader names it.
     Absent,
+    /// See [`OutputReadError::Invalid`].
     Invalid(String),
+    /// The provider failed.
     Failed(String),
+    /// The answer exceeds the bounded representation ([`OutputReadLimit`]).
     Limit(String),
 }
 
 impl<T> Outcome<T> {
+    /// Returns the outcome of a provider result.
     pub fn from_result(result: Result<T, OutputReadError>) -> Self {
         match result {
             Ok(value) => Self::Ok(value),

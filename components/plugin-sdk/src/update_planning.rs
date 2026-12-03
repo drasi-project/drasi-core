@@ -37,7 +37,7 @@ impl BoundaryPlanner {
         &self.changed
     }
 
-    /// The assessment for the recorded changes, preserving data. An empty
+    /// Returns the assessment for the recorded changes, preserving data. An empty
     /// change set is applied in place.
     pub fn assessment(&self) -> Assessment {
         Assessment::supported(
@@ -59,9 +59,9 @@ pub fn ensure_same_component(request: &UpdateRequest) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Whether the update changes the component's incoming graph edges. A binding
-/// change replaces the component: live input rebinding is a host decision
-/// (CW-94), never an in-place configuration update.
+/// Returns whether the update changes the component's incoming graph edges. A binding
+/// change replaces the component: live input rebinding is a host decision,
+/// never an in-place configuration update.
 pub fn inputs_changed(request: &UpdateRequest) -> bool {
     request.current.inputs != request.proposed.inputs
 }

@@ -27,6 +27,14 @@ unsafe impl Send for ExportedPlugin {}
 // SAFETY: as for `Send` above.
 unsafe impl Sync for ExportedPlugin {}
 impl ExportedPlugin {
+    /// Validates a plugin definition and builds its export tables.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the metadata is invalid or too large, the plugin
+    /// publishes an index provider (which cannot be loaded dynamically), the
+    /// data schemas cannot form a codec, or the configuration descriptions or
+    /// presentation do not match the factories.
     pub fn new(definition: PluginDefinition) -> anyhow::Result<Self> {
         definition.metadata.validate()?;
         anyhow::ensure!(
@@ -84,66 +92,88 @@ impl ExportedPlugin {
             }),
         })
     }
-    /// The worker threads of this plugin's I/O runtime, as resolved when it
+    /// Returns the worker threads of this plugin's I/O runtime, as resolved when it
     /// was exported; see [`crate::io_runtime`].
     pub fn io_workers(&self) -> std::num::NonZeroUsize {
         self.state.io.workers()
     }
+    /// Returns the plugin's metadata table.
     pub fn metadata(&self) -> *const abi::Metadata {
         &self.metadata
     }
+    /// Returns the configuration description table.
     pub fn configuration(&self) -> *const abi::configuration::ConfigurationMetadata {
         &self.configuration
     }
-    /// The optional presentation and build provenance (`info-v1`).
+    /// Returns the optional presentation and build provenance (`info-v1`).
     pub fn info(&self) -> *const abi::info::PluginInfo {
         &self.info
     }
+    /// Returns the reaction batching extension table.
     pub fn batching(&self) -> *const abi::batching::PluginBatching {
         &PLUGIN_BATCHING
     }
+    /// Returns the telemetry extension table.
     pub fn telemetry(&self) -> *const abi::telemetry::PluginTelemetry {
         &PLUGIN_TELEMETRY
     }
+    /// Returns the source recovery extension table.
     pub fn recovery(&self) -> *const abi::recovery::PluginRecovery {
         &PLUGIN_RECOVERY
     }
+    /// Returns the input position policy extension table.
     pub fn position_policy(&self) -> *const abi::position_policy::PluginPositionPolicy {
         &PLUGIN_POSITION_POLICY
     }
+    /// Returns the source schema extension table.
     pub fn source_schema(&self) -> *const abi::source_schema::PluginSourceSchema {
         &source_schema::EXTENSION
     }
+    /// Returns the output snapshot and replay extension table.
     pub fn output_reads(&self) -> *const abi::output_reads::PluginOutputReads {
         &output_reads::EXTENSION
     }
+    /// Returns the output follow extension table.
     pub fn output_follow(&self) -> *const abi::output_follow::PluginOutputFollow {
         &output_follow::EXTENSION
     }
+    /// Returns the instance management extension table.
     pub fn management(&self) -> *const abi::management::PluginManagement {
         &management::MANAGEMENT_V1
     }
+    /// Returns the activation credentials extension table.
     pub fn activation_credentials(
         &self,
     ) -> *const abi::activation_credentials::PluginActivationCredentials {
         &activation_credentials::EXTENSION
     }
+    /// Returns the bootstrap coordination extension table.
     pub fn bootstrap_coordination(
         &self,
     ) -> *const abi::bootstrap_coordination::PluginBootstrapCoordination {
         &bootstrap_coordination::EXTENSION
     }
+    /// Returns the bootstrap extension table.
     pub fn bootstrap(&self) -> *const abi::bootstrap::PluginBootstrap {
         &PLUGIN_BOOTSTRAP
     }
+    /// Returns the delivery reaction extension table.
     pub fn delivery_reaction(&self) -> *const abi::delivery_reaction::PluginDeliveryReaction {
         &PLUGIN_DELIVERY_REACTION
     }
+    /// Returns the provider extension table.
     pub fn providers(&self) -> *const abi::providers::PluginProviders {
         &providers::EXTENSION
     }
+    /// Writes a new plugin handle to `out`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `PROTOCOL` failure for a null `out`.
+    ///
     /// # Safety
-    /// out must be a writable, unowned PluginHandle. The caller must release the
+    ///
+    /// `out` must be a writable, unowned PluginHandle. The caller must release the
     /// returned handle only via its producer-side release callback.
     pub unsafe fn entry(&self, out: *mut abi::PluginHandle) -> Result<(), Failure> {
         require_output(out)?;

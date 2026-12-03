@@ -15,27 +15,44 @@ use crate::{
     wire,
 };
 
+/// Why an admission request failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AdmissionErrorKind {
+    /// Client admission is not enabled.
     NotEnabled,
+    /// The Host is busy; retry later.
     Busy,
+    /// The admission capability is closed.
     Closed,
+    /// The admission journal is full.
     CapacityExhausted,
+    /// The producer session is unknown, retired or foreign.
     SessionExpired,
+    /// The producer sequence is not the expected next number.
     Sequence,
+    /// The sequence is outside the retained receipt window.
     ReceiptExpired,
+    /// The sequence was already admitted with a different payload.
     PayloadConflict,
+    /// The producer still has unhandled subscriber obligations.
     PendingObligations,
+    /// An admission identifier exceeds 256 bytes.
     IdentifierTooLong,
+    /// Whether the input was admitted is unknown; check its receipt.
     AcceptanceUnknown,
+    /// Whether a session change took effect is unknown.
     MetadataUnknown,
+    /// The request was invalid.
     Invalid,
 }
 
+/// A failed admission request.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AdmissionError {
+    /// Why it failed.
     pub kind: AdmissionErrorKind,
+    /// A description of the failure.
     pub message: String,
 }
 
@@ -74,18 +91,25 @@ impl From<PipeError> for AdmissionError {
     }
 }
 
+/// The payload of a receipt request.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReceiptRequest {
+    /// The producer session.
     pub session: ProducerSession,
+    /// The producer sequence whose receipt is requested.
     pub sequence: u64,
 }
 
+/// The payload of an admission request.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AdmitRequest<'a> {
+    /// The producer session.
     pub session: ProducerSession,
+    /// The producer sequence of the input.
     pub sequence: u64,
+    /// The binary-encoded input envelope.
     #[serde(borrow, with = "serde_bytes")]
     pub envelope: std::borrow::Cow<'a, [u8]>,
     /// Waits for graph activation, mailbox and journal capacity instead of
@@ -126,6 +150,10 @@ impl Drop for RetainedAdmission {
     }
 }
 
+/// The Host's source admission service: how a source hands inputs to the
+/// graph, with producer sessions, sequences and receipts.
+///
+/// Clones share one bound capability and its bound on outstanding requests.
 #[derive(Clone)]
 pub struct HostAdmission {
     raw: Arc<RetainedAdmission>,
@@ -137,7 +165,15 @@ pub struct HostAdmission {
 }
 
 impl HostAdmission {
+    /// Binds the Host's admission table, retaining it. `codec` encodes the
+    /// admitted envelopes.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `PROTOCOL` failure for an invalid or incomplete table.
+    ///
     /// # Safety
+    ///
     /// The producer must obey the version-1 admission callback contract and
     /// remain callable until the retained capability is released.
     pub unsafe fn from_borrowed(
@@ -173,6 +209,7 @@ impl HostAdmission {
         })
     }
 
+    /// Returns the producer identity of the source's admitted output.
     pub fn identity(&self) -> &GraphProducerIdentity {
         &self.identity
     }
@@ -182,6 +219,12 @@ impl HostAdmission {
         self
     }
 
+    /// Reports the source's first fatal listener or worker failure to the Host.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`Failure`] for an empty reason or one longer than 4096 bytes,
+    /// or when the Host refuses the report.
     pub fn report_failure(&self, reason: &str) -> Result<(), Failure> {
         if reason.is_empty() || reason.len() > 4096 {
             return Err(Failure::protocol(
@@ -254,6 +297,12 @@ impl HostAdmission {
             .map_err(|error| after(error.to_string()))?
     }
 
+    /// Registers a producer session for a client.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`AdmissionError`]; with `MetadataUnknown`, whether the session
+    /// was registered is unknown.
     pub async fn register_producer(
         &self,
         producer: &ComponentId,
@@ -265,6 +314,12 @@ impl HostAdmission {
         )
         .await
     }
+    /// Retires a producer session.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`AdmissionError`]; with `MetadataUnknown`, whether the session
+    /// was retired is unknown.
     pub async fn retire_producer(&self, session: &ProducerSession) -> Result<(), AdmissionError> {
         self.call(
             abi::services::admission::RETIRE,
@@ -273,6 +328,13 @@ impl HostAdmission {
         )
         .await
     }
+    /// Returns a producer session's status: its next expected sequence and the
+    /// earliest retained receipt.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`AdmissionError`] for an expired session or a closed
+    /// capability.
     pub async fn producer_status(
         &self,
         session: &ProducerSession,
@@ -284,6 +346,12 @@ impl HostAdmission {
         )
         .await
     }
+    /// Returns the receipt of an earlier admission of a producer sequence.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`AdmissionError`] for an expired session or receipt, or a
+    /// closed capability.
     pub async fn admission_receipt(
         &self,
         session: &ProducerSession,

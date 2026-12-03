@@ -29,13 +29,13 @@ use drasi_contracts::{PluginIdentity, Schema};
 /// [`Factory::bootstrap_coordination`]) must be present exactly when declared;
 /// [`PluginDefinition::new`] refuses a library where they differ.
 pub trait Factory: Send + Sync + 'static {
-    /// The factory's declarations. Its `configuration` is the published
+    /// Returns the factory's declarations. Its `configuration` is the published
     /// contract of [`Factory::configuration`].
     fn metadata(&self) -> FactoryMetadata;
-    /// The component's configuration: every field with its type, meaning,
+    /// Returns the component's configuration: every field with its type, meaning,
     /// default and supported values. Pure and constant.
     fn configuration(&self) -> crate::config::Schema;
-    /// The declared capabilities and requirements of the component this
+    /// Returns the declared capabilities and requirements of the component this
     /// factory would construct from `request`: a plain function of its
     /// configuration, descriptor and the declared capabilities of its bound
     /// resources. No construction, I/O or external state. The Host forwards
@@ -50,22 +50,22 @@ pub trait Factory: Send + Sync + 'static {
     fn supports_query_instrumentation(&self) -> bool {
         false
     }
-    /// The factory planner, present exactly when `Capabilities::update_modes`
+    /// Returns the factory planner, present exactly when `Capabilities::update_modes`
     /// is nonempty.
     fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
         None
     }
-    /// Endpoint inspection for activation credentials, present exactly when
+    /// Returns the endpoint inspection for activation credentials, present exactly when
     /// `HostServices::activation_credentials` is declared.
     fn activation_credentials(&self) -> Option<&dyn ActivationCredentialEndpoint> {
         None
     }
-    /// The source/bootstrap coordinator constructor, present exactly when
+    /// Returns the source/bootstrap coordinator constructor, present exactly when
     /// `HostServices::bootstrap_coordination` is declared.
     fn bootstrap_coordination(&self) -> Option<&dyn SourceBootstrapCoordination> {
         None
     }
-    /// The single configuration-only constructor. `services` carries every
+    /// Creates the component: the single configuration-only constructor. `services` carries every
     /// Host service bound to this construction together; the SDK binds only
     /// services `Capabilities::services` declares and always binds the
     /// required ones. When `request.update_directive` is set, carry that
@@ -91,6 +91,11 @@ pub trait Factory: Send + Sync + 'static {
 /// changes the factory cannot safely describe. Core separately validates
 /// actual data boundaries.
 pub trait UpdatePlanner: Send + Sync {
+    /// Assesses a proposed configuration change for one component.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the request cannot be assessed.
     fn assess(
         &self,
         request: &crate::wire::UpdateRequest,
@@ -101,6 +106,12 @@ pub trait UpdatePlanner: Send + Sync {
 /// are acquired for: no provider lookup or network I/O. Must permit omitted
 /// literal auth because the Host binds an actual provider.
 pub trait ActivationCredentialEndpoint: Send + Sync {
+    /// Returns the endpoint that activation credentials are acquired for, read
+    /// from the request's configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the configuration does not name an endpoint.
     fn activation_credential_context(
         &self,
         request: &CreateRequest,
@@ -109,6 +120,11 @@ pub trait ActivationCredentialEndpoint: Send + Sync {
 
 /// Creates a source's bootstrap coordinator from its progress owners.
 pub trait SourceBootstrapCoordination: Send + Sync {
+    /// Creates the bootstrap coordinator of the source described by `request`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the coordinator cannot be created.
     fn create_bootstrap_coordinator(
         &self,
         request: &CreateRequest,
@@ -123,9 +139,13 @@ pub trait SourceBootstrapCoordination: Send + Sync {
 #[derive(Default)]
 #[non_exhaustive]
 pub struct ServiceBindings {
+    /// Source progress, for a source.
     pub source_progress: Option<crate::HostSourceProgress>,
+    /// Source admission, for a source that admits client inputs.
     pub admission: Option<crate::HostAdmission>,
+    /// Reads of other components' output snapshots.
     pub output_snapshots: Option<crate::HostOutputSnapshots>,
+    /// Indexed processing, for a transformer that declares it.
     pub processing: Option<crate::HostProcessing>,
     /// On-demand credentials from the bound identity resource.
     pub credentials: Option<crate::providers::identity::CredentialService>,
@@ -138,18 +158,22 @@ impl ServiceBindings {
     pub fn none() -> Self {
         Self::default()
     }
+    /// Sets the source progress service.
     pub fn with_source_progress(mut self, progress: crate::HostSourceProgress) -> Self {
         self.source_progress = Some(progress);
         self
     }
+    /// Sets the output snapshot read service.
     pub fn with_output_snapshots(mut self, snapshots: crate::HostOutputSnapshots) -> Self {
         self.output_snapshots = Some(snapshots);
         self
     }
+    /// Sets the indexed processing service.
     pub fn with_processing(mut self, processing: crate::HostProcessing) -> Self {
         self.processing = Some(processing);
         self
     }
+    /// Sets the on-demand credential service.
     pub fn with_credentials(
         mut self,
         credentials: crate::providers::identity::CredentialService,
@@ -157,11 +181,12 @@ impl ServiceBindings {
         self.credentials = Some(credentials);
         self
     }
+    /// Sets the component state service.
     pub fn with_state(mut self, state: crate::ComponentStateService) -> Self {
         self.state = Some(state);
         self
     }
-    /// The declared services this binding set uses.
+    /// Returns the declared services this binding set uses.
     pub(crate) fn check(
         &self,
         services: &crate::HostServices,
@@ -195,13 +220,22 @@ impl ServiceBindings {
     }
 }
 
+/// A constructed component, by kind.
 pub enum Component {
+    /// A source.
     Source(Box<dyn EnvelopeSource>),
+    /// A transformer.
     Transformer(Box<dyn Transformer>),
+    /// A transformer that commits its effects with its input's transaction.
     Transactional(Box<dyn TransactionalComponent>),
+    /// A reaction.
     Reaction(Box<dyn EnvelopeReaction>),
+    /// A reaction that reports delivery of each input.
     DeliveryReaction(Box<dyn crate::PluginDeliveryReaction>),
+    /// A delivery reaction that commits its effects with its input's
+    /// transaction.
     TransactionalDeliveryReaction(Box<dyn crate::PluginTransactionalDeliveryReaction>),
+    /// A service.
     Service(Box<dyn PluginService>),
 }
 impl Component {
@@ -243,8 +277,12 @@ impl Component {
     }
 }
 
+/// What [`Factory::create`] returns: the component and its optional control
+/// handler.
 pub struct CreatedComponent {
+    /// The component.
     pub component: Component,
+    /// The handler of the control messages it receives, if any.
     pub control_handler: Option<Arc<dyn PluginControlHandler>>,
 }
 impl From<Component> for CreatedComponent {
@@ -256,6 +294,10 @@ impl From<Component> for CreatedComponent {
     }
 }
 
+/// Everything a plugin library publishes: its identity, component factories,
+/// data schemas, bootstrap and provider factories, and presentation.
+///
+/// Export it with [`export_plugin!`](crate::export_plugin).
 pub struct PluginDefinition {
     pub(crate) metadata: PluginMetadata,
     pub(crate) factories: Vec<Arc<dyn Factory>>,
@@ -269,6 +311,15 @@ pub struct PluginDefinition {
     pub(crate) info: crate::metadata::info::PluginInfo,
 }
 impl PluginDefinition {
+    /// Creates a library of component factories.
+    ///
+    /// `id` and `version` identify the plugin; `schemas` are the data schemas
+    /// the factories' components use.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when there are no factories, a factory's declarations
+    /// are invalid or conflict, or two factories share an identity.
     pub fn new(
         id: impl Into<Arc<str>>,
         version: impl Into<Arc<str>>,
@@ -278,7 +329,7 @@ impl PluginDefinition {
         Self::new_with_bootstrap(id, version, factories, Vec::new(), schemas)
     }
 
-    /// Construct a complete library, including bootstrap-only libraries without
+    /// Constructs a complete library, including bootstrap-only libraries without
     /// a dummy processing component.
     pub fn new_with_bootstrap(
         id: impl Into<Arc<str>>,
@@ -294,7 +345,7 @@ impl PluginDefinition {
         Self::build(id, version, factories, schemas)?.with_bootstrap_factories(bootstrap_factories)
     }
 
-    /// Construct a library that only publishes provider factories (secret
+    /// Constructs a library that only publishes provider factories (secret
     /// stores, identity providers or in-process index providers).
     pub fn new_with_providers(
         id: impl Into<Arc<str>>,
@@ -398,6 +449,14 @@ impl PluginDefinition {
             info: crate::metadata::info::PluginInfo::default(),
         })
     }
+    /// Publishes bootstrap factories, replacing any published before. Each
+    /// declaration is validated with this plugin's provenance.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the library would publish no factories at all, a
+    /// declaration is invalid or names another plugin, or two bootstrap
+    /// factories share an identity.
     pub fn with_bootstrap_factories(
         mut self,
         factories: Vec<Arc<dyn crate::BootstrapFactory>>,
@@ -437,7 +496,7 @@ impl PluginDefinition {
         Ok(self)
     }
 
-    /// Publish provider factories, replacing any published before. Each
+    /// Publishes provider factories, replacing any published before. Each
     /// declaration is validated with this plugin's provenance; identities are
     /// unique within the plugin.
     pub fn with_providers(
@@ -491,7 +550,7 @@ impl PluginDefinition {
         Ok(self)
     }
 
-    /// Request this many worker threads for the plugin's own I/O runtime
+    /// Requests this many worker threads for the plugin's own I/O runtime
     /// (default [`crate::io_runtime::DEFAULT_IO_WORKERS`]). The
     /// `DRASI_PLUGIN_WORKERS` variables override it; see [`crate::io_runtime`].
     /// Refuses more than [`crate::io_runtime::MAX_IO_WORKERS`].
@@ -505,23 +564,23 @@ impl PluginDefinition {
         Ok(self)
     }
 
-    /// The plugin's identity and component factory declarations.
+    /// Returns the plugin's identity and component factory declarations.
     pub fn metadata(&self) -> &PluginMetadata {
         &self.metadata
     }
 
-    /// The published provider declarations, in registration order.
+    /// Returns the published provider declarations, in registration order.
     pub fn provider_metadata(&self) -> &[crate::metadata::ProviderFactoryMetadata] {
         &self.provider_metadata
     }
 
-    /// The presentation and build provenance published through the optional
+    /// Returns the presentation and build provenance published through the optional
     /// `info-v1` extension.
     pub fn info(&self) -> &crate::metadata::info::PluginInfo {
         &self.info
     }
 
-    /// Set the plugin's presentation (display name, description, icon).
+    /// Sets the plugin's presentation (display name, description, icon).
     pub fn with_presentation(
         mut self,
         presentation: crate::metadata::info::Presentation,
@@ -531,7 +590,7 @@ impl PluginDefinition {
         Ok(self)
     }
 
-    /// Set or replace the presentation of one declared component, bootstrap or
+    /// Sets or replaces the presentation of one declared component, bootstrap or
     /// provider factory, selected by its unambiguous implementation name or
     /// its implementation identity. Declare the factory first.
     pub fn with_factory_presentation(
@@ -546,7 +605,7 @@ impl PluginDefinition {
         Ok(self)
     }
 
-    /// Replace the build provenance (by default, the SDK build's own).
+    /// Replaces the build provenance (by default, the SDK build's own).
     pub fn with_build_info(
         mut self,
         build: crate::metadata::info::BuildInfo,
@@ -576,14 +635,14 @@ impl PluginDefinition {
             )
     }
 
-    /// Whether the definition publishes nothing that crosses the ABI.
+    /// Returns whether the definition publishes nothing that crosses the ABI.
     pub fn is_empty(&self) -> bool {
         self.factories.is_empty()
             && self.bootstrap_factories.is_empty()
             && self.providers.is_empty()
     }
 
-    /// Take out the in-process index providers, with their declarations, so a
+    /// Takes out the in-process index providers, with their declarations, so a
     /// Host can link them directly; the rest of the definition stays
     /// exportable. Hosts call this before `ExportedPlugin::new`.
     #[cfg(feature = "indexes")]
@@ -623,8 +682,8 @@ impl PluginDefinition {
     }
 }
 
-/// The factory-level implementations a declaration requires must be present
-/// exactly when declared, so a library claiming a capability it does not
+/// Checks that the factory-level implementations a declaration requires are
+/// present exactly when declared, so a library claiming a capability it does not
 /// implement is refused when it is defined, not at first construction.
 fn validate_declared_implementations(
     factory: &dyn Factory,

@@ -79,7 +79,7 @@ pub(super) struct ReadBinding {
     transfer_count: AtomicUsize,
 }
 
-/// Validate the constructed component's actual registrations against its
+/// Validates the constructed component's actual registrations against its
 /// declared metadata. Returns no binding when nothing is registered.
 pub(super) fn capture(
     metadata: &FactoryMetadata,
@@ -236,7 +236,7 @@ fn describe_queries(readers: &OutputReaders) -> BTreeMap<PortId, QueryDescriptio
         .collect()
 }
 
-/// Prepare new descriptions without publishing a partial or invalid update.
+/// Prepares new descriptions without publishing a partial or invalid update.
 /// The existing binding and provider Arcs remain the owners of all read handles.
 pub(super) fn updated_queries(
     metadata: &FactoryMetadata,
@@ -405,7 +405,8 @@ impl ReadBinding {
         })
     }
 
-    /// A lease never survives its activation: its provider retention is released
+    /// Closes the activation's leases. A lease never survives its activation: its
+    /// provider retention is released
     /// here, not when the holder eventually releases the handle.
     fn close_leases(&self) {
         let leases = std::mem::take(&mut *self.lock_to_fence(&self.leases));
@@ -428,7 +429,7 @@ impl ReadBinding {
         self.claim_generation(None)
     }
 
-    /// A lease request must belong to the activation that opened the lease. An
+    /// Checks that a lease request belongs to the activation that opened the lease. An
     /// inactive or restarted component retires it rather than reporting not-ready.
     pub(super) fn claim_generation(
         self: &Arc<Self>,
@@ -654,7 +655,7 @@ pub(super) fn snapshot_reply(
     }
 }
 
-/// The encoded successful snapshot reply, or the explicit limit that it exceeds.
+/// Returns the encoded successful snapshot reply, or the explicit limit that it exceeds.
 pub(super) fn encode_snapshot(
     snapshot: &OutputSnapshot,
 ) -> Result<Result<Vec<u8>, String>, Failure> {
@@ -1118,7 +1119,7 @@ fn decode_cursor(bytes: &[u8]) -> Result<OutputCursor, Failure> {
         .map_err(|error| invalid(error.to_string()))
 }
 
-/// Encode within the negotiated bound. An oversized answer is an explicit limit
+/// Encodes within the negotiated bound. An oversized answer is an explicit limit
 /// outcome, never a truncated one.
 pub(super) fn finish<T: Serialize>(outcome: Outcome<T>) -> Result<Vec<u8>, Failure> {
     match encode_bounded_messagepack(&outcome, abi::output_reads::MAX_READ_BYTES) {
@@ -1235,7 +1236,7 @@ unsafe extern "C" fn request(
     })
 }
 
-/// A replay read decoded without its cursor; decoding requires one, so this
+/// Returns the error for a replay read decoded without its cursor; decoding requires one, so this
 /// is a protocol failure rather than a panic.
 fn missing_cursor() -> OutputReadError {
     OutputReadError::invalid("a replay read requires its cursor")

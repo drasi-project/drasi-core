@@ -66,7 +66,7 @@ pub(super) async fn begin(processing: &HostProcessing) -> Result<()> {
         .await
 }
 
-/// Mark a new input as being evaluated. Returns whether it is a duplicate.
+/// Marks a new input as being evaluated. Returns whether it is a duplicate.
 pub(super) async fn begin_input<L: TransformerLogic>(
     processing: &HostProcessing,
     logic: Arc<L>,

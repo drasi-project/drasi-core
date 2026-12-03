@@ -17,20 +17,30 @@ use crate::{
     transport::{checked_table, take_reply, take_status, Failure, OperationFuture},
 };
 
+/// The recovery facts of a constructed source, reported to the Host.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InstanceRecovery {
+    /// The durability of the source's replay retention, if it retains any.
     pub retention: Option<StorageDurability>,
 }
 
+/// The owner of a source progress table, as the Host describes it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProgressIdentity {
+    /// The graph's identifier.
     pub graph_id: String,
+    /// The source's identifier.
     pub component_id: ComponentId,
 }
 
 impl ProgressIdentity {
+    /// Checks the identity.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid graph identifier.
     pub fn validate(&self) -> anyhow::Result<()> {
         drasi_contracts::validate_identifier("graph", &self.graph_id)?;
         Ok(())
@@ -76,7 +86,7 @@ impl Key {
     }
 }
 
-/// The bytes a key's names take in a progress frame.
+/// Returns the bytes a key's names take in a progress frame.
 fn key_bytes(key: &SourceProgressKey) -> usize {
     match key {
         SourceProgressKey::Source(source) => source.as_str().len(),
@@ -115,14 +125,29 @@ struct Snapshot {
     failure: Option<String>,
 }
 
+/// Encodes a progress frame as bounded MessagePack.
+///
+/// # Errors
+///
+/// Returns an error when the value cannot be encoded or is too large.
 pub fn encode<T: Serialize>(value: &T) -> anyhow::Result<Vec<u8>> {
     Ok(encode_bounded_messagepack(value, MAX_PROGRESS_BYTES)?)
 }
 
+/// Decodes a progress frame written by [`encode`].
+///
+/// # Errors
+///
+/// Returns an error for malformed or oversized bytes.
 pub fn decode<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> anyhow::Result<T> {
     Ok(decode_bounded_messagepack(bytes, MAX_PROGRESS_BYTES)?)
 }
 
+/// Encodes a source progress snapshot.
+///
+/// # Errors
+///
+/// Returns an error when the snapshot has too many entries or is too large.
 pub fn encode_snapshot(snapshot: &SourceProgressSnapshot) -> anyhow::Result<Vec<u8>> {
     anyhow::ensure!(
         snapshot.checkpoints.len() + snapshot.transport_sequences.len() <= MAX_PROGRESS_ENTRIES,
@@ -182,6 +207,12 @@ pub fn encode_snapshot(snapshot: &SourceProgressSnapshot) -> anyhow::Result<Vec<
     })
 }
 
+/// Decodes a source progress snapshot written by [`encode_snapshot`].
+///
+/// # Errors
+///
+/// Returns an error for malformed or oversized bytes, too many entries or an
+/// invalid key.
 pub fn decode_snapshot(bytes: &[u8]) -> anyhow::Result<Arc<SourceProgressSnapshot>> {
     let snapshot: Snapshot = decode(bytes)?;
     anyhow::ensure!(
@@ -255,11 +286,22 @@ impl Drop for Provider {
     }
 }
 
+/// The Host's source progress service: the saved positions a source resumes
+/// from and the progress it records.
+///
+/// Clones share one bound capability.
 #[derive(Clone)]
 pub struct HostSourceProgress(Arc<Provider>);
 
 impl HostSourceProgress {
+    /// Binds the Host's source progress table, retaining it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid or incomplete table.
+    ///
     /// # Safety
+    ///
     /// The producer must obey recovery-v1 and remain callable until release.
     pub unsafe fn from_borrowed(raw: *const SourceProgress) -> anyhow::Result<Self> {
         // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
@@ -278,6 +320,7 @@ impl HostSourceProgress {
         Ok(Self(Arc::new(Provider { raw, identity })))
     }
 
+    /// Returns a reader of the source's progress.
     pub fn reader(&self) -> SourceProgressView {
         SourceProgressView::new(self.0.clone())
     }

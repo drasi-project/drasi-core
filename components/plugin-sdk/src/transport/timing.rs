@@ -19,6 +19,11 @@ struct Context {
     output: Option<HandledBranchOutput>,
 }
 
+/// Encodes an execution context's trace and handled-branch timing.
+///
+/// # Errors
+///
+/// Returns an error when the context is too large.
 pub fn encode_context(context: &ExecutionContext) -> anyhow::Result<Vec<u8>> {
     let token = context
         .handled_branch()
@@ -39,6 +44,12 @@ pub fn encode_context(context: &ExecutionContext) -> anyhow::Result<Vec<u8>> {
     )?)
 }
 
+/// Decodes a context written by [`encode_context`], resolving its handled
+/// branch through `transport`.
+///
+/// # Errors
+///
+/// Returns an error for malformed bytes or an inconsistent context.
 pub fn decode_context(
     bytes: &[u8],
     transport: &dyn HandledBranchTransport,
@@ -104,6 +115,11 @@ struct Reply {
     payload: ByteBuf,
 }
 
+/// Wraps a request payload with timing contexts.
+///
+/// # Errors
+///
+/// Returns an error for too many inputs or a context that cannot be encoded.
 pub fn encode_request(
     operation: &ExecutionContext,
     inputs: &[ExecutionContext],
@@ -168,6 +184,11 @@ pub(crate) fn encode_reply(
     Ok(bytes)
 }
 
+/// Decodes a reply written with timing contexts.
+///
+/// # Errors
+///
+/// Returns an error for malformed bytes or an invalid context.
 pub fn decode_reply(
     bytes: &[u8],
     transport: &dyn HandledBranchTransport,

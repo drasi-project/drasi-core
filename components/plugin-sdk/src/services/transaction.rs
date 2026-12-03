@@ -13,13 +13,23 @@ use drasi_core_types::models::{Element, ElementReference, ElementValue};
 use serde::{de::DeserializeOwned, Serialize};
 use std::sync::Arc;
 
-/// Native opt-in to the existing TransactionTransformer's participant semantics.
+/// A transformer that runs inside its input's transaction.
+///
 /// Only configuration/caches belong on self. State belongs in the borrowed step
 /// context; no I/O workers, external effects or commit operation are permitted.
 #[async_trait]
 pub trait TransactionalComponent: Transformer {
+    /// Returns the schema of the envelopes the component receives.
     fn transaction_input_schema(&self) -> Arc<Schema>;
+    /// Returns the schema of the envelopes the component emits.
     fn transaction_output_schema(&self) -> Arc<Schema>;
+    /// Transforms one input inside its transaction, keeping state only through
+    /// `context`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the input cannot be processed; the transaction
+    /// then fails.
     async fn transform_in_transaction(
         &self,
         input: ChangeEnvelope,
@@ -104,6 +114,7 @@ impl<'a> HostTransactionContext<'a> {
             codec,
         }
     }
+    /// Returns the identifier of the step being invoked.
     pub fn step_id(&self) -> &ComponentId {
         self.step
     }
@@ -114,15 +125,35 @@ impl<'a> HostTransactionContext<'a> {
     ) -> anyhow::Result<O> {
         self.transaction.call(code, input).await
     }
+    /// Returns the component's value for `key`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the Host refuses the request.
     pub async fn get(&self, key: &str) -> anyhow::Result<Option<ElementValue>> {
         self.call(abi::transaction::GET, &key).await
     }
+    /// Writes the component's value for `key`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the Host refuses the request.
     pub async fn put(&self, key: &str, value: ElementValue) -> anyhow::Result<()> {
         self.call(abi::transaction::PUT, &(key, value)).await
     }
+    /// Removes the component's value for `key`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the Host refuses the request.
     pub async fn remove(&self, key: &str) -> anyhow::Result<()> {
         self.call(abi::transaction::REMOVE, &key).await
     }
+    /// Returns the element `reference` names.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the Host refuses the request.
     pub async fn get_element(
         &self,
         reference: &ElementReference,
@@ -130,13 +161,23 @@ impl<'a> HostTransactionContext<'a> {
         let value: Option<Element> = self.call(abi::transaction::GET_ELEMENT, reference).await?;
         Ok(value.map(Arc::new))
     }
+    /// Writes an element.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the Host refuses the request.
     pub async fn put_element(&self, element: &Element) -> anyhow::Result<()> {
         self.call(abi::transaction::PUT_ELEMENT, element).await
     }
+    /// Removes the element `reference` names.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the Host refuses the request.
     pub async fn remove_element(&self, reference: &ElementReference) -> anyhow::Result<()> {
         self.call(abi::transaction::REMOVE_ELEMENT, reference).await
     }
-    /// Assign the host step's authoritative intermediate identity and preserve
+    /// Assigns the host step's authoritative intermediate identity and preserves
     /// annotations/lineage. Final publication/commit remains container-owned.
     pub async fn derive(
         &self,
@@ -146,7 +187,7 @@ impl<'a> HostTransactionContext<'a> {
         self.derive_with_control(input, changes, None).await
     }
 
-    /// Emit an explicit control with the new data, rather than inheriting an input control.
+    /// Emits an explicit control with the new data, rather than inheriting an input control.
     /// The input's ordering policy is retained.
     pub async fn derive_with_control(
         &self,
@@ -158,7 +199,7 @@ impl<'a> HostTransactionContext<'a> {
             .await
     }
 
-    /// Emit new data with an explicitly chosen ordering policy. `ProducerSequence`
+    /// Emits new data with an explicitly chosen ordering policy. `ProducerSequence`
     /// must only be chosen when the receiver has validated the producer's order.
     pub async fn derive_with_ordering(
         &self,

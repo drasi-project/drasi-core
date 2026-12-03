@@ -30,7 +30,7 @@ fn reconstruction(request: &CreateRequest) -> ComponentUpdatePlan {
     }
 }
 
-/// The plan for an update, given whether the implementation can apply its
+/// Returns the plan for an update, given whether the implementation can apply its
 /// configuration change to the running transformer (`in_place`). An in-place
 /// update keeps the state, so it may only increase output retention.
 /// Otherwise the transformer is reconstructed: it initializes from upstream
@@ -55,7 +55,7 @@ pub fn update_plan(request: &UpdateRequest, in_place: bool) -> Result<ComponentU
     })
 }
 
-/// Refuse a reconstruction directive whose data policy disagrees with the
+/// Refuses a reconstruction directive whose data policy disagrees with the
 /// configured startup: a bootstrap, or an empty start.
 pub fn validate_reconstruction(request: &CreateRequest) -> Result<()> {
     if let Some(directive) = &request.update_directive {

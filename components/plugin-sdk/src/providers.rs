@@ -24,13 +24,22 @@ use std::{fmt, sync::Arc};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProviderScope {
+    /// The owning DrasiLib instance.
     pub instance: String,
+    /// The graph, for a graph-owned resource.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graph: Option<String>,
+    /// The resource or Host instance name.
     pub resource: String,
 }
 
 impl ProviderScope {
+    /// Checks that every name is nonempty, at most 1024 bytes and free of control
+    /// characters.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the invalid part.
     pub fn validate(&self) -> anyhow::Result<()> {
         for (name, value) in [
             ("instance", Some(&self.instance)),
@@ -56,9 +65,13 @@ impl ProviderScope {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProviderCreateRequest {
+    /// The implementation to construct.
     pub implementation: ImplementationIdentity,
+    /// The version of the configuration schema.
     pub configuration_version: u32,
+    /// The resolved configuration.
     pub configuration: serde_json::Value,
+    /// Where the provider is constructed.
     pub scope: ProviderScope,
 }
 
@@ -74,8 +87,13 @@ impl fmt::Debug for ProviderCreateRequest {
 }
 
 impl ProviderCreateRequest {
-    /// The request targets the factory's identity and configuration version,
-    /// and its configuration satisfies the published schema and details.
+    /// Checks that the request targets the factory's identity and
+    /// configuration version, and that its configuration satisfies the
+    /// published schema and details.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error describing the first mismatch.
     pub fn validate(&self, metadata: &ProviderFactoryMetadata) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.implementation.name == metadata.implementation.name
@@ -104,13 +122,18 @@ impl ProviderCreateRequest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ProviderErrorReason {
+    /// The requested item does not exist.
     NotFound,
+    /// Access was refused.
     Denied,
+    /// The request was malformed or out of bounds.
     Invalid,
+    /// The backing system is unavailable; retryable.
     Unavailable,
 }
 
 impl ProviderErrorReason {
+    /// Returns the reason as its wire name.
     pub fn as_str(self) -> &'static str {
         use crate::abi::providers::reason;
         match self {
@@ -120,6 +143,7 @@ impl ProviderErrorReason {
             Self::Unavailable => reason::UNAVAILABLE,
         }
     }
+    /// Parses a reason's wire name.
     pub fn parse(value: &str) -> Option<Self> {
         use crate::abi::providers::reason;
         Some(match value {
@@ -130,6 +154,7 @@ impl ProviderErrorReason {
             _ => return None,
         })
     }
+    /// Returns whether the reason is retryable (only `Unavailable`).
     pub fn is_retryable(self) -> bool {
         self == Self::Unavailable
     }
@@ -145,34 +170,42 @@ impl fmt::Display for ProviderErrorReason {
 /// material; hosts log it only at debug level.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProviderError {
+    /// Why the request failed.
     pub reason: ProviderErrorReason,
+    /// A message without secret material.
     pub message: String,
 }
 
 impl ProviderError {
+    /// Returns an error of a reason and message.
     pub fn new(reason: ProviderErrorReason, message: impl Into<String>) -> Self {
         Self {
             reason,
             message: message.into(),
         }
     }
+    /// Returns a [`NotFound`](ProviderErrorReason::NotFound) error.
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::new(ProviderErrorReason::NotFound, message)
     }
+    /// Returns a [`Denied`](ProviderErrorReason::Denied) error.
     pub fn denied(message: impl Into<String>) -> Self {
         Self::new(ProviderErrorReason::Denied, message)
     }
+    /// Returns an [`Invalid`](ProviderErrorReason::Invalid) error.
     pub fn invalid(message: impl Into<String>) -> Self {
         Self::new(ProviderErrorReason::Invalid, message)
     }
+    /// Returns an [`Unavailable`](ProviderErrorReason::Unavailable) error.
     pub fn unavailable(message: impl Into<String>) -> Self {
         Self::new(ProviderErrorReason::Unavailable, message)
     }
+    /// Returns whether the error is retryable.
     pub fn is_retryable(&self) -> bool {
         self.reason.is_retryable()
     }
 
-    /// The transport failure carrying this error across the ABI.
+    /// Returns the transport failure carrying this error across the ABI.
     pub fn into_failure(self) -> crate::transport::Failure {
         let failure = crate::transport::Failure::failed(bounded_message(&self.message))
             .with_data(serde_json::json!({"reason": self.reason.as_str()}));
@@ -183,7 +216,7 @@ impl ProviderError {
         }
     }
 
-    /// The provider error a transport failure carries, if any.
+    /// Returns the provider error a transport failure carries, if any.
     pub fn from_failure(failure: &crate::transport::Failure) -> Option<Self> {
         let reason = failure
             .data
@@ -221,7 +254,9 @@ impl std::error::Error for ProviderError {}
 #[cfg(feature = "indexes")]
 #[derive(Debug, Clone)]
 pub struct IndexProviderRequest {
+    /// The construction request.
     pub request: ProviderCreateRequest,
+    /// The Host's storage directory for this provider, if it has one.
     pub storage_root: Option<std::path::PathBuf>,
 }
 
@@ -233,11 +268,17 @@ pub struct IndexProviderRequest {
 #[cfg(feature = "indexes")]
 #[async_trait::async_trait]
 pub trait IndexProviderFactory: Send + Sync + 'static {
+    /// Returns the factory's metadata, category `index`.
     fn metadata(&self) -> ProviderFactoryMetadata;
-    /// Pure validation beyond the published schema. No I/O.
+    /// Validates a request beyond the published schema; pure, no I/O.
     fn validate(&self, _request: &IndexProviderRequest) -> anyhow::Result<()> {
         Ok(())
     }
+    /// Creates an index provider.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the provider cannot be constructed.
     async fn create(
         &self,
         request: &IndexProviderRequest,
@@ -247,13 +288,17 @@ pub trait IndexProviderFactory: Send + Sync + 'static {
 /// One provider factory of a plugin definition.
 #[derive(Clone)]
 pub enum ProviderFactory {
+    /// A secret store factory.
     SecretStore(Arc<dyn crate::providers::secret_store::SecretStoreFactory>),
+    /// An identity provider factory.
     Identity(Arc<dyn crate::providers::identity::IdentityProviderFactory>),
+    /// An in-process index provider factory.
     #[cfg(feature = "indexes")]
     Indexes(Arc<dyn IndexProviderFactory>),
 }
 
 impl ProviderFactory {
+    /// Returns the factory's metadata.
     pub fn metadata(&self) -> ProviderFactoryMetadata {
         match self {
             Self::SecretStore(factory) => factory.metadata(),
@@ -262,6 +307,7 @@ impl ProviderFactory {
             Self::Indexes(factory) => factory.metadata(),
         }
     }
+    /// Returns the factory's provider category.
     pub fn category(&self) -> crate::metadata::ProviderCategory {
         use crate::metadata::ProviderCategory;
         match self {
@@ -292,22 +338,22 @@ pub(crate) fn decode<'de, T: Deserialize<'de>>(
     Ok(drasi_contracts::decode_bounded_messagepack(bytes, limit)?)
 }
 
-/// Encode a provider creation request for the providers extension.
+/// Encodes a provider creation request for the providers extension.
 pub fn encode_create_request(request: &ProviderCreateRequest) -> anyhow::Result<Vec<u8>> {
     encode(request, crate::abi::providers::MAX_CREATE_BYTES)
 }
 
-/// Decode a provider creation request of the providers extension.
+/// Decodes a provider creation request of the providers extension.
 pub fn decode_create_request(bytes: &[u8]) -> anyhow::Result<ProviderCreateRequest> {
     decode(bytes, crate::abi::providers::MAX_CREATE_BYTES)
 }
 
-/// Encode provider factory metadata for the providers extension.
+/// Encodes provider factory metadata for the providers extension.
 pub fn encode_metadata(metadata: &[ProviderFactoryMetadata]) -> anyhow::Result<Vec<u8>> {
     encode(&metadata, crate::abi::MAX_METADATA_BYTES)
 }
 
-/// Decode provider factory metadata of the providers extension.
+/// Decodes provider factory metadata of the providers extension.
 pub fn decode_metadata(bytes: &[u8]) -> anyhow::Result<Vec<ProviderFactoryMetadata>> {
     decode(bytes, crate::abi::MAX_METADATA_BYTES)
 }

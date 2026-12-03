@@ -32,7 +32,7 @@ pub struct ProviderUnderTest {
 unsafe impl Send for ProviderUnderTest {}
 
 impl ProviderUnderTest {
-    /// Export `definition`, then validate and create its provider `kind` with
+    /// Exports `definition`, then validates and creates its provider `kind` with
     /// `configuration` through the providers extension. OPEN is not run.
     pub fn create(definition: PluginDefinition, kind: &str, configuration: Value) -> Result<Self> {
         let export = ExportedPlugin::new(definition)?;
@@ -91,11 +91,12 @@ impl ProviderUnderTest {
         })
     }
 
+    /// Returns the provider factory's metadata.
     pub fn metadata(&self) -> &ProviderFactoryMetadata {
         &self.metadata
     }
 
-    /// Begin one operation without awaiting it.
+    /// Begins one operation without awaiting it.
     pub fn begin(&self, code: u32, payload: &[u8]) -> Result<OperationFuture, Failure> {
         // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
         // unaligned pointers and reads only the header until it matches.
@@ -116,18 +117,38 @@ impl ProviderUnderTest {
         }
     }
 
+    /// Runs one operation and returns its reply.
+    ///
+    /// # Errors
+    ///
+    /// Returns the provider's failure.
     pub async fn call(&self, code: u32, payload: &[u8]) -> Result<Vec<u8>, Failure> {
         Ok(self.begin(code, payload)?.await?.to_vec())
     }
 
+    /// Opens the provider.
+    ///
+    /// # Errors
+    ///
+    /// Returns the provider's failure.
     pub async fn open(&self) -> Result<(), Failure> {
         self.call(operation::OPEN, &[]).await.map(|_| ())
     }
 
+    /// Closes the provider.
+    ///
+    /// # Errors
+    ///
+    /// Returns the provider's failure.
     pub async fn close(&self) -> Result<(), Failure> {
         self.call(operation::CLOSE, &[]).await.map(|_| ())
     }
 
+    /// Asks a secret store for the secret `name`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the provider's failure, or a failure for an invalid name or reply.
     pub async fn secret(&self, name: &str) -> Result<crate::SecretValue, Failure> {
         let payload =
             crate::providers::secret_store::encode_request(name).map_err(Failure::from)?;
@@ -135,6 +156,12 @@ impl ProviderUnderTest {
         crate::providers::secret_store::decode_reply(&reply).map_err(Failure::from)
     }
 
+    /// Asks an identity provider for credentials.
+    ///
+    /// # Errors
+    ///
+    /// Returns the provider's failure, or a failure for an invalid request or
+    /// reply.
     pub async fn credentials(&self, request: &CredentialRequest) -> Result<Credentials, Failure> {
         let payload = crate::providers::identity::encode_request(request).map_err(Failure::from)?;
         let reply = self.call(operation::REQUEST, &payload).await?;
@@ -192,7 +219,7 @@ fn reason(failure: &Failure) -> Option<ProviderErrorReason> {
     ProviderError::from_failure(failure).map(|error| error.reason)
 }
 
-/// Run the secret-store scenarios every store must pass: each case resolves
+/// Runs the secret-store scenarios every store must pass: each case resolves
 /// to its expected value or fails `notFound` (`None`), invalid names are
 /// refused, concurrency is bounded by the declaration, failures never carry
 /// a resolved value, and CLOSE ends every later request with CLOSED.
@@ -292,7 +319,7 @@ pub async fn secret_store_conformance(
     Ok(())
 }
 
-/// Run the identity scenarios every provider must pass for `request`: the
+/// Runs the identity scenarios every provider must pass for `request`: the
 /// credentials are bounded and redacted, oversized requests are refused and
 /// CLOSE ends every later request with CLOSED. Returns the credentials.
 pub async fn identity_conformance(

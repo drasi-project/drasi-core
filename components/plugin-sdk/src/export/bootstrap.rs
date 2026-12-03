@@ -13,7 +13,7 @@ pub(super) unsafe extern "C" fn bootstrap_factories(state: *mut c_void) -> Reply
         crate::bootstrap::encode(&state.definition.bootstrap_metadata).map_err(Failure::from)
     })
 }
-/// The factory's declared output for one configuration, validated against
+/// Returns the factory's declared output for one configuration, validated against
 /// its metadata before the host sees it.
 pub(crate) fn bootstrap_description(
     factory: &dyn crate::BootstrapFactory,

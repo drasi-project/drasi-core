@@ -1,6 +1,11 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+//! The wire frames of a source's input position policy (see
+//! [`InputPositionPolicy`]), which a component reports through the
+//! position policy extension so the Host can order positions without
+//! calling into the source's processing.
+
 use std::{
     ffi::c_void,
     panic::{catch_unwind, AssertUnwindSafe},
@@ -29,13 +34,24 @@ const _: () = assert!(MAX_POSITION_BYTES == MAX_SOURCE_POSITION_BYTES);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PositionPolicyDeclaration {
+    /// Whether the instance has a position policy.
     pub position_policy: bool,
 }
 
+/// Encodes a position policy frame as bounded MessagePack.
+///
+/// # Errors
+///
+/// Returns an error when the value cannot be encoded or is too large.
 pub fn encode<T: Serialize>(value: &T) -> anyhow::Result<Vec<u8>> {
     Ok(encode_bounded_messagepack(value, MAX_DECLARATION_BYTES)?)
 }
 
+/// Decodes a position policy frame written by [`encode`].
+///
+/// # Errors
+///
+/// Returns an error for malformed or oversized bytes.
 pub fn decode<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> anyhow::Result<T> {
     Ok(decode_bounded_messagepack(bytes, MAX_DECLARATION_BYTES)?)
 }
@@ -46,6 +62,11 @@ struct Identity {
     key: Key,
 }
 
+/// Encodes the key of an ordering rule.
+///
+/// # Errors
+///
+/// Returns an error for a path key or a name that is too long.
 pub fn encode_key(key: &SourceProgressKey) -> anyhow::Result<Vec<u8>> {
     let name = match key {
         SourceProgressKey::Source(source) => source.as_str(),
@@ -64,6 +85,11 @@ pub fn encode_key(key: &SourceProgressKey) -> anyhow::Result<Vec<u8>> {
     })
 }
 
+/// Decodes a key written by [`encode_key`].
+///
+/// # Errors
+///
+/// Returns an error for malformed bytes or an invalid key.
 pub fn decode_key(bytes: &[u8]) -> anyhow::Result<SourceProgressKey> {
     let identity: Identity = decode(bytes)?;
     identity.key.into_key()

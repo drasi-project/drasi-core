@@ -19,14 +19,24 @@ use std::{
     },
 };
 
+/// How a delivery reaction makes its effects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DeliveryReactionMode {
+    /// Through external effects ([`PluginDeliveryReaction`]).
     External,
+    /// Only through the Host's transaction ([`PluginTransactionalDeliveryReaction`]).
     Transactional,
 }
 
 impl DeliveryReactionMode {
+    /// Checks that a factory's declarations allow this mode.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error unless the factory declares a reaction with `Handled`
+    /// completion and no snapshot inputs, or, for `Transactional`, when it also
+    /// declares control or readiness.
     pub fn validate_factory(self, metadata: &crate::FactoryMetadata) -> anyhow::Result<()> {
         anyhow::ensure!(
             metadata.role == drasi_contracts::ComponentRole::Reaction
@@ -43,19 +53,33 @@ impl DeliveryReactionMode {
     }
 }
 
+/// A constructed reaction's delivery mode, as reported to the Host.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FactoryDeliveryReaction {
+    /// The mode, or `None` for an ordinary reaction.
     pub mode: Option<DeliveryReactionMode>,
 }
 
+/// A reaction that reports the delivery of each operation of its input
+/// batches through [`DeliveryHandler`].
+///
+/// Implemented for every component that implements both traits.
 pub trait PluginDeliveryReaction: PluginComponent + DeliveryHandler {}
 impl<T: PluginComponent + DeliveryHandler> PluginDeliveryReaction for T {}
 
+/// A reaction whose effects are writes in the Host's transaction.
+///
 /// Only the borrowed host context may hold commit-sensitive business state.
 /// No independent writes, external effects, workers or commit operation.
 #[async_trait]
 pub trait PluginTransactionalDeliveryReaction: PluginComponent {
+    /// Handles one operation of a delivery batch, writing its effects only
+    /// through `context`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the operation cannot be handled.
     async fn handle(
         &self,
         item: DeliveryItem<'_>,
@@ -63,18 +87,26 @@ pub trait PluginTransactionalDeliveryReaction: PluginComponent {
     ) -> anyhow::Result<()>;
 }
 
+/// The payload that starts a delivery batch.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BeginBatch {
+    /// The input port.
     pub port: PortId,
+    /// The binary-encoded input envelope.
     pub envelope: serde_bytes::ByteBuf,
+    /// The batch's identity.
     pub identity: DeliveryBatchIdentity,
 }
+/// The payload that handles one operation of the current batch.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HandleOperation {
+    /// The batch generation; a stale generation is refused.
     pub generation: u64,
+    /// The operation's index in the batch.
     pub index: usize,
+    /// The operation's identifier, checked against the batch.
     pub id: String,
 }
 

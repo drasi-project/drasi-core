@@ -43,7 +43,7 @@ impl TryFrom<BootstrapCompletion> for BoundedBootstrapCuts {
 }
 
 impl BoundedBootstrapCuts {
-    /// Compare the *immediate producer's logical position*, never a snapshot
+    /// Compares the *immediate producer's logical position*, never a snapshot
     /// ordinal, ancestor annotation or transport sequence. An uncut stream is
     /// ordinary live input; an unidentifiable or changed epoch on a cut stream
     /// cannot safely continue that baseline.

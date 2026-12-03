@@ -115,7 +115,7 @@ impl Lease {
             })
     }
 
-    /// Release the provider's resources even if a panic poisoned the lock. The
+    /// Releases the provider's resources even if a panic poisoned the lock. The
     /// lease stays fenced: every later operation reports the poisoned state.
     fn lock_for_cleanup(&self) -> std::sync::MutexGuard<'_, LeaseState> {
         self.state.lock().unwrap_or_else(|error| {
@@ -160,7 +160,7 @@ impl Lease {
         }))
     }
 
-    /// Poll the provider's open future; on success the lease becomes idle and the
+    /// Polls the provider's open future; on success the lease becomes idle and the
     /// encoded snapshot is the reply.
     fn poll_open(&self, cx: &mut Context<'_>) -> Poll<Result<Vec<u8>, Failure>> {
         let mut state = match self.lock() {

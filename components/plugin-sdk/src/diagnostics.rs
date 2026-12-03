@@ -181,7 +181,7 @@ fn apply_max_level() {
     }
 }
 
-/// The host's logger, once the host has installed one.
+/// Returns the host's logger, once the host has installed one.
 pub(crate) fn host_logger() -> Option<&'static dyn log::Log> {
     HOST_LOGGER.get().map(|logger| logger as &dyn log::Log)
 }

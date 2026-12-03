@@ -387,7 +387,7 @@ pub(super) async fn reset_required(
     }))
 }
 
-/// A reset may discard only history this output produced.
+/// Checks that a reset discards only history this output produced.
 async fn validate_reset_ownership(
     context: &HostProcessingContext,
     candidate: &GraphProducerIdentity,

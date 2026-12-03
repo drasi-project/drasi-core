@@ -1,8 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Query-scoped bootstrap. Factories construct providers without I/O;
-//! the query owns preparation, snapshot polling, final commit and cleanup.
+//! Bootstrap providers. Factories construct providers without I/O; the
+//! subscriber (a query or another bootstrapping component) owns preparation,
+//! snapshot polling, final commit and cleanup.
 //!
 //! A bootstrap factory is a declared graph component like a source or reaction:
 //!
@@ -58,14 +59,21 @@ use std::{
     task::Poll,
 };
 
+/// Opaque bootstrap state, as a MessagePack binary value.
 pub type StateBytes = serde_bytes::ByteBuf;
 
+/// What a bootstrap factory declares: its implementation, configuration,
+/// progress binding and pairing.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BootstrapFactoryMetadata {
+    /// The implementation the factory constructs.
     pub implementation: ImplementationIdentity,
+    /// The version of the configuration schema.
     pub configuration_version: u32,
+    /// The published configuration schema.
     pub configuration: PublishedSchema,
+    /// Whether providers bind the subscriber's source progress.
     pub source_progress: bool,
     /// Opening a fresh provider is an independent, read-only point-in-time
     /// operation. It does not initialize the source or a subscriber.
@@ -78,7 +86,7 @@ pub struct BootstrapFactoryMetadata {
     pub pairing: Option<BootstrapProtocol>,
 }
 impl BootstrapFactoryMetadata {
-    /// Version `1` of the implementation `name` and of its configuration
+    /// Returns version `1` of the implementation `name` and of its configuration
     /// schema: an unpaired provider without source progress or independent
     /// state. The identity is validated when the plugin definition is built.
     pub fn new(
@@ -95,6 +103,13 @@ impl BootstrapFactoryMetadata {
         }
     }
 
+    /// Checks the metadata's identity, configuration and declarations.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid or foreign identity, a zero configuration
+    /// version, an invalid schema, a pairing without source progress, or
+    /// independent state combined with progress or pairing.
     pub fn validate(&self, plugin: &PluginIdentity) -> anyhow::Result<()> {
         self.implementation.validate()?;
         anyhow::ensure!(
@@ -117,7 +132,7 @@ impl BootstrapFactoryMetadata {
         Ok(())
     }
 
-    /// Check a factory's declared output against this metadata: the pairing
+    /// Checks a factory's declared output against this metadata: the pairing
     /// is the factory's, a paired or progress-bound provider completes
     /// durably, and a paired provider serves its source's namespace.
     pub fn validate_description(
@@ -154,6 +169,12 @@ impl BootstrapFactoryMetadata {
         Ok(())
     }
 
+    /// Checks a creation request against the metadata: the implementation,
+    /// configuration version, scope identifiers and configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error describing the first mismatch.
     pub fn validate_request(&self, request: &CreateRequest) -> anyhow::Result<()> {
         anyhow::ensure!(
             request.implementation == self.implementation
@@ -175,7 +196,9 @@ impl BootstrapFactoryMetadata {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ServedSource {
+    /// The served source.
     pub source: ComponentId,
+    /// The source's output stream the records belong to.
     pub stream: StreamId,
 }
 
@@ -196,11 +219,12 @@ pub struct BootstrapSession {
 }
 
 impl BootstrapSession {
+    /// Returns a session of a served source and requested labels.
     pub fn new(served: Option<ServedSource>, labels: Option<BootstrapLabels>) -> Self {
         Self { served, labels }
     }
 
-    /// The served source, required by providers declaring
+    /// Returns the served source, required by providers declaring
     /// [`ElementNamespace::ServedSource`].
     pub fn served(&self) -> anyhow::Result<&ServedSource> {
         self.served.as_ref().ok_or_else(|| {
@@ -211,11 +235,16 @@ impl BootstrapSession {
         })
     }
 
-    /// Whether the requesting query reads elements labelled `label`.
+    /// Returns whether the requesting query reads elements labelled `label`.
     pub fn selects(&self, label: &str) -> bool {
         drasi_contracts::labels_select(self.labels.as_ref(), label)
     }
 
+    /// Checks the requested labels.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for too many labels or a label outside its byte bounds.
     pub fn validate(&self) -> anyhow::Result<()> {
         if let Some(labels) = &self.labels {
             labels.validate()?;
@@ -228,7 +257,9 @@ impl BootstrapSession {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BootstrapCreateRequest {
+    /// The creation request.
     pub request: CreateRequest,
+    /// The session the provider serves.
     pub session: BootstrapSession,
 }
 
@@ -236,7 +267,9 @@ pub struct BootstrapCreateRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceBootstrapOpen {
+    /// The query to open a provider for.
     pub query: ComponentId,
+    /// The labels the query reads; `None` asks for everything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub labels: Option<BootstrapLabels>,
     /// A returning query's catch-up request, sent only to a coordinator that
@@ -253,12 +286,16 @@ pub struct SourceBootstrapOpen {
 /// from its `validate_subscriber_scope` hook.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubscriberScope {
+    /// The subscriber's DrasiLib instance.
     pub instance_id: String,
+    /// The subscriber's graph.
     pub graph_id: String,
+    /// The subscriber.
     pub subscriber: ComponentId,
 }
 
 impl SubscriberScope {
+    /// Returns a subscriber scope.
     pub fn new(
         instance_id: impl Into<String>,
         graph_id: impl Into<String>,
@@ -271,7 +308,7 @@ impl SubscriberScope {
         }
     }
 
-    /// The subscriber a provider's create request is for: the request's scope
+    /// Returns the subscriber a provider's create request is for: the request's scope
     /// and ID. Refused when the request has no scope or an invalid scope
     /// identifier; `provider` names the provider in the error.
     pub fn of_request(request: &CreateRequest, provider: &str) -> anyhow::Result<Self> {
@@ -288,7 +325,7 @@ impl SubscriberScope {
         ))
     }
 
-    /// The subscriber whose progress is `progress`, in the instance of the
+    /// Returns the subscriber whose progress is `progress`, in the instance of the
     /// coordinator created by `coordinator`: the scope of a paired provider.
     pub fn of_subscriber(
         coordinator: &CreateRequest,
@@ -307,6 +344,10 @@ impl SubscriberScope {
 
     /// Refuses use by any subscriber but this one; `provider` names the
     /// provider in the error.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for another subscriber.
     pub fn validate(
         &self,
         instance_id: &str,
@@ -346,18 +387,31 @@ pub fn validate_subscriber_scope(
 /// no progress binding and always-ready preparation. Every hook is required.
 #[async_trait]
 pub trait QuiescentBootstrapProvider: Send + Sync {
-    /// Reject use by any query other than the one the provider was created
-    /// for.
+    /// Rejects use by any subscriber other than the one the provider was
+    /// created for.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the provider for another subscriber.
     fn validate_subscriber_scope(
         &self,
         instance_id: &str,
         graph_id: &str,
         component_id: &ComponentId,
     ) -> anyhow::Result<()>;
-    /// The snapshot. Its watermarks must be empty.
+    /// Opens the snapshot; its watermarks must be empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the snapshot cannot be opened.
     async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot>;
-    /// Finish asynchronous snapshot cleanup, including owned workers. Retain
-    /// unfinished work on error; the host retries before reuse.
+    /// Finishes asynchronous snapshot cleanup, including owned workers.
+    ///
+    /// Retain unfinished work on error; the host retries before reuse.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when cleanup is unfinished.
     async fn stop(&self) -> anyhow::Result<()>;
 }
 
@@ -367,43 +421,80 @@ pub trait QuiescentBootstrapProvider: Send + Sync {
 /// compile error rather than an empty handover.
 #[async_trait]
 pub trait DurableBootstrapProvider: Send + Sync {
+    /// Rejects use by any subscriber other than the one the provider was created
+    /// for.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the provider for another subscriber.
     fn validate_subscriber_scope(
         &self,
         instance_id: &str,
         graph_id: &str,
         component_id: &ComponentId,
     ) -> anyhow::Result<()>;
-    /// The query progress reader the provider is bound to, if any. It must be
+    /// Returns the subscriber progress reader the provider is bound to, if any. It must be
     /// the reader the factory or coordinator received.
     fn recovery_reader(&self) -> Option<SourceProgressView>;
-    /// Establish readiness before the query decides whether its persisted
+    /// Establishes readiness before the subscriber decides whether its persisted
     /// state can be reused. `state` is the query-owned bootstrap state when
     /// the query has one.
     async fn prepare(
         &self,
         state: Option<&dyn BootstrapState>,
     ) -> anyhow::Result<BootstrapPreparation>;
-    /// Request a prepared snapshot even after the query completed bootstrap.
+    /// Returns whether the provider requests a prepared snapshot even after the
+    /// subscriber completed bootstrap.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the provider cannot tell.
     fn has_pending_snapshot(&self) -> anyhow::Result<bool>;
+    /// Opens the snapshot, using the subscriber's bootstrap state when it has
+    /// one.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the snapshot cannot be opened.
     async fn snapshot(
         &self,
         state: Option<&dyn BootstrapState>,
     ) -> anyhow::Result<BootstrapSnapshot>;
-    /// Boundaries that become available only after the stream closes.
+    /// Returns the watermarks that become available only after the stream
+    /// closes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the snapshot cannot be completed.
     async fn complete_snapshot(&self) -> anyhow::Result<Vec<BootstrapWatermark>>;
-    /// Final handover state, committed atomically with the watermarks.
+    /// Returns the final handover state, committed atomically with the
+    /// watermarks.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the state cannot be produced.
     fn completion_state(&self) -> anyhow::Result<Option<Bytes>>;
+    /// Finishes asynchronous snapshot cleanup, including owned workers.
+    ///
+    /// Retain unfinished work on error; the Host retries before reuse.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when cleanup is unfinished.
     async fn stop(&self) -> anyhow::Result<()>;
 }
 
 /// A constructed provider, typed by its declared completion.
 #[derive(Clone)]
 pub enum PluginBootstrapProvider {
+    /// A quiescent provider.
     Quiescent(Arc<dyn QuiescentBootstrapProvider>),
+    /// A durable provider.
     Durable(Arc<dyn DurableBootstrapProvider>),
 }
 
 impl PluginBootstrapProvider {
+    /// Returns the provider's completion kind.
     pub fn completion(&self) -> BootstrapCompletionKind {
         match self {
             Self::Quiescent(_) => BootstrapCompletionKind::Quiescent,
@@ -411,6 +502,7 @@ impl PluginBootstrapProvider {
         }
     }
 
+    /// Returns the progress reader a durable provider is bound to, if any.
     pub fn recovery_reader(&self) -> Option<SourceProgressView> {
         match self {
             Self::Quiescent(_) => None,
@@ -418,6 +510,11 @@ impl PluginBootstrapProvider {
         }
     }
 
+    /// Rejects use by any subscriber other than the provider's own.
+    ///
+    /// # Errors
+    ///
+    /// Returns the provider's error for another subscriber.
     pub fn validate_subscriber_scope(
         &self,
         instance_id: &str,
@@ -434,6 +531,11 @@ impl PluginBootstrapProvider {
         }
     }
 
+    /// Finishes the provider's asynchronous cleanup.
+    ///
+    /// # Errors
+    ///
+    /// Returns the provider's error when cleanup is unfinished.
     pub async fn stop(&self) -> anyhow::Result<()> {
         match self {
             Self::Quiescent(provider) => provider.stop().await,
@@ -444,15 +546,21 @@ impl PluginBootstrapProvider {
 
 /// A bootstrap factory: a declared graph component.
 pub trait BootstrapFactory: Send + Sync + 'static {
+    /// Returns the factory's metadata.
     fn metadata(&self) -> BootstrapFactoryMetadata;
-    /// Pure: the provider's declared bootstrap output for one configuration.
-    /// No I/O, clock or external state. Its pairing must equal the
+    /// Returns the provider's declared bootstrap output for one configuration.
+    ///
+    /// Pure: no I/O, clock or external state. Its pairing must equal the
     /// metadata's, and a paired or progress-bound provider completes durably.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid configuration.
     fn describe(
         &self,
         configuration: &serde_json::Value,
     ) -> anyhow::Result<BootstrapOutputDescription>;
-    /// A paired factory's provider, opened from the source library's
+    /// Creates a paired factory's provider, opened from the source library's
     /// coordinator. Only factories declaring `pairing` are asked.
     fn create_with_source_bootstrap(
         &self,
@@ -461,8 +569,10 @@ pub trait BootstrapFactory: Send + Sync + 'static {
     ) -> anyhow::Result<crate::PairedBootstrapProvider> {
         anyhow::bail!("bootstrap factory does not implement source pairing")
     }
+    /// Creates a provider for a session.
+    ///
     /// Configuration only. A progress binding, when declared, is the actual
-    /// query-owned reader; it is not a private checkpoint store. The provider
+    /// subscriber-owned reader; it is not a private checkpoint store. The provider
     /// variant must match the declared completion. Only unpaired factories
     /// are asked.
     fn create(
@@ -484,7 +594,7 @@ pub struct PairedBootstrapFactory {
 }
 
 impl PairedBootstrapFactory {
-    /// Version `1` of the implementation `name`.
+    /// Creates version `1` of the paired bootstrap implementation `name`.
     pub fn new(name: impl Into<std::sync::Arc<str>>, protocol: BootstrapProtocol) -> Self {
         Self {
             implementation: crate::metadata::implementation(name),
@@ -549,12 +659,28 @@ impl BootstrapFactory for PairedBootstrapFactory {
     }
 }
 
+/// Encodes a bootstrap payload as bounded named MessagePack.
+///
+/// # Errors
+///
+/// Returns an error when it cannot be encoded within
+/// [`MAX_CONTROL_BYTES`](abi::bootstrap::MAX_CONTROL_BYTES).
 pub fn encode<T: Serialize>(value: &T) -> anyhow::Result<Vec<u8>> {
     Ok(encode_bounded_messagepack(value, MAX_CONTROL_BYTES)?)
 }
+/// Decodes a bounded named MessagePack bootstrap payload.
+///
+/// # Errors
+///
+/// Returns an error for malformed or oversized bytes.
 pub fn decode<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> anyhow::Result<T> {
     Ok(decode_bounded_messagepack(bytes, MAX_CONTROL_BYTES)?)
 }
+/// Checks that bootstrap state is nonempty and within its byte bound.
+///
+/// # Errors
+///
+/// Returns an error otherwise.
 pub fn validate_state(bytes: &[u8]) -> anyhow::Result<()> {
     anyhow::ensure!(
         !bytes.is_empty() && bytes.len() <= MAX_STATE_BYTES,
@@ -563,16 +689,23 @@ pub fn validate_state(bytes: &[u8]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The reply of PREPARE.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Prepared {
+    /// The provider's preparation.
     pub preparation: Preparation,
+    /// Whether the provider requests a snapshot even after a completed bootstrap.
     pub pending: bool,
 }
+/// The wire form of a [`BootstrapPreparation`].
 #[derive(Serialize, Deserialize)]
 pub enum Preparation {
+    /// Ready to serve.
     Ready,
+    /// Must discard volatile state and be prepared again.
     RefreshVolatile,
+    /// The subscriber must reset.
     ResetRequired,
 }
 impl From<BootstrapPreparation> for Preparation {
@@ -594,13 +727,19 @@ impl From<Preparation> for BootstrapPreparation {
     }
 }
 
+/// The wire form of a [`BootstrapWatermark`].
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Watermark {
+    /// The stream the watermark belongs to.
     pub stream: StreamId,
+    /// The source, for a source-driver watermark.
     pub source_id: Option<ComponentId>,
+    /// The stream's logical sequence.
     pub sequence: u64,
+    /// The source's own position, for a source-driver watermark.
     pub position: Option<serde_bytes::ByteBuf>,
+    /// The producer epoch, for an output snapshot watermark.
     pub producer: Option<drasi_contracts::GraphProducerIdentity>,
 }
 impl From<BootstrapWatermark> for Watermark {
@@ -625,10 +764,13 @@ impl From<Watermark> for BootstrapWatermark {
         }
     }
 }
+/// The reply of COMPLETE.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Completed {
+    /// The watermarks the snapshot reached.
     pub watermarks: Vec<Watermark>,
+    /// The completion state, if any.
     pub state: Option<serde_bytes::ByteBuf>,
 }
 impl From<drasi_contracts::BootstrapCompletion> for Completed {
@@ -655,12 +797,21 @@ impl TryFrom<Completed> for drasi_contracts::BootstrapCompletion {
         })
     }
 }
+/// The reply of SNAPSHOT.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SnapshotStarted {
+    /// The snapshot's generation, used by NEXT and cancellation.
     pub generation: u64,
+    /// The watermarks the snapshot starts at.
     pub watermarks: Vec<Watermark>,
 }
+/// Checks a set of watermarks: within the count limit, each valid, and at
+/// most one per source or stream.
+///
+/// # Errors
+///
+/// Returns an error describing the first violation.
 pub fn validate_watermarks(values: &[Watermark]) -> anyhow::Result<()> {
     anyhow::ensure!(
         values.len() <= MAX_WATERMARKS,
@@ -943,7 +1094,7 @@ struct OperationGuard {
     completed: bool,
 }
 impl OperationGuard {
-    /// Read by `Drop`, which requires cleanup unless the operation completed.
+    /// Reads by `Drop`, which requires cleanup unless the operation completed.
     fn set_completed(&mut self, completed: bool) {
         self.completed = completed;
     }

@@ -26,17 +26,17 @@ use drasi_contracts::PortId;
 macro_rules! scoped_context {
     ($name:ident) => {
         impl $name {
-            /// Operation identity, deadline and cancellation.
+            /// Returns the operation's identity, deadline and cancellation.
             pub fn scope(&self) -> &OperationScope {
                 &self.scope
             }
 
-            /// Signalled before the host stops waiting for or drops this hook.
+            /// Returns the token signalled before the host stops waiting for or drops this hook.
             pub fn cancellation(&self) -> &CancellationToken {
                 self.scope.cancellation()
             }
 
-            /// When the host stops waiting. Expiry is neither completion nor rollback.
+            /// Returns when the host stops waiting. Expiry is neither completion nor rollback.
             pub fn deadline(&self) -> Option<tokio::time::Instant> {
                 self.scope.deadline()
             }
@@ -112,12 +112,14 @@ scoped_context!(DisposeContext);
 scoped_context!(ApplyContext);
 
 impl InitializeContext {
+    /// Creates an Initialize context.
     pub fn new(scope: OperationScope) -> Self {
         Self { scope }
     }
 }
 
 impl StartContext {
+    /// Creates a Start context with the activation's credentials, if any.
     pub fn new(scope: OperationScope, credentials: Option<Credentials>) -> Self {
         Self {
             scope,
@@ -129,17 +131,16 @@ impl StartContext {
         }
     }
 
-    /// Report whether this is a source's very first start.
+    /// Reports whether this is a source's very first start.
     pub fn with_fresh_start(mut self, fresh_start: Option<bool>) -> Self {
         self.fresh_start = fresh_start;
         self
     }
 
-    /// For a source: `Some(true)` on its very first start, when no consumer
+    /// Returns, for a source, `Some(true)` on its very first start, when no consumer
     /// has a saved live position or a completed configured bootstrap. The host then holds
-    /// live delivery until the first bootstrap boundary, as a legacy source
-    /// waits for its first bootstrap; later consumers bootstrap while live
-    /// changes continue. `None` when the host does not know.
+    /// live delivery until the first bootstrap boundary; later consumers
+    /// bootstrap while live changes continue. `None` when the host does not know.
     pub fn fresh_start(&self) -> Option<bool> {
         self.fresh_start
     }
@@ -149,7 +150,8 @@ impl StartContext {
         self
     }
 
-    /// The Host verified that this consumer has no configured input or seed.
+    /// Returns whether the Host verified that this consumer has no configured
+    /// input or seed.
     /// No producer has been read and no producer position may be advanced.
     pub fn unconnected_inputs(&self) -> bool {
         self.unconnected_inputs
@@ -160,26 +162,27 @@ impl StartContext {
         self
     }
 
-    /// A downstream component has installed this output's current view. A
+    /// Returns whether a downstream component has installed this output's
+    /// current view. A
     /// component that replaces that view must publish the change, not a new epoch.
     pub fn state_subscribers(&self) -> bool {
         self.state_subscribers
     }
 
-    /// Report the last sequence each output port has carried.
+    /// Reports the last sequence each output port has carried.
     pub fn with_output_sequence_floors(mut self, floors: BTreeMap<PortId, u64>) -> Self {
         self.output_sequence_floors = floors;
         self
     }
 
-    /// The last sequence each output port has carried while the host ran.
+    /// Returns the last sequence each output port has carried while the host ran.
     /// Outputs on a port must stay above its floor, so a producer that starts
     /// a new epoch, or replaces an earlier one, continues the numbering.
     pub fn output_sequence_floors(&self) -> &BTreeMap<PortId, u64> {
         &self.output_sequence_floors
     }
 
-    /// Resolved activation credentials, present only when the factory declares
+    /// Returns the resolved activation credentials, present only when the factory declares
     /// activation credentials. Never persist them or copy them into configuration.
     pub fn credentials(&self) -> Option<&Credentials> {
         self.credentials.as_ref()
@@ -190,7 +193,7 @@ impl StartContext {
         self.credentials.take()
     }
 
-    /// A fresh scope for this activation's workers.
+    /// Returns a fresh scope for this activation's workers.
     pub fn activation_scope(&self) -> ActivationScope {
         ActivationScope::new()
     }
@@ -211,18 +214,21 @@ impl std::fmt::Debug for StartContext {
 }
 
 impl PauseContext {
+    /// Creates a Pause context.
     pub fn new(scope: OperationScope) -> Self {
         Self { scope }
     }
 }
 
 impl ResumeContext {
+    /// Creates a Resume context.
     pub fn new(scope: OperationScope) -> Self {
         Self { scope }
     }
 }
 
 impl StopContext {
+    /// Creates a Stop context in `mode`.
     pub fn new(scope: OperationScope, mode: StopMode) -> Self {
         Self { scope, mode }
     }
@@ -251,13 +257,13 @@ impl DisposeContext {
         })
     }
 
-    /// Attach freshly resolved activation credentials for an `Erase` dispose.
+    /// Attaches freshly resolved activation credentials for an `Erase` dispose.
     pub fn with_credentials(mut self, credentials: Option<Credentials>) -> Self {
         self.credentials = credentials;
         self
     }
 
-    /// Activation credentials, resolved anew for this dispose: present only
+    /// Returns the activation credentials, resolved anew for this dispose: present only
     /// for an `Erase` dispose of a component whose factory declares
     /// activation credentials. Erasure may need to reach an external system
     /// even when the component never started in this process, so the host
@@ -272,6 +278,7 @@ impl DisposeContext {
         self.credentials.take()
     }
 
+    /// Returns why the component is being disposed of.
     pub fn reason(&self) -> DisposeReason {
         self.reason
     }
@@ -283,6 +290,7 @@ impl DisposeContext {
         self.intent
     }
 
+    /// Returns whether the intent is `Erase`.
     pub fn erases_owned_state(&self) -> bool {
         self.intent == StateIntent::Erase
     }
@@ -309,11 +317,12 @@ impl std::fmt::Debug for DisposeContext {
 }
 
 impl ApplyContext {
+    /// Creates an Apply context at `boundary`.
     pub fn new(scope: OperationScope, boundary: UpdateBoundary) -> Self {
         Self { scope, boundary }
     }
 
-    /// The boundary that the host established before calling `apply`.
+    /// Returns the boundary that the host established before calling `apply`.
     pub fn boundary(&self) -> UpdateBoundary {
         self.boundary
     }
@@ -349,6 +358,7 @@ impl std::fmt::Debug for ActivationScope {
 }
 
 impl ActivationScope {
+    /// Creates an activation scope with no workers.
     pub fn new() -> Self {
         Self {
             token: CancellationToken::new(),
@@ -358,12 +368,12 @@ impl ActivationScope {
         }
     }
 
-    /// Cancelled when the activation stops.
+    /// Returns the token cancelled when the activation stops.
     pub fn token(&self) -> CancellationToken {
         self.token.clone()
     }
 
-    /// A gate for one worker. Every worker that produces output on its own
+    /// Returns a gate for one worker. Every worker that produces output on its own
     /// must take one; a Pause waits for all of them.
     pub fn gate(&self) -> PauseGate {
         self.pause.gate()
@@ -375,6 +385,8 @@ impl ActivationScope {
         self.pause.requests()
     }
 
+    /// Spawns a worker on the current runtime. Its error, the first among the
+    /// workers, makes Stop fail.
     pub fn spawn<F>(&mut self, worker: F)
     where
         F: Future<Output = anyhow::Result<()>> + Send + 'static,
@@ -391,16 +403,17 @@ impl ActivationScope {
             .await
     }
 
+    /// Ends a Pause, letting the gated workers continue.
     pub fn resume(&self) {
         self.pause.resume();
     }
 
-    /// Whether every gate has acknowledged the current Pause.
+    /// Returns whether every gate has acknowledged the current Pause.
     pub fn is_paused(&self) -> bool {
         self.pause.is_paused()
     }
 
-    /// The number of workers not yet joined.
+    /// Returns the number of workers not yet joined.
     pub fn workers(&self) -> usize {
         self.workers.len()
     }

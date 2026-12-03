@@ -55,31 +55,45 @@ impl Drop for RetainedProcessing {
     }
 }
 
+/// The durability of the atomic state a component's processing commits to.
+///
 /// Evidence from the actual host-owned transaction bundle, not plugin claims.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AtomicStateInfo {
+    /// What the transaction's storage survives.
     pub durability: StorageDurability,
+    /// Whether checkpoints persist across restarts.
     pub persistent_checkpoints: bool,
 }
 
+/// The state profile bound to a component's processing.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProcessingStateInfo {
+    /// Whether atomic state is bound.
     pub atomic: bool,
+    /// Whether the state is explicitly volatile.
     pub volatile: bool,
+    /// Whether output is published after the commit (non-atomic publication).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub non_atomic_publication: bool,
+    /// The non-atomic reset state, when that profile is bound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub non_atomic_reset: Option<ProcessingResetInfo>,
+    /// What the storage survives.
     pub durability: StorageDurability,
+    /// Whether checkpoints persist across restarts.
     pub persistent_checkpoints: bool,
 }
 
+/// The state of a non-atomic reset.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProcessingResetInfo {
+    /// The reset generation.
     pub generation: u64,
+    /// Whether a reset is in progress.
     pub in_progress: bool,
 }
 
@@ -88,19 +102,28 @@ pub struct ProcessingResetInfo {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InputProgressDecision {
+    /// Whether the input was already processed and must be skipped.
     pub duplicate: bool,
+    /// The source the input's progress belongs to, if any.
     pub source_id: Option<ComponentId>,
 }
 
 /// Host-owned storage and transaction authority for one component.
 ///
-/// The service is not yet the complete indexed-state or durable-output
-/// contract required by query plugins.
+/// Each operation runs inside a Host transaction over the component's indexes
+/// and progress.
 #[derive(Clone)]
 pub struct HostProcessing(Arc<RetainedProcessing>);
 
 impl HostProcessing {
+    /// Binds the Host's processing table, retaining it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `PROTOCOL` failure for an invalid or incomplete table.
+    ///
     /// # Safety
+    ///
     /// The table must obey the processing ABI and remain callable until released.
     pub unsafe fn from_borrowed(raw: *const Processing) -> Result<Self, Failure> {
         if raw.is_null() || !raw.is_aligned() {
@@ -132,7 +155,7 @@ impl HostProcessing {
         Ok(Self(Arc::new(RetainedProcessing(raw, scheduling))))
     }
 
-    /// Read-only scheduled-work observation, only when this factory negotiated
+    /// Returns the read-only scheduled-work observation, only when this factory negotiated
     /// the versioned scheduling extension. Mutations use the processing context.
     pub fn scheduling(&self) -> Option<crate::HostScheduling> {
         self.0 .1.map(|_| crate::HostScheduling(self.clone()))
@@ -158,7 +181,7 @@ impl HostProcessing {
         wire::decode(&operation.await?)
     }
 
-    /// Run one operation inside the host's session. The host applies the
+    /// Runs one operation inside the host's session. The host applies the
     /// provider's rollback and fencing rules. Cancellation during commit can
     /// leave an uncertain outcome; non-atomic providers can retain partial
     /// writes. State handles are revoked before this call completes.
@@ -171,7 +194,7 @@ impl HostProcessing {
         self.run_kind(work, 0).await
     }
 
-    /// Reserve the actual shared output destinations before beginning the
+    /// Reserves the actual shared output destinations before beginning the
     /// transaction. At most one retained output may be appended by this work.
     pub async fn run_output<F, Fut, T>(&self, work: F) -> anyhow::Result<T>
     where
@@ -182,7 +205,7 @@ impl HostProcessing {
         self.run_kind(work, OUTPUT_WORK).await
     }
 
-    /// Commit the evaluation phase of explicit non-atomic publication without
+    /// Commits the evaluation phase of explicit non-atomic publication without
     /// publishing consumed-input progress. Finish with run_output and
     /// resume_input_progress; intervening metadata/evaluation work is rejected.
     pub async fn run_deferred_progress<F, Fut, T>(&self, work: F) -> anyhow::Result<T>
@@ -240,11 +263,14 @@ impl HostProcessing {
 }
 
 /// A revocable view of the active host session, not a transaction owner.
+///
+/// Every request fails with the store's [`IndexError`]; after the operation
+/// ends, requests fail closed.
 pub struct HostProcessingContext {
     transaction: RetainedTransaction,
 }
 impl HostProcessingContext {
-    /// Persist reset intent before any independently committed state is cleared.
+    /// Persists reset intent before any independently committed state is cleared.
     pub async fn begin_non_atomic_reset(
         &self,
         preserve_bootstrap: bool,
@@ -253,7 +279,7 @@ impl HostProcessingContext {
             .await
     }
 
-    /// Apply a previously committed non-atomic reset intent. This operation
+    /// Applies a previously committed non-atomic reset intent. This operation
     /// stages checkpoint clearing; intent remains until initialization completes.
     pub async fn reset_non_atomic_state(
         &self,
@@ -263,27 +289,33 @@ impl HostProcessingContext {
             .await
     }
 
+    /// Completes a non-atomic reset.
     pub async fn finish_non_atomic_reset(&self) -> Result<(), IndexError> {
         self.call(request::NON_ATOMIC_RESET_FINISH, &()).await
     }
 
-    /// Stage publication of the preceding, already committed evaluation phase.
+    /// Stages publication of the preceding, already committed evaluation phase.
     /// Its progress remains invisible until this output operation commits.
     pub async fn resume_input_progress(&self) -> Result<(), IndexError> {
         self.call(request::INPUT_PROGRESS_RESUME, &()).await
     }
 
-    /// Reserve from the graph's actual stream counter when one is bound. A
-    /// failed operation may leave a transport gap, but cannot reuse a sequence.
+    /// Returns the next emission sequence, reserved from the graph's actual
+    /// stream counter when one is bound, otherwise after `stored`.
+    ///
+    /// A failed operation may leave a transport gap, but cannot reuse a
+    /// sequence.
     pub async fn next_emission_sequence(&self, stored: u64) -> Result<u64, IndexError> {
         self.call(request::NEXT_EMISSION_SEQUENCE, &stored).await
     }
 
+    /// Returns the state profile bound to the component.
     pub async fn state_info(&self) -> Result<ProcessingStateInfo, IndexError> {
         self.call(request::STATE_INFO, &()).await
     }
 
-    /// Physical eligibility time supplied by the actual host, not logical event time.
+    /// Returns the physical eligibility time the Host supplies, not logical
+    /// event time.
     pub async fn physical_time(&self) -> Result<u64, IndexError> {
         self.call(request::PHYSICAL_TIME, &()).await
     }
@@ -299,11 +331,16 @@ impl HostProcessingContext {
             .map_err(index_call_error)
     }
 
-    /// Rejects resources that do not share the owner's actual atomic result domain.
+    /// Returns the durability of the owner's atomic state.
+    ///
+    /// Rejects resources that do not share the owner's actual atomic result
+    /// domain.
     pub async fn atomic_state_info(&self) -> Result<AtomicStateInfo, IndexError> {
         self.call(request::ATOMIC_STATE_INFO, &()).await
     }
 
+    /// Prepares an input's progress and returns whether it is a duplicate; the
+    /// progress must be staged before the operation succeeds.
     pub async fn prepare_input_progress(
         &self,
         input: &drasi_contracts::InputEnvelope,
@@ -312,7 +349,7 @@ impl HostProcessingContext {
             .await
     }
 
-    /// Validate the existing input protocol without staging or reserving it.
+    /// Validates the existing input protocol without staging or reserving it.
     /// Non-atomic callers use this before committing an evaluation marker.
     pub async fn validate_input_progress(
         &self,
@@ -334,10 +371,12 @@ impl HostProcessingContext {
         self.call(request, &input).await
     }
 
+    /// Stages the progress prepared for this operation's input.
     pub async fn stage_prepared_input_progress(&self) -> Result<(), IndexError> {
         self.call(request::INPUT_PROGRESS_STAGE, &()).await
     }
 
+    /// Binds an input producer to its progress key.
     pub async fn bind_input_producer(
         &self,
         producer: &drasi_contracts::GraphProducerIdentity,
@@ -347,6 +386,7 @@ impl HostProcessingContext {
             .await
     }
 
+    /// Reads a named checkpoint.
     pub async fn read_checkpoint(&self, key: &str) -> Result<Option<SourceCheckpoint>, IndexError> {
         let value: Option<(u64, Option<Vec<u8>>)> =
             self.call(request::CHECKPOINT_GET, &key).await?;
@@ -354,6 +394,7 @@ impl HostProcessingContext {
             .map(|(sequence, position)| SourceCheckpoint::new(sequence, position.map(Into::into))))
     }
 
+    /// Reads the committed checkpoint of an input stream.
     pub async fn read_input_checkpoint(
         &self,
         stream: &StreamId,
@@ -362,6 +403,7 @@ impl HostProcessingContext {
             .await
     }
 
+    /// Reads the committed checkpoint of a progress key.
     pub async fn read_progress_checkpoint(
         &self,
         key: &SourceProgressKey,
@@ -390,6 +432,8 @@ impl HostProcessingContext {
         .await
     }
 
+    /// Stages the checkpoint of a progress key, with the transport sequence of
+    /// the stream that carried it.
     pub async fn stage_progress_checkpoint(
         &self,
         key: &SourceProgressKey,
@@ -405,6 +449,7 @@ impl HostProcessingContext {
         .await
     }
 
+    /// Stages a bootstrap watermark as the checkpoint of a progress key.
     pub async fn stage_bootstrap_watermark(
         &self,
         key: &SourceProgressKey,
@@ -418,6 +463,7 @@ impl HostProcessingContext {
         .await
     }
 
+    /// Stages the transport sequence of an input stream.
     pub async fn stage_input_transport(
         &self,
         stream: &StreamId,
@@ -433,51 +479,55 @@ impl HostProcessingContext {
             .await
     }
 
-    /// Clear this owner's indexes, projection and progress atomically before
+    /// Clears this owner's indexes, projection and progress atomically before
     /// readiness. Provider intent is preserved for bootstrap retry, not deletion.
     pub async fn reset_state(&self, preserve_bootstrap: bool) -> Result<u64, IndexError> {
         self.call(request::ATOMIC_STATE_RESET, &preserve_bootstrap)
             .await
     }
 
-    /// Start rebuilding evaluator indexes in this output transaction. Leave
+    /// Starts rebuilding evaluator indexes in this output transaction. Leave
     /// committed rows, output history, delivery obligations and input cuts intact.
     pub async fn rebuild_evaluator(&self) -> Result<(), IndexError> {
         self.call(request::REBUILD_EVALUATOR, &()).await
     }
 
-    /// Keep the query's logical high-water mark while replacing its projection.
+    /// Keeps the query's logical high-water mark while replacing its projection.
     /// Requires a successful bootstrap-preserving reset in this same operation.
     pub async fn initialize_reset_output(&self, sequence: u64) -> Result<(), IndexError> {
         self.call(request::RESET_OUTPUT_BASELINE, &sequence).await
     }
 
-    /// Clear explicitly volatile state in place. Failure fences the owner;
+    /// Clears explicitly volatile state in place. Failure fences the owner;
     /// this operation never claims rollback or restart durability.
     pub async fn reset_volatile_state(&self, preserve_bootstrap: bool) -> Result<u64, IndexError> {
         self.call(request::VOLATILE_STATE_RESET, &preserve_bootstrap)
             .await
     }
 
+    /// Returns the state's reset generation, if any.
     pub async fn reset_generation(&self) -> Result<Option<u64>, IndexError> {
         self.call(request::RESET_GENERATION_GET, &()).await
     }
 
+    /// Reads the committed output delivery progress.
     pub async fn read_delivery_progress(&self) -> Result<Option<u64>, IndexError> {
         self.call(request::DELIVERY_PROGRESS_GET, &()).await
     }
 
+    /// Stages the output delivery progress.
     pub async fn stage_delivery_progress(&self, sequence: u64) -> Result<(), IndexError> {
         self.call(request::DELIVERY_PROGRESS_STAGE, &sequence).await
     }
 
-    /// Recover the bound input's actual committed checkpoints during startup.
+    /// Recovers the bound input's actual committed checkpoints during startup.
     /// The host publishes recovered-but-not-ready progress after this operation
     /// commits; component readiness remains a separate lifecycle boundary.
     pub async fn recover_input_progress(&self) -> Result<(), IndexError> {
         self.call(request::INPUT_PROGRESS_RECOVER, &()).await
     }
 
+    /// Stages a named checkpoint.
     pub async fn stage_checkpoint(
         &self,
         key: &str,
@@ -488,14 +538,17 @@ impl HostProcessingContext {
             .await
     }
 
+    /// Reads the committed result sequence.
     pub async fn read_result_sequence(&self) -> Result<Option<u64>, IndexError> {
         self.call(request::RESULT_SEQUENCE_GET, &()).await
     }
 
+    /// Stages the result sequence.
     pub async fn stage_result_sequence(&self, sequence: u64) -> Result<(), IndexError> {
         self.call(request::RESULT_SEQUENCE_STAGE, &sequence).await
     }
 
+    /// Reads a bounded page of the outbox after a sequence.
     pub async fn read_outbox_page(
         &self,
         after_sequence: u64,
@@ -505,6 +558,7 @@ impl HostProcessingContext {
             .await
     }
 
+    /// Appends an outbox entry and trims entries before `retain_from`.
     pub async fn append_outbox_and_trim(
         &self,
         sequence: u64,
@@ -518,6 +572,7 @@ impl HostProcessingContext {
         .await
     }
 
+    /// Reads a bounded page of live result rows after a signature.
     pub async fn read_live_rows_page(
         &self,
         after_signature: Option<u64>,
@@ -527,6 +582,7 @@ impl HostProcessingContext {
             .await
     }
 
+    /// Applies live result row mutations.
     pub async fn apply_live_rows(&self, mutations: &[RowMutation<'_>]) -> Result<(), IndexError> {
         let mutations: Vec<_> = mutations
             .iter()
@@ -535,6 +591,7 @@ impl HostProcessingContext {
         self.call(request::LIVE_ROWS_APPLY, &mutations).await
     }
 
+    /// Reads an element from the element index.
     pub async fn get_element(
         &self,
         reference: &ElementReference,
@@ -542,14 +599,17 @@ impl HostProcessingContext {
         self.call(request::GET_ELEMENT, reference).await
     }
 
+    /// Writes an element and the slots it fills.
     pub async fn set_element(&self, element: &Element, slots: &[usize]) -> Result<(), IndexError> {
         self.call(request::SET_ELEMENT, &(element, slots)).await
     }
 
+    /// Deletes an element.
     pub async fn delete_element(&self, reference: &ElementReference) -> Result<(), IndexError> {
         self.call(request::DELETE_ELEMENT, reference).await
     }
 
+    /// Reads an element by reference within one slot.
     pub async fn get_slot_element(
         &self,
         slot: usize,
@@ -559,14 +619,17 @@ impl HostProcessingContext {
             .await
     }
 
+    /// Configures the synthetic joins of the element index.
     pub async fn set_joins(&self, joins: &[IndexJoin]) -> Result<(), IndexError> {
         self.call(request::SET_JOINS, &joins).await
     }
 
+    /// Clears the element index.
     pub async fn clear_elements(&self) -> Result<(), IndexError> {
         self.call(request::CLEAR_ELEMENTS, &()).await
     }
 
+    /// Reads the version of an element current at a time.
     pub async fn get_element_as_at(
         &self,
         reference: &ElementReference,
@@ -576,10 +639,13 @@ impl HostProcessingContext {
             .await
     }
 
+    /// Clears the element archive.
     pub async fn clear_archive(&self) -> Result<(), IndexError> {
         self.call(request::CLEAR_ARCHIVE, &()).await
     }
 
+    /// Opens a stream of an element's archived versions in a range, read with
+    /// [`next_slot`](Self::next_slot).
     pub async fn open_archive_versions(
         &self,
         reference: &ElementReference,
@@ -596,6 +662,7 @@ impl HostProcessingContext {
         .await
     }
 
+    /// Schedules a future re-evaluation; returns whether it was added.
     pub async fn future_push(
         &self,
         push_type: PushType,
@@ -619,23 +686,28 @@ impl HostProcessingContext {
         .await
     }
 
+    /// Removes the scheduled re-evaluations of a function and group.
     pub async fn future_remove(&self, position: usize, signature: u64) -> Result<(), IndexError> {
         self.call(request::FUTURE_REMOVE, &(position, signature))
             .await
     }
 
+    /// Removes and returns the earliest due re-evaluation.
     pub async fn future_pop(&self) -> Result<Option<FutureElementRef>, IndexError> {
         self.call(request::FUTURE_POP, &()).await
     }
 
+    /// Returns the due time of the earliest re-evaluation.
     pub async fn future_peek(&self) -> Result<Option<ElementTimestamp>, IndexError> {
         self.call(request::FUTURE_PEEK, &()).await
     }
 
+    /// Clears the future queue.
     pub async fn future_clear(&self) -> Result<(), IndexError> {
         self.call(request::FUTURE_CLEAR, &()).await
     }
 
+    /// Reads an accumulator from the result index.
     pub async fn get_result(
         &self,
         key: &ResultKey,
@@ -644,6 +716,7 @@ impl HostProcessingContext {
         self.call(request::RESULT_GET, &(key, owner)).await
     }
 
+    /// Writes or removes an accumulator in the result index.
     pub async fn set_result(
         &self,
         key: ResultKey,
@@ -653,10 +726,13 @@ impl HostProcessingContext {
         self.call(request::RESULT_SET, &(key, owner, value)).await
     }
 
+    /// Opens a stream of a slot's elements, read with
+    /// [`next_slot`](Self::next_slot).
     pub async fn open_slot(&self, slot: usize) -> Result<u64, IndexError> {
         self.call(request::SLOT_OPEN, &slot).await
     }
 
+    /// Opens a stream of a slot's elements connected inbound to an element.
     pub async fn open_slot_inbound(
         &self,
         slot: usize,
@@ -666,6 +742,7 @@ impl HostProcessingContext {
             .await
     }
 
+    /// Opens a stream of a slot's elements connected outbound to an element.
     pub async fn open_slot_outbound(
         &self,
         slot: usize,
@@ -675,10 +752,12 @@ impl HostProcessingContext {
             .await
     }
 
+    /// Reads the next element of an open stream, or `None` at its end.
     pub async fn next_slot(&self, stream: u64) -> Result<Option<Element>, IndexError> {
         self.call(request::SLOT_NEXT, &stream).await
     }
 
+    /// Returns the next value after a value in a sorted set, with its count.
     pub async fn sorted_next(
         &self,
         set: u64,
@@ -688,11 +767,13 @@ impl HostProcessingContext {
             .await
     }
 
+    /// Returns the count of a value in a sorted set.
     pub async fn sorted_count(&self, set: u64, value_bits: u64) -> Result<isize, IndexError> {
         self.call(request::SORTED_GET_COUNT, &(set, value_bits))
             .await
     }
 
+    /// Adjusts the count of a value in a sorted set.
     pub async fn sorted_increment(
         &self,
         set: u64,
@@ -704,8 +785,8 @@ impl HostProcessingContext {
     }
 }
 
-/// Preserve index error categories without transferring a Rust error object
-/// across the boundary.
+/// Converts an index error to a transport failure, preserving its category
+/// without transferring a Rust error object across the boundary.
 pub fn index_error_to_failure(error: &IndexError) -> Failure {
     let (code, message) = match error {
         IndexError::IoError => (index_error::IO, error.to_string()),
@@ -721,7 +802,8 @@ pub fn index_error_to_failure(error: &IndexError) -> Failure {
     Failure::new(code, message)
 }
 
-/// Decode only errors defined by the indexed-processing extension.
+/// Restores an index error from a transport failure; only errors the
+/// indexed-processing extension defines are restored.
 pub fn index_error_from_failure(error: &Failure) -> Option<IndexError> {
     let detail = || error.message.strip_prefix(':');
     match error.code {

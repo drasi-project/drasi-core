@@ -50,11 +50,19 @@ pub(crate) fn decode_create_request(bytes: &[u8]) -> anyhow::Result<crate::wire:
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ActivationCredentialContext {
+    /// The endpoint's host name.
     pub hostname: String,
+    /// The endpoint's port.
     pub port: u16,
 }
 
 impl ActivationCredentialContext {
+    /// Checks the endpoint.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an empty host name, one longer than 4096 bytes or
+    /// containing NUL, or port 0.
     pub fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
             !self.hostname.is_empty()

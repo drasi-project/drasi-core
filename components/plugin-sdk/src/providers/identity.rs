@@ -28,9 +28,13 @@ use std::{collections::BTreeMap, fmt, sync::Arc};
 
 /// Documented credential request properties. Other keys are passed through.
 pub mod property {
+    /// The port of the endpoint the credentials are for.
     pub const PORT: &str = "port";
+    /// The scope the credentials are requested for.
     pub const SCOPE: &str = "scope";
+    /// The resource the credentials are for.
     pub const RESOURCE: &str = "resource";
+    /// The username the credentials are for.
     pub const USERNAME: &str = "username";
 }
 
@@ -38,22 +42,32 @@ pub mod property {
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CredentialRequest {
+    /// The request's properties, by key.
     #[serde(default)]
     pub properties: BTreeMap<String, String>,
 }
 
 impl CredentialRequest {
+    /// Returns a request without properties.
     pub fn new() -> Self {
         Self::default()
     }
+    /// Returns the request with a property set.
     pub fn with(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.properties.insert(key.into(), value.into());
         self
     }
+    /// Returns a property's value, if set.
     pub fn get(&self, key: &str) -> Option<&str> {
         self.properties.get(key).map(String::as_str)
     }
 
+    /// Checks the request's bounds.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for too many properties, an invalid key or an invalid
+    /// value.
     pub fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.properties.len() <= MAX_PROPERTIES,
@@ -94,26 +108,37 @@ impl fmt::Debug for CredentialRequest {
     deny_unknown_fields
 )]
 pub enum Credentials {
+    /// A username and password.
     UsernamePassword {
+        /// The username.
         username: String,
+        /// The password.
         password: String,
     },
+    /// A username and token.
     Token {
+        /// The username.
         username: String,
+        /// The token.
         token: String,
         /// Expiry as Unix milliseconds, when the provider knows it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         expires_at_ms: Option<u64>,
     },
+    /// A client certificate and key.
     Certificate {
+        /// The PEM-encoded certificate.
         cert_pem: String,
+        /// The PEM-encoded private key.
         key_pem: String,
+        /// The username, if the destination also needs one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         username: Option<String>,
     },
 }
 
 impl Credentials {
+    /// Returns the credential kind's name.
     pub fn kind(&self) -> &'static str {
         match self {
             Self::UsernamePassword { .. } => "usernamePassword",
@@ -122,6 +147,12 @@ impl Credentials {
         }
     }
 
+    /// Checks the credentials' bounds.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an oversized field or a certificate without a
+    /// certificate or key.
     pub fn validate(&self) -> anyhow::Result<()> {
         let fields: [Option<&String>; 3] = match self {
             Self::UsernamePassword { username, password } => [Some(username), Some(password), None],
@@ -153,9 +184,13 @@ impl Credentials {
         Ok(())
     }
 
-    /// The username and secret of username/password or token credentials.
-    /// Certificates fail: a component without certificate support refuses
-    /// them with this error.
+    /// Returns the username and secret of username/password or token
+    /// credentials.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnsupportedCredentials`] for certificates: a component
+    /// without certificate support refuses them with this error.
     pub fn try_into_auth_pair(self) -> anyhow::Result<(String, String)> {
         match self {
             Self::UsernamePassword { username, password } => Ok((username, password)),
@@ -175,6 +210,7 @@ impl Credentials {
 /// credential-bound component.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UnsupportedCredentials {
+    /// The credential kind's name.
     pub kind: &'static str,
 }
 
@@ -215,50 +251,74 @@ impl fmt::Debug for Credentials {
     }
 }
 
+/// An identity provider: answers credential requests.
 #[async_trait]
 pub trait IdentityProvider: Send + Sync + 'static {
-    /// Optional readiness. Runs once before any request.
+    /// Prepares the provider; optional, run once before any request.
     async fn open(&self) -> anyhow::Result<()> {
         Ok(())
     }
-    /// Credentials for one request. Providers own any caching and expiry.
+    /// Returns credentials for one request. Providers own any caching and
+    /// expiry.
     async fn get_credentials(
         &self,
         request: &CredentialRequest,
     ) -> Result<Credentials, ProviderError>;
-    /// Final cleanup; no request follows.
+    /// Cleans up the provider; no request follows.
     async fn close(&self) -> anyhow::Result<()> {
         Ok(())
     }
 }
 
+/// Constructs identity providers.
 pub trait IdentityProviderFactory: Send + Sync + 'static {
-    /// Category `identity` metadata.
+    /// Returns the factory's metadata, category `identity`.
     fn metadata(&self) -> ProviderFactoryMetadata;
-    /// Pure validation beyond the published schema. No I/O.
+    /// Validates a request beyond the published schema; pure, no I/O.
     fn validate(&self, _request: &ProviderCreateRequest) -> anyhow::Result<()> {
         Ok(())
     }
-    /// Configuration-only constructor. No I/O; use `IdentityProvider::open`.
+    /// Constructs a provider from its configuration only; no I/O, use
+    /// [`IdentityProvider::open`].
     fn create(&self, request: &ProviderCreateRequest) -> anyhow::Result<Arc<dyn IdentityProvider>>;
 }
 
+/// Validates and encodes a credential request.
+///
+/// # Errors
+///
+/// Returns an error for an invalid or oversized request.
 pub fn encode_request(request: &CredentialRequest) -> anyhow::Result<Vec<u8>> {
     request.validate()?;
     super::encode(request, abi::identity::MAX_REQUEST_BYTES)
 }
 
+/// Decodes and validates a credential request.
+///
+/// # Errors
+///
+/// Returns an error for malformed, oversized or invalid bytes.
 pub fn decode_request(bytes: &[u8]) -> anyhow::Result<CredentialRequest> {
     let request: CredentialRequest = super::decode(bytes, abi::identity::MAX_REQUEST_BYTES)?;
     request.validate()?;
     Ok(request)
 }
 
+/// Validates and encodes credentials.
+///
+/// # Errors
+///
+/// Returns an error for invalid or oversized credentials.
 pub fn encode_credentials(credentials: &Credentials) -> anyhow::Result<Vec<u8>> {
     credentials.validate()?;
     super::encode(credentials, MAX_CREDENTIAL_PAYLOAD_BYTES)
 }
 
+/// Decodes and validates credentials.
+///
+/// # Errors
+///
+/// Returns an error for malformed, oversized or invalid bytes.
 pub fn decode_credentials(bytes: &[u8]) -> anyhow::Result<Credentials> {
     let credentials: Credentials = super::decode(bytes, MAX_CREDENTIAL_PAYLOAD_BYTES)?;
     credentials.validate()?;
@@ -272,28 +332,36 @@ pub enum CredentialErrorKind {
     Closed,
     /// Too many requests in flight.
     Busy,
+    /// The identity has no such credentials.
     NotFound,
+    /// The identity provider refused the request.
     Denied,
+    /// The request is invalid.
     Invalid,
     /// Temporarily unavailable, including a Host deadline.
     Unavailable,
+    /// Any other failure.
     Failed,
 }
 
+/// An on-demand credential request failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CredentialError {
+    /// Why it failed.
     pub kind: CredentialErrorKind,
+    /// A message without credential material.
     pub message: String,
 }
 
 impl CredentialError {
+    /// Returns whether the request may succeed if retried (busy or unavailable).
     pub fn is_retryable(&self) -> bool {
         matches!(
             self.kind,
             CredentialErrorKind::Busy | CredentialErrorKind::Unavailable
         )
     }
-    /// The [`crate::contracts::FailureKind`] of a component failure this
+    /// Returns the [`crate::contracts::FailureKind`] of a component failure this
     /// credential error causes: a missing, refused or invalid credential is
     /// an authentication failure; a busy or unavailable provider is transient.
     pub fn failure_kind(&self) -> Option<crate::contracts::FailureKind> {
@@ -383,7 +451,14 @@ impl fmt::Debug for CredentialService {
 }
 
 impl CredentialService {
+    /// Binds the Host's credential table, retaining it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `PROTOCOL` failure for an invalid or incomplete table.
+    ///
     /// # Safety
+    ///
     /// The Host table must obey the credential service contract and remain
     /// callable until the retained capability is released.
     pub unsafe fn from_borrowed(raw: *const HostCredentials) -> Result<Self, Failure> {
@@ -398,7 +473,7 @@ impl CredentialService {
         Ok(Self(Arc::new(RetainedCredentials(raw))))
     }
 
-    /// Request credentials with a bounded context. The Host adds the bound
+    /// Requests credentials with a bounded context. The Host adds the bound
     /// identity resource's fixed context, which overrides any property the
     /// component supplies.
     pub async fn request(

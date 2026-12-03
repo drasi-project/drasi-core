@@ -8,7 +8,7 @@
 //! (producer epoch and sequence), dataset and declared schema, then streams the
 //! full-image records one bounded call at a time. Typed read outcomes (absent
 //! capability, unknown output, not ready, retired) arrive as
-//! [`OutputReadError`], never as an empty snapshot.
+//! [`OutputReadError`](drasi_contracts::OutputReadError), never as an empty snapshot.
 
 use crate::{
     abi::{self, output_snapshots::*},
@@ -28,11 +28,14 @@ use std::{pin::Pin, sync::Arc};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SnapshotOpen {
+    /// The output's component.
     pub component: ComponentId,
+    /// The output port.
     pub port: PortId,
 }
 
 impl SnapshotOpen {
+    /// Creates the request for `endpoint`.
     pub fn new(endpoint: &OutputEndpoint) -> Self {
         Self {
             component: endpoint.component.clone(),
@@ -40,6 +43,7 @@ impl SnapshotOpen {
         }
     }
 
+    /// Returns the requested endpoint.
     pub fn endpoint(&self) -> OutputEndpoint {
         OutputEndpoint::new(self.component.clone(), self.port.clone())
     }
@@ -50,18 +54,27 @@ impl SnapshotOpen {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OutputSnapshotHeader {
+    /// The output's component.
     pub component: ComponentId,
+    /// The output port.
     pub port: PortId,
+    /// The output's logical position at capture.
     pub cursor: WireCursor,
+    /// The output's dataset name.
     pub dataset: String,
+    /// The output's declared schema.
     pub schema: SchemaDescriptor,
 }
 
+/// A captured output snapshot whose records stream in.
 pub struct HostOutputSnapshot {
+    /// The output read.
     pub endpoint: OutputEndpoint,
     /// The output's producer epoch and logical sequence at capture.
     pub cursor: OutputCursor,
+    /// The output's dataset name.
     pub dataset: String,
+    /// The snapshot's full-image records, validated against the caller's schema.
     pub records: Pin<Box<dyn futures::Stream<Item = anyhow::Result<Record>> + Send + 'static>>,
 }
 
@@ -87,11 +100,21 @@ impl Drop for RetainedSnapshots {
     }
 }
 
+/// The Host's output snapshot read service: reads other components' outputs.
+///
+/// Clones share one bound capability.
 #[derive(Clone)]
 pub struct HostOutputSnapshots(Arc<RetainedSnapshots>);
 
 impl HostOutputSnapshots {
+    /// Binds the Host's snapshot table, retaining it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `PROTOCOL` failure for an invalid or incomplete table.
+    ///
     /// # Safety
+    ///
     /// The host table must obey the version-1 snapshot contract and remain
     /// callable until the retained capability is released.
     pub unsafe fn from_borrowed(raw: *const OutputSnapshots) -> Result<Self, Failure> {
@@ -106,10 +129,16 @@ impl HostOutputSnapshots {
         Ok(Self(Arc::new(RetainedSnapshots(raw))))
     }
 
-    /// Capture `endpoint`'s snapshot. `schema` is the schema the caller decodes:
-    /// the output's declared schema must be identical, and every record is
-    /// validated against it. A typed [`OutputReadError`] (absent capability,
-    /// unknown output, not ready, retired) is returned as the error.
+    /// Captures `endpoint`'s snapshot. `schema` is the schema the caller
+    /// decodes: the output's declared schema must be identical, and every
+    /// record is validated against it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a typed
+    /// [`OutputReadError`](drasi_contracts::OutputReadError) (absent
+    /// capability, unknown output, not ready, retired), or an error when the
+    /// answer does not match the endpoint or schema.
     pub async fn snapshot(
         &self,
         endpoint: &OutputEndpoint,

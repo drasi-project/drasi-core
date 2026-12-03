@@ -25,11 +25,15 @@ use std::{
 use crate::abi::{self, status, BorrowedBytes, Header, OperationHandle, OwnedBytes, Reply, Status};
 use serde::{Deserialize, Serialize};
 
+/// A failure carried across the plugin boundary as an ABI status.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Failure {
+    /// The ABI status code (see [`abi::status`]).
     pub code: u32,
+    /// A description of the failure.
     pub message: String,
+    /// Whether the same owner may retry the operation.
     pub retryable: bool,
     /// Operation-specific structured detail, such as a management apply outcome.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -45,6 +49,7 @@ pub struct Failure {
     pub kind: Option<drasi_contracts::FailureKind>,
 }
 impl Failure {
+    /// Creates a non-retryable failure with a status code and message.
     pub fn new(code: u32, message: impl Into<String>) -> Self {
         Self {
             code,
@@ -55,22 +60,28 @@ impl Failure {
             kind: None,
         }
     }
+    /// Sets the failure's structured detail.
     pub fn with_data(mut self, data: serde_json::Value) -> Self {
         self.data = Some(data);
         self
     }
+    /// Creates a `FAILED` failure.
     pub fn failed(message: impl Into<String>) -> Self {
         Self::new(status::FAILED, message)
     }
+    /// Creates a `PROTOCOL` failure: the other side broke the ABI contract.
     pub fn protocol(message: impl Into<String>) -> Self {
         Self::new(status::PROTOCOL, message)
     }
+    /// Creates a `CANCELLED` failure.
     pub fn cancelled() -> Self {
         Self::new(status::CANCELLED, "operation was cancelled")
     }
+    /// Creates a `CLOSED` failure: the capability is no longer active.
     pub fn closed() -> Self {
         Self::new(status::CLOSED, "capability is no longer active")
     }
+    /// Creates a `PANICKED` failure.
     pub fn panicked() -> Self {
         Self::new(status::PANICKED, "operation panicked")
     }
@@ -79,7 +90,7 @@ impl Failure {
         self.retryable = true;
         self
     }
-    /// A failure of `kind`: its status code and retryability follow the
+    /// Creates a failure of `kind`: its status code and retryability follow the
     /// kind (cancelled and unsupported have their own codes; transient and
     /// cancelled are retryable).
     pub fn of_kind(kind: drasi_contracts::FailureKind, message: impl Into<String>) -> Self {
@@ -94,7 +105,7 @@ impl Failure {
         failure.kind = Some(kind);
         failure
     }
-    /// A protocol failure for a message that could not be decoded: `what`,
+    /// Creates a protocol failure for a message that could not be decoded: `what`,
     /// then the decoding cause with every quoted value redacted. Decoding
     /// messages quote the value they refused, and these messages can carry
     /// activation credentials, resolved secrets or issued credentials.
@@ -161,20 +172,33 @@ impl From<anyhow::Error> for Failure {
     }
 }
 
+/// Runs a release callback, discarding any panic so that it cannot unwind
+/// across the ABI.
 pub fn drop_boundary(action: impl FnOnce()) {
     let _ = catch_unwind(AssertUnwindSafe(action));
 }
+/// Runs an ABI callback and returns its result as a [`Status`]; a panic
+/// becomes a `PANICKED` status.
 pub fn status_boundary(action: impl FnOnce() -> Result<(), Failure>) -> Status {
     status_result(
         catch_unwind(AssertUnwindSafe(action)).unwrap_or_else(|_| Err(Failure::panicked())),
     )
 }
+/// Runs an ABI callback and returns its result as a [`Reply`]; a panic
+/// becomes a `PANICKED` status.
 pub fn reply_boundary(action: impl FnOnce() -> Result<Vec<u8>, Failure>) -> Reply {
     reply_result(
         catch_unwind(AssertUnwindSafe(action)).unwrap_or_else(|_| Err(Failure::panicked())),
     )
 }
 // INVARIANT: Failure is serializable
+/// Converts a result into a [`Status`]; a failure with the `OK` code becomes
+/// `FAILED`.
+///
+/// # Panics
+///
+/// Never in practice: it panics only when a [`Failure`] cannot be
+/// serialized, which it always can.
 #[allow(clippy::expect_used)]
 pub fn status_result(result: Result<(), Failure>) -> Status {
     match result {
@@ -190,6 +214,8 @@ pub fn status_result(result: Result<(), Failure>) -> Status {
         }
     }
 }
+/// Converts a result into a [`Reply`]; a payload larger than
+/// [`abi::MAX_MESSAGE_BYTES`] becomes a `PROTOCOL` failure.
 pub fn reply_result(result: Result<Vec<u8>, Failure>) -> Reply {
     match result {
         Ok(bytes) if bytes.len() <= abi::MAX_MESSAGE_BYTES => Reply {
@@ -207,6 +233,7 @@ pub fn reply_result(result: Result<Vec<u8>, Failure>) -> Reply {
     }
 }
 
+/// Hands a byte vector to the other side as [`OwnedBytes`], which releases it.
 pub fn owned_bytes(bytes: Vec<u8>) -> OwnedBytes {
     if bytes.is_empty() {
         return OwnedBytes::empty();
@@ -262,7 +289,15 @@ fn reply_with_timing(
     }
 }
 
+/// Borrows the bytes of a [`BorrowedBytes`] of at most `limit` bytes.
+///
+/// # Errors
+///
+/// Returns a `PROTOCOL` failure for a buffer over `limit` or nonempty with
+/// a null pointer.
+///
 /// # Safety
+///
 /// Nonempty data must point to `len` readable bytes for the returned borrow.
 pub unsafe fn borrowed_bytes<'a>(bytes: BorrowedBytes, limit: usize) -> Result<&'a [u8], Failure> {
     if bytes.len > limit || bytes.len > isize::MAX as usize {
@@ -328,7 +363,16 @@ impl std::fmt::Debug for ReceivedBytes {
     }
 }
 
+/// Takes ownership of an [`OwnedBytes`] of at most `limit` bytes; dropping
+/// the result releases it through its producer.
+///
+/// # Errors
+///
+/// Returns a `PROTOCOL` failure for a buffer over `limit` or without a
+/// release callback; the buffer is still released.
+///
 /// # Safety
+///
 /// The buffer and its producer-side release function must obey the ABI contract.
 pub unsafe fn take_bytes(bytes: OwnedBytes, limit: usize) -> Result<ReceivedBytes, Failure> {
     let guard = BufferGuard(bytes);
@@ -356,7 +400,15 @@ pub unsafe fn take_bytes(bytes: OwnedBytes, limit: usize) -> Result<ReceivedByte
     Ok(ReceivedBytes(guard))
 }
 
+/// Takes ownership of a [`Status`] and converts it into a result.
+///
+/// # Errors
+///
+/// Returns the status's [`Failure`], or a `PROTOCOL` failure when the
+/// status is malformed.
+///
 /// # Safety
+///
 /// Error buffer ownership is transferred according to the ABI.
 pub unsafe fn take_status(status: Status) -> Result<(), Failure> {
     // SAFETY: the producer transferred this buffer to this side, which releases it exactly once
@@ -376,7 +428,15 @@ pub unsafe fn take_status(status: Status) -> Result<(), Failure> {
     Err(failure)
 }
 
+/// Takes ownership of a [`Reply`] and returns its payload.
+///
+/// # Errors
+///
+/// Returns the reply's [`Failure`], or a `PROTOCOL` failure when the reply
+/// is malformed.
+///
 /// # Safety
+///
 /// Both buffers transfer ownership and must obey their producer's contract.
 pub unsafe fn take_reply(reply: Reply) -> Result<ReceivedBytes, Failure> {
     // SAFETY: the callback table was validated when it was bound and its context stays retained
@@ -389,7 +449,7 @@ pub unsafe fn take_reply(reply: Reply) -> Result<ReceivedBytes, Failure> {
     payload
 }
 
-/// Read only the frozen header until its version/size is accepted.
+/// Reads only the frozen header until its version/size is accepted.
 ///
 /// # Safety
 /// `table` must point to at least a readable Header. On a matching header it must
@@ -489,7 +549,8 @@ impl PanicState {
         });
     }
 
-    /// A new activation starts without the previous activation's failure.
+    /// Clears the previous activation's failure, so a new activation starts
+    /// without it.
     pub(crate) fn clear_worker_failure(&self) {
         self.worker_failure.send_replace(None);
     }
@@ -569,7 +630,7 @@ impl Operation {
     }
 }
 
-/// Create a producer-owned, caller-polled operation. The optional runtime is
+/// Creates a producer-owned, caller-polled operation. The optional runtime is
 /// entered only on this side while polling; no runtime or future crosses FFI.
 pub fn export_operation(
     future: impl Future<Output = Result<Vec<u8>, Failure>> + Send + 'static,
@@ -587,7 +648,7 @@ pub(crate) fn export_component_operation(
     export_owned_operation(future, runtime, Some(damaged), cleanup, None, None)
 }
 
-/// A component operation whose hook observes `cancellation`. ABI cancel signals
+/// Returns a component operation whose hook observes `cancellation`. ABI cancel signals
 /// the token before dropping the future. `timing` is retained with the reply.
 pub(crate) fn export_cancellable_operation(
     future: impl Future<Output = Result<Vec<u8>, Failure>> + Send + 'static,
@@ -857,7 +918,15 @@ pub struct OperationFuture {
 // does not permit simultaneous poll/release of one handle.
 unsafe impl Send for OperationFuture {}
 impl OperationFuture {
+    /// Adopts an operation handle the other side returned.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `PROTOCOL` failure for an invalid or incomplete operation
+    /// table.
+    ///
     /// # Safety
+    ///
     /// Transfers a unique, valid operation handle produced by a pinned library.
     pub unsafe fn new(handle: OperationHandle) -> Result<Self, Failure> {
         // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
@@ -875,6 +944,7 @@ impl OperationFuture {
             done: false,
         })
     }
+    /// Returns a handle that cancels this operation from elsewhere.
     pub fn cancellation(&self) -> OperationCancellation {
         OperationCancellation {
             state: self.handle.state,
@@ -883,11 +953,19 @@ impl OperationFuture {
             calls: Arc::downgrade(&self.calls),
         }
     }
+    /// Asks the producer to cancel the operation.
+    ///
+    /// # Errors
+    ///
+    /// Returns the producer's failure.
     pub fn cancel(&mut self) -> Result<(), Failure> {
         self.cancellation().cancel()
     }
 }
 
+/// A handle that cancels an [`OperationFuture`] without owning it.
+///
+/// It does nothing once the operation has completed or been dropped.
 #[derive(Clone)]
 pub struct OperationCancellation {
     state: *mut std::ffi::c_void,
@@ -901,12 +979,18 @@ unsafe impl Send for OperationCancellation {}
 // SAFETY: as for `Send` above.
 unsafe impl Sync for OperationCancellation {}
 impl OperationCancellation {
+    /// Returns whether the operation is still running.
     pub fn is_active(&self) -> bool {
         self.active
             .upgrade()
             .is_some_and(|active| active.load(Ordering::Acquire))
     }
 
+    /// Asks the producer to cancel the operation, if it is still running.
+    ///
+    /// # Errors
+    ///
+    /// Returns the producer's failure.
     pub fn cancel(&self) -> Result<(), Failure> {
         let Some(calls) = self.calls.upgrade() else {
             return Ok(());
@@ -981,7 +1065,7 @@ impl Drop for OperationFuture {
     }
 }
 
-/// Write a newly owned handle only to a nonnull output pointer.
+/// Writes a newly owned handle only to a nonnull output pointer.
 ///
 /// # Safety
 /// out must be writable for T. The caller must not already own a value in it.

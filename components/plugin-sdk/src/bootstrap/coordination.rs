@@ -21,17 +21,21 @@ use std::{ffi::c_void, sync::Arc};
 /// The reader kept active by the coordinator resource, including before source start.
 #[derive(Clone)]
 pub enum SourceBootstrapProgress {
+    /// The source's single progress reader.
     Single(SourceProgressView),
 }
 
 /// The source's independently negotiated live-reader binding.
 pub enum SourceBootstrapLiveProgress {
+    /// The source's single progress reader.
     Single(SourceProgressView),
 }
 
+/// A source's bootstrap coordinator: constructs the source and opens the
+/// bootstrap providers that read the source's own data for its queries.
 #[async_trait]
 pub trait PluginSourceBootstrapCoordinator: Send + Sync {
-    /// The coordination protocol this coordinator implements. It must equal
+    /// Returns the coordination protocol this coordinator implements. It must equal
     /// the protocol the source declares in its description
     /// (`ComponentDescription::coordination`); paired providers require it.
     fn protocol(&self) -> BootstrapProtocol;
@@ -44,7 +48,7 @@ pub trait PluginSourceBootstrapCoordinator: Send + Sync {
         live: SourceBootstrapLiveProgress,
     ) -> anyhow::Result<CreatedComponent>;
 
-    /// Open a provider using the port-view reader the SDK captured. The
+    /// Opens a provider using the port-view reader the SDK captured. The
     /// provider uses the source's own settings and selects only the elements
     /// carrying `labels` (the query's declared labels) within the source's
     /// own selection; `None` selects everything the source captures.
@@ -55,13 +59,13 @@ pub trait PluginSourceBootstrapCoordinator: Send + Sync {
         labels: Option<&BootstrapLabels>,
     ) -> anyhow::Result<Arc<dyn DurableBootstrapProvider>>;
 
-    /// Whether [`Self::open_catch_up`] answers catch-up requests. It matches
+    /// Returns whether [`Self::open_catch_up`] answers catch-up requests. It matches
     /// the source's declared offer (`BootstrapCoordination::catch_up`).
     fn catches_up(&self) -> bool {
         false
     }
 
-    /// Open a provider that answers a returning query's catch-up request:
+    /// Opens a provider that answers a returning query's catch-up request:
     /// its snapshot is the source's own changes after `after`, read from the
     /// source's history in the source's order, and its completion watermark
     /// is the position that read reached. Its preparation returns
@@ -77,7 +81,7 @@ pub trait PluginSourceBootstrapCoordinator: Send + Sync {
         Err(CatchUpFailure::Unsupported.into())
     }
 
-    /// Retire the actual workers and leases before the host revokes readers.
+    /// Retires the actual workers and leases before the host revokes readers.
     async fn stop(&self) -> anyhow::Result<()>;
 }
 
@@ -87,9 +91,14 @@ pub trait PluginSourceBootstrapCoordinator: Send + Sync {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceBootstrapMetadata {
+    /// The source.
     pub source: ComponentId,
+    /// The coordination protocol the source declared.
     pub protocol: BootstrapProtocol,
+    /// The query being initialized.
     pub query: ComponentId,
+    /// The query's declared labels, or `None` for everything the source
+    /// captures.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub labels: Option<BootstrapLabels>,
     /// The query's catch-up request, when the provider answers one.
@@ -102,7 +111,9 @@ pub struct SourceBootstrapMetadata {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CoordinatorDescription {
+    /// The creation request of the source.
     pub source: CreateRequest,
+    /// The coordination protocol the coordinator implements.
     pub protocol: BootstrapProtocol,
     /// The coordinator answers catch-up requests.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -135,7 +146,14 @@ unsafe impl Send for SourceBootstrapPairing {}
 unsafe impl Sync for SourceBootstrapPairing {}
 
 impl SourceBootstrapPairing {
+    /// Binds the Host's source/bootstrap pairing table, retaining it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid or incomplete table.
+    ///
     /// # Safety
+    ///
     /// The table must obey the versioned producer-owned callback contract.
     pub(crate) unsafe fn from_borrowed(raw: *const SourceBootstrap) -> anyhow::Result<Self> {
         // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
@@ -154,11 +172,17 @@ impl SourceBootstrapPairing {
         Ok(Self { raw, metadata })
     }
 
+    /// Returns the pairing the provider received.
     pub fn metadata(&self) -> &SourceBootstrapMetadata {
         &self.metadata
     }
 
-    /// Transfer one actual source-owned provider through the existing bootstrap ABI.
+    /// Opens the source-owned bootstrap provider through the bootstrap ABI.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the Host refuses to open it or returns an
+    /// invalid provider.
     pub fn open(&self) -> anyhow::Result<PairedBootstrapProvider> {
         let mut raw = abi::bootstrap::BootstrapHandle::null();
         // SAFETY: the callback table was validated when it was bound and its context stays
@@ -257,7 +281,7 @@ pub struct LiveStartProvider {
 }
 
 impl LiveStartProvider {
-    /// A live start for the subscriber `progress` belongs to, opened by the
+    /// Creates a live start for the subscriber `progress` belongs to, opened by the
     /// coordinator created by `coordinator`.
     pub fn new(coordinator: &CreateRequest, progress: SourceProgressView) -> anyhow::Result<Self> {
         Ok(Self {

@@ -33,19 +33,19 @@ use crate::HostProcessingContext;
 /// The durable state a transformer's logic reads and writes in one operation.
 #[async_trait]
 pub trait StateStore: Send + Sync {
-    /// The retained image of one input.
+    /// Returns the retained image of one input.
     async fn input(&self, reference: &ElementReference) -> Result<Option<Element>>;
-    /// Retain an input's complete image.
+    /// Retains an input's complete image.
     async fn set_input(&self, element: &Element) -> Result<()>;
-    /// Forget an input.
+    /// Forgets an input.
     async fn delete_input(&self, reference: &ElementReference) -> Result<()>;
     /// Every retained input image.
     async fn inputs(&self) -> Result<Vec<Element>>;
     /// One serialized value from a private table.
     async fn value(&self, table: &str, key: &str) -> Result<Option<String>>;
-    /// Store one serialized value in a private table.
+    /// Stores one serialized value in a private table.
     async fn set_serialized(&self, table: &str, key: &str, value: String) -> Result<()>;
-    /// Remove one value from a private table.
+    /// Removes one value from a private table.
     async fn delete_value(&self, table: &str, key: &str) -> Result<()>;
     /// Every entry of one private table, as `(key, serialized value)`.
     async fn values(&self, table: &str) -> Result<Vec<(String, String)>>;
@@ -54,6 +54,7 @@ pub trait StateStore: Send + Sync {
 /// One input whose retained image a batch of changes affected.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InputChange {
+    /// The input's reference.
     pub reference: ElementReference,
     /// The retained image before the batch, if there was one.
     pub previous: Option<Element>,
@@ -63,7 +64,7 @@ pub struct InputChange {
     pub effective_from: u64,
 }
 
-/// Apply a batch of changes to the retained input images, in order. Returns
+/// Applies a batch of changes to the retained input images, in order. Returns
 /// each affected input once, in the order the batch first touched it.
 ///
 /// Additions and replacements retain the complete image. A patch applies to
@@ -158,7 +159,7 @@ where
     Ok(affected)
 }
 
-/// A value from one of the transformer's private tables.
+/// Returns a value from one of the transformer's private tables.
 pub async fn get_value<V: DeserializeOwned, S: StateStore + ?Sized>(
     store: &S,
     table: &str,
@@ -193,7 +194,7 @@ pub async fn get_values<V: DeserializeOwned, S: StateStore + ?Sized>(
     Ok(values)
 }
 
-/// Store a value in one of the transformer's private tables.
+/// Stores a value in one of the transformer's private tables.
 pub async fn set_value<V: Serialize, S: StateStore + ?Sized>(
     store: &S,
     table: &str,
@@ -244,7 +245,7 @@ fn table_value(table: &str, element: &Element) -> Result<String> {
 pub struct HostState(ContextBinding<HostProcessingContext>);
 
 impl HostState {
-    /// Bind this operation's context. Keep the guard until the operation ends.
+    /// Binds this operation's context. Keep the guard until the operation ends.
     pub fn bind(&self, context: &Arc<HostProcessingContext>) -> Result<Box<dyn Send>> {
         Ok(Box::new(self.0.bind(context.clone())?))
     }
@@ -353,7 +354,7 @@ mod memory {
     pub struct MemoryState(Mutex<Data>);
 
     impl MemoryState {
-        /// Begin an operation over a copy of the committed state.
+        /// Begins an operation over a copy of the committed state.
         pub fn transaction(&self) -> MemoryTransaction<'_> {
             let data = self.0.lock().expect("memory state poisoned").clone();
             MemoryTransaction {
@@ -362,7 +363,7 @@ mod memory {
             }
         }
 
-        /// The committed value of one private table entry.
+        /// Returns the committed value of one private table entry.
         pub fn committed_value(&self, table: &str, key: &str) -> Option<String> {
             self.0
                 .lock()
@@ -383,7 +384,7 @@ mod memory {
                 .collect()
         }
 
-        /// The committed image of one input.
+        /// Returns the committed image of one input.
         pub fn committed_input(&self, reference: &ElementReference) -> Option<Element> {
             self.0
                 .lock()
@@ -402,7 +403,7 @@ mod memory {
     }
 
     impl MemoryTransaction<'_> {
-        /// Make the staged changes the committed state.
+        /// Makes the staged changes the committed state.
         pub fn commit(self) {
             let data = self.staged.into_inner().expect("memory state poisoned");
             *self.committed.0.lock().expect("memory state poisoned") = data;

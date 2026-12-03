@@ -24,7 +24,7 @@ pub struct BoundContext<T> {
 }
 
 impl<T> BoundContext<T> {
-    /// The bound value, while its operation is still active.
+    /// Returns the bound value, while its operation is still active.
     pub fn get(&self) -> Result<Arc<T>, IndexError> {
         if !self.active.load(Ordering::Acquire) {
             return Err(binding_error("transformer operation is no longer active"));
@@ -53,7 +53,7 @@ impl<T> Default for ContextBinding<T> {
 }
 
 impl<T> ContextBinding<T> {
-    /// Bind `value` for one operation. Fails while another operation is active.
+    /// Binds `value` for one operation. Fails while another operation is active.
     pub fn bind(&self, value: Arc<T>) -> Result<ContextGuard<T>, IndexError> {
         let mut current = self
             .0
@@ -73,7 +73,7 @@ impl<T> ContextBinding<T> {
         Ok(ContextGuard(context))
     }
 
-    /// The active operation's binding.
+    /// Returns the active operation's binding.
     pub fn current(&self) -> Result<Arc<BoundContext<T>>, IndexError> {
         self.0
             .lock_checked("transformer operation binding")
@@ -82,7 +82,7 @@ impl<T> ContextBinding<T> {
             .ok_or_else(|| binding_error("transformer has no active operation"))
     }
 
-    /// The active operation's value.
+    /// Returns the active operation's value.
     pub fn get(&self) -> Result<Arc<T>, IndexError> {
         self.current()?.get()
     }

@@ -12,52 +12,83 @@ use drasi_contracts::ComponentId;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 
+/// The direction a control message travelled.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ControlDirection {
+    /// From a consumer towards its producers.
     Upstream,
+    /// From a producer towards its consumers.
     Downstream,
 }
+/// Where to send a control message.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ControlTarget {
+    /// To the component's producers.
     Upstream,
+    /// To the component's consumers.
     Downstream,
+    /// To one connected component.
     Neighbor(ComponentId),
 }
+/// A control notification.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ControlNotification {
+    /// The sender is ready.
     Ready,
+    /// The sender is not ready.
     NotReady,
+    /// The sender's resource is available.
     Available,
+    /// The sender's resource is unavailable.
     Unavailable {
+        /// Why it is unavailable.
         reason: String,
     },
     /// A typed graph bootstrap session request, relayed upstream through
     /// bootstrap ports (see `drasi_contracts::BootstrapRequest`).
     BootstrapRequest(drasi_contracts::BootstrapRequest),
+    /// A plugin-defined notification.
     Custom {
+        /// The notification's kind.
         kind: String,
+        /// Its payload.
         payload: serde_json::Value,
     },
 }
+/// A control message a component received.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ControlMessage {
+    /// The sending component.
     pub from: ComponentId,
+    /// The sender's construction generation.
     pub generation: u64,
+    /// The direction the message travelled.
     pub direction: ControlDirection,
+    /// The notification.
     pub notification: ControlNotification,
 }
+/// The payload a component sends through the Host's control table.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SendControl {
+    /// Where to send it.
     pub target: ControlTarget,
+    /// The notification.
     pub notification: ControlNotification,
 }
 
-/// Shared handler polled independently of the component's mutable data call.
+/// Handles the control messages a component receives.
+///
+/// A shared handler polled independently of the component's mutable data call.
 /// Generation/neighbor validation remains exclusively host-owned.
 #[async_trait]
 pub trait PluginControlHandler: Send + Sync {
+    /// Handles one control message; `control` sends replies.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the message cannot be handled.
     async fn on_message(
         &self,
         message: ControlMessage,
@@ -87,12 +118,17 @@ impl Drop for RetainedControl {
     }
 }
 
+/// Sends control messages from a component.
+///
 /// Constructed before activation and bound by the host. Clones do not keep a graph
 /// alive. Queue-full/stale/closed failures are explicit and never wait for data.
 #[derive(Clone, Default)]
 pub struct ControlSender(Arc<Mutex<Option<Arc<RetainedControl>>>>);
 impl ControlSender {
+    /// Binds the Host's control table, replacing an earlier binding.
+    ///
     /// # Safety
+    ///
     /// `control` is a valid borrowed callback table. Its retain/release functions
     /// keep the producing-side context callable even after component cancellation.
     pub(crate) unsafe fn bind(&self, control: *const abi::Control) -> Result<(), Failure> {
@@ -113,6 +149,12 @@ impl ControlSender {
         drop(old);
         Ok(())
     }
+    /// Sends a notification without waiting for data capacity.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error before the control table is bound, after it is closed, for
+    /// an oversized message, or when the Host refuses it (queue full or stale).
     pub fn send(
         &self,
         target: ControlTarget,
@@ -142,9 +184,19 @@ impl ControlSender {
         };
         Ok(())
     }
+    /// Tells upstream producers that the component is ready.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error as [`ControlSender::send`] does.
     pub fn ready(&self) -> anyhow::Result<()> {
         self.send(ControlTarget::Upstream, ControlNotification::Ready)
     }
+    /// Tells upstream producers that the component is not ready.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error as [`ControlSender::send`] does.
     pub fn not_ready(&self) -> anyhow::Result<()> {
         self.send(ControlTarget::Upstream, ControlNotification::NotReady)
     }

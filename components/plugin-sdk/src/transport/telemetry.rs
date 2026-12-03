@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_bytes::ByteBuf;
 
 const CREATION_PREFIX: &[u8] = b"DTC1";
+/// The most bytes the execution-context frame adds to a payload.
 pub const CONTEXT_FRAME_OVERHEAD: usize = crate::telemetry::MAX_EXECUTION_CONTEXT_BYTES + 128;
 
 #[derive(Serialize, Deserialize)]
@@ -22,6 +23,13 @@ struct Creation {
     request: ByteBuf,
 }
 
+/// Wraps a creation request with the current execution context and the
+/// component's semantic kind.
+///
+/// # Errors
+///
+/// Returns an error when the context cannot be encoded or the frame exceeds
+/// [`abi::MAX_MESSAGE_BYTES`].
 pub fn encode_creation(request: &[u8]) -> anyhow::Result<Vec<u8>> {
     let component = ExecutionScope::current_component();
     let frame = Creation {
@@ -140,18 +148,31 @@ struct ContextEntry {
     context: ByteBuf,
 }
 
+/// The execution contexts of one operation and its inputs.
 #[derive(Debug)]
 pub struct OperationContexts {
+    /// The operation's context.
     pub operation: ExecutionContext,
+    /// One context per input, in input order.
     pub inputs: Vec<ExecutionContext>,
 }
 
 impl OperationContexts {
+    /// Checks that there is one context per input.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error unless there are exactly `total` input contexts.
     pub fn require_inputs(&self, total: usize) -> anyhow::Result<()> {
         anyhow::ensure!(self.inputs.len() == total, "input context count mismatch");
         Ok(())
     }
 
+    /// Returns the context of input `index` of `total`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the count is not `total` or `index` is out of range.
     pub fn input(&self, index: usize, total: usize) -> anyhow::Result<ExecutionContext> {
         self.require_inputs(total)?;
         self.inputs
@@ -160,19 +181,30 @@ impl OperationContexts {
             .ok_or_else(|| anyhow::anyhow!("input context index out of range"))
     }
 
+    /// Checks that there are no input contexts.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when there are input contexts.
     pub fn require_empty_inputs(&self) -> anyhow::Result<()> {
         anyhow::ensure!(self.inputs.is_empty(), "unexpected input contexts");
         Ok(())
     }
 }
 
+/// A request with its execution contexts removed.
 pub struct DecodedRequest {
+    /// The operation's and inputs' contexts.
     pub contexts: OperationContexts,
+    /// The request payload.
     pub payload: Vec<u8>,
 }
 
+/// A reply with its execution contexts removed.
 pub struct DecodedReply {
+    /// One context per output.
     pub outputs: Vec<ExecutionContext>,
+    /// The reply payload.
     pub payload: Vec<u8>,
 }
 
@@ -217,6 +249,11 @@ fn decode_contexts(
     Ok(result)
 }
 
+/// Wraps a request payload with the operation's and inputs' contexts.
+///
+/// # Errors
+///
+/// Returns an error when a context cannot be encoded or there are too many.
 pub fn encode_request(
     operation: &ExecutionContext,
     inputs: &[ExecutionContext],
@@ -233,6 +270,11 @@ pub fn encode_request(
     })
 }
 
+/// Decodes a request written by [`encode_request`].
+///
+/// # Errors
+///
+/// Returns an error for malformed bytes or an unsupported frame version.
 pub fn decode_request(bytes: &[u8]) -> anyhow::Result<DecodedRequest> {
     let request: Request = wire::decode(bytes)?;
     anyhow::ensure!(
@@ -253,6 +295,14 @@ pub fn decode_request(bytes: &[u8]) -> anyhow::Result<DecodedRequest> {
     })
 }
 
+/// Wraps a reply payload with its outputs' contexts. Without negotiated
+/// context transport (`contextual` is `false`) the payload is returned
+/// unchanged.
+///
+/// # Errors
+///
+/// Returns an error when a context cannot be encoded, or when context
+/// transport was not negotiated and an output carries a context.
 pub fn encode_reply(
     payload: Vec<u8>,
     outputs: &[ExecutionContext],
@@ -276,6 +326,11 @@ pub fn encode_reply(
     })
 }
 
+/// Decodes a reply written by [`encode_reply`].
+///
+/// # Errors
+///
+/// Returns an error for malformed bytes or an unsupported frame version.
 pub fn decode_reply(bytes: &[u8]) -> anyhow::Result<DecodedReply> {
     let reply: Reply = wire::decode(bytes)?;
     anyhow::ensure!(

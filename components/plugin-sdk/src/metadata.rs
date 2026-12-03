@@ -18,8 +18,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{abi, config::PublishedSchema};
 
+/// The target triple this SDK was built for, published in plugin metadata.
 pub const TARGET: &str = env!("DRASI_COMPUTATION_TARGET");
 
+/// The capabilities a factory declares for its components.
+///
 /// Only implemented capabilities have fields. Unknown fields are rejected, not
 /// ignored. Optional query read semantics use the output-read extension; they
 /// do not introduce a query execution role or expose host runtime objects.
@@ -57,16 +60,26 @@ pub const TARGET: &str = env!("DRASI_COMPUTATION_TARGET");
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Capabilities {
+    /// The component handles control messages ([`crate::PluginControlHandler`]).
     pub control: bool,
+    /// The component reports its readiness through control messages; requires
+    /// `control`.
     pub readiness: bool,
+    /// The component is a linear transaction participant
+    /// ([`crate::TransactionalComponent`]).
     pub transactional: bool,
+    /// The transformer may return part of its outputs and continue later.
     pub continuations: bool,
     /// Poll the transformer's continuation once after successful startup,
     /// before admitting input, so it can replay recovered output.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub startup_continuation: bool,
+    /// The component asks to be woken for work outside its inputs.
     pub wakeups: bool,
+    /// The reaction inputs whose handler can replace consumer state from a
+    /// snapshot.
     pub snapshot_inputs: Vec<PortId>,
+    /// The outputs with a registered snapshot provider.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub output_snapshots: Vec<PortId>,
     /// Configurable one-input views (output -> input). A constructed instance
@@ -74,8 +87,10 @@ pub struct Capabilities {
     /// neither for an event-only configuration. Inspection names the selection.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub output_projections: BTreeMap<PortId, PortId>,
+    /// The outputs with a registered replay provider.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub output_replays: Vec<PortId>,
+    /// The outputs with a registered snapshot-follow provider.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub output_follows: Vec<PortId>,
     /// Optional query read semantics over declared outputs, not an execution role.
@@ -87,8 +102,10 @@ pub struct Capabilities {
     /// Retained recovery reads after positively completed query cleanup.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub query_recovery_views: bool,
+    /// The non-default schemas each port implements.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub port_formats: Vec<PortFormatAlternative>,
+    /// The designated primary input and output, if any.
     #[serde(default, skip_serializing_if = "PortPrimaries::is_empty")]
     pub primary_ports: PortPrimaries,
     /// The component consumes `CreateRequest::inputs`. The graph then holds
@@ -218,6 +235,7 @@ pub struct HostServices {
 }
 
 impl HostServices {
+    /// Returns whether no Host service is declared.
     pub fn is_empty(&self) -> bool {
         self == &Self::default()
     }
@@ -269,12 +287,12 @@ impl HostServices {
 }
 
 impl Capabilities {
-    /// The data input that receives provider bootstrap records, if any.
+    /// Returns the data input that receives provider bootstrap records, if any.
     pub fn provider_bootstrap(&self) -> Option<&PortId> {
         self.bootstrap_input().map(|(_, port)| port)
     }
 
-    /// The declared bootstrap handler profile and its data input.
+    /// Returns the declared bootstrap handler profile and its data input.
     pub fn bootstrap_input(&self) -> Option<(BootstrapAcceptance, &PortId)> {
         self.quiescent_bootstrap
             .as_ref()
@@ -291,6 +309,8 @@ impl Capabilities {
             })
     }
 
+    /// Returns whether any output read (snapshot, projection, replay or query)
+    /// is declared.
     pub fn declares_output_reads(&self) -> bool {
         !self.output_snapshots.is_empty()
             || !self.output_projections.is_empty()
@@ -298,6 +318,7 @@ impl Capabilities {
             || !self.output_queries.is_empty()
     }
 
+    /// Returns whether any snapshot-follow output is declared.
     pub fn declares_output_follows(&self) -> bool {
         !self.output_follows.is_empty()
     }
@@ -308,13 +329,16 @@ impl Capabilities {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ProviderCategory {
+    /// Secret stores.
     SecretStore,
+    /// Identity providers.
     Identity,
+    /// Index providers (static only).
     Index,
 }
 
 impl ProviderCategory {
-    /// The protocol version this SDK implements for the category.
+    /// Returns the protocol version this SDK implements for the category.
     pub fn protocol_version(self) -> u32 {
         match self {
             Self::SecretStore => abi::secret_store::PROTOCOL_VERSION,
@@ -323,7 +347,7 @@ impl ProviderCategory {
         }
     }
 
-    /// The providers-extension category code; index providers have none.
+    /// Returns the providers-extension category code; index providers have none.
     pub fn abi_category(self) -> Option<u32> {
         match self {
             Self::SecretStore => Some(abi::providers::category::SECRET_STORE),
@@ -332,6 +356,7 @@ impl ProviderCategory {
         }
     }
 
+    /// Returns the category's name.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::SecretStore => "secretStore",
@@ -361,10 +386,13 @@ pub struct ProviderFactoryMetadata {
     /// Provider kind (`drasi.<family>/<name>`) and implementation version.
     /// The plugin's provenance is filled in by the plugin definition.
     pub implementation: ImplementationIdentity,
+    /// The provider category.
     pub category: ProviderCategory,
     /// The category protocol the factory implements.
     pub protocol_version: u32,
+    /// The version of the configuration schema.
     pub configuration_version: u32,
+    /// The published configuration schema.
     pub configuration: PublishedSchema,
     /// Every configuration field is described.
     pub details: crate::config::PublishedDetails,
@@ -377,7 +405,7 @@ pub struct ProviderFactoryMetadata {
 }
 
 impl ProviderFactoryMetadata {
-    /// A declaration with the category's protocol, default concurrency and
+    /// Returns a declaration with the category's protocol, default concurrency and
     /// the schema and details of `configuration`.
     pub fn new(
         implementation: ImplementationIdentity,
@@ -397,6 +425,11 @@ impl ProviderFactoryMetadata {
         }
     }
 
+    /// Checks the declaration's identity, protocol, configuration and limits.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error describing the first violation.
     pub fn validate(&self, plugin: &PluginIdentity) -> anyhow::Result<()> {
         self.implementation.validate()?;
         anyhow::ensure!(
@@ -436,19 +469,28 @@ impl ProviderFactoryMetadata {
     }
 }
 
+/// What a component factory declares: its implementation, role,
+/// configuration, ports, reaction completion and capabilities.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FactoryMetadata {
+    /// The implementation the factory constructs.
     pub implementation: ImplementationIdentity,
+    /// The execution role of its components.
     pub role: ComponentRole,
+    /// The version of the configuration schema.
     pub configuration_version: u32,
+    /// The published configuration schema.
     pub configuration: PublishedSchema,
+    /// The default data ports.
     pub ports: Vec<PortDescriptor>,
+    /// What a reaction's successful handle means; reactions only.
     pub completion: Option<ReactionCompletion>,
+    /// The declared capabilities.
     pub capabilities: Capabilities,
 }
 
-/// Version `1` of the implementation `name`. It is validated, with the rest
+/// Returns version `1` of the implementation `name`. It is validated, with the rest
 /// of the factory's metadata, when the plugin definition is built.
 pub fn implementation(name: impl Into<std::sync::Arc<str>>) -> ImplementationIdentity {
     ImplementationIdentity {
@@ -458,7 +500,7 @@ pub fn implementation(name: impl Into<std::sync::Arc<str>>) -> ImplementationIde
     }
 }
 
-/// A data port carrying graph changes, with default pipe requirements.
+/// Returns a data port carrying graph changes, with default pipe requirements.
 fn graph_change_port(id: PortId, direction: PortDirection) -> PortDescriptor {
     PortDescriptor::new(
         id,
@@ -478,7 +520,7 @@ fn graph_change_port(id: PortId, direction: PortDirection) -> PortDescriptor {
 /// identity, configuration and ports are validated when the plugin
 /// definition is built.
 impl FactoryMetadata {
-    /// A source with one output port, `out`.
+    /// Returns a source with one output port, `out`.
     pub fn source(
         implementation: impl Into<std::sync::Arc<str>>,
         configuration: &crate::config::Schema,
@@ -492,7 +534,7 @@ impl FactoryMetadata {
         )
     }
 
-    /// A reaction with one input port, `in`, that acknowledges delivery as
+    /// Returns a reaction with one input port, `in`, that acknowledges delivery as
     /// `completion` declares.
     pub fn reaction(
         implementation: impl Into<std::sync::Arc<str>>,
@@ -508,7 +550,7 @@ impl FactoryMetadata {
         )
     }
 
-    /// A transformer with one input port, `in`, and one output port, `out`.
+    /// Returns a transformer with one input port, `in`, and one output port, `out`.
     pub fn transformer(
         implementation: impl Into<std::sync::Arc<str>>,
         configuration: &crate::config::Schema,
@@ -543,6 +585,7 @@ impl FactoryMetadata {
         }
     }
 
+    /// Replaces the declared capabilities.
     pub fn with_capabilities(mut self, capabilities: Capabilities) -> Self {
         self.capabilities = capabilities;
         self
@@ -556,13 +599,19 @@ impl FactoryMetadata {
 }
 
 impl FactoryMetadata {
+    /// Returns the descriptor of a component with this factory's ports, including
+    /// the Host-added bootstrap ports.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid descriptor.
     pub fn descriptor(&self, id: ComponentId) -> anyhow::Result<ComponentDescriptor> {
         let mut ports = self.ports.clone();
         ports.extend(self.bootstrap_ports()?);
         self.descriptor_with_ports(id, ports)
     }
 
-    /// The descriptor without the host-added bootstrap ports. Plugins may
+    /// Returns the descriptor without the host-added bootstrap ports. Plugins may
     /// describe their instances either way; the host exposes [`Self::descriptor`].
     pub fn data_descriptor(&self, id: ComponentId) -> anyhow::Result<ComponentDescriptor> {
         self.descriptor_with_ports(id, self.ports.clone())
@@ -586,7 +635,7 @@ impl FactoryMetadata {
         }
     }
 
-    /// The graph bootstrap ports the host adds to every instance. A source
+    /// Returns the graph bootstrap ports the host adds to every instance. A source
     /// relays its consumers' sessions from an optional provider on
     /// [`BOOTSTRAP_INPUT_PORT`] and serves them on [`BOOTSTRAP_OUTPUT_PORT`]. A
     /// transformer declaring provider bootstrap reads its snapshot from its
@@ -644,13 +693,19 @@ impl FactoryMetadata {
         })
     }
 
-    /// The semantic kind of this factory's instances.
+    /// Returns the semantic kind of this factory's instances.
     pub fn semantic_kind(&self) -> ComponentSemanticKind {
         self.capabilities
             .semantic_kind
             .unwrap_or_else(|| ComponentSemanticKind::from(self.role))
     }
 
+    /// Checks the declaration against the plugin identity and its schemas.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid identity, configuration, port or
+    /// capability declaration.
     pub fn validate(
         &self,
         plugin: &PluginIdentity,
@@ -917,6 +972,13 @@ impl FactoryMetadata {
         Ok(())
     }
 
+    /// Checks that a constructed component's descriptor matches this factory's
+    /// contract.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a different ID, ports, plugin identity, semantic kind
+    /// or output progress.
     pub fn validate_instance(
         &self,
         descriptor: &ComponentDescriptor,
@@ -959,18 +1021,25 @@ impl FactoryMetadata {
     }
 }
 
+/// A plugin's base manifest: its ABI and wire versions, identity, factories
+/// and schemas.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PluginMetadata {
+    /// The plugin ABI version, [`abi::ABI_VERSION`].
     pub abi_version: String,
+    /// The payload wire version, [`abi::WIRE_VERSION`].
     pub wire_version: u32,
+    /// The plugin's identity.
     pub plugin: PluginIdentity,
+    /// The component factories.
     pub factories: Vec<FactoryMetadata>,
+    /// Every record schema the plugin's ports use.
     pub schemas: Vec<SchemaDescriptor>,
 }
 
 impl PluginMetadata {
-    /// Validate the base manifest. Export/load must also validate extension
+    /// Validates the base manifest. Export/load must also validate extension
     /// factories before accepting a plugin with no processing components.
     pub fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
@@ -1104,8 +1173,9 @@ mod tests {
     }
 }
 
-/// The binary header rule: the same major and minor before 1.0, afterwards the
-/// same major with an older or equal minor.
+/// Returns whether a version follows the binary header rule: the same major
+/// and minor before 1.0, afterwards the same major with an older or equal
+/// minor.
 fn accepts_abi_version(version: &str) -> bool {
     abi::accepts_abi_version(version)
 }

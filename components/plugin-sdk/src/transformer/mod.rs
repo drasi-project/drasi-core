@@ -95,32 +95,32 @@ pub trait TransformerLogic: Send + Sync + Sized + 'static {
     /// What evaluating a batch produced, before it is projected to output.
     type Evaluation: Send + 'static;
 
-    /// Bind private stores to one processing operation. Dropping the
+    /// Binds private stores to one processing operation. Dropping the
     /// returned guard unbinds them.
     fn bind(&self, _context: &Arc<HostProcessingContext>) -> Result<Box<dyn Send>> {
         Ok(Box::new(()))
     }
 
-    /// Open private state inside a bound operation, after any owned reset.
+    /// Opens private state inside a bound operation, after any owned reset.
     async fn open(&self, context: &Arc<HostProcessingContext>) -> Result<Arc<Self::State>>;
 
-    /// Clear in-memory state that an owned storage reset does not reach.
+    /// Clears in-memory state that an owned storage reset does not reach.
     async fn reset(&self, _state: &Self::State) -> Result<()> {
         Ok(())
     }
 
-    /// The input scope a batch evaluates in, when the logic distinguishes
+    /// Returns the input scope a batch evaluates in, when the logic distinguishes
     /// its inputs.
     fn scope(&self, _input: &InputEnvelope, _phase: Phase) -> Result<Option<ComponentId>> {
         Ok(None)
     }
 
-    /// The host changed the bound inputs.
+    /// Handles the Host's change of the bound inputs.
     fn bind_inputs(&self, _bindings: &[InputBinding]) -> Result<()> {
         Ok(())
     }
 
-    /// Decode one batch. `source` names the source that committed input
+    /// Decodes one batch. `source` names the source that committed input
     /// progress attributes a steady batch to.
     fn prepare(
         &self,
@@ -130,7 +130,7 @@ pub trait TransformerLogic: Send + Sync + Sized + 'static {
         phase: Phase,
     ) -> Result<Self::Prepared>;
 
-    /// Apply a prepared batch to private state.
+    /// Applies a prepared batch to private state.
     async fn evaluate(
         &self,
         state: &Self::State,
@@ -139,7 +139,7 @@ pub trait TransformerLogic: Send + Sync + Sized + 'static {
         observations: &Observations,
     ) -> Result<Self::Evaluation>;
 
-    /// The output changes an evaluation produced, as an envelope on the
+    /// Returns the output changes an evaluation produced, as an envelope on the
     /// output stream numbered `sequence`, or `None` when nothing changed.
     fn project(
         &self,
@@ -149,22 +149,22 @@ pub trait TransformerLogic: Send + Sync + Sized + 'static {
         sequence: u64,
     ) -> Result<Option<ChangeEnvelope>>;
 
-    /// Annotate an output after its transaction committed.
+    /// Annotates an output after its transaction committed.
     fn committed(&self, _output: &mut ChangeEnvelope, _core_return_ns: u64) -> Result<()> {
         Ok(())
     }
 
-    /// Whether processing changed the logic's own schedule since last asked.
+    /// Returns whether processing changed the logic's own schedule since last asked.
     fn take_schedule_change(&self) -> bool {
         false
     }
 
-    /// The physical time the logic next has scheduled work.
+    /// Returns the physical time the logic next has scheduled work.
     async fn next_due(&self, _state: &Self::State) -> Result<Option<u64>> {
         Ok(None)
     }
 
-    /// Run due scheduled work, returning its output numbered `sequence`.
+    /// Runs due scheduled work, returning its output numbered `sequence`.
     async fn due(
         &self,
         _state: &Self::State,
@@ -174,7 +174,7 @@ pub trait TransformerLogic: Send + Sync + Sized + 'static {
         Ok(None)
     }
 
-    /// Add the logic's own annotations to an output before it is stored.
+    /// Adds the logic's own annotations to an output before it is stored.
     fn decorate(
         &self,
         _output: &mut ChangeEnvelope,
@@ -184,7 +184,7 @@ pub trait TransformerLogic: Send + Sync + Sized + 'static {
         Ok(())
     }
 
-    /// Check a stored, retained or confirmed output against this logic.
+    /// Checks a stored, retained or confirmed output against this logic.
     fn verify(
         &self,
         _output: &ChangeEnvelope,
@@ -194,7 +194,7 @@ pub trait TransformerLogic: Send + Sync + Sized + 'static {
         Ok(())
     }
 
-    /// Refuse a reset that would discard `output` when it belongs to another
+    /// Refuses a reset that would discard `output` when it belongs to another
     /// owner than `producer`'s transformer. Undecodable outputs are allowed.
     fn verify_owner(
         &self,
@@ -204,7 +204,7 @@ pub trait TransformerLogic: Send + Sync + Sized + 'static {
         Ok(())
     }
 
-    /// Storage keys and current images of the rows `output` changed.
+    /// Returns the storage keys and current images of the rows `output` changed.
     fn row_mutations(
         &self,
         output: &ChangeEnvelope,
@@ -213,12 +213,12 @@ pub trait TransformerLogic: Send + Sync + Sized + 'static {
         Ok(output::row_mutations(output, after))
     }
 
-    /// Rebuild a stored row.
+    /// Rebuilds a stored row.
     fn restore_row(&self, key: u64, payload: Bytes) -> Result<Record> {
         output::restore_row(key, payload)
     }
 
-    /// The output that moves a dependent from `old` to `new` after a rebuild
+    /// Returns the output that moves a dependent from `old` to `new` after a rebuild
     /// read `upstream` again.
     fn difference(
         &self,
@@ -231,7 +231,7 @@ pub trait TransformerLogic: Send + Sync + Sized + 'static {
         output::difference(old, new, stream.clone(), sequence)
     }
 
-    /// Whether re-reading the single input reproduces this state, so a
+    /// Returns whether re-reading the single input reproduces this state, so a
     /// rebuild can replace it.
     fn rebuild_supported(&self) -> bool {
         true
@@ -243,7 +243,7 @@ pub trait TransformerLogic: Send + Sync + Sized + 'static {
         readers
     }
 
-    /// Plan an update. `None` when the logic does not accept updates.
+    /// Plans an update. `None` when the logic does not accept updates.
     /// `state` is the open state, when the transformer is running, for a
     /// plan that depends on what it retains. [`update_plan`] applies the
     /// shared rules.
@@ -255,13 +255,13 @@ pub trait TransformerLogic: Send + Sync + Sized + 'static {
         None
     }
 
-    /// Apply an approved in-place update, returning the retained output
+    /// Applies an approved in-place update, returning the retained output
     /// capacity the new configuration requires.
     fn apply_update(&self, _request: &ApplyUpdateRequest) -> Result<NonZeroUsize> {
         anyhow::bail!("this transformer does not accept updates")
     }
 
-    /// Whether the logic accepts updates. Must agree with the factory's
+    /// Returns whether the logic accepts updates. Must agree with the factory's
     /// declared management capability.
     fn manages_updates(&self) -> bool {
         false
@@ -270,6 +270,7 @@ pub trait TransformerLogic: Send + Sync + Sized + 'static {
 
 /// What the logic declares about its output when the transformer is created.
 pub struct Settings {
+    /// The output stream.
     pub stream: StreamId,
     /// Retained output history, in outputs.
     pub capacity: NonZeroUsize,
@@ -286,14 +287,28 @@ pub struct Settings {
 /// transformer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
+    /// `bootstrap`: initialize state from the bound bootstrap provider or the
+    /// connected input's current state.
     pub bootstrap: bool,
+    /// `volatile`: keep state in memory only.
     pub volatile: bool,
+    /// `publication: nonAtomic`: publish state, output and input progress
+    /// separately. Always `false` for volatile state.
     pub non_atomic: bool,
+    /// `recovery`: what to do with retained state that cannot be reused.
     pub recovery: RecoveryPolicy,
+    /// `resetConfiguration`: reset retained state when the configuration
+    /// changed.
     pub reset_configuration: bool,
 }
 
 impl Options {
+    /// Reads the options from a component configuration; absent fields take
+    /// their defaults.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a field of the wrong type or an unknown value.
     pub fn parse(configuration: &serde_json::Value) -> Result<Self> {
         let flag = |name: &str| -> Result<bool> {
             configuration
@@ -331,7 +346,7 @@ impl Options {
     }
 }
 
-/// The runtime's optional configuration fields, for a factory's schema.
+/// Returns the runtime's optional configuration fields, for a factory's schema.
 pub fn configuration_fields() -> [Field; 6] {
     [
         Field::new(
@@ -373,7 +388,7 @@ pub fn configuration_fields() -> [Field; 6] {
     ]
 }
 
-/// The capabilities every stateful transformer declares. Implementations add
+/// Returns the capabilities every stateful transformer declares. Implementations add
 /// their own, such as a semantic kind or extra readers.
 pub fn capabilities(manages_updates: bool) -> Capabilities {
     let input = PortId::input;
@@ -418,7 +433,7 @@ pub fn describe(request: &DescribeRequest) -> Result<ComponentDescription> {
         ))
 }
 
-/// The retained output history a configuration names, defaulting to one.
+/// Returns the retained output history a configuration names, defaulting to one.
 pub fn output_capacity(request: &CreateRequest) -> Result<NonZeroUsize> {
     Ok(request
         .configuration

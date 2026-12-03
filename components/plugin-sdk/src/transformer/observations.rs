@@ -23,23 +23,37 @@ use drasi_contracts::{
     ChangeEnvelope, ChangeOperation,
 };
 
+/// A transformer's processing observations: phases, inputs, results and
+/// state, reported to the Host's query telemetry.
 #[derive(Clone)]
 pub struct Observations(QueryTelemetry);
 
 impl Observations {
-    /// The plugin telemetry binding, for logic that observes its own evaluation.
+    /// Returns the plugin telemetry binding, for logic that observes its own evaluation.
     pub fn telemetry(&self) -> &QueryTelemetry {
         &self.0
     }
 
+    /// Captures the telemetry binding of the current execution scope.
+    ///
+    /// # Errors
+    ///
+    /// Never fails today; the result is kept for future bindings.
     pub fn capture() -> Result<Self> {
         Ok(Self(QueryTelemetry::capture()?))
     }
 
+    /// Returns whether observations are reported.
     pub fn enabled(&self) -> bool {
         self.0.enabled()
     }
 
+    /// Runs `future` as an observed phase of `kind` and records its outcome.
+    ///
+    /// # Errors
+    ///
+    /// Returns the future's error, with any telemetry error as context, or the
+    /// telemetry error when the future succeeded.
     pub async fn phase<T>(
         &self,
         kind: QueryObservationKind,
@@ -66,6 +80,11 @@ impl Observations {
         }
     }
 
+    /// Runs `future` as an observed transaction phase; see [`Self::phase`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::phase`].
     pub async fn transaction<T>(
         &self,
         phase: QueryObservationPhase,
@@ -75,6 +94,11 @@ impl Observations {
             .await
     }
 
+    /// Records an input in `phase`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the Host refuses the event.
     pub fn input(&self, phase: QueryObservationPhase) -> Result<()> {
         if !self.enabled() {
             return Ok(());
@@ -82,6 +106,11 @@ impl Observations {
         Ok(self.0.event(QueryObservationEvent::Input { phase })?)
     }
 
+    /// Records the counts of added, updated and deleted results in `output`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the Host refuses the event.
     pub fn results(&self, output: &ChangeEnvelope) -> Result<()> {
         if !self.enabled() {
             return Ok(());
@@ -101,6 +130,12 @@ impl Observations {
         })?)
     }
 
+    /// Records the sizes of the outbox and the live state.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when a size does not fit in `u64` or the Host refuses
+    /// the event.
     pub fn state(&self, outbox: usize, live: usize) -> Result<()> {
         if !self.enabled() {
             return Ok(());
@@ -111,6 +146,7 @@ impl Observations {
         })?)
     }
 
+    /// Returns an observed run in `phase`, started later with [`Run::start`].
     pub fn run(&self, phase: QueryObservationPhase) -> Run {
         Run {
             telemetry: self.0.clone(),
@@ -131,6 +167,11 @@ pub struct Run {
 }
 
 impl Run {
+    /// Starts the run's observation as `kind`, unless it has already started.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the observation cannot begin.
     pub fn start(&self, kind: QueryObservationKind) -> Result<()> {
         let Some(observation) = &self.observation else {
             return Ok(());
@@ -147,6 +188,12 @@ impl Run {
         Ok(())
     }
 
+    /// Runs `future` inside the run's observation.
+    ///
+    /// # Errors
+    ///
+    /// Returns the future's error, or an error when the scope cannot be
+    /// entered.
     pub async fn scope<T>(&self, future: impl Future<Output = Result<T>>) -> Result<T> {
         if self.observation.is_none() {
             return future.await;
@@ -229,6 +276,12 @@ impl<F> Drop for RunFuture<'_, F> {
 }
 
 impl Run {
+    /// Finishes the run's observation with `outcome` and the number of outputs.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when scoped work is still running or the Host refuses
+    /// the result.
     pub fn finish(&self, outcome: QueryObservationOutcome, outputs: Option<u64>) -> Result<()> {
         let Some(observations) = &self.observation else {
             return Ok(());
@@ -244,6 +297,11 @@ impl Run {
         Ok(())
     }
 
+    /// Returns the execution context of the run's observation, once started.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the ownership lock is poisoned.
     pub fn context(&self) -> Result<Option<drasi_contracts::telemetry::ExecutionContext>> {
         let Some(observations) = &self.observation else {
             return Ok(None);

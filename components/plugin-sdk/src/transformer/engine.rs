@@ -109,7 +109,7 @@ pub(super) fn decode(bytes: Option<Vec<u8>>) -> Result<Option<ChangeEnvelope>> {
     bytes.map(|bytes| Ok(codec()?.decode(&bytes)?)).transpose()
 }
 
-/// Whether retained transformer state has its initial contents. Only a
+/// Returns whether retained transformer state has its initial contents. Only a
 /// configured bootstrap commits a completion marker, so the Host never reports
 /// a bootstrap that did not run. State created without one has no marker and
 /// was established when created. `marker_required` refuses that for state whose
@@ -161,7 +161,7 @@ pub(super) async fn delivered_sequence(
     }
 }
 
-/// Run one operation with the logic's private stores bound to it.
+/// Runs one operation with the logic's private stores bound to it.
 pub(super) fn bound<L: TransformerLogic>(
     logic: &L,
     context: HostProcessingContext,
@@ -226,7 +226,7 @@ pub(super) async fn first_input_boundary(
     Ok(FirstInput::Initialize)
 }
 
-/// Store the live rows for `rows`, the rows an output leaves.
+/// Stores the live rows for `rows`, the rows an output leaves.
 pub(super) async fn apply_live_rows<L: TransformerLogic>(
     context: &HostProcessingContext,
     logic: &L,
@@ -289,7 +289,7 @@ pub(super) async fn stage_output<L: TransformerLogic>(
     Ok(codec.encode(&output.reemit(emission)?)?)
 }
 
-/// Stage the next transport sequence of `output`'s port. It continues above
+/// Stages the next transport sequence of `output`'s port. It continues above
 /// the port's floor, which a new epoch's emission counter may be below.
 pub(super) async fn next_emission(
     context: &HostProcessingContext,

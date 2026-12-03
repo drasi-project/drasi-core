@@ -24,6 +24,11 @@ use std::{fmt, sync::Arc};
 pub struct SecretValue(String);
 
 impl SecretValue {
+    /// Wraps a secret value.
+    ///
+    /// # Errors
+    ///
+    /// Returns an invalid-request error for a value over [`MAX_VALUE_BYTES`].
     pub fn new(value: impl Into<String>) -> Result<Self, ProviderError> {
         let value = value.into();
         if value.len() > MAX_VALUE_BYTES {
@@ -33,9 +38,11 @@ impl SecretValue {
         }
         Ok(Self(value))
     }
+    /// Returns the secret in clear text.
     pub fn expose(&self) -> &str {
         &self.0
     }
+    /// Returns the secret in clear text, consuming the wrapper.
     pub fn into_inner(self) -> String {
         self.0
     }
@@ -47,8 +54,12 @@ impl fmt::Debug for SecretValue {
     }
 }
 
-/// Secret names are 1..=`MAX_NAME_BYTES` bytes of UTF-8 without control
-/// characters.
+/// Checks a secret name: 1..=[`MAX_NAME_BYTES`] bytes of UTF-8 without
+/// control characters.
+///
+/// # Errors
+///
+/// Returns an invalid-request error for any other name.
 pub fn validate_name(name: &str) -> Result<(), ProviderError> {
     if name.is_empty() || name.len() > MAX_NAME_BYTES || name.chars().any(char::is_control) {
         return Err(ProviderError::invalid(
@@ -58,6 +69,7 @@ pub fn validate_name(name: &str) -> Result<(), ProviderError> {
     Ok(())
 }
 
+/// A secret store: resolves named secrets.
 #[async_trait]
 pub trait SecretStore: Send + Sync + 'static {
     /// Optional readiness, such as reading a file or connecting. Runs once
@@ -65,7 +77,7 @@ pub trait SecretStore: Send + Sync + 'static {
     async fn open(&self) -> anyhow::Result<()> {
         Ok(())
     }
-    /// Resolve one secret. Concurrent calls are allowed up to the factory's
+    /// Resolves one secret. Concurrent calls are allowed up to the factory's
     /// declared concurrency.
     async fn get_secret(&self, name: &str) -> Result<SecretValue, ProviderError>;
     /// Final cleanup; no request follows.
@@ -74,10 +86,11 @@ pub trait SecretStore: Send + Sync + 'static {
     }
 }
 
+/// Constructs secret stores from their configuration.
 pub trait SecretStoreFactory: Send + Sync + 'static {
-    /// Category `secretStore` metadata.
+    /// Returns the factory's metadata, of category `secretStore`.
     fn metadata(&self) -> ProviderFactoryMetadata;
-    /// Pure validation beyond the published schema. No I/O.
+    /// Validates a request beyond the published schema; pure, no I/O.
     fn validate(&self, _request: &ProviderCreateRequest) -> anyhow::Result<()> {
         Ok(())
     }
@@ -89,6 +102,7 @@ pub trait SecretStoreFactory: Send + Sync + 'static {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SecretRequest {
+    /// The secret's name.
     pub name: String,
 }
 
@@ -96,9 +110,15 @@ pub struct SecretRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SecretReply {
+    /// The resolved secret.
     pub value: SecretValue,
 }
 
+/// Encodes a request for the secret `name`.
+///
+/// # Errors
+///
+/// Returns an error for an invalid name.
 pub fn encode_request(name: &str) -> anyhow::Result<Vec<u8>> {
     validate_name(name)?;
     super::encode(
@@ -107,12 +127,22 @@ pub fn encode_request(name: &str) -> anyhow::Result<Vec<u8>> {
     )
 }
 
+/// Decodes a request written by [`encode_request`].
+///
+/// # Errors
+///
+/// Returns an error for malformed bytes or an invalid name.
 pub fn decode_request(bytes: &[u8]) -> anyhow::Result<SecretRequest> {
     let request: SecretRequest = super::decode(bytes, crate::abi::secret_store::MAX_REQUEST_BYTES)?;
     validate_name(&request.name)?;
     Ok(request)
 }
 
+/// Encodes a reply carrying a resolved secret.
+///
+/// # Errors
+///
+/// Returns an error when the reply is too large.
 pub fn encode_reply(value: SecretValue) -> anyhow::Result<Vec<u8>> {
     super::encode(
         &SecretReply { value },
@@ -120,6 +150,11 @@ pub fn encode_reply(value: SecretValue) -> anyhow::Result<Vec<u8>> {
     )
 }
 
+/// Decodes a reply written by [`encode_reply`].
+///
+/// # Errors
+///
+/// Returns an error for malformed bytes or an oversized value.
 pub fn decode_reply(bytes: &[u8]) -> anyhow::Result<SecretValue> {
     let reply: SecretReply = super::decode(bytes, crate::abi::secret_store::MAX_REPLY_BYTES)?;
     SecretValue::new(reply.value.into_inner()).map_err(anyhow::Error::from)

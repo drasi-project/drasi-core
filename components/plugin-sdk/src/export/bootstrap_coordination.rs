@@ -91,7 +91,7 @@ impl Coordinator {
         }
     }
 
-    /// The progress a query's session reads. A coordinator created with its
+    /// Returns the progress a query's session reads. A coordinator created with its
     /// source's own port view serves any subscriber with the subscriber's
     /// actual progress, which the host passes when it opens the session.
     unsafe fn member(

@@ -40,10 +40,12 @@ pub enum StateFailureKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StateFailure {
+    /// Why the request failed.
     pub kind: StateFailureKind,
     /// The refused bound, for [`StateFailureKind::Refused`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<ComponentStateError>,
+    /// A description of the failure.
     pub message: String,
 }
 
@@ -100,7 +102,14 @@ impl fmt::Debug for ComponentStateService {
 }
 
 impl ComponentStateService {
+    /// Binds the Host's component state table, retaining it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `PROTOCOL` failure for an invalid or incomplete table.
+    ///
     /// # Safety
+    ///
     /// The Host table must obey the component state contract and remain
     /// callable until the retained capability is released.
     pub unsafe fn from_borrowed(raw: *const ComponentState) -> Result<Self, Failure> {
@@ -149,7 +158,7 @@ impl ComponentStateService {
         })?
     }
 
-    /// The committed value of `key`.
+    /// Returns the committed value of `key`.
     pub async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, StateFailure> {
         let input = crate::wire::encode(&key).map_err(invalid)?;
         let value: Option<drasi_contracts::component::state::StateValue> = self
@@ -158,7 +167,7 @@ impl ComponentStateService {
         Ok(value.map(|value| value.0))
     }
 
-    /// The committed keys, in order.
+    /// Returns the committed keys, in order.
     pub async fn keys(&self) -> Result<Vec<String>, StateFailure> {
         let input = crate::wire::encode(&()).map_err(invalid)?;
         self.call(abi::component_state::KEYS, &input, StateFailureKind::Failed)

@@ -1,9 +1,81 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The Drasi plugin SDK. See the crate README for the ownership, scheduling
-//! and capability contracts.
+//! The Drasi plugin SDK: everything a plugin crate needs to implement Drasi
+//! components and providers, build statically linked or as a dynamically loaded
+//! library.
+//!
+//! # What a plugin is
+//!
+//! A plugin is a crate that publishes one [`PluginDefinition`]: a set of
+//! factories. A component [`Factory`] constructs sources, transformers
+//! (including queries), reactions or services; a [`BootstrapFactory`]
+//! constructs bootstrap providers; a [`ProviderFactory`] constructs secret
+//! stores, identity providers or index providers. A plugin depends on this SDK
+//! alone: shared messages and codecs are [`contracts`], graph and result values
+//! are [`types`]. `use drasi_plugin_sdk::prelude::*;` imports the items most
+//! plugins use ([`prelude`]).
+//!
+//! # Factories, components and the definition
+//!
+//! - [`Factory`] declares its [`FactoryMetadata`] (implementation identity,
+//!   configuration, ports and [`Capabilities`], including the
+//!   [`HostServices`] its components are constructed with), describes an
+//!   instance purely with [`Factory::describe`], and constructs it with the
+//!   configuration-only [`Factory::create`], which receives every bound Host
+//!   service together in [`ServiceBindings`] and returns a
+//!   [`CreatedComponent`].
+//! - A component implements [`PluginComponent`] (the lifecycle hooks and its
+//!   configuration) and one role trait: [`PluginSource`],
+//!   [`PluginTransformer`], [`PluginReaction`] or [`PluginService`]. Bootstrap
+//!   providers implement [`QuiescentBootstrapProvider`] or
+//!   [`DurableBootstrapProvider`]. Capability hooks live in handlers that exist
+//!   exactly when the capability is declared ([`PluginDurableOutput`],
+//!   [`PluginBootstrapInput`], [`PluginInputBindings`], [`PluginManagement`]).
+//! - [`PluginDefinition::new`] checks every declaration once and refuses a
+//!   contradictory one, a declared capability without its implementation, and
+//!   an undescribed configuration field.
+//!
+//! # Exporting a library
+//!
+//! [`export_plugin!`] exports a definition as a dynamically loaded library
+//! through the plugin ABI ([`abi`]). Invoke it only under the plugin crate's
+//! `dynamic-plugin` feature, so static builds have no duplicate symbols.
+//!
+//! # Configuration schemas
+//!
+//! A component's configuration is declared once as a [`config::Schema`] of
+//! [`config::Field`]s, returned by [`Factory::configuration`] and published in
+//! the factory metadata; hosts enforce its published form and never interpret
+//! plugin configuration otherwise. [`PluginComponent::configuration`] returns a
+//! component's current configuration value, which must satisfy the schema.
+//!
+//! # Lifecycle and failures
+//!
+//! Every component implements six hooks: Initialize, Start, Pause, Resume, Stop
+//! and Dispose, each with a typed context from [`lifecycle`] carrying the
+//! operation's identity, deadline and cancellation. The SDK refuses invalid
+//! sequences before plugin code runs, including disposing a running component.
+//! A hook fails with a [`lifecycle::LifecycleError`] whose
+//! [`lifecycle::FailureKind`] travels across the plugin boundary; only
+//! `transient` and `cancelled` failures are retried on the same owner.
+//! Management updates are assessed and applied through [`UpdatePlanner`] and
+//! [`PluginManagement`] ([`update_planning`]).
+//!
+//! # Diagnostics and telemetry
+//!
+//! Plugins log through the [`log`] facade ([`diagnostics`]) and record spans
+//! and metrics through [`telemetry`]; a loaded library forwards both to the
+//! Host.
+//!
+//! # Testing
+//!
+//! With the `test-support` feature, `testing` provides conformance suites
+//! (`SourceConformance`, `ReactionConformance`) that drive a factory through the
+//! lifecycle scenarios every production component must pass, statically linked
+//! or, with the Host SDK's loaded-library driver, through the exported ABI.
 
+#![warn(missing_docs)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
     not(test),
@@ -40,7 +112,7 @@ macro_rules! checked_table {
             $($field: $ty,)*
         }
         impl $name {
-            /// The checked table, or `None` when a required callback is missing.
+            /// Returns the checked table, or `None` when a required callback is missing.
             fn check(raw: $raw) -> Option<Self> {
                 Some(Self {
                     $($field: raw.$field?,)*
@@ -213,9 +285,13 @@ pub use services::progress::HostSourceProgress;
 pub use services::scheduling::HostScheduling;
 pub use services::transaction::{HostTransactionContext, TransactionalComponent};
 
-/// Export only under a plugin crate's `dynamic-plugin` feature. The expression is
-/// evaluated once and must return `anyhow::Result<PluginDefinition>`. It must be
-/// configuration-only: no I/O, processing tasks or graph scheduling.
+/// Exports a [`PluginDefinition`] as a dynamic library's C entry points.
+///
+/// Use it only under a plugin crate's `dynamic-plugin` feature. The
+/// expression is evaluated once, on first use, and must return
+/// `anyhow::Result<PluginDefinition>`. It must be configuration-only: no I/O,
+/// processing tasks or graph scheduling. An error or panic is reported to the
+/// Host when it loads the library.
 #[macro_export]
 macro_rules! export_plugin {
     ($definition:expr) => {
@@ -237,6 +313,11 @@ macro_rules! export_plugin {
                 .unwrap_or_else(|_| Err("plugin definition panicked".into()))
             })
         }
+        /// Writes a pointer to the plugin's metadata table to `out`.
+        ///
+        /// # Safety
+        ///
+        /// `out` must be valid for writes.
         #[no_mangle]
         pub unsafe extern "C" fn drasi_plugin_metadata(
             out: *mut *const $crate::abi::Metadata,
@@ -249,6 +330,13 @@ macro_rules! export_plugin {
             })
         }
         $crate::abi::extensions!($crate::__export_extensions);
+        /// Installs the Host's logger and writes the plugin's logger table to
+        /// `out`.
+        ///
+        /// # Safety
+        ///
+        /// `table` must point to a valid Host logger table that stays valid for
+        /// the process lifetime, and `out` must be valid for writes.
         #[no_mangle]
         pub unsafe extern "C" fn drasi_plugin_logging(
             table: *const $crate::abi::logging::HostLogger,
@@ -258,6 +346,12 @@ macro_rules! export_plugin {
                 $crate::diagnostics::install_host_logger(table, out)
             })
         }
+        /// Writes a new plugin handle to `out`.
+        ///
+        /// # Safety
+        ///
+        /// `out` must be a writable, unowned plugin handle; the caller
+        /// releases the handle only through its release callback.
         #[no_mangle]
         pub unsafe extern "C" fn drasi_plugin_entry(
             out: *mut $crate::abi::PluginHandle,

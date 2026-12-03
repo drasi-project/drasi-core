@@ -63,12 +63,23 @@ pub const DISPOSE_MATRIX: [(DisposeReason, StateIntent); 5] = [
 /// the operation scope; the target builds its own context from it.
 #[async_trait]
 pub trait LifecycleSubject: Send {
+    /// Returns the component's current configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns the component's error.
     fn configuration(&self) -> Result<Value>;
+    /// Runs Initialize.
     async fn initialize(&mut self, scope: OperationScope) -> LifecycleResult;
+    /// Runs Start.
     async fn start(&mut self, scope: OperationScope) -> LifecycleResult;
+    /// Runs Pause.
     async fn pause(&mut self, scope: OperationScope) -> LifecycleResult;
+    /// Runs Resume.
     async fn resume(&mut self, scope: OperationScope) -> LifecycleResult;
+    /// Runs Stop in `mode`.
     async fn stop(&mut self, scope: OperationScope, mode: StopMode) -> LifecycleResult;
+    /// Runs Dispose with a reason, state intent and attempt number.
     async fn dispose(
         &mut self,
         scope: OperationScope,
@@ -88,34 +99,52 @@ pub trait SourceSubject: LifecycleSubject {
 /// A reaction under test.
 #[async_trait]
 pub trait ReactionSubject: LifecycleSubject {
+    /// Hands the reaction one input.
+    ///
+    /// # Errors
+    ///
+    /// Returns the reaction's error.
     async fn handle(&mut self, input: InputEnvelope) -> Result<()>;
 }
 
 /// Where conformance subjects come from: a linked factory or a loaded library.
 pub trait ConformanceTarget: Send + Sync {
+    /// Returns the factory's metadata.
     fn metadata(&self) -> FactoryMetadata;
+    /// Returns the factory's published configuration description, if any.
     fn configuration_details(&self) -> Option<PublishedDetails>;
-    /// Whether the factory plans updates without an instance.
+    /// Returns whether the factory plans updates without an instance.
     fn supports_update_planning(&self) -> bool;
-    /// The factory's boundary for `request`, or `None` when the change is
+    /// Returns the factory's boundary for `request`, or `None` when the change is
     /// unsupported or rejected.
     fn assess(&self, request: &UpdateRequest) -> Option<UpdateBoundary>;
+    /// Constructs a source with a configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when construction fails or the factory makes no source.
     fn create_source(
         &self,
         id: &ComponentId,
         configuration: Value,
     ) -> Result<Box<dyn SourceSubject>>;
+    /// Constructs a reaction with a configuration and input bindings.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when construction fails or the factory makes no
+    /// reaction.
     fn create_reaction(
         &self,
         id: &ComponentId,
         configuration: Value,
         inputs: &[InputBinding],
     ) -> Result<Box<dyn ReactionSubject>>;
-    /// The linked factory, when there is one. Live update application needs it.
+    /// Returns the linked factory, when there is one. Live update application needs it.
     fn linked_factory(&self) -> Option<&dyn Factory> {
         None
     }
-    /// Whether a repeated, already completed transition is acknowledged
+    /// Returns whether a repeated, already completed transition is acknowledged
     /// rather than refused. The plugin ABI acknowledges a retried transition
     /// without rerunning the hook, so a host retry after a lost reply is
     /// safe; a linked component refuses it. Either way the component must
@@ -250,6 +279,8 @@ pub mod network;
 pub mod contexts {
     use super::*;
 
+    /// Returns a fresh operation scope named after `operation`, with a
+    /// [`STEP_TIMEOUT`] deadline.
     pub fn scope(operation: &str) -> OperationScope {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -261,33 +292,43 @@ pub mod contexts {
             CancellationToken::new(),
         )
     }
-    /// A scope whose cancellation was already requested.
+    /// Returns a scope whose cancellation was already requested.
     pub fn cancelled_scope(operation: &str) -> OperationScope {
         let scope = scope(operation);
         scope.cancellation().cancel();
         scope
     }
+    /// Returns an Initialize context.
     pub fn initialize() -> InitializeContext {
         InitializeContext::new(scope("initialize"))
     }
+    /// Returns a Start context without credentials.
     pub fn start() -> StartContext {
         StartContext::new(scope("start"), None)
     }
-    /// A Start whose cancellation was already requested.
+    /// Returns a Start whose cancellation was already requested.
     pub fn cancelled_start() -> StartContext {
         let scope = scope("cancelled-start");
         scope.cancellation().cancel();
         StartContext::new(scope, None)
     }
+    /// Returns a Pause context.
     pub fn pause() -> PauseContext {
         PauseContext::new(scope("pause"))
     }
+    /// Returns a Resume context.
     pub fn resume() -> ResumeContext {
         ResumeContext::new(scope("resume"))
     }
+    /// Returns a Stop context in `mode`.
     pub fn stop(mode: StopMode) -> StopContext {
         StopContext::new(scope("stop"), mode)
     }
+    /// Returns a Dispose context.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid reason and intent pair or a zero attempt.
     pub fn dispose(
         reason: DisposeReason,
         intent: StateIntent,
@@ -300,12 +341,13 @@ pub mod contexts {
             attempt,
         )?)
     }
+    /// Returns an Apply context at `boundary`.
     pub fn apply(boundary: UpdateBoundary) -> ApplyContext {
         ApplyContext::new(scope("apply"), boundary)
     }
 }
 
-/// A creation request for `factory` with the given configuration.
+/// Returns a creation request for `factory` with the given configuration.
 pub fn create_request(
     factory: &dyn Factory,
     id: &ComponentId,
@@ -324,7 +366,7 @@ pub fn create_request(
     }
 }
 
-/// An update request between two configurations of the same component.
+/// Returns an update request between two configurations of the same component.
 pub fn update_request(
     factory: &dyn Factory,
     id: &ComponentId,
@@ -374,7 +416,7 @@ pub trait SourceProbe: Send + Sync {
     async fn offer(&self, configuration: &Value) -> Result<Offer>;
 }
 
-/// Runs the standard native-source scenarios against one target.
+/// Runs the standard source scenarios against one target.
 pub struct SourceConformance<'a, T = LinkedTarget<'a>> {
     target: T,
     _linked: std::marker::PhantomData<&'a ()>,
@@ -409,6 +451,7 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
         })
     }
 
+    /// Returns the identifier of the source under test.
     pub fn id(&self) -> &ComponentId {
         &self.id
     }
@@ -519,7 +562,7 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
         Ok(())
     }
 
-    /// Initialize, start, offer, restart, Drain and Abort stops, and a
+    /// Checks Initialize, Start, an offer, restart, Drain and Abort stops, and a
     /// preserving dispose. Pause must gate admission or report `unsupported`.
     pub async fn lifecycle(&self, configuration: Value, probe: &dyn SourceProbe) -> Result<()> {
         let mut source = self.create(configuration)?;
@@ -582,7 +625,7 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
         Ok(())
     }
 
-    /// A Start that was cancelled before it ran leaves nothing listening and
+    /// Checks that a Start cancelled before it ran leaves nothing listening and
     /// the object startable.
     pub async fn cancelled_start(
         &self,
@@ -617,7 +660,7 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
         Ok(())
     }
 
-    /// A removal that erases owned state succeeds and is idempotent on retry.
+    /// Checks that a removal that erases owned state succeeds and is idempotent on retry.
     pub async fn erase(&self, configuration: Value) -> Result<()> {
         ensure!(
             self.target.metadata().capabilities.erases_owned_state,
@@ -647,7 +690,7 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
         Ok(())
     }
 
-    /// Construction from `configuration()` reproduces the same configuration,
+    /// Checks that construction from `configuration()` reproduces the same configuration,
     /// and published defaults agree with the constructed values.
     pub fn configuration_round_trip(&self, configurations: &[Value]) -> Result<()> {
         let metadata = self.target.metadata();
@@ -790,7 +833,7 @@ pub fn create_reaction(
 /// Plugin-specific access to a reaction's inputs and destination.
 #[async_trait]
 pub trait ReactionProbe: Send + Sync {
-    /// An input envelope for the reaction's input port carrying one change with
+    /// Returns an input envelope for the reaction's input port carrying one change with
     /// the given producer sequence.
     fn input(&self, sequence: u64) -> Result<InputEnvelope>;
     /// Waits until the destination has observed at least `count` deliveries
@@ -804,7 +847,7 @@ pub trait ReactionProbe: Send + Sync {
     }
 }
 
-/// Runs the standard native-reaction scenarios against one target.
+/// Runs the standard reaction scenarios against one target.
 pub struct ReactionConformance<'a, T = LinkedTarget<'a>> {
     target: T,
     _linked: std::marker::PhantomData<&'a ()>,
@@ -836,6 +879,7 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
         })
     }
 
+    /// Returns the identifier of the reaction under test.
     pub fn id(&self) -> &ComponentId {
         &self.id
     }
@@ -949,7 +993,7 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
         Ok(())
     }
 
-    /// Initialize, stop before start, start, double start refused, delivery,
+    /// Checks Initialize, Stop before Start, start, double start refused, delivery,
     /// Pause/Resume (or `unsupported`), Drain, refusal while stopped, restart,
     /// Abort and a preserving dispose.
     pub async fn lifecycle(&self, configuration: Value, probe: &dyn ReactionProbe) -> Result<()> {
@@ -1010,7 +1054,7 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
         Ok(())
     }
 
-    /// A failed input is retried successfully on the same running object,
+    /// Checks that a failed input is retried successfully on the same running object,
     /// without Stop/Start. Skipped when the probe cannot control the
     /// destination.
     pub async fn retry_after_failure(
@@ -1051,7 +1095,7 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
         Ok(())
     }
 
-    /// A removal that erases owned state succeeds and is idempotent on retry.
+    /// Checks that a removal that erases owned state succeeds and is idempotent on retry.
     pub async fn erase(&self, configuration: Value) -> Result<()> {
         ensure!(
             self.target.metadata().capabilities.erases_owned_state,
@@ -1081,7 +1125,7 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
         Ok(())
     }
 
-    /// Construction from `configuration()` reproduces the same configuration,
+    /// Checks that construction from `configuration()` reproduces the same configuration,
     /// and published defaults agree with the constructed values.
     pub fn configuration_round_trip(&self, configurations: &[Value]) -> Result<()> {
         let metadata = self.target.metadata();

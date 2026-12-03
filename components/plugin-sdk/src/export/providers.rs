@@ -43,7 +43,7 @@ fn invalid(error: anyhow::Error) -> Failure {
     Failure::new(abi::status::INVALID_ARGUMENT, format!("{error:#}"))
 }
 
-/// The factory and its validated request for one creation input.
+/// Returns the factory and its validated request for one creation input.
 unsafe fn creation(
     state: &PluginState,
     index: u32,

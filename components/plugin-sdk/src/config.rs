@@ -21,15 +21,24 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+/// The type of a configuration value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ValueType {
+    /// A boolean.
     Boolean,
+    /// An integer.
     Integer,
+    /// A string.
     String,
+    /// A component ID (a UUID).
     ComponentId,
+    /// A component name.
     ComponentName,
+    /// An object.
     Object,
+    /// An array.
     Array,
+    /// Any JSON value.
     Json,
 }
 
@@ -52,13 +61,17 @@ impl ValueType {
     }
 }
 
+/// The published type contract of one configuration field.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublishedField {
+    /// The value's type.
     pub value_type: ValueType,
+    /// Whether the field must be present.
     pub required: bool,
     /// Host construction requires an unresolved secret reference, never a literal.
     pub secret: bool,
+    /// An inline JSON Schema the value must also satisfy, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub constraint: Option<drasi_contracts::ConfigurationConstraint>,
     /// The members of an object field. Secret members, at any depth, also
@@ -72,7 +85,7 @@ pub struct PublishedField {
 }
 
 impl PublishedField {
-    /// A non-secret field without constraints or nested members.
+    /// Returns a non-secret field without constraints or nested members.
     pub fn new(value_type: ValueType, required: bool) -> Self {
         Self {
             value_type,
@@ -88,7 +101,7 @@ impl PublishedField {
         self.check("", value).is_ok()
     }
 
-    /// Check a literal value against the type, constraint and nested schemas.
+    /// Checks a literal value against the type, constraint and nested schemas.
     fn check(&self, path: &str, value: &Value) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.value_type.accepts(value)
@@ -116,7 +129,7 @@ impl PublishedField {
         Ok(())
     }
 
-    /// Whether this field or any nested member is secret.
+    /// Returns whether this field or any nested member is secret.
     pub fn contains_secret(&self) -> bool {
         self.secret
             || self
@@ -155,7 +168,7 @@ impl PublishedField {
         Ok(())
     }
 
-    /// The JSON Schema of this field's structure, without descriptions:
+    /// Returns the JSON Schema of this field's structure, without descriptions:
     /// types, nested members, items, conditions and constraints. Secret
     /// positions are `writeOnly`.
     pub fn structure_schema(&self) -> Value {
@@ -169,9 +182,12 @@ impl PublishedField {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Condition {
+    /// The field whose presence triggers the condition.
     pub field: String,
+    /// The values of `field` that trigger it; empty means any value.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub values: Vec<Value>,
+    /// The fields that must then be present.
     pub require: Vec<String>,
 }
 
@@ -183,11 +199,15 @@ impl Condition {
     }
 }
 
+/// The published type contract of a configuration, which hosts enforce.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublishedSchema {
+    /// The fields, by key.
     pub fields: BTreeMap<String, PublishedField>,
+    /// Whether keys the schema does not declare are accepted.
     pub allow_additional: bool,
+    /// The conditional requirements.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conditions: Vec<Condition>,
 }
@@ -207,6 +227,11 @@ impl PublishedSchema {
         }
     }
 
+    /// Adds a constraint to a declared field.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `field` is not declared.
     pub fn constrain(
         &mut self,
         field: &str,
@@ -219,12 +244,12 @@ impl PublishedSchema {
         Ok(())
     }
 
-    /// Whether any field, at any depth, is secret.
+    /// Returns whether any field, at any depth, is secret.
     pub fn contains_secret(&self) -> bool {
         self.fields.values().any(PublishedField::contains_secret)
     }
 
-    /// Check the declaration itself: nested members only on objects, items
+    /// Checks the declaration itself: nested members only on objects, items
     /// only on arrays, and conditions naming declared fields.
     pub fn validate_definition(&self) -> anyhow::Result<()> {
         self.validate_definition_at("")
@@ -267,6 +292,13 @@ impl PublishedSchema {
         Ok(())
     }
 
+    /// Checks a configuration value against the schema: an object of declared,
+    /// well-typed fields with every required and conditionally required field
+    /// present.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error describing the first violation.
     pub fn validate(&self, configuration: &Value) -> anyhow::Result<()> {
         let object = configuration
             .as_object()
@@ -346,6 +378,7 @@ pub struct Ui {
     /// or `code-editor` (`x-ui:widget`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub widget: Option<String>,
+    /// Text shown in an empty field (`x-ui:placeholder`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placeholder: Option<String>,
     /// Help shown below the field (`x-ui:help`).
@@ -365,7 +398,9 @@ pub struct Ui {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UiCondition {
+    /// The sibling field.
     pub field: String,
+    /// The value it must equal; `None` requires any non-empty value.
     #[serde(
         default,
         deserialize_with = "present_default",
@@ -375,6 +410,7 @@ pub struct UiCondition {
 }
 
 impl Ui {
+    /// Returns whether no form hint is set.
     pub fn is_empty(&self) -> bool {
         self == &Self::default()
     }
@@ -431,24 +467,32 @@ impl Ui {
     }
 }
 
+/// The human-readable details of one configuration field.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublishedFieldDetails {
+    /// What the field means.
     pub description: String,
+    /// The value used when the field is absent, if any.
     #[serde(
         default,
         deserialize_with = "present_default",
         skip_serializing_if = "Option::is_none"
     )]
     pub default: Option<Value>,
+    /// A description of a default that is not a literal, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_description: Option<String>,
+    /// The smallest allowed integer value, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minimum: Option<i64>,
+    /// The largest allowed integer value, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maximum: Option<u64>,
+    /// The allowed values; empty means any value of the type.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allowed_values: Vec<Value>,
+    /// Whether the field is deprecated.
     #[serde(default)]
     pub deprecated: bool,
     /// Details of an object field's declared members.
@@ -457,6 +501,7 @@ pub struct PublishedFieldDetails {
     /// Details of an array field's items or a map field's member values.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub items: Option<Box<PublishedFieldDetails>>,
+    /// The field's form hints.
     #[serde(default, skip_serializing_if = "Ui::is_empty")]
     pub ui: Ui,
 }
@@ -592,13 +637,22 @@ impl PublishedFieldDetails {
     }
 }
 
+/// The human-readable details of a configuration's fields.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublishedDetails {
+    /// The details, by field key.
     pub fields: BTreeMap<String, PublishedFieldDetails>,
 }
 
 impl PublishedDetails {
+    /// Checks that the details describe only declared fields, consistently with
+    /// their types.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for details of an unknown field or details that contradict
+    /// a field's type.
     pub fn validate_schema(&self, schema: &PublishedSchema) -> Result<()> {
         for (name, details) in &self.fields {
             let field = schema.fields.get(name).ok_or_else(|| {
@@ -609,7 +663,7 @@ impl PublishedDetails {
         Ok(())
     }
 
-    /// The first declared field, at any depth, these details do not describe.
+    /// Returns the first declared field, at any depth, these details do not describe.
     pub fn undescribed_field(&self, schema: &PublishedSchema) -> Option<String> {
         for (name, field) in &schema.fields {
             match self.fields.get(name) {
@@ -624,7 +678,7 @@ impl PublishedDetails {
         None
     }
 
-    /// Validate explicit values, including those of described nested
+    /// Validates explicit values, including those of described nested
     /// members. Constructors remain responsible for applying defaults and
     /// checking constraints involving several fields or resources.
     pub fn validate(&self, configuration: &Value) -> Result<()> {
@@ -639,7 +693,7 @@ impl PublishedDetails {
         Ok(())
     }
 
-    /// Compare configurations after filling only missing top-level fields with
+    /// Compares configurations after filling only missing top-level fields with
     /// their published literal defaults. Explicit values are never overwritten,
     /// unknown/additional fields are never discarded, and nested objects are
     /// compared exactly. Both inputs are validated and remain unchanged; this
@@ -703,6 +757,7 @@ pub struct Field {
 }
 
 impl Field {
+    /// Returns a field with a key, type, requirement and description.
     pub fn new(name: &str, value_type: ValueType, required: bool, description: &str) -> Self {
         Self {
             name: name.into(),
@@ -714,29 +769,29 @@ impl Field {
             invalid: None,
         }
     }
-    /// An array item declaration for [`Self::items`]; it has no name and is
+    /// Returns an array item declaration for [`Self::items`]; it has no name and is
     /// never required.
     pub fn item(value_type: ValueType, description: &str) -> Self {
         Self::new("", value_type, false, description)
     }
-    /// An object field whose members are `members`.
+    /// Returns an object field whose members are `members`.
     pub fn object(name: &str, required: bool, description: &str, members: Schema) -> Self {
         Self::new(name, ValueType::Object, required, description).members(members)
     }
-    /// An array field whose every item is `item`.
+    /// Returns an array field whose every item is `item`.
     pub fn array(name: &str, required: bool, description: &str, item: Field) -> Self {
         Self::new(name, ValueType::Array, required, description).items(item)
     }
-    /// An object field with arbitrary keys whose every value is `value`,
+    /// Returns an object field with arbitrary keys whose every value is `value`,
     /// such as a header map whose values are secret.
     pub fn map(name: &str, required: bool, description: &str, value: Field) -> Self {
         Self::new(name, ValueType::Object, required, description).items(value)
     }
-    /// The configuration key this option describes.
+    /// Returns the configuration key this option describes.
     pub fn name(&self) -> &str {
         &self.name
     }
-    /// Declare an object field's members. Secret members require secret
+    /// Declares an object field's members. Secret members require secret
     /// references wherever they appear.
     pub fn members(mut self, members: Schema) -> Self {
         if let Err(error) = members.validate() {
@@ -746,7 +801,7 @@ impl Field {
         self.field.properties = Some(Box::new(members.published()));
         self
     }
-    /// Declare an array field's items, or a map field's member values.
+    /// Declares an array field's items, or a map field's member values.
     pub fn items(mut self, item: Field) -> Self {
         self.field.items = Some(Box::new(PublishedField {
             required: false,
@@ -758,11 +813,12 @@ impl Field {
         }
         self
     }
+    /// Constrains the field's value with an inline JSON Schema.
     pub fn constraint(mut self, constraint: drasi_contracts::ConfigurationConstraint) -> Self {
         self.field.constraint = Some(constraint);
         self
     }
-    /// Constrain the field with a constraint built at run time, such as one
+    /// Constrains the field with a constraint built at run time, such as one
     /// listing registered kinds. A constraint that failed to build makes the
     /// schema invalid ([`Schema::validate`]).
     pub fn try_constraint(
@@ -778,26 +834,32 @@ impl Field {
         self.invalid.get_or_insert(error);
         self
     }
+    /// Sets the value used when the field is absent.
     pub fn default(mut self, value: impl Into<Value>) -> Self {
         self.details.default = Some(value.into());
         self
     }
+    /// Describes a default that is not a literal value.
     pub fn default_description(mut self, description: &str) -> Self {
         self.details.default_description = Some(description.into());
         self
     }
+    /// Sets the smallest allowed integer value.
     pub fn minimum(mut self, value: i64) -> Self {
         self.details.minimum = Some(value);
         self
     }
+    /// Sets the largest allowed integer value.
     pub fn maximum(mut self, value: u64) -> Self {
         self.details.maximum = Some(value);
         self
     }
+    /// Sets the allowed values.
     pub fn allowed(mut self, values: impl IntoIterator<Item = Value>) -> Self {
         self.details.allowed_values = values.into_iter().collect();
         self
     }
+    /// Marks the field deprecated.
     pub fn deprecated(mut self) -> Self {
         self.details.deprecated = true;
         self
@@ -808,36 +870,38 @@ impl Field {
         self.field.secret = true;
         self
     }
-    /// All form hints at once.
+    /// Sets all form hints at once.
     pub fn ui(mut self, ui: Ui) -> Self {
         self.details.ui = ui;
         self
     }
-    /// The form section (`x-ui:group`).
+    /// Sets the form section (`x-ui:group`).
     pub fn group(mut self, group: &str) -> Self {
         self.details.ui.group = Some(group.into());
         self
     }
-    /// The position within the form section (`x-ui:order`).
+    /// Sets the position within the form section (`x-ui:order`).
     pub fn order(mut self, order: i64) -> Self {
         self.details.ui.order = Some(order);
         self
     }
-    /// The form editor (`x-ui:widget`), such as `password` or `textarea`.
+    /// Sets the form editor (`x-ui:widget`), such as `password` or `textarea`.
     pub fn widget(mut self, widget: &str) -> Self {
         self.details.ui.widget = Some(widget.into());
         self
     }
+    /// Sets the text shown in an empty field (`x-ui:placeholder`).
     pub fn placeholder(mut self, placeholder: &str) -> Self {
         self.details.ui.placeholder = Some(placeholder.into());
         self
     }
+    /// Sets the help shown below the field (`x-ui:help`).
     pub fn help(mut self, help: &str) -> Self {
         self.details.ui.help = Some(help.into());
         self
     }
 
-    /// The `onPermanentFailure` setting every reaction publishes with the same
+    /// Returns the `onPermanentFailure` setting every reaction publishes with the same
     /// name, values, default and meaning; the reaction declares the parsed value
     /// with `ComponentDescription::with_permanent_failure`.
     pub fn on_permanent_failure() -> Self {
@@ -873,11 +937,12 @@ pub struct Schema {
 }
 
 impl Schema {
+    /// Returns a schema of fields, with no conditions and no additional keys.
     pub fn new(fields: impl IntoIterator<Item = Field>) -> Self {
         Self::with_conditions(fields, [])
     }
 
-    /// A schema with conditional requirements: while a condition's field is
+    /// Returns a schema with conditional requirements: while a condition's field is
     /// set (to one of its values, when it lists any), its required fields
     /// must be set too.
     pub fn with_conditions(
@@ -891,7 +956,7 @@ impl Schema {
         }
     }
 
-    /// Rebuild a schema from its two published projections, as a Host or a
+    /// Rebuilds a schema from its two published projections, as a Host or a
     /// hand-written producer holds them. A field `details` does not describe
     /// has an empty description, which [`Self::validate`] refuses.
     pub fn from_published(schema: PublishedSchema, mut details: PublishedDetails) -> Self {
@@ -911,13 +976,13 @@ impl Schema {
         }
     }
 
-    /// Accept keys beyond the declared fields, unchecked.
+    /// Accepts keys beyond the declared fields, unchecked.
     pub fn allow_additional(mut self) -> Self {
         self.allow_additional = true;
         self
     }
 
-    /// Check the declaration: unique identifier keys, nested members only on
+    /// Checks the declaration: unique identifier keys, nested members only on
     /// objects, items only on arrays or maps, conditions naming declared
     /// fields, a description for every field, and defaults and supported
     /// values of the declared types.
@@ -939,7 +1004,7 @@ impl Schema {
         self.details().validate_schema(&published)
     }
 
-    /// The field/type contract factory metadata publishes. A later field with
+    /// Returns the field/type contract factory metadata publishes. A later field with
     /// the key of an earlier one replaces it; [`Self::validate`] refuses that.
     pub fn published(&self) -> PublishedSchema {
         PublishedSchema {
@@ -952,7 +1017,7 @@ impl Schema {
             conditions: self.conditions.clone(),
         }
     }
-    /// The descriptions, defaults, supported values and form hints the
+    /// Returns the descriptions, defaults, supported values and form hints the
     /// SDK publishes beside the metadata.
     pub fn details(&self) -> PublishedDetails {
         PublishedDetails {
@@ -965,21 +1030,34 @@ impl Schema {
     }
 }
 
+/// The configuration details of one factory.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FactoryDetails {
+    /// The factory's implementation.
     pub implementation: ImplementationIdentity,
+    /// Its configuration details.
     pub details: PublishedDetails,
 }
 
+/// The configuration details of every factory of a plugin, published through
+/// the configuration extension.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DetailsManifest {
+    /// The manifest version, [`abi::configuration::VERSION`].
     pub version: u32,
+    /// The details of each factory.
     pub factories: Vec<FactoryDetails>,
 }
 
 impl DetailsManifest {
+    /// Checks the manifest against the plugin's metadata.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an unsupported version, a duplicate or unknown
+    /// factory, or details that contradict a factory's published schema.
     pub fn validate(&self, plugin: &PluginMetadata) -> Result<()> {
         ensure!(
             self.version == abi::configuration::VERSION,
@@ -1006,7 +1084,7 @@ impl DetailsManifest {
     }
 }
 
-/// Produce the same JSON Schema for API discovery and generated documentation.
+/// Produces the same JSON Schema for API discovery and generated documentation.
 /// Missing optional details leave the field/type contract intact. Nested
 /// members and items are rendered as nested `properties` and `items`,
 /// conditional requirements as `if`/`then` entries in `allOf`, and form

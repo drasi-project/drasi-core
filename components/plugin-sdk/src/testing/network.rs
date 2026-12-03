@@ -8,7 +8,7 @@ use rcgen::{
     KeyPair, KeyUsagePurpose,
 };
 
-/// A loopback TCP port that was free when this returned. Another process may
+/// Returns a loopback TCP port that was free when this returned. Another process may
 /// take it before the caller binds it.
 pub fn free_port() -> u16 {
     std::net::TcpListener::bind("127.0.0.1:0")
@@ -20,11 +20,13 @@ pub fn free_port() -> u16 {
 /// A PEM certificate and its PEM (PKCS#8) private key.
 #[derive(Clone, Debug)]
 pub struct CertifiedPem {
+    /// The certificate, in PEM.
     pub certificate: String,
+    /// The private key, in PEM (PKCS#8).
     pub private_key: String,
 }
 
-/// A self-signed certificate for `names` (DNS names or IP addresses).
+/// Returns a self-signed certificate for `names` (DNS names or IP addresses).
 pub fn self_signed(names: &[&str]) -> CertifiedPem {
     let certified = rcgen::generate_simple_self_signed(owned(names)).expect("certificate");
     CertifiedPem {
@@ -52,12 +54,12 @@ pub struct TestCa {
 }
 
 impl TestCa {
-    /// A CA named `name`, valid for rcgen's default (very long) period.
+    /// Creates a CA named `name`, valid for rcgen's default (very long) period.
     pub fn new(name: &str) -> Self {
         Self::build(name, None)
     }
 
-    /// A CA named `name`, valid from `from` to `until` days relative to
+    /// Creates a CA named `name`, valid from `from` to `until` days relative to
     /// today (UTC midnight); negative days are in the past.
     pub fn valid_for_days(name: &str, from: i64, until: i64) -> Self {
         Self::build(name, Some((from, until)))
@@ -78,12 +80,12 @@ impl TestCa {
         Self { certificate, key }
     }
 
-    /// The CA certificate, PEM.
+    /// Returns the CA certificate, PEM.
     pub fn certificate_pem(&self) -> String {
         self.certificate.pem()
     }
 
-    /// A certificate for `names` (DNS names or IP addresses; the first is
+    /// Returns a certificate for `names` (DNS names or IP addresses; the first is
     /// also the common name) with `usage`, valid for rcgen's default period.
     pub fn issue(&self, names: &[&str], usage: Usage) -> CertifiedPem {
         self.issue_with(names, usage, None)

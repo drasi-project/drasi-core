@@ -26,25 +26,30 @@ use crate::{
     wire::UpdateRequest,
 };
 
+/// The lifecycle and configuration every component implements.
+///
+/// Each component kind adds its processing on top: [`PluginSource`],
+/// [`PluginTransformer`], [`PluginReaction`] and [`PluginService`].
 #[async_trait]
 pub trait PluginComponent: Send + Sync {
+    /// Returns the component's descriptor: its identity and ports.
     fn descriptor(&self) -> &ComponentDescriptor;
-    /// The component's current literal configuration. Required: the Host
+    /// Returns the component's current literal configuration. Required: the Host
     /// validates it against the factory schema at construction and uses it for
     /// update planning and reconstruction.
     fn configuration(&self) -> anyhow::Result<serde_json::Value>;
-    /// Instance management for Pause and Stop boundary updates. Presence must
+    /// Returns the instance management for Pause and Stop boundary updates. Presence must
     /// match `Capabilities::management`; it is fixed for the object's lifetime.
     fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         None
     }
-    /// The input-binding update handler. Present exactly when the factory
+    /// Returns the input-binding update handler. Present exactly when the factory
     /// declares `Capabilities::input_binding_updates`; fixed for the object's
     /// lifetime.
     fn input_bindings(&mut self) -> Option<&mut dyn PluginInputBindings> {
         None
     }
-    /// Snapshot and/or replay providers for this component's declared output
+    /// Returns the snapshot and/or replay providers for this component's declared output
     /// ports. Obtaining them performs no I/O and does not take the component's
     /// processing slot; each provider must read its own state independently of
     /// pending `next`/`transform` work and return a typed error when it cannot
@@ -58,32 +63,32 @@ pub trait PluginComponent: Send + Sync {
     fn output_readers(&self) -> OutputReaders {
         OutputReaders::default()
     }
-    /// Stable source-defined cursor semantics, independent of mutable processing.
+    /// Returns the source's stable cursor semantics, independent of mutable processing.
     fn input_position_policy(&self) -> Option<Arc<InputPositionPolicy>> {
         None
     }
-    /// Set up instance-lifetime resources once after construction has bound
+    /// Sets up instance-lifetime resources once after construction has bound
     /// context/services, before the first start. Do not start normal processing
     /// or wait for the graph to become live. Failure/cancellation retires this
     /// object: only Dispose(InitializationFailure, Preserve) follows.
     async fn initialize(&mut self, ctx: &InitializeContext) -> LifecycleResult;
-    /// Start an activation on an initialized object. Credentials, when the
+    /// Starts an activation on an initialized object. Credentials, when the
     /// factory declares them, are in the context; never persist them. A partial
     /// failure or cancellation still requires Stop before retry or Dispose.
     /// Readiness, when declared, is signalled separately with `Ready`.
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult;
-    /// Pause processing without ending activation: no new output, workers
+    /// Pauses processing without ending activation: no new output, workers
     /// gated, obligations accounted for. Return `unsupported` rather than
     /// succeeding when independent work cannot actually be settled.
     async fn pause(&mut self, ctx: &PauseContext) -> LifecycleResult;
-    /// Resume a completed pause, without another Start or Initialize.
+    /// Resumes a completed pause, without another Start or Initialize.
     async fn resume(&mut self, ctx: &ResumeContext) -> LifecycleResult;
-    /// Settle activation-owned work, including a partial Start, and retain
+    /// Settles activation-owned work, including a partial Start, and retains
     /// resources needed for a later Start. `Drain` completes in-flight work;
     /// `Abort` cancels promptly. Incomplete cleanup must be retry-safe;
     /// cancellation is not completion. This does not end the object's lifetime.
     async fn stop(&mut self, ctx: &StopContext) -> LifecycleResult;
-    /// Retire the object, including after partial initialization. Called only
+    /// Retires the object, including after partial initialization. Called only
     /// after activation cleanup has completed. `StateIntent::Erase` permits
     /// permanently erasing state and external resources this component owns;
     /// never borrowed or shared state. A failed attempt is retried with the
@@ -109,11 +114,21 @@ pub trait PluginInputBindings: Send + Sync {
 /// ([`BootstrapInput::Durable`]); the input port comes from that declaration.
 #[async_trait]
 pub trait PluginBootstrapInput<Completion = BootstrapCompletion>: Send + Sync {
-    /// Whether this instance's configuration requests initialization and
+    /// Returns whether this instance's configuration requests initialization and
     /// whether it is complete. A durable input also says whether a reset is
     /// allowed.
     fn bootstrap_status(&self) -> anyhow::Result<BootstrapStatus>;
+    /// Applies one initialization input.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the input cannot be applied.
     async fn bootstrap(&mut self, input: InputEnvelope) -> anyhow::Result<()>;
+    /// Completes initialization.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when initialization cannot be completed.
     async fn bootstrap_completed(&mut self, completion: Completion) -> anyhow::Result<()>;
 }
 
@@ -121,7 +136,7 @@ pub trait PluginBootstrapInput<Completion = BootstrapCompletion>: Send + Sync {
 /// state, and an explicit reset when the provider can no longer resume.
 #[async_trait]
 pub trait PluginDurableBootstrapInput: PluginBootstrapInput {
-    /// Accept an authoritative replacement read without destroying the installed
+    /// Accepts an authoritative replacement read without destroying the installed
     /// view. On completion, install the new cut and publish only its difference.
     /// `after` is the installed input cut, or `None` for a first input added
     /// after this output's empty view was already installed downstream.
@@ -131,19 +146,27 @@ pub trait PluginDurableBootstrapInput: PluginBootstrapInput {
     ) -> anyhow::Result<bool> {
         Ok(false)
     }
-    /// Discard partial initialization state; called only while initializing
+    /// Discards partial initialization state; called only while initializing
     /// and only when `bootstrap_status` allowed a reset.
     async fn reset_bootstrap(&mut self) -> anyhow::Result<()>;
 }
 
 /// The bootstrap handler a transformer exposes, matching its declaration.
 pub enum BootstrapInput<'a> {
+    /// Initialization while the graph is quiescent.
     Quiescent(&'a mut dyn PluginBootstrapInput),
+    /// Initialization up to validated per-input cuts.
     Bounded(&'a mut dyn PluginBootstrapInput<crate::BoundedBootstrapCuts>),
+    /// Durable, resumable initialization.
     Durable(&'a mut dyn PluginDurableBootstrapInput),
 }
 
 impl BootstrapInput<'_> {
+    /// Returns the handler's bootstrap status.
+    ///
+    /// # Errors
+    ///
+    /// Returns the handler's error.
     pub fn bootstrap_status(&self) -> anyhow::Result<BootstrapStatus> {
         match self {
             Self::Quiescent(input) => input.bootstrap_status(),
@@ -151,6 +174,11 @@ impl BootstrapInput<'_> {
             Self::Durable(input) => input.bootstrap_status(),
         }
     }
+    /// Applies one initialization input.
+    ///
+    /// # Errors
+    ///
+    /// Returns the handler's error.
     pub async fn bootstrap(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         match self {
             Self::Quiescent(handler) => handler.bootstrap(input).await,
@@ -158,6 +186,12 @@ impl BootstrapInput<'_> {
             Self::Durable(handler) => handler.bootstrap(input).await,
         }
     }
+    /// Completes initialization.
+    ///
+    /// # Errors
+    ///
+    /// Returns the handler's error, or an error when a bounded handler receives
+    /// a completion without cuts.
     pub async fn bootstrap_completed(
         &mut self,
         completion: BootstrapCompletion,
@@ -174,9 +208,10 @@ impl BootstrapInput<'_> {
 /// retained output trims only through these hooks, so both are required.
 #[async_trait]
 pub trait PluginDurableOutput: Send + Sync {
-    /// The Host delivered `outputs` to every destination; trim them.
+    /// Tells the transformer that the Host delivered `outputs` to every
+    /// destination, so it can trim them.
     async fn delivery_completed(&mut self, outputs: &[OutputEnvelope]) -> anyhow::Result<()>;
-    /// Resume delivering retained, unacknowledged output after the Host bound
+    /// Resumes delivering retained, unacknowledged output after the Host bound
     /// its output destinations.
     fn resume_delivery(&mut self) -> anyhow::Result<()>;
 }
@@ -188,7 +223,7 @@ pub trait PluginManagement: Send + Sync {
     /// Side-effect-free assessment of a proposed change using live facts. A
     /// failure is an error, never an implicit Replace.
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment>;
-    /// Apply an accepted change at the established boundary. Expose the
+    /// Applies an accepted change at the established boundary. Expose the
     /// proposed configuration from `configuration()` on success; omitted
     /// fields may expose the factory's published defaults only. `Refused` and
     /// `Failed` must leave the object unchanged and may be retried; `Damaged`
@@ -201,21 +236,24 @@ pub trait PluginManagement: Send + Sync {
     ) -> Result<(), ApplyError>;
 }
 
+/// A source: produces the graph's input envelopes.
 #[async_trait]
 pub trait PluginSource: PluginComponent {
-    /// An independent reader of the live source's data schema. Obtaining the
+    /// Returns an independent reader of the live source's data schema. Obtaining the
     /// reader performs no I/O and must not acquire the source processing lock.
     fn source_schema_reader(&self) -> Option<Arc<dyn SourceSchemaReader>> {
         None
     }
+    /// Returns the source's reader of its negotiated progress owner. A source
+    /// that returns one must be bound to source progress.
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         None
     }
-    /// Retention at the actual source boundary, paired with its negotiated reader.
+    /// Returns the retention at the actual source boundary, paired with its negotiated reader.
     fn replay_retention(&self) -> Option<(StorageDurability, ComponentId)> {
         None
     }
-    /// The source's answer to whether it can still re-read its live stream
+    /// Returns the source's answer to whether it can still re-read its live stream
     /// after a returning subscriber's saved position. Present exactly when
     /// the factory declares `Capabilities::reread_check`; obtaining it
     /// performs no I/O and must not acquire the source processing lock.
@@ -239,66 +277,106 @@ pub trait PluginSource: PluginComponent {
 /// exist yet; the check then answers from what the source has stored.
 #[async_trait]
 pub trait SourceRereadCheck: Send + Sync {
-    /// Whether every change after `after` (the subscriber's saved position
+    /// Returns whether every change after `after` (the subscriber's saved position
     /// and logical sequence for this source) can still be re-read.
     async fn can_reread(&self, after: &SourceCatchUp) -> anyhow::Result<bool>;
 }
 
+/// A transformer: turns input envelopes into output envelopes.
 #[async_trait]
 pub trait PluginTransformer: PluginComponent {
-    /// The provider-driven initialization handler. Present exactly when the
+    /// Returns the provider-driven initialization handler. Present exactly when the
     /// factory declares quiescent or durable bootstrap, as the matching variant.
     fn bootstrap_input(&mut self) -> Option<BootstrapInput<'_>> {
         None
     }
-    /// The durable delivery handler. Present exactly when the factory
+    /// Returns the durable delivery handler. Present exactly when the factory
     /// declares `Capabilities::durable_output`.
     fn durable_output(&mut self) -> Option<&mut dyn PluginDurableOutput> {
         None
     }
-    /// Delivery notification for a transformer without durable output, which
+    /// Receives the delivery notification of a transformer without durable output, which
     /// retains nothing; a durable transformer receives it through
     /// [`PluginDurableOutput::delivery_completed`] instead.
     async fn delivery_completed(&mut self, _outputs: &[OutputEnvelope]) -> anyhow::Result<()> {
         Ok(())
     }
+    /// Returns whether the transformer has more output to emit through
+    /// [`Self::continue_transform`]. Only a factory declaring
+    /// `Capabilities::continuations` may return `true`.
     fn has_pending_emissions(&self) -> bool {
         false
     }
+    /// Emits the next part of pending output.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error by default, and when the output cannot be produced.
     async fn continue_transform(&mut self) -> anyhow::Result<Vec<OutputEnvelope>> {
         anyhow::bail!("this transformer has no continuation")
     }
+    /// Returns the source of the transformer's wakeups. Present exactly when the
+    /// factory declares `Capabilities::wakeups`.
     fn wakeup_source(&self) -> Option<Arc<dyn WakeupSource>> {
         None
     }
+    /// Processes a wakeup.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error by default, and when processing fails.
     async fn on_wakeup(&mut self) -> anyhow::Result<Vec<OutputEnvelope>> {
         anyhow::bail!("this transformer does not implement scheduled processing")
     }
+    /// Transforms one input into its outputs.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the input cannot be processed.
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>>;
 }
 
+/// A reaction: consumes input envelopes, usually with external effects.
 #[async_trait]
 pub trait PluginReaction: PluginComponent {
+    /// Returns the limits of the input batches the Host collects for
+    /// [`Self::handle_batch`], or `None` to receive inputs one at a time.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the configuration's limits are invalid.
     fn batching(&self) -> anyhow::Result<Option<ReactionBatching>> {
         Ok(None)
     }
+    /// Handles a batch of inputs collected by the Host.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error by default, and when the batch cannot be handled.
     async fn handle_batch(&mut self, _inputs: Vec<InputEnvelope>) -> anyhow::Result<()> {
         anyhow::bail!("this reaction does not implement host-owned batching")
     }
-    /// The handler that replaces this reaction's state from a snapshot on `port`, if
+    /// Returns the handler that replaces this reaction's state from a snapshot on `port`, if
     /// that input registered one. Obtaining it performs no I/O and its presence
     /// is fixed at construction: factory metadata lists exactly the input ports
     /// that return a handler, and activation cannot add or remove support.
     fn snapshot_consumer(&mut self, _port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
         None
     }
+    /// Returns what a successful [`Self::handle`] means.
     fn completion(&self) -> ReactionCompletion;
+    /// Handles one input.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the input cannot be handled.
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()>;
 }
 
+/// A service: a component with no data ports that runs its own processing.
 #[async_trait]
 pub trait PluginService: PluginComponent {
-    /// Perform service processing. This is not a lifecycle alias; temporary
+    /// Performs service processing. This is not a lifecycle alias; temporary
     /// quiescence uses PluginComponent::pause/resume.
     async fn run(&mut self) -> anyhow::Result<()>;
 }

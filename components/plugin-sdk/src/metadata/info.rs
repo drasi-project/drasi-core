@@ -26,8 +26,10 @@ pub const MAX_BUILD_VALUE_CHARS: usize = 128;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Presentation {
+    /// The name to display.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
+    /// A description.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// An icon name, URL or data URI, interpreted by the Host.
@@ -36,22 +38,32 @@ pub struct Presentation {
 }
 
 impl Presentation {
+    /// Returns an empty presentation.
     pub fn new() -> Self {
         Self::default()
     }
+    /// Sets the display name.
     pub fn with_display_name(mut self, display_name: impl Into<String>) -> Self {
         self.display_name = Some(display_name.into());
         self
     }
+    /// Sets the description.
     pub fn with_description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
+    /// Sets the icon.
     pub fn with_icon(mut self, icon: impl Into<String>) -> Self {
         self.icon = Some(icon.into());
         self
     }
 
+    /// Checks the presentation's lengths and characters.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a value that is too long or contains forbidden
+    /// characters.
     pub fn validate(&self) -> Result<()> {
         if let Some(name) = &self.display_name {
             text("display name", name, MAX_DISPLAY_NAME_CHARS, false)?;
@@ -81,7 +93,9 @@ impl Presentation {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FactoryPresentation {
+    /// The factory.
     pub implementation: ImplementationIdentity,
+    /// Its presentation.
     pub presentation: Presentation,
 }
 
@@ -98,7 +112,9 @@ pub struct BuildInfo {
     /// The `drasi-core-types` package version the plugin was built with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub core_version: Option<String>,
+    /// The source commit the plugin was built from.
     pub git_commit: String,
+    /// When the plugin was built, as RFC 3339 UTC.
     pub build_timestamp: String,
 }
 
@@ -109,7 +125,7 @@ impl Default for BuildInfo {
 }
 
 impl BuildInfo {
-    /// The provenance this SDK build embedded.
+    /// Returns the provenance this SDK build embedded.
     pub fn sdk() -> Self {
         Self {
             sdk_version: env!("CARGO_PKG_VERSION").into(),
@@ -118,11 +134,17 @@ impl BuildInfo {
             build_timestamp: env!("DRASI_COMPUTATION_BUILD_TIMESTAMP").into(),
         }
     }
+    /// Sets the source commit.
     pub fn with_git_commit(mut self, git_commit: impl Into<String>) -> Self {
         self.git_commit = git_commit.into();
         self
     }
 
+    /// Checks the provenance values' lengths and characters.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an empty, too long or invalid value.
     pub fn validate(&self) -> Result<()> {
         text(
             "SDK version",
@@ -147,7 +169,9 @@ impl BuildInfo {
 /// its full implementation identity.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FactoryReference {
+    /// By implementation name.
     Name(String),
+    /// By full implementation identity.
     Implementation(ImplementationIdentity),
 }
 impl From<&str> for FactoryReference {
@@ -172,7 +196,7 @@ impl From<&ImplementationIdentity> for FactoryReference {
 }
 
 impl FactoryReference {
-    /// Resolve against the declared factory identities.
+    /// Resolves the reference against the declared factory identities.
     pub fn resolve<'a>(
         &self,
         declared: impl IntoIterator<Item = &'a ImplementationIdentity>,
@@ -208,15 +232,19 @@ impl FactoryReference {
     }
 }
 
-/// The `info-v1` manifest.
+/// The plugin information manifest, read without loading the plugin.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PluginInfo {
+    /// The manifest version, [`abi::info::VERSION`](crate::abi::info::VERSION).
     pub version: u32,
+    /// The plugin's presentation, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub presentation: Option<Presentation>,
+    /// The factories' presentations.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub factories: Vec<FactoryPresentation>,
+    /// The build provenance.
     pub build: BuildInfo,
 }
 
@@ -232,7 +260,7 @@ impl Default for PluginInfo {
 }
 
 impl PluginInfo {
-    /// Validate the manifest on its own: version, bounded values and unique
+    /// Validates the manifest on its own: version, bounded values and unique
     /// factory entries. [`Self::validate_factories`] additionally checks the
     /// entries against the plugin's declared factories.
     pub fn validate(&self) -> Result<()> {
@@ -262,7 +290,7 @@ impl PluginInfo {
         self.build.validate()
     }
 
-    /// Validate, and require every factory entry to name a declared component,
+    /// Validates, and requires every factory entry to name a declared component,
     /// bootstrap or provider factory of the plugin.
     pub fn validate_factories<'a>(
         &self,
@@ -280,7 +308,7 @@ impl PluginInfo {
         Ok(())
     }
 
-    /// The presentation declared for one factory.
+    /// Returns the presentation declared for one factory.
     pub fn factory_presentation(
         &self,
         implementation: &ImplementationIdentity,
@@ -310,7 +338,7 @@ impl PluginInfo {
         }
     }
 
-    /// Encode the bounded JSON manifest.
+    /// Encodes the bounded JSON manifest.
     pub fn encode(&self) -> Result<Vec<u8>> {
         self.validate()?;
         let bytes = serde_json::to_vec(self)?;
@@ -321,7 +349,7 @@ impl PluginInfo {
         Ok(bytes)
     }
 
-    /// Decode and validate a JSON manifest (without the factory cross-check).
+    /// Decodes and validates a JSON manifest (without the factory cross-check).
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         ensure!(
             bytes.len() <= abi::MAX_METADATA_BYTES,

@@ -386,7 +386,7 @@ impl HistogramFn for ForeignMetric {
     }
 }
 
-/// Whether the calling thread is inside a plugin built on this library that
+/// Returns whether the calling thread is inside a plugin built on this library that
 /// shares the caller's `tracing`: a statically linked plugin records with its
 /// own capture dispatcher, so a host recording its own spans from a plugin
 /// callback must restore its dispatcher first.
@@ -394,7 +394,11 @@ pub fn plugin_spans_captured() -> bool {
     super::capture::capturing()
 }
 
+/// Runs `call` inside the component execution scope the Host's telemetry
+/// table and `config` describe.
+///
 /// # Safety
+///
 /// Tables/buffers and the one-call callback state obey the telemetry table contract.
 pub unsafe extern "C" fn with_scope(
     host: *const abi::telemetry::HostTelemetry,
@@ -419,7 +423,11 @@ pub unsafe extern "C" fn with_scope(
     })
 }
 
+/// Runs `call` inside a query execution scope, with the Host's query
+/// telemetry table bound.
+///
 /// # Safety
+///
 /// Both callback tables and the synchronous borrowing callback obey the telemetry table contract.
 pub unsafe extern "C" fn with_query_scope(
     host: *const abi::telemetry::HostTelemetry,
@@ -451,6 +459,11 @@ pub unsafe extern "C" fn with_query_scope(
 
 static LOGGING_INITIALIZED: OnceLock<std::result::Result<(), String>> = OnceLock::new();
 
+/// Installs the library's logger and metrics recorder, once per process.
+///
+/// # Errors
+///
+/// Returns an error when another logger or recorder is already installed.
 pub fn initialize_plugin_logging() -> anyhow::Result<()> {
     LOGGING_INITIALIZED
         .get_or_init(|| {
@@ -463,7 +476,7 @@ pub fn initialize_plugin_logging() -> anyhow::Result<()> {
         .map_err(anyhow::Error::msg)
 }
 
-/// The library's lowest global level: telemetry, once initialized,
+/// Returns the library's lowest global level: telemetry, once initialized,
 /// filters scoped records itself and needs every record to reach its logger.
 pub(crate) fn telemetry_level_floor() -> log::LevelFilter {
     match LOGGING_INITIALIZED.get() {
@@ -472,6 +485,7 @@ pub(crate) fn telemetry_level_floor() -> log::LevelFilter {
     }
 }
 
+/// Returns the counts of telemetry records the library dropped.
 pub fn plugin_telemetry_losses() -> TelemetryLossSnapshot {
     super::capture::loss_snapshot()
 }

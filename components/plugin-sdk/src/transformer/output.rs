@@ -34,14 +34,14 @@ pub type Rows = im::HashMap<RecordId, Record>;
 
 type ReadResult<T> = std::result::Result<T, OutputReadError>;
 
-/// The logical position a published output occupies in its producer's history.
+/// Returns the logical position a published output occupies in its producer's history.
 pub fn logical_sequence(envelope: &ChangeEnvelope) -> Result<u64> {
     Ok(GraphProducerProgress::from_envelope(envelope)?
         .context("transformer output omitted producer progress")?
         .sequence())
 }
 
-/// Apply committed operations to current rows. Patches merge into the
+/// Applies committed operations to current rows. Patches merge into the
 /// existing image; a patch of an absent row becomes that row.
 pub fn apply_operations(rows: &mut Rows, operations: &[ChangeOperation]) -> Result<()> {
     for operation in operations {
@@ -80,7 +80,7 @@ pub fn apply_operations(rows: &mut Rows, operations: &[ChangeOperation]) -> Resu
     Ok(())
 }
 
-/// A stable storage key for a record identity (64-bit FNV-1a). Restoring a
+/// Returns a stable storage key for a record identity (64-bit FNV-1a). Restoring a
 /// row verifies that its identity still derives the key it was stored under.
 pub fn row_key(identity: &RecordId) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
@@ -97,7 +97,7 @@ pub fn row_key(identity: &RecordId) -> u64 {
     hash
 }
 
-/// Storage mutations for the rows one output changed: the current full image,
+/// Returns the storage mutations for the rows one output changed: the current full image,
 /// or `None` for a removed row.
 pub fn row_mutations(output: &ChangeEnvelope, after: &Rows) -> Vec<(u64, Option<Bytes>)> {
     let mut seen = std::collections::HashSet::new();
@@ -116,7 +116,7 @@ pub fn row_mutations(output: &ChangeEnvelope, after: &Rows) -> Vec<(u64, Option<
         .collect()
 }
 
-/// Rebuild a stored graph-element row.
+/// Rebuilds a stored graph-element row.
 pub fn restore_row(key: u64, payload: Bytes) -> Result<Record> {
     let image = ElementImage::decode(&payload, payload.len())?;
     let record = GraphChangeCodec::element_record(&image)?;
@@ -129,7 +129,7 @@ pub fn restore_row(key: u64, payload: Bytes) -> Result<Record> {
 
 // INVARIANT: key came from one of the two views
 #[allow(clippy::unreachable)]
-/// The keyed difference from `old` to `new` as graph changes, or `None` when
+/// Returns the keyed difference from `old` to `new` as graph changes, or `None` when
 /// they are equal.
 pub fn difference(
     old: &Rows,
@@ -167,16 +167,26 @@ pub fn difference(
     )?))
 }
 
+/// The state of a transformer's output: its current rows and the retained
+/// change envelopes.
 pub struct OutputState {
+    /// The output's dataset name.
     pub dataset: Arc<str>,
+    /// The output's current rows.
     pub rows: Rows,
+    /// The sequence of the latest emitted envelope.
     pub sequence: u64,
+    /// The most recent emitted envelopes, up to `capacity`.
     pub outbox: VecDeque<ChangeEnvelope>,
+    /// The most envelopes `outbox` retains.
     pub capacity: NonZeroUsize,
+    /// Whether the output is ready to be read.
     pub ready: bool,
     /// A clean stop retains committed history; reconstruction fences it.
     pub recovery_ready: bool,
+    /// The generation of the current output history; a reset starts another.
     pub generation: u64,
+    /// The output's producer identity, once known.
     pub producer: Option<GraphProducerIdentity>,
     follow: OutputFollowHub,
 }
@@ -209,6 +219,11 @@ impl OutputState {
         }
     }
 
+    /// Returns the output's position: its producer and latest sequence.
+    ///
+    /// # Errors
+    ///
+    /// Returns `NotReady` before the producer identity is known.
     pub fn cursor(&self) -> ReadResult<OutputCursor> {
         let producer = self.producer.clone().ok_or_else(|| {
             OutputReadError::NotReady("transformer output has no producer identity yet".into())
@@ -216,6 +231,11 @@ impl OutputState {
         OutputCursor::try_new(producer, self.sequence)
     }
 
+    /// Returns the output's position once it is ready.
+    ///
+    /// # Errors
+    ///
+    /// Returns `NotReady` while the output is not ready.
     pub fn head(&self) -> ReadResult<OutputCursor> {
         if !self.ready {
             return Err(OutputReadError::NotReady(
@@ -225,6 +245,11 @@ impl OutputState {
         self.cursor()
     }
 
+    /// Returns a snapshot of the output's current rows at its position.
+    ///
+    /// # Errors
+    ///
+    /// Returns `NotReady` while the output is not ready.
     pub fn snapshot(&self) -> ReadResult<OutputSnapshot> {
         OutputSnapshot::try_new(
             self.head()?,
@@ -234,7 +259,7 @@ impl OutputState {
         )
     }
 
-    /// Retained outputs after `after`, or the typed gap when retention or the
+    /// Returns the retained outputs after `after`, or the typed gap when retention or the
     /// committed head cannot supply them.
     pub fn replay_after(&self, after: &OutputCursor) -> ReadResult<OutputReplay> {
         let head = self.head()?;
@@ -339,20 +364,22 @@ impl TransformerOutput {
         self.sequence_floor.fetch_max(sequence, Ordering::AcqRel);
     }
 
-    /// The transport sequence the next emission must exceed.
+    /// Returns the transport sequence the next emission must exceed.
     pub(crate) fn sequence_floor(&self) -> u64 {
         self.sequence_floor.load(Ordering::Acquire)
     }
 
+    /// Returns the transformer's identifier.
     pub fn component(&self) -> &ComponentId {
         &self.component
     }
 
+    /// Returns the output's stream.
     pub fn stream(&self) -> &StreamId {
         &self.stream
     }
 
-    /// Read the current state. Hold the guard only briefly.
+    /// Reads the current state. Hold the guard only briefly.
     pub fn read(&self) -> Result<RwLockReadGuard<'_, OutputState>> {
         self.state
             .read_checked("transformer output state")
@@ -370,6 +397,11 @@ impl TransformerOutput {
         self.notify.notified()
     }
 
+    /// Waits until the output is ready.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the state lock is poisoned.
     pub async fn wait_ready(&self) -> Result<()> {
         loop {
             let notified = self.notify.notified();
@@ -528,7 +560,7 @@ impl TransformerOutput {
         Ok(u64::try_from(state.rows.len())?)
     }
 
-    /// The rows after applying `envelope`, without publishing it.
+    /// Returns the rows after applying `envelope`, without publishing it.
     pub(crate) fn rows_after(&self, envelope: &ChangeEnvelope) -> Result<Rows> {
         let state = self.read()?;
         anyhow::ensure!(
@@ -559,7 +591,7 @@ impl TransformerOutput {
         }
     }
 
-    /// Describe an output: the logic's own annotations, then the producer
+    /// Describes an output: the logic's own annotations, then the producer
     /// position downstream readers resume from.
     pub(crate) fn stamp(
         &self,
@@ -584,7 +616,7 @@ impl TransformerOutput {
         Ok(())
     }
 
-    /// Validate acknowledgements without advancing durable progress. The
+    /// Validates acknowledgements without advancing durable progress. The
     /// processing owner commits the returned position before publishing it.
     pub(crate) fn validate_delivery(
         &self,
@@ -631,7 +663,7 @@ impl TransformerOutput {
         Ok(confirmed)
     }
 
-    /// Commit a stamped output to the in-memory view and its followers.
+    /// Commits a stamped output to the in-memory view and its followers.
     pub(crate) fn publish(&self, envelope: &ChangeEnvelope, verify: Verify<'_>) -> Result<()> {
         let mut state = self.write()?;
         let producer = state

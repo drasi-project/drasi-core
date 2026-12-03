@@ -35,7 +35,7 @@ use crate::{
 };
 
 impl Field {
-    /// The optional `ports` object that opts a factory into format selection
+    /// Returns the optional `ports` object that opts a factory into format selection
     /// (required when it declares alternatives).
     pub fn port_formats() -> Self {
         Self::new(
@@ -48,7 +48,7 @@ impl Field {
 }
 
 impl FactoryMetadata {
-    /// Whether the reserved `ports` field selects port formats: the factory
+    /// Returns whether the reserved `ports` field selects port formats: the factory
     /// declares alternatives or an optional non-secret object `ports` field.
     pub fn supports_port_format_overrides(&self) -> bool {
         !self.capabilities.port_formats.is_empty()
@@ -61,7 +61,7 @@ impl FactoryMetadata {
                 })
     }
 
-    /// The default ports and every supported alternative. Call on factory
+    /// Returns the default ports and every supported alternative. Call on factory
     /// metadata, never on the output of [`Self::for_configuration`].
     pub fn port_catalogue(&self) -> anyhow::Result<PortFormatCatalogue> {
         Ok(PortFormatCatalogue::try_new(
@@ -70,7 +70,7 @@ impl FactoryMetadata {
         )?)
     }
 
-    /// Factory metadata whose `ports` are those the configuration's `ports`
+    /// Returns the factory metadata whose `ports` are those the configuration's `ports`
     /// field selects. Capabilities are unchanged. A factory that has not opted
     /// into format selection is returned as is and its `ports` field is
     /// ignored here.
@@ -78,7 +78,7 @@ impl FactoryMetadata {
         self.for_port_overrides(configuration.get(PORT_FORMATS_KEY))
     }
 
-    /// Like [`Self::for_configuration`], from the `ports` value itself.
+    /// Returns the factory metadata like [`Self::for_configuration`], from the `ports` value itself.
     pub fn for_port_overrides(&self, overrides: Option<&Value>) -> anyhow::Result<Self> {
         let mut resolved = self.clone();
         if self.supports_port_format_overrides() {
@@ -87,7 +87,7 @@ impl FactoryMetadata {
         Ok(resolved)
     }
 
-    /// Component descriptor for a configuration, with its selected formats.
+    /// Returns the component descriptor for a configuration, with its selected formats.
     pub fn descriptor_for(
         &self,
         id: ComponentId,
@@ -96,12 +96,12 @@ impl FactoryMetadata {
         self.for_configuration(configuration)?.descriptor(id)
     }
 
-    /// The designated primary input and output ports.
+    /// Returns the designated primary input and output ports.
     pub fn primary_ports(&self) -> &PortPrimaries {
         &self.capabilities.primary_ports
     }
 
-    /// Resolve a shorthand endpoint to one of this factory's ports (see
+    /// Resolves a shorthand endpoint to one of this factory's ports (see
     /// [`PortPrimaries::resolve`]). Port ids do not change with format
     /// selection, so the factory's default ports answer for every configuration.
     pub fn resolve_endpoint_port(
