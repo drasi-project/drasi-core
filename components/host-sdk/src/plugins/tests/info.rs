@@ -95,7 +95,7 @@ fn info_extension_presents_factories_and_build_provenance() -> anyhow::Result<()
             .and_then(|presentation| presentation.display_name.as_deref()),
         Some("Presented source")
     );
-    let build = plugin.build_info().expect("build info");
+    let build = plugin.build_info();
     assert_eq!(build.sdk_version, sdk::BuildInfo::sdk().sdk_version);
     Ok(())
 }

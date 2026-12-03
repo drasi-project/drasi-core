@@ -151,7 +151,7 @@ async fn durable_query_semantic_update_completes_and_reopens_without_repeating_r
         .from_input_by_id(source)
         .enable_bootstrap(false)
         .with_storage_backend(drasi_lib::StorageBackendRef::Named("rocks".into()))
-        .build()?;
+        .build();
     let receipt = core
         .create_managed_query(
             receipt.revision,
@@ -760,7 +760,7 @@ async fn unavailable_factory_is_visible_and_can_be_registered_after_restart() ->
                 drasi_core::ComponentName::try_new("opaque-query").expect("fixture component name"),
             )
             .query("RETURN 1")
-            .build()?,
+            .build(),
         )
         .await
         .expect_err("query creation must require an explicitly installed query factory");
@@ -1244,7 +1244,7 @@ async fn factory_objects_in_persistent_builder_are_explicitly_rejected() -> Resu
                 drasi_core::ComponentName::try_new("not-a-recipe").expect("fixture component name"),
             )
             .query("RETURN 1")
-            .build()?,
+            .build(),
         )
         .build()
         .await;

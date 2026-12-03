@@ -10,7 +10,6 @@ fn query() -> drasi_lib::config::QueryConfig {
     .query("MATCH (n:Item) RETURN n.value AS value")
     .enable_bootstrap(false)
     .build()
-    .expect("valid query")
 }
 
 #[tokio::test]

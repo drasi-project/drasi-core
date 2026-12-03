@@ -111,7 +111,7 @@ async fn core_with_failed_bootstrap_query() -> Result<DrasiLib> {
     .query("MATCH (p:Person) RETURN p.name AS name")
     .from_input_by_id(ComponentId::try_new(SOURCE_ID)?)
     .auto_start(true)
-    .build()?
+    .build()
     .with_assigned_id(query_id.clone());
     let pipeline = core
         .pipeline()?
@@ -298,7 +298,7 @@ async fn core_with_conflicting_query() -> Result<DrasiLib> {
         drasi_core_types::ComponentName::try_new("source-b").expect("fixture component name"),
     )
     .auto_start(false)
-    .build()?;
+    .build();
     for subscription in &mut query.inputs {
         subscription.nodes = vec!["Sensor".to_string()];
     }
@@ -436,7 +436,7 @@ async fn query_runtime_stop_preserves_successful_restart() -> Result<()> {
             )
             .enable_bootstrap(false)
             .auto_start(false)
-            .build()?,
+            .build(),
         )
         .build()
         .await?;
@@ -532,7 +532,7 @@ async fn core_with_gated_bootstrap_query() -> Result<(DrasiLib, Arc<tokio::sync:
     .query("MATCH (p:Person) RETURN p.name AS name")
     .from_input_by_id(ComponentId::try_new(GATED_SOURCE_ID)?)
     .auto_start(true)
-    .build()?
+    .build()
     .with_assigned_id(query_id.clone());
     let pipeline = core
         .pipeline()?

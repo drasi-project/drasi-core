@@ -67,7 +67,7 @@ impl<L: TransformerLogic> StatefulTransformer<L> {
         logic: L,
         settings: Settings,
     ) -> anyhow::Result<Self> {
-        let observations = Observations::capture()?;
+        let observations = Observations::capture();
         let options = Options::parse(&request.configuration)?;
         let scope = request.scope.as_ref();
         let output = Arc::new(TransformerOutput::new(

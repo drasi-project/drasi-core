@@ -282,7 +282,7 @@ async fn managed_wiring() -> anyhow::Result<()> {
             .query("MATCH (n:Item) RETURN n.value AS value")
             .with_input(QueryInputConfig::by_id(source.id().clone()))
             .enable_bootstrap(false)
-            .build()?,
+            .build(),
         )
         .await?;
     let (reaction, receipt) = add_application(

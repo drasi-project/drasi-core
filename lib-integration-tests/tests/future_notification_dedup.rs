@@ -91,8 +91,7 @@ async fn run_future_notification_dedup(runtime: &str) {
         .from_input_by_name(source_name.clone())
         .auto_start(true)
         .enable_bootstrap(false)
-        .build()
-        .expect("valid query configuration");
+        .build();
         let drasi = lib_integration_tests::query_builder()
             .with_id(format!("future-dedup-{runtime}-{source_id}"))
             .with_components(source)

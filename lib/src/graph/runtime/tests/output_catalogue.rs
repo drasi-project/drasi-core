@@ -1536,7 +1536,6 @@ fn query_config(capacity: usize) -> crate::config::QueryConfig {
     .enable_bootstrap(false)
     .with_outbox_capacity(capacity)
     .build()
-    .unwrap()
 }
 
 async fn running_query(capacity: usize) -> Arc<DrasiLib> {
@@ -1783,8 +1782,7 @@ async fn query_input_middleware_uses_the_upstream_component_for_snapshot_and_liv
             Default::default(),
         ))
         .auto_start(false)
-        .build()
-        .unwrap(),
+        .build(),
     )
     .await
     .unwrap();
@@ -1875,8 +1873,7 @@ async fn configured_query_inputs_bootstrap_from_query_outputs_and_follow_live_ch
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         )
         .auto_start(false)
-        .build()
-        .unwrap(),
+        .build(),
     )
     .await
     .unwrap();
@@ -1956,8 +1953,7 @@ async fn configured_query_inputs_bootstrap_from_query_outputs_and_follow_live_ch
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             )
             .auto_start(false)
-            .build()
-            .unwrap(),
+            .build(),
         )
         .await
         .unwrap();
@@ -2003,8 +1999,7 @@ async fn configured_query_inputs_can_be_declared_before_the_upstream_query() {
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             )
             .auto_start(false)
-            .build()
-            .unwrap(),
+            .build(),
         )
         .await
         .unwrap();
@@ -2159,8 +2154,7 @@ async fn persistent_query_inputs_replay_missed_changes_and_report_retention_gaps
         Default::default(),
     ))
     .auto_start(false)
-    .build()
-    .unwrap();
+    .build();
     let config = crate::config::QueryConfig {
         recovery_policy: query_policy,
         ..config

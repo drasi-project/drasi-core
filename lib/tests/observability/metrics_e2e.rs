@@ -93,7 +93,7 @@ async fn query_progress_tracks_commits_not_output_counts() -> Result<()> {
     )
     .enable_bootstrap(false)
     .auto_start(true)
-    .build()?;
+    .build();
     let waiting = Query::cypher(
         drasi_core_types::ComponentName::try_new("waiting-query").expect("fixture component name"),
     )
@@ -102,7 +102,7 @@ async fn query_progress_tracks_commits_not_output_counts() -> Result<()> {
         drasi_core_types::ComponentName::try_new("missing-source").expect("fixture component name"),
     )
     .auto_start(true)
-    .build()?;
+    .build();
     let core = runtime_support::builder()
         .with_allow_external_component_ids(true)
         .with_id("progress-test")
@@ -244,7 +244,7 @@ async fn query_output_metrics_updated_after_events() -> Result<()> {
     .with_outbox_capacity(100)
     .auto_start(true)
     .enable_bootstrap(false)
-    .build()?;
+    .build();
 
     let core = Arc::new(
         runtime_support::builder()
@@ -326,7 +326,7 @@ async fn query_output_metrics_error_for_nonexistent() -> Result<()> {
     )
     .auto_start(true)
     .enable_bootstrap(false)
-    .build()?;
+    .build();
 
     let core = Arc::new(
         runtime_support::builder()

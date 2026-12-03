@@ -50,8 +50,7 @@ async fn build_with_source_and_query() -> DrasiLib {
                     .expect("fixture component name"),
             )
             .auto_start(false)
-            .build()
-            .unwrap(),
+            .build(),
         )
         .build()
         .await

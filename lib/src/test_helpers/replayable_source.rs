@@ -235,10 +235,10 @@ pub(crate) fn protocol() -> drasi_contracts::BootstrapProtocol {
 
 impl ReplayableSource {
     pub(crate) fn new(id: ComponentId, stream: StreamId, log: Arc<ReplayLog>) -> Self {
-        let policy = Arc::new(
-            InputPositionPolicy::new(SourceProgressKey::Source(id.clone()), Arc::new(Ordinal))
-                .expect("fixture ordering rule"),
-        );
+        let policy = Arc::new(InputPositionPolicy::new(
+            SourceProgressKey::Source(id.clone()),
+            Arc::new(Ordinal),
+        ));
         Self {
             descriptor: ComponentDescriptor::try_new(
                 id.clone(),

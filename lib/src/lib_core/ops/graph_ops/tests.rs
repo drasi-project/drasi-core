@@ -68,8 +68,7 @@ async fn get_graph_with_components() {
                 drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
             )
             .auto_start(false)
-            .build()
-            .unwrap(),
+            .build(),
         )
         .build()
         .await
@@ -110,8 +109,7 @@ async fn get_dependents_source_with_query() {
                 drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
             )
             .auto_start(false)
-            .build()
-            .unwrap(),
+            .build(),
         )
         .build()
         .await
@@ -154,8 +152,7 @@ async fn get_dependents_leaf_returns_empty() {
                 drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
             )
             .auto_start(false)
-            .build()
-            .unwrap(),
+            .build(),
         )
         .build()
         .await
@@ -191,8 +188,7 @@ async fn get_dependencies_query_depends_on_source() {
                 drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
             )
             .auto_start(false)
-            .build()
-            .unwrap(),
+            .build(),
         )
         .build()
         .await
@@ -258,8 +254,7 @@ async fn can_remove_component_safe() {
                 drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
             )
             .auto_start(false)
-            .build()
-            .unwrap(),
+            .build(),
         )
         .build()
         .await
@@ -290,8 +285,7 @@ async fn can_remove_component_unsafe_has_dependents() {
                 drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
             )
             .auto_start(false)
-            .build()
-            .unwrap(),
+            .build(),
         )
         .build()
         .await

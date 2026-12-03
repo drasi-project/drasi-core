@@ -298,7 +298,7 @@ async fn build_feed_core(
                 .with_outbox_capacity(32)
                 .with_storage_backend(StorageBackendRef::Named("rocks".to_string()))
                 .with_recovery_policy(RecoveryPolicy::Strict)
-                .build()?,
+                .build(),
         )
         .with_index_provider(
             "rocks",

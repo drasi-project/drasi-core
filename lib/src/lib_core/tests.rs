@@ -284,8 +284,7 @@ mod snapshot_tests {
                         .expect("fixture component name"),
                 )
                 .auto_start(false)
-                .build()
-                .unwrap(),
+                .build(),
             )
             .build()
             .await
@@ -544,7 +543,6 @@ mod snapshot_tests {
                 .from_input_by_id(source_id.clone())
                 .auto_start(false)
                 .build()
-                .unwrap()
                 .with_assigned_id(query_id.clone()),
             );
         core.add_components(pipeline.build().unwrap())
@@ -673,8 +671,7 @@ mod snapshot_tests {
                         .expect("fixture component name"),
                 )
                 .auto_start(false)
-                .build()
-                .unwrap(),
+                .build(),
             )
             .with_query(
                 Query::cypher(
@@ -687,8 +684,7 @@ mod snapshot_tests {
                         .expect("fixture component name"),
                 )
                 .auto_start(false)
-                .build()
-                .unwrap(),
+                .build(),
             )
             .build()
             .await
@@ -764,8 +760,7 @@ mod snapshot_tests {
                         .expect("fixture component name"),
                 )
                 .auto_start(false)
-                .build()
-                .unwrap(),
+                .build(),
             )
             .build()
             .await
@@ -827,8 +822,7 @@ mod snapshot_tests {
                         .expect("fixture component name"),
                 )
                 .auto_start(false)
-                .build()
-                .unwrap(),
+                .build(),
             )
             .build()
             .await
@@ -893,8 +887,7 @@ mod snapshot_tests {
                         .expect("fixture component name"),
                 )
                 .auto_start(false)
-                .build()
-                .unwrap(),
+                .build(),
             )
             .build()
             .await
@@ -953,8 +946,7 @@ mod snapshot_tests {
                         .expect("fixture component name"),
                 )
                 .auto_start(false)
-                .build()
-                .unwrap(),
+                .build(),
             )
             .build()
             .await

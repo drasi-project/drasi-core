@@ -67,7 +67,7 @@
 //!     .query("MATCH (n) RETURN n")
 //!     .from_input_by_name(drasi_lib::ComponentName::try_new("my_source")?)
 //!     .with_storage_backend(StorageBackendRef::Named("rocks".to_string()))
-//!     .build()?;
+//!     .build();
 //! let core = DrasiLib::builder()
 //!     .with_query_factory(query_factory)
 //!     .with_index_provider("rocks", Arc::new(provider))

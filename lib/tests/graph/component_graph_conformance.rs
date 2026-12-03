@@ -75,8 +75,7 @@ async fn graph_snapshots_and_events_follow_the_controller_without_a_mutable_shad
                         .expect("fixture component name"),
                 )
                 .enable_bootstrap(false)
-                .build()
-                .expect("valid query"),
+                .build(),
             )
             .build()
             .await
@@ -288,8 +287,7 @@ async fn full_pipeline_preserves_main_ownership_subscription_and_removal_results
                         .expect("fixture component name"),
                 )
                 .enable_bootstrap(false)
-                .build()
-                .expect("valid query"),
+                .build(),
             )
             .with_query(
                 Query::cypher(
@@ -302,8 +300,7 @@ async fn full_pipeline_preserves_main_ownership_subscription_and_removal_results
                         .expect("fixture component name"),
                 )
                 .enable_bootstrap(false)
-                .build()
-                .expect("valid query"),
+                .build(),
             )
             .build()
             .await

@@ -141,7 +141,7 @@ impl Application {
                     .auto_start(false)
                     .enable_bootstrap(enable_bootstrap)
                     .with_outbox_capacity(16)
-                    .build()?
+                    .build()
                     .with_assigned_id(query_id.clone()),
             )
             .build()?;
@@ -490,7 +490,7 @@ async fn query_reconfiguration() -> Result<()> {
             .from_input_by_id(component_id(778))
             .enable_bootstrap(false)
             .with_outbox_capacity(16)
-            .build()?;
+            .build();
         let error = app.core.update_query_by_name(&component_name("names")?, unsupported)
             .await.expect_err("live input rebinding must be rejected before replacement");
         assert!(error.to_string().contains("cannot change live inputs"), "{error}");
@@ -507,7 +507,7 @@ async fn query_reconfiguration() -> Result<()> {
                 .from_input_port_by_id(app.output.component.clone(), app.output.port.clone())
                 .enable_bootstrap(false)
                 .with_outbox_capacity(16)
-                .build()?,
+                .build(),
             )
             .await?;
         let resolved = app.core
@@ -594,7 +594,7 @@ async fn query_reconfiguration() -> Result<()> {
                 .from_input_port_by_id(app.output.component.clone(), app.output.port.clone())
                 .enable_bootstrap(false)
                 .with_outbox_capacity(16)
-                .build()?,
+                .build(),
         ).await?;
         assert_eq!(app.core.component_by_id(&output.id)?.observed()?.lifecycle,
             ComponentLifecycle::Stopped);
@@ -711,7 +711,7 @@ async fn late_source_case(
                 .from_input_port_by_id(initial_source_id.clone(), PortId::try_new("out")?)
                 .auto_start(auto_start)
                 .enable_bootstrap(false)
-                .build()?
+                .build()
                 .with_assigned_id(component_id(781)),
             )
             .build()?;
@@ -756,7 +756,7 @@ async fn late_source_case(
             .from_input_by_id(component_id(778))
             .auto_start(auto_start)
             .enable_bootstrap(false)
-            .build()?;
+            .build();
             if initial_source
                 != drasi_core::ComponentName::try_new("later").expect("fixture component name")
             {
@@ -996,7 +996,7 @@ async fn deferred_primary_preserves_resources() -> Result<()> {
                     .from_input_port_by_id(later_id.clone(), PortId::try_new("data")?)
                     .enable_bootstrap(true)
                     .with_outbox_capacity(16)
-                    .build()?
+                    .build()
                     .with_assigned_id(names_id.clone()),
             )
             .build()?;
@@ -1033,7 +1033,7 @@ async fn deferred_primary_preserves_resources() -> Result<()> {
         .from_input_port_by_id(component_id(778), PortId::try_new("data")?)
         .enable_bootstrap(true)
         .with_outbox_capacity(16)
-        .build()?;
+        .build();
         app.core
             .update_query_by_name(
                 &drasi_core::ComponentName::try_new("names").expect("fixture component name"),
@@ -1288,7 +1288,7 @@ async fn bootstrap_survives_query_replacement() -> Result<()> {
                 .query("MATCH (p:Person) RETURN p.name AS name, true AS updated")
                 .from_input_port_by_id(app.output.component.clone(), app.output.port.clone())
                 .with_outbox_capacity(16)
-                .build()?,
+                .build(),
             );
         tokio::pin!(update);
         tokio::select! {
@@ -1370,7 +1370,7 @@ async fn bootstrap_survives_query_replacement() -> Result<()> {
             drasi_lib::Query::cypher(name.clone())
                 .query("MATCH (p:Person) RETURN p.name AS name, false AS updated")
                 .from_input_port_by_id(app.output.component.clone(), app.output.port.clone())
-                .with_outbox_capacity(16).build()?).await
+                .with_outbox_capacity(16).build()).await
             .expect_err("failed rebuilding must not complete the accepted operation");
         assert!(error.to_string().contains("bootstrap"), "{error}");
         let pending = app.core.desired_configuration()?.pending_updates;
@@ -1421,7 +1421,7 @@ async fn custom_inputs_are_not_replaced() -> Result<()> {
                 )
                 .query("MATCH (p:Person) RETURN p.name AS name, true AS updated")
                 .from_input_port_by_id(app.output.component.clone(), app.output.port.clone())
-                .build()?,
+                .build(),
             )
             .await
             .expect_err("custom graph inputs cannot be replaced through QueryConfig");
@@ -1509,7 +1509,7 @@ async fn pipeline_validates_configuration() -> Result<()> {
                     .query("MATCH (p:Person) RETURN p.name AS name")
                     .from_input_by_id(source)
                     .enable_bootstrap(enabled)
-                    .build()?
+                    .build()
                     .with_assigned_id(component_id(782)),
                 )
                 .build()
@@ -1522,7 +1522,7 @@ async fn pipeline_validates_configuration() -> Result<()> {
         )
         .query("MATCH (p:Person) RETURN p.name AS name")
         .from_input_port_by_id(output.component.clone(), output.port.clone())
-        .build()?
+        .build()
         .with_assigned_id(component_id(782));
         query.inputs[0].nodes.push("Person".into());
         let error = core
@@ -1542,7 +1542,7 @@ async fn pipeline_validates_configuration() -> Result<()> {
                 )
                 .query("MATCH (p:Person) RETURN p.name AS name")
                 .from_input_port_by_id(output.component.clone(), output.port.clone())
-                .build()?
+                .build()
                 .with_assigned_id(component_id(782)),
             )
             .build()?;
@@ -1649,7 +1649,7 @@ fn configured_graph_seed_is_preserved_when_a_query_is_replaced() -> Result<()> {
             };
             let first = app
                 .core
-                .add_query_with_handle(definition("MATCH (p:Person) RETURN p.name AS name")?)
+                .add_query_with_handle(definition("MATCH (p:Person) RETURN p.name AS name"))
                 .await?;
             first.wait_started().await?;
             assert_eq!(
@@ -1659,7 +1659,7 @@ fn configured_graph_seed_is_preserved_when_a_query_is_replaced() -> Result<()> {
             app.core
                 .update_query_by_name(
                     &name,
-                    definition("MATCH (p:Person) RETURN p.name AS name, true AS revised")?,
+                    definition("MATCH (p:Person) RETURN p.name AS name, true AS revised"),
                 )
                 .await?;
             app.core.component_by_name(&name)?.wait_started().await?;

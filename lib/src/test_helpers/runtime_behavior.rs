@@ -64,8 +64,7 @@ async fn pipeline(
                 )
                 .enable_bootstrap(false)
                 .with_dispatch_buffer_capacity(capacity)
-                .build()
-                .unwrap(),
+                .build(),
             )
             .build()
             .await
@@ -537,8 +536,7 @@ async fn partially_started_instance_can_stop_its_successful_components() {
                 drasi_core_types::ComponentName::try_new("good").expect("fixture component name"),
             )
             .enable_bootstrap(false)
-            .build()
-            .unwrap(),
+            .build(),
         )
         .build()
         .await

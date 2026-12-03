@@ -155,7 +155,7 @@ impl Options {
         if self.workload == "join" {
             query = query.with_joins(self.joins());
         }
-        Ok(query.build()?)
+        Ok(query.build())
     }
 
     fn joins(&self) -> Vec<QueryJoinConfig> {

@@ -46,10 +46,10 @@ impl InputPositionComparator for Ordinal {
 }
 
 fn rule() -> Arc<InputPositionPolicy> {
-    Arc::new(
-        InputPositionPolicy::new(SourceProgressKey::Source(id(SOURCE)), Arc::new(Ordinal))
-            .expect("rule"),
-    )
+    Arc::new(InputPositionPolicy::new(
+        SourceProgressKey::Source(id(SOURCE)),
+        Arc::new(Ordinal),
+    ))
 }
 
 /// A saved position at `at` numbered `sequence`.

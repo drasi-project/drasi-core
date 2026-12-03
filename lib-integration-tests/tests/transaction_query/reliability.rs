@@ -16,7 +16,7 @@ async fn joined_query(root: &Path, progress: Arc<QuerySourceProgress>) -> Result
                 QueryJoinKeyConfig { label: "Customer".into(), property: "id".into() },
             ],
         }])
-        .build()?
+        .build()
         .with_assigned_id(query_id.clone());
     plugin_query(
         root,

@@ -233,7 +233,7 @@ mod tests {
                     .expect("fixture UUID"),
             ),
             Arc::new(Partitioned),
-        )?);
+        ));
         let weak = Arc::downgrade(&policy);
         let exported =
             ExportedInputPositionPolicy::new(policy, Arc::new(transport::PanicState::default()))?;
@@ -283,7 +283,7 @@ mod tests {
             Arc::new(InputPositionPolicy::new(
                 SourceProgressKey::Stream(StreamId::try_new("source/out")?),
                 Arc::new(Partitioned),
-            )?),
+            )),
             damaged.clone(),
         )?;
         assert_eq!(

@@ -670,7 +670,6 @@ async fn transaction_deadline_fences_cancelled_evaluation_and_retry_uses_the_who
         Default::default(),
     ))
     .build()
-    .expect("query configuration")
     .with_assigned_id(definition().id);
     let mut settings =
         QueryExecutionSettings::from_configuration(&config).expect("execution settings");

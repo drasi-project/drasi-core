@@ -30,8 +30,7 @@ fn test_query_builder_cypher() {
         drasi_core_types::ComponentName::try_new("source1").expect("fixture component name"),
     )
     .auto_start(false)
-    .build()
-    .unwrap();
+    .build();
 
     assert!(config.id.is_none());
     assert_eq!(
@@ -57,8 +56,7 @@ fn test_query_builder_gql() {
     .from_input_by_name(
         drasi_core_types::ComponentName::try_new("source1").expect("fixture component name"),
     )
-    .build()
-    .unwrap();
+    .build();
 
     assert_eq!(config.query_language, QueryLanguage::Gql);
 }
@@ -75,8 +73,7 @@ fn test_query_builder_multiple_sources() {
     .from_input_by_name(
         drasi_core_types::ComponentName::try_new("source2").expect("fixture component name"),
     )
-    .build()
-    .unwrap();
+    .build();
 
     assert_eq!(config.inputs.len(), 2);
 }
@@ -118,7 +115,7 @@ async fn test_drasi_lib_builder_with_query_no_source() {
                     .query("MATCH (n) RETURN n")
                     // No from_input() call - query has no source subscriptions
                     .auto_start(false)
-                    .build().unwrap(),
+                    .build(),
             )
             .build()
             .await
@@ -166,8 +163,7 @@ async fn test_builder_with_query() {
                 drasi_core_types::ComponentName::try_new("source1")
                     .expect("fixture component name"),
             )
-            .build()
-            .unwrap(),
+            .build(),
         )
         .build()
         .await;
@@ -220,8 +216,7 @@ fn test_builder_with_query_adds_to_list() {
         drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
-    .build()
-    .unwrap();
+    .build();
     let builder = DrasiLibBuilder::new()
         .with_query_factory(crate::graph::test_query_factory())
         .with_query(q);
@@ -239,13 +234,11 @@ fn test_builder_with_multiple_queries() {
         drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
     .query("MATCH (a) RETURN a")
-    .build()
-    .unwrap();
+    .build();
     let q2 =
         Query::gql(drasi_core_types::ComponentName::try_new("q2").expect("fixture component name"))
             .query("MATCH (b) RETURN b")
-            .build()
-            .unwrap();
+            .build();
     let builder = DrasiLibBuilder::new()
         .with_query_factory(crate::graph::test_query_factory())
         .with_query(q1)
@@ -279,8 +272,7 @@ fn test_builder_fluent_chaining() {
         drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
-    .build()
-    .unwrap();
+    .build();
 
     let builder = DrasiLibBuilder::new()
         .with_query_factory(crate::graph::test_query_factory())
@@ -316,8 +308,7 @@ async fn test_builder_query_named_unknown_provider_errors() {
     )
     .query("MATCH (n) RETURN n")
     .with_storage_backend(StorageBackendRef::Named("nope".to_string()))
-    .build()
-    .unwrap();
+    .build();
     let result = DrasiLibBuilder::new()
         .with_query_factory(crate::graph::test_query_factory())
         .with_query(query)
@@ -386,8 +377,7 @@ async fn test_builder_query_named_provider_creates_query() {
     )
     .query("MATCH (n) RETURN n")
     .with_storage_backend(StorageBackendRef::Named("mem".to_string()))
-    .build()
-    .unwrap();
+    .build();
     let core = DrasiLibBuilder::new()
         .with_query_factory(crate::graph::test_query_factory())
         .with_index_provider("mem", Arc::new(drasi_core::graph::InMemoryIndexProvider))
@@ -419,8 +409,7 @@ async fn test_with_default_index_provider_sets_default_backend() {
                 drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             )
             .query("MATCH (n) RETURN n")
-            .build()
-            .unwrap(),
+            .build(),
         )
         .build()
         .await
@@ -602,8 +591,7 @@ fn test_query_build_propagates_all_fields() {
     .with_priority_queue_capacity(50000)
     .with_dispatch_buffer_capacity(2500)
     .with_dispatch_mode(DispatchMode::Broadcast)
-    .build()
-    .unwrap();
+    .build();
 
     assert!(config.id.is_none());
     assert_eq!(
@@ -640,8 +628,7 @@ fn test_query_build_gql_propagates_language() {
     .from_input_by_name(
         drasi_core_types::ComponentName::try_new("src").expect("fixture component name"),
     )
-    .build()
-    .unwrap();
+    .build();
 
     assert!(config.id.is_none());
     assert_eq!(
@@ -661,8 +648,7 @@ fn test_query_build_defaults() {
     let config = Query::cypher(
         drasi_core_types::ComponentName::try_new("defaults-only").expect("fixture component name"),
     )
-    .build()
-    .unwrap();
+    .build();
 
     assert!(config.id.is_none());
     assert_eq!(

@@ -462,8 +462,7 @@ mod tests {
                 )
                 .enable_bootstrap(false)
                 .auto_start(false)
-                .build()
-                .unwrap(),
+                .build(),
             )
             .build()
             .await

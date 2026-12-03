@@ -88,7 +88,7 @@ use drasi_core::models::SourceMiddlewareConfig;
 ///             .query("MATCH (o:Order) WHERE o.status = 'active' RETURN o")
 ///             .from_input_by_name(drasi_lib::ComponentName::try_new("orders_db")?)
 ///             .with_dispatch_mode(DispatchMode::Channel)
-///             .build()?
+///             .build()
 ///     )
 ///     .build()
 ///     .await?;
@@ -216,7 +216,7 @@ pub enum QueryLanguage {
 ///         Query::cypher(drasi_lib::ComponentName::try_new("my-query")?)
 ///             .query("MATCH (n) RETURN n")
 ///             .from_input_by_name(drasi_lib::ComponentName::try_new("my-source")?)
-///             .build()?
+///             .build()
 ///     )
 ///     .build()
 ///     .await?;

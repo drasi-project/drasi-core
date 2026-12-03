@@ -35,11 +35,14 @@ pub struct QueryRecoveryIdentity {
     graph_id: String,
     query_id: ComponentId,
     configuration_hash: u64,
-    #[serde(deserialize_with = "required_incarnation")]
+    #[serde(deserialize_with = "deserialize_present_option")]
     incarnation: Option<uuid::Uuid>,
 }
 
-fn required_incarnation<'de, D: serde::Deserializer<'de>>(
+/// Deserializes an `Option` field that must be present: `deserialize_with`
+/// turns off serde's missing-field default, so only an explicit `null` is
+/// `None`.
+fn deserialize_present_option<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<uuid::Uuid>, D::Error> {
     Option::<uuid::Uuid>::deserialize(deserializer)

@@ -121,8 +121,7 @@ async fn instance_snapshot_covers_configured_and_graph_components_without_pausin
             )
             .query("RETURN 1")
             .auto_start(false)
-            .build()
-            .expect("query definition"),
+            .build(),
         )
         .build()
         .await

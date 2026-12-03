@@ -37,13 +37,10 @@ impl InputPositionComparator for Ordinal {
 }
 
 fn policy() -> Arc<InputPositionPolicy> {
-    Arc::new(
-        InputPositionPolicy::new(
-            SourceProgressKey::Stream(stream("source/out")),
-            Arc::new(Ordinal),
-        )
-        .expect("policy"),
-    )
+    Arc::new(InputPositionPolicy::new(
+        SourceProgressKey::Stream(stream("source/out")),
+        Arc::new(Ordinal),
+    ))
 }
 
 fn envelope(sequence: u64, at: Option<u64>) -> ChangeEnvelope {

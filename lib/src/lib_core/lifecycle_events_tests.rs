@@ -265,8 +265,7 @@ mod tests {
             drasi_core_types::ComponentName::try_new("q-src").expect("fixture component name"),
         )
         .auto_start(false)
-        .build()
-        .unwrap();
+        .build();
 
         let query_id = core
             .add_query_with_handle(query_config)
@@ -389,8 +388,7 @@ mod tests {
                         .expect("fixture component name"),
                 )
                 .auto_start(false)
-                .build()
-                .unwrap(),
+                .build(),
             )
             .build()
             .await
@@ -533,8 +531,7 @@ mod tests {
             drasi_core_types::ComponentName::try_new("mc-src").expect("fixture component name"),
         )
         .auto_start(false)
-        .build()
-        .unwrap();
+        .build();
         let query_id = core
             .add_query_with_handle(query_config)
             .await
@@ -777,8 +774,7 @@ mod tests {
             drasi_core_types::ComponentName::try_new("dup-q-src").expect("fixture component name"),
         )
         .auto_start(false)
-        .build()
-        .unwrap();
+        .build();
         core.add_query(config.clone()).await.unwrap();
 
         let config2 = Query::cypher(
@@ -789,8 +785,7 @@ mod tests {
             drasi_core_types::ComponentName::try_new("dup-q-src").expect("fixture component name"),
         )
         .auto_start(false)
-        .build()
-        .unwrap();
+        .build();
         let result = core.add_query(config2).await;
         assert!(result.is_err(), "Adding duplicate query should fail");
     }
@@ -874,8 +869,7 @@ mod tests {
             drasi_core_types::ComponentName::try_new("dep-src").expect("fixture component name"),
         )
         .auto_start(false)
-        .build()
-        .unwrap();
+        .build();
         core.add_query(config).await.unwrap();
 
         // Source has a dependent query — removal should fail
@@ -909,8 +903,7 @@ mod tests {
                         .expect("fixture component name"),
                 )
                 .auto_start(false)
-                .build()
-                .unwrap(),
+                .build(),
             )
             .build()
             .await

@@ -293,7 +293,7 @@ pub fn position_policy(source: &ComponentId) -> Result<Arc<InputPositionPolicy>>
     Ok(Arc::new(InputPositionPolicy::new(
         SourceProgressKey::Source(source.clone()),
         Arc::new(CursorOrder),
-    )?))
+    )))
 }
 
 pub fn checkpoint(

@@ -152,7 +152,7 @@ async fn snapshot_then_live(
                     drasi_core::ComponentName::try_new("source").expect("fixture component name"),
                 )
                 .enable_bootstrap(true)
-                .build()?;
+                .build();
             query_config.inputs[0].component =
                 drasi_lib::config::ComponentReference::by_id(source_id.clone());
             pipeline = pipeline

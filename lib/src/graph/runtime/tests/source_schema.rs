@@ -1436,8 +1436,7 @@ async fn graph_schema_merges_source_and_query_context() {
                 .query("MATCH (s:Sensor)-[r:CONNECTS_TO]->(c:Counter) RETURN s, r, c")
                 .from_input_by_name(ComponentName::try_new("schema-src").unwrap())
                 .enable_bootstrap(false)
-                .build()
-                .unwrap(),
+                .build(),
         )
         .await
         .unwrap();

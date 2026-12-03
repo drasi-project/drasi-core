@@ -149,7 +149,7 @@ impl MsSqlSource {
         let positions = Arc::new(InputPositionPolicy::new(
             SourceProgressKey::Source(id.clone()),
             Arc::new(CursorComparator),
-        )?);
+        ));
         Ok(Self {
             positions,
             descriptor: Self::describe(id)?,

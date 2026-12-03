@@ -1105,8 +1105,8 @@ fn config(
         .auto_start(false)
         .enable_bootstrap(false);
     match source {
-        Some(source) => query.from_input_by_name(source).build().unwrap(),
-        None => query.build().unwrap(),
+        Some(source) => query.from_input_by_name(source).build(),
+        None => query.build(),
     }
 }
 async fn insert(core: &DrasiLib, source: &drasi_core_types::ComponentId) {
@@ -1616,8 +1616,7 @@ async fn pending_initialization_does_not_block_addition_or_removal() {
         drasi_core_types::ComponentName::try_new("missing").expect("fixture component name"),
     )
     .auto_start(false)
-    .build()
-    .unwrap();
+    .build();
     let invalid = tokio::time::timeout(Duration::from_secs(3), core.add_query_with_handle(invalid))
         .await
         .expect("a pending initializer must not block accepting another definition")

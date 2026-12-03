@@ -174,14 +174,14 @@ async fn query_mutations(plugin: bool) -> Result<()> {
                 drasi_core::ComponentName::try_new("left").expect("fixture component name"),
             )
             .enable_bootstrap(false)
-            .build()?;
+            .build();
     let sibling = Query::cypher(
         drasi_core::ComponentName::try_new("sibling").expect("fixture component name"),
     )
     .query("MATCH (n:Item) RETURN n.value AS value")
     .from_input_by_name(drasi_core::ComponentName::try_new("left").expect("fixture component name"))
     .enable_bootstrap(false)
-    .build()?;
+    .build();
     core.add_query(config).await?;
     core.add_query(sibling).await?;
     let graph_items: Option<BTreeSet<ComponentId>> = None;
@@ -236,7 +236,7 @@ async fn query_mutations(plugin: bool) -> Result<()> {
                 drasi_core::ComponentName::try_new("right").expect("fixture component name"),
             )
             .enable_bootstrap(false)
-            .build()?;
+            .build();
     let error = core
         .update_query_by_name(
             &drasi_core::ComponentName::try_new("items").expect("fixture component name"),

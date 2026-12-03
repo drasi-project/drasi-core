@@ -886,13 +886,10 @@ async fn independent_bootstrap_positions_filter_replay(relay: bool, positions: b
         observations.push((name, events));
     }
     input.positions = positions.then(|| {
-        Arc::new(
-            InputPositionPolicy::new(
-                SourceProgressKey::Source(source_identity()),
-                Arc::new(OrdinalPosition),
-            )
-            .unwrap(),
-        )
+        Arc::new(InputPositionPolicy::new(
+            SourceProgressKey::Source(source_identity()),
+            Arc::new(OrdinalPosition),
+        ))
     });
     input.keep_alive = true;
     let checkpoints = owners.clone();

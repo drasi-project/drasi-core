@@ -229,7 +229,7 @@ fn position_policy() -> Result<Arc<InputPositionPolicy>> {
                 .expect("fixture UUID"),
         ),
         Arc::new(Partitioned),
-    )?))
+    )))
 }
 struct Partitioned;
 impl InputPositionComparator for Partitioned {

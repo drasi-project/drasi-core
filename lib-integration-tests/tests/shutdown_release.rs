@@ -532,7 +532,7 @@ mod retained_subscription {
                     .auto_start(true)
                     .with_dispatch_mode(drasi_lib::DispatchMode::Channel)
                     .with_dispatch_buffer_capacity(1)
-                    .build()?,
+                    .build(),
             )
             .build()
             .await?;

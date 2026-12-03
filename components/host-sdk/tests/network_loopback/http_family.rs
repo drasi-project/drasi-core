@@ -563,7 +563,7 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
                         .query("MATCH (r:Room) RETURN elementId(r) AS id,r.value AS value")
                         .from_input_by_id(source_id.clone())
                         .enable_bootstrap(true)
-                        .build()?
+                        .build()
                         .with_assigned_id(query_id.clone()),
                 );
             core.add_components(pipeline.build()?).await?;

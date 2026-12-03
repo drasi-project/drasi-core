@@ -355,7 +355,7 @@ async fn hosted_file_snapshot() -> Result<()> {
                     .with_bootstrap_provider(drasi_lib::config::ComponentReference::by_id(
                         provider.clone(),
                     ))
-                    .build()?
+                    .build()
                     .with_assigned_id(id(query)),
             );
         }

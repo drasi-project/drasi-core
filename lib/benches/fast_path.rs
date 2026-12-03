@@ -161,7 +161,7 @@ async fn main() -> Result<()> {
             drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
         )
         .enable_bootstrap(false)
-        .build()?,
+        .build(),
     )
     .await?;
     let query_id = core

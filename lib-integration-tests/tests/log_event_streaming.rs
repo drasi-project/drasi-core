@@ -384,8 +384,7 @@ async fn test_query_event_streaming() {
     )
     .query("MATCH (n) RETURN n")
     .enable_bootstrap(false)
-    .build()
-    .expect("valid query configuration");
+    .build();
 
     let drasi = lib_integration_tests::query_builder()
         .with_id("query-event-streaming")
@@ -468,8 +467,7 @@ async fn test_query_log_streaming() {
     )
     .query("MATCH (n) RETURN n")
     .enable_bootstrap(false)
-    .build()
-    .expect("valid query configuration");
+    .build();
 
     let drasi = lib_integration_tests::query_builder()
         .with_id("query-log-streaming")
@@ -534,8 +532,7 @@ async fn test_reaction_event_streaming() {
             .expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
-    .build()
-    .expect("valid query configuration");
+    .build();
 
     let reaction = TestReaction::new(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000448")
@@ -625,8 +622,7 @@ async fn test_reaction_log_streaming() {
         drasi_core::ComponentName::try_new("reaction-log-source").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
-    .build()
-    .expect("valid query configuration");
+    .build();
 
     let reaction = TestReaction::new(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000449")
@@ -704,8 +700,7 @@ async fn test_full_lifecycle_streaming() {
             .expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
-    .build()
-    .expect("valid query configuration");
+    .build();
 
     let reaction = TestReaction::new(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000044a")

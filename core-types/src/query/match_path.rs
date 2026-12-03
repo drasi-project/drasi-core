@@ -14,7 +14,7 @@
 
 use drasi_query_ast::ast::{Expression, NodeMatch, RelationMatch};
 
-use crate::{evaluation::EvaluationError, interface::IndexJoin, models::QueryJoin};
+use crate::{interface::IndexJoin, models::QueryJoin};
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -32,9 +32,7 @@ pub struct MatchPath {
 
 impl MatchPath {
     /// Builds the slot graph of a query part's `MATCH` clauses.
-    ///
-    /// It does not currently fail.
-    pub fn from_query(query_part: &ast::QueryPart) -> Result<Self, EvaluationError> {
+    pub fn from_query(query_part: &ast::QueryPart) -> Self {
         let mut slots = Vec::new();
 
         let mut alias_map = HashMap::new();
@@ -50,19 +48,14 @@ impl MatchPath {
                 &mut alias_map,
                 path_index,
                 mc.optional,
-            )?;
+            );
             let mut prev_slot_num = slot_num;
 
             for p in &mc.path {
-                let rel_slot_num = merge_relation_match(
-                    &p.0,
-                    &mut slots,
-                    &mut alias_map,
-                    path_index,
-                    mc.optional,
-                )?;
+                let rel_slot_num =
+                    merge_relation_match(&p.0, &mut slots, &mut alias_map, path_index, mc.optional);
                 let node_slot_num =
-                    merge_node_match(&p.1, &mut slots, &mut alias_map, path_index, mc.optional)?;
+                    merge_node_match(&p.1, &mut slots, &mut alias_map, path_index, mc.optional);
 
                 match p.0.direction {
                     ast::Direction::Right => {
@@ -96,10 +89,10 @@ impl MatchPath {
             }
         }
 
-        Ok(MatchPath {
+        MatchPath {
             slots,
             optional_paths,
-        })
+        }
     }
 
     /// Returns the indexes of the `OPTIONAL MATCH` clauses.
@@ -235,13 +228,13 @@ fn merge_node_match(
     alias_map: &mut HashMap<Arc<str>, usize>,
     path_index: usize,
     optional: bool,
-) -> Result<usize, EvaluationError> {
+) -> usize {
     match &mtch.annotation.name {
         Some(alias) => {
             if let Some(slot_num) = alias_map.get(alias) {
                 slots[*slot_num].optional = optional && slots[*slot_num].optional;
                 slots[*slot_num].paths.insert(path_index);
-                Ok(*slot_num)
+                *slot_num
             } else {
                 slots.push(MatchPathSlot {
                     spec: SlotElementSpec::from_node_match(mtch),
@@ -251,7 +244,7 @@ fn merge_node_match(
                     paths: HashSet::from([path_index]),
                 });
                 alias_map.insert(alias.clone(), slots.len() - 1);
-                Ok(slots.len() - 1)
+                slots.len() - 1
             }
         }
         None => {
@@ -262,7 +255,7 @@ fn merge_node_match(
                 optional,
                 paths: HashSet::from([path_index]),
             });
-            Ok(slots.len() - 1)
+            slots.len() - 1
         }
     }
 }
@@ -273,13 +266,13 @@ fn merge_relation_match(
     alias_map: &mut HashMap<Arc<str>, usize>,
     path_index: usize,
     optional: bool,
-) -> Result<usize, EvaluationError> {
+) -> usize {
     match &mtch.annotation.name {
         Some(alias) => {
             if let Some(slot_num) = alias_map.get(alias) {
                 slots[*slot_num].optional = optional && slots[*slot_num].optional;
                 slots[*slot_num].paths.insert(path_index);
-                Ok(*slot_num)
+                *slot_num
             } else {
                 slots.push(MatchPathSlot {
                     spec: SlotElementSpec::from_relation_match(mtch),
@@ -289,7 +282,7 @@ fn merge_relation_match(
                     paths: HashSet::from([path_index]),
                 });
                 alias_map.insert(alias.clone(), slots.len() - 1);
-                Ok(slots.len() - 1)
+                slots.len() - 1
             }
         }
 
@@ -301,7 +294,7 @@ fn merge_relation_match(
                 optional,
                 paths: HashSet::from([path_index]),
             });
-            Ok(slots.len() - 1)
+            slots.len() - 1
         }
     }
 }

@@ -216,8 +216,7 @@ async fn production_default_scheduler_uses_wall_clock_without_test_controls() ->
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
                 EXPIRY,
             )
-            .build()
-            .expect("valid query"),
+            .build(),
         )
         .build()
         .await?;
@@ -297,7 +296,7 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
             builder = builder.with_index_provider("store", provider);
         }
         let core = builder
-            .with_query(query.build().expect("valid query"))
+            .with_query(query.build())
             .with_query_test_control_by_name(
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
                 control.clone(),
@@ -417,8 +416,7 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
                         .expect("fixture component name"),
                     EXPIRY,
                 )
-                .build()
-                .expect("valid query"),
+                .build(),
             )
             .with_query(
                 query(
@@ -426,8 +424,7 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
                         .expect("fixture component name"),
                     EXPIRY,
                 )
-                .build()
-                .expect("valid query"),
+                .build(),
             )
             .with_query(
                 query(
@@ -435,8 +432,7 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
                         .expect("fixture component name"),
                     EXPIRY,
                 )
-                .build()
-                .expect("valid query"),
+                .build(),
             )
             .with_query_test_control_by_name(
                 drasi_core_types::ComponentName::try_new("check").expect("fixture component name"),
@@ -849,8 +845,7 @@ datetime.realtime().epochMillis AS logicalTime";
                     EXPIRY,
                 )
                 .with_storage_backend(StorageBackendRef::Named("store".into()))
-                .build()
-                .expect("valid query"),
+                .build(),
             )
             .with_query(
                 query(
@@ -858,8 +853,7 @@ datetime.realtime().epochMillis AS logicalTime";
                         .expect("fixture component name"),
                     EXPIRY,
                 )
-                .build()
-                .expect("valid query"),
+                .build(),
             )
             .with_query_test_control_by_name(
                 drasi_core_types::ComponentName::try_new("failed").expect("fixture component name"),
@@ -1068,7 +1062,6 @@ datetime.realtime().epochMillis AS logicalTime";
                     EXPIRY
                 )
                 .build()
-                .expect("valid query")
             )
             .with_query_test_control_by_name(
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
@@ -1091,7 +1084,6 @@ datetime.realtime().epochMillis AS logicalTime";
                     EXPIRY
                 )
                 .build()
-                .expect("valid query")
             )
             .with_query_test_control_by_name(
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),

@@ -183,7 +183,7 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
         ))
         .enable_bootstrap(false)
         .with_outbox_capacity(8)
-        .build()?;
+        .build();
     config.priority_queue_capacity = Some(16);
     config.dispatch_buffer_capacity = Some(16);
     let core = builder(directory.path(), query_factory, volatile)
@@ -420,7 +420,7 @@ async fn configured_queries_transfer_large_results_and_retained_history() -> Res
             )
             .enable_bootstrap(false)
             .with_outbox_capacity(BATCHES)
-            .build()?,
+            .build(),
     )
     .with_component_batch_factory(source)
     .build()
@@ -533,7 +533,7 @@ async fn configured_non_atomic_query() -> Result<()> {
             .query(QUERY)
             .from_input_by_id(source_id.clone())
             .enable_bootstrap(false)
-            .build()?;
+            .build();
         let pipeline = core.pipeline()?;
         let output = Endpoint::new(source_id, PortId::try_new("out")?);
         let provider = Arc::new(super::non_atomic_store::SplitOutputProvider::new(
@@ -639,7 +639,7 @@ async fn configured_query_clock(volatile: bool) -> Result<()> {
         .from_input_by_name(ComponentName::try_new("source")?)
         .enable_bootstrap(false)
         .with_outbox_capacity(8)
-        .build()?;
+        .build();
     let core = builder(directory.path(), query_factory, volatile)
         .await?
         .with_query_test_control_by_name(component_name()?, clock.clone())

@@ -52,7 +52,6 @@ async fn separately_assembled_pipelines_share_one_root_without_helper_collisions
                 .from_input_by_name(name("input"))
                 .enable_bootstrap(false)
                 .build()
-                .unwrap()
         };
         let core = DrasiLib::builder()
             .with_allow_external_component_ids(true)

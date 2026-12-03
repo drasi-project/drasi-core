@@ -770,8 +770,7 @@ async fn clean_restart_preserves_query_generation_and_snapshot() {
                     drasi_core_types::ComponentName::try_new("source")
                         .expect("fixture component name"),
                 )
-                .build()
-                .unwrap(),
+                .build(),
             )
             .build()
             .await
@@ -864,7 +863,6 @@ async fn query_component_ownership() {
             )
             .enable_bootstrap(false)
             .build()
-            .unwrap()
     };
     let core = builder()
         .with_id("query-ownership")

@@ -23,14 +23,10 @@ pub struct QueryTelemetry {
 
 impl QueryTelemetry {
     /// Captures the telemetry binding of the current execution scope.
-    ///
-    /// # Errors
-    ///
-    /// Never fails today; the result is kept for future bindings.
-    pub fn capture() -> Result<Self> {
-        Ok(Self {
+    pub fn capture() -> Self {
+        Self {
             binding: ExecutionScope::current_plugin_telemetry(),
-        })
+        }
     }
 
     /// Returns whether the Host accepts query observations.
@@ -38,12 +34,6 @@ impl QueryTelemetry {
         self.binding
             .as_ref()
             .is_some_and(PluginTelemetry::supports_query_observations)
-    }
-
-    /// Returns whether the Host accepts query observations; the same as
-    /// [`Self::enabled`].
-    pub fn available(&self) -> bool {
-        self.enabled()
     }
 
     /// Begins an observation of `kind` in `phase`, or returns `None` when

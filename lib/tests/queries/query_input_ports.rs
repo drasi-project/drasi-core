@@ -679,8 +679,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
             .from_input_by_name(
                 drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
             )
-            .build()
-            .expect("valid query"),
+            .build(),
             query(
                 drasi_core_types::ComponentName::try_new("implicit-audits")
                     .expect("fixture component name"),
@@ -689,8 +688,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
             .from_input_by_name(
                 drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
             )
-            .build()
-            .expect("valid query"),
+            .build(),
             query(
                 drasi_core_types::ComponentName::try_new("audit-audits")
                     .expect("fixture component name"),
@@ -700,8 +698,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
                 drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
                 drasi_contracts::PortId::try_new("audit").expect("fixture PortId"),
             )
-            .build()
-            .expect("valid query"),
+            .build(),
             query(
                 drasi_core_types::ComponentName::try_new("audit-items")
                     .expect("fixture component name"),
@@ -711,8 +708,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
                 drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
                 drasi_contracts::PortId::try_new("audit").expect("fixture PortId"),
             )
-            .build()
-            .expect("valid query"),
+            .build(),
             query(
                 drasi_core_types::ComponentName::try_new("data-items")
                     .expect("fixture component name"),
@@ -723,8 +719,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
                 drasi_contracts::PortId::try_new("data").expect("fixture PortId"),
             )
             .with_result_label("DataItem")
-            .build()
-            .expect("valid query"),
+            .build(),
         ] {
             core.add_query_with_handle(config)
                 .await
@@ -887,8 +882,7 @@ async fn two_outputs_without_a_primary_require_an_explicit_port() {
                     drasi_core_types::ComponentName::try_new("plugin")
                         .expect("fixture component name"),
                 )
-                .build()
-                .expect("valid query"),
+                .build(),
             )
             .await;
         assert!(failure.contains("ambiguous Output port"), "{failure}");
@@ -912,8 +906,7 @@ async fn two_outputs_without_a_primary_require_an_explicit_port() {
                         .expect("fixture component name"),
                     drasi_contracts::PortId::try_new("data").expect("fixture PortId"),
                 )
-                .build()
-                .expect("valid query"),
+                .build(),
             )
             .await
             .expect("add named query")
@@ -956,7 +949,7 @@ async fn unknown_and_wrong_direction_ports_fail_before_processing() {
         let installed = install(primary("data")).await;
         installed
             .core
-            .add_query_with_handle(query(drasi_core_types::ComponentName::try_new("upstream").expect("fixture component name"), "Item").from_input_by_name(drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name")).build().expect("valid query"))
+            .add_query_with_handle(query(drasi_core_types::ComponentName::try_new("upstream").expect("fixture component name"), "Item").from_input_by_name(drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name")).build())
             .await
             .expect("add upstream query")
             .wait_created().await.expect("query construction");
@@ -969,19 +962,19 @@ async fn unknown_and_wrong_direction_ports_fail_before_processing() {
             (
                 query(drasi_core_types::ComponentName::try_new("unknown").expect("fixture component name"), "Item")
                     .from_input_port_by_name(drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"), drasi_contracts::PortId::try_new("missing").expect("fixture PortId"))
-                    .build().expect("valid query"),
+                    .build(),
                 r#"no Output port PortId("missing") is declared (declared Output ports: [PortId("audit"), PortId("data")])"#,
             ),
             (
                 query(drasi_core_types::ComponentName::try_new("source-input").expect("fixture component name"), "Item")
                     .from_input_port_by_name(drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"), drasi_contracts::PortId::try_new("in").expect("fixture PortId"))
-                    .build().expect("valid query"),
+                    .build(),
                 r#"no Output port PortId("in") is declared (declared Output ports: [PortId("audit"), PortId("data")])"#,
             ),
             (
                 query(drasi_core_types::ComponentName::try_new("wrong-direction").expect("fixture component name"), "Item")
                     .from_input_port_by_name(drasi_core_types::ComponentName::try_new("upstream").expect("fixture component name"), drasi_contracts::PortId::try_new("in").expect("fixture PortId"))
-                    .build().expect("valid query"),
+                    .build(),
                 r#"no Output port PortId("in") is declared (declared Output ports: [PortId("out"), PortId("snapshot")])"#,
             ),
         ] {
@@ -1020,8 +1013,7 @@ async fn untimed_input_is_processed_after_the_snapshot() {
                     drasi_core_types::ComponentName::try_new("plugin")
                         .expect("fixture component name"),
                 )
-                .build()
-                .expect("valid query"),
+                .build(),
             )
             .await
             .expect("add query")

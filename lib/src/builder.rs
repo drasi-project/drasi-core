@@ -46,7 +46,7 @@
 //!         Query::cypher(drasi_lib::ComponentName::try_new("my-query")?)
 //!             .query("MATCH (n:Person) RETURN n")
 //!             .from_input_by_name(drasi_lib::ComponentName::try_new("events")?)
-//!             .build()?
+//!             .build()
 //!     )
 //!     .build()
 //!     .await?;
@@ -118,7 +118,7 @@ use drasi_core::models::SourceMiddlewareConfig;
 ///         Query::cypher(drasi_lib::ComponentName::try_new("my-query")?)
 ///             .query("MATCH (n) RETURN n")
 ///             .from_input_by_name(drasi_lib::ComponentName::try_new("my-source")?)
-///             .build()?
+///             .build()
 ///     )
 ///     .build()
 ///     .await?;
@@ -668,7 +668,7 @@ impl DrasiLibBuilder {
 ///     .query("MATCH (n:Person) RETURN n.name, n.age")
 ///     .from_input_by_name(drasi_lib::ComponentName::try_new("my-source")?)
 ///     .auto_start(true)
-///     .build()?;
+///     .build();
 /// # Ok::<(), anyhow::Error>(())
 /// ```
 pub struct Query {
@@ -913,13 +913,10 @@ impl Query {
         self
     }
 
-    /// Returns the query configuration.
-    ///
-    /// # Errors
-    ///
-    /// Never fails today; validation happens when the query is declared.
-    pub fn build(self) -> crate::error::Result<QueryConfig> {
-        Ok(QueryConfig {
+    /// Returns the query configuration. Validation happens when the query is
+    /// declared.
+    pub fn build(self) -> QueryConfig {
+        QueryConfig {
             id: self.id,
             name: self.name,
             query: self.query,
@@ -938,7 +935,7 @@ impl Query {
             outbox_capacity: self.outbox_capacity,
             bootstrap_timeout_ms: self.bootstrap_timeout_ms,
             bootstrap_provider: self.bootstrap_provider,
-        })
+        }
     }
 }
 

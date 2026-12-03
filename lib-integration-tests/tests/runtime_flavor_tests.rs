@@ -105,8 +105,7 @@ async fn run_source_query_diff_cycle(instance_id: &str) {
     )
     .auto_start(true)
     .enable_bootstrap(false)
-    .build()
-    .expect("valid query configuration");
+    .build();
 
     let drasi = Arc::new(
         lib_integration_tests::query_builder()
@@ -216,10 +215,10 @@ async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
             .with_components(source)
             .with_query(query(
                 drasi_core::ComponentName::try_new("query").expect("fixture component name"),
-            )?)
+            ))
             .with_query(query(
                 drasi_core::ComponentName::try_new("sibling").expect("fixture component name"),
-            )?)
+            ))
             .build()
             .await?;
         drasi.start().await?;

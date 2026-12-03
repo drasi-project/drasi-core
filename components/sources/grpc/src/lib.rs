@@ -46,6 +46,7 @@ pub use config::GrpcSourceConfig;
 pub mod proto {
     pub use drasi_grpc_common::source;
     /// The generated `drasi.admission.v1` producer-session protocol.
+    #[allow(missing_docs)]
     pub mod admission {
         tonic::include_proto!("drasi.admission.v1");
     }

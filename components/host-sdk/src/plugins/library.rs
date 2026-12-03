@@ -23,7 +23,7 @@ pub struct PluginLibrary {
     bootstrap_factories: Vec<Arc<PluginBootstrapFactory>>,
     providers: Vec<Arc<super::ProviderFactoryProxy>>,
     index_providers: Vec<Arc<super::IndexProviderEntry>>,
-    info: Option<drasi_plugin_sdk::PluginInfo>,
+    info: drasi_plugin_sdk::PluginInfo,
 }
 impl PluginLibrary {
     /// Link an in-process SDK plugin through the same validated catalogue and
@@ -51,9 +51,9 @@ impl PluginLibrary {
                         bootstrap_factories: Vec::new(),
                         providers: Vec::new(),
                         index_providers,
-                        info: None,
+                        info,
                     }
-                    .with_info(info)?,
+                    .validated()?,
                 ));
             }
             let exported = drasi_plugin_sdk::__host::ExportedPlugin::new(definition)?;
@@ -68,14 +68,15 @@ impl PluginLibrary {
             };
             let mut plugin = Arc::into_inner(plugin).context("a new plugin has one owner")?;
             plugin.index_providers = index_providers;
-            Ok(Arc::new(plugin.with_info(info)?))
+            plugin.info = info;
+            Ok(Arc::new(plugin.validated()?))
         })();
         result.map_err(crate::HostError::load)
     }
 
-    /// Adopt plugin information after checking it names only this plugin's
-    /// declared factories.
-    fn with_info(mut self, info: drasi_plugin_sdk::PluginInfo) -> anyhow::Result<Self> {
+    /// Checks that the plugin information names only this plugin's declared
+    /// factories.
+    fn validated(self) -> anyhow::Result<Self> {
         let declared: Vec<_> = self
             .factories
             .iter()
@@ -91,35 +92,34 @@ impl PluginLibrary {
                     .map(|entry| entry.metadata().implementation.clone()),
             )
             .collect();
-        info.validate_factories(&declared)
+        self.info
+            .validate_factories(&declared)
             .context("invalid plugin information")?;
-        self.info = Some(info);
         Ok(self)
     }
 
     pub fn metadata(&self) -> &PluginMetadata {
         &self.metadata
     }
-    /// Returns the plugin's presentation and build provenance from its info table.
-    ///
-    /// Every loaded library has one, so this is always `Some`.
-    pub fn info(&self) -> Option<&drasi_plugin_sdk::PluginInfo> {
-        self.info.as_ref()
+    /// Returns the plugin's presentation and build provenance from its info
+    /// table, which every loaded library has.
+    pub fn info(&self) -> &drasi_plugin_sdk::PluginInfo {
+        &self.info
     }
     /// The plugin's own presentation (display name, description, icon).
     pub fn presentation(&self) -> Option<&drasi_plugin_sdk::Presentation> {
-        self.info.as_ref()?.presentation.as_ref()
+        self.info.presentation.as_ref()
     }
     /// The presentation declared for one of this plugin's factories.
     pub fn factory_presentation(
         &self,
         implementation: &drasi_lib::graph::ImplementationIdentity,
     ) -> Option<&drasi_plugin_sdk::Presentation> {
-        self.info.as_ref()?.factory_presentation(implementation)
+        self.info.factory_presentation(implementation)
     }
     /// The library's build provenance (SDK and core versions, commit, time).
-    pub fn build_info(&self) -> Option<&drasi_plugin_sdk::BuildInfo> {
-        Some(&self.info.as_ref()?.build)
+    pub fn build_info(&self) -> &drasi_plugin_sdk::BuildInfo {
+        &self.info.build
     }
     pub fn factories(&self) -> &[Arc<PluginComponentFactory>] {
         &self.factories
@@ -359,9 +359,9 @@ impl PluginLibrary {
             bootstrap_factories,
             providers,
             index_providers: Vec::new(),
-            info: None,
+            info,
         };
-        Ok(Arc::new(plugin.with_info(info)?))
+        Ok(Arc::new(plugin.validated()?))
     }
 }
 

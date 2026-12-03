@@ -132,7 +132,6 @@ fn config() -> drasi_lib::config::AssignedQueryConfig {
         ],
     }])
     .build()
-    .expect("valid query configuration")
     .with_assigned_id(fixture_support::component_id(752))
 }
 fn definition(config: &drasi_lib::config::AssignedQueryConfig) -> ContinuousQueryDefinition {

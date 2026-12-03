@@ -37,7 +37,7 @@ fn definition() -> Result<PluginDefinition> {
 #[test]
 fn linked_plugins_list_every_kind_with_presentation_and_build_info() -> Result<()> {
     let plugin = PluginLibrary::from_definition(definition()?)?;
-    let build = plugin.build_info().expect("SDK plugins publish build info");
+    let build = plugin.build_info();
     assert!(!build.git_commit.is_empty() && !build.build_timestamp.is_empty());
     assert!(!build.sdk_version.is_empty());
     assert!(build.core_version.is_some());
@@ -132,7 +132,7 @@ fn loaded_library_reports_build_provenance_and_bootstrap_kinds() -> Result<()> {
     assert!(!summary.core_version.is_empty(), "{summary:?}");
 
     let plugin = drasi_host_sdk::plugins::load(&path)?;
-    let build = plugin.build_info().expect("build info");
+    let build = plugin.build_info();
     assert_eq!(build.git_commit, summary.git_commit);
     assert_eq!(build.build_timestamp, summary.build_timestamp);
     assert_eq!(build.sdk_version, summary.sdk_version);

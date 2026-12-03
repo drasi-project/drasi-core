@@ -160,7 +160,6 @@ mod tests {
             drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
         )
         .build()
-        .unwrap()
         .with_assigned_id(crate::test_helpers::component_id(1));
         let expected = serde_json::json!({
             "id": config.id,

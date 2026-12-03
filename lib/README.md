@@ -186,7 +186,7 @@ async fn main() -> anyhow::Result<()> {
             Query::cypher(ComponentName::try_new("high-temp")?)
                 .query("MATCH (s:Sensor) WHERE s.temperature > 75 RETURN s.id, s.temperature")
                 .from_input_by_name(ComponentName::try_new("sensors")?)
-                .build()?,
+                .build(),
         )
         .build()
         .await?;
@@ -299,7 +299,7 @@ let config = Query::cypher(ComponentName::try_new("active-orders")?)
         RETURN o.id, o.customer, o.total
     "#)
     .from_input_by_name(ComponentName::try_new("orders-db")?)
-    .build()?;
+    .build();
 ```
 
 For GQL (ISO 9074:2024 graph query language — not GraphQL):
@@ -308,7 +308,7 @@ For GQL (ISO 9074:2024 graph query language — not GraphQL):
 let config = Query::gql(ComponentName::try_new("active-orders")?)
     .query("MATCH (o:Order) WHERE o.status = 'active' RETURN o.id, o.total")
     .from_input_by_name(ComponentName::try_new("orders-db")?)
-    .build()?;
+    .build();
 ```
 
 ### Query Builder Methods
@@ -361,7 +361,7 @@ let config = Query::cypher(ComponentName::try_new("orders-with-customers")?)
             QueryJoinKeyConfig { label: "Customer".into(), property: "id".into() },
         ],
     }])
-    .build()?;
+    .build();
 ```
 
 DrasiLib creates `PLACED_BY` relationships whenever `Order.customer_id == Customer.id`, even though the orders and customers come from different databases.
@@ -666,11 +666,11 @@ use drasi_lib::DispatchMode;
 
 let channel = Query::cypher(ComponentName::try_new("my-query")?)
     .with_dispatch_mode(DispatchMode::Channel)    // Default: dedicated channel per subscriber
-    .build()?;
+    .build();
 
 let broadcast = Query::cypher(ComponentName::try_new("my-query")?)
     .with_dispatch_mode(DispatchMode::Broadcast)  // Shared broadcast channel
-    .build()?;
+    .build();
 ```
 
 ---
@@ -711,7 +711,7 @@ let core = DrasiLib::builder()
             .from_input_by_name(ComponentName::try_new("sensors")?)
             // 2. Select it for a specific query by name
             .with_storage_backend(StorageBackendRef::Named("rocks".to_string()))
-            .build()?,
+            .build(),
     )
     .build()
     .await?;
@@ -1286,7 +1286,7 @@ let config = Query::cypher(ComponentName::try_new("my-query")?)
             ]
         }))?,
     })
-    .build()?;
+    .build();
 ```
 
 ---
@@ -1351,7 +1351,7 @@ let query = Query::cypher(ComponentName::try_new("q1")?)
     .query("MATCH (n:Sensor) RETURN n.id, n.value")
     .from_input_by_name(ComponentName::try_new("sensors")?)
     .with_outbox_capacity(5000)   // retain last 5000 results (default: 1000)
-    .build()?;
+    .build();
 ```
 
 If a reaction's saved position is older than the oldest outbox entry, that's a **gap** — and the recovery policy activates.

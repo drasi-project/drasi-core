@@ -65,8 +65,7 @@ async fn build_instance(reaction: ApplicationReaction) -> (DrasiLib, Application
             .query("MATCH (p:Person) RETURN p.name AS name")
             .from_input_by_id(source_id)
             .enable_bootstrap(false)
-            .build()
-            .expect("query configuration");
+            .build();
             config.with_assigned_id(query_output().component)
         })
         .build()

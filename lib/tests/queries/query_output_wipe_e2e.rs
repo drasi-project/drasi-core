@@ -159,8 +159,7 @@ fn persistent_query(text: &str) -> drasi_lib::config::QueryConfig {
     .enable_bootstrap(false)
     .with_outbox_capacity(100)
     .with_storage_backend(StorageBackendRef::Named("rocks".to_string()))
-    .build()
-    .expect("valid persistent query");
+    .build();
     query.id = Some(
         drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
             .expect("explicit persistent owner UUID"),
@@ -472,7 +471,6 @@ fn volatile_query(text: &str) -> drasi_lib::config::QueryConfig {
         .enable_bootstrap(false)
         .with_outbox_capacity(100)
         .build()
-        .expect("valid volatile query")
 }
 
 #[tokio::test]

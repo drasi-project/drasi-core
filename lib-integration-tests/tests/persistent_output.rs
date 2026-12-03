@@ -159,7 +159,6 @@ fn config_named(name: drasi_core::ComponentName, text: &str, capacity: usize) ->
         .with_storage_backend(StorageBackendRef::Named("rocks".into()))
         .with_recovery_policy(RecoveryPolicy::Strict)
         .build()
-        .expect("valid persistent query configuration")
 }
 
 async fn build(

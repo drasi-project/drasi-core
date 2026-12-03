@@ -17,7 +17,6 @@ fn create_match_path_with_label(label: &str) -> MatchPath {
         }],
         ..QueryPart::default()
     })
-    .unwrap()
 }
 
 /// Helper function to create a test node element

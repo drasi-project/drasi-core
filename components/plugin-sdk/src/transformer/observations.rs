@@ -35,12 +35,8 @@ impl Observations {
     }
 
     /// Captures the telemetry binding of the current execution scope.
-    ///
-    /// # Errors
-    ///
-    /// Never fails today; the result is kept for future bindings.
-    pub fn capture() -> Result<Self> {
-        Ok(Self(QueryTelemetry::capture()?))
+    pub fn capture() -> Self {
+        Self(QueryTelemetry::capture())
     }
 
     /// Returns whether observations are reported.

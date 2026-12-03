@@ -94,7 +94,7 @@ pub(crate) unsafe fn from_borrowed(
         )
     };
     let comparator = Arc::new(Comparator(raw));
-    Ok(Some(Arc::new(InputPositionPolicy::new(key, comparator)?)))
+    Ok(Some(Arc::new(InputPositionPolicy::new(key, comparator))))
 }
 
 #[cfg(test)]

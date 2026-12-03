@@ -231,7 +231,7 @@ async fn exact_names_include_uuid_looking_text_and_ids_are_explicit() -> anyhow:
             )
             .enable_bootstrap(false)
             .auto_start(false)
-            .build()?,
+            .build(),
         )
         .await?;
     query.wait_created().await?;
@@ -264,7 +264,7 @@ async fn query_reaction_and_graph_selectors_support_names_and_ids() -> anyhow::R
     )
     .enable_bootstrap(false)
     .auto_start(false)
-    .build()?;
+    .build();
     let (input, _input) = graph_source("input", "00000000-0000-0000-0000-0000000006a1", false);
     let core = builder()
         .with_allow_external_component_ids(true)

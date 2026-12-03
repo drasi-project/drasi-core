@@ -907,7 +907,7 @@ mod tests {
             StreamId::try_new("items").unwrap(),
             "items".into(),
             NonZeroUsize::new(4).unwrap(),
-            Observations::capture().unwrap(),
+            Observations::capture(),
         );
         let open_epoch = |output: &TransformerOutput| {
             let (producer, generation) = output.next_volatile_epoch().unwrap();

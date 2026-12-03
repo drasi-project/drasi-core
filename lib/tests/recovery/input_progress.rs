@@ -908,7 +908,7 @@ mod query_row_provenance {
         }
     }
     fn ordinal(key: SourceProgressKey) -> Arc<InputPositionPolicy> {
-        Arc::new(InputPositionPolicy::new(key, Arc::new(Ordinal)).expect("ordering rule"))
+        Arc::new(InputPositionPolicy::new(key, Arc::new(Ordinal)))
     }
     #[async_trait]
     impl EnvelopeSource for Source {

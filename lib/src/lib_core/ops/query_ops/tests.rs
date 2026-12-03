@@ -45,8 +45,7 @@ async fn add_query_happy_path() {
     )
     .enable_bootstrap(false)
     .auto_start(false)
-    .build()
-    .unwrap();
+    .build();
 
     core.add_query(config).await.unwrap();
 
@@ -70,8 +69,7 @@ async fn add_query_missing_source_is_retained_as_waiting() {
             .expect("fixture component name"),
     )
     .auto_start(false)
-    .build()
-    .unwrap();
+    .build();
 
     let handle = core.add_query_with_handle(config).await.unwrap();
     let observed = handle.observed().unwrap();
@@ -109,8 +107,7 @@ async fn remove_query_happy_path() {
     )
     .enable_bootstrap(false)
     .auto_start(false)
-    .build()
-    .unwrap();
+    .build();
     core.add_query(config).await.unwrap();
 
     // Remove should succeed
@@ -183,8 +180,7 @@ async fn list_queries_empty_then_populated() {
     )
     .enable_bootstrap(false)
     .auto_start(false)
-    .build()
-    .unwrap();
+    .build();
     let config2 = Query::cypher(
         drasi_core_types::ComponentName::try_new("q-list-2").expect("fixture component name"),
     )
@@ -194,8 +190,7 @@ async fn list_queries_empty_then_populated() {
     )
     .enable_bootstrap(false)
     .auto_start(false)
-    .build()
-    .unwrap();
+    .build();
     core.add_query(config1).await.unwrap();
     core.add_query(config2).await.unwrap();
 
@@ -223,8 +218,7 @@ async fn get_query_status_returns_correct_status() {
     )
     .enable_bootstrap(false)
     .auto_start(false)
-    .build()
-    .unwrap();
+    .build();
     core.add_query(config).await.unwrap();
 
     // Query added without auto-start should be Added
@@ -272,8 +266,7 @@ async fn start_and_stop_query_lifecycle() {
     )
     .enable_bootstrap(false)
     .auto_start(false)
-    .build()
-    .unwrap();
+    .build();
     core.add_query(config).await.unwrap();
 
     // Subscribe to events before triggering actions
@@ -345,8 +338,7 @@ async fn get_query_config_returns_correct_fields() {
     )
     .enable_bootstrap(false)
     .auto_start(false)
-    .build()
-    .unwrap();
+    .build();
     core.add_query(config).await.unwrap();
 
     let retrieved = core

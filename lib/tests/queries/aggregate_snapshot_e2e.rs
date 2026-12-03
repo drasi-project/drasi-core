@@ -207,7 +207,6 @@ fn portfolio_config() -> QueryConfig {
         ),
     ])
     .build()
-    .expect("valid portfolio query")
 }
 
 fn summary(total_value: f64, total_cost: f64, position_count: i64) -> Value {
@@ -529,7 +528,7 @@ async fn aggregate_snapshot_floor_comfort_keeps_independent_equal_valued_groups(
             "PART_OF_FLOOR",
             &[("Room", "floor_id"), ("Floor", "id")],
         )])
-        .build()?,
+        .build(),
         Arc::new(RwLock::new(inserts(rows))),
     )
     .await?;
@@ -599,7 +598,7 @@ async fn grouping_numeric_public_snapshot_updates_one_row() -> Result<()> {
             .query("MATCH (p:Position) WITH p.group AS groupKey, sum(p.value) AS totalValue RETURN groupKey, totalValue")
             .from_input_by_name(drasi_core_types::ComponentName::try_new("numeric").expect("fixture component name"))
             .enable_bootstrap(false)
-            .build()?)
+            .build())
         .build().await?;
     core.start().await?;
     let mut subscription = results::subscribe(&core, "numeric-summary").await?;
@@ -694,7 +693,7 @@ async fn terminal_aggregate_public_notifications_skip_unchanged_zero() -> Result
                     .expect("fixture component name"),
             )
             .enable_bootstrap(false)
-            .build()?,
+            .build(),
         )
         .build()
         .await?;

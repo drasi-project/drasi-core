@@ -742,7 +742,7 @@ async fn query_processes_sequential_inputs(instance: &str) -> Result<()> {
                 .query("MATCH (n:Item) RETURN n.value AS value")
                 .from_input_by_name(ComponentName::try_new("source")?)
                 .enable_bootstrap(false)
-                .build()?,
+                .build(),
         )
         .with_components(batch)
         .build()

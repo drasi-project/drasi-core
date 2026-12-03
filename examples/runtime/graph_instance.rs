@@ -80,7 +80,7 @@ async fn run(drasi: &DrasiLib) -> Result<()> {
                 .query("MATCH (o:Order) RETURN o.name AS name")
                 .from_input_by_id(component_id(227))
                 .enable_bootstrap(false)
-                .build()?
+                .build()
                 .with_assigned_id(component_id(id)),
         )
     };

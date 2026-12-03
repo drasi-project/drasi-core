@@ -58,7 +58,7 @@ pub(crate) fn position_policy(
         drasi_plugin_sdk::contracts::InputPositionPolicy::new(
             drasi_plugin_sdk::contracts::SourceProgressKey::Source(source.clone()),
             Arc::new(RowPositionComparator),
-        )?,
+        ),
     ))
 }
 

@@ -791,8 +791,7 @@ async fn query_creation_failure_retains_component_resources_until_explicit_clean
         drasi_core_types::ComponentName::try_new("invalid").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
-    .build()
-    .expect("valid query shape");
+    .build();
     query.storage_backend = Some(drasi_lib::indexes::StorageBackendRef::Named(
         "missing".into(),
     ));

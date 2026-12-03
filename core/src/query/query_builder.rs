@@ -204,7 +204,7 @@ impl QueryBuilder {
             });
         }
 
-        let match_path = Arc::new(MatchPath::from_query(&query.parts[0])?);
+        let match_path = Arc::new(MatchPath::from_query(&query.parts[0]));
 
         let element_index = match self.element_index.take() {
             Some(index) => index,

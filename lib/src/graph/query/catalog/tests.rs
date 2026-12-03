@@ -340,7 +340,7 @@ async fn fresh_query_subscription_filters_replayed_output_by_logical_sequence() 
         .query("MATCH (n:Person) RETURN n.name AS name")
         .with_outbox_capacity(8)
         .enable_bootstrap(false)
-        .build()?
+        .build()
         .with_assigned_id(query_id.clone());
         let mut config = config;
         config.dispatch_mode = Some(mode);
@@ -425,7 +425,6 @@ async fn query_replacement_refreshes_identity_and_delivery_without_resetting_tra
             .query(text)
             .with_outbox_capacity(8)
             .build()
-            .unwrap()
             .with_assigned_id(id.clone());
             config.dispatch_buffer_capacity = Some(capacity);
             ContinuousQueryTransformer::new(

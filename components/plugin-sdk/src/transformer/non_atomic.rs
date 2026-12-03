@@ -95,7 +95,7 @@ pub(super) async fn finish<L: TransformerLogic>(
     retention: u64,
     prepared: Option<Vec<u8>>,
 ) -> Result<Option<Vec<u8>>> {
-    let observations = Observations::capture()?;
+    let observations = Observations::capture();
     processing
         .run_output(move |context| async move {
             let pending = context

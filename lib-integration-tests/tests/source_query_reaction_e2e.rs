@@ -90,8 +90,7 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
                 drasi_core::ComponentName::try_new("late-source").expect("fixture component name"),
             )
             .enable_bootstrap(false)
-            .build()
-            .expect("valid late query"),
+            .build(),
         )
         .await
         .expect("declare query");
@@ -330,8 +329,7 @@ async fn test_aggregation_results_stored_in_current_results() {
                 drasi_core::ComponentName::try_new("agg-src").expect("fixture component name"),
             )
             .enable_bootstrap(false)
-            .build()
-            .expect("valid aggregate query"),
+            .build(),
         )
         .build()
         .await

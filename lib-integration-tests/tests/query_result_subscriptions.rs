@@ -31,8 +31,7 @@ fn configuration(mode: DispatchMode, retention: usize) -> QueryConfig {
             .auto_start(true)
             .with_dispatch_buffer_capacity(1)
             .with_outbox_capacity(retention)
-            .build()
-            .expect("valid subscription query");
+            .build();
     config.dispatch_mode = Some(mode);
     config
 }

@@ -135,7 +135,6 @@ mod tests {
             )
             .query("RETURN 1")
             .build()
-            .unwrap()
             .with_assigned_id(crate::config::ComponentId::generate())
         )
         .is_volatile());

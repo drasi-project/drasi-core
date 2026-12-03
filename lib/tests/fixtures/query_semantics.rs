@@ -198,7 +198,7 @@ fn delete(source: &str, sequence: u64) -> Result<InputEnvelope> {
 pub fn disconnected(language: GraphQueryLanguage) -> Result<Case> {
     let mut config = Query::cypher(drasi_core_types::ComponentName::try_new("inventory-context").expect("fixture component name"))
         .query("MATCH (w:workload_requirements) OPTIONAL MATCH (a:AppliedPlan) RETURN w.workload_id AS workload_id, a.fleet_id AS fleet_id")
-        .build()?;
+        .build();
     config.query_language = match language {
         GraphQueryLanguage::Cypher => QueryLanguage::Cypher,
         GraphQueryLanguage::Gql => QueryLanguage::Gql,
@@ -245,7 +245,7 @@ pub fn optional_list() -> Result<Case> {
     Ok(Case {
         id: ComponentId::generate(),
         config: Query::cypher(drasi_core_types::ComponentName::try_new("optional-list").expect("fixture component name"))
-            .query("MATCH (w:Workload) OPTIONAL MATCH (p:Plan) RETURN w.id AS id, [d IN p.assignments WHERE d = 'gpu'] AS matches, size([d IN p.assignments WHERE d = 'gpu']) AS matched").build()?,
+            .query("MATCH (w:Workload) OPTIONAL MATCH (p:Plan) RETURN w.id AS id, [d IN p.assignments WHERE d = 'gpu'] AS matches, size([d IN p.assignments WHERE d = 'gpu']) AS matched").build(),
         steps: vec![
             Step::rows(insert("workload", "Workload", json!({"id":"workload"}))?,
                 vec![json!({"id":"workload","matches":null,"matched":null})]),
@@ -263,7 +263,7 @@ pub fn assignment_maps() -> Result<Case> {
     Ok(Case {
         id: ComponentId::generate(),
         config: Query::cypher(drasi_core_types::ComponentName::try_new("assignment-maps").expect("fixture component name"))
-            .query("MATCH (w:workload_requirements) OPTIONAL MATCH (p:gpu_placements) RETURN w.workload_id AS workload_id, [d IN p.assignments WHERE d = w.assignment] AS matching").build()?,
+            .query("MATCH (w:workload_requirements) OPTIONAL MATCH (p:gpu_placements) RETURN w.workload_id AS workload_id, [d IN p.assignments WHERE d = w.assignment] AS matching").build(),
         steps: vec![
             Step::rows(insert("workload", "workload_requirements",
                 json!({"workload_id":"workload","assignment":assignment.clone()}))?,
@@ -297,7 +297,7 @@ pub fn numeric_count() -> Result<Case> {
     Ok(Case {
         id: ComponentId::generate(),
         config: Query::cypher(drasi_core_types::ComponentName::try_new("numeric-count").expect("fixture component name"))
-            .query("MATCH (w:workload_requirements) WITH sum(w.replicas) AS count RETURN count, size([1,2]) AS expected, count = size([1,2]) AS equal, count <> size([1,2]) AS unequal").build()?,
+            .query("MATCH (w:workload_requirements) WITH sum(w.replicas) AS count RETURN count, size([1,2]) AS expected, count = size([1,2]) AS equal, count <> size([1,2]) AS unequal").build(),
         steps,
     })
 }
@@ -312,7 +312,7 @@ pub fn optional_join() -> Result<Case> {
                 id: "DECISION_WRITE".into(),
                 keys: ["DecisionExplanation", "PlanWriteOutcome"].into_iter()
                     .map(|label| QueryJoinKeyConfig { label: label.into(), property: "decision_id".into() }).collect(),
-            }]).build()?,
+            }]).build(),
         steps: vec![
             Step::rows(insert("decisions", "DecisionExplanation", json!({"decision_id":"decision"}))?,
                 vec![json!({"decision_id":"decision","outcome":null})]),
@@ -356,7 +356,7 @@ pub fn canonical_replacement() -> Result<Case> {
                 .expect("fixture component name"),
         )
         .query("MATCH (n:Person) RETURN n.name AS name, n.extra AS extra")
-        .build()?,
+        .build(),
         steps: vec![
             Step::rows(
                 insert("people", "Person", before.clone())?,
@@ -419,7 +419,7 @@ pub fn ordered_batch() -> Result<Case> {
                 .expect("fixture component name"),
         )
         .query("MATCH (n:Person) RETURN n.name AS name, n.extra AS extra")
-        .build()?,
+        .build(),
         steps: vec![Step {
             input: InputEnvelope {
                 execution_context: Default::default(),

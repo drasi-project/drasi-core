@@ -109,7 +109,7 @@ fn sdk_query_enabled_uses_host_policy_not_downgraded_v2_trace_flags() -> anyhow:
             .expect("context binding");
         assert!(!binding.config.tracing, "no span collector is installed");
         assert_eq!(binding.query_observations_active(), enabled);
-        let query = binding.scope(|| Ok(QueryTelemetry::capture()?))?;
+        let query = binding.scope(|| Ok(QueryTelemetry::capture()))?;
         assert_eq!(query.enabled(), enabled);
     }
     Ok(())
@@ -187,8 +187,8 @@ async fn sdk_guard_restores_host_scope_per_poll_and_cancels_once() -> anyhow::Re
     let binding = scope
         .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
         .expect("binding");
-    let query = binding.scope(|| Ok(QueryTelemetry::capture()?))?;
-    assert!(query.available());
+    let query = binding.scope(|| Ok(QueryTelemetry::capture()))?;
+    assert!(query.enabled());
     let mut guard = query
         .begin(
             QueryObservationKind::Transaction,
@@ -204,7 +204,7 @@ async fn sdk_guard_restores_host_scope_per_poll_and_cancels_once() -> anyhow::Re
                 "host scope restored"
             );
             assert!(
-                QueryTelemetry::capture().unwrap().enabled(),
+                QueryTelemetry::capture().enabled(),
                 "plugin binding restored"
             );
             polls += 1;
@@ -349,7 +349,7 @@ fn nested_sdk_scopes_reject_reentry_without_blocking() -> anyhow::Result<()> {
             let binding = scope
                 .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
                 .expect("binding");
-            let query = binding.scope(|| Ok(QueryTelemetry::capture()?))?;
+            let query = binding.scope(|| Ok(QueryTelemetry::capture()))?;
             let mut first = query
                 .begin(
                     QueryObservationKind::Transaction,
@@ -395,7 +395,7 @@ fn sdk_scope_admits_other_threads_and_defers_finish_until_they_leave() -> anyhow
     let binding = scope
         .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
         .expect("binding");
-    let query = binding.scope(|| Ok(QueryTelemetry::capture()?))?;
+    let query = binding.scope(|| Ok(QueryTelemetry::capture()))?;
     let mut guard = query
         .begin(
             QueryObservationKind::Transaction,
@@ -463,7 +463,7 @@ fn query_scope_releases_retirement_gates_before_foreign_callbacks() -> anyhow::R
             let query = binding
                 .as_ref()
                 .unwrap()
-                .scope(|| Ok(QueryTelemetry::capture()?))?;
+                .scope(|| Ok(QueryTelemetry::capture()))?;
             let mut guard = query
                 .begin(
                     QueryObservationKind::Transaction,
@@ -509,7 +509,7 @@ fn missing_query_extension_is_optional_unless_explicitly_required() -> anyhow::R
     let binding = scope
         .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), None, "query"))?
         .expect("retired binding");
-    let query = binding.scope(|| Ok(QueryTelemetry::capture()?))?;
+    let query = binding.scope(|| Ok(QueryTelemetry::capture()))?;
     assert!(!query.enabled());
     assert!(query
         .begin(

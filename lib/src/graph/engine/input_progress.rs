@@ -381,13 +381,10 @@ mod tests {
         let owner = owner();
         let stream = StreamId::try_new("source/out").expect("stream");
         let producer = crate::test_helpers::component_id(77);
-        let rule = Arc::new(
-            InputPositionPolicy::new(
-                SourceProgressKey::Stream(stream.clone()),
-                Arc::new(Positions),
-            )
-            .expect("position policy"),
-        );
+        let rule = Arc::new(InputPositionPolicy::new(
+            SourceProgressKey::Stream(stream.clone()),
+            Arc::new(Positions),
+        ));
         // Each installed edge binds its producer's rule; the same producer
         // and rule bind again on another path, a changed rule does not.
         for path in [
@@ -408,13 +405,10 @@ mod tests {
             .bind_input_boundary(
                 &producer,
                 crate::graph::ProducerBoundary::Origin,
-                Some(Arc::new(
-                    InputPositionPolicy::new(
-                        SourceProgressKey::Stream(StreamId::try_new("other").expect("other")),
-                        Arc::new(Positions),
-                    )
-                    .expect("other policy"),
-                )),
+                Some(Arc::new(InputPositionPolicy::new(
+                    SourceProgressKey::Stream(StreamId::try_new("other").expect("other")),
+                    Arc::new(Positions),
+                ),)),
                 vec![StreamId::try_new("other").expect("other")],
             )
             .is_err());

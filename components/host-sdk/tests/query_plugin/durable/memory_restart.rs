@@ -114,7 +114,7 @@ async fn restart_continues_output_numbering() -> Result<()> {
                     .auto_start(false)
                     .enable_bootstrap(true)
                     .with_outbox_capacity(16)
-                    .build()?
+                    .build()
                     .with_assigned_id(query_id.clone()),
             )
             .build()?;

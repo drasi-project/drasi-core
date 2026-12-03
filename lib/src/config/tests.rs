@@ -112,8 +112,7 @@ mod schema_tests {
         )
         .query("MATCH (n) RETURN n")
         .with_priority_queue_capacity(17)
-        .build()
-        .unwrap();
+        .build();
         let value = serde_json::to_value(&config).unwrap();
         let restored: QueryConfig = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(restored.priority_queue_capacity, Some(17));

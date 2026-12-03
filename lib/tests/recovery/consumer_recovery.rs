@@ -667,7 +667,7 @@ mod construction_scopes {
                     .from_input_by_name(ComponentName::try_new("people")?)
                     .enable_bootstrap(false)
                     .with_storage_backend(StorageBackendRef::Named("rocks".into()))
-                    .build()?,
+                    .build(),
             )
             .build()
             .await?;

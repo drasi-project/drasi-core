@@ -209,7 +209,7 @@ mod tests {
         )
         .query("MATCH (n:Item) RETURN n.value AS value")
         .with_input(crate::config::QueryInputConfig::by_id(source))
-        .build()?
+        .build()
         .with_assigned_id(crate::graph::ComponentId::generate());
         let expected = serde_json::to_value(QueryExecutionSettings::from_configuration(&config)?)?;
         let borrowed = &config;

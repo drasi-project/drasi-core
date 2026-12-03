@@ -51,7 +51,7 @@ impl DrasiLib {
     ///         .query("MATCH (n) RETURN n")
     ///         .from_input_by_name(drasi_lib::ComponentName::try_new("source1")?)
     ///         .auto_start(true)
-    ///         .build()?
+    ///         .build()
     /// ).await?;
     /// # Ok(())
     /// # }

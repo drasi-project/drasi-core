@@ -668,14 +668,14 @@ async fn removing_one_query_preserves_a_shared_outlet_for_its_peer() -> anyhow::
     .query("MATCH (n) RETURN n")
     .enable_bootstrap(false)
     .auto_start(false)
-    .build()?;
+    .build();
     let right = Query::cypher(
         drasi_core_types::ComponentName::try_new("right").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
     .enable_bootstrap(false)
     .auto_start(false)
-    .build()?;
+    .build();
     let receipt = core
         .create_components(move |ids| {
             let left_id = ids.allocate()?;

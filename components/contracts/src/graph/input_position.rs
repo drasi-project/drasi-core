@@ -38,15 +38,8 @@ impl std::fmt::Debug for InputPositionPolicy {
 
 impl InputPositionPolicy {
     /// Returns the policy of one input key.
-    ///
-    /// # Errors
-    ///
-    /// It does not currently fail.
-    pub fn new(
-        key: SourceProgressKey,
-        comparator: Arc<dyn InputPositionComparator>,
-    ) -> anyhow::Result<Self> {
-        Ok(Self { key, comparator })
+    pub fn new(key: SourceProgressKey, comparator: Arc<dyn InputPositionComparator>) -> Self {
+        Self { key, comparator }
     }
 
     /// Returns the input key the policy applies to.
@@ -100,8 +93,7 @@ mod tests {
                     .expect("fixture UUID"),
             ),
             Arc::new(Partitioned),
-        )
-        .unwrap();
+        );
         assert!(policy.is_after(&[0, 7, 90], &[1, 6, 90]).unwrap());
         assert!(!policy.is_after(&[1, 6, 89], &[0, 6, 90]).unwrap());
         assert!(!policy.is_after(&[1, 6, 90], &[0, 6, 90]).unwrap());
