@@ -165,7 +165,7 @@ impl ProfilerReaction {
         let mut gate = activation.gate();
         let samples = self.samples.clone();
         let component = self.descriptor.id().to_string();
-        let interval = Duration::from_secs(self.config.report_interval_secs);
+        let interval = Duration::from_millis(self.config.report_interval_ms);
         activation.spawn(async move {
             let mut reports = tokio::time::interval(interval);
             reports.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

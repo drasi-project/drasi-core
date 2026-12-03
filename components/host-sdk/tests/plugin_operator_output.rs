@@ -161,7 +161,7 @@ async fn loaded_log_reaction_default_output_reaches_the_host_logger() -> Result<
 #[tokio::test(flavor = "current_thread")]
 async fn loaded_profiler_reports_reach_the_host_logger() -> Result<()> {
     let plugin = library("drasi-reaction-profiler")?;
-    let mut reaction = create(&plugin, json!({"reportIntervalSecs": 1}))?;
+    let mut reaction = create(&plugin, json!({"reportIntervalMs": 1000}))?;
     reaction.initialize(&hooks::initialize_ctx()).await?;
     reaction.start(&hooks::start_ctx()).await?;
     let report = tokio::time::timeout(Duration::from_secs(10), async {

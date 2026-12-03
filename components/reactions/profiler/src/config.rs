@@ -11,8 +11,8 @@ fn window_size() -> usize {
     1000
 }
 
-fn report_interval_secs() -> u64 {
-    60
+fn report_interval_ms() -> u64 {
+    60_000
 }
 
 pub(crate) fn configuration_definition() -> drasi_plugin_sdk::config::Schema {
@@ -27,12 +27,12 @@ pub(crate) fn configuration_definition() -> drasi_plugin_sdk::config::Schema {
         .default(window_size())
         .minimum(1),
         Field::new(
-            "reportIntervalSecs",
+            "reportIntervalMs",
             Integer,
             false,
-            "Positive interval between profiling reports.",
+            "Positive interval between profiling reports, in milliseconds.",
         )
-        .default(report_interval_secs())
+        .default(report_interval_ms())
         .minimum(1),
         Field::on_permanent_failure(),
     ])
@@ -45,9 +45,9 @@ pub struct ProfilerReactionConfig {
     /// Number of samples the statistics cover (`windowSize`).
     #[serde(default = "window_size")]
     pub window_size: usize,
-    /// Seconds between reports (`reportIntervalSecs`); positive.
-    #[serde(default = "report_interval_secs")]
-    pub report_interval_secs: u64,
+    /// Milliseconds between reports (`reportIntervalMs`); positive.
+    #[serde(default = "report_interval_ms")]
+    pub report_interval_ms: u64,
     /// What the graph does with an input that failed permanently.
     #[serde(default)]
     pub on_permanent_failure: PermanentFailurePolicy,
@@ -57,7 +57,7 @@ impl Default for ProfilerReactionConfig {
     fn default() -> Self {
         Self {
             window_size: window_size(),
-            report_interval_secs: report_interval_secs(),
+            report_interval_ms: report_interval_ms(),
             on_permanent_failure: PermanentFailurePolicy::default(),
         }
     }
@@ -69,14 +69,29 @@ impl ProfilerReactionConfig {
     /// # Errors
     ///
     /// Returns an error for an unknown key, a wrong type, or a zero
-    /// `windowSize` or `reportIntervalSecs`.
+    /// `windowSize` or `reportIntervalMs`.
     pub fn parse(value: serde_json::Value) -> Result<Self> {
         let config: Self = serde_json::from_value(value)?;
         ensure!(config.window_size > 0, "windowSize must be positive");
         ensure!(
-            config.report_interval_secs > 0,
-            "reportIntervalSecs must be positive"
+            config.report_interval_ms > 0,
+            "reportIntervalMs must be positive"
         );
         Ok(config)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ProfilerReactionConfig;
+    use serde_json::json;
+
+    #[test]
+    fn report_interval_is_in_milliseconds() {
+        let config = ProfilerReactionConfig::parse(json!({"reportIntervalMs": 250})).unwrap();
+        assert_eq!(config.report_interval_ms, 250);
+        assert_eq!(ProfilerReactionConfig::default().report_interval_ms, 60_000);
+        assert!(ProfilerReactionConfig::parse(json!({"reportIntervalSecs": 1})).is_err());
+        assert!(ProfilerReactionConfig::parse(json!({"reportIntervalMs": 0})).is_err());
     }
 }
