@@ -14,7 +14,7 @@ pub struct QueryBeginReply {
     pub context: Vec<u8>,
 }
 
-pub(crate) struct QueryClient(abi::telemetry::HostQueryTelemetryV4);
+pub(crate) struct QueryClient(abi::telemetry::HostQueryTelemetry);
 // Only the host dereferences context; the negotiated callbacks are thread-safe.
 unsafe impl Send for QueryClient {}
 unsafe impl Sync for QueryClient {}
@@ -37,13 +37,11 @@ fn invalid(error: impl std::fmt::Display) -> TelemetryError {
 
 impl QueryClient {
     pub(crate) unsafe fn new(
-        raw: *const abi::telemetry::HostQueryTelemetryV4,
+        raw: *const abi::telemetry::HostQueryTelemetry,
     ) -> anyhow::Result<Arc<Self>> {
         let table = *unsafe { transport::checked_table(raw)? };
         anyhow::ensure!(
-            table.version == abi::telemetry::VERSION_V4
-                && table.reserved == 0
-                && !table.context.is_null()
+            !table.context.is_null()
                 && table.retain.is_some()
                 && table.release.is_some()
                 && table.begin.is_some()
@@ -229,10 +227,8 @@ mod tests {
     #[test]
     fn query_host_table_requires_exact_complete_versioned_callbacks() {
         let mut context = 0u8;
-        let valid = abi::telemetry::HostQueryTelemetryV4 {
-            header: abi::Header::new::<abi::telemetry::HostQueryTelemetryV4>(),
-            version: abi::telemetry::VERSION_V4,
-            reserved: 0,
+        let valid = abi::telemetry::HostQueryTelemetry {
+            header: abi::Header::new::<abi::telemetry::HostQueryTelemetry>(),
             context: (&mut context as *mut u8).cast(),
             retain: Some(retain),
             release: Some(release),
@@ -246,8 +242,8 @@ mod tests {
             let mut invalid = valid;
             match fault {
                 0 => invalid.header.size += 1,
-                1 => invalid.version += 1,
-                2 => invalid.reserved = 1,
+                1 => invalid.header.major += 1,
+                2 => invalid.header.minor += 1,
                 3 => invalid.context = std::ptr::null_mut(),
                 4 => invalid.retain = None,
                 5 => invalid.release = None,

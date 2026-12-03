@@ -252,9 +252,9 @@ pub(super) struct RemoteComponent {
     _plugin: Arc<PluginOwner>,
     pub(super) control: Mutex<ControlBinding>,
     stopping: AtomicBool,
-    telemetry: Option<abi::telemetry::PluginTelemetryV1>,
+    telemetry: Option<abi::telemetry::PluginTelemetry>,
     context_enabled: bool,
-    timing: std::sync::OnceLock<Option<abi::telemetry::PluginTelemetryV3>>,
+    timing: std::sync::OnceLock<Option<abi::telemetry::PluginTelemetry>>,
     timing_gap_reported: AtomicBool,
     timing_resolver: Mutex<Option<Arc<super::timing::HostBridge>>>,
     has_timing_resolver: AtomicBool,
@@ -274,7 +274,7 @@ impl RemoteComponent {
     unsafe fn new(
         raw: abi::ComponentHandle,
         plugin: Arc<PluginOwner>,
-        telemetry: Option<abi::telemetry::PluginTelemetryV1>,
+        telemetry: Option<abi::telemetry::PluginTelemetry>,
         context_enabled: bool,
     ) -> anyhow::Result<Self> {
         let table = unsafe { checked_table(raw.vtable)? };
@@ -361,7 +361,7 @@ impl RemoteComponent {
 
     pub(super) fn begin_delivery_reaction(
         &self,
-        extension: abi::delivery_reaction::PluginDeliveryReactionV1,
+        extension: abi::delivery_reaction::PluginDeliveryReaction,
         code: u32,
         input: &[u8],
         contexts: &[ExecutionContext],
@@ -476,7 +476,7 @@ impl RemoteComponent {
             let table = timing.table();
             let mut operation = abi::OperationHandle::null();
             unsafe {
-                take_status(extension.begin.expect("validated")(
+                take_status(extension.begin_timing.expect("validated")(
                     self.raw.state,
                     code,
                     abi::BorrowedBytes::new(&encoded),
@@ -670,7 +670,7 @@ pub struct PluginComponentProxy {
     construction_scope: Option<drasi_plugin_sdk::wire::Scope>,
     bindings: SourceBindings,
     input_bindings: Vec<InputBinding>,
-    batching: Option<abi::batching::PluginBatchingV1>,
+    batching: Option<abi::batching::PluginBatching>,
     output_snapshots: Option<super::output_snapshots::OutputSnapshotsBinding>,
     processing: Option<super::processing::ProcessingBinding>,
     bootstrap: Option<Box<super::bootstrap_consumer::BootstrapBinding>>,
@@ -711,7 +711,7 @@ pub struct PluginComponentProxy {
     update: tokio::sync::Mutex<Option<updates::UpdateState>>,
     /// Present only when the plugin exports management and this component's
     /// metadata declares it.
-    management: Option<abi::management::PluginManagementV1>,
+    management: Option<abi::management::PluginManagement>,
     /// The latest live assessment, whose fingerprint an accepted apply repeats.
     assessment: Mutex<Option<(drasi_plugin_sdk::wire::UpdateRequest, Assessment)>>,
 }
@@ -769,13 +769,13 @@ pub(super) struct SourceBindings {
 pub(super) struct BoundProgress {
     pub(super) owner: Arc<QuerySourceProgress>,
     pub(super) binding: super::progress::ProgressBinding,
-    pub(super) extension: abi::recovery::PluginRecoveryV1,
+    pub(super) extension: abi::recovery::PluginRecovery,
     pub(super) retention: Option<drasi_core::interface::StorageDurability>,
 }
 
 /// The producer's exported ordering rule, read once at construction.
 pub(super) struct BoundPositionPolicy {
-    pub(super) extension: abi::position_policy::PluginPositionPolicyV1,
+    pub(super) extension: abi::position_policy::PluginPositionPolicy,
     pub(super) policy: Option<Arc<InputPositionPolicy>>,
 }
 
@@ -934,7 +934,7 @@ mod position_policy_tests {
 impl PluginComponentProxy {
     pub(super) fn with_timing_extension(
         self,
-        extension: Option<abi::telemetry::PluginTelemetryV3>,
+        extension: Option<abi::telemetry::PluginTelemetry>,
     ) -> Self {
         self.inner
             .timing
@@ -951,7 +951,7 @@ impl PluginComponentProxy {
         schemas: Vec<Arc<Schema>>,
         plugin: Arc<PluginOwner>,
         bindings: SourceBindings,
-        telemetry: Option<abi::telemetry::PluginTelemetryV1>,
+        telemetry: Option<abi::telemetry::PluginTelemetry>,
         context_enabled: bool,
     ) -> anyhow::Result<Self> {
         let inner =
@@ -982,10 +982,6 @@ impl PluginComponentProxy {
             };
             let recovery: drasi_plugin_sdk::__host::progress::InstanceRecovery =
                 drasi_plugin_sdk::__host::progress::decode(&bytes)?;
-            anyhow::ensure!(
-                recovery.version == abi::recovery::VERSION,
-                "unsupported source recovery declaration"
-            );
             progress.retention = recovery.retention;
         }
         if let Some(binding) = &mut bindings.position_policy {
@@ -996,11 +992,7 @@ impl PluginComponentProxy {
             };
             let declaration: drasi_plugin_sdk::input_position::PositionPolicyDeclaration =
                 drasi_plugin_sdk::input_position::decode(&bytes)?;
-            anyhow::ensure!(
-                declaration.version == abi::position_policy::VERSION,
-                "unsupported position policy declaration"
-            );
-            let mut raw = abi::position_policy::InputPositionPolicyV1::null();
+            let mut raw = abi::position_policy::InputPositionPolicy::null();
             unsafe {
                 take_status(binding.extension.position_policy.expect("validated")(
                     inner.raw.state,
@@ -1106,7 +1098,7 @@ impl PluginComponentProxy {
 
     pub(super) fn with_source_schema(
         mut self,
-        extension: Option<abi::source_schema::PluginSourceSchemaV1>,
+        extension: Option<abi::source_schema::PluginSourceSchema>,
     ) -> anyhow::Result<Self> {
         self.source_schema = extension
             .map(|extension| {
@@ -1124,8 +1116,8 @@ impl PluginComponentProxy {
     /// factory metadata declares output reads.
     pub(super) fn with_output_reads(
         mut self,
-        extension: Option<abi::output_reads::PluginOutputReadsV2>,
-        follow: Option<abi::output_follow::PluginOutputFollowV2>,
+        extension: Option<abi::output_reads::PluginOutputReads>,
+        follow: Option<abi::output_follow::PluginOutputFollow>,
     ) -> anyhow::Result<Self> {
         self.output_reads = super::output_reads::PluginOutputReads::bind(
             extension,
@@ -1219,7 +1211,7 @@ impl PluginComponentProxy {
     }
     pub(super) fn with_management(
         mut self,
-        extension: Option<abi::management::PluginManagementV1>,
+        extension: Option<abi::management::PluginManagement>,
     ) -> anyhow::Result<Self> {
         if !self.metadata.capabilities.management {
             return Ok(self);
@@ -1228,12 +1220,9 @@ impl PluginComponentProxy {
             extension.context("component declares management without the negotiated extension")?;
         extension
             .header
-            .validate::<abi::management::PluginManagementV1>()?;
+            .validate::<abi::management::PluginManagement>()?;
         anyhow::ensure!(
-            extension.version == abi::management::VERSION
-                && extension.reserved == 0
-                && extension.assess.is_some()
-                && extension.apply.is_some(),
+            extension.assess.is_some() && extension.apply.is_some(),
             "invalid management extension"
         );
         self.management = Some(extension);
@@ -1297,16 +1286,13 @@ impl PluginComponentProxy {
     }
     pub(super) fn with_batching(
         mut self,
-        extension: abi::batching::PluginBatchingV1,
+        extension: abi::batching::PluginBatching,
     ) -> anyhow::Result<Self> {
         extension
             .header
-            .validate::<abi::batching::PluginBatchingV1>()?;
+            .validate::<abi::batching::PluginBatching>()?;
         anyhow::ensure!(
-            extension.version == abi::batching::VERSION
-                && extension.reserved == 0
-                && extension.policy.is_some()
-                && self.metadata.role == ComponentRole::Reaction,
+            extension.policy.is_some() && self.metadata.role == ComponentRole::Reaction,
             "invalid reaction batching extension"
         );
         self.batching = Some(extension);

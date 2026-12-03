@@ -45,19 +45,19 @@ pub type PluginBootstrapFactories = std::collections::BTreeMap<
 >;
 
 pub struct PluginBootstrapFactory {
-    telemetry: Option<abi::telemetry::PluginTelemetryV2>,
+    telemetry: Option<abi::telemetry::PluginTelemetry>,
     metadata: BootstrapFactoryMetadata,
     index: u32,
-    extension: PluginBootstrapV1,
+    extension: PluginBootstrap,
     plugin: Arc<PluginOwner>,
     codec: Arc<BinaryEnvelopeCodec>,
-    coordination: Option<abi::bootstrap_coordination::PluginBootstrapCoordinationV1>,
+    coordination: Option<abi::bootstrap_coordination::PluginBootstrapCoordination>,
 }
 impl PluginBootstrapFactory {
     pub(super) fn new(
         metadata: BootstrapFactoryMetadata,
         index: u32,
-        extension: PluginBootstrapV1,
+        extension: PluginBootstrap,
         plugin: Arc<PluginOwner>,
         codec: Arc<BinaryEnvelopeCodec>,
     ) -> Self {
@@ -78,7 +78,7 @@ impl PluginBootstrapFactory {
     /// a paired factory is created through it.
     pub(super) fn with_coordination(
         mut self,
-        extension: Option<abi::bootstrap_coordination::PluginBootstrapCoordinationV1>,
+        extension: Option<abi::bootstrap_coordination::PluginBootstrapCoordination>,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
             self.metadata.pairing.is_none() || extension.is_some(),
@@ -87,11 +87,12 @@ impl PluginBootstrapFactory {
         self.coordination = extension.filter(|_| self.metadata.pairing.is_some());
         Ok(self)
     }
-    pub(super) fn with_telemetry(
-        mut self,
-        telemetry: Option<abi::telemetry::PluginTelemetryV2>,
-    ) -> Self {
-        self.telemetry = telemetry;
+    /// Bind the shared telemetry scope when the library's table advertises
+    /// spans, logs or metrics.
+    pub(super) fn with_telemetry(mut self, telemetry: abi::telemetry::PluginTelemetry) -> Self {
+        use abi::telemetry::{LOGS, METRICS, SPANS};
+        self.telemetry =
+            (telemetry.capabilities & (SPANS | LOGS | METRICS) != 0).then_some(telemetry);
         self
     }
 
@@ -378,7 +379,7 @@ impl Remote {
         &self,
         code: u32,
         generation: u64,
-        state: Option<&BootstrapStateV1>,
+        state: Option<&abi::bootstrap::BootstrapState>,
     ) -> anyhow::Result<OperationFuture> {
         anyhow::ensure!(
             self.lifecycle.load(Ordering::Acquire) != RETIRED,
@@ -454,10 +455,9 @@ impl Remote {
             let mut requests = RequestScope::new(READ_STATE..=WRITE_STATE, MAX_CONTROL_BYTES);
             let operation = {
                 let durability = wire::encode(&state.durability())?;
-                let table = BootstrapStateV1 {
-                    header: abi::Header::new::<BootstrapStateV1>(),
+                let table = abi::bootstrap::BootstrapState {
+                    header: abi::Header::new::<abi::bootstrap::BootstrapState>(),
                     durability: abi::BorrowedBytes::new(&durability),
-                    reserved: 0,
                     requests: requests.table(),
                 };
                 self.begin(code, 0, Some(&table))?

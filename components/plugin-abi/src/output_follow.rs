@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Optional per-output coherent snapshot plus bounded live tail. It is separate
+//! Per-output coherent snapshot plus bounded live tail. It is separate
 //! from `output_reads` only because a lease has its own handle: it exists as soon
 //! as it is requested, serves any number of independent, cancellable `next`
 //! operations and is released exactly once by its holder, which synchronously
@@ -12,8 +12,6 @@
 
 use crate::*;
 
-pub const VERSION: u32 = 2;
-
 /// Leases that may exist at once across one component's providers.
 pub const MAX_LEASES: usize = 16;
 /// Encoded `begin` limits and `next` requests.
@@ -21,10 +19,8 @@ pub const MAX_REQUEST_BYTES: usize = 1024;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct PluginOutputFollowV2 {
+pub struct PluginOutputFollow {
     pub header: Header,
-    pub version: u32,
-    pub reserved: u32,
     /// Opens a provider handle for a declared output port of a component created
     /// by the base factory. The port must be declared in factory metadata
     /// (`output_follows`) and registered by the constructed component. Opening
@@ -34,10 +30,10 @@ pub struct PluginOutputFollowV2 {
     >,
 }
 
-impl crate::Extension for PluginOutputFollowV2 {
-    const NAME: &'static str = "output-follow";
+impl crate::Extension for PluginOutputFollow {
+    const NAME: &'static str = "output follow";
     fn is_well_formed(&self) -> bool {
-        self.version == VERSION && self.reserved == 0 && self.open.is_some()
+        self.open.is_some()
     }
 }
 
@@ -119,14 +115,14 @@ mod tests {
     #[test]
     fn follow_extension_preserves_base_and_read_layouts() {
         let pointer = size_of::<usize>();
-        assert_eq!(size_of::<PluginOutputFollowV2>(), 24 + pointer);
+        assert_eq!(size_of::<PluginOutputFollow>(), 16 + pointer);
         assert_eq!(size_of::<OutputFollowProviderHandle>(), 2 * pointer);
         assert_eq!(size_of::<OutputFollowProviderVtable>(), 16 + 2 * pointer);
         assert_eq!(size_of::<OutputFollowLeaseHandle>(), 2 * pointer);
         assert_eq!(size_of::<OutputFollowLeaseVtable>(), 16 + 3 * pointer);
         assert_eq!(
-            size_of::<crate::output_reads::PluginOutputReadsV2>(),
-            24 + pointer
+            size_of::<crate::output_reads::PluginOutputReads>(),
+            16 + pointer
         );
         assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * pointer);
         assert_eq!(ABI_VERSION, "0.1.0");

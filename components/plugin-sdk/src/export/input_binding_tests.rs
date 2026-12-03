@@ -188,7 +188,7 @@ fn raw_component(factory: TestFactory) -> anyhow::Result<RawComponent> {
         let status = (*factory.vtable).create.expect("create")(
             factory.state,
             BorrowedBytes::new(&request),
-            &abi::services::ServiceBindingsV1::none(),
+            &abi::services::ServiceBindings::none(),
             &mut component,
         );
         (*factory.vtable).release.expect("factory release")(factory.state);

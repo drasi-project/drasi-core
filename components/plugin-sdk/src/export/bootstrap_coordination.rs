@@ -18,10 +18,8 @@ use std::{
     task::{Context, Poll},
 };
 
-pub(super) static EXTENSION: PluginBootstrapCoordinationV1 = PluginBootstrapCoordinationV1 {
-    header: Header::new::<PluginBootstrapCoordinationV1>(),
-    version: VERSION,
-    reserved: 0,
+pub(super) static EXTENSION: PluginBootstrapCoordination = PluginBootstrapCoordination {
+    header: Header::new::<PluginBootstrapCoordination>(),
     bootstrap_factory: Some(bootstrap_factory),
     create: Some(create),
     create_bootstrap: Some(create_bootstrap),
@@ -98,7 +96,7 @@ impl Coordinator {
     unsafe fn member(
         &self,
         query: &ComponentId,
-        progress: *const abi::recovery::SourceProgressV1,
+        progress: *const abi::recovery::SourceProgress,
     ) -> Result<SourceProgressView, Failure> {
         let SourceBootstrapProgress::Single(reader) = &self.progress;
         if reader.component_id() == query {
@@ -312,7 +310,7 @@ unsafe extern "C" fn bootstrap_factory(raw: *mut c_void, index: u32) -> Reply {
 }
 
 unsafe fn progress(
-    raw: *const BootstrapProgressV1,
+    raw: *const BootstrapProgress,
     request: &CreateRequest,
 ) -> anyhow::Result<SourceBootstrapProgress> {
     let raw = unsafe { transport::checked_table(raw)? };
@@ -335,7 +333,7 @@ unsafe fn progress(
 unsafe extern "C" fn create(
     raw: *mut c_void,
     input: BorrowedBytes,
-    readers: *const BootstrapProgressV1,
+    readers: *const BootstrapProgress,
     out: *mut BootstrapCoordinatorHandle,
 ) -> Status {
     transport::status_boundary(|| {
@@ -489,7 +487,7 @@ unsafe extern "C" fn describe(raw: *mut c_void) -> Reply {
 unsafe extern "C" fn open(
     raw: *mut c_void,
     query: BorrowedBytes,
-    progress: *const abi::recovery::SourceProgressV1,
+    progress: *const abi::recovery::SourceProgress,
     out: *mut abi::bootstrap::BootstrapHandle,
 ) -> Status {
     transport::status_boundary(|| {
@@ -609,7 +607,7 @@ unsafe extern "C" fn create_bootstrap(
     raw: *mut c_void,
     index: u32,
     input: BorrowedBytes,
-    source: *const SourceBootstrapV1,
+    source: *const SourceBootstrap,
     out: *mut abi::bootstrap::BootstrapHandle,
 ) -> Status {
     transport::status_boundary(|| {

@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Host-owned durable key-value state of one constructed component, bound in
-//! `ServiceBindingsV1::state` when the factory declares the service.
+//! `ServiceBindings::state` when the factory declares the service.
 //!
 //! Requests carry MessagePack and complete as operations. `GET` takes a key
 //! and answers `Result<Option<bytes>, StateFailure>`; `KEYS` takes nothing and
@@ -22,7 +22,7 @@ pub const COMMIT: u32 = 3;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct ComponentStateV1 {
+pub struct ComponentState {
     pub header: Header,
     pub context: *mut c_void,
     pub retain: Option<unsafe extern "C" fn(*mut c_void)>,
@@ -40,9 +40,9 @@ mod tests {
 
     #[test]
     fn component_state_service_has_a_frozen_layout() {
-        assert_eq!(size_of::<ComponentStateV1>(), 16 + 4 * size_of::<usize>());
-        Header::new::<ComponentStateV1>()
-            .validate::<ComponentStateV1>()
+        assert_eq!(size_of::<ComponentState>(), 16 + 4 * size_of::<usize>());
+        Header::new::<ComponentState>()
+            .validate::<ComponentState>()
             .unwrap();
         assert_eq!(crate::ABI_VERSION, "0.1.0");
     }

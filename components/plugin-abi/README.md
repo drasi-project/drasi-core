@@ -5,7 +5,7 @@ The ABI version is **0.1.0**, independent of crate releases and of the
 Source/Reaction/Bootstrap SDK ABI **0.19.0**.
 Its two symbols are
 `drasi_plugin_metadata` and `drasi_plugin_entry`.
-The optional extensions are listed once, with their symbols and table types, in
+The extension tables are listed once, with their symbols and table types, in
 `extensions!`: the plugin SDK generates its exported entry points from that list
 and the Host its symbol resolution and validation (each table implements
 `Extension::is_well_formed`).
@@ -91,8 +91,8 @@ to assess is an error, never an implicit Replace. Boundaries are stored as
 `capabilities.update_modes` `InPlace`, `Restart` and `Recreate`; empty means no
 update support.
 
-`drasi_plugin_management_v1` is an optional extension
-(`PluginManagementV1`) declared exactly when `capabilities.management` is set,
+`drasi_plugin_management` is the management table
+(`PluginManagement`), used exactly when `capabilities.management` is set,
 which is required when `update_modes` names Pause or Stop. Its synchronous,
 side-effect-free `assess` uses the same JSON request/response with live instance
 facts and fails `BUSY` while another operation is active, or `UNSUPPORTED` so the
@@ -136,9 +136,9 @@ bootstrap coordination, activation credentials) must be present then, or the
 library is refused before its entry runs.
 
 `FactoryVtable::create` is the single constructor. Its non-null
-`services::ServiceBindingsV1` table carries every Host service bound to this
+`services::ServiceBindings` table carries every Host service bound to this
 construction: `admission`, `source_progress`,
-`output_snapshots`, `processing` (a `ScheduledProcessingV1` prefix when
+`output_snapshots`, `processing` (a `ScheduledProcessing` prefix when
 scheduling is declared), the source's retained `coordinator`, and a nonzero
 `delivery_reaction` when Host-owned delivery is bound. Null means unbound. The producer
 refuses an undeclared binding and a missing required one (indexed processing,
@@ -147,7 +147,7 @@ the producer retains what it keeps.
 
 ### Source admission
 
-`SourceAdmissionV1` contains a producer-owned,
+`SourceAdmission` contains a producer-owned,
 revocable context with retain/release, bounded caller-polled requests, immutable
 identity description and synchronous failure reporting. Plugins copy and retain
 the table before returning from creation. All data crosses as bounded
@@ -166,15 +166,15 @@ and commits into its actual outgoing QoS channel. Replacement revokes retained
 capabilities before releasing the remote component. There is no unrestricted
 store, transaction owner or commit method in this interface.
 
-## Recovery, version 1
+## Recovery
 
-`drasi_plugin_recovery_v1` is required when a factory declares
-`source_progress`. The bound `SourceProgressV1` arrives in `ServiceBindingsV1`;
-`PluginRecoveryV1` only inspects the immutable instance retention declaration. That declaration is not proof of a
+`drasi_plugin_recovery` serves factories that declare `source_progress`.
+The bound `SourceProgress` arrives in `ServiceBindings`;
+`PluginRecovery` only inspects the immutable instance retention declaration. That declaration is not proof of a
 transaction owner; the host retains and validates its actual local resource.
 
-`SourceProgressV1` offers retain/release, bounded identity/snapshot reads and owned
-`ProgressSubscriptionV1` handles. Subscriptions have release, snapshot and
+`SourceProgress` offers retain/release, bounded identity/snapshot reads and owned
+`ProgressSubscription` handles. Subscriptions have release, snapshot and
 caller-polled wait operations. Frames are at most 1 MiB and 4,096 combined
 checkpoint/transport entries; a binding permits 16 subscriptions, each with one
 active wait. Reads mark only the encoded observation; cancellation never consumes
@@ -183,13 +183,11 @@ There is no storage I/O, forwarding worker, writable progress object or commit
 operation. Admission and separate replay progress are contradictory declarations.
 An extension without base entry points is malformed, not a legacy fallback.
 
-## Position policy, version 1
+## Position policy
 
-`drasi_plugin_position_policy_v1` is optional and needs no
-manifest declaration; the Host validates the table whenever a library exports
-it. `PluginPositionPolicyV1::inspect` returns the instance's immutable
+`drasi_plugin_position_policy` needs no manifest declaration. `PluginPositionPolicy::inspect` returns the instance's immutable
 declaration (whether it has a policy), and `position_policy` returns a borrowed
-`InputPositionPolicyV1`, or a null table when there is none. Its
+`InputPositionPolicy`, or a null table when there is none. Its
 producer-retained immutable context describes a validated checkpoint key and
 compares event/handled positions, each at most 65,536 bytes. The callback returns
 one MessagePack boolean; invalid positions and comparison failures/panics remain
@@ -198,9 +196,9 @@ remain available while data processing is pending. The graph owns installation
 and revocation; a retained immutable comparator can outlive the component handle.
 Absence is valid and does not imply any generic ordering.
 
-## Optional bootstrap and delivery-reaction services, version 1
+## Optional bootstrap and delivery-reaction services
 
-`drasi_plugin_bootstrap_v1` negotiates bootstrap factories,
+`drasi_plugin_bootstrap` negotiates bootstrap factories,
 bounded snapshot streaming and borrowed initialization-state calls. The Host
 publishes each bootstrap factory as a graph component with the
 `BootstrapProvider` role; a provider instance serves one bootstrap session for
@@ -208,7 +206,7 @@ the consumer named by the session request. Preparation,
 snapshot polling, completion and stop retain their provider/generation ownership.
 The query owns the final state/watermark commit; a stream end is not that commit.
 
-`drasi_plugin_delivery_reaction_v1` is required when a factory declares
+`drasi_plugin_delivery_reaction` serves factories that declare
 `delivery_reaction` (external or transactional mode). Construction goes through the
 single create entry with `delivery_reaction` set; the extension carries inspection,
 batch/operation calls and batch release.
@@ -221,13 +219,13 @@ failure status whose JSON carries the reaction's delivery-failure class (`delive
 transient with an optional retry-after, or permanent), never an empty success
 response.
 
-`drasi_plugin_logging_v1` (optional, `logging::HostLoggerV1`) is
+`drasi_plugin_logging` (optional, `logging::HostLogger`) is
 called once by the host right after loading a library. The plugin SDK installs
 a `log` logger that forwards each enabled record (level, target, message) to
 the host's callback, so a loaded library's diagnostics reach the host's logger.
 The table carries the host's level at load time; it is host-owned and valid for
 the process lifetime. On success the plugin writes its own
-`logging::PluginLoggerV1` (plugin-owned, process lifetime) to the second
+`logging::PluginLogger` (plugin-owned, process lifetime) to the second
 argument; its `set_max_level` changes the library's level after load and
 refuses an unknown level code. Both tables carry `logging::VERSION`.
 
@@ -235,20 +233,18 @@ Both extensions leave base tables, strict metadata, ABI 0.1 and wire 1 unchanged
 Only negotiated, bound factories may use them; missing services never imply
 recovery guarantees. See the SDK's authoring and lifecycle contracts.
 
-## Optional output reads and follow, version 2
+## Output reads and follow
 
-`drasi_plugin_output_reads_v2` and
-`drasi_plugin_output_follow_v2` are independent extensions; base ABI
-0.2, wire 1 and every other table are unchanged. A factory declares the output
-ports it serves in manifest `capabilities.output_snapshots`, `output_replays` and
-`output_follows` (empty lists are omitted); the Host requires the matching
-extension exactly then.
+`drasi_plugin_output_reads` and
+`drasi_plugin_output_follow` are independent tables. A factory declares the
+output ports it serves in manifest `capabilities.output_snapshots`,
+`output_replays` and `output_follows` (empty lists are omitted).
 
-`PluginOutputReadsV2::open` returns one producer-owned `OutputReadHandle` per
+`PluginOutputReads::open` returns one producer-owned `OutputReadHandle` per
 declared (port, capability), with `request(op, input)` returning an ordinary
 operation (`SNAPSHOT`, `COMMITTED_HEAD`, `REPLAY_AFTER`). The handle's `transfer`
 callback opens an independently owned, activation-fenced paged transfer for a
-large immutable snapshot/replay observation. `PluginOutputFollowV2::open`
+large immutable snapshot/replay observation. `PluginOutputFollow::open`
 returns a provider handle whose `begin(limits)` writes a **lease handle** and the
 operation that opens it; the lease has its own `next(ack)` operations and a
 synchronous `release`. Replies are bounded MessagePack: 16 MiB, 16,384 snapshot

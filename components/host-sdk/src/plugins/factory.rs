@@ -75,10 +75,15 @@ fn runtime_descriptor(metadata: &FactoryMetadata) -> FactoryDescriptor {
 pub(super) mod recovery_tests;
 
 pub struct PluginComponentFactory {
-    telemetry: Option<abi::telemetry::PluginTelemetryV1>,
-    telemetry_v2: Option<abi::telemetry::PluginTelemetryV2>,
-    telemetry_v3: Option<abi::telemetry::PluginTelemetryV3>,
-    telemetry_v4: Option<abi::telemetry::PluginTelemetryV4>,
+    /// The telemetry table: execution-context operations.
+    telemetry: Option<abi::telemetry::PluginTelemetry>,
+    /// The table when it advertises spans, logs or metrics (the shared scope).
+    shared_telemetry: Option<abi::telemetry::PluginTelemetry>,
+    /// The table when it advertises handled-time timing.
+    timing_telemetry: Option<abi::telemetry::PluginTelemetry>,
+    /// The table when it advertises query observations and this factory
+    /// supports query instrumentation.
+    query_telemetry: Option<abi::telemetry::PluginTelemetry>,
     pub(super) query_authoring: std::sync::Mutex<Option<std::sync::Weak<dyn ComponentFactory>>>,
     metadata: FactoryMetadata,
     configuration_details: Option<drasi_plugin_sdk::config::PublishedDetails>,
@@ -99,17 +104,17 @@ unsafe impl Sync for PluginComponentFactory {}
 /// exports it.
 #[derive(Clone, Copy, Default)]
 pub(super) struct FactoryExtensions {
-    pub(super) recovery: Option<abi::recovery::PluginRecoveryV1>,
-    pub(super) position_policy: Option<abi::position_policy::PluginPositionPolicyV1>,
-    pub(super) delivery_reaction: Option<abi::delivery_reaction::PluginDeliveryReactionV1>,
-    pub(super) batching: Option<abi::batching::PluginBatchingV1>,
-    pub(super) coordination: Option<abi::bootstrap_coordination::PluginBootstrapCoordinationV1>,
+    pub(super) recovery: Option<abi::recovery::PluginRecovery>,
+    pub(super) position_policy: Option<abi::position_policy::PluginPositionPolicy>,
+    pub(super) delivery_reaction: Option<abi::delivery_reaction::PluginDeliveryReaction>,
+    pub(super) batching: Option<abi::batching::PluginBatching>,
+    pub(super) coordination: Option<abi::bootstrap_coordination::PluginBootstrapCoordination>,
     pub(super) activation_credentials:
-        Option<abi::activation_credentials::PluginActivationCredentialsV1>,
-    pub(super) source_schema: Option<abi::source_schema::PluginSourceSchemaV1>,
-    pub(super) output_reads: Option<abi::output_reads::PluginOutputReadsV2>,
-    pub(super) output_follow: Option<abi::output_follow::PluginOutputFollowV2>,
-    pub(super) management: Option<abi::management::PluginManagementV1>,
+        Option<abi::activation_credentials::PluginActivationCredentials>,
+    pub(super) source_schema: Option<abi::source_schema::PluginSourceSchema>,
+    pub(super) output_reads: Option<abi::output_reads::PluginOutputReads>,
+    pub(super) output_follow: Option<abi::output_follow::PluginOutputFollow>,
+    pub(super) management: Option<abi::management::PluginManagement>,
 }
 
 #[derive(Default)]
@@ -276,9 +281,9 @@ impl PluginComponentFactory {
             .transpose()?;
         Ok(Self {
             telemetry: None,
-            telemetry_v2: None,
-            telemetry_v3: None,
-            telemetry_v4: None,
+            shared_telemetry: None,
+            timing_telemetry: None,
+            query_telemetry: None,
             query_authoring: std::sync::Mutex::new(None),
             descriptor,
             port_formats,
@@ -294,69 +299,54 @@ impl PluginComponentFactory {
     pub fn metadata(&self) -> &FactoryMetadata {
         &self.metadata
     }
+    /// Bind the library's telemetry table for the telemetry its
+    /// capabilities advertise, and its query instrumentation when this
+    /// factory supports it.
     pub(super) fn with_telemetry(
         mut self,
-        extension: Option<abi::telemetry::PluginTelemetryV1>,
-    ) -> Self {
-        self.telemetry = extension;
-        self
+        table: abi::telemetry::PluginTelemetry,
+    ) -> anyhow::Result<Self> {
+        use abi::telemetry::{HANDLED_TIMING, LOGS, METRICS, QUERY_OBSERVATIONS, SPANS};
+        self.telemetry = Some(table);
+        self.shared_telemetry =
+            (table.capabilities & (SPANS | LOGS | METRICS) != 0).then_some(table);
+        self.timing_telemetry = (table.capabilities & HANDLED_TIMING != 0).then_some(table);
+        if table.capabilities & QUERY_OBSERVATIONS == 0 {
+            return Ok(self);
+        }
+        let mut supported = u32::MAX;
+        unsafe {
+            take_status(table.supports_query_factory.expect("validated")(
+                self.raw.state,
+                &mut supported,
+            ))?
+        };
+        anyhow::ensure!(supported <= 1, "invalid query instrumentation capability");
+        if supported == 1 {
+            anyhow::ensure!(
+                self.metadata.role == ComponentRole::Transformer
+                    && self.metadata.semantic_kind() == ComponentSemanticKind::Query,
+                "query instrumentation requires a semantic query transformer"
+            );
+            self.query_telemetry = Some(table);
+        }
+        Ok(self)
     }
 
     pub fn supports_execution_context(&self) -> bool {
         self.telemetry.is_some()
     }
-    pub(super) fn with_telemetry_v2(
-        mut self,
-        extension: Option<abi::telemetry::PluginTelemetryV2>,
-    ) -> Self {
-        self.telemetry_v2 = extension;
-        self
-    }
-    pub(super) fn with_telemetry_v3(
-        mut self,
-        extension: Option<abi::telemetry::PluginTelemetryV3>,
-    ) -> Self {
-        self.telemetry_v3 = extension;
-        self
-    }
 
+    /// The telemetry this factory's components produce; query observations
+    /// only when the factory supports query instrumentation.
     pub fn telemetry_capabilities(&self) -> u32 {
-        let capabilities = self.telemetry_v2.map_or_else(
-            || {
-                if self.telemetry.is_some() {
-                    abi::telemetry::CONTEXT
-                } else {
-                    0
-                }
-            },
-            |extension| extension.capabilities,
-        );
-        capabilities | self.telemetry_v4.map_or(0, |table| table.capabilities)
-    }
-
-    pub(super) fn with_telemetry_v4(
-        mut self,
-        extension: Option<abi::telemetry::PluginTelemetryV4>,
-    ) -> anyhow::Result<Self> {
-        if let Some(extension) = extension {
-            let mut supported = u32::MAX;
-            unsafe {
-                take_status(extension.supports_factory.expect("validated")(
-                    self.raw.state,
-                    &mut supported,
-                ))?
-            };
-            anyhow::ensure!(supported <= 1, "invalid query instrumentation capability");
-            if supported == 1 {
-                anyhow::ensure!(
-                    self.metadata.role == ComponentRole::Transformer
-                        && self.metadata.semantic_kind() == ComponentSemanticKind::Query,
-                    "query instrumentation requires a semantic query transformer"
-                );
-                self.telemetry_v4 = Some(extension);
-            }
-        }
-        Ok(self)
+        let capabilities = self.telemetry.map_or(0, |table| {
+            table.capabilities & !abi::telemetry::QUERY_OBSERVATIONS
+        });
+        capabilities
+            | self.query_telemetry.map_or(0, |table| {
+                table.capabilities & abi::telemetry::QUERY_OBSERVATIONS
+            })
     }
 
     /// Ask the actual plugin factory to assess a change without constructing or
@@ -460,7 +450,7 @@ impl PluginComponentFactory {
         );
         self.validate_configuration(&configuration)?;
         let telemetry = super::telemetry::PluginTelemetryBinding::capture(
-            self.telemetry_v2,
+            self.shared_telemetry,
             self.metadata.implementation.name.as_ref(),
         )?;
         let mut request = self.request(id, configuration, Some(scope), Vec::new());
@@ -667,7 +657,7 @@ impl PluginComponentFactory {
         let actual: drasi_plugin_sdk::__host::delivery_reaction::FactoryDeliveryReaction =
             wire::decode(&response)?;
         anyhow::ensure!(
-            actual.version == abi::delivery_reaction::VERSION && actual.mode == Some(mode),
+            actual.mode == Some(mode),
             "delivery reaction changed its declared mode"
         );
         super::PluginDeliveryReactionProxy::new(
@@ -1065,14 +1055,14 @@ impl PluginComponentFactory {
         let credentials_table = credentials.as_ref().map(|binding| binding.table());
         let state_table = state.as_ref().map(|binding| binding.table());
         let create =
-            |processing: *const abi::processing::ProcessingV1,
+            |processing: *const abi::processing::Processing,
              coordinator: *const abi::bootstrap_coordination::BootstrapCoordinatorHandle,
              component: &mut abi::ComponentHandle|
              -> anyhow::Result<()> {
                 fn pointer<T>(table: &Option<T>) -> *const T {
                     table.as_ref().map_or(std::ptr::null(), |table| table)
                 }
-                let services = abi::services::ServiceBindingsV1 {
+                let services = abi::services::ServiceBindings {
                     admission: pointer(&admission_table),
                     source_progress: pointer(&progress_table),
                     output_snapshots: pointer(&snapshots_table),
@@ -1081,7 +1071,7 @@ impl PluginComponentFactory {
                     credentials: pointer(&credentials_table),
                     state: pointer(&state_table),
                     delivery_reaction: u32::from(delivery_reaction),
-                    ..abi::services::ServiceBindingsV1::none()
+                    ..abi::services::ServiceBindings::none()
                 };
                 unsafe {
                     take_status(table.create.expect("validated")(
@@ -1105,8 +1095,8 @@ impl PluginComponentFactory {
                 }
             };
         let telemetry_binding = super::telemetry::PluginTelemetryBinding::capture_query(
-            self.telemetry_v2,
-            self.telemetry_v4,
+            self.shared_telemetry,
+            self.query_telemetry,
             self.metadata.implementation.name.as_ref(),
         )?;
         super::telemetry::scope(telemetry_binding.as_ref(), || {
@@ -1148,7 +1138,7 @@ impl PluginComponentFactory {
                 self.telemetry,
                 context_enabled && self.telemetry.is_some(),
             )?
-            .with_timing_extension(self.telemetry_v3)
+            .with_timing_extension(self.timing_telemetry)
             .with_telemetry_binding(telemetry_binding)
         };
         let component = match self.extensions.batching {

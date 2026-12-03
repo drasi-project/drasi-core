@@ -1,11 +1,10 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Optional host-owned processing sessions for transformers.
+//! Host-owned processing sessions for transformers.
 
 use crate::*;
 
-pub const VERSION: u32 = 1;
 pub const MAX_OUTBOX_PAGE_RECORDS: usize = 1024;
 pub const MAX_LIVE_RESULT_PAGE_RECORDS: usize = 1024;
 
@@ -13,14 +12,14 @@ pub const MAX_LIVE_RESULT_PAGE_RECORDS: usize = 1024;
 /// actual host-owned transaction; the plugin cannot commit it independently.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct ProcessingV1 {
+pub struct Processing {
     pub header: Header,
     pub context: *mut c_void,
     pub retain: Option<unsafe extern "C" fn(*mut c_void)>,
     pub release: Option<unsafe extern "C" fn(*mut c_void)>,
     /// Copies and retains `work` before returning an operation handle.
     pub run: Option<
-        unsafe extern "C" fn(*mut c_void, *const ProcessingWorkV1, *mut OperationHandle) -> Status,
+        unsafe extern "C" fn(*mut c_void, *const ProcessingWork, *mut OperationHandle) -> Status,
     >,
 }
 
@@ -29,14 +28,10 @@ pub struct ProcessingV1 {
 /// Observation is read-only and never opens a transaction or consumes work.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct ScheduledProcessingV1 {
-    pub processing: ProcessingV1,
-    pub version: u32,
-    pub reserved: u32,
+pub struct ScheduledProcessing {
+    pub processing: Processing,
     pub observe: Option<unsafe extern "C" fn(*mut c_void, u32, *mut OperationHandle) -> Status>,
 }
-
-pub const SCHEDULING_VERSION: u32 = 1;
 
 pub mod schedule_observation {
     pub const WAIT: u32 = 1;
@@ -47,7 +42,7 @@ pub mod schedule_observation {
 /// transaction is active and revokes the supplied state table when it ends.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct ProcessingWorkV1 {
+pub struct ProcessingWork {
     pub header: Header,
     pub context: *mut c_void,
     pub retain: Option<unsafe extern "C" fn(*mut c_void)>,
@@ -61,10 +56,9 @@ pub struct ProcessingWorkV1 {
 /// pass this exact larger header only for the negotiated durable-output profile.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct OutputProcessingWorkV1 {
-    pub work: ProcessingWorkV1,
+pub struct OutputProcessingWork {
+    pub work: ProcessingWork,
     pub mode: u32,
-    pub reserved: u32,
 }
 
 pub const OUTPUT_WORK: u32 = 1;
@@ -131,7 +125,7 @@ pub mod request {
     /// bootstrap reset. This is not delivery acknowledgement.
     pub const RESET_OUTPUT_BASELINE: u32 = 54;
     /// Component-local scheduled work. These requests require the explicitly
-    /// negotiated ScheduledProcessingV1 service and its atomic storage profile.
+    /// negotiated ScheduledProcessing service and its atomic storage profile.
     pub const SCHEDULE_REQUEST: u32 = 55;
     pub const SCHEDULE_REPLACE: u32 = 56;
     pub const SCHEDULE_CANCEL: u32 = 57;
@@ -161,10 +155,10 @@ mod tests {
     #[test]
     fn processing_extension_does_not_change_base_layouts() {
         let pointer = size_of::<usize>();
-        assert_eq!(size_of::<ProcessingV1>(), 16 + 4 * pointer);
-        assert_eq!(size_of::<ScheduledProcessingV1>(), 24 + 5 * pointer);
-        assert_eq!(size_of::<ProcessingWorkV1>(), 16 + 4 * pointer);
-        assert_eq!(size_of::<OutputProcessingWorkV1>(), 24 + 4 * pointer);
+        assert_eq!(size_of::<Processing>(), 16 + 4 * pointer);
+        assert_eq!(size_of::<ScheduledProcessing>(), 16 + 5 * pointer);
+        assert_eq!(size_of::<ProcessingWork>(), 16 + 4 * pointer);
+        assert_eq!(size_of::<OutputProcessingWork>(), 24 + 4 * pointer);
         assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * pointer);
         assert_eq!(ABI_VERSION, "0.1.0");
     }

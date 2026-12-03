@@ -38,7 +38,7 @@ const COLLECTED_ID: &str = "f027d30c-f549-4d41-a5cf-bd7f0bc1e606";
 const BATCH_SOURCE_ID: &str = "8342ceea-94a0-4511-9ae5-c35d894ebf5f";
 const BATCH_REACTION_ID: &str = "b9ac4ff2-60b2-4689-ad89-a9e1d37795cf";
 
-fn fixture(base: bool) -> PathBuf {
+fn fixture() -> PathBuf {
     let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
@@ -55,11 +55,7 @@ fn fixture(base: bool) -> PathBuf {
             }
         })
         .unwrap_or_else(|| workspace.join("target"));
-    let name = if base {
-        "execution_context_base_fixture"
-    } else {
-        "execution_context_fixture"
-    };
+    let name = "execution_context_fixture";
     target.join("debug/examples").join(format!(
         "{}{name}{}",
         std::env::consts::DLL_PREFIX,
@@ -67,8 +63,8 @@ fn fixture(base: bool) -> PathBuf {
     ))
 }
 
-fn load(base: bool) -> Result<Arc<PluginLibrary>> {
-    let path = fixture(base);
+fn load() -> Result<Arc<PluginLibrary>> {
+    let path = fixture();
     anyhow::ensure!(path.is_file(),
         "missing fixture {}; run cargo build -p drasi-plugin-sdk --examples --features otel-context --locked",
         path.display());
@@ -115,7 +111,7 @@ fn input(id: u8) -> InputEnvelope {
 
 fn observations() -> Result<Value> {
     unsafe {
-        let library = libloading::Library::new(fixture(false))?;
+        let library = libloading::Library::new(fixture())?;
         let read = library.get::<unsafe extern "C" fn() -> abi::Reply>(
             b"drasi_execution_context_test_observations\0",
         )?;
@@ -504,7 +500,7 @@ async fn graph_created_batch(plugin: &PluginLibrary, sampled: bool) -> Result<()
 
 #[test]
 fn actual_libraries_preserve_context_parentage_and_owned_cancellation() -> Result<()> {
-    let plugin = load(false)?;
+    let plugin = load()?;
     assert!(plugin
         .factories()
         .iter()
@@ -566,38 +562,5 @@ fn actual_libraries_preserve_context_parentage_and_owned_cancellation() -> Resul
     runtime.block_on(graph_created_batch(&plugin, true))?;
     runtime.block_on(graph_created_batch(&plugin, false))?;
 
-    let base = load(true)?;
-    assert!(base
-        .factories()
-        .iter()
-        .all(|factory| !factory.supports_execution_context()));
-    let strict = ExecutionScope::new(ExecutionContext::default()).with_required_transport(true);
-    assert!(
-        strict
-            .in_scope(|| factory(&base, "transformer").create_component(
-                ComponentId::try_new("2999619e-88eb-4909-bfc1-95d2e289c0b9").unwrap(),
-                json!({}),
-            ))
-            .is_err(),
-        "required propagation must fail before construction even without a current trace"
-    );
-    runtime.block_on(async {
-        let mut old = factory(&base, "transformer").create_component(
-            ComponentId::try_new("c774822a-9723-46f6-8a50-f35947a3e416")?,
-            json!({}),
-        )?;
-        old.initialize(&hooks::initialize_ctx()).await?;
-        old.start(&hooks::start_ctx()).await?;
-        let mut empty = input(61);
-        empty.execution_context = ExecutionContext::default();
-        assert!(old.transform(empty).await?[0].execution_context.is_empty());
-        assert!(
-            old.transform(input(62)).await.is_err(),
-            "missing capability must not silently discard context"
-        );
-        old.stop(&hooks::stop_ctx()).await?;
-        old.dispose(&hooks::dispose_ctx()).await?;
-        Ok::<_, anyhow::Error>(())
-    })?;
     Ok(())
 }

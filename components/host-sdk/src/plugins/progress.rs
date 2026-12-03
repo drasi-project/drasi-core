@@ -46,9 +46,9 @@ impl ProgressBinding {
         }))
     }
 
-    pub(super) fn table(&self) -> SourceProgressV1 {
-        SourceProgressV1 {
-            header: abi::Header::new::<SourceProgressV1>(),
+    pub(super) fn table(&self) -> SourceProgress {
+        SourceProgress {
+            header: abi::Header::new::<SourceProgress>(),
             context: Arc::as_ptr(&self.0) as *mut c_void,
             retain: Some(retain),
             release: Some(release),
@@ -82,7 +82,6 @@ unsafe extern "C" fn describe(context: *mut c_void) -> abi::Reply {
     transport::reply_boundary(|| {
         let owner = unsafe { state(context)? }.owner()?;
         progress::encode(&ProgressIdentity {
-            version: VERSION,
             graph_id: owner.graph_id().into(),
             component_id: owner.component_id().clone(),
         })
@@ -109,7 +108,7 @@ impl Drop for Subscription {
 
 unsafe extern "C" fn subscribe(
     context: *mut c_void,
-    out: *mut ProgressSubscriptionV1,
+    out: *mut ProgressSubscription,
 ) -> abi::Status {
     transport::status_boundary(|| {
         if out.is_null() {
@@ -132,8 +131,8 @@ unsafe extern "C" fn subscribe(
         unsafe {
             transport::write_out(
                 out,
-                ProgressSubscriptionV1 {
-                    header: abi::Header::new::<ProgressSubscriptionV1>(),
+                ProgressSubscription {
+                    header: abi::Header::new::<ProgressSubscription>(),
                     context: Arc::into_raw(subscription) as *mut c_void,
                     release: Some(release_subscription),
                     snapshot: Some(subscription_snapshot),
@@ -250,14 +249,14 @@ mod tests {
         unsafe { HostSourceProgress::from_borrowed(&binding.table()).unwrap() }
     }
 
-    fn raw_subscription(binding: &ProgressBinding) -> ProgressSubscriptionV1 {
+    fn raw_subscription(binding: &ProgressBinding) -> ProgressSubscription {
         let table = binding.table();
-        let mut subscription = ProgressSubscriptionV1::null();
+        let mut subscription = ProgressSubscription::null();
         unsafe { take_status(table.subscribe.unwrap()(table.context, &mut subscription)).unwrap() };
         subscription
     }
 
-    fn operation(raw: &ProgressSubscriptionV1) -> Result<OperationFuture, Failure> {
+    fn operation(raw: &ProgressSubscription) -> Result<OperationFuture, Failure> {
         let mut operation = abi::OperationHandle::null();
         unsafe {
             take_status(raw.wait.unwrap()(raw.context, &mut operation))?;

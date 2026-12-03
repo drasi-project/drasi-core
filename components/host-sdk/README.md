@@ -2,7 +2,7 @@
 
 ## Shared telemetry
 
-The loader negotiates telemetry V2 separately from the base plugin ABI 0.1.0. Factories bind the actual graph-owned telemetry before
+A plugin library exports every table of the plugin ABI 0.1.0 table set, including its telemetry table, and the loader refuses a library that lacks one. Factories bind the actual graph-owned telemetry before
 calling constructors, including service-aware construction. Opaque metric tokens
 are scoped to the binding and generation; updates call the host recorder directly
 and never enter the droppable span queue. Log records use the selected
@@ -70,7 +70,7 @@ Next to component and bootstrap factories, a plugin can publish
 `ImplementationIdentity` (its kind, such as `drasi.file/secret-store`), a
 category (`secretStore`, `identity` or `indexes`), a configuration version and
 a described configuration schema. The loader reads secret-store and identity
-factories from the `drasi_plugin_providers_v1` extension, for a
+factories from the `drasi_plugin_providers` extension, for a
 loaded library and for `PluginLibrary::from_definition` alike. Index providers
 are in-process only: `from_definition` links them directly and a loaded
 library cannot publish them.
@@ -207,8 +207,8 @@ participant. Omitting it preserves the ordinary fast path.
 `PluginServices { input_progress: Some(input_owner), .. }` provides programmatic
 construction. `input_progress` never reaches the plugin.
 
-A producer's optional immutable cursor comparator (the `position_policy_v1`
-extension) is read once at construction and attached to its recovery contract
+A producer's optional immutable cursor comparator (the `position_policy`
+table) is read once at construction and attached to its recovery contract
 with `with_consumer_positions`. DrasiLib binds it into each subscriber's input
 progress when that subscriber's edge is installed, and uses it to drop repeated
 positions on volatile edges. It interprets bounded source positions, not a
@@ -226,8 +226,7 @@ ones, and reserved change numbers). The source's optional `source_progress`
 binding names an IndexBackend resource (`QueryIndexProviderResource`) that keeps
 the view across a crash; without one, the view lasts for the process.
 
-Handled-branch latency additionally negotiates the optional telemetry V3
-extension, independently of unchanged base/V1/V2 tables. The Host retains
+Handled-branch latency uses the telemetry table's timing callback. The Host retains
 graph-local timing resolvers, not an origin's clock or an idle completed origin.
 Imported input and reply carriers acquire bounded host leases. Producer-owned
 reply buffers retain their leases until host import or buffer release; callback
@@ -254,17 +253,17 @@ object there does not turn it into a reference or bypass secret validation.
 
 ## Source data inspection
 
-The Host negotiates the optional `source_schema_v1` extension and exposes its
+The Host reads the `source_schema` table and exposes its
 actual `SourceSchemaReader` through the component's read capability. Schema reads
 do not occupy `next()`'s operation slot and cannot retain a removed component
 through an inspection handle. The SDK fences activation changes and the Host
 fences proxy retirement; neither substitutes configuration metadata or an empty
-schema for a failed read. Older binaries without the extension remain supported.
+schema for a failed read.
 No application SQL read/write API is added to DrasiLib or the plugin ABI.
 
 ## Output snapshot, replay and follow
 
-The Host negotiates `output_reads_v2` and `output_follow_v2` only for factories
+The Host uses the `output_reads` and `output_follow` tables only for factories
 that declare `output_snapshots`, `output_replays` or `output_follows`, and opens
 exactly the declared providers at construction. `PluginComponentProxy` exposes
 them through `Component::output_readers()` as real shared
@@ -344,7 +343,7 @@ edge.
 
 ## Source bootstrap coordination
 
-Sources negotiating `bootstrap_coordination_v1` may share their actual engine
+Sources declaring bootstrap coordination may share their actual engine
 with a separately loaded paired bootstrap factory. This is not a SQL or general
 service API, and there is no coordinator resource or recipe to declare. The
 source coordinates: when a provider is connected to its `bootstrap` input, the
@@ -357,7 +356,7 @@ coordinator. A paired provider node finds the coordinator of the source its
 the actual progress owner of the requesting consumer, as the graph found it on
 the source's edges. The host passes that owner to the coordinator when it opens
 the session (the coordinator's `open` takes the subscriber's
-`SourceProgressV1`), so one coordinator serves every subscriber of its source.
+`SourceProgress`), so one coordinator serves every subscriber of its source.
 A subscriber the view knows must use its actual progress; a provider driven
 outside a graph uses its query's own same-graph progress.
 

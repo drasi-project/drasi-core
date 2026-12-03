@@ -17,7 +17,7 @@ pub use crate::abi::identity::{
     MAX_PROPERTY_KEY_BYTES, MAX_PROPERTY_VALUE_BYTES,
 };
 use crate::{
-    abi::{self, identity::HostCredentialsV1, BorrowedBytes, OperationHandle},
+    abi::{self, identity::HostCredentials, BorrowedBytes, OperationHandle},
     metadata::ProviderFactoryMetadata,
     providers::{ProviderCreateRequest, ProviderError, ProviderErrorReason},
     transport::{checked_table, take_status, Failure, OperationFuture},
@@ -335,7 +335,7 @@ impl fmt::Display for CredentialError {
 }
 impl std::error::Error for CredentialError {}
 
-struct RetainedCredentials(HostCredentialsV1);
+struct RetainedCredentials(HostCredentials);
 // Only Host callbacks dereference the context; the service is thread-safe.
 unsafe impl Send for RetainedCredentials {}
 unsafe impl Sync for RetainedCredentials {}
@@ -361,7 +361,7 @@ impl CredentialService {
     /// # Safety
     /// The Host table must obey the credential service contract and remain
     /// callable until the retained capability is released.
-    pub unsafe fn from_borrowed(raw: *const HostCredentialsV1) -> Result<Self, Failure> {
+    pub unsafe fn from_borrowed(raw: *const HostCredentials) -> Result<Self, Failure> {
         let raw = *unsafe { checked_table(raw)? };
         if raw.context.is_null()
             || raw.retain.is_none()

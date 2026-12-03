@@ -65,18 +65,18 @@ fn exported() -> &'static sdk::__host::ExportedPlugin {
 unsafe extern "C" fn metadata() -> *const abi::Metadata {
     exported().metadata()
 }
-unsafe extern "C" fn configuration() -> *const abi::configuration::ConfigurationMetadataV1 {
+unsafe extern "C" fn configuration() -> *const abi::configuration::ConfigurationMetadata {
     exported().configuration()
 }
 unsafe extern "C" fn entry(out: *mut abi::PluginHandle) -> abi::Status {
     sdk::__host::transport::status_boundary(|| unsafe { exported().entry(out) })
 }
-unsafe extern "C" fn incompatible_configuration(
-) -> *const abi::configuration::ConfigurationMetadataV1 {
-    Box::into_raw(Box::new(abi::configuration::ConfigurationMetadataV1 {
-        header: abi::Header::new::<abi::configuration::ConfigurationMetadataV1>(),
-        version: 999,
-        reserved: 0,
+unsafe extern "C" fn incompatible_configuration() -> *const abi::configuration::ConfigurationMetadata
+{
+    let mut header = abi::Header::new::<abi::configuration::ConfigurationMetadata>();
+    header.size += 1;
+    Box::into_raw(Box::new(abi::configuration::ConfigurationMetadata {
+        header,
         manifest: abi::BorrowedBytes::new(br#"{"version":1,"factories":[]}"#),
     }))
 }
@@ -85,12 +85,12 @@ unsafe extern "C" fn incompatible_configuration(
 fn configuration_extension_enriches_discovery_and_validates_before_construction(
 ) -> anyhow::Result<()> {
     let plugin = unsafe {
-        PluginLibrary::from_entry_points_with(
+        PluginLibrary::from_entry_points(
             metadata,
             entry,
             crate::plugins::EntryPoints {
                 configuration: Some(configuration),
-                ..Default::default()
+                ..crate::plugins::tests::foreign_entry_points()
             },
         )?
     };
@@ -120,7 +120,13 @@ fn configuration_extension_enriches_discovery_and_validates_before_construction(
 
 #[test]
 fn old_entry_points_keep_the_original_metadata_contract() -> anyhow::Result<()> {
-    let plugin = unsafe { PluginLibrary::from_entry_points(metadata, entry)? };
+    let plugin = unsafe {
+        PluginLibrary::from_entry_points(
+            metadata,
+            entry,
+            crate::plugins::tests::foreign_entry_points(),
+        )?
+    };
     let factory = &plugin.factories()[0];
     assert!(factory.configuration_details().is_none());
     assert!(factory.configuration_schema()["properties"]["count"]
@@ -145,19 +151,19 @@ fn old_entry_points_keep_the_original_metadata_contract() -> anyhow::Result<()> 
 }
 
 #[test]
-fn malformed_optional_configuration_is_not_ignored() {
+fn malformed_configuration_table_is_refused() {
     let result = unsafe {
-        PluginLibrary::from_entry_points_with(
+        PluginLibrary::from_entry_points(
             metadata,
             entry,
             crate::plugins::EntryPoints {
                 configuration: Some(incompatible_configuration),
-                ..Default::default()
+                ..crate::plugins::tests::foreign_entry_points()
             },
         )
     };
     let error = result.err().expect("invalid extension rejected");
     assert!(error
         .to_string()
-        .contains("configuration-description extension"));
+        .contains("configuration description extension"));
 }

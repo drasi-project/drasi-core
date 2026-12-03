@@ -180,7 +180,7 @@ fn raw_component(deletions: Arc<AtomicUsize>) -> anyhow::Result<RawComponent> {
         transport::take_status((*factory.vtable).create.expect("create")(
             factory.state,
             BorrowedBytes::new(&request),
-            &abi::services::ServiceBindingsV1::none(),
+            &abi::services::ServiceBindings::none(),
             &mut component,
         ))?;
         (*factory.vtable).release.expect("factory release")(factory.state);

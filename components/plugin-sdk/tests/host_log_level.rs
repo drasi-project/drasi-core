@@ -29,24 +29,22 @@ fn forwarded() -> Vec<(u32, String)> {
 
 #[test]
 fn the_host_changes_the_forwarding_level_after_install() {
-    struct Host(abi::logging::HostLoggerV1);
+    struct Host(abi::logging::HostLogger);
     // No context and a thread-safe callback.
     unsafe impl Sync for Host {}
-    static HOST: Host = Host(abi::logging::HostLoggerV1 {
-        header: abi::Header::new::<abi::logging::HostLoggerV1>(),
-        version: abi::logging::VERSION,
+    static HOST: Host = Host(abi::logging::HostLogger {
+        header: abi::Header::new::<abi::logging::HostLogger>(),
         max_level: abi::logging::level::WARN,
         context: std::ptr::null_mut(),
         log: Some(record),
     });
-    let mut table = std::mem::MaybeUninit::<abi::logging::PluginLoggerV1>::uninit();
+    let mut table = std::mem::MaybeUninit::<abi::logging::PluginLogger>::uninit();
     unsafe { diagnostics::install_host_logger(&HOST.0, table.as_mut_ptr()) }.unwrap();
     let table = unsafe { table.assume_init() };
     table
         .header
-        .validate::<abi::logging::PluginLoggerV1>()
+        .validate::<abi::logging::PluginLogger>()
         .unwrap();
-    assert_eq!(table.version, abi::logging::VERSION);
     let set = table.set_max_level.expect("level setter");
     let set = |code| unsafe { transport::take_status(set(code)) };
 

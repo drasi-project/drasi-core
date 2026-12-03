@@ -226,9 +226,9 @@ macro_rules! export_plugin {
         }
         $crate::abi::extensions!($crate::__export_extensions);
         #[no_mangle]
-        pub unsafe extern "C" fn drasi_plugin_logging_v1(
-            table: *const $crate::abi::logging::HostLoggerV1,
-            out: *mut $crate::abi::logging::PluginLoggerV1,
+        pub unsafe extern "C" fn drasi_plugin_logging(
+            table: *const $crate::abi::logging::HostLogger,
+            out: *mut $crate::abi::logging::PluginLogger,
         ) -> $crate::abi::Status {
             $crate::__host::transport::status_boundary(|| unsafe {
                 $crate::diagnostics::install_host_logger(table, out)
@@ -247,13 +247,13 @@ macro_rules! export_plugin {
 }
 
 /// The exported entry point of every optional extension `abi::extensions!`
-/// lists; telemetry V2 first starts the plugin's own logging.
+/// lists; the telemetry table first starts the plugin's own logging.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __export_extensions {
     () => {};
-    (telemetry_v2: $symbol:ident => $table:ty $(, $($rest:tt)*)?) => {
-        $crate::__export_extensions!(@entry telemetry_v2 $symbol $table {
+    (telemetry: $symbol:ident => $table:ty $(, $($rest:tt)*)?) => {
+        $crate::__export_extensions!(@entry telemetry $symbol $table {
             if let Err(error) = $crate::__host::telemetry_bridge::initialize_plugin_logging() {
                 // Logging itself failed to start, so standard error is the only channel.
                 eprintln!("telemetry initialization failed: {error}");

@@ -1,7 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! A valid bootstrap library advertising an incomplete coordination extension.
+//! A bootstrap library that exports an incomplete coordination table and
+//! omits the other extension tables; the Host refuses it without entering it.
 
 mod bootstrap_fixture;
 
@@ -44,14 +45,14 @@ pub unsafe extern "C" fn drasi_plugin_entry(out: *mut abi::PluginHandle) -> abi:
 }
 
 #[no_mangle]
-pub extern "C" fn drasi_plugin_bootstrap_v1() -> *const abi::bootstrap::PluginBootstrapV1 {
+pub extern "C" fn drasi_plugin_bootstrap() -> *const abi::bootstrap::PluginBootstrap {
     export().bootstrap()
 }
 
 #[no_mangle]
-pub extern "C" fn drasi_plugin_bootstrap_coordination_v1(
-) -> *const abi::bootstrap_coordination::PluginBootstrapCoordinationV1 {
-    static TABLE: OnceLock<abi::bootstrap_coordination::PluginBootstrapCoordinationV1> =
+pub extern "C" fn drasi_plugin_bootstrap_coordination(
+) -> *const abi::bootstrap_coordination::PluginBootstrapCoordination {
+    static TABLE: OnceLock<abi::bootstrap_coordination::PluginBootstrapCoordination> =
         OnceLock::new();
     TABLE.get_or_init(|| {
         let mut table = unsafe { *export().bootstrap_coordination() };

@@ -8,11 +8,9 @@
 use super::*;
 use crate::lifecycle::{ApplyContext, ApplyError, UpdateBoundary};
 
-pub(super) static MANAGEMENT_V1: abi::management::PluginManagementV1 =
-    abi::management::PluginManagementV1 {
-        header: Header::new::<abi::management::PluginManagementV1>(),
-        version: abi::management::VERSION,
-        reserved: 0,
+pub(super) static MANAGEMENT_V1: abi::management::PluginManagement =
+    abi::management::PluginManagement {
+        header: Header::new::<abi::management::PluginManagement>(),
         assess: Some(assess),
         apply: Some(apply),
     };

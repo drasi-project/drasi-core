@@ -228,17 +228,16 @@ portable context adapter; it needs no OTel feature or exporter. The older V1
 path can still use the SDK's optional `otel-context` adapter with a plugin-local
 test/application tracing layer. No host globals are replaced in static builds.
 
-`export_plugin!` advertises both the unchanged context-only
-`drasi_plugin_telemetry_v1` and unified
-`drasi_plugin_telemetry_v2` extensions. The host negotiates them
-independently of plugin ABI 0.1.0/base wire version 1. Contextual creation and
+`export_plugin!` exports the `drasi_plugin_telemetry` table, part of the
+plugin ABI table set: execution-context operations, the shared telemetry
+scope, handled-time timing and query observation. Contextual creation and
 operation capsules contain unchanged base payload bytes and separate bounded
 context records. Batch operation context is distinct from every input context.
-Admission and handled-consumer callbacks use the same negotiated context family.
-V2 separately advertises context, span, log and metric capabilities.
-Malformed advertised extensions fail rather than falling back to another ABI.
+Admission and handled-consumer callbacks use the same context frames. The
+table's `capabilities` advertise context, span, log, metric, timing and query
+observation support. A malformed table is refused.
 
-The optional `drasi_plugin_telemetry_v3` extension transports
+The optional `drasi_plugin_telemetry` extension transports
 handled-branch timing ownership through host callbacks and separate bounded
 frames. It leaves V1/V2/base tables and payload meanings unchanged. Only opaque
 owner/lease identities cross the boundary, never a clock, `Instant`, Rust
@@ -265,28 +264,23 @@ kind `service`; reserve that telemetry namespace when choosing direct host IDs.
 Their actual resource generation fences replacement, and their handles retain
 the binding through awaited cleanup. No synthetic graph component or framework
 resource-throughput metrics are created.
-Old hosts retain supported base/V1 behavior with scoped metrics disabled.
 Required metrics fail before construction when their capability is absent.
 
-Query instrumentation negotiates telemetry V4, alongside the unchanged
-V1/V2/V3 and plugin ABI 0.1.0/wire 1 contracts. Its separate query table delegates
+Query instrumentation uses the telemetry table's query callbacks. Its separate Host query table delegates
 allowlisted query boundaries to the host's existing query span and metric
 machinery; it cannot register framework metrics. `query_telemetry::QueryTelemetry`
 captures the current binding and exposes `enabled`, `begin`, and `event`.
 An instrumented semantic-query transformer must explicitly override
-`Factory::supports_query_instrumentation() -> bool`; exporting the SDK's V4
-table alone does not claim evaluator or phase-hook coverage. The host queries
-this opt-in on each validated factory handle before construction. Neither the
-base metadata nor its serialized capabilities gain new fields, so an old host
-can still read a new plugin's base contract while ignoring optional V4.
+`Factory::supports_query_instrumentation() -> bool`; exporting the SDK's
+telemetry table alone does not claim evaluator or phase-hook coverage. The host queries
+this opt-in on each validated factory handle before construction.
 An observation guard restores both host and plugin scope on each future poll
 and cancellation; `finish` releases its opaque handle and dropping an unfinished
 guard reports cancellation exactly once. Processing work retains that
 scope across host-owned transaction callbacks. Handles are binding/generation
 specific and bounded by the existing open-span limits. Missing optional support
 is diagnosed; `TelemetrySettings::require_plugin_query_observations()` rejects
-an incapable query plugin before construction. Rebuild the actual cdylib to
-enable this optional extension.
+an incapable query plugin before construction.
 
 Scope callbacks can enter another observation handle. Re-entering a borrowed
 handle through a different nested scope fails explicitly as busy instead of
@@ -495,7 +489,7 @@ Host services its components are constructed with:
 
 The Host binds any subset of the declared services to one construction and
 passes them all through the single ABI create entry (`FactoryVtable::create`
-with a `ServiceBindingsV1` table); `Factory::create` receives them together.
+with a `ServiceBindings` table); `Factory::create` receives them together.
 The SDK refuses an undeclared binding and a missing required one, and derives
 every ABI answer from the declaration: there are no per-service probes or
 create entries. Only contradictory declarations are refused, when the plugin
@@ -810,10 +804,8 @@ operation-ownership contract.
 
 ## Configuration descriptions
 
-The optional `configuration-v1` entry point publishes field descriptions, defaults,
-integer limits and allowed values without changing the frozen ABI 0.1 metadata or
-wire version 1. A matching-wire plugin may omit the extension; the host does not
-invent missing descriptions. A present but malformed extension is an error,
+The `configuration` table publishes field descriptions, defaults, integer
+limits and allowed values beside the metadata. A malformed table is an error,
 including during metadata-only discovery.
 
 Declare a component's configuration once, as a `config::Schema` of
@@ -891,7 +883,7 @@ configuration descriptions alone do not enable them.
 
 ## Presentation and build information
 
-The optional `info-v1` entry point (`drasi_plugin_info_v1`) publishes a
+The optional `info-v1` entry point (`drasi_plugin_info`) publishes a
 bounded JSON `PluginInfo`: an optional plugin `Presentation` (display name,
 description, icon name/URL/data URI), presentations of declared component,
 bootstrap or provider factories, and `BuildInfo` (SDK and `drasi-core-types`
@@ -922,8 +914,8 @@ the reader is configuration-only; it must not perform I/O or acquire the mutable
 source processing lock. Reads must remain possible while `next()` is pending.
 This is data-schema discovery, not the factory's configuration schema.
 
-The optional `source_schema_v1` extension carries a bounded MessagePack
-`Option<SourceSchema>` without changing ABI 0.1.0 or envelope wire version 1.
+The `source_schema` table carries a bounded MessagePack
+`Option<SourceSchema>`.
 The SDK permits one schema read per source at a time, limits replies to 1 MiB
 and reads to 30 seconds, and rejects results from stopped or replaced
 activations. Cancellation releases the read slot. Actual failures remain errors;
@@ -961,9 +953,8 @@ Capability is exactly the registration. Factory metadata lists the ports in
 construction the SDK rejects any mismatch with the actual registrations, an
 undeclared, duplicate or non-output port, and a registered provider the metadata
 does not list. Flags alone cannot create a provider or a no-op substitute. A library
-needs the separately negotiated `output_reads_v2` extension for snapshots/replay
-and query reads, and `output_follow_v2` for follows; the Host rejects a declaration
-without it.
+reaches them through the `output_reads` table for snapshots/replay
+and query reads, and the `output_follow` table for follows.
 
 Query readers provide immutable `QueryDescription` metadata at construction and
 coherent query snapshot/head/replay reads with their output generation. A query
@@ -1149,10 +1140,10 @@ retries by itself.
 
 Plugins write diagnostics and operator output with the `log` facade
 (re-exported as `drasi_plugin_sdk::log`). `export_plugin!`
-exports `drasi_plugin_logging_v1`; the Host calls it right after
+exports `drasi_plugin_logging`; the Host calls it right after
 loading the library, and the SDK's `diagnostics` module installs a logger that
 forwards each record to the Host's logger at the Host's level at load. The
-install returns the library's `PluginLoggerV1` table, whose `set_max_level`
+install returns the library's `PluginLogger` table, whose `set_max_level`
 changes that level later; `drasi_host_sdk::plugins::set_max_log_level`
 sets the Host's own `log` level and every loaded library's. Statically linked
 plugins share the Host's facade directly and follow its `log::set_max_level`.
@@ -1464,7 +1455,7 @@ notification-only default that retains nothing.
 
 Use `HostProcessing::run_output` for work that may append a retained output;
 ordinary `run` is for metadata, bootstrap and replay-counter operations.
-The opt-in `OutputProcessingWorkV1` descriptor has its own exact header; the
+The opt-in `OutputProcessingWork` descriptor has its own exact header; the
 base C tables remain unchanged and unsupported hosts reject the descriptor.
 For shared destinations, the Host reserves capacity before beginning the actual
 transaction and enlists the validated retained envelope using the existing
@@ -1602,7 +1593,7 @@ delivery progress. One committed completion is not exactly-once external
 delivery; a failed delivery can replay the same logical output identity.
 
 **Plugin ABI negotiation:** the strict manifest capability selects the
-version-1 `ScheduledProcessingV1` extension of the existing processing creation
+version-1 `ScheduledProcessing` extension of the existing processing creation
 service. It has its own exact header, version, reserved fields and read-only
 observation callback. The SDK rejects a base table for a scheduling factory,
 an unexpected scheduling table for an ordinary factory, and malformed or
@@ -1780,7 +1771,7 @@ The same test-only library also supplies the synthetic bootstrap fixtures below.
 
 ## Internal source/bootstrap coordination
 
-The optional `bootstrap_coordination_v1` extension pairs a source with query-owned
+The `bootstrap_coordination` table pairs a source with query-owned
 bootstrap providers when initialization must share the source's actual engine
 and leases. It is not a general plugin service or application SQL API.
 
@@ -1828,7 +1819,7 @@ Ordinary factories and standalone file bootstrap need no coordinator.
 
 ## Optional query-owned bootstrap
 
-The independent `drasi_plugin_bootstrap_v1` entry point exposes
+The independent `drasi_plugin_bootstrap` entry point exposes
 `PluginDefinition::with_bootstrap_factories`. Bootstrap-only libraries use
 `PluginDefinition::new_with_bootstrap(id, version, Vec::new(), bootstrap_providers, schemas)`
 instead of registering a dummy processing component. Empty libraries still
@@ -1916,7 +1907,7 @@ and details (every field described, lowerCamelCase keys), `max_concurrency`
 (1..=64, default 16) and, for index providers only, `volatile`. Kinds follow
 `drasi.<family>/<name>`. `validate` is pure and `create` is
 configuration-only; readiness I/O belongs in the provider's `open`, cleanup in
-`close`. The SDK exports them through `drasi_plugin_providers_v1`
+`close`. The SDK exports them through `drasi_plugin_providers`
 (the `export_plugin!` macro adds the symbol).
 
 | Category | Factory trait | Provider trait | Host resource |

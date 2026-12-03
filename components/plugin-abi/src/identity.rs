@@ -4,7 +4,7 @@
 //! Identity-provider protocol (category `providers::category::IDENTITY`) and
 //! the Host-owned on-demand credential service bound to components.
 //!
-//! A provider REQUEST and a [`HostCredentialsV1::request`] both carry a named
+//! A provider REQUEST and a [`HostCredentials::request`] both carry a named
 //! MessagePack credential request `{properties: {key: value}}` with at most
 //! `MAX_PROPERTIES` entries. Keys are 1..=`MAX_PROPERTY_KEY_BYTES` bytes of
 //! `[A-Za-z0-9._-]`; values are at most `MAX_PROPERTY_VALUE_BYTES` bytes
@@ -30,14 +30,14 @@ pub const MAX_REQUEST_BYTES: usize =
     MAX_PROPERTIES * (MAX_PROPERTY_KEY_BYTES + MAX_PROPERTY_VALUE_BYTES + 16) + 64;
 
 /// Host-owned on-demand credentials for one constructed component, bound in
-/// `ServiceBindingsV1::credentials` when the factory declares the service and
+/// `ServiceBindings::credentials` when the factory declares the service and
 /// the graph binds an identity resource. Requests succeed only while the
 /// component is activated (from START until STOP completes) or during an
 /// erasing DISPOSE; otherwise they fail CLOSED. Requests are bounded,
 /// concurrent up to a host limit (BUSY beyond it) and have a host deadline.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct HostCredentialsV1 {
+pub struct HostCredentials {
     pub header: Header,
     pub context: *mut c_void,
     pub retain: Option<unsafe extern "C" fn(*mut c_void)>,
@@ -55,9 +55,9 @@ mod tests {
 
     #[test]
     fn credential_service_has_a_frozen_layout() {
-        assert_eq!(size_of::<HostCredentialsV1>(), 16 + 4 * size_of::<usize>());
-        Header::new::<HostCredentialsV1>()
-            .validate::<HostCredentialsV1>()
+        assert_eq!(size_of::<HostCredentials>(), 16 + 4 * size_of::<usize>());
+        Header::new::<HostCredentials>()
+            .validate::<HostCredentials>()
             .unwrap();
         assert_eq!(crate::ABI_VERSION, "0.1.0");
     }

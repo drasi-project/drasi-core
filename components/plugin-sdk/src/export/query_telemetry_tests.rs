@@ -78,7 +78,7 @@ fn factory_query_opt_in_changes_only_v4_not_frozen_metadata() -> anyhow::Result<
             unsafe { transport::borrowed_bytes(metadata.manifest, abi::MAX_METADATA_BYTES)? }
                 .to_vec(),
         );
-        let extension = unsafe { transport::checked_table(export.telemetry_v4())? };
+        let extension = unsafe { transport::checked_table(export.telemetry())? };
         let mut plugin = abi::PluginHandle::null();
         unsafe { export.entry(&mut plugin)? };
         let table = unsafe { transport::checked_table(plugin.vtable)? };
@@ -90,7 +90,7 @@ fn factory_query_opt_in_changes_only_v4_not_frozen_metadata() -> anyhow::Result<
                 &mut factory,
             ))?;
             let mut actual = u32::MAX;
-            transport::take_status(extension.supports_factory.expect("complete")(
+            transport::take_status(extension.supports_query_factory.expect("complete")(
                 factory.state,
                 &mut actual,
             ))?;

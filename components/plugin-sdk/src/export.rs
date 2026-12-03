@@ -76,9 +76,9 @@ struct PluginState {
 pub struct ExportedPlugin {
     metadata: abi::Metadata,
     _manifest: Box<[u8]>,
-    configuration: abi::configuration::ConfigurationMetadataV1,
+    configuration: abi::configuration::ConfigurationMetadata,
     _configuration_manifest: Box<[u8]>,
-    info: abi::info::PluginInfoV1,
+    info: abi::info::PluginInfo,
     _info_manifest: Box<[u8]>,
     state: Arc<PluginState>,
 }
@@ -119,17 +119,13 @@ impl ExportedPlugin {
                 manifest: BorrowedBytes::new(&manifest),
             },
             _manifest: manifest,
-            configuration: abi::configuration::ConfigurationMetadataV1 {
-                header: Header::new::<abi::configuration::ConfigurationMetadataV1>(),
-                version: abi::configuration::VERSION,
-                reserved: 0,
+            configuration: abi::configuration::ConfigurationMetadata {
+                header: Header::new::<abi::configuration::ConfigurationMetadata>(),
                 manifest: BorrowedBytes::new(&configuration_manifest),
             },
             _configuration_manifest: configuration_manifest,
-            info: abi::info::PluginInfoV1 {
-                header: Header::new::<abi::info::PluginInfoV1>(),
-                version: abi::info::VERSION,
-                reserved: 0,
+            info: abi::info::PluginInfo {
+                header: Header::new::<abi::info::PluginInfo>(),
                 manifest: BorrowedBytes::new(&info_manifest),
             },
             _info_manifest: info_manifest,
@@ -155,63 +151,54 @@ impl ExportedPlugin {
     pub fn metadata(&self) -> *const abi::Metadata {
         &self.metadata
     }
-    pub fn configuration(&self) -> *const abi::configuration::ConfigurationMetadataV1 {
+    pub fn configuration(&self) -> *const abi::configuration::ConfigurationMetadata {
         &self.configuration
     }
     /// The optional presentation and build provenance (`info-v1`).
-    pub fn info(&self) -> *const abi::info::PluginInfoV1 {
+    pub fn info(&self) -> *const abi::info::PluginInfo {
         &self.info
     }
-    pub fn batching(&self) -> *const abi::batching::PluginBatchingV1 {
+    pub fn batching(&self) -> *const abi::batching::PluginBatching {
         &PLUGIN_BATCHING
     }
-    pub fn telemetry(&self) -> *const abi::telemetry::PluginTelemetryV1 {
+    pub fn telemetry(&self) -> *const abi::telemetry::PluginTelemetry {
         &PLUGIN_TELEMETRY
     }
-    pub fn telemetry_v2(&self) -> *const abi::telemetry::PluginTelemetryV2 {
-        &PLUGIN_TELEMETRY_V2
-    }
-    pub fn telemetry_v3(&self) -> *const abi::telemetry::PluginTelemetryV3 {
-        &PLUGIN_TELEMETRY_V3
-    }
-    pub fn telemetry_v4(&self) -> *const abi::telemetry::PluginTelemetryV4 {
-        &PLUGIN_TELEMETRY_V4
-    }
-    pub fn recovery(&self) -> *const abi::recovery::PluginRecoveryV1 {
+    pub fn recovery(&self) -> *const abi::recovery::PluginRecovery {
         &PLUGIN_RECOVERY
     }
-    pub fn position_policy(&self) -> *const abi::position_policy::PluginPositionPolicyV1 {
+    pub fn position_policy(&self) -> *const abi::position_policy::PluginPositionPolicy {
         &PLUGIN_POSITION_POLICY
     }
-    pub fn source_schema(&self) -> *const abi::source_schema::PluginSourceSchemaV1 {
+    pub fn source_schema(&self) -> *const abi::source_schema::PluginSourceSchema {
         &source_schema::EXTENSION
     }
-    pub fn output_reads(&self) -> *const abi::output_reads::PluginOutputReadsV2 {
+    pub fn output_reads(&self) -> *const abi::output_reads::PluginOutputReads {
         &output_reads::EXTENSION
     }
-    pub fn output_follow(&self) -> *const abi::output_follow::PluginOutputFollowV2 {
+    pub fn output_follow(&self) -> *const abi::output_follow::PluginOutputFollow {
         &output_follow::EXTENSION
     }
-    pub fn management(&self) -> *const abi::management::PluginManagementV1 {
+    pub fn management(&self) -> *const abi::management::PluginManagement {
         &management::MANAGEMENT_V1
     }
     pub fn activation_credentials(
         &self,
-    ) -> *const abi::activation_credentials::PluginActivationCredentialsV1 {
+    ) -> *const abi::activation_credentials::PluginActivationCredentials {
         &activation_credentials::EXTENSION
     }
     pub fn bootstrap_coordination(
         &self,
-    ) -> *const abi::bootstrap_coordination::PluginBootstrapCoordinationV1 {
+    ) -> *const abi::bootstrap_coordination::PluginBootstrapCoordination {
         &bootstrap_coordination::EXTENSION
     }
-    pub fn bootstrap(&self) -> *const abi::bootstrap::PluginBootstrapV1 {
+    pub fn bootstrap(&self) -> *const abi::bootstrap::PluginBootstrap {
         &PLUGIN_BOOTSTRAP
     }
-    pub fn delivery_reaction(&self) -> *const abi::delivery_reaction::PluginDeliveryReactionV1 {
+    pub fn delivery_reaction(&self) -> *const abi::delivery_reaction::PluginDeliveryReaction {
         &PLUGIN_DELIVERY_REACTION
     }
-    pub fn providers(&self) -> *const abi::providers::PluginProvidersV1 {
+    pub fn providers(&self) -> *const abi::providers::PluginProviders {
         &providers::EXTENSION
     }
     /// # Safety
@@ -256,29 +243,21 @@ static PLUGIN_VTABLE: abi::PluginVtable = abi::PluginVtable {
     validate_record: Some(validate_record),
 };
 
-static PLUGIN_TELEMETRY: abi::telemetry::PluginTelemetryV1 = abi::telemetry::PluginTelemetryV1 {
-    header: Header::new::<abi::telemetry::PluginTelemetryV1>(),
-    version: abi::telemetry::VERSION,
-    capabilities: abi::telemetry::CONTEXT,
-    reserved: 0,
-    begin: Some(begin_context),
-    begin_delivery_reaction: Some(begin_delivery_reaction_context),
-};
-
-static PLUGIN_TELEMETRY_V2: abi::telemetry::PluginTelemetryV2 = abi::telemetry::PluginTelemetryV2 {
-    header: Header::new::<abi::telemetry::PluginTelemetryV2>(),
-    version: abi::telemetry::VERSION_V2,
-    capabilities: abi::telemetry::ALL,
-    reserved: 0,
+static PLUGIN_TELEMETRY: abi::telemetry::PluginTelemetry = abi::telemetry::PluginTelemetry {
+    header: Header::new::<abi::telemetry::PluginTelemetry>(),
+    capabilities: abi::telemetry::ALL
+        | abi::telemetry::HANDLED_TIMING
+        | abi::telemetry::QUERY_OBSERVATIONS,
     begin: Some(begin_context),
     begin_delivery_reaction: Some(begin_delivery_reaction_context),
     with_scope: Some(crate::telemetry_bridge::with_scope),
+    begin_timing: Some(begin_timing),
+    supports_query_factory: Some(supports_query_factory),
+    with_query_scope: Some(crate::telemetry_bridge::with_query_scope),
 };
 
-static PLUGIN_BATCHING: abi::batching::PluginBatchingV1 = abi::batching::PluginBatchingV1 {
-    header: Header::new::<abi::batching::PluginBatchingV1>(),
-    version: abi::batching::VERSION,
-    reserved: 0,
+static PLUGIN_BATCHING: abi::batching::PluginBatching = abi::batching::PluginBatching {
+    header: Header::new::<abi::batching::PluginBatching>(),
     policy: Some(batching_policy),
 };
 
@@ -318,36 +297,28 @@ unsafe extern "C" fn batching_policy(state: *mut c_void) -> Reply {
     })
 }
 
-static PLUGIN_RECOVERY: abi::recovery::PluginRecoveryV1 = abi::recovery::PluginRecoveryV1 {
-    header: Header::new::<abi::recovery::PluginRecoveryV1>(),
-    version: abi::recovery::VERSION,
-    reserved: 0,
+static PLUGIN_RECOVERY: abi::recovery::PluginRecovery = abi::recovery::PluginRecovery {
+    header: Header::new::<abi::recovery::PluginRecovery>(),
     inspect: Some(inspect_recovery),
 };
 
-static PLUGIN_POSITION_POLICY: abi::position_policy::PluginPositionPolicyV1 =
-    abi::position_policy::PluginPositionPolicyV1 {
-        header: Header::new::<abi::position_policy::PluginPositionPolicyV1>(),
-        version: abi::position_policy::VERSION,
-        reserved: 0,
+static PLUGIN_POSITION_POLICY: abi::position_policy::PluginPositionPolicy =
+    abi::position_policy::PluginPositionPolicy {
+        header: Header::new::<abi::position_policy::PluginPositionPolicy>(),
         inspect: Some(inspect_position_policy),
         position_policy: Some(input_position_policy),
     };
 
-static PLUGIN_BOOTSTRAP: abi::bootstrap::PluginBootstrapV1 = abi::bootstrap::PluginBootstrapV1 {
-    header: Header::new::<abi::bootstrap::PluginBootstrapV1>(),
-    version: abi::bootstrap::VERSION,
-    reserved: 0,
+static PLUGIN_BOOTSTRAP: abi::bootstrap::PluginBootstrap = abi::bootstrap::PluginBootstrap {
+    header: Header::new::<abi::bootstrap::PluginBootstrap>(),
     factories: Some(bootstrap_factories),
     describe: Some(describe_bootstrap),
     create: Some(create_bootstrap),
 };
 
-static PLUGIN_DELIVERY_REACTION: abi::delivery_reaction::PluginDeliveryReactionV1 =
-    abi::delivery_reaction::PluginDeliveryReactionV1 {
-        header: Header::new::<abi::delivery_reaction::PluginDeliveryReactionV1>(),
-        version: abi::delivery_reaction::VERSION,
-        reserved: 0,
+static PLUGIN_DELIVERY_REACTION: abi::delivery_reaction::PluginDeliveryReaction =
+    abi::delivery_reaction::PluginDeliveryReaction {
+        header: Header::new::<abi::delivery_reaction::PluginDeliveryReaction>(),
         inspect: Some(inspect_delivery_reaction),
         begin: Some(begin_delivery_reaction),
         end_batch: Some(end_delivery_reaction_batch),
@@ -356,7 +327,6 @@ unsafe extern "C" fn inspect_delivery_reaction(raw: *mut c_void) -> Reply {
     transport::reply_boundary(|| {
         let instance = unsafe { state_ref::<Arc<Instance>>(raw)? };
         wire::encode(&crate::delivery_reaction::FactoryDeliveryReaction {
-            version: abi::delivery_reaction::VERSION,
             mode: instance.delivery_reaction.as_ref().map(|state| state.mode),
         })
         .map_err(Failure::from)
@@ -592,7 +562,7 @@ unsafe extern "C" fn create_bootstrap(
     state: *mut c_void,
     index: u32,
     input: BorrowedBytes,
-    progress: *const abi::recovery::SourceProgressV1,
+    progress: *const abi::recovery::SourceProgress,
     out: *mut abi::bootstrap::BootstrapHandle,
 ) -> Status {
     transport::status_boundary(|| {
@@ -880,10 +850,7 @@ fn source_recovery(
         }
         None => None,
     };
-    Ok(crate::progress::InstanceRecovery {
-        version: abi::recovery::VERSION,
-        retention,
-    })
+    Ok(crate::progress::InstanceRecovery { retention })
 }
 
 fn validate_position_policy(
@@ -934,14 +901,14 @@ fn validate_snapshot_inputs(
 unsafe extern "C" fn create_component(
     state: *mut c_void,
     input: BorrowedBytes,
-    bindings: *const abi::services::ServiceBindingsV1,
+    bindings: *const abi::services::ServiceBindings,
     out: *mut abi::ComponentHandle,
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
         let state = unsafe { state_ref::<FactoryState>(state)? };
         let bindings = *unsafe { transport::checked_table(bindings)? };
-        if bindings.reserved != 0 || bindings.delivery_reaction > 1 {
+        if bindings.delivery_reaction > 1 {
             return Err(Failure::protocol("invalid service bindings"));
         }
         let metadata = &state.plugin.definition.metadata.factories[state.index];
@@ -1312,7 +1279,6 @@ unsafe extern "C" fn inspect_position_policy(state: *mut c_void) -> Reply {
     transport::reply_boundary(|| {
         let instance = unsafe { state_ref::<Arc<Instance>>(state)? };
         crate::input_position::encode(&crate::input_position::PositionPolicyDeclaration {
-            version: abi::position_policy::VERSION,
             position_policy: instance.input_position_policy.is_some(),
         })
         .map_err(Failure::from)
@@ -1320,13 +1286,13 @@ unsafe extern "C" fn inspect_position_policy(state: *mut c_void) -> Reply {
 }
 unsafe extern "C" fn input_position_policy(
     state: *mut c_void,
-    out: *mut abi::position_policy::InputPositionPolicyV1,
+    out: *mut abi::position_policy::InputPositionPolicy,
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
         let instance = unsafe { state_ref::<Arc<Instance>>(state)? };
         let policy = instance.input_position_policy.as_ref().map_or_else(
-            abi::position_policy::InputPositionPolicyV1::null,
+            abi::position_policy::InputPositionPolicy::null,
             crate::input_position::ExportedInputPositionPolicy::table,
         );
         unsafe { transport::write_out(out, policy) }
@@ -1409,23 +1375,6 @@ unsafe extern "C" fn begin(
     unsafe { begin_operation(state, code, input, transaction, out, None) }
 }
 
-static PLUGIN_TELEMETRY_V3: abi::telemetry::PluginTelemetryV3 = abi::telemetry::PluginTelemetryV3 {
-    header: Header::new::<abi::telemetry::PluginTelemetryV3>(),
-    version: abi::telemetry::VERSION_V3,
-    capabilities: abi::telemetry::CONTEXT | abi::telemetry::HANDLED_TIMING,
-    reserved: 0,
-    begin: Some(begin_timing),
-};
-
-static PLUGIN_TELEMETRY_V4: abi::telemetry::PluginTelemetryV4 = abi::telemetry::PluginTelemetryV4 {
-    header: Header::new::<abi::telemetry::PluginTelemetryV4>(),
-    version: abi::telemetry::VERSION_V4,
-    capabilities: abi::telemetry::CONTEXT | abi::telemetry::QUERY_OBSERVATIONS,
-    reserved: 0,
-    supports_factory: Some(supports_query_factory),
-    with_scope: Some(crate::telemetry_bridge::with_query_scope),
-};
-
 unsafe extern "C" fn supports_query_factory(state: *mut c_void, out: *mut u32) -> Status {
     transport::status_boundary(|| {
         let state = unsafe { state_ref::<FactoryState>(state)? };
@@ -1454,7 +1403,7 @@ unsafe extern "C" fn begin_timing(
     code: u32,
     input: BorrowedBytes,
     transaction: *const abi::Transaction,
-    host: *const abi::telemetry::HostTimingV3,
+    host: *const abi::telemetry::HostTiming,
     out: *mut abi::OperationHandle,
 ) -> Status {
     transport::status_boundary(|| {

@@ -684,9 +684,8 @@ struct RemoteState {
     durability: StorageDurability,
 }
 impl RemoteState {
-    unsafe fn new(raw: *const BootstrapStateV1) -> anyhow::Result<Self> {
+    unsafe fn new(raw: *const abi::bootstrap::BootstrapState) -> anyhow::Result<Self> {
         let raw = unsafe { transport::checked_table(raw)? };
-        anyhow::ensure!(raw.reserved == 0, "invalid bootstrap state reserved field");
         let durability =
             decode(unsafe { transport::borrowed_bytes(raw.durability, MAX_CONTROL_BYTES)? })?;
         Ok(Self {
@@ -1020,7 +1019,7 @@ unsafe extern "C" fn begin(
     raw: *mut c_void,
     code: u32,
     generation: u64,
-    state: *const BootstrapStateV1,
+    state: *const abi::bootstrap::BootstrapState,
     out: *mut abi::OperationHandle,
 ) -> abi::Status {
     transport::status_boundary(|| {

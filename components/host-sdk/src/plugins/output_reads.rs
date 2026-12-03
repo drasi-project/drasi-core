@@ -658,8 +658,8 @@ impl PluginOutputReads {
     /// the constructed component does not serve fails construction.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn bind(
-        extension: Option<ext::PluginOutputReadsV2>,
-        follow: Option<abi::output_follow::PluginOutputFollowV2>,
+        extension: Option<ext::PluginOutputReads>,
+        follow: Option<abi::output_follow::PluginOutputFollow>,
         component: &Arc<RemoteComponent>,
         descriptor: &ComponentDescriptor,
         metadata: &FactoryMetadata,

@@ -46,7 +46,7 @@ pub trait Factory: Send + Sync + 'static {
         request: &crate::wire::DescribeRequest,
     ) -> anyhow::Result<drasi_contracts::ComponentDescription>;
     /// Pure opt-in to implemented evaluator/phase instrumentation, queried only
-    /// through telemetry V4. This does not change frozen base factory metadata.
+    /// through the telemetry table; it does not change the factory metadata.
     fn supports_query_instrumentation(&self) -> bool {
         false
     }

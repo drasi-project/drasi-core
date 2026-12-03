@@ -95,12 +95,12 @@ impl EnvelopeSource for BatchSource {
 }
 pub(in crate::plugins) fn plugin() -> anyhow::Result<Arc<PluginLibrary>> {
     unsafe {
-        PluginLibrary::from_entry_points_with(
+        PluginLibrary::from_entry_points(
             drasi_plugin_metadata,
             drasi_plugin_entry,
             crate::plugins::EntryPoints {
-                delivery_reaction: Some(drasi_plugin_delivery_reaction_v1),
-                ..Default::default()
+                delivery_reaction: Some(drasi_plugin_delivery_reaction),
+                ..crate::plugins::tests::foreign_entry_points()
             },
         )
     }
@@ -531,12 +531,10 @@ fn delivery_reaction_malformed_negotiation_rejects_before_entry() {
         ENTERED.store(true, Ordering::Release);
         abi::Status::ok()
     }
-    unsafe extern "C" fn extension() -> *const abi::delivery_reaction::PluginDeliveryReactionV1 {
-        static TABLE: abi::delivery_reaction::PluginDeliveryReactionV1 =
-            abi::delivery_reaction::PluginDeliveryReactionV1 {
-                header: abi::Header::new::<abi::delivery_reaction::PluginDeliveryReactionV1>(),
-                version: abi::delivery_reaction::VERSION + 1,
-                reserved: 0,
+    unsafe extern "C" fn extension() -> *const abi::delivery_reaction::PluginDeliveryReaction {
+        static TABLE: abi::delivery_reaction::PluginDeliveryReaction =
+            abi::delivery_reaction::PluginDeliveryReaction {
+                header: abi::Header::new::<abi::delivery_reaction::PluginDeliveryReaction>(),
                 inspect: None,
                 begin: None,
                 end_batch: None,
@@ -544,12 +542,12 @@ fn delivery_reaction_malformed_negotiation_rejects_before_entry() {
         &TABLE
     }
     assert!(unsafe {
-        PluginLibrary::from_entry_points_with(
+        PluginLibrary::from_entry_points(
             drasi_plugin_metadata,
             entry,
             crate::plugins::EntryPoints {
                 delivery_reaction: Some(extension),
-                ..Default::default()
+                ..crate::plugins::tests::foreign_entry_points()
             },
         )
     }

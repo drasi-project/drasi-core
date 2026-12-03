@@ -187,9 +187,9 @@ impl OutputSnapshotsBinding {
         Ok(())
     }
 
-    pub(super) fn table(&self) -> OutputSnapshotsV1 {
-        OutputSnapshotsV1 {
-            header: abi::Header::new::<OutputSnapshotsV1>(),
+    pub(super) fn table(&self) -> OutputSnapshots {
+        OutputSnapshots {
+            header: abi::Header::new::<OutputSnapshots>(),
             context: Arc::as_ptr(&self.state) as *mut c_void,
             retain: Some(retain),
             release: Some(release),

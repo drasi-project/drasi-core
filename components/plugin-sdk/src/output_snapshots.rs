@@ -65,7 +65,7 @@ pub struct HostOutputSnapshot {
     pub records: Pin<Box<dyn futures::Stream<Item = anyhow::Result<Record>> + Send + 'static>>,
 }
 
-struct RetainedSnapshots(OutputSnapshotsV1);
+struct RetainedSnapshots(OutputSnapshots);
 // Only producer callbacks dereference context; the capability permits
 // concurrent bounded readers and thread-safe retain/release.
 unsafe impl Send for RetainedSnapshots {}
@@ -83,7 +83,7 @@ impl HostOutputSnapshots {
     /// # Safety
     /// The host table must obey the version-1 snapshot contract and remain
     /// callable until the retained capability is released.
-    pub unsafe fn from_borrowed(raw: *const OutputSnapshotsV1) -> Result<Self, Failure> {
+    pub unsafe fn from_borrowed(raw: *const OutputSnapshots) -> Result<Self, Failure> {
         let raw = *unsafe { checked_table(raw)? };
         if raw.context.is_null()
             || raw.retain.is_none()

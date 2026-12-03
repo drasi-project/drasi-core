@@ -142,7 +142,13 @@ unsafe extern "C" fn entry(out: *mut abi::PluginHandle) -> abi::Status {
 
 #[test]
 fn selected_format_is_described_validated_and_constructed() -> anyhow::Result<()> {
-    let plugin = unsafe { PluginLibrary::from_entry_points(metadata, entry)? };
+    let plugin = unsafe {
+        PluginLibrary::from_entry_points(
+            metadata,
+            entry,
+            crate::plugins::tests::foreign_entry_points(),
+        )?
+    };
     let factory = &plugin.factories()[0];
     let id = ComponentId::try_new("cb197930-0ddd-5a6a-9633-9e2c0a2b740a")?;
     let default_schema = GraphChangeCodec::schema().descriptor().clone();
@@ -187,7 +193,13 @@ fn selected_format_is_described_validated_and_constructed() -> anyhow::Result<()
 
 #[test]
 fn unsupported_selection_is_rejected_before_construction() -> anyhow::Result<()> {
-    let plugin = unsafe { PluginLibrary::from_entry_points(metadata, entry)? };
+    let plugin = unsafe {
+        PluginLibrary::from_entry_points(
+            metadata,
+            entry,
+            crate::plugins::tests::foreign_entry_points(),
+        )?
+    };
     let factory = &plugin.factories()[0];
     let id = ComponentId::try_new("cb197930-0ddd-5a6a-9633-9e2c0a2b740a")?;
     for ports in [

@@ -9,13 +9,13 @@ use drasi_contracts::{
 };
 use drasi_plugin_sdk::{
     __host::transport::{take_reply, Failure},
-    abi::{self, position_policy::InputPositionPolicyV1},
+    abi::{self, position_policy::InputPositionPolicy as PolicyTable},
     input_position::decode_key,
 };
 
 use super::proxy::plugin_operation_cause;
 
-struct Comparator(InputPositionPolicyV1);
+struct Comparator(PolicyTable);
 // The producer alone dereferences and releases its immutable policy context.
 unsafe impl Send for Comparator {}
 unsafe impl Sync for Comparator {}
@@ -45,9 +45,9 @@ impl InputPositionComparator for Comparator {
 }
 
 pub(super) unsafe fn from_borrowed(
-    raw: InputPositionPolicyV1,
+    raw: PolicyTable,
 ) -> anyhow::Result<Option<Arc<InputPositionPolicy>>> {
-    raw.header.validate::<InputPositionPolicyV1>()?;
+    raw.header.validate::<PolicyTable>()?;
     if raw.context.is_null() {
         anyhow::ensure!(
             raw.retain.is_none()
@@ -111,9 +111,9 @@ mod tests {
     ) -> abi::Reply {
         transport::reply_boundary(|| Ok(unsafe { &*context.cast::<Foreign>() }.response.clone()))
     }
-    fn table(state: &Foreign) -> InputPositionPolicyV1 {
-        InputPositionPolicyV1 {
-            header: abi::Header::new::<InputPositionPolicyV1>(),
+    fn table(state: &Foreign) -> PolicyTable {
+        PolicyTable {
+            header: abi::Header::new::<PolicyTable>(),
             context: state as *const Foreign as *mut c_void,
             retain: Some(retain),
             release: Some(release),
@@ -132,7 +132,7 @@ mod tests {
             ))?,
             response: encode(&true)?,
         };
-        assert!(unsafe { from_borrowed(InputPositionPolicyV1::null())? }.is_none());
+        assert!(unsafe { from_borrowed(PolicyTable::null())? }.is_none());
         for field in 0..6 {
             let mut raw = table(&foreign);
             match field {

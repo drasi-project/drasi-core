@@ -16,9 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     abi::{
         self,
-        position_policy::{
-            InputPositionPolicyV1, MAX_DECLARATION_BYTES, MAX_POSITION_BYTES, VERSION,
-        },
+        position_policy::{MAX_DECLARATION_BYTES, MAX_POSITION_BYTES},
     },
     progress::Key,
     transport::{self, Failure},
@@ -27,11 +25,10 @@ use crate::{
 const _: () = assert!(MAX_POSITION_BYTES == MAX_SOURCE_POSITION_BYTES);
 
 /// Whether a constructed instance has a position policy, as answered by
-/// `PluginPositionPolicyV1::inspect`.
+/// `PluginPositionPolicy::inspect`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PositionPolicyDeclaration {
-    pub version: u32,
     pub position_policy: bool,
 }
 
@@ -46,7 +43,6 @@ pub fn decode<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> anyhow::Result<T> {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Identity {
-    version: u32,
     key: Key,
 }
 
@@ -64,17 +60,12 @@ pub fn encode_key(key: &SourceProgressKey) -> anyhow::Result<Vec<u8>> {
     );
     Key::from(key).into_key()?;
     encode(&Identity {
-        version: VERSION,
         key: Key::from(key),
     })
 }
 
 pub fn decode_key(bytes: &[u8]) -> anyhow::Result<SourceProgressKey> {
     let identity: Identity = decode(bytes)?;
-    anyhow::ensure!(
-        identity.version == VERSION,
-        "unsupported input position policy version"
-    );
     identity.key.into_key()
 }
 
@@ -103,9 +94,9 @@ impl ExportedInputPositionPolicy {
         Arc::ptr_eq(&self.0.policy, policy)
     }
 
-    pub(crate) fn table(&self) -> InputPositionPolicyV1 {
-        InputPositionPolicyV1 {
-            header: abi::Header::new::<InputPositionPolicyV1>(),
+    pub(crate) fn table(&self) -> abi::position_policy::InputPositionPolicy {
+        abi::position_policy::InputPositionPolicy {
+            header: abi::Header::new::<abi::position_policy::InputPositionPolicy>(),
             context: Arc::as_ptr(&self.0) as *mut c_void,
             retain: Some(retain),
             release: Some(release),
@@ -179,7 +170,11 @@ mod tests {
             Ok(offset > prior)
         }
     }
-    fn compare(raw: &InputPositionPolicyV1, event: &[u8], handled: &[u8]) -> Result<bool, Failure> {
+    fn compare(
+        raw: &abi::position_policy::InputPositionPolicy,
+        event: &[u8],
+        handled: &[u8],
+    ) -> Result<bool, Failure> {
         let bytes = unsafe {
             take_reply(raw.is_after.unwrap()(
                 raw.context,
@@ -270,14 +265,6 @@ mod tests {
 
     #[test]
     fn position_policy_rejects_invalid_key_descriptions() -> anyhow::Result<()> {
-        assert!(decode_key(&encode(&Identity {
-            version: VERSION + 1,
-            key: Key::Source(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                    .expect("fixture UUID")
-            )
-        })?)
-        .is_err());
         for key in [
             SourceProgressKey::Source(
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")

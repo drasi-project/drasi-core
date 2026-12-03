@@ -17,7 +17,7 @@ use std::{
 };
 use tracing_subscriber::filter::Targets;
 
-struct HostLease(abi::telemetry::HostTelemetryV2);
+struct HostLease(abi::telemetry::HostTelemetry);
 // The negotiated callback contract explicitly permits concurrent calls/releases.
 unsafe impl Send for HostLease {}
 unsafe impl Sync for HostLease {}
@@ -61,14 +61,13 @@ struct Client(Arc<ClientState>);
 
 impl Client {
     unsafe fn new(
-        host: *const abi::telemetry::HostTelemetryV2,
+        host: *const abi::telemetry::HostTelemetry,
         bytes: abi::BorrowedBytes,
         query: Option<Arc<crate::query_transport::QueryClient>>,
     ) -> anyhow::Result<(Self, ExecutionContext)> {
         let host = *unsafe { transport::checked_table(host)? };
         anyhow::ensure!(
-            host.version == abi::telemetry::VERSION_V2
-                && host.capabilities & !abi::telemetry::ALL == 0
+            host.capabilities & !abi::telemetry::ALL == 0
                 && host.capabilities & abi::telemetry::CONTEXT != 0
                 && !host.context.is_null()
                 && host.retain.is_some()
@@ -371,9 +370,9 @@ pub fn plugin_spans_captured() -> bool {
 }
 
 /// # Safety
-/// Tables/buffers and the one-call callback state obey the telemetry V2 contract.
+/// Tables/buffers and the one-call callback state obey the telemetry table contract.
 pub unsafe extern "C" fn with_scope(
-    host: *const abi::telemetry::HostTelemetryV2,
+    host: *const abi::telemetry::HostTelemetry,
     config: abi::BorrowedBytes,
     call: abi::telemetry::ScopedCall,
     state: *mut c_void,
@@ -394,10 +393,10 @@ pub unsafe extern "C" fn with_scope(
 }
 
 /// # Safety
-/// Both callback tables and the synchronous borrowing callback obey telemetry V4.
+/// Both callback tables and the synchronous borrowing callback obey the telemetry table contract.
 pub unsafe extern "C" fn with_query_scope(
-    host: *const abi::telemetry::HostTelemetryV2,
-    query: *const abi::telemetry::HostQueryTelemetryV4,
+    host: *const abi::telemetry::HostTelemetry,
+    query: *const abi::telemetry::HostQueryTelemetry,
     config: abi::BorrowedBytes,
     call: abi::telemetry::ScopedCall,
     state: *mut c_void,

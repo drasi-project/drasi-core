@@ -16,29 +16,28 @@ use super::*;
 /// for the duration of the create call; the producer retains what it keeps.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct ServiceBindingsV1 {
+pub struct ServiceBindings {
     pub header: Header,
-    pub admission: *const SourceAdmissionV1,
-    pub source_progress: *const recovery::SourceProgressV1,
-    pub output_snapshots: *const output_snapshots::OutputSnapshotsV1,
-    /// `ProcessingV1`, or the `ScheduledProcessingV1` prefix when the factory
+    pub admission: *const SourceAdmission,
+    pub source_progress: *const recovery::SourceProgress,
+    pub output_snapshots: *const output_snapshots::OutputSnapshots,
+    /// `Processing`, or the `ScheduledProcessing` prefix when the factory
     /// declares scheduled processing.
-    pub processing: *const processing::ProcessingV1,
+    pub processing: *const processing::Processing,
     /// The source's retained bootstrap coordinator, created through
-    /// `PluginBootstrapCoordinationV1::create` from the same progress owners.
+    /// `PluginBootstrapCoordination::create` from the same progress owners.
     pub coordinator: *const bootstrap_coordination::BootstrapCoordinatorHandle,
     /// On-demand credentials from the component's bound identity resource,
     /// present when the factory declares the service and an identity is bound.
-    pub credentials: *const identity::HostCredentialsV1,
+    pub credentials: *const identity::HostCredentials,
     /// Durable component state, present when the factory declares the service
     /// and the Host has storage for it.
-    pub state: *const component_state::ComponentStateV1,
+    pub state: *const component_state::ComponentState,
     /// Nonzero when the Host-owned delivery reaction delivery service is bound.
     pub delivery_reaction: u32,
-    pub reserved: u32,
 }
 
-impl ServiceBindingsV1 {
+impl ServiceBindings {
     /// No bound services.
     pub const fn none() -> Self {
         Self {
@@ -51,7 +50,6 @@ impl ServiceBindingsV1 {
             credentials: ptr::null(),
             state: ptr::null(),
             delivery_reaction: 0,
-            reserved: 0,
         }
     }
 }
@@ -61,7 +59,7 @@ impl ServiceBindingsV1 {
 /// component state mutations committed with the admitted input.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct SourceAdmissionV1 {
+pub struct SourceAdmission {
     pub header: Header,
     pub context: *mut c_void,
     pub retain: Option<unsafe extern "C" fn(*mut c_void)>,
@@ -91,13 +89,13 @@ mod tests {
     #[test]
     fn one_binding_table_carries_every_service() {
         let pointer = size_of::<usize>();
-        assert_eq!(size_of::<ServiceBindingsV1>(), 24 + 7 * pointer);
-        assert_eq!(size_of::<SourceAdmissionV1>(), 16 + 6 * pointer);
+        assert_eq!(size_of::<ServiceBindings>(), 24 + 7 * pointer);
+        assert_eq!(size_of::<SourceAdmission>(), 16 + 6 * pointer);
         assert_eq!(size_of::<PluginVtable>(), 16 + 3 * pointer);
         assert_eq!(size_of::<FactoryVtable>(), 16 + 4 * pointer);
         assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * pointer);
-        let none = ServiceBindingsV1::none();
-        none.header.validate::<ServiceBindingsV1>().unwrap();
+        let none = ServiceBindings::none();
+        none.header.validate::<ServiceBindings>().unwrap();
         assert!(
             none.admission.is_null()
                 && none.processing.is_null()

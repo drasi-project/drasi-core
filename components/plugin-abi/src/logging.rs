@@ -11,13 +11,11 @@
 
 use super::*;
 
-pub const SYMBOL: &[u8] = b"drasi_plugin_logging_v1\0";
-/// Version of both tables. Version 1 had no plugin table.
-pub const VERSION: u32 = 2;
+pub const SYMBOL: &[u8] = b"drasi_plugin_logging\0";
 /// Installs the borrowed host table, which the plugin copies, and on success
-/// writes the plugin's [`PluginLoggerV1`] to the second argument. Nothing is
+/// writes the plugin's [`PluginLogger`] to the second argument. Nothing is
 /// written on failure.
-pub type InstallFn = unsafe extern "C" fn(*const HostLoggerV1, *mut PluginLoggerV1) -> Status;
+pub type InstallFn = unsafe extern "C" fn(*const HostLogger, *mut PluginLogger) -> Status;
 /// Changes the most verbose level the library forwards to the host.
 pub type SetMaxLevelFn = unsafe extern "C" fn(u32) -> Status;
 
@@ -36,9 +34,8 @@ pub mod level {
 /// waits for I/O capacity on the plugin's behalf and must contain panics.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct HostLoggerV1 {
+pub struct HostLogger {
     pub header: Header,
-    pub version: u32,
     /// The most verbose level the host records when the library is loaded.
     pub max_level: u32,
     pub context: *mut c_void,
@@ -52,10 +49,8 @@ pub struct HostLoggerV1 {
 /// [`level`] with `INVALID_ARGUMENT` and leaves the level unchanged.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct PluginLoggerV1 {
+pub struct PluginLogger {
     pub header: Header,
-    pub version: u32,
-    pub reserved: u32,
     pub set_max_level: Option<SetMaxLevelFn>,
 }
 
@@ -66,13 +61,13 @@ mod tests {
     #[test]
     fn host_logger_table_layout_is_frozen() {
         let pointer = size_of::<usize>();
-        assert_eq!(size_of::<HostLoggerV1>(), 24 + 2 * pointer);
+        assert_eq!(size_of::<HostLogger>(), 24 + 2 * pointer);
     }
 
     #[test]
     fn plugin_logger_table_layout_is_frozen() {
         let pointer = size_of::<usize>();
-        assert_eq!(size_of::<PluginLoggerV1>(), 24 + pointer);
-        assert_eq!(std::mem::offset_of!(PluginLoggerV1, set_max_level), 24);
+        assert_eq!(size_of::<PluginLogger>(), 16 + pointer);
+        assert_eq!(std::mem::offset_of!(PluginLogger, set_max_level), 16);
     }
 }

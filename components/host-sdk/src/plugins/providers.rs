@@ -12,7 +12,7 @@ use drasi_lib::graph::{
 };
 use drasi_plugin_abi::{
     self as abi,
-    providers::{operation, PluginProvidersV1, ProviderHandle, ProviderVtable},
+    providers::{operation, PluginProviders, ProviderHandle, ProviderVtable},
 };
 use drasi_plugin_sdk::{
     __host::metadata::{ProviderCategory, ProviderFactoryMetadata},
@@ -59,7 +59,7 @@ pub fn role_category(role: ResourceRole) -> Option<ProviderCategory> {
 
 /// The validated provider factories a loaded library publishes.
 pub(super) fn read_factories(
-    table: PluginProvidersV1,
+    table: PluginProviders,
     plugin: &Arc<PluginOwner>,
     identity: &drasi_lib::graph::PluginIdentity,
 ) -> anyhow::Result<Vec<Arc<ProviderFactoryProxy>>> {
@@ -94,7 +94,7 @@ pub(super) fn read_factories(
 pub struct ProviderFactoryProxy {
     metadata: ProviderFactoryMetadata,
     index: u32,
-    table: PluginProvidersV1,
+    table: PluginProviders,
     plugin: Arc<PluginOwner>,
 }
 // The extension's callbacks are thread-safe; the plugin owner pins them.
@@ -641,32 +641,20 @@ mod tests {
         ) -> abi::Status {
             abi::Status::ok()
         }
-        let valid = PluginProvidersV1 {
-            header: abi::Header::new::<PluginProvidersV1>(),
-            version: abi::providers::VERSION,
-            reserved: 0,
+        let valid = PluginProviders {
+            header: abi::Header::new::<PluginProviders>(),
             factories: Some(factories),
             validate: Some(validate),
             create: Some(create),
         };
-        assert!(
-            unsafe { super::super::loader::read_extension::<PluginProvidersV1>(None) }
-                .unwrap()
-                .is_none()
-        );
-        assert!(
-            unsafe { super::super::loader::read_extension(Some(&valid)) }
-                .unwrap()
-                .is_some()
-        );
-        for fault in 0..6 {
+        assert!(unsafe { super::super::loader::read_extension::<PluginProviders>(None) }.is_err());
+        assert!(unsafe { super::super::loader::read_extension(Some(&valid)) }.is_ok());
+        for fault in 0..4 {
             let mut invalid = valid;
             match fault {
                 0 => invalid.header.size -= 8,
                 1 => invalid.header.minor += 1,
-                2 => invalid.version += 1,
-                3 => invalid.reserved = 1,
-                4 => invalid.validate = None,
+                2 => invalid.validate = None,
                 _ => invalid.create = None,
             }
             assert!(

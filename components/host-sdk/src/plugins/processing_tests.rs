@@ -620,8 +620,8 @@ async fn indexed_processing_closes_with_an_unpolled_foreign_operation() -> anyho
     );
     binding.open().await?;
     let work = Arc::new(UnpolledWork(AtomicUsize::new(0)));
-    let work_table = abi::processing::ProcessingWorkV1 {
-        header: abi::Header::new::<abi::processing::ProcessingWorkV1>(),
+    let work_table = abi::processing::ProcessingWork {
+        header: abi::Header::new::<abi::processing::ProcessingWork>(),
         context: Arc::as_ptr(&work).cast_mut().cast(),
         retain: Some(retain_unpolled),
         release: Some(release_unpolled),

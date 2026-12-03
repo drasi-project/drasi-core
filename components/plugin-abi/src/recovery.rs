@@ -1,30 +1,26 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Optional read-only source recovery extension. Base ABI and service-v1 tables
-//! are unchanged. All handles obey the base producer-side ownership rules.
+//! Read-only source recovery. All handles obey the base producer-side ownership rules.
 
 use super::*;
 
-pub const VERSION: u32 = 1;
 pub const MAX_PROGRESS_BYTES: usize = 1024 * 1024;
 pub const MAX_PROGRESS_ENTRIES: usize = 4096;
 pub const MAX_SUBSCRIPTIONS: usize = 16;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct PluginRecoveryV1 {
+pub struct PluginRecovery {
     pub header: Header,
-    pub version: u32,
-    pub reserved: u32,
     /// Immutable instance declaration, not proof of a host transaction owner.
     pub inspect: Option<unsafe extern "C" fn(*mut c_void) -> Reply>,
 }
 
-impl crate::Extension for PluginRecoveryV1 {
+impl crate::Extension for PluginRecovery {
     const NAME: &'static str = "recovery";
     fn is_well_formed(&self) -> bool {
-        self.version == VERSION && self.reserved == 0 && self.inspect.is_some()
+        self.inspect.is_some()
     }
 }
 
@@ -32,14 +28,14 @@ impl crate::Extension for PluginRecoveryV1 {
 /// bounded and perform no I/O. No write, acknowledge, reset or commit operation.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct SourceProgressV1 {
+pub struct SourceProgress {
     pub header: Header,
     pub context: *mut c_void,
     pub retain: Option<unsafe extern "C" fn(*mut c_void)>,
     pub release: Option<unsafe extern "C" fn(*mut c_void)>,
     pub describe: Option<unsafe extern "C" fn(*mut c_void) -> Reply>,
     pub snapshot: Option<unsafe extern "C" fn(*mut c_void) -> Reply>,
-    pub subscribe: Option<unsafe extern "C" fn(*mut c_void, *mut ProgressSubscriptionV1) -> Status>,
+    pub subscribe: Option<unsafe extern "C" fn(*mut c_void, *mut ProgressSubscription) -> Status>,
 }
 
 /// Owned subscription, transferred on successful subscribe. Release exactly once.
@@ -48,7 +44,7 @@ pub struct SourceProgressV1 {
 /// One pending wait per subscription; all reads/waits fail after revocation.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct ProgressSubscriptionV1 {
+pub struct ProgressSubscription {
     pub header: Header,
     pub context: *mut c_void,
     pub release: Option<unsafe extern "C" fn(*mut c_void)>,
@@ -56,7 +52,7 @@ pub struct ProgressSubscriptionV1 {
     pub wait: Option<unsafe extern "C" fn(*mut c_void, *mut OperationHandle) -> Status>,
 }
 
-impl ProgressSubscriptionV1 {
+impl ProgressSubscription {
     pub const fn null() -> Self {
         Self {
             header: Header::new::<Self>(),
@@ -75,9 +71,9 @@ mod tests {
     #[test]
     fn recovery_extension_does_not_change_existing_tables() {
         let pointer = size_of::<usize>();
-        assert_eq!(size_of::<PluginRecoveryV1>(), 24 + pointer);
-        assert_eq!(size_of::<SourceProgressV1>(), 16 + 6 * pointer);
-        assert_eq!(size_of::<ProgressSubscriptionV1>(), 16 + 4 * pointer);
+        assert_eq!(size_of::<PluginRecovery>(), 16 + pointer);
+        assert_eq!(size_of::<SourceProgress>(), 16 + 6 * pointer);
+        assert_eq!(size_of::<ProgressSubscription>(), 16 + 4 * pointer);
         assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * pointer);
         assert_eq!(ABI_VERSION, "0.1.0");
         assert_eq!(WIRE_VERSION, 1);

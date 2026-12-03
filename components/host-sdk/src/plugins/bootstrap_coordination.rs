@@ -93,10 +93,10 @@ impl Bindings {
         Ok(Self(ProgressBinding::new(owner)))
     }
 
-    fn with_table<T>(&self, call: impl FnOnce(&BootstrapProgressV1) -> T) -> T {
+    fn with_table<T>(&self, call: impl FnOnce(&BootstrapProgress) -> T) -> T {
         let single = self.0.table();
-        call(&BootstrapProgressV1 {
-            header: abi::Header::new::<BootstrapProgressV1>(),
+        call(&BootstrapProgress {
+            header: abi::Header::new::<BootstrapProgress>(),
             single: &single,
         })
     }
@@ -185,7 +185,7 @@ impl PluginSourceBootstrapResource {
     pub(super) fn create(
         request: CreateRequest,
         owners: PluginSourceBootstrapProgress,
-        extension: PluginBootstrapCoordinationV1,
+        extension: PluginBootstrapCoordination,
         factory_state: *mut c_void,
         plugin: Arc<PluginOwner>,
         identity: Option<Arc<super::IdentityResource>>,
@@ -463,9 +463,9 @@ impl SourceBootstrapBinding {
         self.0.progress.revoke();
     }
 
-    pub(super) fn table(&self) -> SourceBootstrapV1 {
-        SourceBootstrapV1 {
-            header: abi::Header::new::<SourceBootstrapV1>(),
+    pub(super) fn table(&self) -> SourceBootstrap {
+        SourceBootstrap {
+            header: abi::Header::new::<SourceBootstrap>(),
             context: Arc::as_ptr(&self.0) as *mut c_void,
             retain: Some(retain),
             release: Some(release),

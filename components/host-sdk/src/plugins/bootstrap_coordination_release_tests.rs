@@ -57,7 +57,7 @@ unsafe extern "C" fn invalid_description(_: *mut c_void) -> abi::Reply {
 unsafe extern "C" fn open(
     context: *mut c_void,
     query: abi::BorrowedBytes,
-    progress: *const abi::recovery::SourceProgressV1,
+    progress: *const abi::recovery::SourceProgress,
     out: *mut abi::bootstrap::BootstrapHandle,
 ) -> abi::Status {
     let raw = unsafe { &*context.cast::<Counted>() }.raw;
@@ -108,7 +108,7 @@ fn tables() -> &'static [BootstrapCoordinatorVtable; 6] {
 unsafe extern "C" fn create(
     factory: *mut c_void,
     input: abi::BorrowedBytes,
-    progress: *const BootstrapProgressV1,
+    progress: *const BootstrapProgress,
     out: *mut BootstrapCoordinatorHandle,
 ) -> abi::Status {
     transport::status_boundary(|| {
@@ -144,12 +144,12 @@ unsafe extern "C" fn metadata() -> *const abi::Metadata {
 unsafe extern "C" fn entry(out: *mut abi::PluginHandle) -> abi::Status {
     transport::status_boundary(|| unsafe { fixture().exported.entry(out) })
 }
-unsafe extern "C" fn recovery() -> *const abi::recovery::PluginRecoveryV1 {
+unsafe extern "C" fn recovery() -> *const abi::recovery::PluginRecovery {
     fixture().exported.recovery()
 }
-unsafe extern "C" fn extension() -> *const PluginBootstrapCoordinationV1 {
-    static TABLE: OnceLock<PluginBootstrapCoordinationV1> = OnceLock::new();
-    TABLE.get_or_init(|| PluginBootstrapCoordinationV1 {
+unsafe extern "C" fn extension() -> *const PluginBootstrapCoordination {
+    static TABLE: OnceLock<PluginBootstrapCoordination> = OnceLock::new();
+    TABLE.get_or_init(|| PluginBootstrapCoordination {
         create: Some(create),
         ..unsafe { *fixture().exported.bootstrap_coordination() }
     })
@@ -159,13 +159,13 @@ unsafe extern "C" fn extension() -> *const PluginBootstrapCoordinationV1 {
 async fn bootstrap_coordination_releases_transferred_owner_exactly_once_on_rejection(
 ) -> anyhow::Result<()> {
     let plugin = unsafe {
-        PluginLibrary::from_entry_points_with(
+        PluginLibrary::from_entry_points(
             metadata,
             entry,
             crate::plugins::EntryPoints {
                 recovery: Some(recovery),
                 bootstrap_coordination: Some(extension),
-                ..Default::default()
+                ..crate::plugins::tests::foreign_entry_points()
             },
         )?
     };

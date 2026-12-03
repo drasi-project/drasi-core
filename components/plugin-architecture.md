@@ -193,7 +193,7 @@ build provenance), providers, logging, management, activation credentials,
 recovery, position policy, bootstrap, bootstrap coordination, consumer,
 batching, source schema, output reads, output follow and telemetry. Host
 services such as admission, component state and credentials are bound at
-construction (`ServiceBindingsV1`). The [plugin ABI guide](plugin-abi/README.md)
+construction (`ServiceBindings`). The [plugin ABI guide](plugin-abi/README.md)
 describes them. Use `export_computation_plugin!` rather than writing these by
 hand.
 

@@ -28,7 +28,7 @@ use std::sync::{
 };
 
 struct HostLogger {
-    table: abi::logging::HostLoggerV1,
+    table: abi::logging::HostLogger,
     // Native telemetry can raise the library's global maximum level, so the
     // host's own level is kept separately, as a level code.
     level: AtomicU32,
@@ -97,35 +97,33 @@ fn level_filter(code: u32) -> log::LevelFilter {
     }
 }
 
-static PLUGIN_LOGGER: abi::logging::PluginLoggerV1 = abi::logging::PluginLoggerV1 {
-    header: abi::Header::new::<abi::logging::PluginLoggerV1>(),
-    version: abi::logging::VERSION,
-    reserved: 0,
+static PLUGIN_LOGGER: abi::logging::PluginLogger = abi::logging::PluginLogger {
+    header: abi::Header::new::<abi::logging::PluginLogger>(),
     set_max_level: Some(set_max_level_boundary),
 };
 
 /// Installs the host's logger as this library's `log` logger and writes the
 /// library's plugin table to `out`. Called once by the host through the
-/// exported `drasi_plugin_logging_v1`; a repeated call keeps the
+/// exported `drasi_plugin_logging`; a repeated call keeps the
 /// first host table.
 ///
 /// # Safety
-/// `table` must point to a valid [`abi::logging::HostLoggerV1`] that, with its
+/// `table` must point to a valid [`abi::logging::HostLogger`] that, with its
 /// context, stays valid for the process lifetime. `out` must be writable for
-/// an [`abi::logging::PluginLoggerV1`].
+/// an [`abi::logging::PluginLogger`].
 #[doc(hidden)]
 pub unsafe fn install_host_logger(
-    table: *const abi::logging::HostLoggerV1,
-    out: *mut abi::logging::PluginLoggerV1,
+    table: *const abi::logging::HostLogger,
+    out: *mut abi::logging::PluginLogger,
 ) -> Result<(), Failure> {
     let table = unsafe { table.as_ref() }
         .copied()
         .ok_or_else(|| Failure::protocol("missing host logger table"))?;
     table
         .header
-        .validate::<abi::logging::HostLoggerV1>()
+        .validate::<abi::logging::HostLogger>()
         .map_err(|error| Failure::protocol(error.to_string()))?;
-    if table.version != abi::logging::VERSION || table.log.is_none() {
+    if table.log.is_none() {
         return Err(Failure::protocol("unsupported host logger table"));
     }
     if out.is_null() {

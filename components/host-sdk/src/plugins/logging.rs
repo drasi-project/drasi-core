@@ -9,7 +9,7 @@ use drasi_plugin_abi as abi;
 use drasi_plugin_sdk::__host::transport::take_status;
 use std::sync::{Mutex, PoisonError};
 
-struct Table(abi::logging::HostLoggerV1);
+struct Table(abi::logging::HostLogger);
 // The table has no context and a thread-safe callback.
 unsafe impl Sync for Table {}
 
@@ -24,30 +24,22 @@ static LIBRARIES: Mutex<Vec<abi::logging::SetMaxLevelFn>> = Mutex::new(Vec::new(
 /// once per load with the host's level at that time and leaked.
 pub(super) fn install(entry: abi::logging::InstallFn) -> anyhow::Result<()> {
     let mut libraries = LIBRARIES.lock().unwrap_or_else(PoisonError::into_inner);
-    let table: &'static Table = Box::leak(Box::new(Table(abi::logging::HostLoggerV1 {
-        header: abi::Header::new::<abi::logging::HostLoggerV1>(),
-        version: abi::logging::VERSION,
+    let table: &'static Table = Box::leak(Box::new(Table(abi::logging::HostLogger {
+        header: abi::Header::new::<abi::logging::HostLogger>(),
         max_level: level_code(log::max_level()),
         context: std::ptr::null_mut(),
         log: Some(forward),
     })));
-    let mut plugin = abi::logging::PluginLoggerV1 {
-        header: abi::Header::new::<abi::logging::PluginLoggerV1>(),
-        version: 0,
-        reserved: 0,
+    let mut plugin = abi::logging::PluginLogger {
+        header: abi::Header::new::<abi::logging::PluginLogger>(),
         set_max_level: None,
     };
     unsafe { take_status(entry(&table.0, &mut plugin)) }
         .map_err(|failure| anyhow::anyhow!("logging extension refused: {failure}"))?;
     plugin
         .header
-        .validate::<abi::logging::PluginLoggerV1>()
+        .validate::<abi::logging::PluginLogger>()
         .map_err(|error| anyhow::anyhow!("invalid plugin logger table: {error}"))?;
-    anyhow::ensure!(
-        plugin.version == abi::logging::VERSION,
-        "unsupported plugin logger table version {}",
-        plugin.version
-    );
     if let Some(setter) = plugin.set_max_level {
         libraries.push(setter);
     }

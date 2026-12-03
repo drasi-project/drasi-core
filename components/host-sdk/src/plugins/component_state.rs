@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The Host side of the durable component state service
-//! (`abi::component_state::ComponentStateV1`).
+//! (`abi::component_state::ComponentState`).
 
 use std::{
     ffi::c_void,
@@ -49,9 +49,9 @@ impl ComponentStateBinding {
         })
     }
 
-    pub(crate) fn table(&self) -> abi::component_state::ComponentStateV1 {
-        abi::component_state::ComponentStateV1 {
-            header: abi::Header::new::<abi::component_state::ComponentStateV1>(),
+    pub(crate) fn table(&self) -> abi::component_state::ComponentState {
+        abi::component_state::ComponentState {
+            header: abi::Header::new::<abi::component_state::ComponentState>(),
             context: Arc::as_ptr(&self.state) as *mut c_void,
             retain: Some(retain),
             release: Some(release),

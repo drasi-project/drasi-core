@@ -28,11 +28,9 @@ use std::{
 };
 pub(super) use transfer::Pages;
 
-pub(super) static EXTENSION: abi::output_reads::PluginOutputReadsV2 =
-    abi::output_reads::PluginOutputReadsV2 {
-        header: Header::new::<abi::output_reads::PluginOutputReadsV2>(),
-        version: abi::output_reads::VERSION,
-        reserved: 0,
+pub(super) static EXTENSION: abi::output_reads::PluginOutputReads =
+    abi::output_reads::PluginOutputReads {
+        header: Header::new::<abi::output_reads::PluginOutputReads>(),
         open: Some(open),
     };
 

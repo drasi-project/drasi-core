@@ -193,7 +193,7 @@ impl EnvelopeSource for ParsedCounter {
 const ID: &str = "ad06fe65-63a2-43f9-ae52-7a14af5b294d";
 
 struct Fixture {
-    management: *const abi::management::PluginManagementV1,
+    management: *const abi::management::PluginManagement,
     factory: abi::FactoryHandle,
     component: abi::ComponentHandle,
     request: CreateRequest,
@@ -244,7 +244,7 @@ impl Fixture {
             transport::take_status((*factory.vtable).create.unwrap()(
                 factory.state,
                 BorrowedBytes::new(&bytes),
-                &abi::services::ServiceBindingsV1::none(),
+                &abi::services::ServiceBindings::none(),
                 &mut component,
             ))?;
         }

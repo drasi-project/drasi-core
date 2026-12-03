@@ -44,9 +44,9 @@ pub unsafe extern "C" fn drasi_plugin_entry(out: *mut abi::PluginHandle) -> abi:
 }
 
 #[no_mangle]
-pub extern "C" fn drasi_plugin_position_policy_v1(
-) -> *const abi::position_policy::PluginPositionPolicyV1 {
-    static TABLE: OnceLock<abi::position_policy::PluginPositionPolicyV1> = OnceLock::new();
+pub extern "C" fn drasi_plugin_position_policy() -> *const abi::position_policy::PluginPositionPolicy
+{
+    static TABLE: OnceLock<abi::position_policy::PluginPositionPolicy> = OnceLock::new();
     std::panic::catch_unwind(|| {
         TABLE.get_or_init(|| {
             let mut table = unsafe { *export().position_policy() };

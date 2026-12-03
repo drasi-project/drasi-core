@@ -11,11 +11,9 @@ use std::{
     time::Duration,
 };
 
-pub(super) static EXTENSION: abi::source_schema::PluginSourceSchemaV1 =
-    abi::source_schema::PluginSourceSchemaV1 {
-        header: Header::new::<abi::source_schema::PluginSourceSchemaV1>(),
-        version: abi::source_schema::VERSION,
-        reserved: 0,
+pub(super) static EXTENSION: abi::source_schema::PluginSourceSchema =
+    abi::source_schema::PluginSourceSchema {
+        header: Header::new::<abi::source_schema::PluginSourceSchema>(),
         supported: Some(supported),
         begin: Some(begin),
     };

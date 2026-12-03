@@ -112,7 +112,7 @@ pub struct CoordinatorDescription {
 /// A query-scoped pairing supplied only to its independently loaded bootstrap provider.
 /// It can acquire a bootstrap provider, but cannot run SQL or mutate progress.
 pub struct SourceBootstrapPairing {
-    raw: SourceBootstrapV1,
+    raw: SourceBootstrap,
     metadata: SourceBootstrapMetadata,
 }
 
@@ -122,7 +122,7 @@ unsafe impl Sync for SourceBootstrapPairing {}
 impl SourceBootstrapPairing {
     /// # Safety
     /// The table must obey the versioned producer-owned callback contract.
-    pub(crate) unsafe fn from_borrowed(raw: *const SourceBootstrapV1) -> anyhow::Result<Self> {
+    pub(crate) unsafe fn from_borrowed(raw: *const SourceBootstrap) -> anyhow::Result<Self> {
         let raw = *unsafe { transport::checked_table(raw)? };
         anyhow::ensure!(
             !raw.context.is_null()

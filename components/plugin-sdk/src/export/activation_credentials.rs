@@ -4,10 +4,8 @@
 use super::*;
 use crate::abi::activation_credentials::*;
 
-pub(super) static EXTENSION: PluginActivationCredentialsV1 = PluginActivationCredentialsV1 {
-    header: Header::new::<PluginActivationCredentialsV1>(),
-    version: VERSION,
-    reserved: 0,
+pub(super) static EXTENSION: PluginActivationCredentials = PluginActivationCredentials {
+    header: Header::new::<PluginActivationCredentials>(),
     context: Some(context),
 };
 

@@ -380,7 +380,7 @@ impl Fixture {
             transport::take_status((*factory.vtable).create.unwrap()(
                 factory.state,
                 BorrowedBytes::new(&bytes),
-                &abi::services::ServiceBindingsV1::none(),
+                &abi::services::ServiceBindings::none(),
                 &mut component,
             ))?;
         }

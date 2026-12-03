@@ -97,7 +97,7 @@ struct Queries {
 }
 
 struct BindingState {
-    backend: PluginTelemetry,
+    backend: drasi_lib::observability::PluginTelemetry,
     lifetime: TelemetryLifetime,
     query_owner: [u8; 16],
     queries: Mutex<Queries>,
@@ -122,10 +122,10 @@ impl BindingState {
 
 pub(super) struct PluginTelemetryBinding {
     state: Arc<BindingState>,
-    extension: PluginTelemetryV2,
+    extension: abi::telemetry::PluginTelemetry,
     config: PluginTelemetryConfig,
     capabilities: u32,
-    query: Option<PluginTelemetryV4>,
+    query: Option<abi::telemetry::PluginTelemetry>,
 }
 
 impl Drop for PluginTelemetryBinding {
@@ -158,23 +158,23 @@ impl Drop for PluginTelemetryBinding {
 
 impl PluginTelemetryBinding {
     pub(super) fn capture(
-        extension: Option<PluginTelemetryV2>,
+        extension: Option<abi::telemetry::PluginTelemetry>,
         kind: &str,
     ) -> anyhow::Result<Option<Self>> {
         Self::capture_with_query(extension, None, kind, false)
     }
 
     pub(super) fn capture_query(
-        extension: Option<PluginTelemetryV2>,
-        query: Option<PluginTelemetryV4>,
+        extension: Option<abi::telemetry::PluginTelemetry>,
+        query: Option<abi::telemetry::PluginTelemetry>,
         kind: &str,
     ) -> anyhow::Result<Option<Self>> {
         Self::capture_with_query(extension, query, kind, true)
     }
 
     fn capture_with_query(
-        extension: Option<PluginTelemetryV2>,
-        query: Option<PluginTelemetryV4>,
+        extension: Option<abi::telemetry::PluginTelemetry>,
+        query: Option<abi::telemetry::PluginTelemetry>,
         kind: &str,
         inspect_query: bool,
     ) -> anyhow::Result<Option<Self>> {
@@ -201,7 +201,7 @@ impl PluginTelemetryBinding {
             }
             if backend.config().tracing || backend.config().metrics {
                 backend.diagnostics().record(TelemetryLoss::Capture);
-                log::warn!("Query observations unavailable for {kind}; optional telemetry V4 and a host query backend are required");
+                log::warn!("Query observations unavailable for {kind}; the plugin telemetry table and a host query backend are required");
             }
         }
         let query = query.filter(|_| is_query && backend.supports_query_observations());
@@ -293,11 +293,9 @@ impl PluginTelemetryBinding {
         })
     }
 
-    fn query_table(&self) -> HostQueryTelemetryV4 {
-        HostQueryTelemetryV4 {
-            header: abi::Header::new::<HostQueryTelemetryV4>(),
-            version: VERSION_V4,
-            reserved: 0,
+    fn query_table(&self) -> HostQueryTelemetry {
+        HostQueryTelemetry {
+            header: abi::Header::new::<HostQueryTelemetry>(),
             context: Arc::as_ptr(&self.state).cast_mut().cast(),
             retain: Some(retain),
             release: Some(release),
@@ -308,10 +306,9 @@ impl PluginTelemetryBinding {
         }
     }
 
-    fn table(&self) -> HostTelemetryV2 {
-        HostTelemetryV2 {
-            header: abi::Header::new::<HostTelemetryV2>(),
-            version: VERSION_V2,
+    fn table(&self) -> HostTelemetry {
+        HostTelemetry {
+            header: abi::Header::new::<HostTelemetry>(),
             capabilities: self.capabilities,
             context: Arc::as_ptr(&self.state).cast_mut().cast(),
             retain: Some(retain),
@@ -361,7 +358,7 @@ impl PluginTelemetryBinding {
         let outcome = unsafe {
             let state = (&mut call as *mut Call<F, T>).cast();
             if let Some(query) = self.query {
-                transport::take_status(query.with_scope.expect("validated")(
+                transport::take_status(query.with_query_scope.expect("validated")(
                     &table,
                     &self.query_table(),
                     abi::BorrowedBytes::new(&frame),

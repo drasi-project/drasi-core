@@ -36,11 +36,11 @@ unsafe extern "C" fn single_metadata() -> *const abi::Metadata {
 unsafe extern "C" fn single_entry(out: *mut abi::PluginHandle) -> abi::Status {
     transport::status_boundary(|| unsafe { export().exported.entry(out) })
 }
-unsafe extern "C" fn recovery() -> *const abi::recovery::PluginRecoveryV1 {
+unsafe extern "C" fn recovery() -> *const abi::recovery::PluginRecovery {
     export().exported.recovery()
 }
-unsafe extern "C" fn extension() -> *const PluginBootstrapCoordinationV1 {
-    static TABLE: OnceLock<PluginBootstrapCoordinationV1> = OnceLock::new();
+unsafe extern "C" fn extension() -> *const PluginBootstrapCoordination {
+    static TABLE: OnceLock<PluginBootstrapCoordination> = OnceLock::new();
     TABLE.get_or_init(|| {
         let mut table = unsafe { *export().exported.bootstrap_coordination() };
         table.create = Some(create);
@@ -49,20 +49,20 @@ unsafe extern "C" fn extension() -> *const PluginBootstrapCoordinationV1 {
 }
 
 struct Tap {
-    raw: abi::recovery::SourceProgressV1,
+    raw: abi::recovery::SourceProgress,
     observations: Arc<Observations>,
 }
 unsafe impl Send for Tap {}
 unsafe impl Sync for Tap {}
 
 impl Tap {
-    fn new(raw: abi::recovery::SourceProgressV1, observations: Arc<Observations>) -> Arc<Self> {
+    fn new(raw: abi::recovery::SourceProgress, observations: Arc<Observations>) -> Arc<Self> {
         unsafe { raw.retain.unwrap()(raw.context) };
         Arc::new(Self { raw, observations })
     }
-    fn single(self: &Arc<Self>) -> abi::recovery::SourceProgressV1 {
-        abi::recovery::SourceProgressV1 {
-            header: abi::Header::new::<abi::recovery::SourceProgressV1>(),
+    fn single(self: &Arc<Self>) -> abi::recovery::SourceProgress {
+        abi::recovery::SourceProgress {
+            header: abi::Header::new::<abi::recovery::SourceProgress>(),
             context: Arc::as_ptr(self).cast_mut().cast(),
             retain: Some(retain),
             release: Some(release),
@@ -95,7 +95,7 @@ unsafe extern "C" fn snapshot(context: *mut c_void) -> abi::Reply {
 }
 unsafe extern "C" fn subscribe_single(
     context: *mut c_void,
-    out: *mut abi::recovery::ProgressSubscriptionV1,
+    out: *mut abi::recovery::ProgressSubscription,
 ) -> abi::Status {
     let tap = unsafe { &*context.cast::<Tap>() };
     tap.observations
@@ -149,7 +149,7 @@ unsafe extern "C" fn changed_description(context: *mut c_void) -> abi::Reply {
 unsafe extern "C" fn create(
     factory: *mut c_void,
     input: abi::BorrowedBytes,
-    progress: *const BootstrapProgressV1,
+    progress: *const BootstrapProgress,
     out: *mut BootstrapCoordinatorHandle,
 ) -> abi::Status {
     transport::status_boundary(|| {
@@ -162,7 +162,7 @@ unsafe extern "C" fn create(
         *export().observations.lock().unwrap() = Some(observations.clone());
         let tap = Tap::new(unsafe { *raw.single }, observations.clone());
         let single = tap.single();
-        let readers = BootstrapProgressV1 {
+        let readers = BootstrapProgress {
             single: &single,
             ..raw
         };
@@ -199,13 +199,13 @@ unsafe extern "C" fn create(
 async fn bootstrap_coordination_constructor_only_describes_and_validates_immutable_metadata(
 ) -> anyhow::Result<()> {
     let exported = unsafe {
-        PluginLibrary::from_entry_points_with(
+        PluginLibrary::from_entry_points(
             single_metadata,
             single_entry,
             crate::plugins::EntryPoints {
                 recovery: Some(recovery),
                 bootstrap_coordination: Some(extension),
-                ..Default::default()
+                ..crate::plugins::tests::foreign_entry_points()
             },
         )?
     };
@@ -434,6 +434,7 @@ async fn bootstrap_coordination_absent_and_opted_out_factories_preserve_uncoordi
                 PluginLibrary::from_entry_points(
                     coordination_free_metadata,
                     coordination_free_entry,
+                    crate::plugins::tests::foreign_entry_points(),
                 )?
             }
         };

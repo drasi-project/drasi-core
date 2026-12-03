@@ -26,11 +26,11 @@ fn progress() -> Arc<QuerySourceProgress> {
 
 fn bootstrap_plugin() -> Arc<PluginLibrary> {
     unsafe {
-        PluginLibrary::from_entry_points_with(
+        PluginLibrary::from_entry_points(
             drasi_plugin_metadata,
             drasi_plugin_entry,
             crate::plugins::EntryPoints {
-                bootstrap: Some(drasi_plugin_bootstrap_v1),
+                bootstrap: Some(drasi_plugin_bootstrap),
                 ..super::entry_points()
             },
         )
@@ -128,10 +128,6 @@ async fn bootstrap_retirement_holds_reuse_and_terminal_cleanup_cannot_resume() -
 
 #[tokio::test(flavor = "current_thread")]
 async fn bootstrap_c_boundary_preserves_state_stream_and_final_handover() -> anyhow::Result<()> {
-    assert!(
-        plugin().bootstrap_factories().is_empty(),
-        "old negotiation must not grant a new service"
-    );
     let provider = provider(json!({}));
     assert!(provider.has_pending_snapshot().is_err());
     assert!(provider.completion_state().is_err());
@@ -705,11 +701,9 @@ fn bootstrap_malformed_negotiation_rejects_before_entry() {
         ENTERED.store(true, Ordering::Release);
         abi::Status::ok()
     }
-    unsafe extern "C" fn extension() -> *const abi::bootstrap::PluginBootstrapV1 {
-        static TABLE: abi::bootstrap::PluginBootstrapV1 = abi::bootstrap::PluginBootstrapV1 {
-            header: abi::Header::new::<abi::bootstrap::PluginBootstrapV1>(),
-            version: abi::bootstrap::VERSION + 1,
-            reserved: 0,
+    unsafe extern "C" fn extension() -> *const abi::bootstrap::PluginBootstrap {
+        static TABLE: abi::bootstrap::PluginBootstrap = abi::bootstrap::PluginBootstrap {
+            header: abi::Header::new::<abi::bootstrap::PluginBootstrap>(),
             factories: None,
             describe: None,
             create: None,
@@ -717,7 +711,7 @@ fn bootstrap_malformed_negotiation_rejects_before_entry() {
         &TABLE
     }
     assert!(unsafe {
-        PluginLibrary::from_entry_points_with(
+        PluginLibrary::from_entry_points(
             drasi_plugin_metadata,
             entry,
             crate::plugins::EntryPoints {

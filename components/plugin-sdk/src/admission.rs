@@ -10,7 +10,7 @@ use drasi_contracts::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    abi::{self, services::SourceAdmissionV1},
+    abi::{self, services::SourceAdmission},
     transport::{checked_table, take_reply, take_status, Failure, OperationFuture},
     wire,
 };
@@ -102,7 +102,7 @@ pub struct AdmitRequest<'a> {
 /// its own callers below this bound, so a plugin never observes that refusal.
 pub const MAX_OUTSTANDING_REQUESTS: usize = 16;
 
-struct RetainedAdmission(SourceAdmissionV1);
+struct RetainedAdmission(SourceAdmission);
 // The callbacks, not this side, dereference host state. The contract permits
 // concurrent retain/release and independent bounded requests.
 unsafe impl Send for RetainedAdmission {}
@@ -128,7 +128,7 @@ impl HostAdmission {
     /// The producer must obey the version-1 admission callback contract and
     /// remain callable until the retained capability is released.
     pub unsafe fn from_borrowed(
-        raw: *const SourceAdmissionV1,
+        raw: *const SourceAdmission,
         codec: Arc<BinaryEnvelopeCodec>,
     ) -> Result<Self, Failure> {
         let raw = *unsafe { checked_table(raw)? };
@@ -529,8 +529,8 @@ mod tests {
             releases: AtomicUsize::new(0),
             mode: AtomicUsize::new(0),
         });
-        let mut table = SourceAdmissionV1 {
-            header: abi::Header::new::<SourceAdmissionV1>(),
+        let mut table = SourceAdmission {
+            header: abi::Header::new::<SourceAdmission>(),
             context: Arc::as_ptr(&state) as *mut c_void,
             retain: Some(retain),
             release: Some(release),

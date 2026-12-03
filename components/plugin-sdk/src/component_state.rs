@@ -19,7 +19,7 @@ pub use drasi_contracts::component_state::{ComponentStateError, StateMutation};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    abi::{self, component_state::ComponentStateV1, BorrowedBytes, OperationHandle},
+    abi::{self, component_state::ComponentState, BorrowedBytes, OperationHandle},
     transport::{checked_table, take_status, Failure, OperationFuture},
 };
 
@@ -68,7 +68,7 @@ impl From<Failure> for StateFailure {
     }
 }
 
-struct RetainedState(ComponentStateV1);
+struct RetainedState(ComponentState);
 // Only Host callbacks dereference the context; the service is thread-safe.
 unsafe impl Send for RetainedState {}
 unsafe impl Sync for RetainedState {}
@@ -92,7 +92,7 @@ impl ComponentStateService {
     /// # Safety
     /// The Host table must obey the component state contract and remain
     /// callable until the retained capability is released.
-    pub unsafe fn from_borrowed(raw: *const ComponentStateV1) -> Result<Self, Failure> {
+    pub unsafe fn from_borrowed(raw: *const ComponentState) -> Result<Self, Failure> {
         let raw = *unsafe { checked_table(raw)? };
         if raw.context.is_null()
             || raw.retain.is_none()

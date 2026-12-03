@@ -124,24 +124,22 @@ fn position_policy_malformed_extension_rejects_before_entry() {
         ENTERED.store(true, Ordering::Release);
         abi::Status::ok()
     }
-    unsafe extern "C" fn extension() -> *const abi::position_policy::PluginPositionPolicyV1 {
-        static TABLE: abi::position_policy::PluginPositionPolicyV1 =
-            abi::position_policy::PluginPositionPolicyV1 {
-                header: abi::Header::new::<abi::position_policy::PluginPositionPolicyV1>(),
-                version: abi::position_policy::VERSION + 1,
-                reserved: 0,
+    unsafe extern "C" fn extension() -> *const abi::position_policy::PluginPositionPolicy {
+        static TABLE: abi::position_policy::PluginPositionPolicy =
+            abi::position_policy::PluginPositionPolicy {
+                header: abi::Header::new::<abi::position_policy::PluginPositionPolicy>(),
                 inspect: None,
                 position_policy: None,
             };
         &TABLE
     }
     assert!(unsafe {
-        PluginLibrary::from_entry_points_with(
+        PluginLibrary::from_entry_points(
             metadata,
             entry,
             crate::plugins::EntryPoints {
                 position_policy: Some(extension),
-                ..Default::default()
+                ..crate::plugins::tests::foreign_entry_points()
             },
         )
     }

@@ -1,37 +1,31 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Optional position policy: the producer's rule for ordering its opaque input
+//! The position policy: the producer's rule for ordering its opaque input
 //! positions. This extension changes neither base ABI 0.1 nor the single-owner
 //! recovery-v1 ABI.
 
 use super::*;
 
-pub const VERSION: u32 = 1;
 /// Bound of an `inspect` declaration reply.
 pub const MAX_DECLARATION_BYTES: usize = 1024 * 1024;
 pub const MAX_POSITION_BYTES: usize = 65_536;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct PluginPositionPolicyV1 {
+pub struct PluginPositionPolicy {
     pub header: Header,
-    pub version: u32,
-    pub reserved: u32,
     /// Immutable declaration of whether the instance has a position policy.
     pub inspect: Option<unsafe extern "C" fn(*mut c_void) -> Reply>,
     /// Borrowed immutable policy, or a null table when none was declared.
     pub position_policy:
-        Option<unsafe extern "C" fn(*mut c_void, *mut InputPositionPolicyV1) -> Status>,
+        Option<unsafe extern "C" fn(*mut c_void, *mut InputPositionPolicy) -> Status>,
 }
 
-impl crate::Extension for PluginPositionPolicyV1 {
+impl crate::Extension for PluginPositionPolicy {
     const NAME: &'static str = "position policy";
     fn is_well_formed(&self) -> bool {
-        self.version == VERSION
-            && self.reserved == 0
-            && self.inspect.is_some()
-            && self.position_policy.is_some()
+        self.inspect.is_some() && self.position_policy.is_some()
     }
 }
 
@@ -42,7 +36,7 @@ impl crate::Extension for PluginPositionPolicyV1 {
 /// MessagePack boolean; invalid/incompatible positions and panics remain errors.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct InputPositionPolicyV1 {
+pub struct InputPositionPolicy {
     pub header: Header,
     pub context: *mut c_void,
     pub retain: Option<unsafe extern "C" fn(*mut c_void)>,
@@ -51,7 +45,7 @@ pub struct InputPositionPolicyV1 {
     pub is_after: Option<unsafe extern "C" fn(*mut c_void, BorrowedBytes, BorrowedBytes) -> Reply>,
 }
 
-impl InputPositionPolicyV1 {
+impl InputPositionPolicy {
     pub const fn null() -> Self {
         Self {
             header: Header::new::<Self>(),
@@ -71,17 +65,17 @@ mod tests {
     #[test]
     fn position_policy_preserves_base_and_single_owner_layouts() {
         let pointer = size_of::<usize>();
-        assert_eq!(size_of::<PluginPositionPolicyV1>(), 24 + 2 * pointer);
-        assert_eq!(size_of::<InputPositionPolicyV1>(), 16 + 5 * pointer);
-        assert_eq!(size_of::<recovery::PluginRecoveryV1>(), 24 + pointer);
-        assert_eq!(size_of::<recovery::SourceProgressV1>(), 16 + 6 * pointer);
+        assert_eq!(size_of::<PluginPositionPolicy>(), 16 + 2 * pointer);
+        assert_eq!(size_of::<InputPositionPolicy>(), 16 + 5 * pointer);
+        assert_eq!(size_of::<recovery::PluginRecovery>(), 16 + pointer);
+        assert_eq!(size_of::<recovery::SourceProgress>(), 16 + 6 * pointer);
         assert_eq!(
-            size_of::<recovery::ProgressSubscriptionV1>(),
+            size_of::<recovery::ProgressSubscription>(),
             16 + 4 * pointer
         );
         assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * pointer);
         assert_eq!(ABI_VERSION, "0.1.0");
         assert_eq!(WIRE_VERSION, 1);
-        assert!(InputPositionPolicyV1::null().context.is_null());
+        assert!(InputPositionPolicy::null().context.is_null());
     }
 }

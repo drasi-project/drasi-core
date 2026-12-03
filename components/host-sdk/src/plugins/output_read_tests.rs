@@ -699,7 +699,7 @@ async fn declarations_must_match_registrations_and_declared_outputs() -> anyhow:
 }
 
 fn raw_open(
-    table: &abi::output_reads::PluginOutputReadsV2,
+    table: &abi::output_reads::PluginOutputReads,
     proxy: &PluginComponentProxy,
     port: &str,
     capability: u32,
@@ -1707,7 +1707,7 @@ async fn raw_lease_retains_an_unacknowledged_item_until_it_is_observed() -> anyh
 type RawLease = abi::output_follow::OutputFollowLeaseHandle;
 type RawProvider = abi::output_follow::OutputFollowProviderHandle;
 
-fn raw_follow_table() -> anyhow::Result<abi::output_follow::PluginOutputFollowV2> {
+fn raw_follow_table() -> anyhow::Result<abi::output_follow::PluginOutputFollow> {
     Ok(unsafe {
         *sdk::__host::ExportedPlugin::new(definition(Kind::Follow, &Created::default())?)?
             .output_follow()
@@ -1715,7 +1715,7 @@ fn raw_follow_table() -> anyhow::Result<abi::output_follow::PluginOutputFollowV2
 }
 
 fn raw_follow_provider(
-    table: &abi::output_follow::PluginOutputFollowV2,
+    table: &abi::output_follow::PluginOutputFollow,
     proxy: &PluginComponentProxy,
 ) -> anyhow::Result<RawProvider> {
     let mut provider = RawProvider::null();

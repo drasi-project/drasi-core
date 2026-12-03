@@ -30,11 +30,9 @@ use std::{
     task::{Context, Poll},
 };
 
-pub(super) static EXTENSION: abi::output_follow::PluginOutputFollowV2 =
-    abi::output_follow::PluginOutputFollowV2 {
-        header: Header::new::<abi::output_follow::PluginOutputFollowV2>(),
-        version: abi::output_follow::VERSION,
-        reserved: 0,
+pub(super) static EXTENSION: abi::output_follow::PluginOutputFollow =
+    abi::output_follow::PluginOutputFollow {
+        header: Header::new::<abi::output_follow::PluginOutputFollow>(),
         open: Some(open),
     };
 

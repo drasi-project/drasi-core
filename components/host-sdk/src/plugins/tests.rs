@@ -531,21 +531,76 @@ fn definition() -> anyhow::Result<sdk::PluginDefinition> {
     ])
 }
 sdk::export_plugin!(definition());
-/// The extensions the shared test definition's declared services require.
-fn entry_points() -> crate::plugins::EntryPoints {
+macro_rules! exported_entry_points {
+    ($($name:ident: $symbol:ident => $table:ty),* $(,)?) => {
+        crate::plugins::EntryPoints {
+            $($name: Some($symbol),)*
+        }
+    };
+}
+
+/// Every extension entry point the shared test definition exports. A test
+/// hosting another producer replaces the entries it implements itself.
+pub(in crate::plugins) fn entry_points() -> crate::plugins::EntryPoints {
+    abi::extensions!(exported_entry_points)
+}
+
+/// Every extension entry point, with configuration descriptions and plugin
+/// information that describe no factory, for a producer whose metadata is not
+/// the shared test definition's.
+pub(in crate::plugins) fn foreign_entry_points() -> crate::plugins::EntryPoints {
     crate::plugins::EntryPoints {
-        delivery_reaction: Some(drasi_plugin_delivery_reaction_v1),
-        ..Default::default()
+        configuration: Some(empty_configuration),
+        info: Some(empty_info),
+        ..entry_points()
     }
+}
+
+extern "C" fn empty_configuration() -> *const abi::configuration::ConfigurationMetadata {
+    struct Table(abi::configuration::ConfigurationMetadata);
+    // The table borrows only a static manifest.
+    unsafe impl Send for Table {}
+    unsafe impl Sync for Table {}
+    static TABLE: std::sync::OnceLock<Table> = std::sync::OnceLock::new();
+    const MANIFEST: &[u8] = br#"{"version":1,"factories":[]}"#;
+    &TABLE
+        .get_or_init(|| {
+            Table(abi::configuration::ConfigurationMetadata {
+                header: abi::Header::new::<abi::configuration::ConfigurationMetadata>(),
+                manifest: abi::BorrowedBytes::new(MANIFEST),
+            })
+        })
+        .0
+}
+
+extern "C" fn empty_info() -> *const abi::info::PluginInfo {
+    struct Table {
+        table: abi::info::PluginInfo,
+        _manifest: Vec<u8>,
+    }
+    // The table borrows the manifest it keeps alive.
+    unsafe impl Send for Table {}
+    unsafe impl Sync for Table {}
+    static TABLE: std::sync::OnceLock<Table> = std::sync::OnceLock::new();
+    &TABLE
+        .get_or_init(|| {
+            let manifest = sdk::PluginInfo::default()
+                .encode()
+                .expect("empty information");
+            Table {
+                table: abi::info::PluginInfo {
+                    header: abi::Header::new::<abi::info::PluginInfo>(),
+                    manifest: abi::BorrowedBytes::new(&manifest),
+                },
+                _manifest: manifest,
+            }
+        })
+        .table
 }
 
 fn plugin() -> Arc<PluginLibrary> {
     unsafe {
-        PluginLibrary::from_entry_points_with(
-            drasi_plugin_metadata,
-            drasi_plugin_entry,
-            entry_points(),
-        )
+        PluginLibrary::from_entry_points(drasi_plugin_metadata, drasi_plugin_entry, entry_points())
     }
     .unwrap()
 }
@@ -1331,11 +1386,15 @@ fn rejects_missing_or_incompatible_metadata_before_entry() {
             "entry must not execute",
         )))
     }
-    assert!(
-        unsafe { PluginLibrary::from_entry_points(no_metadata, must_not_enter) }
-            .unwrap_err_string()
-            .contains("null")
-    );
+    assert!(unsafe {
+        PluginLibrary::from_entry_points(
+            no_metadata,
+            must_not_enter,
+            crate::plugins::tests::foreign_entry_points(),
+        )
+    }
+    .unwrap_err_string()
+    .contains("null"));
     #[repr(transparent)]
     struct SharedMetadata(abi::Metadata);
     unsafe impl Sync for SharedMetadata {}
@@ -1350,8 +1409,14 @@ fn rejects_missing_or_incompatible_metadata_before_entry() {
     unsafe extern "C" fn bad_metadata() -> *const abi::Metadata {
         &BAD.0
     }
-    let error = unsafe { PluginLibrary::from_entry_points(bad_metadata, must_not_enter) }
-        .unwrap_err_string();
+    let error = unsafe {
+        PluginLibrary::from_entry_points(
+            bad_metadata,
+            must_not_enter,
+            crate::plugins::tests::foreign_entry_points(),
+        )
+    }
+    .unwrap_err_string();
     assert!(error.contains("incompatible plugin ABI header"));
 
     const UNSUPPORTED_WIRE_MANIFEST: &[u8] = br#"{"abi_version":"2.0.0","wire_version":3,"plugin":{"id":"unsupported-wire-plugin","version":"1"},"factories":[],"schemas":[]}"#;
@@ -1369,9 +1434,14 @@ fn rejects_missing_or_incompatible_metadata_before_entry() {
     unsafe extern "C" fn unsupported_wire_metadata() -> *const abi::Metadata {
         &UNSUPPORTED_WIRE.0
     }
-    let error =
-        unsafe { PluginLibrary::from_entry_points(unsupported_wire_metadata, must_not_enter) }
-            .unwrap_err_string();
+    let error = unsafe {
+        PluginLibrary::from_entry_points(
+            unsupported_wire_metadata,
+            must_not_enter,
+            crate::plugins::tests::foreign_entry_points(),
+        )
+    }
+    .unwrap_err_string();
     assert!(error.contains("unsupported plugin ABI or wire format"));
 }
 

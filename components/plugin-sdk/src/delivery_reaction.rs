@@ -44,7 +44,6 @@ impl DeliveryReactionMode {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FactoryDeliveryReaction {
-    pub version: u32,
     pub mode: Option<DeliveryReactionMode>,
 }
 

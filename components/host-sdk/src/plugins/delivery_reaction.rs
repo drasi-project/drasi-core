@@ -14,7 +14,7 @@ use drasi_core::{
     interface::StorageDurability,
 };
 use drasi_lib::graph::*;
-use drasi_plugin_abi::{self as abi, delivery_reaction::PluginDeliveryReactionV1};
+use drasi_plugin_abi::{self as abi, delivery_reaction::PluginDeliveryReaction};
 use drasi_plugin_sdk::{
     __host::delivery_reaction::{BeginBatch, DeliveryReactionMode, HandleOperation},
     __host::transport::take_status,
@@ -27,7 +27,7 @@ use std::{num::NonZeroUsize, sync::Arc};
 /// No delivery reaction ledger or request machinery is constructed by ordinary factories.
 pub struct PluginDeliveryReactionProxy {
     component: PluginComponentProxy,
-    extension: PluginDeliveryReactionV1,
+    extension: PluginDeliveryReaction,
     mode: DeliveryReactionMode,
     scope: DeliveryScope,
     graph: String,
@@ -111,7 +111,7 @@ impl PluginDeliveryReactionProxy {
     }
     pub(super) async fn new(
         component: PluginComponentProxy,
-        extension: PluginDeliveryReactionV1,
+        extension: PluginDeliveryReaction,
         mode: DeliveryReactionMode,
         scope: Scope,
         provider: Arc<dyn IndexProvider>,
@@ -211,7 +211,7 @@ impl PluginDeliveryReactionProxy {
         let actual: drasi_plugin_sdk::__host::delivery_reaction::FactoryDeliveryReaction =
             wire::decode(&response)?;
         anyhow::ensure!(
-            actual.version == abi::delivery_reaction::VERSION && actual.mode == Some(self.mode),
+            actual.mode == Some(self.mode),
             "delivery reaction changed its negotiated mode"
         );
         Ok(())
@@ -648,7 +648,7 @@ impl PluginDeliveryReactionProxy {
 
 struct Batch {
     component: Arc<RemoteComponent>,
-    extension: PluginDeliveryReactionV1,
+    extension: PluginDeliveryReaction,
     codec: Arc<BinaryEnvelopeCodec>,
     generation: u64,
     active: bool,
@@ -656,7 +656,7 @@ struct Batch {
 impl Batch {
     async fn begin(
         component: Arc<RemoteComponent>,
-        extension: PluginDeliveryReactionV1,
+        extension: PluginDeliveryReaction,
         codec: Arc<BinaryEnvelopeCodec>,
         input: &InputEnvelope,
         identity: DeliveryBatchIdentity,
@@ -723,7 +723,7 @@ impl Drop for Batch {
 }
 fn begin(
     component: &RemoteComponent,
-    extension: PluginDeliveryReactionV1,
+    extension: PluginDeliveryReaction,
     code: u32,
     input: &[u8],
     contexts: &[drasi_lib::observability::ExecutionContext],

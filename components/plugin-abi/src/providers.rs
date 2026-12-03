@@ -25,7 +25,6 @@
 use crate::{BorrowedBytes, Header, OperationHandle, Reply, Status};
 use std::{ffi::c_void, ptr};
 
-pub const VERSION: u32 = 1;
 /// Upper bound of a MessagePack creation request (resolved configuration).
 pub const MAX_CREATE_BYTES: usize = crate::MAX_METADATA_BYTES;
 
@@ -56,10 +55,8 @@ pub mod reason {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct PluginProvidersV1 {
+pub struct PluginProviders {
     pub header: Header,
-    pub version: u32,
-    pub reserved: u32,
     /// `PluginHandle.state` in; MessagePack provider factory metadata out,
     /// bounded by `MAX_METADATA_BYTES`.
     pub factories: Option<unsafe extern "C" fn(*mut c_void) -> Reply>,
@@ -73,14 +70,10 @@ pub struct PluginProvidersV1 {
     >,
 }
 
-impl crate::Extension for PluginProvidersV1 {
+impl crate::Extension for PluginProviders {
     const NAME: &'static str = "providers";
     fn is_well_formed(&self) -> bool {
-        self.version == VERSION
-            && self.reserved == 0
-            && self.factories.is_some()
-            && self.validate.is_some()
-            && self.create.is_some()
+        self.factories.is_some() && self.validate.is_some() && self.create.is_some()
     }
 }
 
@@ -119,9 +112,9 @@ mod tests {
     #[test]
     fn provider_tables_have_frozen_layouts() {
         let p = size_of::<usize>();
-        assert_eq!(size_of::<PluginProvidersV1>(), 24 + 3 * p);
-        assert_eq!(offset_of!(PluginProvidersV1, factories), 24);
-        assert_eq!(offset_of!(PluginProvidersV1, create), 24 + 2 * p);
+        assert_eq!(size_of::<PluginProviders>(), 16 + 3 * p);
+        assert_eq!(offset_of!(PluginProviders, factories), 16);
+        assert_eq!(offset_of!(PluginProviders, create), 16 + 2 * p);
         assert_eq!(size_of::<ProviderHandle>(), 2 * p);
         assert_eq!(size_of::<ProviderVtable>(), 16 + 2 * p);
         assert_eq!(offset_of!(ProviderVtable, begin), 16 + p);

@@ -690,7 +690,7 @@ unsafe extern "C" fn metadata() -> *const abi::Metadata {
 unsafe extern "C" fn entry(out: *mut abi::PluginHandle) -> abi::Status {
     sdk::__host::transport::status_boundary(|| unsafe { export().entry(out) })
 }
-unsafe extern "C" fn recovery() -> *const abi::recovery::PluginRecoveryV1 {
+unsafe extern "C" fn recovery() -> *const abi::recovery::PluginRecovery {
     export().recovery()
 }
 fn probe_plugin(recovery_enabled: bool) -> Result<Arc<super::super::PluginLibrary>> {
@@ -703,12 +703,12 @@ fn probe_plugin(recovery_enabled: bool) -> Result<Arc<super::super::PluginLibrar
         )?);
     }
     unsafe {
-        super::super::PluginLibrary::from_entry_points_with(
+        super::super::PluginLibrary::from_entry_points(
             metadata,
             entry,
             super::super::loader::EntryPoints {
                 recovery: Some(recovery),
-                ..Default::default()
+                ..crate::plugins::tests::foreign_entry_points()
             },
         )
     }
@@ -913,30 +913,28 @@ fn recovery_rejects_malformed_extension_before_plugin_entry() {
             Err(sdk::__host::transport::Failure::failed("unexpected entry"))
         })
     }
-    unsafe extern "C" fn malformed() -> *const abi::recovery::PluginRecoveryV1 {
-        static TABLES: OnceLock<[abi::recovery::PluginRecoveryV1; 4]> = OnceLock::new();
+    unsafe extern "C" fn malformed() -> *const abi::recovery::PluginRecovery {
+        static TABLES: OnceLock<[abi::recovery::PluginRecovery; 2]> = OnceLock::new();
         let tables = TABLES.get_or_init(|| {
             let valid = unsafe { *recovery() };
-            let mut tables = [valid; 4];
-            tables[0].version += 1;
-            tables[1].reserved = 1;
-            tables[2].inspect = None;
-            tables[3].header.size = 0;
+            let mut tables = [valid; 2];
+            tables[0].inspect = None;
+            tables[1].header.size = 0;
             tables
         });
         tables
             .get(CASE.load(Ordering::Relaxed))
             .map_or(std::ptr::null(), |table| table)
     }
-    for index in 0..5 {
+    for index in 0..3 {
         CASE.store(index, Ordering::Relaxed);
         assert!(unsafe {
-            super::super::PluginLibrary::from_entry_points_with(
+            super::super::PluginLibrary::from_entry_points(
                 metadata,
                 must_not_enter,
                 super::super::loader::EntryPoints {
                     recovery: Some(malformed),
-                    ..Default::default()
+                    ..crate::plugins::tests::foreign_entry_points()
                 },
             )
         }

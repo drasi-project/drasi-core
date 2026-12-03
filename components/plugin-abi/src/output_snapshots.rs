@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Optional read-only snapshots of graph outputs (a source, transformer or query
+//! Read-only snapshots of graph outputs (a source, transformer or query
 //! output port). The host provides the capability to a component; each reader
 //! owns its cancellation and release independently. No catalogue, graph control
 //! or Rust object crosses this ABI: requests and replies are bounded
@@ -9,13 +9,12 @@
 
 use crate::*;
 
-pub const VERSION: u32 = 1;
 /// Largest accepted open request, in bytes.
 pub const MAX_OPEN_BYTES: usize = 4096;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct OutputSnapshotsV1 {
+pub struct OutputSnapshots {
     pub header: Header,
     pub context: *mut c_void,
     pub retain: Option<unsafe extern "C" fn(*mut c_void)>,
@@ -64,7 +63,7 @@ mod tests {
     #[test]
     fn snapshot_extension_does_not_change_base_layouts() {
         let pointer = size_of::<usize>();
-        assert_eq!(size_of::<OutputSnapshotsV1>(), 16 + 4 * pointer);
+        assert_eq!(size_of::<OutputSnapshots>(), 16 + 4 * pointer);
         assert_eq!(size_of::<OutputSnapshotHandle>(), 2 * pointer);
         assert_eq!(size_of::<OutputSnapshotVtable>(), 16 + 2 * pointer);
         assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * pointer);

@@ -8,17 +8,15 @@
 
 use super::*;
 use crate::{
-    abi::providers::{operation, PluginProvidersV1, ProviderHandle, ProviderVtable, VERSION},
+    abi::providers::{operation, PluginProviders, ProviderHandle, ProviderVtable},
     identity::IdentityProvider,
     metadata::ProviderFactoryMetadata,
     providers::{ProviderCreateRequest, ProviderError, ProviderFactory},
     secret_store::SecretStore,
 };
 
-pub(super) static EXTENSION: PluginProvidersV1 = PluginProvidersV1 {
-    header: Header::new::<PluginProvidersV1>(),
-    version: VERSION,
-    reserved: 0,
+pub(super) static EXTENSION: PluginProviders = PluginProviders {
+    header: Header::new::<PluginProviders>(),
     factories: Some(factories),
     validate: Some(validate),
     create: Some(create),

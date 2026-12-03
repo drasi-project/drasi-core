@@ -403,7 +403,7 @@ unsafe extern "C" fn retain(_: *mut c_void) {}
 unsafe extern "C" fn release(_: *mut c_void) {}
 unsafe extern "C" fn run(
     _: *mut c_void,
-    _: *const abi::processing::ProcessingWorkV1,
+    _: *const abi::processing::ProcessingWork,
     _: *mut abi::OperationHandle,
 ) -> abi::Status {
     transport::status_result(Err(Failure::protocol("inert processing")))
@@ -418,9 +418,9 @@ unsafe extern "C" fn open(
 
 static CONTEXT: u8 = 0;
 
-fn processing_table() -> abi::processing::ProcessingV1 {
-    abi::processing::ProcessingV1 {
-        header: abi::Header::new::<abi::processing::ProcessingV1>(),
+fn processing_table() -> abi::processing::Processing {
+    abi::processing::Processing {
+        header: abi::Header::new::<abi::processing::Processing>(),
         context: (&CONTEXT as *const u8).cast_mut().cast(),
         retain: Some(retain),
         release: Some(release),
@@ -428,9 +428,9 @@ fn processing_table() -> abi::processing::ProcessingV1 {
     }
 }
 
-fn snapshots_table() -> abi::output_snapshots::OutputSnapshotsV1 {
-    abi::output_snapshots::OutputSnapshotsV1 {
-        header: abi::Header::new::<abi::output_snapshots::OutputSnapshotsV1>(),
+fn snapshots_table() -> abi::output_snapshots::OutputSnapshots {
+    abi::output_snapshots::OutputSnapshots {
+        header: abi::Header::new::<abi::output_snapshots::OutputSnapshots>(),
         context: (&CONTEXT as *const u8).cast_mut().cast(),
         retain: Some(retain),
         release: Some(release),
@@ -465,7 +465,7 @@ impl Drop for RawComponent {
 /// Construct through the single ABI create entry with `bindings`.
 fn create(
     definition: PluginDefinition,
-    bindings: abi::services::ServiceBindingsV1,
+    bindings: abi::services::ServiceBindings,
 ) -> anyhow::Result<RawComponent> {
     let exported = ExportedPlugin::new(definition)?;
     let metadata = exported.state.definition.metadata.factories[0].clone();
@@ -532,10 +532,10 @@ fn every_bound_service_reaches_create_together() -> anyhow::Result<()> {
             }),
             seen.clone(),
         )?,
-        abi::services::ServiceBindingsV1 {
+        abi::services::ServiceBindings {
             processing: &processing,
             output_snapshots: &snapshots,
-            ..abi::services::ServiceBindingsV1::none()
+            ..abi::services::ServiceBindings::none()
         },
     )?;
     assert_eq!(seen.processing.load(Ordering::SeqCst), 1);
@@ -549,10 +549,10 @@ fn undeclared_and_missing_required_services_are_refused() -> anyhow::Result<()> 
     let snapshots = snapshots_table();
     let error = create(
         define(durable(crate::HostServices::default()))?,
-        abi::services::ServiceBindingsV1 {
+        abi::services::ServiceBindings {
             processing: &processing,
             output_snapshots: &snapshots,
-            ..abi::services::ServiceBindingsV1::none()
+            ..abi::services::ServiceBindings::none()
         },
     )
     .err()
@@ -563,7 +563,7 @@ fn undeclared_and_missing_required_services_are_refused() -> anyhow::Result<()> 
     );
     let error = create(
         define(durable(crate::HostServices::default()))?,
-        abi::services::ServiceBindingsV1::none(),
+        abi::services::ServiceBindings::none(),
     )
     .err()
     .expect("indexed processing is required");
@@ -582,9 +582,9 @@ fn a_durable_output_transformer_must_provide_its_delivery_handler() -> anyhow::R
             durable_handler: false,
             ..durable(crate::HostServices::default())
         })?,
-        abi::services::ServiceBindingsV1 {
+        abi::services::ServiceBindings {
             processing: &processing,
-            ..abi::services::ServiceBindingsV1::none()
+            ..abi::services::ServiceBindings::none()
         },
     )
     .err()
@@ -598,7 +598,7 @@ fn a_durable_output_transformer_must_provide_its_delivery_handler() -> anyhow::R
             durable_handler: true,
             ..described()
         })?,
-        abi::services::ServiceBindingsV1::none(),
+        abi::services::ServiceBindings::none(),
     )
     .err()
     .expect("an undeclared durable handler is refused");
@@ -628,9 +628,9 @@ async fn delivery_completion_reaches_the_durable_handler_not_the_silent_default(
         };
         let component = create(
             define_with(shape, seen.clone())?,
-            abi::services::ServiceBindingsV1 {
+            abi::services::ServiceBindings {
                 processing: processing_binding,
-                ..abi::services::ServiceBindingsV1::none()
+                ..abi::services::ServiceBindings::none()
             },
         )?;
         component.run(INITIALIZE, &lifecycle(INITIALIZE)).await?;

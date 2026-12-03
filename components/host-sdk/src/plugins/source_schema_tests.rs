@@ -258,12 +258,10 @@ unsafe extern "C" fn metadata() -> *const abi::Metadata {
 unsafe extern "C" fn entry(out: *mut abi::PluginHandle) -> abi::Status {
     sdk::__host::transport::status_boundary(|| unsafe { exported().entry(out) })
 }
-unsafe extern "C" fn invalid_extension() -> *const abi::source_schema::PluginSourceSchemaV1 {
-    static INVALID: abi::source_schema::PluginSourceSchemaV1 =
-        abi::source_schema::PluginSourceSchemaV1 {
-            header: abi::Header::new::<abi::source_schema::PluginSourceSchemaV1>(),
-            version: 999,
-            reserved: 0,
+unsafe extern "C" fn invalid_extension() -> *const abi::source_schema::PluginSourceSchema {
+    static INVALID: abi::source_schema::PluginSourceSchema =
+        abi::source_schema::PluginSourceSchema {
+            header: abi::Header::new::<abi::source_schema::PluginSourceSchema>(),
             supported: None,
             begin: None,
         };
@@ -271,20 +269,14 @@ unsafe extern "C" fn invalid_extension() -> *const abi::source_schema::PluginSou
 }
 
 #[test]
-fn source_schema_extension_is_optional_and_validated() -> anyhow::Result<()> {
-    let old = unsafe { PluginLibrary::from_entry_points(metadata, entry)? };
-    let source = old.factories()[0].create_component(
-        ComponentId::try_new("feaea727-66a5-5a02-b022-8c47b3173cca")?,
-        json!({}),
-    )?;
-    assert!(source.source_schema_reader().is_none());
+fn malformed_source_schema_table_is_refused() -> anyhow::Result<()> {
     assert!(unsafe {
-        PluginLibrary::from_entry_points_with(
+        PluginLibrary::from_entry_points(
             metadata,
             entry,
             crate::plugins::EntryPoints {
                 source_schema: Some(invalid_extension),
-                ..Default::default()
+                ..crate::plugins::tests::foreign_entry_points()
             },
         )
     }

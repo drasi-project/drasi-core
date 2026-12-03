@@ -610,8 +610,8 @@ mod tests {
         Arc<Ingress>,
         tokio::sync::oneshot::Receiver<Admitted>,
     )> {
-        let table = abi::services::SourceAdmissionV1 {
-            header: abi::Header::new::<abi::services::SourceAdmissionV1>(),
+        let table = abi::services::SourceAdmission {
+            header: abi::Header::new::<abi::services::SourceAdmission>(),
             context: Arc::as_ptr(host) as *mut c_void,
             retain: Some(retain),
             release: Some(release),

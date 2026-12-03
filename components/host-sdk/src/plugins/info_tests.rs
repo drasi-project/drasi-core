@@ -38,25 +38,25 @@ unsafe extern "C" fn metadata() -> *const abi::Metadata {
 unsafe extern "C" fn entry(out: *mut abi::PluginHandle) -> abi::Status {
     sdk::__host::transport::status_boundary(|| unsafe { exported().entry(out) })
 }
-unsafe extern "C" fn info() -> *const abi::info::PluginInfoV1 {
+unsafe extern "C" fn info() -> *const abi::info::PluginInfo {
     exported().info()
 }
 
-fn table(version: u32, manifest: &'static [u8]) -> *const abi::info::PluginInfoV1 {
-    Box::into_raw(Box::new(abi::info::PluginInfoV1 {
-        header: abi::Header::new::<abi::info::PluginInfoV1>(),
-        version,
-        reserved: 0,
+fn table(manifest: &'static [u8]) -> *const abi::info::PluginInfo {
+    Box::into_raw(Box::new(abi::info::PluginInfo {
+        header: abi::Header::new::<abi::info::PluginInfo>(),
         manifest: abi::BorrowedBytes::new(manifest),
     }))
 }
-unsafe extern "C" fn incompatible_info() -> *const abi::info::PluginInfoV1 {
-    table(999, b"{}")
+unsafe extern "C" fn incompatible_info() -> *const abi::info::PluginInfo {
+    let table = table(b"{}").cast_mut();
+    unsafe { (*table).header.size += 1 };
+    table
 }
-unsafe extern "C" fn malformed_info() -> *const abi::info::PluginInfoV1 {
-    table(abi::info::VERSION, br#"{"version":1}"#)
+unsafe extern "C" fn malformed_info() -> *const abi::info::PluginInfo {
+    table(br#"{"version":1}"#)
 }
-unsafe extern "C" fn undeclared_info() -> *const abi::info::PluginInfoV1 {
+unsafe extern "C" fn undeclared_info() -> *const abi::info::PluginInfo {
     let mut implementation = ImplementationIdentity::try_new("test/undeclared", "1").unwrap();
     implementation.plugin = Some(drasi_contracts::PluginIdentity {
         id: "test/info".into(),
@@ -69,21 +69,20 @@ unsafe extern "C" fn undeclared_info() -> *const abi::info::PluginInfoV1 {
         }],
         ..Default::default()
     };
-    table(
-        abi::info::VERSION,
-        Box::leak(serde_json::to_vec(&info).unwrap().into_boxed_slice()),
-    )
+    table(Box::leak(
+        serde_json::to_vec(&info).unwrap().into_boxed_slice(),
+    ))
 }
 
 #[test]
 fn info_extension_presents_factories_and_build_provenance() -> anyhow::Result<()> {
     let plugin = unsafe {
-        PluginLibrary::from_entry_points_with(
+        PluginLibrary::from_entry_points(
             metadata,
             entry,
             crate::plugins::EntryPoints {
                 info: Some(info),
-                ..Default::default()
+                ..crate::plugins::tests::foreign_entry_points()
             },
         )?
     };
@@ -100,9 +99,15 @@ fn info_extension_presents_factories_and_build_provenance() -> anyhow::Result<()
 }
 
 #[test]
-fn libraries_without_info_load_without_presentation() -> anyhow::Result<()> {
-    let plugin = unsafe { PluginLibrary::from_entry_points(metadata, entry)? };
-    assert!(plugin.info().is_none() && plugin.build_info().is_none());
+fn libraries_with_empty_info_load_without_presentation() -> anyhow::Result<()> {
+    let plugin = unsafe {
+        PluginLibrary::from_entry_points(
+            metadata,
+            entry,
+            crate::plugins::tests::foreign_entry_points(),
+        )?
+    };
+    assert!(plugin.presentation().is_none());
     let kinds = crate::PluginRegistry::new().register_plugin(plugin)?;
     assert!(kinds.iter().all(|kind| kind.display_name.is_none()));
     Ok(())
@@ -112,19 +117,19 @@ fn libraries_without_info_load_without_presentation() -> anyhow::Result<()> {
 fn malformed_info_is_refused() {
     for (extension, expected) in [
         (
-            incompatible_info as abi::ExtensionFn<abi::info::PluginInfoV1>,
-            "incompatible or incomplete plugin information extension",
+            incompatible_info as abi::ExtensionFn<abi::info::PluginInfo>,
+            "invalid plugin information extension",
         ),
         (malformed_info, "invalid plugin information"),
         (undeclared_info, "undeclared factory test/undeclared"),
     ] {
         let error = unsafe {
-            PluginLibrary::from_entry_points_with(
+            PluginLibrary::from_entry_points(
                 metadata,
                 entry,
                 crate::plugins::EntryPoints {
                     info: Some(extension),
-                    ..Default::default()
+                    ..crate::plugins::tests::foreign_entry_points()
                 },
             )
         }

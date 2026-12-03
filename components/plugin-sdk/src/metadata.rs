@@ -122,7 +122,7 @@ pub struct Capabilities {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub indexed_processing: bool,
     /// Transaction-owned requests and committed deadline observations through
-    /// ScheduledProcessingV1. Requires atomic persistent processing resources.
+    /// ScheduledProcessing. Requires atomic persistent processing resources.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub scheduled_processing: bool,
     /// Also implements an explicitly volatile provider profile. The host must

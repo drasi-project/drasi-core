@@ -20,18 +20,3 @@ async fn real_retained_input_and_reply_preserve_source_to_reaction_duration() ->
     pipeline::transformer_pipeline(Box::new(transformer), true).await;
     Ok(())
 }
-
-#[tokio::test(start_paused = true)]
-async fn v2_only_transformer_delivers_data_without_fabricated_metrics_only_continuity(
-) -> anyhow::Result<()> {
-    let path = fixtures::fixture("handled_branch_v2_fixture");
-    anyhow::ensure!(
-        path.is_file(),
-        "Build SDK handled_branch_v2_fixture before running this test"
-    );
-    let plugin = drasi_host_sdk::plugins::load(path)?;
-    let transformer = plugin.factories()[0]
-        .create_component(pipeline::component("plugin"), serde_json::json!({}))?;
-    pipeline::transformer_pipeline(Box::new(transformer), false).await;
-    Ok(())
-}

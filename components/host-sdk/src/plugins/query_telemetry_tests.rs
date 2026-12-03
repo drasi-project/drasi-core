@@ -21,26 +21,33 @@ unsafe extern "C" fn supports_factory(_: *mut c_void, out: *mut u32) -> abi::Sta
     transport::status_boundary(|| unsafe { transport::write_out(out, 1) })
 }
 
-fn extensions() -> (PluginTelemetryV2, PluginTelemetryV4) {
-    (
-        PluginTelemetryV2 {
-            header: abi::Header::new::<PluginTelemetryV2>(),
-            version: VERSION_V2,
-            capabilities: ALL,
-            reserved: 0,
-            begin: Some(unused),
-            begin_delivery_reaction: Some(unused),
-            with_scope: Some(drasi_plugin_sdk::__host::telemetry_bridge::with_scope),
-        },
-        PluginTelemetryV4 {
-            header: abi::Header::new::<PluginTelemetryV4>(),
-            version: VERSION_V4,
-            capabilities: CONTEXT | QUERY_OBSERVATIONS,
-            reserved: 0,
-            supports_factory: Some(supports_factory),
-            with_scope: Some(drasi_plugin_sdk::__host::telemetry_bridge::with_query_scope),
-        },
-    )
+/// The telemetry table bound as both the shared and the query telemetry.
+fn extensions() -> (
+    abi::telemetry::PluginTelemetry,
+    abi::telemetry::PluginTelemetry,
+) {
+    let table = abi::telemetry::PluginTelemetry {
+        header: abi::Header::new::<abi::telemetry::PluginTelemetry>(),
+        capabilities: ALL | HANDLED_TIMING | QUERY_OBSERVATIONS,
+        begin: Some(unused),
+        begin_delivery_reaction: Some(unused),
+        with_scope: Some(drasi_plugin_sdk::__host::telemetry_bridge::with_scope),
+        begin_timing: Some(unused_timing),
+        supports_query_factory: Some(supports_factory),
+        with_query_scope: Some(drasi_plugin_sdk::__host::telemetry_bridge::with_query_scope),
+    };
+    (table, table)
+}
+
+unsafe extern "C" fn unused_timing(
+    _: *mut c_void,
+    _: u32,
+    _: abi::BorrowedBytes,
+    _: *const abi::Transaction,
+    _: *const HostTiming,
+    _: *mut abi::OperationHandle,
+) -> abi::Status {
+    abi::Status::ok()
 }
 
 fn setup(required: bool) -> anyhow::Result<(Graph, ExecutionScope)> {

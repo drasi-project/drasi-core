@@ -6,7 +6,7 @@
 
 use super::providers::{classify, failure_reason, retryable, ProviderProxy, LOG_TARGET};
 use drasi_lib::graph::{ResourceHandle, ResourceRole};
-use drasi_plugin_abi::{self as abi, identity::HostCredentialsV1};
+use drasi_plugin_abi::{self as abi, identity::HostCredentials};
 use drasi_plugin_sdk::{
     __host::identity::{decode_credentials, encode_request, CredentialRequest, Credentials},
     __host::metadata::ProviderCategory,
@@ -173,9 +173,9 @@ impl CredentialBinding {
         fence.cancelled.cancel();
     }
 
-    pub(crate) fn table(&self) -> HostCredentialsV1 {
-        HostCredentialsV1 {
-            header: abi::Header::new::<HostCredentialsV1>(),
+    pub(crate) fn table(&self) -> HostCredentials {
+        HostCredentials {
+            header: abi::Header::new::<HostCredentials>(),
             context: Arc::as_ptr(&self.state) as *mut c_void,
             retain: Some(retain),
             release: Some(release),

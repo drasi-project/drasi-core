@@ -29,7 +29,7 @@ use crate::{
 type ScheduleObserver =
     unsafe extern "C" fn(*mut c_void, u32, *mut abi::OperationHandle) -> abi::Status;
 
-struct RetainedProcessing(ProcessingV1, Option<ScheduleObserver>);
+struct RetainedProcessing(Processing, Option<ScheduleObserver>);
 // Only the producer callbacks dereference the context; retain/release are thread-safe.
 unsafe impl Send for RetainedProcessing {}
 unsafe impl Sync for RetainedProcessing {}
@@ -86,24 +86,21 @@ pub struct HostProcessing(Arc<RetainedProcessing>);
 impl HostProcessing {
     /// # Safety
     /// The table must obey the processing ABI and remain callable until released.
-    pub unsafe fn from_borrowed(raw: *const ProcessingV1) -> Result<Self, Failure> {
+    pub unsafe fn from_borrowed(raw: *const Processing) -> Result<Self, Failure> {
         if raw.is_null() || !raw.is_aligned() {
             return Err(Failure::protocol("null or unaligned processing service"));
         }
         let header = unsafe { std::ptr::read(raw.cast::<abi::Header>()) };
-        let (raw, scheduling) =
-            if header.size == std::mem::size_of::<ScheduledProcessingV1>() as u32 {
-                let extended = *unsafe { checked_table(raw.cast::<ScheduledProcessingV1>())? };
-                if extended.version != SCHEDULING_VERSION
-                    || extended.reserved != 0
-                    || extended.observe.is_none()
-                {
-                    return Err(Failure::protocol("invalid scheduled processing extension"));
-                }
-                (extended.processing, extended.observe)
-            } else {
-                (*unsafe { checked_table(raw)? }, None)
-            };
+        let (raw, scheduling) = if header.size == std::mem::size_of::<ScheduledProcessing>() as u32
+        {
+            let extended = *unsafe { checked_table(raw.cast::<ScheduledProcessing>())? };
+            if extended.observe.is_none() {
+                return Err(Failure::protocol("invalid scheduled processing extension"));
+            }
+            (extended.processing, extended.observe)
+        } else {
+            (*unsafe { checked_table(raw)? }, None)
+        };
         if raw.context.is_null()
             || raw.retain.is_none()
             || raw.release.is_none()
@@ -187,8 +184,8 @@ impl HostProcessing {
                 work: Mutex::new(Some(work)),
                 scope: scope.clone(),
             });
-            let table = ProcessingWorkV1 {
-                header: abi::Header::new::<ProcessingWorkV1>(),
+            let table = ProcessingWork {
+                header: abi::Header::new::<ProcessingWork>(),
                 context: Arc::as_ptr(&work).cast_mut().cast(),
                 retain: Some(retain::<F>),
                 release: Some(release::<F>),
@@ -197,13 +194,12 @@ impl HostProcessing {
             let mut operation = abi::OperationHandle::null();
             let service = &self.0 .0;
             unsafe {
-                let extended = OutputProcessingWorkV1 {
-                    work: ProcessingWorkV1 {
-                        header: abi::Header::new::<OutputProcessingWorkV1>(),
+                let extended = OutputProcessingWork {
+                    work: ProcessingWork {
+                        header: abi::Header::new::<OutputProcessingWork>(),
                         ..table
                     },
                     mode,
-                    reserved: 0,
                 };
                 let table = if mode == 0 { &table } else { &extended.work };
                 take_status(service.run.expect("validated")(
@@ -808,7 +804,7 @@ mod tests {
         unsafe extern "C" fn release(_: *mut c_void) {}
         unsafe extern "C" fn run(
             _: *mut c_void,
-            _: *const ProcessingWorkV1,
+            _: *const ProcessingWork,
             _: *mut abi::OperationHandle,
         ) -> abi::Status {
             abi::Status::ok()
@@ -821,8 +817,8 @@ mod tests {
             abi::Status::ok()
         }
         let mut context = 0u8;
-        let base = ProcessingV1 {
-            header: abi::Header::new::<ProcessingV1>(),
+        let base = Processing {
+            header: abi::Header::new::<Processing>(),
             context: (&mut context as *mut u8).cast(),
             retain: Some(retain),
             release: Some(release),
@@ -830,31 +826,19 @@ mod tests {
         };
         let plain = unsafe { HostProcessing::from_borrowed(&base)? };
         assert!(plain.scheduling().is_none());
-        let mut extended = ScheduledProcessingV1 {
-            processing: ProcessingV1 {
-                header: abi::Header::new::<ScheduledProcessingV1>(),
+        let mut extended = ScheduledProcessing {
+            processing: Processing {
+                header: abi::Header::new::<ScheduledProcessing>(),
                 ..base
             },
-            version: SCHEDULING_VERSION,
-            reserved: 0,
             observe: Some(observe),
         };
         assert!(
-            extended
-                .processing
-                .header
-                .validate::<ProcessingV1>()
-                .is_err(),
+            extended.processing.header.validate::<Processing>().is_err(),
             "an older host/SDK cannot reinterpret the extended table as base processing"
         );
         let scheduled = unsafe { HostProcessing::from_borrowed(&extended.processing)? };
         assert!(scheduled.scheduling().is_some());
-        extended.version += 1;
-        assert!(unsafe { HostProcessing::from_borrowed(&extended.processing) }.is_err());
-        extended.version = SCHEDULING_VERSION;
-        extended.reserved = 1;
-        assert!(unsafe { HostProcessing::from_borrowed(&extended.processing) }.is_err());
-        extended.reserved = 0;
         extended.observe = None;
         assert!(unsafe { HostProcessing::from_borrowed(&extended.processing) }.is_err());
         Ok(())

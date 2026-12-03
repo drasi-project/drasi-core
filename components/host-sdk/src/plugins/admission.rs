@@ -53,9 +53,9 @@ impl AdmissionBinding {
         self
     }
 
-    pub(super) fn table(&self) -> abi::services::SourceAdmissionV1 {
-        abi::services::SourceAdmissionV1 {
-            header: abi::Header::new::<abi::services::SourceAdmissionV1>(),
+    pub(super) fn table(&self) -> abi::services::SourceAdmission {
+        abi::services::SourceAdmission {
+            header: abi::Header::new::<abi::services::SourceAdmission>(),
             context: Arc::as_ptr(&self.state) as *mut c_void,
             retain: Some(retain),
             release: Some(release),

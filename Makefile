@@ -163,13 +163,13 @@ check-code-names:
 	python3 ci/check_code_names.py
 
 build-context-fixtures:
-	cargo build -p drasi-plugin-sdk --example execution_context_fixture --example execution_context_base_fixture --features otel-context --locked
+	cargo build -p drasi-plugin-sdk --example execution_context_fixture --features otel-context --locked
 
 test-plugin-context: build-context-fixtures
 	$(NEXTEST) $(HOST_SDK_OTEL) --test plugin_execution_context
 
 build-telemetry-fixtures: build-context-fixtures
-	cargo build -p drasi-plugin-sdk --example telemetry_fixture --example handled_branch_fixture --example handled_branch_v2_fixture --no-default-features --locked
+	cargo build -p drasi-plugin-sdk --example telemetry_fixture --example handled_branch_fixture --no-default-features --locked
 
 test-plugin-telemetry: build-telemetry-fixtures test-query-observability
 	$(NEXTEST) $(HOST_SDK_OTEL) --test plugin_telemetry --test plugin_execution_context --test plugin_handled_branch_latency

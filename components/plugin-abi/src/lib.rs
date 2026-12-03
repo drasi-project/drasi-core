@@ -132,63 +132,59 @@ pub mod services;
 pub mod source_schema;
 pub mod telemetry;
 
-/// The entry point of an optional extension: its table, valid for the lifetime
+/// The entry point of an extension table: its table, valid for the lifetime
 /// of the library.
 pub type ExtensionFn<T> = unsafe extern "C" fn() -> *const T;
 
-/// An optional extension table, exported through an [`ExtensionFn`] named in
+/// An extension table, exported through an [`ExtensionFn`] named in
 /// [`extensions!`].
 pub trait Extension: Copy {
     /// Names the extension in errors.
     const NAME: &'static str;
-    /// Whether the fields after the header have the version this ABI defines,
-    /// zero reserved fields, the required capabilities and every required
-    /// callback. Validate the header first.
+    /// Whether the fields after the header carry the required capabilities
+    /// and every required callback. Validate the header first.
     fn is_well_formed(&self) -> bool;
 }
 
-/// The one list of optional extensions, from which the plugin SDK generates
+/// The one list of extension tables, from which the plugin SDK generates
 /// its exported entry points and the Host its symbol resolution and table
-/// validation. `extensions!(callback)` invokes `callback! { name: symbol =>
-/// Table, .. }`: the name of the extension's SDK accessor and Host field, its
-/// exported symbol and its table type. The base `metadata` and `entry`
-/// symbols and the logging installer are not extensions of this shape.
+/// validation. Together with the base `metadata` and `entry` symbols they
+/// are one table set, versioned by the ABI version in each table's
+/// [`Header`]: a library exports every table, and a Host refuses a library
+/// that lacks one. `extensions!(callback)` invokes `callback! { name: symbol
+/// => Table, .. }`: the name of the table's SDK accessor and Host field, its
+/// exported symbol and its table type. The logging installer is not a table
+/// of this shape.
 #[macro_export]
 macro_rules! extensions {
     ($($callback:tt)+) => {
         $($callback)+! {
-            configuration: drasi_plugin_configuration_v1
-                => $crate::configuration::ConfigurationMetadataV1,
-            info: drasi_plugin_info_v1 => $crate::info::PluginInfoV1,
-            telemetry: drasi_plugin_telemetry_v1
-                => $crate::telemetry::PluginTelemetryV1,
-            telemetry_v2: drasi_plugin_telemetry_v2
-                => $crate::telemetry::PluginTelemetryV2,
-            telemetry_v3: drasi_plugin_telemetry_v3
-                => $crate::telemetry::PluginTelemetryV3,
-            telemetry_v4: drasi_plugin_telemetry_v4
-                => $crate::telemetry::PluginTelemetryV4,
-            batching: drasi_plugin_batching_v1 => $crate::batching::PluginBatchingV1,
-            recovery: drasi_plugin_recovery_v1 => $crate::recovery::PluginRecoveryV1,
-            position_policy: drasi_plugin_position_policy_v1
-                => $crate::position_policy::PluginPositionPolicyV1,
-            activation_credentials: drasi_plugin_activation_credentials_v1
-                => $crate::activation_credentials::PluginActivationCredentialsV1,
-            source_schema: drasi_plugin_source_schema_v1
-                => $crate::source_schema::PluginSourceSchemaV1,
-            output_reads: drasi_plugin_output_reads_v2
-                => $crate::output_reads::PluginOutputReadsV2,
-            output_follow: drasi_plugin_output_follow_v2
-                => $crate::output_follow::PluginOutputFollowV2,
-            management: drasi_plugin_management_v1
-                => $crate::management::PluginManagementV1,
-            bootstrap_coordination: drasi_plugin_bootstrap_coordination_v1
-                => $crate::bootstrap_coordination::PluginBootstrapCoordinationV1,
-            bootstrap: drasi_plugin_bootstrap_v1
-                => $crate::bootstrap::PluginBootstrapV1,
-            providers: drasi_plugin_providers_v1
-                => $crate::providers::PluginProvidersV1,
-            delivery_reaction: drasi_plugin_delivery_reaction_v1 => $crate::delivery_reaction::PluginDeliveryReactionV1,
+            configuration: drasi_plugin_configuration
+                => $crate::configuration::ConfigurationMetadata,
+            info: drasi_plugin_info => $crate::info::PluginInfo,
+            telemetry: drasi_plugin_telemetry => $crate::telemetry::PluginTelemetry,
+            batching: drasi_plugin_batching => $crate::batching::PluginBatching,
+            recovery: drasi_plugin_recovery => $crate::recovery::PluginRecovery,
+            position_policy: drasi_plugin_position_policy
+                => $crate::position_policy::PluginPositionPolicy,
+            activation_credentials: drasi_plugin_activation_credentials
+                => $crate::activation_credentials::PluginActivationCredentials,
+            source_schema: drasi_plugin_source_schema
+                => $crate::source_schema::PluginSourceSchema,
+            output_reads: drasi_plugin_output_reads
+                => $crate::output_reads::PluginOutputReads,
+            output_follow: drasi_plugin_output_follow
+                => $crate::output_follow::PluginOutputFollow,
+            management: drasi_plugin_management
+                => $crate::management::PluginManagement,
+            bootstrap_coordination: drasi_plugin_bootstrap_coordination
+                => $crate::bootstrap_coordination::PluginBootstrapCoordination,
+            bootstrap: drasi_plugin_bootstrap
+                => $crate::bootstrap::PluginBootstrap,
+            providers: drasi_plugin_providers
+                => $crate::providers::PluginProviders,
+            delivery_reaction: drasi_plugin_delivery_reaction
+                => $crate::delivery_reaction::PluginDeliveryReaction,
         }
     };
 }
@@ -405,14 +401,14 @@ pub struct FactoryVtable {
     pub header: Header,
     pub release: Option<unsafe extern "C" fn(*mut c_void)>,
     /// The single configuration-only constructor. No I/O, activation, workers
-    /// or blocking. The non-null `ServiceBindingsV1` carries every Host service
+    /// or blocking. The non-null `ServiceBindings` carries every Host service
     /// bound to this construction together; the Host binds only services the
     /// factory's manifest declares.
     pub create: Option<
         unsafe extern "C" fn(
             *mut c_void,
             BorrowedBytes,
-            *const services::ServiceBindingsV1,
+            *const services::ServiceBindings,
             *mut ComponentHandle,
         ) -> Status,
     >,
@@ -477,7 +473,7 @@ pub mod operation {
     pub const SNAPSHOT: u32 = 13;
     pub const CONTROL: u32 = 14;
     pub const TRANSACT: u32 = 15;
-    /// Available only after negotiating `batching::PluginBatchingV1`.
+    /// Available only after negotiating `batching::PluginBatching`.
     pub const HANDLE_BATCH: u32 = 16;
     /// Available only when the component declares input-binding updates.
     pub const BIND_INPUTS: u32 = 18;
@@ -502,7 +498,7 @@ pub mod operation {
     /// Resume a successfully paused activation, not another START.
     pub const RESUME: u32 = 26;
     /// Management apply of an accepted update at a Pause or Stop boundary.
-    /// Begun only through `management::PluginManagementV1::apply`.
+    /// Begun only through `management::PluginManagement::apply`.
     pub const APPLY: u32 = 28;
     /// Independent of data and lifecycle calls, like WAKE_WAIT: completes with
     /// a retryable failure once work the current activation registered outside

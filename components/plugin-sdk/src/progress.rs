@@ -20,24 +20,18 @@ use crate::{
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InstanceRecovery {
-    pub version: u32,
     pub retention: Option<StorageDurability>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProgressIdentity {
-    pub version: u32,
     pub graph_id: String,
     pub component_id: ComponentId,
 }
 
 impl ProgressIdentity {
     pub fn validate(&self) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            self.version == VERSION,
-            "unsupported source progress version"
-        );
         drasi_contracts::validate_identifier("graph", &self.graph_id)?;
         Ok(())
     }
@@ -106,7 +100,6 @@ struct Checkpoint {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Snapshot {
-    version: u32,
     ready: bool,
     admitting: bool,
     recovered: bool,
@@ -160,7 +153,6 @@ pub fn encode_snapshot(snapshot: &SourceProgressSnapshot) -> anyhow::Result<Vec<
         "source progress byte limit exceeded"
     );
     encode(&Snapshot {
-        version: VERSION,
         ready: snapshot.ready,
         admitting: snapshot.admitting,
         recovered: snapshot.recovered,
@@ -192,10 +184,6 @@ pub fn encode_snapshot(snapshot: &SourceProgressSnapshot) -> anyhow::Result<Vec<
 
 pub fn decode_snapshot(bytes: &[u8]) -> anyhow::Result<Arc<SourceProgressSnapshot>> {
     let snapshot: Snapshot = decode(bytes)?;
-    anyhow::ensure!(
-        snapshot.version == VERSION,
-        "unsupported source progress version"
-    );
     anyhow::ensure!(
         snapshot.checkpoints.len() + snapshot.transport_sequences.len() <= MAX_PROGRESS_ENTRIES,
         "source progress entry limit exceeded"
@@ -241,7 +229,7 @@ pub fn decode_snapshot(bytes: &[u8]) -> anyhow::Result<Arc<SourceProgressSnapsho
 }
 
 struct Provider {
-    raw: SourceProgressV1,
+    raw: SourceProgress,
     identity: ProgressIdentity,
 }
 // Only producer callbacks dereference opaque host state; the contract permits
@@ -260,7 +248,7 @@ pub struct HostSourceProgress(Arc<Provider>);
 impl HostSourceProgress {
     /// # Safety
     /// The producer must obey recovery-v1 and remain callable until release.
-    pub unsafe fn from_borrowed(raw: *const SourceProgressV1) -> anyhow::Result<Self> {
+    pub unsafe fn from_borrowed(raw: *const SourceProgress) -> anyhow::Result<Self> {
         let raw = *unsafe { checked_table(raw)? };
         anyhow::ensure!(
             !raw.context.is_null()
@@ -295,14 +283,14 @@ impl SourceProgressProvider for Provider {
         decode_snapshot(&bytes)
     }
     fn subscribe(&self) -> anyhow::Result<Box<dyn SourceProgressUpdates>> {
-        let mut raw = ProgressSubscriptionV1::null();
+        let mut raw = ProgressSubscription::null();
         unsafe {
             take_status(self.raw.subscribe.expect("validated")(
                 self.raw.context,
                 &mut raw,
             ))?;
         }
-        raw.header.validate::<ProgressSubscriptionV1>()?;
+        raw.header.validate::<ProgressSubscription>()?;
         anyhow::ensure!(
             !raw.context.is_null() && raw.release.is_some(),
             "invalid progress subscription ownership"
@@ -316,7 +304,7 @@ impl SourceProgressProvider for Provider {
     }
 }
 
-struct Subscription(ProgressSubscriptionV1);
+struct Subscription(ProgressSubscription);
 unsafe impl Send for Subscription {}
 unsafe impl Sync for Subscription {}
 impl Drop for Subscription {
@@ -408,12 +396,9 @@ mod tests {
     }
 
     #[test]
-    fn progress_wire_rejects_duplicate_invalid_and_incompatible_state() -> anyhow::Result<()> {
+    fn progress_wire_rejects_duplicate_and_invalid_state() -> anyhow::Result<()> {
         let bytes = encode_snapshot(&state())?;
         let mut snapshot: Snapshot = decode(&bytes)?;
-        snapshot.version += 1;
-        assert!(decode_snapshot(&encode(&snapshot)?).is_err());
-        snapshot.version = VERSION;
         snapshot.checkpoints.push(Checkpoint {
             key: Key::Source(
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
@@ -433,15 +418,11 @@ mod tests {
         trailing.push(0);
         assert!(decode_snapshot(&trailing).is_err());
         let mut identity = ProgressIdentity {
-            version: VERSION,
             graph_id: "graph".into(),
             component_id: ComponentId::try_new("bf812052-a31d-4c76-83a4-4d6f7133bbee")?,
         };
         identity.validate()?;
         identity.graph_id.clear();
-        assert!(identity.validate().is_err());
-        identity.graph_id = "graph".into();
-        identity.version += 1;
         assert!(identity.validate().is_err());
         // Identifier newtypes validate on deserialization, including stream keys.
         assert!(decode::<StreamId>(&encode(&"invalid stream")?).is_err());
@@ -473,7 +454,6 @@ mod tests {
             .insert(StreamId::try_new("extra")?, 0);
         assert!(encode_snapshot(&snapshot).is_err());
         let wire = Snapshot {
-            version: VERSION,
             ready: false,
             admitting: false,
             recovered: false,
@@ -528,7 +508,6 @@ mod tests {
     unsafe extern "C" fn describe(_: *mut std::ffi::c_void) -> abi::Reply {
         crate::transport::reply_boundary(|| {
             encode(&ProgressIdentity {
-                version: VERSION,
                 graph_id: "graph".into(),
                 component_id: ComponentId::try_new("bf812052-a31d-4c76-83a4-4d6f7133bbee").unwrap(),
             })
@@ -551,12 +530,12 @@ mod tests {
     }
     unsafe extern "C" fn subscribe(
         context: *mut std::ffi::c_void,
-        out: *mut ProgressSubscriptionV1,
+        out: *mut ProgressSubscription,
     ) -> abi::Status {
         crate::transport::status_boundary(|| {
             let owner = unsafe { &*context.cast::<Producer>() };
-            let raw = ProgressSubscriptionV1 {
-                header: abi::Header::new::<ProgressSubscriptionV1>(),
+            let raw = ProgressSubscription {
+                header: abi::Header::new::<ProgressSubscription>(),
                 context: if owner.mode == 0 {
                     std::ptr::null_mut()
                 } else {
@@ -583,8 +562,8 @@ mod tests {
                 subscription_releases: AtomicUsize::new(0),
                 mode,
             });
-            let table = SourceProgressV1 {
-                header: abi::Header::new::<SourceProgressV1>(),
+            let table = SourceProgress {
+                header: abi::Header::new::<SourceProgress>(),
                 context: Arc::as_ptr(&owner) as *mut _,
                 retain: Some(retain),
                 release: Some(release),

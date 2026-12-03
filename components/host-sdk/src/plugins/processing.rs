@@ -581,9 +581,9 @@ impl ProcessingBinding {
         }
     }
 
-    pub(super) fn table(&self) -> ProcessingV1 {
-        ProcessingV1 {
-            header: abi::Header::new::<ProcessingV1>(),
+    pub(super) fn table(&self) -> Processing {
+        Processing {
+            header: abi::Header::new::<Processing>(),
             context: Arc::as_ptr(&self.state).cast_mut().cast(),
             retain: Some(retain),
             release: Some(release),
@@ -591,15 +591,13 @@ impl ProcessingBinding {
         }
     }
 
-    pub(super) fn with_table<T>(&self, use_table: impl FnOnce(&ProcessingV1) -> T) -> T {
+    pub(super) fn with_table<T>(&self, use_table: impl FnOnce(&Processing) -> T) -> T {
         if self.state.scheduling.is_some() {
-            let table = ScheduledProcessingV1 {
-                processing: ProcessingV1 {
-                    header: abi::Header::new::<ScheduledProcessingV1>(),
+            let table = ScheduledProcessing {
+                processing: Processing {
+                    header: abi::Header::new::<ScheduledProcessing>(),
                     ..self.table()
                 },
-                version: SCHEDULING_VERSION,
-                reserved: 0,
                 observe: Some(scheduling::observe),
             };
             use_table(&table.processing)
@@ -926,7 +924,7 @@ enum WorkKind {
     DeferredProgress,
 }
 
-struct Work(ProcessingWorkV1, WorkKind);
+struct Work(ProcessingWork, WorkKind);
 unsafe impl Send for Work {}
 unsafe impl Sync for Work {}
 impl Drop for Work {
@@ -943,7 +941,7 @@ unsafe extern "C" fn release(context: *mut c_void) {
 }
 unsafe extern "C" fn run(
     context: *mut c_void,
-    work: *const ProcessingWorkV1,
+    work: *const ProcessingWork,
     out: *mut abi::OperationHandle,
 ) -> abi::Status {
     transport::status_boundary(|| {
@@ -954,11 +952,8 @@ unsafe extern "C" fn run(
             return Err(Failure::protocol("null or unaligned processing work"));
         }
         let header = unsafe { std::ptr::read(work.cast::<abi::Header>()) };
-        let (work, kind) = if header.size == std::mem::size_of::<OutputProcessingWorkV1>() as u32 {
-            let extended = *unsafe { checked_table(work.cast::<OutputProcessingWorkV1>())? };
-            if extended.reserved != 0 {
-                return Err(Failure::protocol("invalid output processing mode"));
-            }
+        let (work, kind) = if header.size == std::mem::size_of::<OutputProcessingWork>() as u32 {
+            let extended = *unsafe { checked_table(work.cast::<OutputProcessingWork>())? };
             let kind = match extended.mode {
                 OUTPUT_WORK => WorkKind::Output,
                 DEFERRED_PROGRESS_WORK => WorkKind::DeferredProgress,

@@ -183,7 +183,7 @@ impl PluginComponentProxy {
 
     fn assess_request(
         &self,
-        management: &abi::management::PluginManagementV1,
+        management: &abi::management::PluginManagement,
         request: &UpdateRequest,
     ) -> anyhow::Result<Option<Assessment>> {
         let payload = serde_json::to_vec(request)?;

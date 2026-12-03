@@ -201,7 +201,7 @@ fn index_providers_are_static_only() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn credential_table() -> abi::identity::HostCredentialsV1 {
+fn credential_table() -> abi::identity::HostCredentials {
     unsafe extern "C" fn noop(_: *mut c_void) {}
     unsafe extern "C" fn request(
         _: *mut c_void,
@@ -210,8 +210,8 @@ fn credential_table() -> abi::identity::HostCredentialsV1 {
     ) -> Status {
         transport::status_result(Err(Failure::closed()))
     }
-    abi::identity::HostCredentialsV1 {
-        header: Header::new::<abi::identity::HostCredentialsV1>(),
+    abi::identity::HostCredentials {
+        header: Header::new::<abi::identity::HostCredentials>(),
         context: std::ptr::NonNull::<u8>::dangling().as_ptr().cast(),
         retain: Some(noop),
         release: Some(noop),

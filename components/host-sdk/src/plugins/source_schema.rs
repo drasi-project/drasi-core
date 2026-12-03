@@ -14,7 +14,7 @@ use tokio::sync::watch;
 
 pub(super) struct PluginSourceSchemaReader {
     component: Weak<RemoteComponent>,
-    extension: PluginSourceSchemaV1,
+    extension: PluginSourceSchema,
     retired: watch::Sender<bool>,
     generation: watch::Sender<u64>,
     operations: Mutex<Vec<OperationCancellation>>,
@@ -23,7 +23,7 @@ pub(super) struct PluginSourceSchemaReader {
 impl PluginSourceSchemaReader {
     pub(super) fn bind(
         component: &Arc<RemoteComponent>,
-        extension: PluginSourceSchemaV1,
+        extension: PluginSourceSchema,
         role: ComponentRole,
     ) -> anyhow::Result<Option<Arc<Self>>> {
         let bytes = unsafe {

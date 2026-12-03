@@ -116,7 +116,7 @@ pub fn encode_request(
         "too many timing inputs"
     );
     wire::encode(&Request {
-        version: abi::telemetry::VERSION_V3,
+        version: abi::telemetry::VERSION,
         operation: encode_context(operation)?.into(),
         inputs: inputs
             .iter()
@@ -132,7 +132,7 @@ pub(crate) fn decode_request(
 ) -> anyhow::Result<crate::telemetry_transport::DecodedRequest> {
     let request: Request = wire::decode(bytes)?;
     anyhow::ensure!(
-        request.version == abi::telemetry::VERSION_V3
+        request.version == abi::telemetry::VERSION
             && request.inputs.len() <= abi::telemetry::MAX_CONTEXTS,
         "invalid timing request"
     );
@@ -159,7 +159,7 @@ pub(crate) fn encode_reply(
         "too many timing outputs"
     );
     let bytes = wire::encode(&Reply {
-        version: abi::telemetry::VERSION_V3,
+        version: abi::telemetry::VERSION,
         outputs: outputs
             .iter()
             .map(|context| encode_context(context).map(Into::into))
@@ -176,7 +176,7 @@ pub fn decode_reply(
 ) -> anyhow::Result<crate::telemetry_transport::DecodedReply> {
     let reply: Reply = wire::decode(bytes)?;
     anyhow::ensure!(
-        reply.version == abi::telemetry::VERSION_V3
+        reply.version == abi::telemetry::VERSION
             && reply.outputs.len() <= abi::telemetry::MAX_CONTEXTS,
         "invalid timing reply"
     );
@@ -191,7 +191,7 @@ pub fn decode_reply(
 }
 
 #[derive(Debug)]
-struct HostLease(abi::telemetry::HostTimingV3);
+struct HostLease(abi::telemetry::HostTiming);
 unsafe impl Send for HostLease {}
 unsafe impl Sync for HostLease {}
 impl Drop for HostLease {
@@ -208,13 +208,11 @@ pub(crate) struct Client {
 
 impl Client {
     pub(crate) unsafe fn new(
-        table: *const abi::telemetry::HostTimingV3,
+        table: *const abi::telemetry::HostTiming,
     ) -> anyhow::Result<Arc<Self>> {
         let host = *unsafe { transport::checked_table(table)? };
         anyhow::ensure!(
-            host.version == abi::telemetry::VERSION_V3
-                && host.reserved == 0
-                && !host.context.is_null()
+            !host.context.is_null()
                 && host.retain_context.is_some()
                 && host.release_context.is_some()
                 && host.acquire.is_some()

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Optional per-output snapshot and replay reads. A component declares exactly the
+//! Per-output snapshot and replay reads. A component declares exactly the
 //! output ports for which it registered a provider; there is no capability flag
 //! and no default no-op callback. Providers are opened once per declared
 //! (port, capability), at construction, and are read independently of the
@@ -9,8 +9,6 @@
 //! borrowed pointer crosses this interface.
 
 use crate::*;
-
-pub const VERSION: u32 = 2;
 
 /// One encoded reply or transfer page. Transfers do not impose this limit on
 /// the complete snapshot/history, but every individual record/envelope must fit.
@@ -32,10 +30,8 @@ const _: () = assert!(MAX_READ_BYTES < MAX_MESSAGE_BYTES);
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct PluginOutputReadsV2 {
+pub struct PluginOutputReads {
     pub header: Header,
-    pub version: u32,
-    pub reserved: u32,
     /// Opens one provider handle on a component created by the base factory. The
     /// bytes are a UTF-8 output port id; `capability` is a `capability` value. The
     /// port/capability must be declared in factory metadata and registered by the
@@ -45,10 +41,10 @@ pub struct PluginOutputReadsV2 {
     >,
 }
 
-impl crate::Extension for PluginOutputReadsV2 {
-    const NAME: &'static str = "output-reads";
+impl crate::Extension for PluginOutputReads {
+    const NAME: &'static str = "output reads";
     fn is_well_formed(&self) -> bool {
-        self.version == VERSION && self.reserved == 0 && self.open.is_some()
+        self.open.is_some()
     }
 }
 
@@ -142,7 +138,7 @@ mod tests {
     #[test]
     fn output_read_extension_preserves_base_layouts() {
         let pointer = size_of::<usize>();
-        assert_eq!(size_of::<PluginOutputReadsV2>(), 24 + pointer);
+        assert_eq!(size_of::<PluginOutputReads>(), 16 + pointer);
         assert_eq!(size_of::<OutputReadHandle>(), 2 * pointer);
         assert_eq!(size_of::<OutputReadVtable>(), 16 + 3 * pointer);
         assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * pointer);

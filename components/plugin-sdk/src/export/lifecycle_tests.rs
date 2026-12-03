@@ -745,9 +745,9 @@ impl Harness {
     fn create_bytes(&self, bytes: &[u8]) -> anyhow::Result<RawComponent> {
         let mut component = abi::ComponentHandle::null();
         unsafe {
-            let bindings = abi::services::ServiceBindingsV1 {
+            let bindings = abi::services::ServiceBindings {
                 delivery_reaction: u32::from(self.consumer),
-                ..abi::services::ServiceBindingsV1::none()
+                ..abi::services::ServiceBindings::none()
             };
             let status = (*self.factory.vtable).create.unwrap()(
                 self.factory.state,
@@ -817,7 +817,7 @@ impl Drop for Harness {
 /// What the host supplies with every lifecycle operation of one component.
 struct Contexts {
     component_id: String,
-    management: *const abi::management::PluginManagementV1,
+    management: *const abi::management::PluginManagement,
 }
 
 struct RawComponent(abi::ComponentHandle, Contexts);

@@ -147,13 +147,19 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
     let library = unsafe { libloading::Library::new(plugin_path(SQLITE_SNAPSHOT))? };
     let metadata = unsafe { *library.get::<abi::MetadataFn>(abi::METADATA_SYMBOL)? };
     let entry = unsafe { *library.get::<abi::EntryFn>(abi::ENTRY_SYMBOL)? };
-    let rejected = unsafe { PluginLibrary::from_entry_points(metadata, entry) };
+    let rejected = unsafe {
+        PluginLibrary::from_entry_points(
+            metadata,
+            entry,
+            drasi_host_sdk::plugins::EntryPoints::default(),
+        )
+    };
     assert!(
         rejected.is_err(),
-        "an empty base alone is not an operational plugin"
+        "a base without its extension tables is not an operational plugin"
     );
-    let failure = rejected.err().context("missing bootstrap rejection")?;
-    assert!(format!("{failure:#}").contains("no component or bootstrap factories"));
+    let failure = rejected.err().context("missing extension rejection")?;
+    assert!(format!("{failure:#}").contains("does not export the"));
     assert!(
         file_factory(&sqlite_library)?
             .create_provider(

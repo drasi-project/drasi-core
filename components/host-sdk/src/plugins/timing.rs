@@ -26,11 +26,9 @@ impl HostBridge {
             })
     }
 
-    pub(super) fn table(self: &Arc<Self>) -> HostTimingV3 {
-        HostTimingV3 {
-            header: abi::Header::new::<HostTimingV3>(),
-            version: VERSION_V3,
-            reserved: 0,
+    pub(super) fn table(self: &Arc<Self>) -> HostTiming {
+        HostTiming {
+            header: abi::Header::new::<HostTiming>(),
             context: Arc::as_ptr(self).cast_mut().cast(),
             retain_context: Some(retain),
             release_context: Some(release),

@@ -123,7 +123,7 @@ pub(super) struct PluginFollowProvider {
 
 impl PluginFollowProvider {
     pub(super) fn open(
-        extension: ext::PluginOutputFollowV2,
+        extension: ext::PluginOutputFollow,
         component: &Arc<RemoteComponent>,
         port: &PortId,
         context: Context,
