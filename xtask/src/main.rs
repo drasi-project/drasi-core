@@ -155,7 +155,7 @@ fn host_target_triple() -> String {
     panic!("could not determine host target triple from rustc -vV");
 }
 
-/// Extract the OS portion from a target triple (e.g., "linux", "darwin", "windows").
+/// Extracts the OS portion from a target triple (e.g., "linux", "darwin", "windows").
 fn extract_os(triple: &str) -> &str {
     let parts: Vec<&str> = triple.split('-').collect();
     // Triples: arch-vendor-os or arch-vendor-os-env
@@ -576,7 +576,7 @@ struct PluginBuildOptions<'a> {
 /// (`<registry>/plugin/<kind>`) and its plugin-directory entries.
 const PLUGIN_TYPE: &str = "plugin";
 
-/// Read the ABI that `binary` itself declares, without loading it. The binary
+/// Reads the ABI that `binary` itself declares, without loading it. The binary
 /// must carry exactly one plugin ABI marker with a valid semantic version; any
 /// other binary is an unsupported plugin ABI.
 fn plugin_binary_abi_version(binary: &[u8]) -> Result<&str, String> {
@@ -587,7 +587,7 @@ fn plugin_binary_abi_version(binary: &[u8]) -> Result<&str, String> {
     Ok(version)
 }
 
-/// The ABI to publish for a freshly built plugin: the binary's own marker, which
+/// Returns the ABI to publish for a freshly built plugin: the binary's own marker, which
 /// must equal the package's Cargo `abi-version` declaration when it has one.
 fn built_plugin_abi_version(declared: &str, binary: &[u8]) -> Result<String, String> {
     let binary_abi = plugin_binary_abi_version(binary)?;
@@ -599,7 +599,8 @@ fn built_plugin_abi_version(declared: &str, binary: &[u8]) -> Result<String, Str
     Ok(binary_abi.to_string())
 }
 
-/// Publication preflight: the metadata must state exactly what the binary declares.
+/// Checks before publication that the metadata states exactly what the
+/// binary declares.
 fn validate_plugin_artifact(
     metadata: &PluginArtifactMetadata,
     binary: &[u8],
@@ -1184,7 +1185,7 @@ fn write_publication_report(
     fs::write(path, report.to_string())
 }
 
-/// Upload every artifact, sign/verify each pushed one, and update the catalog
+/// Uploads every artifact, signs and verifies each pushed one, and updates the catalog
 /// only when every artifact succeeded. Every pushed artifact is reported with
 /// its immutable digest reference, including those whose signing failed.
 async fn publish_batch<'a, Upload, UploadFuture, Catalog, CatalogFuture, Sign>(
@@ -1350,7 +1351,7 @@ fn digest_reference(reference: &str, manifest_url: &str) -> String {
     }
 }
 
-/// Build the OCI tag from the plugin version, optional override, pre-release label, and arch suffix.
+/// Builds the OCI tag from the plugin version, optional override, pre-release label, and arch suffix.
 fn make_tag(
     version: &str,
     tag_override: Option<&str>,
@@ -1370,7 +1371,7 @@ fn make_tag(
     }
 }
 
-/// Sign and verify an OCI artifact with cosign after publishing.
+/// Signs and verifies an OCI artifact with cosign after publishing.
 ///
 /// Uses cosign keyless signing by default. A successful publish requires both
 /// the signing command and the verification postcondition to pass.
@@ -1728,7 +1729,7 @@ fn plugin_annotations(metadata: &PluginArtifactMetadata) -> BTreeMap<String, Str
     annotations
 }
 
-/// Publish a zero-byte directory entry to the plugin directory package.
+/// Publishes a zero-byte directory entry to the plugin directory package.
 /// Each entry is a tag like "source.postgres" on the drasi-plugin-directory package.
 async fn publish_directory_entry(
     client: &oci_client::Client,
@@ -1764,7 +1765,7 @@ async fn publish_directory_entry(
 
 // ---------- Platform Mapping ----------
 
-/// Map a Rust target triple to an OCI platform (os, architecture).
+/// Maps a Rust target triple to an OCI platform (os, architecture).
 fn triple_to_platform(triple: &str) -> Option<(String, String)> {
     let arch = if triple.contains("x86_64") {
         "amd64"
@@ -1789,7 +1790,7 @@ fn triple_to_platform(triple: &str) -> Option<(String, String)> {
     Some((os.to_string(), arch.to_string()))
 }
 
-/// Map a target triple to the arch-suffix format used in tags (e.g., "linux-amd64").
+/// Maps a target triple to the arch-suffix format used in tags (e.g., "linux-amd64").
 /// Musl triples get a distinct suffix (e.g., "linux-musl-amd64").
 fn triple_to_arch_suffix(triple: &str) -> Option<String> {
     triple_to_platform(triple).map(|(os, arch)| {

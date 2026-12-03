@@ -2,7 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Application source/reaction API and direct-graph comparison example.
-//! The native-only developer book uses docs/developer-guide/stockroom instead.
+//! The developer book's application lives in
+//! `lib/docs/developer-guide/stockroom`.
 //! Run with `cargo run -p drasi-examples --example stockroom -- basic`
 //! or `-- graph`. Both modes check the same inventory changes.
 
@@ -43,7 +44,7 @@ impl ResultView {
     }
 }
 
-/// Describe a query output's operations for display.
+/// Describes a query output's operations for display.
 fn describe(envelope: &ChangeEnvelope) -> anyhow::Result<Vec<String>> {
     envelope
         .changes()
@@ -82,7 +83,7 @@ fn properties(quantity: i64) -> drasi_core::models::ElementPropertyMap {
         .build()
 }
 
-/// The next query output that carries row changes.
+/// Returns the next query output that carries row changes.
 async fn next_result(
     receiver: &mut mpsc::Receiver<InputEnvelope>,
 ) -> anyhow::Result<ChangeEnvelope> {

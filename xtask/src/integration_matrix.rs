@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Discover workspace integration tests that are `#[ignore]`d because they
+//! Discovers workspace integration tests that are `#[ignore]`d because they
 //! start containers (testcontainers or shared Redis/k3s helpers).
 //!
 //! New crates are picked up automatically when they add an ignored test that

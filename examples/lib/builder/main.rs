@@ -269,7 +269,7 @@ async fn run(
     Ok(())
 }
 
-/// Read the initial nodes of `path`, one JSON record per line. Records of
+/// Reads the initial nodes of `path`, one JSON record per line. Records of
 /// other kinds (such as headers) are skipped.
 fn initial_data(path: &Path, source: &ComponentId) -> Result<Vec<SourceChange>> {
     let effective_from = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
@@ -298,7 +298,7 @@ fn initial_data(path: &Path, source: &ComponentId) -> Result<Vec<SourceChange>> 
     Ok(changes)
 }
 
-/// Handler for GET /queries/:name/results
+/// Answers `GET /queries/:name/results`.
 async fn get_query_results(
     State(core): State<Arc<DrasiLib>>,
     UrlPath(name): UrlPath<String>,
