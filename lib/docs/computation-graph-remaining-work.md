@@ -143,6 +143,26 @@ the new keys:
   and `src/computation.rs:895` uses `MiddlewareRegistryResource`, now
   `QueryMiddlewareResource`.
 
+<a id="phase-2-cleanup-renames"></a>
+
+**Cleanup-pass renames (waves I to K).** Drasi Server, learning-drasi-server
+and test-infra must follow the breaking renames of the cleanup pass. Each wave
+report lists them by file; the main ones are: `drasi_lib::computation::v1` is
+`drasi_lib::graph` and `Computation*` types lose the prefix; the plugin
+export macro is `export_plugin!` and ABI symbols are `drasi_plugin_*`; "sink"
+is "reaction" everywhere, including factory kinds
+(`drasi.network/http-reaction` …) and packaging kinds; the consumer style is
+`DeliveryReaction`; outlier plugin kinds follow `drasi.<family>/<name>`
+(`drasi.postgres/transactions`, `drasi.mssql/coordinated-bootstrap`,
+`drasi.sqlite/snapshot`); configuration enum values are camelCase and
+durations end in `Ms`; metric names carry no unit and no per-kind identity
+attribute, and count metrics have labelled units (`{envelope}` …);
+`channels::ComponentStatus` is `drasi_lib::ComponentStatus`,
+`ManagementStatus.converged` is `topology_converged`, and `with_management`
+is removed; Host SDK loading, registry and fetch return `HostError`; plugins
+depend on `drasi-plugin-sdk` alone; the plugin ABI layout changed (rebuild
+every plugin); the bridge protocol is version 3.
+
 <a id="phase-2-publishing"></a>
 
 **Publishing.** release-plz publishes a package only when its version is above
@@ -1147,7 +1167,7 @@ documentation; [CR-A01](#cr-a01) needs placeholder reachability established.
 **Kind:** Issue/audit and API improvement. **Area:** Core, Server, UI.
 **Priority:** High. **Effort:** Large.
 
-**Cleanup pass:** Wave K takes the code part: the `expect`/`panic!` audit, typed causes, fabricated edge identifiers, [CR-L03](#cr-l03) and [CR-A01](#cr-a01). The Server and UI wording and the `DependencyStoppedError` decision stay here.
+**Cleanup pass (done):** Wave K takes the code part: the `expect`/`panic!` audit, typed causes, fabricated edge identifiers, [CR-L03](#cr-l03) and [CR-A01](#cr-a01). The Server and UI wording and the `DependencyStoppedError` decision stay here.
 
 When something fails, a user should be able to tell which component failed,
 what stopped, what was saved or left unfinished, whether cleanup failed, and
@@ -1226,7 +1246,7 @@ component.
 **Kind:** Ownership audit/hardening. **Area:** Core, components and providers.
 **Priority:** High. **Effort:** Medium to large.
 
-**Cleanup pass:** Wave K, with one worker-ownership model for all plugins.
+**Cleanup pass (done):** Wave K, with one worker-ownership model for all plugins.
 
 If a component starts a task, thread or connection that nothing owns, that work
 can keep running after the component stops or is removed. It can then hold
@@ -1542,7 +1562,7 @@ after each refactor. Fewer files or lines alone is not completion.
 **Kind:** Operational capability. **Area:** Core observability, plugin SDK/Host.
 **Priority:** Medium. **Effort:** Small to medium.
 
-**Cleanup pass:** Wave G (the `diag!` macro and the profiling interfaces) and Wave K (component tags on plugin records).
+**Cleanup pass (done):** Wave G (the `diag!` macro and the profiling interfaces) and Wave K (component tags on plugin records).
 
 Applications can compose Drasi's component logging into their own subscriber
 (`ComponentLogRuntime`, `logging.layer()`,
@@ -1658,7 +1678,7 @@ conformance assertions pass.
 **Kind:** API improvement. **Area:** Core, shared contracts and SDK consumers.
 **Priority:** High before advertising a stable API. **Effort:** Large.
 
-**Cleanup pass:** Wave J. The written compatibility policy stays with [CW-73](#cw-73).
+**Cleanup pass (done):** Wave J. The written compatibility policy stays with [CW-73](#cw-73).
 
 Much of `drasi-lib`'s public surface is exposed by accident through wildcard
 re-exports, and several inspection and status values have unclear or
@@ -2101,7 +2121,7 @@ refused at binding with a documented reason.
 **Kind:** Issue. **Area:** Core query functions. **Priority:** Low.
 **Effort:** Small.
 
-**Cleanup pass:** Wave F.
+**Cleanup pass (done):** Wave F.
 
 `drasi.stdevp` skips Null and non-numeric list elements, then computes the
 population standard deviation. It panics when nothing numeric is left (an
@@ -2141,7 +2161,7 @@ plugin's own entry; these entries hold only the shared part.
 
 **Kind:** Issue. **Priority:** Medium. **Effort:** Small.
 
-**Cleanup pass:** Wave H (the SSE sink). The kit check for a paused worker-driven source stays with [DX-11](#dx-11).
+**Cleanup pass (done):** Wave H (the SSE sink). The kit check for a paused worker-driven source stays with [DX-11](#dx-11).
 
 The shared lifecycle helpers are in place. `PauseControl` and `PauseGate`
 (`drasi-contracts::pause`, re-exported by the SDK) give an
@@ -2410,7 +2430,7 @@ the supported live changes.
 
 **Kind:** Improvement. **Priority:** Medium (P1). **Effort:** Medium.
 
-**Cleanup pass:** Wave H (the bridge sink, [BS-01](#bs-01)) and Wave J (typed error kinds instead of message text).
+**Cleanup pass (done):** Wave H (the bridge sink, [BS-01](#bs-01)) and Wave J (typed error kinds instead of message text).
 
 Sink delivery already has one model: a sink classifies a failed delivery with
 `DeliveryFailure` (transient, permanent or skipped), and the graph retries a
@@ -2569,7 +2589,7 @@ and a test observes both through the Host.
 
 **Kind:** Issue. **Priority:** Medium (P1). **Effort:** Small.
 
-**Cleanup pass:** Wave J (the export macro reports the failure) and Wave K (no `expect` on entry paths, enforced by lint).
+**Cleanup pass (done):** Wave J (the export macro reports the failure) and Wave K (no `expect` on entry paths, enforced by lint).
 
 Plugin `lib.rs` files use `.expect(` while building metadata, and the export
 macro turns a failed or panicking definition into a null metadata pointer,
@@ -2889,7 +2909,7 @@ The source logs through `log` but reports no metrics, and its factories drop the
 
 **Kind:** Improvement. **Priority:** Low. **Effort:** Small.
 
-**Cleanup pass:** Wave K.
+**Cleanup pass (done):** Wave K.
 
 A `Mode` enum drives configuration and planning, but the component still holds `progress` and `shared` as two `Option`s and bails at run time on an impossible combination. Factory metadata uses `expect`, which is reachable from the FFI exporter.
 
@@ -2971,7 +2991,7 @@ The MySQL source can take its login from activation credentials, but the bootstr
 
 **Kind:** Improvement. **Priority:** Low. **Effort:** Small to medium.
 
-**Cleanup pass:** Wave L (the function splits) and Wave K (plain worker-handle fields).
+**Cleanup pass (done except Wave L/M):** Wave L (the function splits) and Wave K (plain worker-handle fields).
 
 The factories are table-driven, the native build has one TLS stack (`mysql_async`/rustls only with the `storedproc` feature) and failures are typed `SourceFailure`s. Some engine functions are still long and hard to review.
 
@@ -3162,7 +3182,7 @@ Readiness is reported through the `ControlSender`, but counters (commits, rollba
 
 **Kind:** Improvement. **Priority:** Low. **Effort:** Small.
 
-**Cleanup pass:** Wave K.
+**Cleanup pass (done):** Wave K.
 
 Progress preparation is shared with the in-process wrapper and the coordinator's checks are collapsed, but apart from the journal, failures are prose `anyhow` errors rather than typed `SourceFailure`s.
 
@@ -3521,7 +3541,7 @@ Every limit, including local settings such as `timeout_ms`, `retry_*` and `queue
 
 **Kind:** Improvement. **Priority:** Low. **Effort:** Medium.
 
-**Cleanup pass:** Wave K takes the first bullet (`expect`, causes, worker roles, constants, drain waits). Keepalive, control slots and TLS stay here.
+**Cleanup pass (done):** Wave K takes the first bullet (`expect`, causes, worker roles, constants, drain waits). Keepalive, control slots and TLS stay here.
 
 Lifecycle paths can panic on `expect`, errors lose their cause through `to_string()`, worker roles are selected by array index, and drain waiting polls every 5 ms. Connections have no keepalive or post-hello idle timeout, two observer clients can occupy both control slots and lock out the sender's Hello, and the TLS handshake runs inside the serial accept loop.
 
@@ -3764,7 +3784,7 @@ references into sent headers and show the values are never logged.
 
 **Kind:** Improvement. **Priority:** Medium. **Effort:** Small to medium.
 
-**Cleanup pass:** Wave H.
+**Cleanup pass (done):** Wave H.
 
 Each network and log sink carries its own copy of the same behaviour, so a
 fix to one copy does not reach the others. The SSE sink has its own pause
@@ -4707,7 +4727,7 @@ bridge source (Source BR-xx).
 
 **Kind:** Issue. **Priority:** High. **Effort:** Small.
 
-**Cleanup pass:** Wave H.
+**Cleanup pass (done):** Wave H.
 
 The send loop retries `Busy`, `Closed`, `AcceptanceUnknown` and
 `StaleGeneration` with a fixed `retry_delay_ms` sleep, with no jitter and no
@@ -4946,7 +4966,7 @@ seal after a remote failure.
 
 **Kind:** Improvement. **Priority:** Low. **Effort:** Small.
 
-**Cleanup pass:** Wave K.
+**Cleanup pass (done):** Wave K.
 
 Several input- and state-reachable paths `expect`. Errors are converted with
 `to_string`, and `wait_drained` polls every 5 ms.
@@ -5310,8 +5330,14 @@ wave; whatever the line leaves out stays here.
 | L | Structure and layout: workspace folders, `#[path]`, large files, database-family layout, examples | [CW-34](#cw-34), [CW-128](#cw-128) item 4, [MY-17](#my-17) |
 | M | Doc-comment review | [CW-129](#cw-129) |
 
-Progress: waves 0, F, G and H are done (Gates 1 and 2 passed); the wave
-reports are in the coordinator's `docs/review-2/` folder.
+Progress: waves 0 and F to K are done (Gates 1 to 3 passed); L and M
+remain. The workspace folder reorganisation (R2S-07) was dropped by owner
+decision. Each wave's report, in the coordinator's `docs/review-2/reports/`
+folder, lists its renames, behaviour changes, the Drasi Server,
+learning-drasi-server and test-infra changes it implies, and the guide
+lines it left stale. Lines marked **Cleanup pass (done)** summarise what the
+pass took; whatever such an entry still describes may already be done, so
+check the wave report before starting it.
 
 CI and build and test tooling found by the review are recorded in
 [CW-85](#cw-85), [CW-87](#cw-87) and [CW-133](#cw-133); the docs layout and
@@ -5325,7 +5351,7 @@ generated configuration tables in [CW-134](#cw-134); a new kit case in
 **Kind:** Maintainability improvement. **Area:** Core workspace, plugins and
 CI; coordinated with Drasi Server. **Priority:** Medium. **Effort:** Medium.
 
-**Cleanup pass:** Wave G takes the small moves (`lazy_static`/`once_cell`, the hasher, `futures`, `serde_yaml`, notify, toml, utoipa). The SQL Server TLS exception, bincode and Drasi Server stay here.
+**Cleanup pass (done):** Wave G takes the small moves (`lazy_static`/`once_cell`, the hasher, `futures`, `serde_yaml`, notify, toml, utoipa). The SQL Server TLS exception, bincode and Drasi Server stay here.
 
 Drasi Server builds Core through path dependencies in one dependency graph and
 one lock file, so Server's choices constrain Core's.
@@ -5437,7 +5463,7 @@ versioned or refused, and Drasi Server builds against the result.
 **Kind:** Issue. **Area:** SQLite REST API.
 **Priority:** Medium. **Effort:** Small.
 
-**Cleanup pass:** Wave F.
+**Cleanup pass (done):** Wave F.
 
 **Done:** each of these now has one shared implementation, with tests in every
 affected plugin that pin the chosen behaviour:
@@ -5478,7 +5504,7 @@ recorded deliberate difference, with tests.
 **Kind:** Maintainability improvement. **Area:** Plugins, shared plugin
 crates and test support. **Priority:** Medium. **Effort:** Medium.
 
-**Cleanup pass:** Wave 0 (item 3, `mysql-common`'s container tests), Wave H (items 1, 2, the rest of 3, and 5) and Wave L (item 4).
+**Cleanup pass (done except Wave L/M):** Wave 0 (item 3, `mysql-common`'s container tests), Wave H (items 1, 2, the rest of 3, and 5) and Wave L (item 4).
 
 **Done:** each of these copies now has one shared implementation. Where the
 copies differed, the shared one picks one behaviour, and new tests pin it:
@@ -5701,7 +5727,7 @@ form and a check enforces it.
 **Kind:** Maintainability improvement. **Area:** ABI, SDKs, Host SDK, index
 crates and test support. **Priority:** Low. **Effort:** Small.
 
-**Cleanup pass:** Wave K.
+**Cleanup pass (done):** Wave K.
 
 About 49 comments justify `unsafe` code, but only 6 start with `SAFETY:` (or
 `Safety:`). The rest are untagged comments directly above
@@ -6092,7 +6118,7 @@ duplicate execution are tracked in [CW-87](#cw-87) and [CW-86](#cw-86).
 **Kind:** Testing-cost improvement. **Area:** Core and CI.
 **Priority:** Medium. **Effort:** Medium-large.
 
-**Cleanup pass:** Wave 0 (see below).
+**Cleanup pass (done):** Wave 0 (see below).
 
 Most of the time in a full local Core test run goes into repeated compilation
 and per-test database containers, not test bodies. Reducing that needs
