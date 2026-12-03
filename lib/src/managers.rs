@@ -22,9 +22,9 @@ use std::sync::Arc;
 use crate::error::Result;
 use crate::{
     component_events::{ComponentEvent, ComponentStatus},
-    component_ops::map_component_error,
     config::{ReactionRuntime, SourceRuntime},
     graph::runtime::Runtime,
+    lib_core::component_ops::map_component_error,
     observability::LogMessage,
     schema::SourceSchema,
     ComponentId, ComponentName, ComponentSemanticKind,

@@ -135,6 +135,12 @@ pub mod builder;
 
 #[cfg(feature = "test-support")]
 pub mod test_support;
+/// Unit tests share the lifecycle contexts of the `test-support` feature.
+#[cfg(all(test, not(feature = "test-support")))]
+mod test_support {
+    #[allow(dead_code, reason = "unit tests use only some of the shared contexts")]
+    pub(crate) mod lifecycle_contexts;
+}
 
 /// Component lifecycle status and status-change events.
 pub mod component_events;
@@ -158,23 +164,15 @@ pub mod management;
 
 /// Component status, source-event and query-result exchange types.
 pub mod channels;
-/// Component lookup and error-mapping helpers behind the `DrasiLib` facades.
-mod component_ops;
-/// Inspection behind `DrasiLib` and `ComponentGraphView`.
-mod inspection;
-/// Implementation of the root-exported `DrasiLib`.
+/// Implementation of the root-exported `DrasiLib`, its per-kind operations
+/// and the inspection behind it.
 mod lib_core;
+/// Per-kind source and reaction operations on the instance graph.
+pub mod managers;
 /// Query read contracts and query API facades.
 pub mod queries;
 /// Query snapshot, outbox and live result exchange types.
 pub mod query_results;
-
-// Sub-modules for lib_core operations (split for maintainability)
-mod lib_core_ops;
-/// Per-kind source and reaction operations on the instance graph.
-pub mod managers;
-/// Initialization flag shared by the `DrasiLib` facades.
-mod state_guard;
 
 // Config module needs to be public for configuration types
 pub mod config;
@@ -196,9 +194,6 @@ pub mod observability;
 
 #[cfg(test)]
 pub(crate) mod test_helpers;
-
-#[cfg(test)]
-mod lifecycle_events_tests;
 
 // ============================================================================
 // Clean Public API - Everything Users Need

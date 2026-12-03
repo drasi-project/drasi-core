@@ -20,7 +20,7 @@ use crate::component_events::ComponentEvent;
 use crate::config::{DrasiLibConfig, RuntimeConfig};
 use crate::error::{DrasiError, OperationSubject};
 use crate::graph::runtime::Runtime;
-use crate::state_guard::StateGuard;
+use crate::lib_core::state_guard::StateGuard;
 use crate::ComponentId;
 
 /// Classify an `anyhow::Error` from a manager call: if it wraps a

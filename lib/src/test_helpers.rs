@@ -44,11 +44,6 @@ use tokio::sync::broadcast;
 
 use crate::component_events::{ComponentEvent, ComponentStatus};
 pub(crate) mod creation;
-#[cfg(not(feature = "test-support"))]
-#[allow(dead_code, reason = "unit tests use only some of the shared contexts")]
-#[path = "test_support/lifecycle_contexts.rs"]
-pub(crate) mod lifecycle_contexts;
-#[cfg(feature = "test-support")]
 pub(crate) use crate::test_support::lifecycle_contexts;
 pub(crate) mod managers;
 pub(crate) mod replayable_source;

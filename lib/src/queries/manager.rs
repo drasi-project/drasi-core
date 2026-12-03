@@ -14,7 +14,9 @@
 
 use std::sync::Arc;
 
-use crate::{component_ops::map_component_error, error::Result, ComponentId, ComponentName};
+use crate::{
+    error::Result, lib_core::component_ops::map_component_error, ComponentId, ComponentName,
+};
 
 use crate::{
     component_events::{ComponentEvent, ComponentStatus},

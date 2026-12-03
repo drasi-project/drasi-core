@@ -23,9 +23,9 @@
 use futures::stream::Stream;
 
 use crate::component_events::{ComponentEvent, ComponentStatus};
-use crate::component_ops::map_component_error;
 use crate::config::{ComponentId, ReactionRuntime};
 use crate::error::Result;
+use crate::lib_core::component_ops::map_component_error;
 use crate::lib_core::DrasiLib;
 use crate::ComponentName;
 
