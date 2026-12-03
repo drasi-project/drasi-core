@@ -145,7 +145,7 @@ the new keys:
 
 <a id="phase-2-cleanup-renames"></a>
 
-**Cleanup-pass renames (waves I to K).** Drasi Server, learning-drasi-server
+**Cleanup-pass renames (waves I to M).** Drasi Server, learning-drasi-server
 and test-infra must follow the breaking renames of the cleanup pass. Each wave
 report lists them by file; the main ones are: `drasi_lib::computation::v1` is
 `drasi_lib::graph` and `Computation*` types lose the prefix; the plugin
@@ -161,7 +161,14 @@ attribute, and count metrics have labelled units (`{envelope}` …);
 `ManagementStatus.converged` is `topology_converged`, and `with_management`
 is removed; Host SDK loading, registry and fetch return `HostError`; plugins
 depend on `drasi-plugin-sdk` alone; the plugin ABI layout changed (rebuild
-every plugin); the bridge protocol is version 3.
+every plugin); the bridge protocol is version 3. After Wave M: `QueryManager`,
+`SourceManager` and `ReactionManager` and the `*_manager()` accessors are
+removed (use the `DrasiLib` methods; `get_query_instance_by_*` and
+`stop_all` are gone, so Server's GPU example should use
+`get_query_results_by_name`); `DrasiLibConfig` and the query configuration
+use camelCase keys, refuse unknown keys and take millisecond timeouts
+(`*TimeoutMs`, builder `with_*_timeout_ms`); the default instance ID is
+`drasi-lib`; the profiler's `reportIntervalSecs` is `reportIntervalMs`.
 
 <a id="phase-2-publishing"></a>
 
@@ -5330,19 +5337,19 @@ wave; whatever the line leaves out stays here.
 | L | Structure and layout: workspace folders, `#[path]`, large files, database-family layout, examples | [CW-34](#cw-34), [CW-128](#cw-128) item 4, [MY-17](#my-17) |
 | M | Doc-comment review | [CW-129](#cw-129) |
 
-Progress: waves 0 and F to L are done (Gates 1 to 4 passed); M (doc
-comments) remains. Wave L kept the workspace folders and did the mechanical
-splits only: the deeper controller items of [CW-34](#cw-34) (one
-event/completion dispatch path, single-owner state types, shared
-commit/recovery steps) remain, as do `Binlog::decode_inner` (248 lines), the
-HTTP reaction's `delivery-receiver` dependency on drasi-lib, and the
-`examples/query` folder name. The workspace folder reorganisation (R2S-07) was dropped by owner
-decision. Each wave's report, in the coordinator's `docs/review-2/reports/`
-folder, lists its renames, behaviour changes, the Drasi Server,
-learning-drasi-server and test-infra changes it implies, and the guide
-lines it left stale. Lines marked **Cleanup pass (done)** summarise what the
-pass took; whatever such an entry still describes may already be done, so
-check the wave report before starting it.
+Progress: the cleanup pass is complete (waves 0 and F to M and the Wave M
+follow-up fixes; Gates 1 to 5 passed). The workspace folder reorganisation
+(R2S-07) was dropped by owner decision. Remaining from the pass: the deeper
+controller items of [CW-34](#cw-34) (one event/completion dispatch path,
+single-owner state types, shared commit/recovery steps);
+`Binlog::decode_inner` (248 lines); the HTTP reaction's `delivery-receiver`
+dependency on drasi-lib; the `examples/query` folder name; undocumented
+internal public items ([CW-129](#cw-129)); `Duration` month normalisation
+(it normalises one step only, and subtracting from 0 months gives "year − 1,
+12 months"); the bridge source refusing an erasing disposal that other
+stateless components accept ([CW-98](#cw-98)); and the plugin SDK's host-only
+wire structs (`BeginBatch`, `HandleOperation`, `FactoryDeliveryReaction`,
+the transport helpers) that are still reachable from plugin code.
 
 CI and build and test tooling found by the review are recorded in
 [CW-85](#cw-85), [CW-87](#cw-87) and [CW-133](#cw-133); the docs layout and
@@ -5629,6 +5636,15 @@ deliberate difference, with the existing tests passing unchanged.
 drasi-core has about 25,000 lines of doc comments (`///`, `//!`, `/** */`,
 `/*! */`): about 21,500 in production code and 3,800 in tests. They have not
 been reviewed as a whole since the plugin model replaced the legacy one.
+
+**Done in the cleanup pass (Wave M):** every doc comment was reviewed; the
+plugin SDK, plugin ABI, contracts and core-types document every public item
+and warn on missing docs; DrasiLib's and the Host SDK's public surfaces and
+every plugin crate are documented; rustdoc builds without warnings. Still
+undocumented: about 1,330 public items in DrasiLib's graph internals, 154 in
+the Host SDK and 1,077 in the larger `*-common` crates; the graph internals
+(about 5,000 doc lines) and the Host SDK `plugins/` internals (about 2,000)
+had a targeted scan rather than a line-by-line read.
 
 **What remains:**
 
@@ -6069,6 +6085,8 @@ than on completion signals.
   | `lost_admission_input_fails_strict_and_resets_under_auto_reset` (`drasi-core/lib-integration-tests/tests/computation_admission_retention.rs`) | `processed["query"]` was 4, expected 5 | Wait for the journal's processed position instead of asserting it as soon as the rows appear; the query acknowledges asynchronously. |
   | `subscribing_and_erasing_a_subscriber_leaves_others_untouched`, both flavours (`drasi-core/lib/src/computation/v1/graph/qos_subscription_tests.rs`) | `connect: OperationInProgress` | Retry on `OperationInProgress` as well as `StaleGeneration`, or wait for the erase to settle. |
 | `unsubscribing_releases_the_position_and_subscribing_again_starts_afresh_multi_thread` (same file; no retry yet) | failed twice at load about 16; 30 of 30 alone | Fix together with its sibling above. |
+| `query_faults::recovery_io_failure_does_not_authorize_auto_reset_of_committed_state` (drasi-lib, no retry) | failed once in Gate 5; 10 of 10 alone | Find the timing dependency. |
+| `sqlite_stopped_subscribers_catch_up_from_the_journal_static_and_dynamic` (Host SDK `sqlite_components`, no retry) | failed once in Gate 5; 10 of 10 alone | Check with [CW-124](#cw-124)'s SQLite crash test, in the same suite. |
   | `ready_queries_and_timer_bursts_remain_responsive_current_thread` (`drasi-core/lib/tests/computation_query_responsiveness.rs`) | the 5 s `STOP_GUARD` elapsed | Measure starvation without the wall-clock bound, for example with logical time. |
   | The Garnet tests that start Redis containers (`drasi-core/components/indexes/garnet`) | concurrent Podman starts collided on a host port | The `redis-containers` group runs them one at a time and has not yet run in a full suite. Confirm it, or mark them `#[ignore]` for `test-integration.yml`, or share one container across processes, rather than start about 160 containers per run. |
 
