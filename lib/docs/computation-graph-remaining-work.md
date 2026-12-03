@@ -5330,8 +5330,13 @@ wave; whatever the line leaves out stays here.
 | L | Structure and layout: workspace folders, `#[path]`, large files, database-family layout, examples | [CW-34](#cw-34), [CW-128](#cw-128) item 4, [MY-17](#my-17) |
 | M | Doc-comment review | [CW-129](#cw-129) |
 
-Progress: waves 0 and F to K are done (Gates 1 to 3 passed); L and M
-remain. The workspace folder reorganisation (R2S-07) was dropped by owner
+Progress: waves 0 and F to L are done (Gates 1 to 4 passed); M (doc
+comments) remains. Wave L kept the workspace folders and did the mechanical
+splits only: the deeper controller items of [CW-34](#cw-34) (one
+event/completion dispatch path, single-owner state types, shared
+commit/recovery steps) remain, as do `Binlog::decode_inner` (248 lines), the
+HTTP reaction's `delivery-receiver` dependency on drasi-lib, and the
+`examples/query` folder name. The workspace folder reorganisation (R2S-07) was dropped by owner
 decision. Each wave's report, in the coordinator's `docs/review-2/reports/`
 folder, lists its renames, behaviour changes, the Drasi Server,
 learning-drasi-server and test-infra changes it implies, and the guide
