@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! In-process ComputationGraph application delivery.
+//! In-process application delivery from the graph.
 //!
 //! The graph polls this reaction directly: there is no Reaction trait adapter,
 //! extra processing queue, subscription forwarder or callback task. Channel
@@ -65,7 +65,7 @@ enum Delivery {
     Callback(Mutex<Callback>),
 }
 
-/// An application-owned destination polled by ComputationGraph itself.
+/// An application-owned destination that the graph itself polls.
 ///
 /// Connect a producer's declared output to [`Self::input`]. When building a
 /// complete batch, use `ComponentBatch::builder().reaction(Box::new(reaction))`;

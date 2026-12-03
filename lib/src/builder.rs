@@ -12,25 +12,21 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Fluent builders for DrasiLib and its components.
+//! Builders for [`DrasiLib`] instances and query configurations.
 //!
-//! This module provides the builder pattern for constructing DrasiLib instances
-//! and their components in a type-safe, ergonomic way.
-//!
-//! # Overview
-//!
-//! - [`DrasiLibBuilder`] - Main builder for creating a DrasiLib instance
-//! - [`Query`] - Builder for query configurations
+//! - [`DrasiLibBuilder`] builds a DrasiLib instance.
+//! - [`Query`] builds a [`QueryConfig`].
 //!
 //! # Components
 //!
 //! Sources, transformers and reactions are graph components: built-in
 //! [`crate::application`] components, plugin components loaded through the
 //! Host SDK, or components assembled in process with [`crate::graph`].
-//! Add them with `with_components()` or `with_component_batch_factory()`.
-//! DrasiLib assigns component UUIDs unless the instance opts into external
-//! IDs with `with_allow_external_component_ids(true)`; that immutable policy
-//! also applies to run-time additions and batches.
+//! Add them with [`DrasiLibBuilder::with_components`] or
+//! [`DrasiLibBuilder::with_component_batch_factory`]. DrasiLib assigns
+//! component UUIDs unless the instance opts into external IDs with
+//! [`DrasiLibBuilder::with_allow_external_component_ids`]; that immutable
+//! policy also applies to run-time additions and batches.
 //!
 //! # Examples
 //!
@@ -39,9 +35,13 @@
 //! ```no_run
 //! use drasi_lib::{DrasiLib, Query};
 //!
-//! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+//! # async fn example(
+//! #     query_factory: std::sync::Arc<dyn drasi_lib::graph::ComponentFactory>,
+//! # ) -> Result<(), Box<dyn std::error::Error>> {
+//! // The query plugin's factory, for example from the Host SDK.
 //! let core = DrasiLib::builder()
 //!     .with_id("my-server")
+//!     .with_query_factory(query_factory)
 //!     .with_query(
 //!         Query::cypher(drasi_lib::ComponentName::try_new("my-query")?)
 //!             .query("MATCH (n:Person) RETURN n")
@@ -75,9 +75,10 @@ use drasi_core::models::SourceMiddlewareConfig;
 // DrasiLibBuilder
 // ============================================================================
 
-/// Fluent builder for creating DrasiLib instances.
+/// The builder of a [`DrasiLib`] instance.
 ///
-/// Use `DrasiLib::builder()` to get started.
+/// Get one with [`DrasiLib::builder`], set options with the `with_*` methods
+/// and finish with [`build`](Self::build).
 ///
 /// # Components
 ///
@@ -95,14 +96,24 @@ use drasi_core::models::SourceMiddlewareConfig;
 /// `with_component_batch_factory` add to the instance instead, and
 /// `with_index_provider` adds or replaces the provider of one name.
 ///
+/// # Queries
+///
+/// DrasiLib has no built-in query evaluator: declaring a query
+/// ([`with_query`](Self::with_query)) requires a query factory
+/// ([`with_query_factory`](Self::with_query_factory)), normally the query
+/// plugin's authoring factory loaded through the Host SDK.
+///
 /// # Example
 ///
 /// ```no_run
 /// use drasi_lib::{DrasiLib, Query};
 ///
-/// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+/// # async fn example(
+/// #     query_factory: std::sync::Arc<dyn drasi_lib::graph::ComponentFactory>,
+/// # ) -> Result<(), Box<dyn std::error::Error>> {
 /// let core = DrasiLib::builder()
 ///     .with_id("my-server")
+///     .with_query_factory(query_factory)
 ///     .with_query(
 ///         Query::cypher(drasi_lib::ComponentName::try_new("my-query")?)
 ///             .query("MATCH (n) RETURN n")
@@ -147,23 +158,30 @@ impl Default for DrasiLibBuilder {
 }
 
 impl DrasiLibBuilder {
-    /// Permit externally assigned component UUIDs and preconstructed objects.
-    /// The default is false and the policy cannot change after `build`.
+    /// Sets whether the instance accepts caller-assigned component UUIDs and
+    /// already constructed component objects.
+    ///
+    /// The default is `false`; the policy cannot change after `build`.
     pub fn with_allow_external_component_ids(mut self, allow: bool) -> Self {
         self.allow_external_component_ids = allow;
         self
     }
 
-    /// Select the implementation used by query creation and replacement.
-    /// The factory must support query authoring; execution failures never fall
-    /// back to another implementation.
+    /// Sets the query factory that constructs and replaces declared queries.
+    ///
+    /// Use the query plugin's authoring factory (for example the Host SDK's
+    /// `PluginLibrary::query_factory`). The factory must support query
+    /// authoring; execution failures never fall back to another
+    /// implementation. Without a factory, building an instance with
+    /// [`with_query`](Self::with_query) declarations fails.
     pub fn with_query_factory(mut self, factory: Arc<dyn crate::graph::ComponentFactory>) -> Self {
         self.query_factory = Some(factory);
         self
     }
 
-    /// Set the factory registry that constructs managed component
-    /// definitions. Default: [`crate::graph::FactoryRegistry::standard`].
+    /// Sets the factory registry that constructs managed component definitions.
+    ///
+    /// Default: [`crate::graph::FactoryRegistry::standard`].
     pub fn with_component_factories(mut self, factories: crate::graph::FactoryRegistry) -> Self {
         self.management
             .get_or_insert_with(Default::default)
@@ -171,8 +189,12 @@ impl DrasiLibBuilder {
         self
     }
 
-    /// Keep accepted configuration in `store`. Default: the instance's
-    /// private memory store.
+    /// Sets the store that keeps the accepted desired configuration.
+    ///
+    /// Default: the instance's private memory store. A store that requires
+    /// reconstructible definitions (a persistent store) restores its
+    /// definitions at build, so `build` then refuses builder queries and
+    /// components; add them through [`DrasiLib::apply_desired_state`] instead.
     pub fn with_configuration_store(
         mut self,
         store: Arc<dyn crate::management::ConfigurationStore>,
@@ -181,8 +203,10 @@ impl DrasiLibBuilder {
         self
     }
 
-    /// Resolve the resources managed definitions require. Default: none
-    /// (a definition that needs a resource is refused).
+    /// Sets the resolver of the resources that managed definitions require.
+    ///
+    /// Default: [`crate::management::NoManagementResources`], so a definition
+    /// that needs a resource fails to construct.
     pub fn with_management_resources(
         mut self,
         resources: Arc<dyn crate::management::ManagementResourceResolver>,
@@ -193,16 +217,21 @@ impl DrasiLibBuilder {
         self
     }
 
-    /// Add components and their connections to the instance graph.
+    /// Adds components and their connections to the instance graph.
+    ///
+    /// The batch is accepted at build time, in the same acceptance as the
+    /// builder queries.
     pub fn with_components(mut self, components: crate::graph::ComponentBatch) -> Self {
         self.component_batches.push(components);
         self
     }
 
-    /// Declare graph components with library-owned UUIDs in the same initial
-    /// acceptance batch as builder queries. The callback supplies metadata
-    /// and deferred factories, not already constructed component objects.
-    /// Persistent instances instead accept definitions after restoration.
+    /// Adds graph components whose UUIDs DrasiLib allocates through the callback.
+    ///
+    /// The callback runs at build time, in the same initial acceptance as the
+    /// builder queries. It supplies metadata and deferred factories, not
+    /// already constructed component objects. Persistent instances instead
+    /// accept definitions after restoration.
     pub fn with_component_batch_factory(
         mut self,
         declare: impl FnOnce(
@@ -215,7 +244,7 @@ impl DrasiLibBuilder {
         self
     }
 
-    /// Create a new builder with default values.
+    /// Returns a builder with default settings; same as [`DrasiLib::builder`].
     pub fn new() -> Self {
         Self {
             management: None,
@@ -244,7 +273,9 @@ impl DrasiLibBuilder {
         }
     }
 
-    /// Configure new trace/metric collection independently of ordinary logging.
+    /// Sets the trace and metric collection settings.
+    ///
+    /// Telemetry is configured independently of component logging.
     pub fn with_telemetry(
         mut self,
         settings: impl Into<crate::observability::TelemetryOptions>,
@@ -253,8 +284,14 @@ impl DrasiLibBuilder {
         self
     }
 
-    /// Use host-composed capture instead of installing the default subscriber.
-    /// Attach this runtime's layer to the host subscriber before building.
+    /// Uses a host-composed component logging runtime instead of the default one.
+    ///
+    /// Without this setting, `build` installs the process-wide default logging
+    /// service ([`crate::init_default_subscriber`]), which fails if the process
+    /// already has another global `tracing` subscriber. A host with its own
+    /// subscriber creates a runtime (for example with
+    /// [`crate::init_component_logging`]) and attaches its layer to the host
+    /// subscriber before building.
     pub fn with_component_logging(
         mut self,
         logging: crate::observability::ComponentLogRuntime,
@@ -263,25 +300,31 @@ impl DrasiLibBuilder {
         self
     }
 
-    /// Set the server ID.
+    /// Sets the instance ID, which scopes the instance's storage, logs and telemetry.
+    ///
+    /// Default: `drasi-lib`.
     pub fn with_id(mut self, id: impl Into<String>) -> Self {
         self.server_id = Some(id.into());
         self
     }
 
-    /// Set the default priority queue capacity for components.
+    /// Sets the default input queue capacity of queries.
+    ///
+    /// A query's own setting overrides it. Default: 10,000 events.
     pub fn with_priority_queue_capacity(mut self, capacity: usize) -> Self {
         self.priority_queue_capacity = Some(capacity);
         self
     }
 
-    /// Set the default dispatch buffer capacity for components.
+    /// Sets the default result dispatch buffer capacity of queries.
+    ///
+    /// A query's own setting overrides it. Default: 1,000 results.
     pub fn with_dispatch_buffer_capacity(mut self, capacity: usize) -> Self {
         self.dispatch_buffer_capacity = Some(capacity);
         self
     }
 
-    /// Register a named index provider for query storage.
+    /// Registers a named index provider for query storage.
     ///
     /// Index providers are static-only plugins: the host constructs the
     /// provider from a provider plugin's factory (for example
@@ -324,7 +367,7 @@ impl DrasiLibBuilder {
         self
     }
 
-    /// Register an index provider and make it the default backend for queries
+    /// Registers an index provider and makes it the default storage of queries
     /// that do not specify a `storage_backend`.
     ///
     /// This is equivalent to [`with_index_provider`](Self::with_index_provider)
@@ -369,7 +412,7 @@ impl DrasiLibBuilder {
         self
     }
 
-    /// Set the global default recovery policy for all queries.
+    /// Sets the default recovery policy of persistent queries.
     ///
     /// Per-query `QueryConfig::recovery_policy` overrides this.
     /// If neither is set, defaults to [`RecoveryPolicy::Strict`](crate::RecoveryPolicy::Strict).
@@ -378,59 +421,83 @@ impl DrasiLibBuilder {
         self
     }
 
-    /// Bound each component's activation, including input/start/output binding.
-    /// Defaults to 300 seconds; zero or an unrepresentable deadline fails build.
+    /// Sets the deadline of each component's activation, including input,
+    /// start and output binding, in seconds.
+    ///
+    /// Default: 300 seconds. Zero or an unrepresentable deadline fails `build`,
+    /// as for every timeout setting.
     pub fn with_activation_timeout_secs(mut self, seconds: u64) -> Self {
         self.activation_timeout_secs = Some(seconds);
         self
     }
 
-    /// Bound the whole instance startup operation. Defaults to 600 seconds.
+    /// Sets the deadline of the whole instance startup, including managed
+    /// reconciliation, in seconds.
+    ///
+    /// Default: 600 seconds.
     pub fn with_startup_timeout_secs(mut self, seconds: u64) -> Self {
         self.startup_timeout_secs = Some(seconds);
         self
     }
 
-    /// Bound stop and shutdown waits without abandoning unfinished work. Defaults to 60 seconds.
+    /// Sets the deadline of instance stop and shutdown, in seconds.
+    ///
+    /// An expired deadline does not abandon unfinished work; it stays owned
+    /// for a retry. Default: 60 seconds.
     pub fn with_shutdown_timeout_secs(mut self, seconds: u64) -> Self {
         self.shutdown_timeout_secs = Some(seconds);
         self
     }
 
-    /// Bound each component construction/configuration callback. Defaults to five seconds.
+    /// Sets the deadline of each component construction or configuration
+    /// callback, in seconds.
+    ///
+    /// Default: 5 seconds.
     pub fn with_construction_timeout_secs(mut self, seconds: u64) -> Self {
         self.construction_timeout_secs = Some(seconds);
         self
     }
 
-    /// Bound each resource constructor. Defaults to thirty seconds.
+    /// Sets the deadline of each resource constructor, in seconds.
+    ///
+    /// Default: 30 seconds.
     pub fn with_resource_construction_timeout_secs(mut self, seconds: u64) -> Self {
         self.resource_construction_timeout_secs = Some(seconds);
         self
     }
 
-    /// Bound each owner's cleanup separately from the total shutdown budget. Defaults to five seconds.
+    /// Sets the deadline of each owner's cleanup, in seconds, separately from
+    /// the total shutdown deadline.
+    ///
+    /// Default: 5 seconds.
     pub fn with_cleanup_timeout_secs(mut self, seconds: u64) -> Self {
         self.cleanup_timeout_secs = Some(seconds);
         self
     }
 
-    /// Fence external admission and drain finite same-graph feedback before
-    /// whole-graph stop. Callbacks use `SourceAdmission::feedback`; wakeups not
-    /// yet admitted remain pending. Deadlocked or infinite feedback fails within
-    /// the cleanup budget without acknowledging unfinished input.
+    /// Sets whether a whole-graph stop first drains finite same-graph feedback.
+    ///
+    /// When enabled, the stop fences external admission and keeps feedback
+    /// callbacks (`SourceAdmission::feedback`) running until the graph is idle;
+    /// wakeups not yet admitted remain pending. Deadlocked or infinite feedback
+    /// fails within the cleanup budget without acknowledging unfinished input.
+    /// Default: disabled.
     pub fn with_feedback_shutdown(mut self, enabled: bool) -> Self {
         self.feedback_shutdown = enabled;
         self
     }
 
-    /// Add a query configuration.
+    /// Adds a query declaration.
+    ///
+    /// Requires a query factory ([`with_query_factory`](Self::with_query_factory)).
+    /// The query is validated and constructed when the instance is built;
+    /// failures stay on the query's node instead of failing `build`.
     pub fn with_query(mut self, config: QueryConfig) -> Self {
         self.query_configs.push(config);
         self
     }
 
-    /// Attach a deterministic physical clock and output frontier to a builder query.
+    /// Attaches a deterministic physical clock and output frontier to a builder query.
     ///
     /// Requires `test-support`. Controls do not change query identities, source
     /// timestamps, logical evaluation clocks or queries without a control.
@@ -444,10 +511,23 @@ impl DrasiLibBuilder {
         self
     }
 
-    /// Build the DrasiLib instance.
+    /// Builds and initializes the instance.
     ///
-    /// This validates the configuration, creates all components, and initializes the server.
-    /// After building, you can call `start()` to begin processing.
+    /// Validates the settings, installs logging, opens the configuration store
+    /// and accepts the builder's queries and components. The instance is
+    /// stopped: call [`DrasiLib::start`] to begin processing.
+    ///
+    /// # Errors
+    ///
+    /// * [`DrasiError::InvalidConfig`] if a persistent configuration store is
+    ///   combined with builder queries or components, queries are declared
+    ///   without a query factory, the telemetry settings are invalid, or a
+    ///   test control names an unknown query.
+    /// * [`DrasiError::Validation`] if a timeout is zero or unrepresentable.
+    /// * [`DrasiError::InvalidState`] if the component logging runtime is
+    ///   closed or the default logging service cannot be installed.
+    /// * An error if opening the configuration store or accepting the initial
+    ///   components fails.
     pub async fn build(self) -> Result<DrasiLib> {
         let mut builder = self;
         let management = builder.management.take().unwrap_or_default();
@@ -572,9 +652,10 @@ impl DrasiLibBuilder {
 // Query Builder
 // ============================================================================
 
-/// Fluent builder for query configurations.
+/// The builder of a [`QueryConfig`].
 ///
-/// Use `Query::cypher()` or `Query::gql()` to get started.
+/// Start with [`Query::cypher`] or [`Query::gql`] and finish with
+/// [`build`](Self::build).
 ///
 /// # Example
 ///
@@ -610,7 +691,7 @@ pub struct Query {
 }
 
 impl Query {
-    /// Create a new Cypher query builder.
+    /// Returns a builder for an openCypher query with this name.
     pub fn cypher(name: ComponentName) -> Self {
         Self {
             id: None,
@@ -634,7 +715,7 @@ impl Query {
         }
     }
 
-    /// Create a new GQL (ISO/IEC 39075:2024) query builder.
+    /// Returns a builder for a GQL (ISO/IEC 39075:2024) query with this name.
     pub fn gql(name: ComponentName) -> Self {
         Self {
             id: None,
@@ -658,19 +739,22 @@ impl Query {
         }
     }
 
-    /// Choose an external identity. Admission requires instance opt-in.
+    /// Sets a caller-chosen UUID.
+    ///
+    /// The instance accepts it only with
+    /// [`DrasiLibBuilder::with_allow_external_component_ids`].
     pub fn with_id(mut self, id: crate::config::ComponentId) -> Self {
         self.id = Some(id);
         self
     }
 
-    /// Set the query string.
+    /// Sets the query text.
     pub fn query(mut self, query: impl Into<String>) -> Self {
         self.query = query.into();
         self
     }
 
-    /// Consume an upstream component's primary output.
+    /// Adds the primary output of the named upstream component as an input.
     ///
     /// The component may be a source, another query or a transformer. Buffered
     /// same-timestamp events are grouped by the order inputs are added, then
@@ -682,25 +766,30 @@ impl Query {
         self
     }
 
+    /// Adds the primary output of the upstream component with this UUID as an input.
+    ///
+    /// Ordering follows [`Self::from_input_by_name`].
     pub fn from_input_by_id(self, component: ComponentId) -> Self {
         self.with_input(QueryInputConfig::by_id(component))
     }
 
-    /// Consume a named output port of an upstream component.
+    /// Adds an output port of the named upstream component as an input.
     pub fn from_input_port_by_name(mut self, component: ComponentName, port: PortId) -> Self {
         self.inputs
             .push(QueryInputConfig::by_name(component).with_port(port));
         self
     }
 
+    /// Adds an output port of the upstream component with this UUID as an input.
     pub fn from_input_port_by_id(self, component: ComponentId, port: PortId) -> Self {
         self.with_input(QueryInputConfig::by_id(component).with_port(port))
     }
 
-    /// Consume an upstream component with a middleware pipeline.
+    /// Adds the named upstream component as an input with a middleware pipeline.
     ///
-    /// The pipeline is a list of middleware names (strings) that will be applied to
-    /// data from this input before it reaches the query.
+    /// The pipeline lists the names of middleware declared with
+    /// [`with_middleware`](Self::with_middleware), applied in order to this
+    /// input's data before it reaches the query.
     /// Input ordering follows the same merge policy as [`Self::from_input_by_name`].
     pub fn from_input_with_pipeline_by_name(
         mut self,
@@ -712,6 +801,8 @@ impl Query {
         self
     }
 
+    /// Adds the upstream component with this UUID as an input with a
+    /// middleware pipeline.
     pub fn from_input_with_pipeline_by_id(
         self,
         component: ComponentId,
@@ -720,97 +811,109 @@ impl Query {
         self.with_input(QueryInputConfig::by_id(component).with_pipeline(pipeline))
     }
 
-    /// Consume a fully specified input binding.
+    /// Adds a fully specified input.
     pub fn with_input(mut self, input: QueryInputConfig) -> Self {
         self.inputs.push(input);
         self
     }
 
-    /// Set the label of published result nodes. The output schema is unchanged.
+    /// Sets the label of published result nodes; the output schema is unchanged.
     pub fn with_result_label(mut self, label: impl Into<String>) -> Self {
         self.result.label = Some(label.into());
         self
     }
 
-    /// Add middleware to the query.
+    /// Declares a middleware that input pipelines can name.
     pub fn with_middleware(mut self, middleware: SourceMiddlewareConfig) -> Self {
         self.middleware.push(middleware);
         self
     }
 
-    /// Set whether the query should auto-start.
+    /// Sets whether the query starts with the instance. Default: `true`.
     pub fn auto_start(mut self, auto_start: bool) -> Self {
         self.auto_start = auto_start;
         self
     }
 
-    /// Set the join configuration.
+    /// Sets the synthetic joins: relationships derived from equal property values.
     pub fn with_joins(mut self, joins: Vec<QueryJoinConfig>) -> Self {
         self.joins = Some(joins);
         self
     }
 
-    /// Enable or disable bootstrap.
+    /// Sets whether the query loads initial data before live changes. Default: `true`.
     pub fn enable_bootstrap(mut self, enable: bool) -> Self {
         self.enable_bootstrap = enable;
         self
     }
 
-    /// Bootstrap only from the given local bootstrap provider component.
-    /// The query never asks its inputs for bootstrap data.
+    /// Bootstraps only from this local bootstrap provider component.
+    ///
+    /// The query then never asks its inputs for bootstrap data. Requires
+    /// enabled bootstrap.
     pub fn with_bootstrap_provider(mut self, provider: crate::config::ComponentReference) -> Self {
         self.bootstrap_provider = Some(provider);
         self
     }
 
-    /// Set the priority queue capacity.
+    /// Sets the capacity of the query's input queue, overriding the instance default.
     pub fn with_priority_queue_capacity(mut self, capacity: usize) -> Self {
         self.priority_queue_capacity = Some(capacity);
         self
     }
 
-    /// Set the dispatch buffer capacity.
+    /// Sets the capacity of the query's result dispatch buffer, overriding the
+    /// instance default.
     pub fn with_dispatch_buffer_capacity(mut self, capacity: usize) -> Self {
         self.dispatch_buffer_capacity = Some(capacity);
         self
     }
 
-    /// Set the dispatch mode.
+    /// Sets how results are dispatched to subscribers.
     pub fn with_dispatch_mode(mut self, mode: DispatchMode) -> Self {
         self.dispatch_mode = Some(mode);
         self
     }
 
-    /// Set the storage backend reference.
+    /// Sets the query's storage: a named index provider or inline storage.
+    ///
+    /// Default: the instance's default provider, else in-memory storage.
     pub fn with_storage_backend(mut self, backend: crate::indexes::StorageBackendRef) -> Self {
         self.storage_backend = Some(backend);
         self
     }
 
-    /// Set the recovery policy. Applies only to queries with a persistent
-    /// storage backend. See [`RecoveryPolicy`](crate::RecoveryPolicy).
+    /// Sets the recovery policy; it applies only to queries with persistent storage.
+    ///
+    /// See [`RecoveryPolicy`](crate::RecoveryPolicy).
     pub fn with_recovery_policy(mut self, policy: crate::RecoveryPolicy) -> Self {
         self.recovery_policy = Some(policy);
         self
     }
 
-    /// Set the outbox capacity (number of recent QueryResult emissions retained).
-    /// Default: 1000.
+    /// Sets how many recent result emissions the query's outbox retains.
+    ///
+    /// Default: 1,000. Values below 1 are clamped to 1.
     pub fn with_outbox_capacity(mut self, capacity: usize) -> Self {
         self.outbox_capacity = capacity;
         self
     }
 
-    /// Set the bootstrap timeout in seconds.
-    /// This controls how long `fetch_snapshot` / `fetch_outbox` will wait for
-    /// the query to finish bootstrapping before returning `FetchError::TimedOut`.
-    /// Default: 300 (5 minutes).
+    /// Sets how long snapshot and outbox reads wait for bootstrap, in seconds.
+    ///
+    /// `fetch_snapshot` and `fetch_outbox` return
+    /// [`FetchError::TimedOut`](crate::query_results::FetchError::TimedOut)
+    /// when the query has not finished bootstrapping in time. Default: 300.
     pub fn with_bootstrap_timeout_secs(mut self, secs: u64) -> Self {
         self.bootstrap_timeout_secs = secs;
         self
     }
 
-    /// Build the query configuration.
+    /// Returns the query configuration.
+    ///
+    /// # Errors
+    ///
+    /// Never fails today; validation happens when the query is declared.
     pub fn build(self) -> crate::error::Result<QueryConfig> {
         Ok(QueryConfig {
             id: self.id,

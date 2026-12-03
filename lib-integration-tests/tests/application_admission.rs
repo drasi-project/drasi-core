@@ -755,8 +755,8 @@ async fn instance_channel(directory: &Path, instance: &str) -> Result<Arc<QosCha
 }
 
 /// Removing a durable source with cleanup erases its graph-owned admission
-/// journal (records, subscriber obligations, producer sessions and receipts),
-/// as the legacy WAL's `delete_wal` did; removal without cleanup keeps it.
+/// journal (records, subscriber obligations, producer sessions and receipts);
+/// removal without cleanup keeps it.
 async fn erasing_removal_contract() -> Result<()> {
     for cleanup in [true, false] {
         let directory = tempfile::tempdir()?;

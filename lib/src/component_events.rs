@@ -8,11 +8,10 @@ use drasi_core_types::ComponentId;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
-/// Execution status of a Drasi component
+/// The lifecycle status of a component, as DrasiLib reports it.
 ///
-/// `ComponentStatus` represents the current lifecycle state of sources, queries, and reactions.
-/// Components transition through these states during their lifecycle, from creation through
-/// execution to shutdown.
+/// Sources, queries, reactions and other graph components report it; it is
+/// derived from the graph's observed lifecycle, realization and failure.
 ///
 /// # Status Lifecycle
 ///
@@ -32,7 +31,9 @@ use tokio::sync::broadcast;
 /// - **Stopping**: Component is shutting down gracefully
 /// - **Stopped**: Component is not running (stopped after previously running)
 /// - **Removed**: Component has been removed from the graph
-/// - **Error**: Component encountered an error and cannot continue (see error_message)
+/// - **Reconfiguring**: Component is paused for an update, or was replaced by a
+///   new generation
+/// - **Error**: Component failed (see `error_message` in its runtime information)
 ///
 /// # Usage
 ///
@@ -81,27 +82,8 @@ use tokio::sync::broadcast;
 ///
 /// ## Waiting for Component to Start
 ///
-/// ```no_run
-/// use drasi_lib::{DrasiLib, ComponentStatus};
-/// use tokio::time::{sleep, Duration};
-///
-/// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-/// let core = DrasiLib::builder().with_id("my-server").build().await?;
-/// core.start_source_by_name(&drasi_lib::ComponentName::try_new("orders_db")?).await?;
-///
-/// // Poll until source is running
-/// loop {
-///     let status = core.get_source_status_by_name(&drasi_lib::ComponentName::try_new("orders_db")?).await?;
-///     match status {
-///         ComponentStatus::Running => break,
-///         ComponentStatus::Error => return Err("Source failed to start".into()),
-///         _ => sleep(Duration::from_millis(100)).await,
-///     }
-/// }
-/// println!("Source is now running");
-/// # Ok(())
-/// # }
-/// ```
+/// [`wait_for_status_by_name`](crate::wait_for_status_by_name) waits on the
+/// graph's publications instead of polling.
 ///
 /// ## Checking All Components
 ///
@@ -136,28 +118,43 @@ use tokio::sync::broadcast;
 pub enum ComponentStatus {
     /// Component has been registered in the graph but not yet started.
     Added,
+    /// Component is starting.
     Starting,
+    /// Component is running.
     Running,
+    /// Component is stopping.
     Stopping,
+    /// Component is stopped, or its creation failure was acknowledged by a stop.
     Stopped,
     /// Component has been removed from the graph.
     Removed,
+    /// Component is paused for an update, or was replaced by a new generation.
     Reconfiguring,
+    /// Component failed.
     Error,
 }
 
-/// Lifecycle event emitted when a component's status changes.
+/// An event reporting a component's status change, addition or removal.
 ///
-/// Broadcast via the component event channel to all subscribers.
-/// Used for monitoring, logging, and reactive lifecycle coordination.
+/// Events are translated from the graph's registry publications as they
+/// happen and broadcast to every subscriber
+/// ([`crate::DrasiLib::subscribe_all_component_events`]); each component's
+/// recent events are also kept in a bounded history.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ComponentEvent {
+    /// The component's UUID.
     pub component_id: ComponentId,
+    /// The component's public kind.
     pub semantic_kind: ComponentSemanticKind,
+    /// The component's new status.
     pub status: ComponentStatus,
+    /// When the graph published the change.
     pub timestamp: chrono::DateTime<chrono::Utc>,
+    /// A human-readable description, such as a failure message.
     pub message: Option<String>,
 }
 
+/// The sending side of the component event broadcast.
 pub type ComponentEventBroadcastSender = broadcast::Sender<ComponentEvent>;
+/// A receiver of the component event broadcast.
 pub type ComponentEventBroadcastReceiver = broadcast::Receiver<ComponentEvent>;

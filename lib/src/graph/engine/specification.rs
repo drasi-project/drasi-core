@@ -962,7 +962,7 @@ pub trait ComponentFactory: Send + Sync {
     /// declared capabilities of its bound resources,
     /// [`ConstructionContext::dependency_capabilities`]). Pure: no
     /// construction, I/O or inspection of resource objects. The graph
-    /// compares the constructed instance's [`super::Component::description`]
+    /// compares the constructed instance's [`crate::graph::Component::description`]
     /// with this declaration (a mismatch is a creation failure), checks each
     /// declared dependency requirement against its bound resources and each
     /// bound edge against its peer's description.

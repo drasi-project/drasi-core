@@ -184,7 +184,7 @@ impl QosChannel {
     /// different transport ID/sequence and immediate-query completion timings,
     /// but must preserve all other content.
     /// Changed/expired retries and producer replacement reject, never append.
-    /// Query snapshots, recovery skips and legacy transport-only identities are
+    /// Query snapshots, recovery skips and transport-only identities are
     /// not live output identities. This does not confirm all graph branches or
     /// atomically commit the producer's separate state.
     pub async fn enable_replay(&self, options: ReplayOptions) -> Result<(), PipeError> {

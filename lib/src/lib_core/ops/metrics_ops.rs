@@ -12,10 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Metrics inspection operations for DrasiLib
-//!
-//! This module exposes observability metrics snapshots for queries, reactions,
-//! and lifecycle events.
+//! Metrics operations of [`DrasiLib`]: query progress and output metric
+//! snapshots.
 //! Per-component `ComponentName` selectors are exact current names; use the paired
 //! `_by_id` methods for explicit [`crate::config::ComponentId`] selection.
 
@@ -26,7 +24,7 @@ use crate::metrics::QueryOutputMetricsSnapshot;
 use crate::ComponentName;
 
 impl DrasiLib {
-    /// Read committed input and produced-output progress for ready queries.
+    /// Returns the committed input and produced-output progress of every ready query.
     ///
     /// This bounded, synchronous observation performs no storage or network I/O
     /// and is suitable for OpenTelemetry observable-instrument callbacks.
@@ -35,6 +33,13 @@ impl DrasiLib {
     /// replacement, lifecycle changes and output resets.
     ///
     /// These values do not prove delivery or completion of scheduled work.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
+    /// the instance is not initialized, or an
+    /// [`OperationFailed`](crate::DrasiError::OperationFailed) error if the
+    /// graph state cannot be read.
     pub fn query_progress_metrics(
         &self,
     ) -> Result<Vec<crate::metrics::QueryProgressMetricsSnapshot>> {
@@ -52,11 +57,14 @@ impl DrasiLib {
             })
     }
 
-    /// Get per-query output metrics for a specific query.
+    /// Returns the output metrics of the query with this name.
     ///
     /// # Errors
-    /// Returns `DrasiError::ComponentNotFound` if the query does not exist.
-    /// Returns `DrasiError::InvalidState` if the system is not initialized.
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no query has this name, and
+    /// [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if the
+    /// instance is not initialized.
     ///
     /// # Example
     /// ```no_run
@@ -76,7 +84,12 @@ impl DrasiLib {
         self.get_query_output_metrics_by_id(&query_id).await
     }
 
-    /// Get query output metrics by immutable UUID.
+    /// Returns the output metrics of the query with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or no query has
+    /// this UUID.
     pub async fn get_query_output_metrics_by_id(
         &self,
         query_id: &ComponentId,

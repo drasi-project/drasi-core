@@ -62,38 +62,32 @@ pub struct ShutdownOutcome {
     pub result: crate::error::Result<()>,
 }
 
-/// Core Drasi Server for continuous query processing
+/// An embedded Drasi instance: one graph runtime with its sources, continuous
+/// queries, reactions and other components.
 ///
-/// `DrasiLib` is the main entry point for embedding Drasi functionality in your application.
-/// It manages sources (data ingestion), queries (continuous Cypher/GQL queries), and reactions
-/// (output destinations) with a reactive event-driven architecture.
+/// Create one with [`DrasiLib::builder`]. Sources bring changes into the graph,
+/// queries (Cypher or GQL) evaluate them continuously, and reactions deliver
+/// the result changes; plugins and the built-in [`crate::application`]
+/// components supply sources and reactions, and the query plugin's factory
+/// supplies the query evaluator. The instance is the root of its component
+/// graph and keeps its accepted configuration in a configuration store (see
+/// [`crate::management`]).
 ///
-/// # Architecture
+/// # Lifecycle
 ///
-/// - **Sources**: Data ingestion points (PostgreSQL, HTTP, gRPC, Application, Mock, Platform)
-/// - **Queries**: Continuous Cypher or GQL queries that process data changes in real-time
-/// - **Reactions**: Output destinations that receive query results (HTTP, gRPC, Application, Log)
-/// - **ComputationGraph**: The runtime and dependency graph owning all components and their
-///   bidirectional relationships (Source→Query→Reaction). The DrasiLib instance is the root node.
+/// [`DrasiLibBuilder::build`](crate::DrasiLibBuilder::build) returns an
+/// initialized, stopped instance. [`start`](Self::start) starts every
+/// component whose lifecycle policy has auto-start; [`stop`](Self::stop) stops
+/// them and allows a later `start`; [`shutdown`](Self::shutdown) releases the
+/// instance for good. Each component also has its own status
+/// ([`ComponentStatus`](crate::ComponentStatus)) and can be started and stopped
+/// on its own.
 ///
-/// # Lifecycle States
+/// # Concurrency
 ///
-/// The server progresses through these states:
-/// 1. **Created** (via `builder()`)
-/// 2. **Initialized** (one-time setup, automatic with builder)
-/// 3. **Running** (after `start()`)
-/// 4. **Stopped** (after `stop()`, can be restarted)
-///
-/// Components (sources, queries, reactions) have independent lifecycle states:
-/// - `Stopped`: Component exists but is not processing
-/// - `Starting`: Component is initializing
-/// - `Running`: Component is actively processing
-/// - `Stopping`: Component is shutting down
-///
-/// # Thread Safety
-///
-/// `DrasiLib` is `Clone` (all clones share the same underlying state) and all methods
-/// are thread-safe. You can safely share clones across threads and call methods concurrently.
+/// `DrasiLib` is `Clone`; all clones share one instance. Its methods may be
+/// called concurrently from any task. Instance lifecycle operations
+/// (`start`, `stop`, `shutdown`) are serialized with each other.
 ///
 /// # Examples
 ///
@@ -103,12 +97,14 @@ pub struct ShutdownOutcome {
 /// use drasi_lib::{DrasiLib, Query};
 ///
 /// # async fn example(
+/// #     query_factory: std::sync::Arc<dyn drasi_lib::graph::ComponentFactory>,
 /// #     components: drasi_lib::graph::ComponentBatch,
 /// # ) -> Result<(), Box<dyn std::error::Error>> {
 /// // `components` holds an "events" source and a "notifications" reaction
 /// // reading "my-query", e.g. built-in application components or plugins.
 /// let core = DrasiLib::builder()
 ///     .with_id("my-server")
+///     .with_query_factory(query_factory)
 ///     .with_allow_external_component_ids(true)
 ///     .with_components(components)
 ///     .with_query(
@@ -141,10 +137,12 @@ pub struct ShutdownOutcome {
 /// use drasi_lib::{DrasiLib, Query};
 ///
 /// # async fn example(
+/// #     query_factory: std::sync::Arc<dyn drasi_lib::graph::ComponentFactory>,
 /// #     new_source: drasi_lib::graph::ComponentBatch,
 /// # ) -> Result<(), Box<dyn std::error::Error>> {
 /// let core = DrasiLib::builder()
 ///     .with_id("dynamic-server")
+///     .with_query_factory(query_factory)
 ///     .with_allow_external_component_ids(true)
 ///     .build()
 ///     .await?;
@@ -177,7 +175,7 @@ pub struct ShutdownOutcome {
 /// ## Restart Behavior
 ///
 /// When you call `stop()` and then `start()` again, only components with `auto_start=true`
-/// will be started. Components that were manually started (with `auto_start=false`) will
+/// are started. Components that were started individually (with `auto_start=false`)
 /// remain stopped:
 ///
 /// ```no_run
@@ -237,7 +235,12 @@ impl Clone for DrasiLib {
 }
 
 impl DrasiLib {
-    /// Read the immutable creation-time component identity policy.
+    /// Returns whether this instance accepts caller-assigned component UUIDs and
+    /// already constructed component objects.
+    ///
+    /// The policy is set with
+    /// [`DrasiLibBuilder::with_allow_external_component_ids`](crate::DrasiLibBuilder::with_allow_external_component_ids)
+    /// and cannot change after the instance is built.
     pub fn allow_external_component_ids(&self) -> bool {
         self.config.allow_external_component_ids
     }
@@ -246,11 +249,15 @@ impl DrasiLib {
     // Construction and Initialization
     // ============================================================================
 
-    /// Subscribe to all component events (status changes, additions, removals).
+    /// Subscribes to every component event of this instance.
     ///
-    /// Returns a broadcast receiver that gets a copy of every `ComponentEvent` across
-    /// all sources, queries, and reactions, emitted directly from authoritative
-    /// ComputationGraph publications.
+    /// The receiver gets a copy of each [`ComponentEvent`](crate::ComponentEvent)
+    /// (status changes, additions and removals) of every component, translated
+    /// from the graph's registry publications as they happen. It is a bounded
+    /// broadcast receiver: a receiver that falls behind gets
+    /// `RecvError::Lagged` and misses the overwritten events. Events published
+    /// before the call are not replayed; read them with
+    /// [`ComponentGraphView::all_events`].
     pub fn subscribe_all_component_events(&self) -> ComponentEventBroadcastReceiver {
         self.graph_runtime.event_sender().subscribe()
     }
@@ -308,13 +315,20 @@ impl DrasiLib {
         }
     }
 
-    /// Immutable telemetry policy and the actual library graph's scope.
+    /// Returns the instance's telemetry settings and its graph's telemetry scope.
+    ///
+    /// The settings are fixed when the instance is built
+    /// ([`DrasiLibBuilder::with_telemetry`](crate::DrasiLibBuilder::with_telemetry)).
     pub fn telemetry(&self) -> &crate::observability::GraphTelemetry {
         &self.observability.telemetry
     }
 
-    /// Capture ownership for flushing or application-level shutdown.
-    /// Instance shutdown deliberately does not stop a shared logging runtime.
+    /// Returns the component logging runtime that captures this instance's logs.
+    ///
+    /// Use it to flush captured logs or to shut logging down with the
+    /// application. [`shutdown`](Self::shutdown) does not stop it, because the
+    /// runtime may be shared with other instances. It is `None` only for
+    /// instances built without logging, which the public builder never does.
     pub fn component_logging(&self) -> Option<&crate::observability::ComponentLogRuntime> {
         self.observability.logging.as_ref()
     }
@@ -370,26 +384,33 @@ impl DrasiLib {
     // Lifecycle Operations (start/stop)
     // ============================================================================
 
-    /// Start the server and all auto-start components
+    /// Starts the instance and every component whose lifecycle policy has auto-start.
     ///
-    /// This starts components whose graph lifecycle policy has `auto_start=true`.
-    /// Manually started components with `auto_start=false` remain stopped after restart.
+    /// Components with `auto_start = false` stay stopped, also after a restart.
+    /// Every eligible component is attempted. A component whose producer must
+    /// be running (for example a reaction whose query is stopped) waits for it
+    /// and starts when it starts. After the graph components start, managed
+    /// configuration is reconciled. The whole operation is bounded by the
+    /// startup timeout
+    /// ([`DrasiLibBuilder::with_startup_timeout_secs`](crate::DrasiLibBuilder::with_startup_timeout_secs)).
     ///
-    /// Components are started in dependency order: Sources → Queries → Reactions
+    /// The startup runs as an instance-owned task: cancelling this future
+    /// stops waiting but does not abandon the startup, and a later
+    /// [`stop`](Self::stop) or [`shutdown`](Self::shutdown) interrupts and joins it.
     ///
     /// # Errors
     ///
-    /// Returns an error if:
-    /// * The server is not initialized (`DrasiError::InvalidState`)
-    /// * The server is already running (`DrasiError::InvalidState`)
-    /// * Any component fails to start (propagated from component)
+    /// * [`DrasiError::InvalidState`] if the instance has been shut down, is
+    ///   already running, or a previous stop did not finish (call `stop` or
+    ///   `shutdown` again first).
+    /// * An error with a [`crate::error::PartialStartError`] cause when a
+    ///   component or managed resource failed to start or the deadline expired.
+    ///   For managed components its cause is an
+    ///   [`OperationFailures`](crate::error::OperationFailures) that keeps each
+    ///   failed component's and resource's typed cause. Independent components
+    ///   may already be running: `is_running()` stays true and `stop()` and
+    ///   `shutdown()` remain available. Stop before retrying `start()`.
     ///
-    /// A component failure returns a [`crate::error::PartialStartError`] cause.
-    /// For managed components its cause is an
-    /// [`OperationFailures`](crate::error::OperationFailures) that keeps each
-    /// failed component's and resource's typed cause.
-    /// Independent components may already be running: `is_running()` stays true
-    /// and `stop()`/`shutdown()` remain available. Stop before retrying `start()`.
     /// Valid declarations waiting for missing dependencies are not startup errors.
     ///
     /// # Examples
@@ -630,22 +651,21 @@ impl DrasiLib {
         failures
     }
 
-    /// Stop the server and all running components
+    /// Stops the instance and every running component.
     ///
-    /// This stops all currently running components (sources, queries, reactions).
-    /// Components are stopped in reverse dependency order: Reactions → Queries → Sources
-    ///
-    /// On the next `start()`, only components with `auto_start=true` will be restarted.
+    /// Stopping interrupts an unfinished [`start`](Self::start) and joins it
+    /// first. On the next `start()`, only components with `auto_start = true`
+    /// are started again. The operation is bounded by the shutdown timeout
+    /// ([`DrasiLibBuilder::with_shutdown_timeout_secs`](crate::DrasiLibBuilder::with_shutdown_timeout_secs)).
     ///
     /// # Errors
     ///
-    /// Returns an error if:
-    /// * The server is already stopped (`DrasiError::InvalidState`)
-    /// * Any component fails to stop. Every other component is still stopped and
-    ///   the server reports itself stopped, but `stop()` may be called again to
-    ///   retry the components that did not stop.
-    /// * The overall deadline expires. Unfinished work and the running flag
-    ///   remain owned; retry `stop()` or `shutdown()` before restarting.
+    /// * [`DrasiError::InvalidState`] if the instance is already stopped.
+    /// * An error when a component fails to stop. Every other component is
+    ///   still stopped and the instance reports itself stopped, but `stop()`
+    ///   may be called again to retry the components that did not stop.
+    /// * An error when the deadline expires. Unfinished work and the running
+    ///   flag remain owned; retry `stop()` or `shutdown()` before restarting.
     ///
     /// # Examples
     ///
@@ -730,9 +750,9 @@ impl DrasiLib {
         }
     }
 
-    /// Shut down the server permanently, releasing all resources.
+    /// Shuts the instance down permanently and releases its resources.
     ///
-    /// Unlike [`stop()`](Self::stop), which allows the server to be restarted,
+    /// Unlike [`stop()`](Self::stop), which allows the instance to be restarted,
     /// `shutdown()` performs a full teardown: it stops all components, awaits
     /// graph-owned tasks, and releases the persistent index-backend
     /// handles held by queries. After `shutdown()`, the instance cannot
@@ -744,10 +764,19 @@ impl DrasiLib {
     /// than only when the whole `DrasiLib` value is dropped. This lets a new `DrasiLib`
     /// reopen the same path — and recover the prior state — within the same process.
     ///
-    /// This method is idempotent — calling it on an already-stopped server will
-    /// still retry any incomplete cleanup. Use
+    /// Shutdown also closes the configuration store. This method is
+    /// idempotent: calling it again retries any incomplete cleanup. Use
     /// [`shutdown_with_outcome()`](Self::shutdown_with_outcome) to distinguish
     /// unfinished cleanup from errors remaining after cleanup completed.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error with an [`OperationFailures`](crate::error::OperationFailures)
+    /// cause when graph, adapter or configuration-store cleanup failed or could
+    /// not be confirmed before the shutdown timeout. A failure that a retry
+    /// cannot change (every cause a returned, non-retryable cleanup failure)
+    /// still closes configuration storage and is reported again on every
+    /// later call.
     ///
     /// # Examples
     ///
@@ -765,7 +794,8 @@ impl DrasiLib {
         self.shutdown_with_outcome().await.result
     }
 
-    /// Shut down permanently and report cleanup completion independently of errors.
+    /// Shuts the instance down permanently and reports cleanup completion
+    /// independently of errors.
     ///
     /// This performs the same teardown as [`shutdown()`](Self::shutdown), with
     /// the same overall deadline and typed failure causes. Completion requires
@@ -928,43 +958,41 @@ impl DrasiLib {
     // Handle Access (for advanced usage)
     // ============================================================================
 
-    /// Get direct access to the query manager (advanced usage)
+    /// Returns the query manager, a facade over this instance's graph queries.
     ///
-    /// This provides low-level access to the query manager for advanced scenarios.
-    /// Most users should use the higher-level methods like `get_query_info()`,
-    /// `start_query()`, etc. instead.
-    ///
-    /// # Thread Safety
-    ///
-    /// The returned reference is thread-safe and can be used across threads.
-    ///
-    /// The manager is a lightweight facade over the same ComputationGraph.
+    /// Most callers use the instance's query methods instead
+    /// ([`get_query_info_by_name`](Self::get_query_info_by_name),
+    /// [`start_query_by_name`](Self::start_query_by_name) and the others). The
+    /// manager owns no queries or tasks of its own.
     pub fn query_manager(&self) -> &QueryManager {
         &self.query_manager
     }
 
-    /// Access graph-backed source operations without creating another runtime.
+    /// Returns the source manager, a facade over this instance's graph sources.
     pub fn source_manager(&self) -> &crate::managers::SourceManager {
         &self.source_manager
     }
 
-    /// Access graph-backed reaction operations without creating another runtime.
+    /// Returns the reaction manager, a facade over this instance's graph reactions.
     pub fn reaction_manager(&self) -> &crate::managers::ReactionManager {
         &self.reaction_manager
     }
 
-    /// Get access to the component log registry.
+    /// Returns the component log registry that captures this instance's logs.
     ///
-    /// The log registry captures structured log messages from components and
-    /// supports live streaming via subscriptions. This is used by the REST API
-    /// to serve log streams and by dynamic plugin loading to wire plugin logs
-    /// into the same registry as statically-linked components.
+    /// The registry keeps a bounded history of each component's log messages
+    /// and streams new ones to subscribers. Hosts use it to serve log streams
+    /// and to route plugin logs into the same registry as in-process
+    /// components.
     pub fn log_registry(&self) -> Arc<ComponentLogRegistry> {
         Arc::clone(&self.log_registry)
     }
 
-    /// Get a read-only facade for graph snapshots and component event history.
-    /// Lifecycle and membership changes must go through the computation controller.
+    /// Returns a read-only view of the component graph and its event history.
+    ///
+    /// The view holds a weak reference to the runtime. Lifecycle and membership
+    /// changes go through this instance's methods or
+    /// [`graph_control`](Self::graph_control), never through the view.
     pub fn component_graph(&self) -> ComponentGraphView {
         ComponentGraphView::from_runtime(&self.graph_runtime, &self.running)
     }
@@ -973,11 +1001,18 @@ impl DrasiLib {
     // Configuration Snapshot
     // ============================================================================
 
-    /// Get a complete configuration snapshot of all components
+    /// Returns the instance configuration with the current query declarations.
     ///
-    /// Returns the full server configuration including all queries with their complete configurations.
-    /// Note: Sources and reactions are now instance-based and not stored in config.
-    /// Use `list_sources()` and `list_reactions()` for runtime information about these components.
+    /// The result holds the instance settings and every declared query's
+    /// configuration. Sources and reactions are graph components and are not
+    /// part of it: use [`list_sources`](Self::list_sources),
+    /// [`list_reactions`](Self::list_reactions) or
+    /// [`snapshot_configuration`](Self::snapshot_configuration) for them.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or the graph state
+    /// cannot be read.
     ///
     /// # Example
     /// ```no_run
@@ -992,10 +1027,10 @@ impl DrasiLib {
         self.inspection.current_config().await
     }
 
-    /// Capture a point-in-time configuration snapshot of all components.
+    /// Captures a point-in-time configuration snapshot of all components.
     ///
-    /// The snapshot is captured from a single computation registry publication,
-    /// ensuring consistency between topology, status, and properties.
+    /// The snapshot is captured from a single graph registry publication,
+    /// so topology, status and properties are consistent with each other.
     ///
     /// # Use Cases
     ///
@@ -1005,9 +1040,14 @@ impl DrasiLib {
     ///
     /// # Important
     ///
-    /// Sources and reactions are trait objects — their properties are captured but
-    /// they cannot be automatically reconstructed from the snapshot alone. The host
-    /// must supply the appropriate plugin factories to rebuild them.
+    /// Captured source and reaction properties do not make them reconstructible:
+    /// rebuilding them needs the matching component factories. Configurations
+    /// may contain secrets; store snapshots as privileged data.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::InvalidState`] if the instance is not initialized,
+    /// or an error if the graph state cannot be read.
     ///
     /// # Example
     ///
@@ -1039,18 +1079,21 @@ impl DrasiLib {
     // Builder and Config File Loading
     // ============================================================================
 
-    /// Create a builder for configuring a new DrasiLib instance.
+    /// Returns a builder for a new `DrasiLib` instance.
     ///
-    /// The builder provides a fluent API for adding queries and graph components
-    /// (sources, transformers and reactions) through `with_components()`.
+    /// The builder adds queries and graph components (sources, transformers
+    /// and reactions, through `with_components()`) and sets instance options.
     ///
     /// # Example
     /// ```no_run
     /// use drasi_lib::{DrasiLib, Query};
     ///
-    /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    /// # async fn example(
+    /// #     query_factory: std::sync::Arc<dyn drasi_lib::graph::ComponentFactory>,
+    /// # ) -> Result<(), Box<dyn std::error::Error>> {
     /// let core = DrasiLib::builder()
     ///     .with_id("my-server")
+    ///     .with_query_factory(query_factory)
     ///     .with_query(
     ///         Query::cypher(drasi_lib::ComponentName::try_new("my-query")?)
     ///             .query("MATCH (n) RETURN n")
@@ -1072,14 +1115,11 @@ impl DrasiLib {
     // Server Status
     // ============================================================================
 
-    /// Check if the server is currently running
+    /// Returns whether the instance is running.
     ///
-    /// Returns `true` if `start()` has been called and the server is actively processing,
-    /// `false` if the server is stopped or has not been started yet.
-    ///
-    /// # Thread Safety
-    ///
-    /// This method is thread-safe and can be called concurrently.
+    /// It is `true` from the time `start()` is accepted until `stop()` or
+    /// `shutdown()` completes, also when some components failed to start. It
+    /// does not mean every component is ready.
     ///
     /// # Examples
     ///
@@ -1102,18 +1142,11 @@ impl DrasiLib {
         *self.running.read().await
     }
 
-    /// Get the runtime configuration
+    /// Returns the immutable runtime configuration the instance was built with.
     ///
-    /// Returns a reference to the immutable runtime configuration containing server settings
-    /// and all component configurations. This is the configuration that was provided during
-    /// initialization (via builder, config file, or config string).
-    ///
-    /// For a current snapshot of the configuration including runtime additions, use
-    /// [`current_config()`](Self::current_config) instead.
-    ///
-    /// # Thread Safety
-    ///
-    /// This method is thread-safe and can be called concurrently.
+    /// It holds the instance settings and the queries declared through the
+    /// builder. For the current configuration, including later additions, use
+    /// [`current_config()`](Self::current_config).
     ///
     /// # Examples
     ///

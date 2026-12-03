@@ -14,7 +14,7 @@
 
 //! Query-result exchange types used by the runtime, plugins and snapshot readers:
 //! snapshots, outbox reads and live result subscriptions.
-//! Query execution and result-state ownership live in the computation runtime.
+//! Query execution and result-state ownership live in the graph runtime.
 
 use std::pin::Pin;
 use std::sync::Arc;
@@ -295,8 +295,8 @@ impl SnapshotStream {
 ///
 /// This trait impl is retained for value-only consumers (e.g. bootstrap replay in
 /// other reactions). Identity-preserving consumers must instead use the keyed
-/// method [`collect_keyed_vec`](SnapshotStream::collect_keyed_vec); routing snapshot rows
-/// through this lossy path is what previously caused the #605 deduplication bug.
+/// method [`collect_keyed_vec`](SnapshotStream::collect_keyed_vec), because rows
+/// without their signatures cannot be deduplicated correctly.
 impl Stream for SnapshotStream {
     type Item = serde_json::Value;
 

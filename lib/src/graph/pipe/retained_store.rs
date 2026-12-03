@@ -357,7 +357,7 @@ impl ResourceCleanup for MemoryEnvelopeStore {
     }
 }
 
-/// Durable envelope storage over a complete computation index/output bundle.
+/// Durable envelope storage over a complete index/output bundle.
 /// The store exclusively owns this bundle's journal and consumer checkpoint.
 /// Committed bytes and progress are loaded once and updated only after commit.
 /// A smaller reopened capacity retains old obligations until they can be pruned.

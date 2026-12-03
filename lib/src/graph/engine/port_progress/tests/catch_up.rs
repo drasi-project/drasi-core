@@ -1186,8 +1186,7 @@ async fn a_subscriber_stopped_before_a_crash_catches_up_through_a_reread_after_i
     assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
 }
 
-/// Rebuilds `multisource_recovery_keeps_committed_rows_when_only_one_checkpoint_is_missing`
-/// (legacy `ordinary_…`): a subscriber of two sources that saved a change
+/// A subscriber of two sources that saved a change
 /// position for one and only the snapshot handover for the other catches up
 /// with both and keeps its committed rows under either policy.
 async fn multisource_recovery_keeps_committed_rows_when_only_one_checkpoint_is_missing() {

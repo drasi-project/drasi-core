@@ -14,7 +14,7 @@
 
 //! Built-in application components: in-process input, output and snapshots.
 //!
-//! These components connect application code directly to a ComputationGraph.
+//! These components connect application code directly to a DrasiLib graph.
 //! They are part of DrasiLib, not plugins: they are constructed in Rust and
 //! added with `add_component` or a component batch, and they are
 //! not reconstructible from a configuration snapshot.

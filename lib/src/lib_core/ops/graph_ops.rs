@@ -12,10 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Component graph operations for DrasiLib
-//!
-//! Provides public API methods for querying the component dependency graph,
-//! including graph snapshots, dependency lookups, and impact analysis.
+//! Component graph operations of [`DrasiLib`]: graph snapshots, dependency
+//! lookups and removal checks.
 //! `ComponentName` selectors are exact current component names; use the paired `_by_id`
 //! methods for explicit [`crate::config::ComponentId`] selection.
 
@@ -30,16 +28,19 @@ impl DrasiLib {
     // Component Graph Operations
     // ============================================================================
 
-    /// Get a serializable snapshot of the full component dependency graph.
+    /// Returns a serializable snapshot of the component dependency graph.
     ///
-    /// The snapshot includes the instance root node, all component nodes
-    /// (sources, queries, reactions), and all bidirectional relationship edges.
-    /// The returned `GraphSnapshot` is serializable to JSON via serde.
-    /// The instance root is Running when [`Self::is_running`] is true and
-    /// Stopped otherwise. Component failures and readiness remain separate.
+    /// The snapshot includes the instance root node, every component node
+    /// (sources, queries, reactions and other graph components) and the
+    /// relationship edges in both directions; it serializes to JSON with serde.
+    /// The instance root is `Running` when [`Self::is_running`] is true and
+    /// `Stopped` otherwise; component failures and readiness are reported on
+    /// the component nodes. The instance does not need to be running.
     ///
-    /// This method does NOT require the server to be initialized or running.
-    /// The graph is available immediately after construction.
+    /// # Errors
+    ///
+    /// Returns an error if the graph runtime is no longer available or its
+    /// state cannot be read.
     ///
     /// # Example
     /// ```no_run
@@ -56,13 +57,19 @@ impl DrasiLib {
         self.component_graph().snapshot().await
     }
 
-    /// Get all components that depend on the given component.
+    /// Returns the components that depend on the component with this name.
     ///
-    /// "Dependents" are components that would be affected if this component
-    /// were removed or stopped. For example, queries that subscribe to a source,
-    /// or reactions that subscribe to a query.
+    /// Dependents are the components affected if this component were removed
+    /// or stopped: for example the queries that subscribe to a source, or the
+    /// reactions that read a query.
     ///
     /// Returns an empty list if the component has no dependents.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no component has this name, and otherwise the errors of
+    /// [`get_dependents_by_id`](Self::get_dependents_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -80,7 +87,11 @@ impl DrasiLib {
         self.get_dependents_by_id(&id).await
     }
 
-    /// Get dependent components for an immutable component UUID.
+    /// Returns the components that depend on the component with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`graph`](Self::graph).
     pub async fn get_dependents_by_id(&self, id: &ComponentId) -> Result<Vec<ComponentNode>> {
         Ok(self
             .graph()
@@ -91,13 +102,18 @@ impl DrasiLib {
             .collect())
     }
 
-    /// Get all components that the given component depends on.
+    /// Returns the components that the component with this name depends on.
     ///
-    /// "Dependencies" are components that this component needs to function.
-    /// For example, the sources that a query subscribes to, or the queries
-    /// that a reaction subscribes to.
+    /// Dependencies are the components it needs to function: for example the
+    /// sources a query subscribes to, or the queries a reaction reads.
     ///
     /// Returns an empty list if the component has no dependencies.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no component has this name, and otherwise the errors of
+    /// [`get_dependencies_by_id`](Self::get_dependencies_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -118,7 +134,11 @@ impl DrasiLib {
         self.get_dependencies_by_id(&id).await
     }
 
-    /// Get dependency components for an immutable component UUID.
+    /// Returns the components that the component with this UUID depends on.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`graph`](Self::graph).
     pub async fn get_dependencies_by_id(&self, id: &ComponentId) -> Result<Vec<ComponentNode>> {
         Ok(self
             .graph()
@@ -129,10 +149,18 @@ impl DrasiLib {
             .collect())
     }
 
-    /// Check if a component can be safely removed without breaking dependents.
+    /// Checks whether the component with this name can be removed without
+    /// breaking its dependents.
     ///
-    /// Returns `Ok(())` if safe to remove, or `Err(DrasiError::Validation { .. })`
-    /// with the list of dependent component IDs if removal would break the graph.
+    /// Returns `Ok(())` if it can, or [`DrasiError::Validation`](crate::DrasiError::Validation)
+    /// listing the dependent component IDs if removal would break the graph.
+    /// A query's own helper components do not count as dependents.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no component has this name, and otherwise the errors of
+    /// [`can_remove_component_by_id`](Self::can_remove_component_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -150,7 +178,15 @@ impl DrasiLib {
         self.can_remove_component_by_id(&id).await
     }
 
-    /// Check removal safety for an immutable component UUID.
+    /// Checks whether the component with this UUID can be removed without
+    /// breaking its dependents.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::Validation`](crate::DrasiError::Validation) when
+    /// other components depend on it, and
+    /// [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if the
+    /// instance is not initialized.
     pub async fn can_remove_component_by_id(&self, id: &ComponentId) -> Result<()> {
         let control = self.graph_control()?;
         let publication = control.registry_snapshot();

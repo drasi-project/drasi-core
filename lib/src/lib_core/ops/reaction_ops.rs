@@ -12,9 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Reaction management operations for DrasiLib
-//!
-//! This module provides reaction operations: removing, starting, stopping and
+//! Reaction operations of [`DrasiLib`]: removing, starting, stopping and
 //! inspecting graph reactions. Reactions are added as graph components.
 //! `ComponentName` selectors are exact current reaction names, including UUID-shaped names.
 //! Use the paired `_by_id` methods for explicit [`crate::config::ComponentId`]
@@ -30,9 +28,19 @@ use crate::lib_core::DrasiLib;
 use crate::ComponentName;
 
 impl DrasiLib {
-    /// Remove a reaction from a running server
+    /// Removes the reaction with this name, stopping it first if it runs.
     ///
-    /// If the reaction is running, it will be stopped first before removal.
+    /// With `cleanup`, the reaction's stored state (state-store partition,
+    /// checkpoints and recovery metadata) is erased and its plugin may release
+    /// external resources; without it, the stored state is kept. A reaction that
+    /// other components depend on is refused. See
+    /// [`remove_component`](Self::remove_component) for idempotent removal
+    /// with a request ID.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no reaction has this name, and otherwise the errors of the `_by_id` method.
     ///
     /// # Example
     /// ```no_run
@@ -47,7 +55,17 @@ impl DrasiLib {
         self.remove_reaction_by_id(&id, cleanup).await
     }
 
-    /// Remove the reaction with the supplied immutable UUID.
+    /// Removes the reaction with this UUID, stopping it first if it runs.
+    ///
+    /// `cleanup` is as for [`remove_reaction_by_name`](Self::remove_reaction_by_name).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
+    /// the instance is not initialized, or an
+    /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
+    /// cause if no reaction has this UUID, other components depend on it, or the
+    /// removal fails.
     pub async fn remove_reaction_by_id(&self, id: &ComponentId, cleanup: bool) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
@@ -60,10 +78,18 @@ impl DrasiLib {
         )
     }
 
-    /// Start a stopped reaction
+    /// Starts the stopped or failed reaction with this name.
     ///
-    /// This will create the necessary subscriptions to query result streams.
-    /// Scoped query readers are supplied through the reaction's runtime context.
+    /// A reaction whose query is stopped does not start it: the reaction waits
+    /// for the query and starts when the query starts, and this call returns an
+    /// error saying the startup is incomplete. See
+    /// [`start_reaction_by_id`](Self::start_reaction_by_id).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no reaction has this name, and otherwise the errors of
+    /// [`start_reaction_by_id`](Self::start_reaction_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -78,7 +104,15 @@ impl DrasiLib {
         self.start_reaction_by_id(&id).await
     }
 
-    /// Start the reaction with the supplied immutable UUID.
+    /// Starts the stopped or failed reaction with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
+    /// the instance is not initialized, or an
+    /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
+    /// cause if no reaction has this UUID, it is already starting, running or
+    /// stopping, it waits for a stopped query, or it fails to start.
     pub async fn start_reaction_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
@@ -89,7 +123,13 @@ impl DrasiLib {
         )
     }
 
-    /// Stop a running reaction
+    /// Stops the running, starting or failed reaction with this name.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no reaction has this name, and otherwise the errors of
+    /// [`stop_reaction_by_id`](Self::stop_reaction_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -104,7 +144,15 @@ impl DrasiLib {
         self.stop_reaction_by_id(&id).await
     }
 
-    /// Stop the reaction with the supplied immutable UUID.
+    /// Stops the running, starting or failed reaction with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
+    /// the instance is not initialized, or an
+    /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
+    /// cause if no reaction has this UUID, it cannot be stopped in its current
+    /// state, or it fails to stop.
     pub async fn stop_reaction_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
@@ -115,7 +163,13 @@ impl DrasiLib {
         )
     }
 
-    /// List all reactions with their current status
+    /// Lists every reaction with its current status.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
+    /// the instance is not initialized, or an error if the graph state cannot
+    /// be read.
     ///
     /// # Example
     /// ```no_run
@@ -132,7 +186,13 @@ impl DrasiLib {
         self.inspection.list_reactions().await
     }
 
-    /// Get detailed information about a specific reaction
+    /// Returns the runtime information of the reaction with this name.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no reaction has this name, and otherwise the errors of
+    /// [`get_reaction_info_by_id`](Self::get_reaction_info_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -150,12 +210,23 @@ impl DrasiLib {
         self.get_reaction_info_by_id(&id).await
     }
 
-    /// Get detailed reaction information by immutable UUID.
+    /// Returns the runtime information of the reaction with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or no reaction has
+    /// this UUID.
     pub async fn get_reaction_info_by_id(&self, id: &ComponentId) -> Result<ReactionRuntime> {
         self.inspection.get_reaction_info_by_id(id).await
     }
 
-    /// Get the current status of a specific reaction
+    /// Returns the current status of the reaction with this name.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no reaction has this name, and otherwise the errors of
+    /// [`get_reaction_status_by_id`](Self::get_reaction_status_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -174,15 +245,28 @@ impl DrasiLib {
         self.get_reaction_status_by_id(&id).await
     }
 
-    /// Get reaction status by immutable UUID.
+    /// Returns the current status of the reaction with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or no reaction has
+    /// this UUID.
     pub async fn get_reaction_status_by_id(&self, id: &ComponentId) -> Result<ComponentStatus> {
         self.inspection.get_reaction_status_by_id(id).await
     }
 
-    /// Get lifecycle events for a specific reaction as an async stream.
+    /// Returns the retained lifecycle events of the reaction with this name.
     ///
-    /// Returns events in chronological order (oldest first). Up to 100 most recent
-    /// events are retained per component.
+    /// The stream yields the retained history in chronological order (oldest
+    /// first) and then ends; it does not follow new events. Up to
+    /// [`DEFAULT_MAX_EVENTS_PER_COMPONENT`](crate::observability::DEFAULT_MAX_EVENTS_PER_COMPONENT)
+    /// recent events are retained per component.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no reaction has this name, and otherwise the errors of
+    /// [`get_reaction_events_by_id`](Self::get_reaction_events_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -204,7 +288,12 @@ impl DrasiLib {
         self.get_reaction_events_by_id(&id).await
     }
 
-    /// Get reaction lifecycle events by immutable UUID.
+    /// Returns the retained lifecycle events of the reaction with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or no reaction has
+    /// this UUID.
     pub async fn get_reaction_events_by_id(
         &self,
         id: &ComponentId,
@@ -212,9 +301,9 @@ impl DrasiLib {
         self.inspection.get_reaction_events_by_id(id).await
     }
 
-    /// Get all lifecycle events across all reactions as an async stream.
+    /// Returns the retained lifecycle events of every reaction.
     ///
-    /// Returns events sorted by timestamp (oldest first).
+    /// The stream yields them sorted by timestamp (oldest first) and then ends.
     ///
     /// # Example
     /// ```no_run
@@ -232,9 +321,10 @@ impl DrasiLib {
         self.inspection.all_reaction_events().await
     }
 
-    /// Get all lifecycle events across all components (sources, queries, reactions) as an async stream.
+    /// Returns the retained lifecycle events of every component.
     ///
-    /// Returns events sorted by timestamp (oldest first).
+    /// The stream yields the events of all sources, queries, reactions and
+    /// other graph components sorted by timestamp (oldest first) and then ends.
     ///
     /// # Example
     /// ```no_run
@@ -252,10 +342,17 @@ impl DrasiLib {
         self.inspection.all_events().await
     }
 
-    /// Subscribe to live logs for a reaction.
+    /// Subscribes to the captured logs of the reaction with this name.
     ///
-    /// Returns the log history and a broadcast receiver for new logs.
-    /// The receiver will receive new log messages as they are emitted by the reaction.
+    /// Returns the retained log history (oldest first) and a broadcast receiver
+    /// for log messages emitted afterwards. A receiver that falls behind gets
+    /// `RecvError::Lagged` and misses the overwritten messages.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no reaction has this name, and otherwise the errors of
+    /// [`subscribe_reaction_logs_by_id`](Self::subscribe_reaction_logs_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -286,7 +383,12 @@ impl DrasiLib {
         self.subscribe_reaction_logs_by_id(&id).await
     }
 
-    /// Subscribe to reaction logs by immutable UUID.
+    /// Subscribes to the captured logs of the reaction with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or no reaction has
+    /// this UUID.
     pub async fn subscribe_reaction_logs_by_id(
         &self,
         id: &ComponentId,
@@ -297,11 +399,17 @@ impl DrasiLib {
         self.inspection.subscribe_reaction_logs_by_id(id).await
     }
 
-    /// Subscribe to live events for a reaction.
+    /// Subscribes to the lifecycle events of the reaction with this name.
     ///
-    /// Returns the event history (oldest first) and a broadcast receiver for new events
-    /// as they occur. Events include lifecycle status changes such as Starting, Running,
-    /// Error, Stopped.
+    /// Returns the retained event history (oldest first) and a broadcast
+    /// receiver for events published afterwards, such as status changes to
+    /// `Starting`, `Running`, `Error` or `Stopped`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no reaction has this name, and otherwise the errors of
+    /// [`subscribe_reaction_events_by_id`](Self::subscribe_reaction_events_by_id).
     pub async fn subscribe_reaction_events_by_name(
         &self,
         name: &ComponentName,
@@ -313,7 +421,12 @@ impl DrasiLib {
         self.subscribe_reaction_events_by_id(&id).await
     }
 
-    /// Subscribe to reaction lifecycle events by immutable UUID.
+    /// Subscribes to the lifecycle events of the reaction with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or no reaction has
+    /// this UUID.
     pub async fn subscribe_reaction_events_by_id(
         &self,
         id: &ComponentId,

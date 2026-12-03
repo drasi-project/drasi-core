@@ -25,7 +25,7 @@ use crate::graph::{
     ResourceId, ResourceRole, ResourceSpecification,
 };
 
-/// An entity identity scoped to one computation graph. Pipes use full
+/// An entity identity scoped to one graph. Pipes use full
 /// port endpoints; host subscriptions use component pairs in a separate namespace.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum GraphEntityId {

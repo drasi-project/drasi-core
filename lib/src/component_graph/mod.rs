@@ -12,9 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Read-only component inspection DTOs and plugin status compatibility imports.
-//! ComputationGraph exclusively owns runtime membership, resources, and lifecycle.
-//! [`ComponentGraphView`] holds only a weak reference to that runtime.
+//! Read-only component inspection: graph snapshots, event history and status waits.
+//!
+//! The graph runtime owns membership, resources and lifecycle;
+//! [`ComponentGraphView`] holds only a weak reference to it, and
+//! [`GraphSnapshot`] is a serializable copy of one registry publication.
 
 mod graph;
 mod node;

@@ -3,7 +3,7 @@
 
 //! Durable, component-scoped key-value state for sources and reactions.
 //!
-//! State lives in a computation index provider, never in a separate store.
+//! State lives in an index provider, never in a separate store.
 //! A component with durable admission keeps it in its admission journal's
 //! storage, so a state change can commit in the same transaction as an
 //! admitted event ([`crate::graph::SourceAdmission::admit_with_state`]). Other

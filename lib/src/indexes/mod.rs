@@ -26,7 +26,7 @@
 //! Index providers are static-only plugins: a provider plugin (for example
 //! `drasi_index_rocksdb::provider::plugin()`) publishes a factory that
 //! the host links in process and uses to construct the
-//! [`IndexProvider`](crate::indexes::IndexProvider). The Host SDK constructs providers from
+//! [`IndexProvider`]. The Host SDK constructs providers from
 //! registered plugins (`HostManagementResources::with_provider_instance` and
 //! `HostManagementResources::index_provider`); an embedding application may also
 //! construct a provider such as `RocksDbGraphIndexProvider` directly.
@@ -38,10 +38,10 @@
 //!
 //! ```yaml
 //! queries:
-//!   - id: my_query
+//!   - name: my_query
 //!     query: "MATCH (n) RETURN n"
 //!     storage_backend: rocks        # a registered index provider
-//!   - id: scratch
+//!   - name: scratch
 //!     query: "MATCH (n) RETURN n"
 //!     storage_backend:
 //!       kind: memory
@@ -55,7 +55,9 @@
 //! use drasi_lib::{DrasiLib, Query, StorageBackendRef};
 //! use std::sync::Arc;
 //!
-//! # async fn example() -> anyhow::Result<()> {
+//! # async fn example(
+//! #     query_factory: Arc<dyn drasi_lib::graph::ComponentFactory>,
+//! # ) -> anyhow::Result<()> {
 //! let budget = RocksDbMemoryBudget::from_total_budget_bytes(512 << 20)?;
 //! let provider = RocksDbGraphIndexProvider::new(
 //!     "/data/drasi",
@@ -67,6 +69,7 @@
 //!     .with_storage_backend(StorageBackendRef::Named("rocks".to_string()))
 //!     .build()?;
 //! let core = DrasiLib::builder()
+//!     .with_query_factory(query_factory)
 //!     .with_index_provider("rocks", Arc::new(provider))
 //!     .with_query(query)
 //!     .build()

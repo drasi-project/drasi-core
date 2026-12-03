@@ -22,7 +22,7 @@ use crate::{graph::GraphEntityId, ComponentName, ComponentSemanticKind};
 // Graph Type Definitions
 // ============================================================================
 
-/// Type of relationship between components (bidirectional pairs)
+/// The kind of a relationship between graph entities; each kind has a reverse.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub enum RelationshipKind {
     // Ownership
@@ -51,7 +51,7 @@ pub enum RelationshipKind {
 }
 
 impl RelationshipKind {
-    /// Get the reverse of this relationship
+    /// Returns the reverse of this relationship.
     pub fn reverse(&self) -> Self {
         match self {
             RelationshipKind::Owns => RelationshipKind::OwnedBy,
@@ -73,8 +73,8 @@ impl RelationshipKind {
 /// A node in the component graph.
 ///
 /// Contains metadata (ID, kind, status, properties) for each component.
-/// This is an inspection DTO only. Runtime instances and their statuses belong
-/// exclusively to the ComputationGraph registry publication it was derived from.
+/// This is an inspection value only. Runtime instances and their statuses belong
+/// to the graph registry publication it was derived from.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ComponentNode {
     /// Tagged entity identity; roots and providers are not components.
@@ -95,10 +95,10 @@ pub struct ComponentNode {
 // Serializable Graph Snapshot
 // ============================================================================
 
-/// Serializable snapshot of the entire component graph.
+/// A serializable snapshot of the whole component graph.
 ///
-/// Used for API responses, UI visualization, and debugging.
-/// Contains only metadata — no runtime component instances.
+/// Used for API responses, UI visualization and debugging. It contains only
+/// metadata, no runtime component instances.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GraphSnapshot {
     /// The instance ID (root node)
@@ -109,10 +109,12 @@ pub struct GraphSnapshot {
     pub edges: Vec<GraphEdge>,
 }
 
-/// A serializable edge in the graph snapshot
+/// A directed edge of a [`GraphSnapshot`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GraphEdge {
+    /// The edge's source entity.
     pub from: GraphEntityId,
+    /// The edge's target entity.
     pub to: GraphEntityId,
     /// Type of relationship
     pub relationship: RelationshipKind,

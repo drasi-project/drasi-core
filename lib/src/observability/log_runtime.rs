@@ -486,21 +486,39 @@ async fn record(registry: &ComponentLogRegistry, command: Command) {
 static GLOBAL_LOG_REGISTRY: OnceLock<Arc<ComponentLogRegistry>> = OnceLock::new();
 static DEFAULT_LOGGING: Mutex<Option<LoggingResult<ComponentLogRuntime>>> = Mutex::new(None);
 
-/// Passive compatibility accessor. This no longer installs logging; plain
-/// library construction still initializes the default service automatically.
+/// Returns the process-wide component log registry, creating it on first use.
+///
+/// It does not install logging: building a [`crate::DrasiLib`] installs the
+/// default service, which captures into this registry.
 pub fn get_or_init_global_registry() -> Arc<ComponentLogRegistry> {
     GLOBAL_LOG_REGISTRY
         .get_or_init(|| Arc::new(ComponentLogRegistry::new()))
         .clone()
 }
 
-/// Creates capture only. The caller composes its layer and owns shutdown.
+/// Creates a component logging runtime with the policy from the environment.
+///
+/// It only creates the capture: the caller attaches its layer to a `tracing`
+/// subscriber and owns its shutdown.
+///
+/// # Errors
+///
+/// Returns an error if the environment's log policy is invalid.
 pub fn init_component_logging() -> LoggingResult<ComponentLogRuntime> {
     ComponentLogRuntime::new(LogPolicy::from_env()?)
 }
 
-/// Installs or borrows the known process-wide default logging service.
-/// Does not install a metric recorder or an exporter. Shutdown is terminal.
+/// Installs, or returns the already installed, process-wide default logging service.
+///
+/// The service captures component logs into the global registry and prints
+/// them with a `fmt` layer. It does not install a metric recorder or an
+/// exporter. Shutting it down is terminal.
+///
+/// # Errors
+///
+/// Returns an error if another global `log` logger or `tracing` subscriber is
+/// already installed, the environment's log policy is invalid, or the
+/// service was shut down.
 pub fn init_default_subscriber() -> LoggingResult<ComponentLogRuntime> {
     let mut default = DEFAULT_LOGGING.lock_checked("component-log default logging")?;
     if let Some(result) = default.as_ref() {
@@ -532,7 +550,14 @@ pub fn init_default_subscriber() -> LoggingResult<ComponentLogRuntime> {
     installed
 }
 
-/// The known default service's log-only policy, not the subscriber's span level.
+/// Returns the maximum log level of the default logging service, if installed.
+///
+/// This is the service's log policy, not the subscriber's span level.
+///
+/// # Errors
+///
+/// Returns the installation error if the default service failed to install,
+/// or an error if it was shut down.
 pub fn default_log_level() -> LoggingResult<Option<log::LevelFilter>> {
     let state = DEFAULT_LOGGING.lock_checked("component-log default logging")?;
     match state.as_ref() {

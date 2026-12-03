@@ -12,9 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Source management operations for DrasiLib
-//!
-//! This module provides source operations: removing, starting, stopping and
+//! Source operations of [`DrasiLib`]: removing, starting, stopping and
 //! inspecting graph sources. Sources are added as graph components.
 //! `ComponentName` selectors are exact current source names, including UUID-shaped names.
 //! Use the paired `_by_id` methods for explicit [`crate::config::ComponentId`]
@@ -31,9 +29,19 @@ use crate::schema::{GraphSchema, SourceSchema};
 use crate::ComponentName;
 
 impl DrasiLib {
-    /// Remove a source from a running server
+    /// Removes the source with this name, stopping it first if it runs.
     ///
-    /// If the source is running, it will be stopped first before removal.
+    /// With `cleanup`, the source's stored state (state-store partition,
+    /// checkpoints and recovery metadata) is erased and its plugin may release
+    /// external resources; without it, the stored state is kept. A source that
+    /// other components depend on is refused. See
+    /// [`remove_component`](Self::remove_component) for idempotent removal
+    /// with a request ID.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no source has this name, and otherwise the errors of the `_by_id` method.
     ///
     /// # Example
     /// ```no_run
@@ -48,7 +56,17 @@ impl DrasiLib {
         self.remove_source_by_id(&id, cleanup).await
     }
 
-    /// Remove the source with the supplied immutable UUID.
+    /// Removes the source with this UUID, stopping it first if it runs.
+    ///
+    /// `cleanup` is as for [`remove_source_by_name`](Self::remove_source_by_name).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
+    /// the instance is not initialized, or an
+    /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
+    /// cause if no source has this UUID, other components depend on it, or the
+    /// removal fails.
     pub async fn remove_source_by_id(&self, id: &ComponentId, cleanup: bool) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
@@ -61,7 +79,15 @@ impl DrasiLib {
         )
     }
 
-    /// Start a stopped source
+    /// Starts the stopped or failed source with this name.
+    ///
+    /// See [`start_source_by_id`](Self::start_source_by_id).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no source has this name, and otherwise the errors of
+    /// [`start_source_by_id`](Self::start_source_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -76,11 +102,19 @@ impl DrasiLib {
         self.start_source_by_id(&id).await
     }
 
-    /// Start the source with the supplied immutable UUID.
+    /// Starts the stopped or failed source with this UUID.
     ///
-    /// Use a `ComponentId` obtained from an admission handle or
-    /// [`Self::component_by_name`]; UUID-shaped names passed to [`Self::start_source_by_name`]
-    /// is always interpreted as a source name.
+    /// Use a `ComponentId` obtained from an acceptance receipt or
+    /// [`Self::component_by_name`]; a UUID-shaped name passed to
+    /// [`Self::start_source_by_name`] is always a source name.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
+    /// the instance is not initialized, or an
+    /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
+    /// cause if no source has this UUID, it is already starting, running or
+    /// stopping, or it fails to start.
     pub async fn start_source_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
@@ -91,7 +125,13 @@ impl DrasiLib {
         )
     }
 
-    /// Stop a running, starting, or failed source.
+    /// Stops the running, starting or failed source with this name.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no source has this name, and otherwise the errors of
+    /// [`stop_source_by_id`](Self::stop_source_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -106,7 +146,15 @@ impl DrasiLib {
         self.stop_source_by_id(&id).await
     }
 
-    /// Stop the source with the supplied immutable UUID.
+    /// Stops the running, starting or failed source with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
+    /// the instance is not initialized, or an
+    /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
+    /// cause if no source has this UUID, it cannot be stopped in its current
+    /// state, or it fails to stop.
     pub async fn stop_source_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
@@ -117,7 +165,13 @@ impl DrasiLib {
         )
     }
 
-    /// List all sources with their current status
+    /// Lists every source with its current status.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
+    /// the instance is not initialized, or an error if the graph state cannot
+    /// be read.
     ///
     /// # Example
     /// ```no_run
@@ -134,7 +188,13 @@ impl DrasiLib {
         self.inspection.list_sources().await
     }
 
-    /// Get detailed information about a specific source
+    /// Returns the runtime information of the source with this name.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no source has this name, and otherwise the errors of
+    /// [`get_source_info_by_id`](Self::get_source_info_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -151,12 +211,23 @@ impl DrasiLib {
         self.get_source_info_by_id(&id).await
     }
 
-    /// Get detailed source information by immutable UUID.
+    /// Returns the runtime information of the source with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or no source has
+    /// this UUID.
     pub async fn get_source_info_by_id(&self, id: &ComponentId) -> Result<SourceRuntime> {
         self.inspection.get_source_info_by_id(id).await
     }
 
-    /// Get the current status of a specific source
+    /// Returns the current status of the source with this name.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no source has this name, and otherwise the errors of
+    /// [`get_source_status_by_id`](Self::get_source_status_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -172,12 +243,25 @@ impl DrasiLib {
         self.get_source_status_by_id(&id).await
     }
 
-    /// Get source status by immutable UUID.
+    /// Returns the current status of the source with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or no source has
+    /// this UUID.
     pub async fn get_source_status_by_id(&self, id: &ComponentId) -> Result<ComponentStatus> {
         self.inspection.get_source_status_by_id(id).await
     }
 
-    /// Get best-effort schema information for a specific source.
+    /// Returns the source-data schema of the source with this name.
+    ///
+    /// A source without schema discovery returns `None`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no source has this name, and otherwise the errors of
+    /// [`get_source_schema_by_id`](Self::get_source_schema_by_id).
     pub async fn get_source_schema_by_name(
         &self,
         name: &ComponentName,
@@ -186,20 +270,41 @@ impl DrasiLib {
         self.get_source_schema_by_id(&id).await
     }
 
-    /// Get best-effort source schema information by immutable UUID.
+    /// Returns the source-data schema of the source with this UUID.
+    ///
+    /// A source without schema discovery returns `None`; discovery and
+    /// lifecycle errors remain errors.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized, no source has this
+    /// UUID, or discovery fails.
     pub async fn get_source_schema_by_id(&self, id: &ComponentId) -> Result<Option<SourceSchema>> {
         self.inspection.get_source_schema_by_id(id).await
     }
 
-    /// Get the merged graph schema across all registered sources and queries.
+    /// Returns the graph schema merged across every source and query.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or a source's
+    /// schema discovery fails.
     pub async fn graph_schema(&self) -> Result<GraphSchema> {
         self.inspection.graph_schema().await
     }
 
-    /// Get lifecycle events for a specific source as an async stream.
+    /// Returns the retained lifecycle events of the source with this name.
     ///
-    /// Returns events in chronological order (oldest first). Up to 100 most recent
-    /// events are retained per component.
+    /// The stream yields the retained history in chronological order (oldest
+    /// first) and then ends; it does not follow new events. Up to
+    /// [`DEFAULT_MAX_EVENTS_PER_COMPONENT`](crate::observability::DEFAULT_MAX_EVENTS_PER_COMPONENT)
+    /// recent events are retained per component.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no source has this name, and otherwise the errors of
+    /// [`get_source_events_by_id`](Self::get_source_events_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -221,7 +326,12 @@ impl DrasiLib {
         self.get_source_events_by_id(&id).await
     }
 
-    /// Get source lifecycle events by immutable UUID.
+    /// Returns the retained lifecycle events of the source with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or no source has
+    /// this UUID.
     pub async fn get_source_events_by_id(
         &self,
         id: &ComponentId,
@@ -229,9 +339,9 @@ impl DrasiLib {
         self.inspection.get_source_events_by_id(id).await
     }
 
-    /// Get all lifecycle events across all sources as an async stream.
+    /// Returns the retained lifecycle events of every source.
     ///
-    /// Returns events sorted by timestamp (oldest first).
+    /// The stream yields them sorted by timestamp (oldest first) and then ends.
     ///
     /// # Example
     /// ```no_run
@@ -249,10 +359,17 @@ impl DrasiLib {
         self.inspection.all_source_events().await
     }
 
-    /// Subscribe to live logs for a source.
+    /// Subscribes to the captured logs of the source with this name.
     ///
-    /// Returns the log history and a broadcast receiver for new logs.
-    /// The receiver will receive new log messages as they are emitted by the source.
+    /// Returns the retained log history (oldest first) and a broadcast receiver
+    /// for log messages emitted afterwards. A receiver that falls behind gets
+    /// `RecvError::Lagged` and misses the overwritten messages.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no source has this name, and otherwise the errors of
+    /// [`subscribe_source_logs_by_id`](Self::subscribe_source_logs_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -283,7 +400,12 @@ impl DrasiLib {
         self.subscribe_source_logs_by_id(&id).await
     }
 
-    /// Subscribe to source logs by immutable UUID.
+    /// Subscribes to the captured logs of the source with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or no source has
+    /// this UUID.
     pub async fn subscribe_source_logs_by_id(
         &self,
         id: &ComponentId,
@@ -294,11 +416,17 @@ impl DrasiLib {
         self.inspection.subscribe_source_logs_by_id(id).await
     }
 
-    /// Subscribe to live events for a source.
+    /// Subscribes to the lifecycle events of the source with this name.
     ///
-    /// Returns the event history (oldest first) and a broadcast receiver for new events
-    /// as they occur. Events include lifecycle status changes such as Starting, Running,
-    /// Error, Stopped.
+    /// Returns the retained event history (oldest first) and a broadcast
+    /// receiver for events published afterwards, such as status changes to
+    /// `Starting`, `Running`, `Error` or `Stopped`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no source has this name, and otherwise the errors of
+    /// [`subscribe_source_events_by_id`](Self::subscribe_source_events_by_id).
     ///
     /// # Example
     ///
@@ -330,7 +458,12 @@ impl DrasiLib {
         self.subscribe_source_events_by_id(&id).await
     }
 
-    /// Subscribe to source lifecycle events by immutable UUID.
+    /// Subscribes to the lifecycle events of the source with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or no source has
+    /// this UUID.
     pub async fn subscribe_source_events_by_id(
         &self,
         id: &ComponentId,

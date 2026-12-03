@@ -15,8 +15,17 @@
 use super::ComponentGraphView;
 use crate::component_events::ComponentStatus;
 
-/// Wait on authoritative computation publications, without polling or a second
-/// mutable component graph.
+/// Waits until the component with this UUID reaches one of `target_statuses`,
+/// and returns that status.
+///
+/// It waits on the graph's registry publications, without polling.
+///
+/// # Errors
+///
+/// Returns [`crate::DrasiError::ComponentNotFound`] if no component has this
+/// UUID (also when it is removed while waiting), and
+/// [`crate::DrasiError::InvalidState`] if `timeout` expires, the instance was
+/// dropped or the publication stream closed.
 pub async fn wait_for_status_by_id(
     graph: &ComponentGraphView,
     component_id: &crate::ComponentId,
@@ -48,6 +57,15 @@ pub async fn wait_for_status_by_id(
     })?
 }
 
+/// Waits until the component with this name reaches one of `target_statuses`,
+/// and returns that status.
+///
+/// The name is resolved once, before waiting.
+///
+/// # Errors
+///
+/// Returns [`crate::DrasiError::ComponentNotFound`] if no component has this
+/// name, and otherwise the errors of [`wait_for_status_by_id`].
 pub async fn wait_for_status_by_name(
     graph: &ComponentGraphView,
     name: &crate::ComponentName,

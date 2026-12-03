@@ -23,51 +23,60 @@ use crate::{
     metrics::QueryOutputMetrics, query_results::QuerySubscriptionResponse,
 };
 
-/// Application-facing query contract implemented by graph-owned queries and
-/// plugin proxies. It does not select or construct an execution runtime.
+/// The application-facing contract of a running query: lifecycle, results and
+/// metrics.
+///
+/// Graph-owned queries and plugin proxies implement it. It does not select or
+/// construct an execution runtime.
 #[async_trait]
 pub trait Query: Send + Sync {
+    /// Starts the query.
     async fn start(&self) -> Result<()>;
-    /// Stop the query and release its active subscriptions and processing tasks.
+    /// Stops the query and releases its active subscriptions and processing tasks.
     ///
     /// This must also clean up queries in `Error`, because failed starts and
     /// processing errors can leave resources behind. A terminal configuration
     /// error remains visible until the configuration is corrected, even after
     /// all runtime work has stopped. Calling it on an already
-    /// stopped query is a no-op, whereas [`crate::DrasiLib::stop_query`] rejects
-    /// an already stopped query.
+    /// stopped query is a no-op, whereas [`crate::DrasiLib::stop_query_by_id`]
+    /// rejects an already stopped query.
     async fn stop(&self) -> Result<()>;
+    /// Returns the query's current status.
     async fn status(&self) -> ComponentStatus;
+    /// Returns the query's accepted configuration.
     fn config(&self) -> &QueryConfig;
+    /// Returns `self` for downcasting to the implementation type.
     fn as_any(&self) -> &dyn std::any::Any;
 
-    /// Number of actual active subscription forwarders, not configured sources.
+    /// Returns the number of active subscription forwarders (not of configured sources).
     async fn subscription_count(&self) -> usize {
         0
     }
 
-    /// Attach a receiver and sample the output head atomically with publication.
+    /// Attaches a receiver and samples the output head atomically with publication.
     ///
     /// Persistent implementations must hydrate output before sampling the head.
     async fn subscribe(&self, reaction_id: crate::ComponentId)
         -> Result<QuerySubscriptionResponse>;
 
-    /// Fetch the live result set and its sequence after bootstrap completes.
+    /// Returns the live result set and its sequence once bootstrap completes.
     async fn fetch_snapshot(&self) -> Result<SnapshotResponse, FetchError>;
 
-    /// Fetch retained entries after a sequence, or report an outbox gap.
+    /// Returns the retained outbox entries after a sequence, or reports an outbox gap.
     async fn fetch_outbox(&self, after_sequence: u64) -> Result<OutboxResponse, FetchError>;
 
-    /// Distinguish output sequence numbers after a wipe or rebuild.
+    /// Returns the output generation, which distinguishes output sequence
+    /// numbers after a wipe or rebuild.
     async fn output_generation(&self) -> u64 {
         0
     }
 
+    /// Returns the query's output metrics, if it keeps any.
     fn output_metrics(&self) -> Option<Arc<QueryOutputMetrics>> {
         None
     }
 
-    /// Whether query output is lost on process restart.
+    /// Returns whether query output is lost on process restart.
     ///
     /// Persistent implementations must override this so durable reactions can
     /// safely resume. Undeclared capabilities are treated as volatile.

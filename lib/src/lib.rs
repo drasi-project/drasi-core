@@ -16,7 +16,11 @@
 
 //! # drasi-lib
 //!
-//! Embedded library for running Drasi continuous queries with sources, queries, and reactions.
+//! DrasiLib runs Drasi continuous queries inside your own Rust process.
+//! Sources bring changes into a graph, continuous queries (Cypher or GQL)
+//! evaluate them incrementally, and reactions deliver the result changes.
+//! Each [`DrasiLib`] instance owns one graph runtime ([`graph`]); the
+//! instance's source, query and reaction methods operate on that graph.
 //!
 //! ## Choosing an interface
 //!
@@ -25,16 +29,18 @@
 //! | Embed Drasi and configure queries | [`DrasiLib`], [`DrasiLibBuilder`], [`Query`], [`config`] |
 //! | Assemble in-process components | [`graph`]: component traits, factories, ports, resources and graph control |
 //! | Exchange data with application code in process | [`application`]: built-in source, reaction and bootstrap provider |
-//! | Read component state, logs or events | [`component_graph::ComponentGraphView`], [`observability`], [`metrics`] |
-//! | Supply host-owned storage or configuration services | [`indexes`], [`management`] |
+//! | Keep and change the desired configuration | [`management`] |
+//! | Read component state, logs or events | [`component_graph::ComponentGraphView`], [`component_events`], [`observability`], [`metrics`] |
+//! | Supply query storage | [`indexes`] |
 //!
-//! Sources, reactions, bootstrap providers, secret stores, identity providers
-//! and index providers are plugins. A plugin implements the traits in the
-//! [plugin SDK](https://docs.rs/drasi-plugin-sdk), not this
-//! crate's graph-owning traits. Its shared messages and codecs come from
-//! [`drasi_contracts`]; values come from `drasi-core-types`.
-//! The Host SDK connects those plugin operations to this runtime. Do not pass
-//! Rust trait objects, resource owners or graph handles across a library boundary.
+//! Sources, reactions, bootstrap providers, transformers, secret stores,
+//! identity providers and index providers are plugins. A plugin implements
+//! the traits in the [plugin SDK](https://docs.rs/drasi-plugin-sdk), not this
+//! crate's graph-owning traits; its shared messages and codecs come from
+//! [`drasi_contracts`] and its values from `drasi-core-types`. The Host SDK
+//! (`drasi-host-sdk`) loads plugin libraries and connects their operations to
+//! this runtime. Do not pass Rust trait objects, resource owners or graph
+//! handles across a library boundary.
 //!
 //! The graph and shared-contract imports refer to the same types:
 //!
@@ -47,7 +53,113 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! ### Selecting components
+//! ## Building an instance
+//!
+//! [`DrasiLib::builder`] returns a [`DrasiLibBuilder`]. Each `with_*` setting
+//! is independent: calling it again replaces only that setting, and the last
+//! call wins whatever the order of the other calls. [`DrasiLibBuilder::with_query`],
+//! [`DrasiLibBuilder::with_components`] and
+//! [`DrasiLibBuilder::with_component_batch_factory`] add to the instance
+//! instead, and [`DrasiLibBuilder::with_index_provider`] adds or replaces the
+//! provider of one name.
+//!
+//! DrasiLib has no built-in query evaluator. Queries declared with
+//! [`DrasiLibBuilder::with_query`] or [`DrasiLib::add_query`] need a query
+//! factory, the query plugin's authoring factory
+//! (`drasi-transformer-query`, for example through the Host SDK's
+//! `PluginLibrary::query_factory`), registered with
+//! [`DrasiLibBuilder::with_query_factory`] or [`DrasiLib::register_query_factory`].
+//!
+//! [`DrasiLibBuilder::build`] validates the settings, opens the configuration
+//! store and accepts the initial components and queries;
+//! [`DrasiLib::start`] then starts every component whose lifecycle policy has
+//! auto-start. [`DrasiLib::stop`] stops them and allows a later start;
+//! [`DrasiLib::shutdown`] releases the instance for good.
+//!
+//! ```no_run
+//! use drasi_lib::{graph::ComponentFactory, ComponentName, DrasiLib, Query};
+//! use std::sync::Arc;
+//!
+//! # async fn example(
+//! #     query_factory: Arc<dyn ComponentFactory>,
+//! #     components: drasi_lib::graph::ComponentBatch,
+//! # ) -> Result<(), Box<dyn std::error::Error>> {
+//! // `components` declares a source named "events", for example a plugin
+//! // source or a built-in application source.
+//! let core = DrasiLib::builder()
+//!     .with_id("my-server")
+//!     .with_query_factory(query_factory)
+//!     .with_components(components)
+//!     .with_query(
+//!         Query::cypher(ComponentName::try_new("my-query")?)
+//!             .query("MATCH (n:Person) RETURN n.name")
+//!             .from_input_by_name(ComponentName::try_new("events")?)
+//!             .build()?,
+//!     )
+//!     .build()
+//!     .await?;
+//! core.start().await?;
+//! # core.shutdown().await?;
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! ## The graph API
+//!
+//! [`graph`] holds the runtime's component, pipe, resource and query
+//! contracts. On an instance, [`DrasiLib::add_component`] and
+//! [`DrasiLib::add_components`] add components and their connections,
+//! [`DrasiLib::component_by_name`] and [`DrasiLib::component_by_id`] return a
+//! [`graph::ComponentHandle`] for one component's lifecycle,
+//! [`DrasiLib::graph_control`] returns the instance's [`graph::GraphControl`],
+//! and [`DrasiLib::pipeline`] assembles query pipelines. [`graph::Graph`] runs
+//! components without a `DrasiLib` instance.
+//!
+//! ## Managed configuration
+//!
+//! Every initialized instance keeps its accepted desired configuration in a
+//! [`management::ConfigurationStore`]: the instance's private memory store,
+//! or the store passed to [`DrasiLibBuilder::with_configuration_store`]. A
+//! persistent store restores its definitions when the instance is built, so
+//! the builder then refuses initial queries and components. Definitions are
+//! accepted with [`DrasiLib::apply_desired_state`],
+//! [`DrasiLib::create_managed_component`], [`DrasiLib::create_managed_query`]
+//! and [`DrasiLib::apply_configuration`], and removed with
+//! [`DrasiLib::remove_component`]. A receipt means accepted, not ready:
+//! [`DrasiLib::management_status`] and [`DrasiLib::reconcile_desired_state`]
+//! report how far the graph has applied it.
+//!
+//! ## Inspection and events
+//!
+//! - The `list_*`, `get_*_info_*` and `get_*_status_*` methods describe
+//!   sources, queries and reactions; [`DrasiLib::get_query_results_by_name`]
+//!   and [`DrasiLib::subscribe_query_results_by_name`] read query results.
+//! - [`DrasiLib::component_graph`] returns a read-only
+//!   [`ComponentGraphView`]; [`DrasiLib::graph`] returns its [`GraphSnapshot`].
+//!   [`DrasiLib::inspect_graph`], [`DrasiLib::inspect_inventory`] and
+//!   [`DrasiLib::inspect_query_graph_by_name`] inspect the graph runtime itself.
+//! - [`DrasiLib::subscribe_all_component_events`] streams every
+//!   [`ComponentEvent`]; the `get_*_events_*` and `subscribe_*_events_*`
+//!   methods read one component's bounded history.
+//!   [`wait_for_status_by_name`] waits for a status without polling.
+//! - [`DrasiLib::snapshot_configuration`] and
+//!   [`DrasiLib::snapshot_graph_configuration`] capture the current
+//!   configuration; [`QueryConfigurationSnapshot`] holds a query's saved
+//!   settings and [`graph::QueryResultSnapshot`] its result rows.
+//!
+//! ## Observability
+//!
+//! [`DrasiLibBuilder::build`] installs the process-wide default logging
+//! service ([`init_default_subscriber`]), which captures each component's
+//! logs. A host with its own `tracing` subscriber composes a
+//! [`ComponentLogRuntime`] instead and passes it to
+//! [`DrasiLibBuilder::with_component_logging`]. The `subscribe_*_logs_*`
+//! methods stream a component's captured logs. Traces and metrics are
+//! configured separately with [`DrasiLibBuilder::with_telemetry`];
+//! [`DrasiLib::query_progress_metrics`] and
+//! [`DrasiLib::get_query_output_metrics_by_name`] read query metrics.
+//!
+//! ## Selecting components
 //!
 //! Source, query and reaction `_by_name` methods take `&ComponentName` and select the
 //! exact current component name. A name whose text looks like a UUID is still a
@@ -71,18 +183,32 @@
 //! # }
 //! ```
 //!
-//! Use [`QueryConfigurationSnapshot`] for saved settings and
-//! [`graph::QueryResultSnapshot`] for result rows. Logging and event
-//! history use [`observability`]. Retired query helpers and old import aliases
-//! are not part of this breaking release.
+//! ## Errors
 //!
-//! Some public implementation modules remain hidden from the main documentation
-//! index. They are **not crate-private**: existing callers may depend on their
-//! imports, so hiding them is not permission to remove them. Prefer the supported
-//! entry points above rather than adding dependencies on internal manager or
-//! state-guard implementations.
+//! [`DrasiLib`] operations and its facades ([`managers`], [`queries::QueryManager`],
+//! [`component_graph`], the configuration types and builders) return
+//! [`error::Result`], which carries [`DrasiError`]. Match
+//! [`DrasiError::classification`] for the public category and use
+//! [`DrasiError::downcast_ref`] for retained typed causes such as
+//! [`error::PartialStartError`] or [`error::OperationFailures`]. Graph control
+//! and construction ([`graph::GraphControl`], [`graph::Graph`]) return
+//! [`graph::GraphError`]. Component traits, the graph services components are
+//! written with (such as `DeliveryRunner`, `ComponentState` or
+//! `SourceAdmission`) and the in-process application components return
+//! `anyhow::Result`, like the plugin and provider traits, so a component's
+//! own cause passes through unchanged. At the public boundary,
+//! [`DrasiError::Internal`] (`#[from] anyhow::Error`) carries such a cause.
+//! See [`error`] for the full layering.
 //!
-//! ### Ownership and lifetime
+//! ## Runtime requirements
+//!
+//! Call DrasiLib from inside a Tokio runtime: the instance spawns its
+//! graph-owned tasks on the ambient runtime. Every API works on a
+//! current-thread runtime; nothing uses `block_in_place` or other
+//! multi-thread-only Tokio features. A multi-thread runtime lets independent
+//! components run CPU work in parallel.
+//!
+//! ## Ownership and lifetime
 //!
 //! The graph owns component lifecycle and declared resources. A borrowed service
 //! does not grant permission to commit unrelated state or retain it after
@@ -90,26 +216,6 @@
 //! cancelling a wait is not completed cleanup. See [`workers`],
 //! [`management::ConfigurationSession`] and [`graph::GraphRun`].
 //! Query readers observe an existing component; they do not own another evaluator.
-//!
-//! ## Error Handling
-//!
-//! [`DrasiLib`] operations and its facades ([`managers`], [`queries::QueryManager`],
-//! [`component_graph`], the configuration types and builders) use
-//! [`error::Result`], which carries [`DrasiError`]. Use
-//! [`DrasiError::classification`] for the public category and
-//! [`DrasiError::downcast_ref`] for retained typed causes. Graph control and
-//! construction ([`graph::GraphControl`], [`graph::Graph`]) expose
-//! [`graph::GraphError`]. Component traits, the graph component building
-//! blocks they are written with (the `graph` services such as
-//! `DeliveryRunner`, `ComponentState` or `SourceAdmission`) and the in-process
-//! application components return `anyhow::Result`, like the plugin/provider
-//! traits, so a component's own cause passes through unchanged.
-//!
-//! Internal modules and plugin trait implementations use `anyhow::Result` for flexibility.
-//! The [`DrasiError::Internal`] variant (with `#[from] anyhow::Error`) auto-converts
-//! internal errors at the public API boundary via `?`.
-//!
-//! See the [`error`] module documentation for the full error handling architecture.
 
 // ============================================================================
 // Core Public Modules
@@ -127,10 +233,8 @@
         clippy::undocumented_unsafe_blocks
     )
 )]
-/// Read-only component inspection.
 pub mod component_graph;
 
-/// Fluent builders for DrasiLib and components
 pub mod builder;
 
 #[cfg(feature = "test-support")]
@@ -142,54 +246,42 @@ mod test_support {
     pub(crate) mod lifecycle_contexts;
 }
 
-/// Component lifecycle status and status-change events.
 pub mod component_events;
 
 /// Owned background workers: spawning, cancellation and joined cleanup.
 pub mod workers;
 
-/// Error types for drasi-lib
 pub mod error;
 
-/// Built-in application source, reaction and bootstrap provider.
 pub mod application;
-/// The graph runtime and its component, pipe and query contracts.
 pub mod graph;
-/// Optional desired-configuration management and host-supplied storage contracts.
 pub mod management;
 
 // ============================================================================
 // Public integration modules
 // ============================================================================
 
-/// Component status, source-event and query-result exchange types.
 pub mod channels;
 /// Implementation of the root-exported `DrasiLib`, its per-kind operations
 /// and the inspection behind it.
 mod lib_core;
-/// Per-kind source and reaction operations on the instance graph.
 pub mod managers;
-/// Query read contracts and query API facades.
 pub mod queries;
-/// Query snapshot, outbox and live result exchange types.
 pub mod query_results;
 
-// Config module needs to be public for configuration types
+/// Instance and query configuration, runtime settings and configuration snapshots.
 pub mod config;
 
-// Schema discovery types (separate from configuration)
+/// Source-data schema discovery types (not configuration schemas).
 pub mod schema;
 
-/// Query storage: index providers and storage selection.
 pub mod indexes;
 
 /// Processing-time metadata carried with envelopes.
 pub use drasi_core_types::profiling;
 
-/// Query output and progress metric snapshots.
 pub mod metrics;
 
-/// Component logs, tracing integration and lifecycle-event history.
 pub mod observability;
 
 #[cfg(test)]
@@ -199,45 +291,29 @@ pub(crate) mod test_helpers;
 // Clean Public API - Everything Users Need
 // ============================================================================
 
-/// Main server type - use `DrasiLib::builder()` to create instances
-///
-/// # Examples
-///
-/// ```no_run
-/// use drasi_lib::DrasiLib;
-///
-/// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-/// let core = DrasiLib::builder()
-///     .with_id("my-server")
-///     .build()
-///     .await?;
-/// core.start().await?;
-/// # Ok(())
-/// # }
-/// ```
 pub use lib_core::DrasiLib;
 
 pub use lib_core::{ShutdownCompletion, ShutdownOutcome};
 
-/// Error types for drasi-lib
+/// The public error type and the result alias of DrasiLib operations.
 pub use error::{DrasiError, Result};
 
-/// Recovery policy and error types for checkpoint-based recovery
+/// What a persistent query does when a source cannot resume from its checkpoint.
 pub use config::RecoveryPolicy;
 
-/// Component status type for monitoring component states
+/// A component's lifecycle status.
 pub use component_events::ComponentStatus;
 
-/// Component event for tracking lifecycle changes
+/// A component status change or membership event.
 pub use component_events::ComponentEvent;
 
-/// The public component kind reported in events, logs and the graph view
+/// The public component kind reported in events, logs and the graph view.
 pub use drasi_contracts::ComponentSemanticKind;
 
-/// Dispatch mode for configuring event routing (Broadcast or Channel)
+/// How a query dispatches results to its subscribers (broadcast or per-subscriber channels).
 pub use config::DispatchMode;
 
-/// Log level and log message types for component log streaming
+/// Captured component log records and their level.
 pub use observability::{LogLevel, LogMessage};
 
 pub use observability::{
@@ -250,39 +326,40 @@ pub use observability::{
 // Configuration Types
 // ============================================================================
 
-/// Configuration types
+/// Instance, query and snapshot configuration types.
 pub use config::{
     AssignedQueryConfig, ConfigurationSnapshot, DrasiLibConfig, QueryConfig,
     QueryConfigurationSnapshot, QueryInputConfig, QueryLanguage, QueryResultConfig, QueryRuntime,
     ReactionRuntime, ReactionSnapshot, RuntimeConfig, SourceRuntime, SourceSnapshot,
 };
 
-/// Schema discovery types.
+/// Component identities and storage scoping, shared with plugins.
 pub use drasi_core_types::{
     ComponentId, ComponentIdentityError, ComponentName, StorageScope, StorePartition,
 };
 
+/// Source-data schema discovery types.
 pub use schema::{
     normalize_table_label, GraphNodeSchema, GraphRelationSchema, GraphSchema, NodeSchema,
     PropertySchema, PropertyType, RelationSchema, SourceSchema,
 };
 
-/// Storage backend configuration types
+/// A query's storage selection: a named index provider or inline storage.
 pub use indexes::{StorageBackendRef, StorageBackendSpec};
 
 // ============================================================================
 // Builder Types (for fluent configuration)
 // ============================================================================
 
-/// Fluent builder for DrasiLib instances
+/// The builder of a [`DrasiLib`] instance.
 pub use builder::DrasiLibBuilder;
 
-/// Fluent builder for query configurations
+/// The builder of a [`QueryConfig`].
 pub use builder::Query;
 
-/// Async helper to wait for a component to reach a target status without polling.
+/// Waits for a component to reach a status, without polling.
 pub use component_graph::{wait_for_status_by_id, wait_for_status_by_name};
-/// Read-only component inspection types derived from ComputationGraph
+/// Read-only component inspection types derived from the graph's registry publications.
 pub use component_graph::{
     ComponentGraphView, ComponentNode, GraphEdge, GraphSnapshot, RelationshipKind,
 };

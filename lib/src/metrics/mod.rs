@@ -15,7 +15,7 @@
 //! Query output and progress metric snapshots.
 //!
 //! Provides lock-free atomic metric counters:
-//! - [`QueryOutputMetrics`](crate::metrics::QueryOutputMetrics) — per-query outbox, sequence, snapshot health
+//! - [`QueryOutputMetrics`] — per-query outbox, sequence, snapshot health
 //!
 //! All structs use `Arc` sharing and `std::sync::atomic` for thread-safe,
 //! lock-free updates. Each provides a `.snapshot()` method returning a plain

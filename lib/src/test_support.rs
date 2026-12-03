@@ -1,10 +1,10 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Deterministic physical eligibility clocks for ordinary managed queries.
+//! Deterministic physical eligibility clocks for builder-declared queries.
 //!
 //! Enable `drasi-lib/test-support` and attach a control with
-//! [`crate::DrasiLibBuilder::with_query_test_control`]. Drains use the existing
+//! [`crate::DrasiLibBuilder::with_query_test_control_by_name`]. Drains use the existing
 //! query evaluator, transaction owner and output handoff, without source events,
 //! a replacement runtime or changes to logical query time.
 //!

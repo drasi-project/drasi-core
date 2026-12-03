@@ -209,7 +209,7 @@ pub(super) struct CheckpointRecord {
     pub(super) checkpoint: ConsumerCheckpoint,
 }
 
-/// Consumer progress kept in a computation index provider (for example
+/// Consumer progress kept in an index provider (for example
 /// `drasi.rocksdb/indexes`) in its own `consumer-progress.<graph>` scope.
 ///
 /// Every checkpoint commit and producer-sequence allocation is one serialized,

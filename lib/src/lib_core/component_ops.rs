@@ -12,16 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Generic component operations for source, query, and reaction managers.
+//! Component name resolution and error conversion for the per-kind operations.
 //!
-//! This module provides helper functions for converting internal `anyhow::Error` results
-//! to structured `DrasiError` variants at the public API boundary.
-//!
-//! # Error Conversion Pattern
-//!
-//! Internal manager code uses `anyhow::Result<T>` for flexibility. At the public API
-//! boundary (in `lib_core_ops/*.rs`), these are converted to `DrasiError` variants
-//! using the helpers in this module.
+//! Internal runtime code uses `anyhow::Result<T>`. At the public API boundary
+//! (`lib_core/ops/*.rs`), the helpers here convert those errors to
+//! `DrasiError` variants, keeping the original cause.
 
 use crate::{
     error::DrasiError,
@@ -86,22 +81,10 @@ impl crate::graph::runtime::Runtime {
 // Error mapping functions
 // ============================================================================
 
-/// Maps `anyhow::Error` from manager operations to `DrasiError`.
+/// Converts a runtime result into a public one, classifying a failure as
+/// [`DrasiError::OperationFailed`] for this component and operation.
 ///
-/// This function converts internal errors to structured `DrasiError` variants
-/// at the public API boundary. It retains the cause with an `OperationFailed`
-/// classification containing the component and operation.
-///
-/// # Arguments
-///
-/// * `result` - The result from a manager operation
-/// * `component_type` - The type of component ("source", "query", "reaction")
-/// * `component_id` - The ID of the component
-/// * `operation` - The operation being performed ("start", "stop", "delete")
-///
-/// # Returns
-///
-/// Returns the original value on success, or a structured `DrasiError` on failure.
+/// The original error is kept as the cause.
 pub fn map_component_error<T>(
     result: AnyhowResult<T>,
     component_type: &str,

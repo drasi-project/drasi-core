@@ -16,23 +16,37 @@ use crate::error::OperationSubject;
 use crate::graph::{ComponentBatch, GraphInfo};
 use crate::{ComponentId, ComponentName, DrasiError, DrasiLib, Result};
 
-/// Descriptive user configuration, excluding generated ordinary-query infrastructure.
-/// The existing source/query/reaction representation is retained under `instance`.
-/// Captured object properties do not imply reconstructibility. Factory
+/// A descriptive snapshot of an instance's user configuration, returned by
+/// [`DrasiLib::snapshot_graph_configuration`].
+///
+/// It excludes the helper components the instance generates for declared
+/// queries. Captured object properties do not imply reconstructibility. Factory
 /// definitions and resource recipes can be checked and exported separately with
 /// [`crate::graph::GraphConfigurationSnapshot::reconstructible_topology`].
 /// Configurations may contain secrets and must be stored as privileged data.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InstanceConfigurationSnapshot {
+    /// The snapshot format version (currently 2).
     pub version: u32,
+    /// The sources, queries and reactions, as in
+    /// [`DrasiLib::snapshot_configuration`].
     pub instance: crate::ConfigurationSnapshot,
+    /// The other graph components and the resources they use, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graph_components: Option<crate::graph::GraphConfigurationSnapshot>,
 }
 
 impl DrasiLib {
-    /// Resolve a current name without interpreting UUID-shaped names as IDs.
+    /// Returns a handle to the component with this name.
+    ///
+    /// A UUID-shaped name is still a name, never an ID. The handle is bound
+    /// to the component's current generation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized, no component has
+    /// this name, or the component was replaced while it was resolved.
     pub fn component_by_name(&self, name: &ComponentName) -> Result<crate::graph::ComponentHandle> {
         let handle = self
             .graph_control()?
@@ -49,7 +63,15 @@ impl DrasiLib {
             .map_err(Into::into)
     }
 
-    /// Rename graph-owned metadata through the configuration owner without changing identity.
+    /// Renames the component with this UUID; its identity does not change.
+    ///
+    /// The rename goes through the configuration owner, so it is stored with
+    /// the desired configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if no component has this UUID, the new name is taken,
+    /// or the configuration store refuses the change.
     pub async fn rename_component_by_id(
         &self,
         id: &ComponentId,
@@ -61,7 +83,18 @@ impl DrasiLib {
             .map_err(Into::into)
     }
 
-    /// Accept one factory definition, then construct it with its assigned UUID.
+    /// Accepts one factory definition and returns a handle to the declared component.
+    ///
+    /// The definition is accepted into the desired configuration first and
+    /// assigned its UUID; then the registered factory constructs it. The call
+    /// returns once the component is declared in the graph, not when it is
+    /// constructed or running.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized, the definition is
+    /// refused (for example an unknown factory kind or a taken name), or the
+    /// configuration store fails.
     pub async fn create_component(
         &self,
         definition: crate::management::ComponentDefinition,
@@ -89,8 +122,17 @@ impl DrasiLib {
         self.component_by_id(&id)
     }
 
-    /// Accept factory declarations with scoped UUID allocation. The callback
-    /// prepares metadata only; eager component objects are rejected.
+    /// Accepts a batch of factory declarations whose UUIDs the callback allocates.
+    ///
+    /// The callback prepares metadata and deferred factories only; already
+    /// constructed component objects are rejected. The batch is process-local:
+    /// for reconstructible definitions use
+    /// [`create_managed_components`](Self::create_managed_components).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized, the callback
+    /// fails, or the batch is refused.
     pub async fn create_components(
         &self,
         construct: impl FnOnce(&mut crate::graph::ComponentIds) -> crate::graph::GraphResult<ComponentBatch>
@@ -108,10 +150,17 @@ impl DrasiLib {
             .map_err(Into::into)
     }
 
-    /// Snapshot declared query and graph component configuration without pausing
-    /// processing. Concurrent reconfiguration is detected and retried; status
-    /// updates do not invalidate the captured configuration. Unresolved
-    /// configuration changes report an error rather than returning mixed state.
+    /// Captures the declared query and graph component configuration without
+    /// pausing processing.
+    ///
+    /// Concurrent reconfiguration is detected and the capture retried; status
+    /// updates do not invalidate the captured configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::InvalidState`] if the instance is not initialized
+    /// or the configuration kept changing during three attempts (it never
+    /// returns mixed state), or an error if the graph state cannot be read.
     pub async fn snapshot_graph_configuration(&self) -> Result<InstanceConfigurationSnapshot> {
         use crate::graph::GraphSelection;
         use std::collections::BTreeSet;
@@ -223,7 +272,15 @@ impl DrasiLib {
         ))
     }
 
-    /// Access the instance controller for explicit port connections and inspection.
+    /// Returns the control handle of the instance's graph.
+    ///
+    /// Use it for explicit port connections, lifecycle commands on selected
+    /// components and inspection.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or the graph is no
+    /// longer available.
     pub fn graph_control(&self) -> Result<crate::graph::GraphControl> {
         self.state_guard.require_initialized()?;
         self.graph_runtime
@@ -231,12 +288,23 @@ impl DrasiLib {
             .map_err(DrasiError::from)
     }
 
-    /// Generic discovery and reading of the optional snapshot/replay providers
-    /// that source, query and transformer outputs actually registered.
+    /// Returns the catalogue of the snapshot and replay readers that source,
+    /// query and transformer outputs registered.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`graph_control`](Self::graph_control).
     pub fn output_catalogue(&self) -> Result<crate::graph::OutputCatalogue> {
         Ok(crate::graph::OutputCatalogue::new(self.graph_control()?))
     }
 
+    /// Returns a handle to the component with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::InvalidState`] if the instance is not initialized,
+    /// or an [`OperationFailed`](DrasiError::OperationFailed) error if no
+    /// component has this UUID.
     pub fn component_by_id(&self, id: &ComponentId) -> Result<crate::graph::ComponentHandle> {
         self.state_guard.require_initialized()?;
         self.graph_runtime
@@ -253,9 +321,15 @@ impl DrasiLib {
             })
     }
 
-    /// Inspect the instance's single ComputationGraph and host-known shared
-    /// dependencies from one coherent publication. Private plugin internals
-    /// are not inferred.
+    /// Returns the inventory of the instance's graph and its host-known shared
+    /// dependencies, read from one coherent publication.
+    ///
+    /// Private plugin internals are not inferred.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or the inventory
+    /// cannot be read.
     pub async fn inspect_inventory(&self) -> Result<crate::graph::GraphInventory> {
         self.state_guard.require_initialized()?;
         self.graph_runtime
@@ -264,9 +338,17 @@ impl DrasiLib {
             .map_err(DrasiError::from)
     }
 
-    /// Inspect a query's internal graph, including its concrete index,
-    /// bootstrap and pipe resources. An unrealized query exposes its parent
-    /// declaration so its construction failure remains inspectable.
+    /// Returns an inspector over the internal graph of the query with this UUID.
+    ///
+    /// The graph includes the query's concrete index, bootstrap and pipe
+    /// resources. An unrealized query exposes its declaration so its
+    /// construction failure remains inspectable.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized, or an
+    /// [`OperationFailed`](DrasiError::OperationFailed) error if no query has
+    /// this UUID.
     pub async fn inspect_query_graph_by_id(
         &self,
         id: &ComponentId,
@@ -286,6 +368,13 @@ impl DrasiLib {
             })
     }
 
+    /// Returns an inspector over the internal graph of the query with this name.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`] if no query has this name, and
+    /// otherwise the errors of
+    /// [`inspect_query_graph_by_id`](Self::inspect_query_graph_by_id).
     pub async fn inspect_query_graph_by_name(
         &self,
         name: &ComponentName,
@@ -294,8 +383,18 @@ impl DrasiLib {
         self.inspect_query_graph_by_id(&id).await
     }
 
-    /// Add an owned component or factory declaration using the same node-first
-    /// controller used by ordinary source, query and reaction additions.
+    /// Adds one component (an owned object or a factory declaration) and
+    /// returns its handle once it is declared.
+    ///
+    /// The addition goes through the same acceptance path as
+    /// [`add_components`](Self::add_components). A caller-chosen UUID requires
+    /// [`allow_external_component_ids`](Self::allow_external_component_ids).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or the addition is
+    /// refused (for example a taken name, an external UUID without opt-in, or
+    /// an invalid connection).
     pub async fn add_component(
         &self,
         addition: crate::graph::ComponentAddition,
@@ -317,6 +416,11 @@ impl DrasiLib {
         self.component_by_id(&id)
     }
 
+    /// Adds an in-process transformer with this name and returns its handle.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`add_component`](Self::add_component).
     pub async fn add_transformer_with_handle(
         &self,
         name: crate::graph::ComponentName,
@@ -329,6 +433,11 @@ impl DrasiLib {
         .await
     }
 
+    /// Adds an in-process transformer with this name.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`add_component`](Self::add_component).
     pub async fn add_transformer(
         &self,
         name: crate::graph::ComponentName,
@@ -338,8 +447,16 @@ impl DrasiLib {
         Ok(())
     }
 
-    /// Register the query plugin used by subsequent ordinary query declarations.
-    /// The selected implementation cannot be replaced underneath existing queries.
+    /// Registers the query factory used by later query declarations.
+    ///
+    /// The factory is the query plugin's authoring factory. Once selected, the
+    /// implementation cannot be replaced underneath existing queries.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::InvalidState`] after shutdown, or
+    /// [`DrasiError::InvalidConfig`] if the factory does not support query
+    /// authoring or would replace the implementation existing queries use.
     pub fn register_query_factory(
         &self,
         factory: std::sync::Arc<dyn crate::graph::ComponentFactory>,
@@ -354,12 +471,22 @@ impl DrasiLib {
             .map_err(|error| DrasiError::invalid_config(error.to_string()).with_cause(error))
     }
 
+    /// Returns the implementation identity of the registered query factory, if any.
     pub fn query_factory_implementation(&self) -> Option<crate::graph::ImplementationIdentity> {
         self.graph_runtime
             .query_factory()
             .map(|factory| factory.descriptor().implementation.clone())
     }
 
+    /// Returns a builder for a query pipeline in the instance's graph.
+    ///
+    /// The builder uses the instance's index providers, default recovery
+    /// policy, queue capacities and registered query factory.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::InvalidState`] if the instance is not initialized,
+    /// or [`DrasiError::InvalidConfig`] if the builder cannot be created.
     pub fn pipeline(&self) -> Result<crate::graph::PipelineBuilder> {
         self.state_guard.require_initialized()?;
         crate::graph::PipelineBuilder::new(
@@ -409,14 +536,25 @@ impl DrasiLib {
         }
         Ok(())
     }
+    /// Returns an inspector over the instance's graph.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`graph_control`](Self::graph_control).
     pub fn inspect_graph(&self) -> Result<crate::graph::GraphInspector> {
         Ok(self.graph_control()?.inspector())
     }
-    /// Read and subscribe to the instance's component log registry.
+    /// Subscribes to the captured logs of the component with this UUID.
     ///
-    /// Pass the component's [`crate::graph::ComponentSemanticKind`], or a
-    /// [`crate::graph::ComponentRole`] whose kind it is. A kind other than the
-    /// component's is rejected.
+    /// Returns the retained log history (oldest first) and a broadcast
+    /// receiver for later messages. Pass the component's
+    /// [`crate::graph::ComponentSemanticKind`], or a
+    /// [`crate::graph::ComponentRole`] whose kind it is.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if no component has this UUID, or
+    /// [`DrasiError::InvalidConfig`] if the kind is not the component's.
     pub async fn subscribe_component_logs_by_id(
         &self,
         semantic_kind: impl Into<crate::graph::ComponentSemanticKind>,
@@ -441,6 +579,13 @@ impl DrasiLib {
         Ok(self.log_registry.subscribe_by_key(&key).await)
     }
 
+    /// Subscribes to the captured logs of the component with this name.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`] if no component has this name,
+    /// and otherwise the errors of
+    /// [`subscribe_component_logs_by_id`](Self::subscribe_component_logs_by_id).
     pub async fn subscribe_component_logs_by_name(
         &self,
         semantic_kind: impl Into<crate::graph::ComponentSemanticKind>,
@@ -453,13 +598,30 @@ impl DrasiLib {
         self.subscribe_component_logs_by_id(semantic_kind, &id)
             .await
     }
+    /// Returns summary information about the instance's graph.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or its graph is not
+    /// available.
     pub async fn graph_info(&self) -> Result<GraphInfo> {
         self.state_guard.require_initialized()?;
         Ok(self.instance_graph.get().await?.info())
     }
 
-    /// Add a batch to the instance graph, retaining failed declarations and
-    /// exposing construction and activation outcomes in the returned report.
+    /// Adds a batch of components and their connections to the instance's graph.
+    ///
+    /// The batch is accepted as a whole; failed declarations are retained and
+    /// their construction and activation outcomes are reported on the
+    /// components. The receipt means accepted, not ready. Already constructed
+    /// objects are process-local and are not reconstructible from the stored
+    /// configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or the batch is
+    /// refused (for example a taken name, an external UUID without opt-in, or
+    /// an invalid connection).
     pub async fn add_components(
         &self,
         batch: ComponentBatch,

@@ -160,9 +160,18 @@ impl GraphInspector {
     }
 }
 
+/// A resource that gives components read access to the graph's inspector.
 pub struct GraphInspectionResource(pub GraphInspector);
 
-/// A graph-as-data source over coherent computation state publications. It
+/// A state's name in the topology projection: the type's own serialized form,
+/// never its `Debug` text.
+fn state_name(value: impl serde::Serialize) -> serde_json::Value {
+    serde_json::to_value(value).unwrap_or(serde_json::Value::Null)
+}
+
+/// A source that publishes the graph's own topology as graph data.
+///
+/// It reads coherent graph state publications and
 /// converges to the latest state; callers needing every transition use history().
 /// Raw configuration, secrets, failure messages and handles are not emitted.
 /// Component `kind` is the semantic category; `role` remains its execution role.
@@ -181,18 +190,12 @@ pub struct GraphInspectionResource(pub GraphInspector);
 /// or binding guarantees. Current peer-readiness flags are not in these snapshots.
 /// Existing `FLOWS_TO` relations summarize pipes, not additional delivery
 /// paths. Unbound pipes retain their endpoints even when a component is absent;
-/// endpoint links are emitted only for present components. Legacy unbound
-/// `Relationship` nodes remain available as compatibility summaries.
+/// endpoint links are emitted only for present components. Unbound
+/// `Relationship` nodes remain available as summaries.
 /// `CONTROL_CONNECTION` links describe control-only host wiring and never create
 /// pipe nodes. `USES_RESOURCE` includes factory and attached-provider dependencies.
 /// `DEPENDS_ON_DATA` normalizes consumer -> pipe -> producer dependencies; these
 /// links describe the existing path, not another delivery or activation policy.
-/// A state's name in the topology projection: the type's own serialized form,
-/// never its `Debug` text.
-fn state_name(value: impl serde::Serialize) -> serde_json::Value {
-    serde_json::to_value(value).unwrap_or(serde_json::Value::Null)
-}
-
 pub struct TopologySource {
     descriptor: ComponentDescriptor,
     stream: StreamId,

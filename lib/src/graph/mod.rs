@@ -32,7 +32,6 @@
 //! immutable context entries. [`ChangeEnvelope::append_annotation`] extends only
 //! that envelope's history. Clones share the event and existing annotations;
 //! [`ChangeEnvelope::derive`] creates a new event without changing its input.
-//! [`Envelope`] remains a compatibility name for the same envelope type.
 //!
 //! Records contain immutable, schema-defined bytes. A [`RecordValidator`] must
 //! check their encoding, domain constraints, and embedded identity where applicable.
@@ -42,7 +41,7 @@
 //! of their validators and capability declarations.
 //!
 //! Records/envelopes do not implement automatic serialization. [`EnvelopeCodec`]
-//! explicitly encodes versioned computation storage and validates registered
+//! explicitly encodes versioned graph storage and validates registered
 //! schemas when decoding. Record payload encoding is schema-specific, not a
 //! Drasi wire standard. [`GraphChangeCodec`] and [`QueryChangeCodec`] preserve
 //! typed graph/query boundaries. The embedding host remains responsible for
@@ -71,8 +70,8 @@
 //! considered before producers, but activation is independent unless a relationship
 //! explicitly requires a running dependency. Every eligible component is attempted.
 //! Each top-level node runs in an independently scheduled, graph-owned Tokio
-//! task. Mutable operations on one instance remain serialized. A multithreaded
-//! runtime can run native CPU work in parallel; a current-thread runtime provides
+//! task. Mutable operations on one instance remain serialized. A multi-thread
+//! runtime can run CPU work in parallel; a current-thread runtime provides
 //! concurrency only. Cancellation is cooperative, not native fault isolation.
 //! Dropping the controller retains task joins and cleanup ownership on the graph.
 //!

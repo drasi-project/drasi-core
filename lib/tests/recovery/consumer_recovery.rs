@@ -865,7 +865,7 @@ async fn snapshot_support_is_absent_by_default_and_a_wrapped_unsupported_snapsho
     assert!(reaction.snapshot_consumer(&port).is_none());
 }
 
-/// Consumer progress in a persistent computation index provider: the durable
+/// Consumer progress in a persistent index provider: the durable
 /// `CheckpointedReaction` store that replaces the state-store wrapper.
 mod index_progress {
     use super::*;

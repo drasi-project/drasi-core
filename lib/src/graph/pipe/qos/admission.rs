@@ -340,8 +340,10 @@ impl QosChannel {
         })
     }
 
-    /// Retiring never drops pending subscriber obligations. Previously returned
-    /// tokens stay invalid even if the producer UUID is subsequently reused.
+    /// Retires a producer session.
+    ///
+    /// Retiring never drops pending subscriber obligations. Tokens returned
+    /// before retirement stay invalid even if the producer UUID is reused later.
     pub async fn retire_producer(&self, session: &ProducerSession) -> Result<(), PipeError> {
         let mut state = self.state.lock().await;
         self.check()?;

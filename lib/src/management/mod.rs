@@ -1,9 +1,22 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Instance configuration management. Every instance has a configuration store;
-//! the default is private in-memory storage. Factories, resource resolution and
-//! durable storage are supplied by the embedding host; plugin loading remains external.
+//! Desired-configuration management and the host-supplied storage contracts.
+//!
+//! Every initialized [`crate::DrasiLib`] has a configuration owner that keeps
+//! the accepted desired configuration ([`DesiredInstance`]) in a
+//! [`ConfigurationStore`]; the default is the instance's private memory store.
+//! Changes are accepted with an expected revision and an idempotency request
+//! ID, and return an [`AcceptanceReceipt`]: accepted, not ready. The graph
+//! then reconciles towards the accepted configuration;
+//! [`crate::DrasiLib::management_status`] reports how far it got.
+//!
+//! The embedding host supplies the component factories
+//! ([`crate::DrasiLibBuilder::with_component_factories`]), resource resolution
+//! ([`ManagementResourceResolver`],
+//! [`crate::DrasiLibBuilder::with_management_resources`]) and durable storage
+//! ([`crate::DrasiLibBuilder::with_configuration_store`]); plugin loading
+//! stays outside DrasiLib.
 
 mod store;
 pub use store::{
@@ -38,28 +51,39 @@ use crate::graph::{
     LifecyclePolicy, PortId, ResourceHandle, ResourceId, ResourceSpecification, StreamId,
 };
 
-/// Reconstructible authoring input. Identity assignment occurs inside management
-/// and commits with the existing request receipt before any factory executes.
+/// A reconstructible component definition: a factory kind and its configuration.
+///
+/// Management assigns the UUID and commits it with the request receipt
+/// before any factory runs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ComponentDefinition {
+    /// The component's case-sensitive name, unique in the instance.
     pub name: ComponentName,
+    /// A caller-chosen UUID; accepted only when the instance allows external
+    /// component IDs. `None` lets management assign one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<ComponentId>,
+    /// The factory kind and version that constructs the component.
     pub implementation: ImplementationIdentity,
+    /// The factory's configuration, validated by the factory.
     pub configuration: serde_json::Value,
+    /// The resources bound to each named dependency the factory declares.
     #[serde(default)]
     pub dependencies: BTreeMap<Arc<str>, Vec<ResourceId>>,
+    /// The output stream bound to each output port; ports not listed get
+    /// generated streams.
     #[serde(default)]
     pub streams: BTreeMap<PortId, StreamId>,
+    /// Whether the component starts automatically.
     #[serde(default)]
     pub lifecycle: LifecyclePolicy,
 }
 
 /// The stored format of [`DesiredInstance`] this release reads and writes.
 ///
-/// Version 3 removed the legacy source and reaction records. Configuration
-/// written in an earlier format is refused, not migrated.
+/// Earlier formats, which held separate source and reaction records, are
+/// refused, not migrated.
 pub const DESIRED_INSTANCE_VERSION: u32 = 3;
 
 /// A stored desired configuration uses a format this release does not read.
@@ -82,7 +106,9 @@ pub struct UnsupportedDesiredInstanceVersion {
 /// record in another format fails with [`UnsupportedDesiredInstanceVersion`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DesiredInstance {
+    /// The stored format version; always [`DESIRED_INSTANCE_VERSION`].
     pub version: u32,
+    /// The desired components, resources and connections.
     pub topology: DesiredTopology,
     /// Query recipes, including pending and failed declarations. The registered
     /// query factory compiles them; they are not snapshots of constructed queries.
@@ -195,16 +221,25 @@ impl From<DesiredTopology> for DesiredInstance {
 }
 
 impl DesiredInstance {
-    /// Validate reconstructibility and canonicalize declaration ordering without
-    /// invoking factories or providers. Hosts seeding a configuration store must
-    /// use the same form as ordinary desired-state acceptance.
+    /// Validates reconstructibility and canonicalizes declaration ordering
+    /// without invoking factories or providers.
+    ///
+    /// Hosts seeding a configuration store must store this form, the one
+    /// desired-state acceptance stores.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::DrasiError::InvalidConfig`] if the configuration is
+    /// not reconstructible or inconsistent.
     pub fn normalized(self) -> crate::error::Result<Self> {
         runtime::normalize(self).map_err(crate::DrasiError::invalid_config_cause)
     }
 }
 
-/// Resolve a persisted provider recipe. Implementations retain loading, secret
-/// and backend-specific policy outside drasi-lib. Successful resources transfer
+/// Resolves persisted resource recipes into resource handles for the graph.
+///
+/// Implementations keep plugin loading, secret and backend-specific policy
+/// outside DrasiLib. Successful resources transfer
 /// the declared cleanup ownership to the graph. Replacements are constructed
 /// only after the graph releases the prior owner. Resolution is cancellation-safe
 /// and bounded by the instance's resource-construction deadline (30 seconds by
@@ -212,7 +247,7 @@ impl DesiredInstance {
 /// released if the resolver fails or its future is dropped.
 #[async_trait]
 pub trait ManagementResourceResolver: Send + Sync {
-    /// Assess an explicit provider recipe change that replaces live users.
+    /// Assesses an explicit provider recipe change that replaces live users.
     ///
     /// This is the provider owner's pure configuration assessment, not permission
     /// from its consumers. Both topologies include the provider's prerequisites.
@@ -220,6 +255,10 @@ pub trait ManagementResourceResolver: Send + Sync {
     /// retires old users and ownership before constructing the accepted target.
     /// Borrowed providers cannot be updated through this contract. The separate
     /// `validate_transition` recovery-domain policy still applies.
+    ///
+    /// # Errors
+    ///
+    /// The default implementation refuses every update.
     fn plan_update(
         &self,
         resource: &ResourceId,
@@ -229,10 +268,12 @@ pub trait ManagementResourceResolver: Send + Sync {
         anyhow::bail!("resource {resource} owner does not support live recipe updates")
     }
 
-    /// Pure pre-acceptance validation, including when old resources could not be
-    /// reconstructed. Resolvers offering persistent processing services must
-    /// protect their recovery domains; wrappers must forward this policy.
-    /// Never assume that a missing live handle means storage is empty.
+    /// Validates a desired-topology change before it is accepted.
+    ///
+    /// It runs also when old resources could not be reconstructed. Resolvers
+    /// offering persistent processing services must protect their recovery
+    /// domains; wrappers must forward this policy. Never assume that a missing
+    /// live handle means storage is empty. The default accepts every change.
     fn validate_transition(
         &self,
         _previous: &DesiredTopology,
@@ -241,6 +282,8 @@ pub trait ManagementResourceResolver: Send + Sync {
         Ok(())
     }
 
+    /// Constructs the resource for `specification` from its persisted
+    /// `configuration` recipe.
     async fn resolve(
         &self,
         instance_id: &str,
@@ -249,6 +292,11 @@ pub trait ManagementResourceResolver: Send + Sync {
         configuration: &serde_json::Value,
     ) -> anyhow::Result<ResourceHandle>;
 
+    /// Constructs a resource that depends on other resources.
+    ///
+    /// `dependencies` holds the handles of the resource's declared
+    /// prerequisites. The default delegates to [`Self::resolve`] when there are
+    /// none and fails otherwise.
     async fn resolve_with_dependencies(
         &self,
         instance_id: &str,
@@ -266,7 +314,9 @@ pub trait ManagementResourceResolver: Send + Sync {
     }
 }
 
-/// Bind a recipe without acquiring its storage. The graph constructs it after
+/// Returns a resource constructor that resolves a recipe through `resolver` later.
+///
+/// Nothing is acquired now: the graph constructs the resource after its
 /// dependencies exist and previous owners have completed cleanup.
 pub fn resource_constructor(
     resolver: Arc<dyn ManagementResourceResolver>,
@@ -284,6 +334,8 @@ pub fn resource_constructor(
     })
 }
 
+/// The default resource resolver: it resolves nothing, so a definition that
+/// needs a resource fails to construct.
 #[derive(Default)]
 pub struct NoManagementResources;
 
@@ -370,11 +422,18 @@ pub struct ComponentRemoval {
 }
 
 impl crate::DrasiLib {
-    /// Remove a source, query or reaction by UUID through the configuration owner
-    /// and wait until it has stopped and, when requested, its data is erased.
+    /// Removes a source, query or reaction by UUID through the configuration owner
+    /// and waits until it has stopped and, when requested, its data is erased.
     ///
     /// Components that other components depend on are rejected. Retries with the
     /// same [`ComponentRemoval::request_id`] are safe after success or failure.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized, no source, query
+    /// or reaction has this UUID, other components depend on it, the expected
+    /// revision is stale, the request ID was used for another operation, or
+    /// stopping or erasing fails.
     pub async fn remove_component(
         &self,
         id: &ComponentId,
@@ -387,8 +446,18 @@ impl crate::DrasiLib {
             .map_err(Into::into)
     }
 
-    /// Accept updates and new ID-omitting definitions through one atomic request.
-    /// A matching retry returns all original assignments without recreating members.
+    /// Accepts component updates and new definitions in one atomic request.
+    ///
+    /// New definitions omit their UUIDs; management assigns them. A retry with
+    /// the same request ID and request returns the original assignments
+    /// without recreating members.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `expected_revision` is not the current revision,
+    /// the request ID was used for a different request, a definition or
+    /// update is refused, or the configuration store fails. See
+    /// [`ManagementError`] for the typed causes.
     pub async fn apply_configuration(
         &self,
         expected_revision: u64,
@@ -401,9 +470,16 @@ impl crate::DrasiLib {
             .map_err(Into::into)
     }
 
-    /// Build and accept a complete recipe batch with scoped UUID allocation.
-    /// This callback prepares definitions only: component/resource constructors run
-    /// after acceptance. Retries replay the stored allocator transcript.
+    /// Accepts a reconstructible recipe batch whose UUIDs the callback allocates.
+    ///
+    /// The callback prepares definitions only: component and resource
+    /// constructors run after acceptance. Retries with the same request ID
+    /// replay the stored allocation, so they get the same UUIDs.
+    ///
+    /// # Errors
+    ///
+    /// As for [`apply_configuration`](Self::apply_configuration); also when the
+    /// callback fails.
     pub async fn create_managed_components(
         &self,
         expected_revision: u64,
@@ -422,8 +498,14 @@ impl crate::DrasiLib {
             .map_err(Into::into)
     }
 
-    /// Assign and accept a query recipe before construction. Retry the same
-    /// request ID and original input to recover its original UUID/receipt.
+    /// Accepts a query declaration and assigns its UUID before construction.
+    ///
+    /// Retry with the same request ID and input to recover the original UUID
+    /// and receipt.
+    ///
+    /// # Errors
+    ///
+    /// As for [`apply_configuration`](Self::apply_configuration).
     pub async fn create_managed_query(
         &self,
         expected_revision: u64,
@@ -436,9 +518,15 @@ impl crate::DrasiLib {
             .map_err(Into::into)
     }
 
-    /// Allocate and durably accept one reconstructible component. Reusing the
-    /// request ID and identical input returns the same assigned UUID even after
-    /// deletion; it never readmits the removed object.
+    /// Accepts one reconstructible component definition and assigns its UUID.
+    ///
+    /// Reusing the request ID with identical input returns the same assigned
+    /// UUID, also after the component was removed; it never readmits the
+    /// removed component.
+    ///
+    /// # Errors
+    ///
+    /// As for [`apply_configuration`](Self::apply_configuration).
     pub async fn create_managed_component(
         &self,
         expected_revision: u64,
@@ -451,12 +539,14 @@ impl crate::DrasiLib {
             .map_err(Into::into)
     }
 
-    /// Whether this instance has initialized its configuration owner.
+    /// Returns whether this instance has initialized its configuration owner.
+    ///
+    /// Every built instance has one.
     pub fn has_managed_configuration(&self) -> bool {
         self.management.get().is_some()
     }
 
-    /// Whether accepted configuration is backed by an external durable store.
+    /// Returns whether accepted configuration is kept in an external durable store.
     pub fn configuration_is_persistent(&self) -> bool {
         self.management.get().is_some_and(Management::persistent)
     }
@@ -467,9 +557,18 @@ impl crate::DrasiLib {
             ))
     }
 
-    /// Durably accept managed component definitions before construction. The
-    /// receipt means accepted, not ready. Call reconcile_desired_state to wait
-    /// for a pass and inspect individual creation/activation failures.
+    /// Replaces the whole desired configuration with `desired`.
+    ///
+    /// The configuration is stored before anything is constructed. The
+    /// receipt means accepted, not ready: call
+    /// [`reconcile_desired_state`](Self::reconcile_desired_state) to wait for a
+    /// pass and inspect individual creation and activation failures.
+    ///
+    /// # Errors
+    ///
+    /// As for [`apply_configuration`](Self::apply_configuration); also when
+    /// `desired` is not reconstructible or a resource resolver refuses the
+    /// transition.
     pub async fn apply_desired_state(
         &self,
         expected_revision: u64,
@@ -482,22 +581,53 @@ impl crate::DrasiLib {
             .map_err(Into::into)
     }
 
-    /// Privileged: definitions may contain literal credentials or secret refs.
-    /// Returns an error while an ambiguous commit cannot be confirmed by the
-    /// store; reconciliation reloads authoritative state before applying it.
+    /// Returns the committed desired configuration.
+    ///
+    /// Treat the result as privileged: definitions may contain literal
+    /// credentials or secret references.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error while the store cannot confirm an ambiguous commit;
+    /// reconciliation reloads the authoritative state before applying it.
     pub fn desired_configuration(&self) -> crate::Result<CommittedConfiguration> {
         self.management()?.configuration().map_err(Into::into)
     }
 
+    /// Returns the current management status: the accepted revision and how far
+    /// the graph has applied it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or its configuration
+    /// owner has closed.
     pub async fn management_status(&self) -> crate::Result<ManagementStatus> {
         self.management()?.status().await.map_err(Into::into)
     }
 
+    /// Runs a reconciliation pass towards the accepted configuration and
+    /// returns the resulting status.
+    ///
+    /// Inspect [`ManagementStatus::converged`] and the components' own status
+    /// for creation and activation failures; they are not errors of this call.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized, its configuration
+    /// owner has closed, or the pass could not run.
     pub async fn reconcile_desired_state(&self) -> crate::Result<ManagementStatus> {
         self.management()?.reconcile().await.map_err(Into::into)
     }
 
-    /// Supply a factory to existing declarations and retain it for reconciliation.
+    /// Registers a component factory for existing and later declarations.
+    ///
+    /// Declarations waiting for this factory kind resume; the factory is kept
+    /// for later reconciliation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or the factory
+    /// conflicts with a registered one.
     pub async fn register_component_factory(
         &self,
         factory: Arc<dyn crate::graph::ComponentFactory>,
@@ -513,6 +643,11 @@ impl crate::DrasiLib {
         }
     }
 
+    /// Returns the stored receipt of the request with this ID, if any.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the ID is invalid or the store cannot be read.
     pub async fn configuration_receipt(
         &self,
         request_id: impl Into<String>,
@@ -523,8 +658,14 @@ impl crate::DrasiLib {
             .map_err(Into::into)
     }
 
-    /// Generate an ID for a new configuration operation. Reuse the same ID for
-    /// retries. Opt-in expiry stores may expire a full previous batch here.
+    /// Returns a fresh request ID for a new configuration operation.
+    ///
+    /// Reuse the same ID for retries of that operation. A store with opt-in
+    /// receipt expiry may expire older receipts here.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the configuration store fails.
     pub async fn new_configuration_request_id(&self) -> crate::Result<String> {
         self.management()?
             .new_request_id()
@@ -532,6 +673,15 @@ impl crate::DrasiLib {
             .map_err(Into::into)
     }
 
+    /// Lists the summaries of stored configuration snapshots.
+    ///
+    /// Returns at most `limit` entries after the name `after`, in the store's
+    /// order; `after` is the last name of the previous page, not a consistent
+    /// view across calls.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `after` is not a valid name or the store fails.
     pub async fn list_configuration_snapshots(
         &self,
         after: Option<String>,
@@ -543,6 +693,14 @@ impl crate::DrasiLib {
             .map_err(Into::into)
     }
 
+    /// Deletes the stored configuration snapshot with this name.
+    ///
+    /// Returns whether a snapshot was deleted.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the name is invalid, `expected_revision` is not
+    /// the current revision, or the store fails.
     pub async fn delete_configuration_snapshot(
         &self,
         name: impl Into<String>,
@@ -554,8 +712,15 @@ impl crate::DrasiLib {
             .map_err(Into::into)
     }
 
-    /// Privileged, immutable committed configuration snapshot, including nodes
-    /// that have never constructed successfully. Does not snapshot runtime data.
+    /// Stores the committed configuration as an immutable named snapshot and
+    /// returns it.
+    ///
+    /// The snapshot includes components that have never constructed
+    /// successfully. It does not capture runtime data. Treat it as privileged.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the name is invalid or taken, or the store fails.
     pub async fn snapshot_desired_configuration(
         &self,
         name: impl Into<String>,
@@ -566,6 +731,11 @@ impl crate::DrasiLib {
             .map_err(Into::into)
     }
 
+    /// Returns the stored configuration snapshot with this name, if any.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the name is invalid or the store fails.
     pub async fn load_configuration_snapshot(
         &self,
         name: impl Into<String>,
@@ -576,6 +746,16 @@ impl crate::DrasiLib {
             .map_err(Into::into)
     }
 
+    /// Accepts the stored configuration snapshot with this name as the desired
+    /// configuration.
+    ///
+    /// Like [`apply_desired_state`](Self::apply_desired_state), the receipt
+    /// means accepted, not ready.
+    ///
+    /// # Errors
+    ///
+    /// As for [`apply_desired_state`](Self::apply_desired_state); also when no
+    /// snapshot has this name.
     pub async fn restore_configuration_snapshot(
         &self,
         name: impl Into<String>,

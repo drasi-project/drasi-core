@@ -78,8 +78,11 @@ use drasi_core::models::SourceMiddlewareConfig;
 /// ```no_run
 /// use drasi_lib::{DispatchMode, DrasiLib, Query};
 ///
-/// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+/// # async fn example(
+/// #     query_factory: std::sync::Arc<dyn drasi_lib::graph::ComponentFactory>,
+/// # ) -> Result<(), Box<dyn std::error::Error>> {
 /// let core = DrasiLib::builder()
+///     .with_query_factory(query_factory)
 ///     .with_query(
 ///         Query::cypher(drasi_lib::ComponentName::try_new("active_orders")?)
 ///             .query("MATCH (o:Order) WHERE o.status = 'active' RETURN o")
@@ -152,10 +155,10 @@ pub enum QueryLanguage {
     Gql,
 }
 
-/// Root configuration for drasi-lib
+/// The configuration of a DrasiLib instance: its settings and declared queries.
 ///
-/// `DrasiLibConfig` is the top-level configuration structure for DrasiLib.
-/// It defines server settings, queries, and storage backends.
+/// The builder produces it; [`crate::DrasiLib::current_config`] returns the
+/// current one.
 ///
 /// # Components
 ///
@@ -167,22 +170,24 @@ pub enum QueryLanguage {
 ///
 /// A typical configuration has these sections:
 ///
-/// 1. **id**: Unique server identifier (optional, defaults to UUID)
-/// 2. **priority_queue_capacity**: Default capacity for event queues (optional)
-/// 3. **dispatch_buffer_capacity**: Default capacity for dispatch buffers (optional)
-/// 4. **queries**: Continuous queries to process data
+/// 1. **id**: Unique instance identifier (optional; deserialization defaults to a
+///    random UUID, the builder to `drasi-lib`)
+/// 2. **priority_queue_capacity**: Default capacity of query input queues (optional)
+/// 3. **dispatch_buffer_capacity**: Default capacity of query result buffers (optional)
+/// 4. the timeouts, in seconds (optional)
+/// 5. **queries**: Continuous queries to process data
 ///
 /// # Capacity Settings
 ///
-/// - **priority_queue_capacity**: Default capacity for timestamp-ordered event queues in
-///   queries and reactions. Higher values support more out-of-order events but consume
-///   more memory. Default: 10000
+/// - **priority_queue_capacity**: Default capacity of each query's timestamp-ordered
+///   input queue. Higher values buffer more events but consume more memory.
+///   Default: 10000
 ///
-/// - **dispatch_buffer_capacity**: Default capacity for event dispatch channels between
-///   components (sources → queries, queries → reactions). Higher values improve throughput
-///   under load but consume more memory. Default: 1000
+/// - **dispatch_buffer_capacity**: Default capacity of each query's result dispatch
+///   buffer. Higher values improve throughput under load but consume more memory.
+///   Default: 1000
 ///
-/// Individual components can override these defaults by setting their own capacity values.
+/// Individual queries can override these defaults by setting their own capacity values.
 ///
 /// # Thread Safety
 ///
@@ -195,9 +200,12 @@ pub enum QueryLanguage {
 /// ```no_run
 /// use drasi_lib::{DrasiLib, Query};
 ///
-/// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+/// # async fn example(
+/// #     query_factory: std::sync::Arc<dyn drasi_lib::graph::ComponentFactory>,
+/// # ) -> Result<(), Box<dyn std::error::Error>> {
 /// let core = DrasiLib::builder()
 ///     .with_id("my-server")
+///     .with_query_factory(query_factory)
 ///     .with_query(
 ///         Query::cypher(drasi_lib::ComponentName::try_new("my-query")?)
 ///             .query("MATCH (n) RETURN n")
@@ -212,23 +220,21 @@ pub enum QueryLanguage {
 ///
 /// # Validation
 ///
-/// Call [`validate()`](DrasiLibConfig::validate) to check:
-/// - Unique query IDs
-/// - Valid storage backend references
-///
-/// Note: Source and reaction validation happens at runtime when instances are added.
+/// Call [`validate()`](DrasiLibConfig::validate) to check the timeouts, the
+/// uniqueness of query IDs and names, and each query's declarations.
+/// Components are validated when they are added.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DrasiLibConfig {
-    /// Unique identifier for this DrasiLib instance (defaults to UUID)
+    /// Unique identifier for this DrasiLib instance (deserialization defaults to a random UUID).
     #[serde(default = "default_id")]
     pub id: String,
     /// Permit caller-assigned UUIDs and preconstructed objects. Immutable after construction.
     #[serde(default, rename = "allowExternalComponentIds")]
     pub allow_external_component_ids: bool,
-    /// Default priority queue capacity for queries and reactions (default: 10000 if not specified)
+    /// Default input queue capacity of queries (default: 10000 if not specified).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority_queue_capacity: Option<usize>,
-    /// Default dispatch buffer capacity for sources and queries (default: 1000 if not specified)
+    /// Default result dispatch buffer capacity of queries (default: 1000 if not specified).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dispatch_buffer_capacity: Option<usize>,
     /// Per-component activation deadline in seconds (default: 300).
@@ -252,7 +258,7 @@ pub struct DrasiLibConfig {
     /// Coordinate a finite same-graph feedback drain before whole-graph stop.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub feedback_shutdown: bool,
-    /// Query configurations
+    /// Query declarations.
     #[serde(default)]
     pub queries: Vec<QueryConfig>,
 }
@@ -276,7 +282,7 @@ impl Default for DrasiLibConfig {
     }
 }
 
-/// Configuration for a continuous query
+/// The declaration of a continuous query.
 ///
 /// `QueryConfig` defines a continuous query that processes data changes from sources
 /// and emits incremental result updates. Queries subscribe to one or more sources and
@@ -750,18 +756,17 @@ impl ResolvedQueryConfig {
 }
 
 impl DrasiLibConfig {
-    /// Validate configuration consistency and references
+    /// Checks the configuration's consistency.
     ///
-    /// Performs comprehensive validation checks:
-    /// - Ensures all query IDs are unique
-    /// - Validates storage backend configurations
-    ///
-    /// Note: Source and reaction validation happens at runtime when instances are added,
-    /// since drasi-lib has no knowledge of specific plugin configurations.
+    /// It checks that every timeout is positive and representable, that query
+    /// IDs and names are unique, and each query's declarations (for example
+    /// a bootstrap provider requires enabled bootstrap). Components are
+    /// validated when they are added, since DrasiLib does not know plugin
+    /// configurations.
     ///
     /// # Errors
     ///
-    /// Returns error if validation fails with a description of the problem.
+    /// Returns [`crate::DrasiError::InvalidConfig`] describing the first problem.
     pub fn validate(&self) -> crate::error::Result<()> {
         self.check()
             .map_err(crate::DrasiError::invalid_config_cause)

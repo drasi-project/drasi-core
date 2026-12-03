@@ -12,10 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Query management operations for DrasiLib
-//!
-//! This module provides all query-related operations including creating, removing,
-//! starting, and stopping queries.
+//! Query operations of [`DrasiLib`]: declaring, updating, removing, starting,
+//! stopping and inspecting queries and reading their results.
 //! `ComponentName` selectors are exact current query names, including UUID-shaped names.
 //! Use the paired `_by_id` methods for explicit [`crate::config::ComponentId`]
 //! selection.
@@ -31,11 +29,18 @@ use crate::query_results::QueryResultSubscription;
 use crate::ComponentName;
 
 impl DrasiLib {
-    /// Create a query in a running server
+    /// Declares a query in the instance.
     ///
-    /// Success confirms node declaration. Parsing, dependency
-    /// validation, construction and activation run afterward; failures remain on
-    /// the node. Use `add_query_with_handle` to await those outcomes explicitly.
+    /// Success confirms the declaration. Parsing, dependency validation,
+    /// construction and activation run afterwards; their failures remain on the
+    /// query's node. Use [`add_query_with_handle`](Self::add_query_with_handle)
+    /// to await those outcomes. The instance needs a registered query factory
+    /// ([`DrasiLibBuilder::with_query_factory`](crate::DrasiLibBuilder::with_query_factory)
+    /// or [`register_query_factory`](Self::register_query_factory)).
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`add_query_with_handle`](Self::add_query_with_handle).
     ///
     /// # Example
     /// ```no_run
@@ -56,19 +61,31 @@ impl DrasiLib {
         self.add_query_with_handle(query).await.map(|_| ())
     }
 
-    /// Declare a query and return its generation-bound computation handle.
+    /// Declares a query and returns its generation-bound component handle.
     ///
     /// The original configuration is retained even when parsing or construction fails.
     /// A missing source is a visible dependency wait. Supplying it resumes the
     /// existing declaration without re-adding the query.
     /// Await `wait_created()` for validation and construction, or `wait_started()`
     /// for activation. Auto-start is requested only when the instance is running.
-    /// `wait_started()` includes query bootstrap and actual `Running` readiness;
-    /// ordinary `start_query()` retains subscription-ready completion.
+    /// `wait_started()` includes query bootstrap and actual `Running` readiness,
+    /// while [`start_query_by_id`](Self::start_query_by_id) completes when the
+    /// query is ready for subscribers.
     /// The handle also exposes restricted `control()` notifications and
     /// `set_control_handler()` for receiving them independently of query data.
-    /// Ownership-bearing native rejections retain their `GraphError` through
-    /// `DrasiError::Internal`, including the rejected addition's recovery handle.
+    ///
+    /// # Errors
+    ///
+    /// * [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if the
+    ///   instance is not initialized.
+    /// * [`DrasiError::Validation`](crate::DrasiError::Validation) if the
+    ///   declaration itself is invalid (for example a bootstrap provider with
+    ///   bootstrap disabled).
+    /// * An [`OperationFailed`](crate::DrasiError::OperationFailed) error with
+    ///   the cause if the query cannot be added, for example when no query
+    ///   factory is registered or the name is taken. A graph rejection keeps its
+    ///   [`GraphError`](crate::graph::GraphError), including the rejected
+    ///   addition's recovery handle.
     pub async fn add_query_with_handle(
         &self,
         query: QueryConfig,
@@ -93,9 +110,16 @@ impl DrasiLib {
             })
     }
 
-    /// Remove a query from a running server
+    /// Removes the query with this name, stopping it first if it runs.
     ///
-    /// If the query is running, it will be stopped first before removal.
+    /// The query's stored state is always erased. A query that reactions or
+    /// other components depend on is refused.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no query has this name, and otherwise the errors of
+    /// [`remove_query_by_id`](Self::remove_query_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -110,7 +134,15 @@ impl DrasiLib {
         self.remove_query_by_id(&id).await
     }
 
-    /// Remove the query with the supplied immutable UUID.
+    /// Removes the query with this UUID, stopping it first if it runs.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
+    /// the instance is not initialized, or an
+    /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
+    /// cause if no query has this UUID, other components depend on it, or the
+    /// removal fails.
     pub async fn remove_query_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
@@ -121,9 +153,16 @@ impl DrasiLib {
         )
     }
 
-    /// Start a stopped query
+    /// Starts the stopped or failed query with this name.
     ///
-    /// This will create the necessary subscriptions to source data streams.
+    /// Starting connects the query to its inputs and bootstraps it when needed.
+    /// See [`start_query_by_id`](Self::start_query_by_id).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no query has this name, and otherwise the errors of
+    /// [`start_query_by_id`](Self::start_query_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -138,7 +177,14 @@ impl DrasiLib {
         self.start_query_by_id(&id).await
     }
 
-    /// Start the query with the supplied immutable UUID.
+    /// Starts the stopped or failed query with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
+    /// the instance is not initialized, or an
+    /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
+    /// cause if no query has this UUID or it fails to start.
     pub async fn start_query_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
@@ -149,15 +195,20 @@ impl DrasiLib {
         )
     }
 
-    /// Stop a running, starting, or failed query.
+    /// Stops the running, starting or failed query with this name.
     ///
     /// Queries in `Error` may still own subscriptions and processing tasks. This
     /// performs their normal cleanup and acknowledges the failure before
     /// reporting `Stopped`; it does not remove the query or discard its persisted
     /// state. A terminal construction failure stays in `Error` until the query is
     /// updated or removed. Stopping an already stopped query returns an error,
-    /// unlike calling the underlying query runtime's `stop()` directly, which is
-    /// idempotent.
+    /// unlike [`crate::queries::Query::stop`], which is idempotent.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no query has this name, and otherwise the errors of
+    /// [`stop_query_by_id`](Self::stop_query_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -172,7 +223,15 @@ impl DrasiLib {
         self.stop_query_by_id(&id).await
     }
 
-    /// Stop the query with the supplied immutable UUID.
+    /// Stops the running, starting or failed query with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
+    /// the instance is not initialized, or an
+    /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
+    /// cause if no query has this UUID, it is already stopped, or it fails to
+    /// stop.
     pub async fn stop_query_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
@@ -183,11 +242,19 @@ impl DrasiLib {
         )
     }
 
-    /// Ask the registered query factory to assess and apply a configuration change.
+    /// Changes the configuration of the query with this name.
     ///
-    /// The UUID and name are preserved. No reset flag or reconstruction strategy
-    /// is inferred from a changed query. Rebootstrap plans are rejected unless
-    /// the owner can establish snapshot/live and downstream-reset guarantees.
+    /// The registered query factory assesses the change and applies it in
+    /// place, by restart or by replacement. The UUID and name are preserved. No
+    /// reset flag or reconstruction strategy is inferred from a changed query.
+    /// Rebootstrap plans are rejected unless the owner can establish
+    /// snapshot/live and downstream-reset guarantees.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no query has this name, and otherwise the errors of
+    /// [`update_query_by_id`](Self::update_query_by_id).
     pub async fn update_query_by_name(
         &self,
         name: &ComponentName,
@@ -197,7 +264,18 @@ impl DrasiLib {
         self.update_query_by_id(&id, config).await
     }
 
-    /// Update the query with the supplied immutable UUID.
+    /// Changes the configuration of the query with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// * [`DrasiError::InvalidConfig`](crate::DrasiError::InvalidConfig) if
+    ///   `config.id` names another UUID, or the factory refuses the change as
+    ///   invalid; [`DrasiError::Validation`](crate::DrasiError::Validation) and
+    ///   [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) when the
+    ///   update reports those categories (for example an uninitialized
+    ///   instance or an unsupported plan). The original cause is retained.
+    /// * An [`OperationFailed`](crate::DrasiError::OperationFailed) error with
+    ///   the cause for any other failure.
     pub async fn update_query_by_id(&self, id: &ComponentId, config: QueryConfig) -> Result<()> {
         self.state_guard.require_initialized()?;
         let assigned = id.clone();
@@ -239,7 +317,13 @@ impl DrasiLib {
         }
     }
 
-    /// List all queries with their current status
+    /// Lists every query with its current status.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
+    /// the instance is not initialized, or an error if the graph state cannot
+    /// be read.
     ///
     /// # Example
     /// ```no_run
@@ -256,7 +340,13 @@ impl DrasiLib {
         self.inspection.list_queries().await
     }
 
-    /// Get detailed information about a specific query
+    /// Returns the runtime information of the query with this name.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no query has this name, and otherwise the errors of
+    /// [`get_query_info_by_id`](Self::get_query_info_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -274,12 +364,23 @@ impl DrasiLib {
         self.get_query_info_by_id(&id).await
     }
 
-    /// Get detailed query information by immutable UUID.
+    /// Returns the runtime information of the query with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or no query has
+    /// this UUID.
     pub async fn get_query_info_by_id(&self, id: &ComponentId) -> Result<QueryRuntime> {
         self.inspection.get_query_info_by_id(id).await
     }
 
-    /// Get the current status of a specific query
+    /// Returns the current status of the query with this name.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no query has this name, and otherwise the errors of
+    /// [`get_query_status_by_id`](Self::get_query_status_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -295,12 +396,26 @@ impl DrasiLib {
         self.get_query_status_by_id(&id).await
     }
 
-    /// Get query status by immutable UUID.
+    /// Returns the current status of the query with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or no query has
+    /// this UUID.
     pub async fn get_query_status_by_id(&self, id: &ComponentId) -> Result<ComponentStatus> {
         self.inspection.get_query_status_by_id(id).await
     }
 
-    /// Get the current result set for a running query
+    /// Returns the current result rows of the running query with this name.
+    ///
+    /// The rows are read from the query's snapshot as JSON values. See
+    /// [`get_query_results_by_id`](Self::get_query_results_by_id).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no query has this name, and otherwise the errors of
+    /// [`get_query_results_by_id`](Self::get_query_results_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -319,7 +434,15 @@ impl DrasiLib {
         self.get_query_results_by_id(&id).await
     }
 
-    /// Get the current query result set by immutable UUID.
+    /// Returns the current result rows of the running query with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// * [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if the
+    ///   instance is not initialized or the query is not `Running`.
+    /// * An error if no query has this UUID or its snapshot cannot be read
+    ///   (for example a bootstrap that does not finish within the query's
+    ///   bootstrap timeout).
     pub async fn get_query_results_by_id(
         &self,
         id: &ComponentId,
@@ -327,7 +450,10 @@ impl DrasiLib {
         self.inspection.get_query_results_by_id(id).await
     }
 
-    /// Read a consistent snapshot followed by changes, without a reaction or worker.
+    /// Subscribes to the results of the query with this name: a consistent
+    /// snapshot followed by its changes.
+    ///
+    /// No reaction or worker is involved.
     ///
     /// Registers the live reader before capturing the snapshot, then delivers
     /// only changes after that snapshot's sequence. Apply `snapshot` first and
@@ -338,6 +464,12 @@ impl DrasiLib {
     /// This is a connection-local reader, not a durable consumer checkpoint.
     /// Replacement, output reset and owner shutdown invalidate it. Dropping the
     /// stream unregisters it synchronously, even if it was never polled.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no query has this name, and otherwise the errors of
+    /// [`subscribe_query_results_by_id`](Self::subscribe_query_results_by_id).
     pub async fn subscribe_query_results_by_name(
         &self,
         name: &ComponentName,
@@ -346,7 +478,18 @@ impl DrasiLib {
         self.subscribe_query_results_by_id(&id).await
     }
 
-    /// Subscribe to query results by immutable UUID.
+    /// Subscribes to the results of the query with this UUID.
+    ///
+    /// See [`subscribe_query_results_by_name`](Self::subscribe_query_results_by_name).
+    /// Errors while receiving arrive on the stream as
+    /// [`OperationFailed`](crate::DrasiError::OperationFailed) errors.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
+    /// the instance is not initialized, or an
+    /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
+    /// cause if no query has this UUID or it has no connected result outlet.
     pub async fn subscribe_query_results_by_id(
         &self,
         id: &ComponentId,
@@ -370,10 +513,17 @@ impl DrasiLib {
         })
     }
 
-    /// Get the full configuration for a specific query
+    /// Returns the accepted configuration of the query with this name.
     ///
-    /// This returns the complete query configuration including all fields like auto_start and joins,
-    /// unlike `get_query_info_by_name()` which only returns runtime information.
+    /// This is the complete configuration, including fields such as `auto_start`
+    /// and `joins`, unlike [`get_query_info_by_name`](Self::get_query_info_by_name),
+    /// which returns runtime information.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no query has this name, and otherwise the errors of
+    /// [`get_query_config_by_id`](Self::get_query_config_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -392,7 +542,12 @@ impl DrasiLib {
         self.get_query_config_by_id(&id).await
     }
 
-    /// Get query configuration by immutable UUID.
+    /// Returns the accepted configuration of the query with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or no query has
+    /// this UUID.
     pub async fn get_query_config_by_id(
         &self,
         id: &ComponentId,
@@ -400,10 +555,18 @@ impl DrasiLib {
         self.inspection.get_query_config_by_id(id).await
     }
 
-    /// Get lifecycle events for a specific query as an async stream.
+    /// Returns the retained lifecycle events of the query with this name.
     ///
-    /// Returns events in chronological order (oldest first). Up to 100 most recent
-    /// events are retained per component.
+    /// The stream yields the retained history in chronological order (oldest
+    /// first) and then ends; it does not follow new events. Up to
+    /// [`DEFAULT_MAX_EVENTS_PER_COMPONENT`](crate::observability::DEFAULT_MAX_EVENTS_PER_COMPONENT)
+    /// recent events are retained per component.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no query has this name, and otherwise the errors of
+    /// [`get_query_events_by_id`](Self::get_query_events_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -425,7 +588,12 @@ impl DrasiLib {
         self.get_query_events_by_id(&id).await
     }
 
-    /// Get query lifecycle events by immutable UUID.
+    /// Returns the retained lifecycle events of the query with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or no query has
+    /// this UUID.
     pub async fn get_query_events_by_id(
         &self,
         id: &ComponentId,
@@ -433,9 +601,9 @@ impl DrasiLib {
         self.inspection.get_query_events_by_id(id).await
     }
 
-    /// Get all lifecycle events across all queries as an async stream.
+    /// Returns the retained lifecycle events of every query.
     ///
-    /// Returns events sorted by timestamp (oldest first).
+    /// The stream yields them sorted by timestamp (oldest first) and then ends.
     ///
     /// # Example
     /// ```no_run
@@ -453,10 +621,17 @@ impl DrasiLib {
         self.inspection.all_query_events().await
     }
 
-    /// Subscribe to live logs for a query.
+    /// Subscribes to the captured logs of the query with this name.
     ///
-    /// Returns the log history and a broadcast receiver for new logs.
-    /// The receiver will receive new log messages as they are emitted by the query.
+    /// Returns the retained log history (oldest first) and a broadcast receiver
+    /// for log messages emitted afterwards. A receiver that falls behind gets
+    /// `RecvError::Lagged` and misses the overwritten messages.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no query has this name, and otherwise the errors of
+    /// [`subscribe_query_logs_by_id`](Self::subscribe_query_logs_by_id).
     ///
     /// # Example
     /// ```no_run
@@ -487,7 +662,12 @@ impl DrasiLib {
         self.subscribe_query_logs_by_id(&id).await
     }
 
-    /// Subscribe to query logs by immutable UUID.
+    /// Subscribes to the captured logs of the query with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or no query has
+    /// this UUID.
     pub async fn subscribe_query_logs_by_id(
         &self,
         id: &ComponentId,
@@ -498,11 +678,17 @@ impl DrasiLib {
         self.inspection.subscribe_query_logs_by_id(id).await
     }
 
-    /// Subscribe to live events for a query.
+    /// Subscribes to the lifecycle events of the query with this name.
     ///
-    /// Returns the event history (oldest first) and a broadcast receiver for new events
-    /// as they occur. Events include lifecycle status changes such as Starting, Running,
-    /// Error, Stopped.
+    /// Returns the retained event history (oldest first) and a broadcast
+    /// receiver for events published afterwards, such as status changes to
+    /// `Starting`, `Running`, `Error` or `Stopped`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
+    /// if no query has this name, and otherwise the errors of
+    /// [`subscribe_query_events_by_id`](Self::subscribe_query_events_by_id).
     pub async fn subscribe_query_events_by_name(
         &self,
         name: &ComponentName,
@@ -514,7 +700,12 @@ impl DrasiLib {
         self.subscribe_query_events_by_id(&id).await
     }
 
-    /// Subscribe to query lifecycle events by immutable UUID.
+    /// Subscribes to the lifecycle events of the query with this UUID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is not initialized or no query has
+    /// this UUID.
     pub async fn subscribe_query_events_by_id(
         &self,
         id: &ComponentId,

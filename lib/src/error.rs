@@ -14,8 +14,9 @@
 
 //! Error types for drasi-lib operations.
 //!
-//! This module provides structured error types using `thiserror` for idiomatic Rust error handling.
-//! The pattern follows major Rust libraries like `tokio`, `reqwest`, and `sqlx`.
+//! [`DrasiError`] is the public error of DrasiLib operations; [`Result`] is
+//! its alias. The typed causes [`PartialStartError`], [`OperationFailures`]
+//! and [`ComponentNotFoundError`] travel inside it.
 //!
 //! # Error Handling Architecture
 //!
@@ -23,8 +24,9 @@
 //!
 //! | Layer | Error Type | When to Use |
 //! |-------|-----------|-------------|
-//! | **Public API** | `crate::error::Result<T>` / `DrasiError` | Methods on `DrasiLib`, `*_ops` modules, `InspectionApi` |
-//! | **Internal modules** | `anyhow::Result<T>` | Lifecycle, managers, component_graph — use `.context()` for rich chains |
+//! | **Public API** | `crate::error::Result<T>` / `DrasiError` | Methods on `DrasiLib`, its managers and inspection facades |
+//! | **Graph control** | [`crate::graph::GraphError`] | [`crate::graph::GraphControl`], [`crate::graph::Graph`] and component handles |
+//! | **Internal modules** | `anyhow::Result<T>` | Runtime internals — use `.context()` for rich chains |
 //! | **Component traits** | `anyhow::Result<T>` | `Transformer`, `EnvelopeReaction`, `SubscriberBootstrapProvider` methods |
 //!
 //! ## Bridge: Internal → Public
@@ -39,7 +41,7 @@
 //!
 //! ## Rules
 //!
-//! - **Public API methods** (on `DrasiLib`, the `*_ops` modules, `InspectionApi`) must return
+//! - **Public API methods** (on `DrasiLib`, its managers and inspection facades) must return
 //!   `crate::error::Result<T>` with `DrasiError` variants
 //! - **Internal modules** should use `anyhow::Result` with `.context("what failed")`
 //! - **Plugin trait implementations** should use `anyhow::Result` with `.context()`
@@ -73,14 +75,21 @@
 use crate::{ComponentId, ComponentName};
 use thiserror::Error;
 
-/// The subject of a failed operation without overloading component identity.
+/// What a failed operation was applied to: a component by UUID or name, or a
+/// non-component owner.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OperationSubject {
+    /// A component selected by UUID.
     Id(ComponentId),
+    /// A component selected by name.
     Name(ComponentName),
+    /// A DrasiLib instance, by instance ID.
     Instance(String),
+    /// A graph, by graph ID.
     Graph(String),
+    /// A graph resource.
     Resource(crate::graph::ResourceId),
+    /// A control surface, by kind.
     Control(&'static str),
 }
 
@@ -97,7 +106,9 @@ impl std::fmt::Display for OperationSubject {
     }
 }
 
-/// Startup accepted work, but not every requested component became available.
+/// A startup that was accepted but did not make every requested component
+/// available.
+///
 /// The instance remains running so callers can inspect failures and call `stop`
 /// or `shutdown`; retry `start` only after stopping it.
 #[derive(Debug, Error)]
@@ -106,21 +117,27 @@ impl std::fmt::Display for OperationSubject {
 )]
 #[non_exhaustive]
 pub struct PartialStartError {
+    /// The failure; often an [`OperationFailures`] with one cause per failed
+    /// component or resource.
     #[source]
     pub cause: anyhow::Error,
 }
 
-/// Typed lookup failure carried through internal `anyhow` errors.
+/// A component that a lookup by UUID did not find, carried through internal
+/// `anyhow` errors.
 ///
 /// Public API boundaries can downcast to this cause without parsing messages.
 #[derive(Debug, Error)]
 #[error("{component_type} not found: {component_id}")]
 pub struct ComponentNotFoundError {
+    /// The kind looked up (`"source"`, `"query"`, `"reaction"` or `"component"`).
     pub component_type: &'static str,
+    /// The UUID that was not found.
     pub component_id: ComponentId,
 }
 
 impl ComponentNotFoundError {
+    /// Returns the error for a `component_type` with this UUID.
     pub fn new(component_type: &'static str, component_id: ComponentId) -> Self {
         Self {
             component_type,
@@ -129,23 +146,28 @@ impl ComponentNotFoundError {
     }
 }
 
-/// Typed start failure carried through internal `anyhow` errors: the
-/// component needs a dependency that was explicitly stopped. An explicit stop
-/// is preserved rather than awaited; start the dependency, then retry.
+/// A start refused because a dependency was explicitly stopped.
+///
+/// DrasiLib does not currently return it: a component whose producer is
+/// stopped waits for the producer and starts when it starts.
 #[derive(Debug, Error)]
 #[error("{component_type} dependency {dependency} is explicitly stopped")]
 pub struct DependencyStoppedError {
+    /// The kind of the component that could not start.
     pub component_type: &'static str,
+    /// The stopped dependency.
     pub dependency: ComponentId,
 }
 
-/// Main error type for drasi-lib operations.
+/// The public error of DrasiLib operations.
 ///
-/// This enum provides structured error variants that enable type-safe pattern matching
-/// by callers. Each variant contains contextual information about the error.
+/// Operations that keep an underlying cause return it as [`Self::Internal`]
+/// with the public category attached as context, so match
+/// [`Self::classification`] rather than the outer variant, and use
+/// [`Self::downcast_ref`] to reach typed causes.
 #[derive(Error, Debug)]
 pub enum DrasiError {
-    /// Component (source, query, or reaction) was not found.
+    /// No component (source, query, reaction or other) has the requested name or ID.
     #[error("{component_type} '{subject}' not found")]
     ComponentNotFound {
         /// The type of component (e.g., "source", "query", "reaction")
@@ -154,7 +176,7 @@ pub enum DrasiError {
         subject: OperationSubject,
     },
 
-    /// Component already exists with the given ID.
+    /// A component with the given name or ID already exists.
     #[error("{component_type} '{subject}' already exists")]
     AlreadyExists {
         /// The type of component
@@ -163,28 +185,28 @@ pub enum DrasiError {
         subject: OperationSubject,
     },
 
-    /// Invalid configuration provided.
+    /// The supplied configuration is invalid.
     #[error("Invalid configuration: {message}")]
     InvalidConfig {
         /// Description of the configuration error
         message: String,
     },
 
-    /// Operation is not valid in the current state.
+    /// The operation is not valid in the current state.
     #[error("Invalid state: {message}")]
     InvalidState {
         /// Description of the state error
         message: String,
     },
 
-    /// Validation failed (e.g., builder validation, input validation).
+    /// Validation failed (for example builder or input validation).
     #[error("Validation failed: {message}")]
     Validation {
         /// Description of the validation error
         message: String,
     },
 
-    /// A component operation (start, stop, delete, etc.) failed.
+    /// A component operation (start, stop, remove and others) failed.
     #[error("Failed to {operation} {component_type} '{subject}': {reason}")]
     OperationFailed {
         /// The type of component
@@ -197,8 +219,10 @@ pub enum DrasiError {
         reason: String,
     },
 
-    /// Internal error - wraps underlying errors while preserving the error chain.
-    /// Use `.source()` to access the underlying error chain.
+    /// An underlying error, kept with its whole chain.
+    ///
+    /// It also carries a structured category attached with
+    /// [`DrasiError::with_cause`]; use `.source()` to walk the chain.
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
@@ -208,7 +232,7 @@ pub enum DrasiError {
 // ============================================================================
 
 impl DrasiError {
-    /// Attach an underlying failure without changing this error's public category.
+    /// Attaches an underlying failure without changing this error's public category.
     ///
     /// The returned variant is `Internal`, since the other existing variants have
     /// no source field. Use [`Self::classification`] rather than matching the outer
@@ -217,7 +241,8 @@ impl DrasiError {
         Self::Internal(cause.into().context(self))
     }
 
-    /// Return the outermost structured public category, including through contexts.
+    /// Returns the outermost structured public category, also through contexts.
+    ///
     /// An unclassified internal error returns itself.
     pub fn classification(&self) -> &Self {
         match self {
@@ -228,7 +253,7 @@ impl DrasiError {
         }
     }
 
-    /// Find a retained typed cause, including `anyhow` contexts and nested sources.
+    /// Returns a retained typed cause, searching `anyhow` contexts and nested sources.
     ///
     /// Errors can contain several failures (for example `GraphError::Cleanup`).
     /// Downcast to that aggregate to inspect all failures; the standard source
@@ -255,7 +280,7 @@ impl DrasiError {
         }
     }
 
-    /// Create a component not found error.
+    /// Returns a [`Self::ComponentNotFound`] for a UUID.
     ///
     /// # Example
     /// ```rust
@@ -274,6 +299,7 @@ impl DrasiError {
         }
     }
 
+    /// Returns a [`Self::ComponentNotFound`] for a name.
     pub fn component_not_found_by_name(
         component_type: impl Into<String>,
         name: &ComponentName,
@@ -284,7 +310,7 @@ impl DrasiError {
         }
     }
 
-    /// Create an already exists error.
+    /// Returns a [`Self::AlreadyExists`] for a UUID.
     ///
     /// # Example
     /// ```rust
@@ -303,6 +329,7 @@ impl DrasiError {
         }
     }
 
+    /// Returns a [`Self::AlreadyExists`] for a name.
     pub fn already_exists_by_name(component_type: impl Into<String>, name: &ComponentName) -> Self {
         Self::AlreadyExists {
             component_type: component_type.into(),
@@ -310,7 +337,7 @@ impl DrasiError {
         }
     }
 
-    /// Create an invalid configuration error.
+    /// Returns a [`Self::InvalidConfig`] with this message.
     ///
     /// # Example
     /// ```rust
@@ -330,7 +357,7 @@ impl DrasiError {
         Self::invalid_config(cause.to_string()).with_cause(cause)
     }
 
-    /// Create an invalid state error.
+    /// Returns a [`Self::InvalidState`] with this message.
     ///
     /// # Example
     /// ```rust
@@ -344,7 +371,7 @@ impl DrasiError {
         }
     }
 
-    /// Create a validation error.
+    /// Returns a [`Self::Validation`] with this message.
     ///
     /// # Example
     /// ```rust
@@ -358,7 +385,7 @@ impl DrasiError {
         }
     }
 
-    /// Create an operation failed error.
+    /// Returns a [`Self::OperationFailed`] for this subject and operation.
     ///
     /// # Example
     /// ```rust
@@ -388,10 +415,7 @@ impl DrasiError {
     }
 }
 
-/// Result type for drasi-lib operations.
-///
-/// This is the standard result type for all public API methods in drasi-lib.
-/// It uses `DrasiError` which supports pattern matching on specific error variants.
+/// The result type of DrasiLib's public operations.
 pub type Result<T> = std::result::Result<T, DrasiError>;
 
 #[derive(Clone, Debug)]
