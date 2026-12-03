@@ -4,9 +4,9 @@
 //! SQL Server error classification for the shared stored-procedure delivery
 //! protocol (`drasi_storedproc_common::driver`). The protocol,
 //! its cursor decisions, commit-outcome rules and the atomic skip live in the
-//! shared crate; `session.rs` implements its `Session` over Tiberius.
+//! shared crate; [`super::session`] implements its `Session` over Tiberius.
 
-pub use drasi_mssql_common::client::{ConnectTimeout, FailureClass};
+pub use crate::client::{ConnectTimeout, FailureClass};
 use drasi_storedproc_common::driver::ErrorClass;
 
 /// Error number raised when first-stream admission or table creation cannot
@@ -28,7 +28,7 @@ pub fn classify(error: &anyhow::Error) -> ErrorClass {
         {
             return class(classify_server_code(code));
         }
-        if let Some(class_) = drasi_mssql_common::client::classify_cause(cause) {
+        if let Some(class_) = crate::client::classify_cause(cause) {
             return class(class_);
         }
     }
@@ -48,7 +48,7 @@ pub fn classify_server_code(code: u32) -> FailureClass {
     if code == ADMISSION_LOCK_ERROR {
         FailureClass::Retryable { reconnect: false }
     } else {
-        drasi_mssql_common::client::classify_server_code(code)
+        crate::client::classify_server_code(code)
     }
 }
 

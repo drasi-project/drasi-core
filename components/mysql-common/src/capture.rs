@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! MySQL replication with directly owned network I/O.
+//! MySQL change capture (binary log replication) with directly owned network I/O.
 
 use anyhow::{Context, Result};
 use drasi_contracts::sync::RwLockExt;

@@ -13,7 +13,7 @@ use drasi_network_common::{
 };
 use drasi_plugin_sdk::contracts::sync::RwLockExt;
 use drasi_sqlite_common::{
-    execution::runtime::{RestServe, RestSettings},
+    capture::runtime::{RestServe, RestSettings},
     RestApiConfig,
 };
 use std::{

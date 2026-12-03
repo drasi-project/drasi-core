@@ -9,11 +9,12 @@
 use crate::{
     config::MsSqlStoredProcConfig,
     management,
-    session::{quoted, Authentication, TiberiusConnector, TiberiusSession},
+    connection::{Authentication, TiberiusConnector},
     MSSQL_STOREDPROC,
 };
+use drasi_mssql_common::storedproc::session::{quoted, TiberiusSession};
 use anyhow::{ensure, Result};
-use drasi_mssql_common::sql::RenderedCommand;
+use drasi_mssql_common::storedproc::RenderedCommand;
 use drasi_plugin_sdk::contracts::ReactionOutputs;
 use drasi_plugin_sdk::{config::Schema, update_planning::BoundaryPlanner, Credentials};
 use drasi_reaction_common::OperationType;

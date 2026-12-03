@@ -5,7 +5,9 @@
 //! one (`drasi_storedproc_common`); its protocol table runs
 //! against the in-memory session there and against every live backend.
 
-use crate::delivery::{classify, classify_server_code, ConnectTimeout, FailureClass};
+use drasi_mssql_common::storedproc::delivery::{
+    classify, classify_server_code, ConnectTimeout, FailureClass,
+};
 use drasi_storedproc_common::{driver::ErrorClass, owner};
 use std::time::Duration;
 
@@ -84,7 +86,7 @@ fn errors_are_classified_by_number_and_type_never_by_text() {
     );
     assert_eq!(
         classify(&anyhow::Error::from(
-            drasi_mssql_common::sql::ParameterLimitExceeded { count: 2099 }
+            drasi_mssql_common::storedproc::ParameterLimitExceeded { count: 2099 }
         )),
         ErrorClass::Permanent
     );

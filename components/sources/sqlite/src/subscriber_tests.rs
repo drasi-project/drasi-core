@@ -27,7 +27,7 @@ use drasi_plugin_sdk::{
     wire::Scope,
     DurableBootstrapProvider, PluginComponent, PluginSource, SourceBootstrapLiveProgress,
 };
-use drasi_sqlite_common::execution::journal;
+use drasi_sqlite_common::capture::journal;
 use futures::StreamExt;
 use serde_json::json;
 use std::{path::Path, sync::Mutex, time::Duration};

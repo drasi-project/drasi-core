@@ -18,7 +18,7 @@ use drasi_plugin_sdk::{
     lifecycle::{StartContext, StopContext},
     PluginComponent, PluginSource,
 };
-use drasi_sqlite_common::execution::journal;
+use drasi_sqlite_common::capture::journal;
 use std::{
     num::{NonZeroU64, NonZeroUsize},
     time::Duration,
@@ -224,7 +224,7 @@ fn cursor_order_validates_journal_epochs_and_logical_positions() -> Result<()> {
     let mut journal = config(SqliteOutput::Transactions);
     // Construction opens no file.
     journal.path = Some("ordering-rule.db".into());
-    journal.replay = Some(drasi_sqlite_common::execution::SqliteReplayConfig {
+    journal.replay = Some(drasi_sqlite_common::capture::SqliteReplayConfig {
         max_transactions: NonZeroUsize::new(4).unwrap(),
         max_bytes: NonZeroUsize::new(1 << 16).unwrap(),
         stopped_history_limit_bytes: None,
@@ -1056,7 +1056,7 @@ async fn a_journal_source_re_reads_for_a_returning_subscriber() -> Result<()> {
         .execute_batch("CREATE TABLE items(id INTEGER PRIMARY KEY, value TEXT NOT NULL)")?;
     let mut settings = config(SqliteOutput::Transactions);
     settings.path = Some(path);
-    settings.replay = Some(drasi_sqlite_common::execution::SqliteReplayConfig {
+    settings.replay = Some(drasi_sqlite_common::capture::SqliteReplayConfig {
         max_transactions: NonZeroUsize::new(16).unwrap(),
         max_bytes: NonZeroUsize::new(1 << 16).unwrap(),
         stopped_history_limit_bytes: None,

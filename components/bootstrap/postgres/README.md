@@ -19,7 +19,7 @@ configuration, and the PostgreSQL source's coordinator opens their
 providers from the source's own identity, stream, settings (including its
 publication, tables, keys and slot ownership) and current activation
 credentials. Each source mode declares its own coordination protocol
-(`drasi_postgres_common::replication::coordination`), and the graph refuses a
+(`drasi_postgres_common::capture::coordination`), and the graph refuses a
 paired provider on a source that does not declare the same protocol. The
 provider implementation (`PostgresSnapshot`) lives in
 the source crate (`drasi_source_postgres::bootstrap`). Every
@@ -37,7 +37,7 @@ optional `tableKeys` (`[{"table": "...", "keyColumns": [...]}]`), and positive
 `maxTables` (256), `maxProtocolBytes` (16 MiB), `ioTimeoutMs` (30000) and
 `maxDurationMs` (300000). The connection, TLS and key options are published
 from the same definition as the source's
-(`drasi_postgres_common::replication::definition`), so they carry the source's
+(`drasi_postgres_common::capture::definition`), so they carry the source's
 descriptions, defaults and allowed values; an unknown key at any level
 (including the retired nested `settings` object and snake_case names) is
 refused. Tables may be schema-qualified; selection,

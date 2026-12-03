@@ -24,7 +24,7 @@ use std::sync::Arc;
 /// assembles nothing: whole-transaction and row outputs each consume the
 /// events their own way, so no transaction is encoded twice.
 pub struct Transactions {
-    pub decoder: crate::decoder::PgOutputDecoder,
+    pub decoder: crate::pgoutput::PgOutputDecoder,
     pub keys: TableKeys,
     pub source: ComponentId,
     pub binding: [u8; 32],
@@ -83,7 +83,7 @@ impl IntoIterator for Changes {
 
 impl Transactions {
     pub fn new(
-        decoder: crate::decoder::PgOutputDecoder,
+        decoder: crate::pgoutput::PgOutputDecoder,
         keys: TableKeys,
         source: ComponentId,
         binding: [u8; 32],
@@ -111,7 +111,7 @@ impl Transactions {
     /// Restarts decoding on a new replication connection.
     pub fn restart(
         &mut self,
-        decoder: crate::decoder::PgOutputDecoder,
+        decoder: crate::pgoutput::PgOutputDecoder,
         keys: TableKeys,
         resume: u64,
     ) {

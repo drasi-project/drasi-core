@@ -18,7 +18,7 @@ use super::{
     catalog, errors, field, open_decoder_with, read_live, retained, DecoderStart, Position,
     Profile, Scope, StartPoint, Worker,
 };
-use crate::replication::{connection::Connection, file_number, MySqlConfig, MySqlOutput};
+use crate::capture::{connection::Connection, file_number, MySqlConfig, MySqlOutput};
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use drasi_contracts::sync::MutexExt;
@@ -38,7 +38,7 @@ pub struct MySqlCatchUp {
     config: MySqlConfig,
     progress: SourceProgressView,
     after: SourceCatchUp,
-    activation: Option<crate::replication::ActivationCredentials>,
+    activation: Option<crate::capture::ActivationCredentials>,
     shared: Arc<Shared>,
 }
 
@@ -153,7 +153,7 @@ impl MySqlCatchUp {
     /// Connect with the paired source's current activation credentials.
     pub fn with_activation(
         mut self,
-        activation: crate::replication::ActivationCredentials,
+        activation: crate::capture::ActivationCredentials,
     ) -> Self {
         self.activation = Some(activation);
         self
@@ -177,7 +177,7 @@ impl MySqlCatchUp {
     }
 
     fn connection_config(&self) -> MySqlConfig {
-        crate::replication::with_activation(&self.config, self.activation.as_ref())
+        crate::capture::with_activation(&self.config, self.activation.as_ref())
     }
 
     /// The saved cursor, which must match its declared sequence.
@@ -363,7 +363,7 @@ impl MySqlCatchUp {
                 self.progress.graph_id().to_owned(),
                 self.source.as_str().to_owned(),
             ))),
-            schema: Arc::new(crate::replication::schema::Publication::default()),
+            schema: Arc::new(crate::capture::schema::Publication::default()),
             server,
             connection: Some(connection),
             decoder,

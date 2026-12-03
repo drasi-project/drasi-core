@@ -56,7 +56,7 @@ pub trait SqliteRestClient: Send + Sync {
 }
 
 #[async_trait::async_trait]
-impl SqliteRestClient for crate::execution::SqliteHandle {
+impl SqliteRestClient for crate::capture::SqliteHandle {
     async fn query(
         &self,
         sql: String,
@@ -71,7 +71,7 @@ impl SqliteRestClient for crate::execution::SqliteHandle {
         self.execute_counted(statements).await.map(|_| ())
     }
     async fn key_columns(&self, table: &str) -> Result<Vec<String>> {
-        crate::execution::SqliteHandle::key_columns(self, table).await
+        crate::capture::SqliteHandle::key_columns(self, table).await
     }
     async fn execute_counted(
         &self,
@@ -311,10 +311,10 @@ fn invalid(state: &RestApiState, error: &anyhow::Error) -> Response {
 
 /// Maps a worker failure: paused or stopping become 503, anything else 500.
 fn failure(state: &RestApiState, error: &anyhow::Error) -> Response {
-    if crate::execution::error::is_paused(error) {
+    if crate::capture::error::is_paused(error) {
         return retry_later(state.retry_after_secs, "SQLite source is paused");
     }
-    if crate::execution::error::is_stopping(error) {
+    if crate::capture::error::is_stopping(error) {
         return retry_later(state.retry_after_secs, STOPPING);
     }
     log::debug!("SQLite REST request failed: {error:#}");
@@ -825,7 +825,7 @@ mod tests {
     struct Stopped;
 
     fn stopped() -> anyhow::Error {
-        anyhow::Error::new(crate::execution::error::SqliteStopping)
+        anyhow::Error::new(crate::capture::error::SqliteStopping)
     }
 
     #[async_trait::async_trait]

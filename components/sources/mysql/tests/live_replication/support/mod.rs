@@ -3,7 +3,7 @@
 
 //! Test-only in-process adapters over the shared MySQL protocol engine.
 //!
-//! These drive the engine (`drasi_mysql_common::replication`) directly as DrasiLib
+//! These drive the engine (`drasi_mysql_common::capture`) directly as DrasiLib
 //! components, so the live tests can exercise engine behaviour without a
 //! graph. They are not product API: graphs build MySQL sources from the
 //! plugin's declared factories (`drasi_source_mysql::plugin`).

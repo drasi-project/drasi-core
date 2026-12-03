@@ -10,7 +10,7 @@
 
 use anyhow::{Context, Result};
 use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
-use drasi_postgres_common::replication::{
+use drasi_postgres_common::capture::{
     definition, settings::PostgresTransactionConfig, settings::SlotOwnership,
 };
 use serde_json::Value;
@@ -128,7 +128,7 @@ fn string(name: &str, required: bool, description: &str) -> Field {
 }
 
 /// The published configuration for `mode`: `stream`, every shared settings
-/// option (`drasi_postgres_common::replication::definition`) and the mode
+/// option (`drasi_postgres_common::capture::definition`) and the mode
 /// fields.
 pub fn definition(mode: Mode) -> Schema {
     let mut options = vec![string(

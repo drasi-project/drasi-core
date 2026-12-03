@@ -9,7 +9,7 @@
 //! `retention`) at the same level.
 
 use anyhow::{Context, Result};
-use drasi_mysql_common::replication::{
+use drasi_mysql_common::capture::{
     definition, settings::*, MySqlConfig, MySqlOutput, MySqlRetention, MySqlSourceSettings,
 };
 use drasi_plugin_sdk::contracts::ComponentId;
@@ -196,7 +196,7 @@ fn string(name: &str, required: bool, description: &str) -> Field {
 }
 
 /// The published configuration for `mode`: `stream`, every shared settings
-/// option (`drasi_mysql_common::replication::definition`) and the mode fields.
+/// option (`drasi_mysql_common::capture::definition`) and the mode fields.
 pub fn definition(mode: Mode) -> Schema {
     let mut options = vec![string(
         STREAM,

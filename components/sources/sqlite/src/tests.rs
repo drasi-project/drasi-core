@@ -506,7 +506,7 @@ async fn paused_handle_writes_fail_typed_and_resume() {
     .await
     .expect_err("writes are refused while paused");
     assert!(
-        drasi_sqlite_common::execution::error::is_paused(&error),
+        drasi_sqlite_common::capture::error::is_paused(&error),
         "{error:#}"
     );
     let rows = step(

@@ -9,7 +9,7 @@
 //! persistence hook; `Debug` never prints them.
 
 use anyhow::{ensure, Context, Result};
-use drasi_mysql_common::storedproc::delivery;
+use drasi_mysql_common::storedproc::session;
 use drasi_network_common::client_tls::ClientTls;
 pub use drasi_network_common::client_tls::TlsMode;
 use drasi_plugin_sdk::contracts::{
@@ -59,10 +59,10 @@ fn protocol_bytes() -> usize {
     DEFAULT_MAX_PROTOCOL_BYTES
 }
 fn progress_table() -> String {
-    delivery::DEFAULT_PROGRESS_TABLE.into()
+    session::DEFAULT_PROGRESS_TABLE.into()
 }
 fn max_streams() -> u32 {
-    delivery::DEFAULT_MAX_STREAMS
+    session::DEFAULT_MAX_STREAMS
 }
 
 /// Settings of the MySQL stored-procedure reaction.
@@ -312,8 +312,8 @@ impl MySqlStoredProcConfig {
     }
 
     /// The validated cursor table (`table` lives in `database`).
-    pub fn progress(&self) -> Result<delivery::ProgressTable> {
-        delivery::ProgressTable::parse(&self.progress_table)
+    pub fn progress(&self) -> Result<session::ProgressTable> {
+        session::ProgressTable::parse(&self.progress_table)
     }
 }
 
@@ -339,8 +339,8 @@ pub fn definition() -> drasi_plugin_sdk::config::Schema {
         Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; an unaliased output is named after its producing component. Routes are keyed by alias.").constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::output_aliases()),
         Field::new("routes", Object, false, &format!("Per-output-alias command templates. {template} A route key matches an alias or its last dotted segment.")).default(json!({})),
         Field::new("defaultTemplate", Object, false, &format!("Command templates used when no route matches. {template}")),
-        Field::new("progressTable", String, false, "Destination cursor table (format 4, shared by the stored-procedure reactions), as table (in database) or schema.table, lowercase identifiers. Its dead-letter table <table>_dead_letter sits beside it. Created at Start when absent and the account may CREATE; otherwise both must be pre-created. Changing it is unsupported in place.").default(delivery::DEFAULT_PROGRESS_TABLE),
-        Field::new("maxStreams", Integer, false, "Delivery streams (one per producer output and consumer) this component may hold in the progress table.").default(delivery::DEFAULT_MAX_STREAMS).minimum(1).maximum(u64::from(MAX_STREAMS)),
+        Field::new("progressTable", String, false, "Destination cursor table (format 4, shared by the stored-procedure reactions), as table (in database) or schema.table, lowercase identifiers. Its dead-letter table <table>_dead_letter sits beside it. Created at Start when absent and the account may CREATE; otherwise both must be pre-created. Changing it is unsupported in place.").default(session::DEFAULT_PROGRESS_TABLE),
+        Field::new("maxStreams", Integer, false, "Delivery streams (one per producer output and consumer) this component may hold in the progress table.").default(session::DEFAULT_MAX_STREAMS).minimum(1).maximum(u64::from(MAX_STREAMS)),
         Field::new("deliveryGuarantee", String, false, "exactlyOnce accepts only producers with a durable output identity (for example persistent queries). atLeastOnce also accepts producers with a volatile identity (for example in-memory queries): their outputs are delivered at least once, deduplicated within one producer run, and not resumed across a process restart. An incompatible producer is refused when the edge is configured.").default("exactlyOnce").allowed([json!("exactlyOnce"), json!("atLeastOnce")]),
         Field::on_permanent_failure(),
         Field::new("commandTimeoutMs", Integer, false, "Deadline for each SQL statement of an operation, including the procedure call. An expired statement retires (KILLs) the session and rolls the operation back.").default(DEFAULT_COMMAND_TIMEOUT_MS).minimum(1).maximum(MAX_DURATION_MS),

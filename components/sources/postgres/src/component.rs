@@ -31,10 +31,10 @@ use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::UpdateRequest, Credentials, PluginComponent, PluginManagement,
     PluginSource,
 };
-use drasi_postgres_common::replication::rows::{row_checkpoint, row_live_config, row_position};
+use drasi_postgres_common::capture::rows::{row_checkpoint, row_live_config, row_position};
 use drasi_postgres_common::{
-    decoder::PgOutputDecoder,
-    replication::{
+    pgoutput::PgOutputDecoder,
+    capture::{
         checkpoint, connect, drop_owned_slots, ensure_retained, ensure_slot, live_config,
         read_position, schema::describe_schema, slot_positions, source_binding, start_streaming,
         validate_retention, Connection, PostgresTransactionConfig, Transactions,
@@ -279,7 +279,7 @@ impl PostgresTransactionSource {
     fn transactions(
         &self,
         config: &PostgresTransactionConfig,
-        keys: drasi_postgres_common::replication::TableKeys,
+        keys: drasi_postgres_common::capture::TableKeys,
         binding: [u8; 32],
         managed_slot: Option<String>,
         resume: u64,

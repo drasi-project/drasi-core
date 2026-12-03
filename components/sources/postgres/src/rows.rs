@@ -21,7 +21,7 @@ use drasi_plugin_sdk::contracts::{
 };
 use drasi_plugin_sdk::types::models::SourceChange;
 use drasi_postgres_common::{
-    replication::{
+    capture::{
         rows::{compare_row_positions, row_checkpoint, RowPosition},
         Changes, Transactions,
     },

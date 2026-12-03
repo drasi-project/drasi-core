@@ -6,7 +6,7 @@
 //! too. `password` is the only secret.
 
 use anyhow::{Context, Result};
-use drasi_mssql_common::cdc::{definition, settings::*};
+use drasi_mssql_common::capture::{definition, settings::*};
 use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
 use serde_json::Value;
 
@@ -55,7 +55,7 @@ impl SourceConfig {
 }
 
 /// The published configuration: `stream` beside the shared settings
-/// options of `drasi_mssql_common::cdc::definition`.
+/// options of `drasi_mssql_common::capture::definition`.
 pub fn definition() -> Schema {
     let mut options = vec![Field::new(
         STREAM,

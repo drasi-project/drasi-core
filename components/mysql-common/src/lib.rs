@@ -34,7 +34,7 @@ pub mod decoder;
 pub mod identifiers;
 pub mod keys;
 #[doc(hidden)]
-pub mod replication;
+pub mod capture;
 #[cfg(feature = "storedproc")]
 pub mod storedproc;
 pub mod types;

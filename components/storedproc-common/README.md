@@ -5,7 +5,9 @@ The stored-procedure reactions (`drasi.postgres/storedproc`,
 destination-cursor delivery protocol, implemented once. Each database supplies
 only a `reaction::StoredProcBackend` (its configuration, activation login,
 connector, placeholder style and conversion of bound values) and a
-`driver::Session` (its SQL and error classification); the factory, update
+`driver::Session` (its SQL and error classification), which lives in the
+database's `*-common` crate (`<db>_common::storedproc::session`, behind each
+crate's `storedproc` feature); the factory, update
 planning, lifecycle, erase, rendering, the cursor decisions, the failure
 rules and the atomic skip are shared, so the three reactions behave the same way.
 

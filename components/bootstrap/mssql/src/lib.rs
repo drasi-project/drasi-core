@@ -28,7 +28,7 @@
 )]
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-use drasi_mssql_common::cdc::{
+use drasi_mssql_common::capture::{
     coordination, definition,
     provider::{SnapshotProvider, DEFAULT_STOP_TIMEOUT_MS},
     CdcSettings,
@@ -90,7 +90,7 @@ impl Configuration {
 
 /// The read-only snapshot's published configuration: `labels` and
 /// `stopTimeoutMs` beside the source's own settings options (from the shared
-/// `drasi_mssql_common::cdc::definition`), without the source-only
+/// `drasi_mssql_common::capture::definition`), without the source-only
 /// `barrierTable`.
 pub fn definition() -> Schema {
     let mut options = vec![

@@ -200,7 +200,7 @@ impl MsSqlStoredProcConfig {
             outputs.aliases().count() <= 256,
             "the SQL Server reaction accepts at most 256 outputs"
         );
-        drasi_mssql_common::sql::routing::validate_routes(
+        drasi_mssql_common::storedproc::routing::validate_routes(
             self.routes.keys().map(String::as_str),
             outputs.aliases(),
         )?;
@@ -258,7 +258,7 @@ impl MsSqlStoredProcConfig {
     /// `defaultTemplate`. The first configured template wins, even an empty
     /// one, which calls nothing.
     pub fn template_for(&self, alias: &str, operation: OperationType) -> Option<&str> {
-        drasi_mssql_common::sql::routing::select(
+        drasi_mssql_common::storedproc::routing::select(
             &self.routes,
             self.default_template.as_ref(),
             alias,

@@ -8,10 +8,10 @@
 use anyhow::Result;
 use async_trait::async_trait;
 use drasi_mysql_common::{
-    replication::{catalog::field, connection::Connection},
+    capture::{catalog::field, connection::Connection},
     storedproc::{
-        delivery::{quoted, Effect, MySqlConnector, Timeouts},
-        session::{self, Endpoint},
+        connection::{self, Endpoint},
+        session::{quoted, Effect, MySqlConnector, Timeouts},
     },
 };
 use drasi_plugin_sdk::contracts::{
@@ -50,7 +50,7 @@ fn endpoint(port: u16) -> Result<Endpoint> {
 
 async fn connect(port: u16) -> Result<Connection> {
     Ok(
-        session::connect(&endpoint(port)?, Duration::from_secs(5), None, None)
+        connection::connect(&endpoint(port)?, Duration::from_secs(5), None, None)
             .await?
             .connection,
     )

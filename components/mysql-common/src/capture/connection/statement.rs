@@ -217,9 +217,9 @@ mod tests {
         let database = mysql(MySqlVersion::V8_4)
             .start("components/mysql-common/src/replication/connection/statement.rs")
             .await?;
-        let config = crate::replication::tests::container_config(
+        let config = crate::capture::tests::container_config(
             &database,
-            crate::replication::MySqlOutput::Changes,
+            crate::capture::MySqlOutput::Changes,
         );
         let mut connection =
             Connection::connect(&config.connection, 1 << 20, Duration::from_secs(5)).await?;

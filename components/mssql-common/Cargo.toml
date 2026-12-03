@@ -31,7 +31,8 @@ workspace = true
 default = ["native-tls"]
 native-tls = ["tiberius/native-tls"]
 rustls = ["tiberius/rustls"]
-sql = ["dep:drasi-template-common"]
+# The stored-procedure reaction's rendering, parameter binding and session.
+storedproc = ["dep:drasi-template-common", "dep:drasi-storedproc-common"]
 test-support = []
 
 [dependencies]
@@ -40,6 +41,7 @@ drasi-contracts = { workspace = true }
 drasi-plugin-sdk = { workspace = true }
 drasi-network-common = { workspace = true, features = ["client-tls"] }
 drasi-template-common = { workspace = true, optional = true }
+drasi-storedproc-common = { workspace = true, optional = true }
 tiberius = { version = "0.13", default-features = false, features = ["tds73", "chrono", "rust_decimal"] }
 tokio = { version = "1.0", features = ["net", "rt", "sync", "time", "macros"] }
 tokio-util = { version = "0.7", features = ["compat"] }

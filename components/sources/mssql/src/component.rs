@@ -13,7 +13,7 @@ use crate::{
 use anyhow::{bail, ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_mssql_common::{
-    cdc::{
+    capture::{
         self, error::is_transient, markers, CdcConnector, CdcSettings, CursorComparator, Poller,
         TiberiusConnector,
     },
@@ -48,7 +48,7 @@ use tokio::{sync::mpsc, task::JoinHandle, time::Instant};
 
 /// Opens connectors for a configuration and authentication. Production uses
 /// Tiberius; tests inject an in-memory database.
-pub type ConnectorFactory = drasi_mssql_common::cdc::catch_up::ConnectorFactory;
+pub type ConnectorFactory = drasi_mssql_common::capture::catch_up::ConnectorFactory;
 
 /// The production connector factory.
 pub fn tiberius_connectors() -> ConnectorFactory {
@@ -169,7 +169,7 @@ impl MsSqlSource {
     /// The credentials the source's current activation connects with, for
     /// its paired bootstrap providers: the activation identity's when one is
     /// bound (never falling back to literals), else the literal credentials.
-    pub(crate) fn credential_source(&self) -> drasi_mssql_common::cdc::provider::CredentialSource {
+    pub(crate) fn credential_source(&self) -> drasi_mssql_common::capture::provider::CredentialSource {
         let state = self.state.clone();
         Arc::new(move || {
             let settings = state.shared.settings()?;
@@ -625,7 +625,7 @@ impl SourceSchemaReader for SchemaReader {
             .saturating_add(settings.command_timeout().saturating_mul(4));
         let schema = tokio::time::timeout(timeout, async {
             let mut session = connector.connect().await?;
-            let schema = cdc::describe_schema(session.as_mut(), &settings).await?;
+            let schema = capture::describe_schema(session.as_mut(), &settings).await?;
             let _ = tokio::time::timeout(CLOSE_TIMEOUT, session.close()).await;
             Ok::<_, anyhow::Error>(schema)
         })

@@ -37,7 +37,7 @@ use drasi_plugin_sdk::{
     BootstrapOutputDescription, BootstrapSession, ElementNamespace, HostSourceProgress,
     PairedBootstrapFactory, PluginBootstrapProvider, PluginDefinition, SubscriberScope,
 };
-use drasi_postgres_common::replication::coordination;
+use drasi_postgres_common::capture::coordination;
 use std::sync::Arc;
 
 pub use snapshot::{definition, PostgresBootstrapConfig, PostgresBootstrapProvider};
@@ -241,7 +241,7 @@ mod tests {
             }
         }
         let shared = drasi_plugin_sdk::config::Schema::new(
-            drasi_postgres_common::replication::definition::options(),
+            drasi_postgres_common::capture::definition::options(),
         )
         .published();
         for name in [

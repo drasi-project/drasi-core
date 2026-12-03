@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::{MsSql, MsSqlStoredProcFactory, MsSqlStoredProcReaction};
-use drasi_mssql_common::sql::MAX_BOUND_PARAMETERS;
+use drasi_mssql_common::storedproc::MAX_BOUND_PARAMETERS;
 use drasi_plugin_sdk::contracts::{ComponentRole, PortDirection, ReactionCompletion};
 use drasi_plugin_sdk::types::models::ElementValue;
 use drasi_plugin_sdk::{
@@ -279,7 +279,7 @@ fn large_inputs_are_accepted_and_the_parameter_limit_is_per_command() -> Result<
     )?;
     let error = reaction.render(&over.item(0)?).expect_err("over the limit");
     assert!(error
-        .downcast_ref::<drasi_mssql_common::sql::ParameterLimitExceeded>()
+        .downcast_ref::<drasi_mssql_common::storedproc::ParameterLimitExceeded>()
         .is_some());
     let at = batch(
         3,

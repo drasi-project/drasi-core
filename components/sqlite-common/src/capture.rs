@@ -1,7 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Shared SQLite execution without graph, query, storage owners or a plugin ABI.
+//! Shared SQLite execution and change capture (the change journal) without
+//! graph, query, storage owners or a plugin ABI.
 
 use anyhow::{Context, Result};
 use drasi_contracts::SourceTransactionLimits;

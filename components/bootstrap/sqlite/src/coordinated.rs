@@ -9,7 +9,7 @@
 //! `coordinatedSnapshot: true`).
 
 use drasi_plugin_sdk::PairedBootstrapFactory;
-use drasi_sqlite_common::execution::coordination_protocol;
+use drasi_sqlite_common::capture::coordination_protocol;
 
 pub const SQLITE_COORDINATED_BOOTSTRAP: &str = "drasi.sqlite/coordinated-bootstrap";
 

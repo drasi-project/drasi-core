@@ -74,7 +74,7 @@ pub fn options() -> Vec<Field> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::replication::MySqlSourceSettings;
+    use crate::capture::MySqlSourceSettings;
     use drasi_plugin_sdk::config::Schema;
 
     #[test]

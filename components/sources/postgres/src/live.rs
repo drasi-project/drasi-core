@@ -13,7 +13,7 @@
 //!   snapshot exports from a temporary slot and hands over the main one.
 
 use drasi_plugin_sdk::contracts::sync::MutexExt;
-use drasi_postgres_common::replication::rows::{compare_row_positions, RowPosition};
+use drasi_postgres_common::capture::rows::{compare_row_positions, RowPosition};
 use std::sync::Mutex;
 
 /// The furthest position the running source has emitted and the last

@@ -23,7 +23,7 @@ kind = "source-postgres"
 
 [dependencies]
 drasi-plugin-sdk.workspace = true
-drasi-postgres-common = { workspace = true, features = ["replication"] }
+drasi-postgres-common = { workspace = true, features = ["capture"] }
 anyhow = "1"
 async-trait = "0.1"
 bytes = "1"

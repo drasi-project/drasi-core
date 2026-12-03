@@ -18,10 +18,10 @@ use drasi_plugin_sdk::types::models::{
 use drasi_plugin_sdk::{validate_subscriber_scope, QuiescentBootstrapProvider, SubscriberScope};
 use drasi_postgres_common::{
     config::{default_tls_mode, TlsMode},
-    replication::settings::{
+    capture::settings::{
         validate_client_tls, DEFAULT_IO_TIMEOUT_MS, DEFAULT_MAX_PROTOCOL_BYTES, DEFAULT_PORT,
     },
-    replication::{connect_with_options, field, row_element, Connection, ConnectionOptions},
+    capture::{connect_with_options, field, row_element, Connection, ConnectionOptions},
     snapshot::{CursorReader, RelationPolicy, SnapshotTable},
 };
 use serde::{Deserialize, Serialize};
@@ -95,7 +95,7 @@ fn default_max_duration_ms() -> NonZeroU64 {
 }
 
 /// The published configuration: the source's own connection and key options
-/// (from the shared `drasi_postgres_common::replication::definition`) plus
+/// (from the shared `drasi_postgres_common::capture::definition`) plus
 /// the snapshot's explicit table list and bounds, with the serde defaults.
 pub fn definition() -> drasi_plugin_sdk::config::Schema {
     use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
@@ -112,7 +112,7 @@ pub fn definition() -> drasi_plugin_sdk::config::Schema {
         "tableKeys",
         "maxProtocolBytes",
     ];
-    let mut options: Vec<Field> = drasi_postgres_common::replication::definition::options()
+    let mut options: Vec<Field> = drasi_postgres_common::capture::definition::options()
         .into_iter()
         .filter(|option| SHARED.contains(&option.name()))
         .collect();
@@ -294,7 +294,7 @@ impl PostgresBootstrapProvider {
             let (schema, table) = table_name(selected);
             drasi_plugin_sdk::contracts::labels_select(
                 self.labels.as_ref(),
-                &drasi_postgres_common::replication::schema::table_label(schema, table),
+                &drasi_postgres_common::capture::schema::table_label(schema, table),
             )
         }) {
             let (schema, table) = table_name(selected);
@@ -508,7 +508,7 @@ impl Reader {
             for (column, value) in table.relation.columns.iter().zip(&values) {
                 properties.insert(&column.name, value.to_element_value());
             }
-            let label = drasi_postgres_common::replication::schema::table_label(
+            let label = drasi_postgres_common::capture::schema::table_label(
                 &table.relation.namespace,
                 &table.relation.name,
             );

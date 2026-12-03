@@ -48,7 +48,7 @@ use drasi_plugin_sdk::{
 use std::sync::Arc;
 
 pub use component::{tiberius_connectors, ConnectorFactory, MsSqlSource};
-pub use drasi_mssql_common::cdc::CdcSettings;
+pub use drasi_mssql_common::capture::CdcSettings;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const MSSQL_CHANGES: &str = "drasi.mssql/changes";

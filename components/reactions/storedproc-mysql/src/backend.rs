@@ -9,11 +9,11 @@ use crate::{config::MySqlStoredProcConfig, management, MYSQL_STOREDPROC};
 use anyhow::Result;
 use async_trait::async_trait;
 use drasi_mysql_common::{
-    replication::{MySqlConnectionConfig, ServerVerification},
+    capture::{MySqlConnectionConfig, ServerVerification},
     storedproc::{
-        delivery::{quoted, CleanupPending, Effect, MySqlConnector, MySqlSession, Timeouts},
+        connection::Endpoint,
         parameter,
-        session::Endpoint,
+        session::{quoted, CleanupPending, Effect, MySqlConnector, MySqlSession, Timeouts},
     },
 };
 use drasi_plugin_sdk::contracts::{ReactionOutputs, SecretString};

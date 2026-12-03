@@ -1879,6 +1879,7 @@ dependencies = [
  "drasi-core-types",
  "drasi-network-common",
  "drasi-plugin-sdk",
+ "drasi-storedproc-common",
  "drasi-template-common",
  "futures",
  "hex",

@@ -22,7 +22,7 @@ utilities, not the query runtime, evaluator or the plugin SDK. The optional
 
 The crate supplies the existing bounded SQL
 handle, isolated transaction command lanes, capture worker, source transaction
-journal and single-query progress handling. `execution::runtime::SqliteRuntime`
+journal and single-query progress handling. `capture::runtime::SqliteRuntime`
 owns the database worker and retains caller-supplied ownership leases through
 actual worker completion. The host-linked source and independent source
 use this implementation rather than separate journals or execution engines.

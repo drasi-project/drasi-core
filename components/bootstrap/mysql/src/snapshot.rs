@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_mysql_common::replication::standalone_snapshot::StandaloneSnapshot;
+use drasi_mysql_common::capture::standalone_snapshot::StandaloneSnapshot;
 use drasi_plugin_sdk::types::interface::FailureSurvival;
 use drasi_plugin_sdk::SubscriberScope;
 use std::sync::atomic::{AtomicBool, Ordering};

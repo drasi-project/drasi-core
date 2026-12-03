@@ -3,7 +3,7 @@
 
 //! The SQLite source component: construction, lifecycle and
 //! management. The database worker and REST listener run in
-//! [`drasi_sqlite_common::execution::runtime`].
+//! [`drasi_sqlite_common::capture::runtime`].
 
 use crate::{
     config::SourceConfig,
@@ -28,7 +28,7 @@ use drasi_plugin_sdk::{
     PluginManagement, PluginSource,
 };
 use drasi_sqlite_common::{
-    execution::{
+    capture::{
         handle::Command,
         journal::{self, Coordination, Erased},
         progress,
@@ -147,7 +147,7 @@ impl SqliteSource {
 
     /// Rust-only SQL access for a host that links this crate. Writes go
     /// through the source's authorizer and are captured; they are refused
-    /// with [`drasi_sqlite_common::execution::SqlitePaused`] while paused.
+    /// with [`drasi_sqlite_common::capture::SqlitePaused`] while paused.
     pub fn handle(&self) -> SqliteHandle {
         SqliteHandle::new(self.commands.clone(), &self.engine)
     }
@@ -319,7 +319,7 @@ impl PluginComponent for SqliteSource {
         }
     }
     /// Refuses REST and handle writes (503 with `Retry-After`, or
-    /// [`drasi_sqlite_common::execution::SqlitePaused`]) and parks the worker at
+    /// [`drasi_sqlite_common::capture::SqlitePaused`]) and parks the worker at
     /// its next transaction boundary: no writes, no journal replay and no
     /// output until Resume. Reads are still answered. Returns once the worker
     /// acknowledges, within the deadline; a cancelled or expired Pause leaves

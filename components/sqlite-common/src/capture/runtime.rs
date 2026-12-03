@@ -523,7 +523,7 @@ impl Drop for SqliteRuntime {
 #[cfg(all(test, feature = "rest"))]
 mod tests {
     use super::*;
-    use crate::execution::SqliteOutput;
+    use crate::capture::SqliteOutput;
     use drasi_contracts::SourceTransactionLimits;
     use std::num::{NonZeroU64, NonZeroUsize};
 

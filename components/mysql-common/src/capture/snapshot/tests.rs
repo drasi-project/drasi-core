@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::replication::{tests::config, MySqlOutput, MySqlRetention};
+use crate::capture::{tests::config, MySqlOutput, MySqlRetention};
 use drasi_core_types::interface::StorageDurability;
 use std::num::NonZeroU64;
 

@@ -6,7 +6,7 @@
 //! instead of hanging.
 
 use super::*;
-use drasi_mssql_common::cdc::{
+use drasi_mssql_common::capture::{
     memory::{lsn, MemoryDatabase},
     Cursor,
 };

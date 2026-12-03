@@ -17,10 +17,11 @@ parameterized T-SQL batch, for each graph change it receives.
 | Configuration | `src/config.rs` | Flat camelCase settings, published defaults, validation, template rule |
 | Factory and reaction | `src/lib.rs`, `storedproc-common::reaction` | `MsSqlStoredProcFactory` and `MsSqlStoredProcReaction` are the shared `StoredProcFactory` and `StoredProcReaction` (metadata, `DeliveryReactionMode::External`, `assess`, activation credentials, lifecycle hooks, `DeliveryHandler`, `PluginManagement`, rendering) |
 | Backend | `src/backend.rs` | `MsSql`: what SQL Server contributes to the shared reaction (configuration, SQL or Entra ID login, connector, `@Pn` parameter limit, transport warning) |
-| Classification | `src/delivery.rs` | SQL Server error numbers for the shared protocol |
-| Session | `src/session.rs` | The protocol's statements over one Tiberius connection |
+| Connector | `src/connection.rs` | Opens sessions with the reaction's connection settings, owner and progress table |
+| Classification | `mssql-common::storedproc::delivery` | SQL Server error numbers for the shared protocol |
+| Session | `mssql-common::storedproc::session` | The protocol's statements over one Tiberius connection |
 | Planning | `src/management.rs` | Update boundaries for the SQL Server fields; the shared rules classify the rest |
-| Shared | `mssql-common::sql` | `RenderedCommand::checked` (the parameter limit), parameter binding, `connect` |
+| Shared | `mssql-common::storedproc` | `RenderedCommand::checked` (the parameter limit), parameter binding, `connect` |
 
 The reaction is an **external delivery reaction**. The host `DeliveryRunner` records each
 input before any effect and calls `handle` once per operation (one change).
@@ -76,7 +77,7 @@ error.
 Each operation runs in its own SQL Server transaction (`XACT_ABORT ON`)
 through the protocol shared by the three stored-procedure reactions
 (`drasi-storedproc-common`,
-[README](../../storedproc-common/README.md)); `session.rs` implements its
+[README](../../storedproc-common/README.md)); `mssql-common::storedproc::session` implements its
 SQL Server `Session`:
 
 1. `BEGIN TRANSACTION`.
@@ -174,7 +175,7 @@ Each `handle` is one attempt; the graph retries a transient failure with its
 bounded backoff, so there is no in-plugin retry budget. The only immediate
 retry is a reconnect when the idle connection turned out to be dead before its
 transaction began. Failures are classified by type and SQL Server error
-number, never by message text (`delivery::classify`):
+number, never by message text (`mssql-common::storedproc::delivery::classify`):
 
 | Class | Errors |
 |---|---|

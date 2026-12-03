@@ -9,7 +9,7 @@
 //! for the other subscribers.
 
 use super::*;
-use drasi_mssql_common::cdc::catch_up::next_record;
+use drasi_mssql_common::capture::catch_up::next_record;
 use drasi_plugin_sdk::contracts::{BootstrapPreparation, SourceCatchUp};
 use drasi_plugin_sdk::PluginSourceBootstrapCoordinator;
 

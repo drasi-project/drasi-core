@@ -8,7 +8,7 @@ use drasi_core::graph::InMemoryIndexProvider;
 use drasi_core::models::{Element, ElementValue, SourceChange};
 use drasi_lib::DrasiLib;
 use drasi_plugin_sdk::{PluginComponent, PluginSource};
-use drasi_postgres_common::replication::rows::RowPosition;
+use drasi_postgres_common::capture::rows::RowPosition;
 use futures::{StreamExt, TryStreamExt};
 use serde_json::{json, Value};
 
@@ -927,7 +927,7 @@ async fn standalone_snapshot_needs_only_select_privileges_and_no_wal_or_slot() -
 #[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
 async fn temporary_exported_snapshot_preserves_configured_slot_and_imported_readers() -> Result<()>
 {
-    use drasi_postgres_common::replication::{connect, field};
+    use drasi_postgres_common::capture::{connect, field};
     let database = Database::new().await?;
     database
         .client()

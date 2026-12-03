@@ -15,7 +15,7 @@ use drasi_network_common::config::{SecretString, SecuritySettings};
 use drasi_plugin_sdk::contracts::{SourceTransactionLimits, StreamId};
 use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
 use drasi_sqlite_common::{
-    execution::{SqliteConfig, SqliteConnectionOptions, SqliteOutput, SqliteReplayConfig},
+    capture::{SqliteConfig, SqliteConnectionOptions, SqliteOutput, SqliteReplayConfig},
     TableKey,
 };
 use serde::{Deserialize, Serialize};

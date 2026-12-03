@@ -16,7 +16,7 @@ use drasi_plugin_sdk::contracts::{
     ComponentId, OutputEnvelope, PortId, SourceTransactionBuilder, SourceTransactionLimits,
     StreamId,
 };
-use drasi_postgres_common::replication::{Changes, Position};
+use drasi_postgres_common::capture::{Changes, Position};
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc,

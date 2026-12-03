@@ -31,7 +31,7 @@
 //!   through its subscription, and a failed, reset or regressed view fails
 //!   the source. A stopped or restarting subscriber neither fails nor holds
 //!   the source; a returning one catches up on its own session
-//!   (`drasi_mssql_common::cdc::catch_up`), never through this worker.
+//!   (`drasi_mssql_common::capture::catch_up`), never through this worker.
 //! - **Progress records:** a start whose owner has no cursor and that
 //!   resolves an origin (`startPosition: current`) first emits a
 //!   progress-only record there and holds every change until the owner has
@@ -43,7 +43,7 @@
 
 use crate::progress::Owner;
 use anyhow::{Context, Result};
-use drasi_mssql_common::cdc::{
+use drasi_mssql_common::capture::{
     error::is_transient, CdcConnector, CdcSession, CdcSettings, Change, Cursor, Poller,
 };
 use drasi_plugin_sdk::contracts::runtime::pause::{PauseGate, PauseState};
@@ -213,7 +213,7 @@ impl Worker {
         }
     }
 
-    async fn poll(&mut self, settings: &CdcSettings) -> Result<drasi_mssql_common::cdc::Poll> {
+    async fn poll(&mut self, settings: &CdcSettings) -> Result<drasi_mssql_common::capture::Poll> {
         if self.session.is_none() {
             self.session = Some(self.connector.connect().await?);
         }

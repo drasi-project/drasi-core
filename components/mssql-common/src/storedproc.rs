@@ -1,14 +1,18 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! SQL Server command rendering and parameter binding. Routing is the
-//! shared rule of every reaction, re-exported as [`routing`].
+//! The stored-procedure reaction's SQL Server parts: command rendering and
+//! parameter binding, error classification ([`delivery`]) and the
+//! destination-cursor [`session`]. Routing is the shared rule of every
+//! reaction, re-exported as [`routing`].
 //!
 //! The stored-procedure reaction renders commands with the shared template
 //! engine and its parameter-only rule (`drasi-template-common`) and checks
 //! them with [`RenderedCommand::checked`].
 
 mod command;
+pub mod delivery;
+pub mod session;
 pub use crate::client::{connect, SqlClient};
 pub use command::{
     ParameterLimitExceeded, RenderedCommand, MAX_BOUND_PARAMETERS, MAX_RPC_PARAMETERS,

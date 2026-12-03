@@ -1,7 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! [`Session`] over one Tiberius connection, and the connector that opens it.
+//! [`Session`] over one Tiberius connection. The stored-procedure reaction's
+//! connector opens it with [`TiberiusSession::open`].
 //!
 //! Every statement here is parameterized except for the progress table name,
 //! which is validated (`ProgressTable`) and bracket-quoted. Tiberius cannot
@@ -9,87 +10,29 @@
 //! per-round-trip `commandTimeoutMs` and the host dropping a call both drop
 //! the connection, and SQL Server rolls back the open transaction.
 
-use crate::{
-    config::MsSqlStoredProcConfig,
+use super::{
     delivery::{self, ADMISSION_LOCK_ERROR, TRANSACTION_COUNT_MISMATCH},
+    RenderedCommand, SqlClient,
 };
+use crate::storedproc as sql;
 use anyhow::{bail, Context, Result};
 use async_trait::async_trait;
-use drasi_mssql_common::sql::{self, RenderedCommand, SqlClient};
 use drasi_storedproc_common::{
-    cursor::{valid_owner, CursorRow, Position, ProgressTable, PROGRESS_FORMAT_VERSION},
-    driver::{CommitError, Connector, ErrorClass, Session, TransactionEnded},
+    cursor::{CursorRow, Position, ProgressTable, PROGRESS_FORMAT_VERSION},
+    driver::{CommitError, ErrorClass, Session, TransactionEnded},
 };
 use futures::TryStreamExt;
 use std::time::Duration;
 use tiberius::Query;
 
 /// The default schema of an unqualified progress table.
-pub(crate) const DEFAULT_SCHEMA: &str = "dbo";
+pub const DEFAULT_SCHEMA: &str = "dbo";
 
 /// The bracket-quoted, schema-qualified name of `table`.
-pub(crate) fn quoted(table: &ProgressTable) -> String {
+pub fn quoted(table: &ProgressTable) -> String {
     table.quoted(DEFAULT_SCHEMA, |part| {
         format!("[{}]", part.replace(']', "]]"))
     })
-}
-
-/// How a session authenticates; shared with the SQL Server source.
-pub use drasi_mssql_common::client::Authentication;
-
-/// Builds the Tiberius configuration for the reaction's settings.
-pub(crate) fn tiberius_config(
-    config: &MsSqlStoredProcConfig,
-    authentication: &Authentication,
-) -> tiberius::Config {
-    config.connection_settings().tiberius_config(authentication)
-}
-
-/// Opens [`TiberiusSession`]s bound to one owner and progress table.
-pub struct TiberiusConnector {
-    config: tiberius::Config,
-    connect_timeout: Duration,
-    table: ProgressTable,
-    owner: String,
-}
-
-impl TiberiusConnector {
-    pub fn new(
-        config: &MsSqlStoredProcConfig,
-        authentication: &Authentication,
-        owner: String,
-    ) -> Result<Self> {
-        anyhow::ensure!(valid_owner(&owner), "invalid destination cursor owner");
-        Ok(Self {
-            config: tiberius_config(config, authentication),
-            connect_timeout: config.connect_timeout(),
-            table: config.progress_table()?,
-            owner,
-        })
-    }
-}
-
-#[async_trait]
-impl Connector for TiberiusConnector {
-    type Session = TiberiusSession;
-
-    async fn connect(&mut self) -> Result<TiberiusSession> {
-        let mut client =
-            drasi_mssql_common::client::connect_within(self.config.clone(), self.connect_timeout)
-                .await?;
-        drain(
-            client
-                .simple_query("SET XACT_ABORT ON; SET NOCOUNT ON;")
-                .await?,
-        )
-        .await?;
-        Ok(TiberiusSession {
-            client,
-            table: quoted(&self.table),
-            dead_letter: quoted(&self.table.dead_letter()),
-            owner: self.owner.clone(),
-        })
-    }
 }
 
 /// One connection, its owner and the quoted progress and dead-letter tables.
@@ -98,6 +41,31 @@ pub struct TiberiusSession {
     table: String,
     dead_letter: String,
     owner: String,
+}
+
+impl TiberiusSession {
+    /// Connects within `connect_timeout` and binds the session to `owner`
+    /// and `table` (and its dead-letter table).
+    pub async fn open(
+        config: tiberius::Config,
+        connect_timeout: Duration,
+        table: &ProgressTable,
+        owner: String,
+    ) -> Result<Self> {
+        let mut client = crate::client::connect_within(config, connect_timeout).await?;
+        drain(
+            client
+                .simple_query("SET XACT_ABORT ON; SET NOCOUNT ON;")
+                .await?,
+        )
+        .await?;
+        Ok(Self {
+            client,
+            table: quoted(table),
+            dead_letter: quoted(&table.dead_letter()),
+            owner,
+        })
+    }
 }
 
 async fn drain(mut stream: tiberius::QueryStream<'_>) -> Result<()> {

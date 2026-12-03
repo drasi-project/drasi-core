@@ -17,8 +17,9 @@
 //! Both the CDC source and the bootstrap provider convert column values through
 //! [`PostgresValue::to_element_value`] so snapshot and live rows emit identical
 //! [`drasi_core_types::models::ElementValue`]s.
-//! The `replication` feature also shares protocol/transaction assembly, while
-//! `storedproc` shares typed parameter binding and destination delivery.
+//! The `capture` feature (module `capture`) also shares the logical replication
+//! protocol and transaction assembly, while `storedproc` (module `storedproc`)
+//! shares typed parameter binding and the stored-procedure session.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
@@ -32,32 +33,32 @@
         clippy::undocumented_unsafe_blocks
     )
 )]
-pub mod decode;
+pub mod text_values;
 pub mod oid;
 pub mod value;
 
-#[cfg(feature = "replication")]
+#[cfg(feature = "capture")]
+pub mod capture;
+#[cfg(feature = "capture")]
 pub mod config;
-#[cfg(feature = "replication")]
+#[cfg(feature = "capture")]
 pub mod connection;
-#[cfg(feature = "replication")]
-pub mod decoder;
-#[cfg(feature = "replication")]
+#[cfg(feature = "capture")]
+pub mod pgoutput;
+#[cfg(feature = "capture")]
 pub mod protocol;
-#[cfg(feature = "replication")]
-pub mod replication;
-#[cfg(feature = "replication")]
+#[cfg(feature = "capture")]
 pub mod scram;
-#[cfg(feature = "replication")]
+#[cfg(feature = "capture")]
 pub mod snapshot;
 #[cfg(feature = "storedproc")]
 pub mod sql;
 #[cfg(feature = "storedproc")]
 pub mod storedproc;
-#[cfg(feature = "replication")]
+#[cfg(feature = "capture")]
 pub mod types;
 
-#[cfg(feature = "replication")]
+#[cfg(feature = "capture")]
 pub const PRIMARY_KEY_QUERY: &str = "SELECT \
             n.nspname AS schema_name, \
             c.relname AS table_name, \
@@ -71,7 +72,7 @@ pub const PRIMARY_KEY_QUERY: &str = "SELECT \
              AND n.nspname NOT IN ('pg_catalog', 'information_schema') \
          ORDER BY n.nspname, c.relname, array_position(con.conkey, a.attnum)";
 
-pub use decode::{
+pub use text_values::{
     decode_column_value_text, decode_text_to_element_value, decode_text_to_postgres_value,
     string_element,
 };

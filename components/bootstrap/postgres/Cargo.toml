@@ -23,7 +23,7 @@ kind = "bootstrap-postgres"
 
 [dependencies]
 drasi-plugin-sdk.workspace = true
-drasi-postgres-common = { workspace = true, features = ["replication"] }
+drasi-postgres-common = { workspace = true, features = ["capture"] }
 drasi-network-common = { workspace = true, features = ["client-tls"] }
 anyhow = "1"
 async-trait = "0.1"

@@ -258,11 +258,13 @@ fn routes_fall_back_per_operation_and_an_empty_template_calls_nothing() -> Resul
 #[test]
 fn progress_tables_are_bracket_quoted_in_dbo_with_a_dead_letter_table() -> Result<()> {
     assert_eq!(
-        crate::session::quoted(&ProgressTable::parse("drasi_delivery_progress")?),
+        drasi_mssql_common::storedproc::session::quoted(&ProgressTable::parse(
+            "drasi_delivery_progress"
+        )?),
         "[dbo].[drasi_delivery_progress]"
     );
     assert_eq!(
-        crate::session::quoted(&ProgressTable::parse("audit.progress")?),
+        drasi_mssql_common::storedproc::session::quoted(&ProgressTable::parse("audit.progress")?),
         "[audit].[progress]"
     );
     let ddl = crate::create_table_sql(&ProgressTable::parse("drasi_delivery_progress")?);

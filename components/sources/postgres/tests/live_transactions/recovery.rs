@@ -12,7 +12,7 @@ use drasi_plugin_sdk::{
     lifecycle::{DisposeContext, DisposeReason, StartContext, StateIntent},
     Credentials, PluginComponent as _, PluginSource as _,
 };
-use drasi_postgres_common::replication::rows::RowPosition;
+use drasi_postgres_common::capture::rows::RowPosition;
 use drasi_source_postgres::PostgresTransactionSource as PluginSource;
 
 fn plugin_transactions(

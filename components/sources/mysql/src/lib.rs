@@ -33,7 +33,7 @@ mod tests;
 
 use anyhow::{Context, Result};
 use config::{Mode, SourceConfig};
-use drasi_mysql_common::replication::MySqlSource;
+use drasi_mysql_common::capture::MySqlSource;
 use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec, StreamId};
 use drasi_plugin_sdk::{
     contracts::ComponentDescription, lifecycle::Assessment, wire::CreateRequest,
@@ -45,7 +45,7 @@ use drasi_plugin_sdk::{
 use std::sync::Arc;
 
 pub use component::MySqlComponent;
-pub use drasi_mysql_common::replication::{
+pub use drasi_mysql_common::capture::{
     MySqlOutput, MySqlProgress, MySqlRetention, MySqlSourceSettings, ServerVerification, StartFrom,
     TlsMode,
 };
@@ -129,7 +129,7 @@ pub fn description(
     mode: Mode,
     descriptor: &drasi_plugin_sdk::contracts::ComponentDescriptor,
 ) -> ComponentDescription {
-    drasi_mysql_common::replication::description(progress(mode), descriptor)
+    drasi_mysql_common::capture::description(progress(mode), descriptor)
 }
 
 /// Where a `mode` source keeps its replay progress.

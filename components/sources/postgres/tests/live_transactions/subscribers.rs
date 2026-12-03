@@ -19,7 +19,7 @@ use drasi_core::{
 };
 use drasi_host_sdk::plugins::PluginBootstrapNodeFactory;
 use drasi_lib::DrasiLib;
-use drasi_postgres_common::replication::rows::RowPosition;
+use drasi_postgres_common::capture::rows::RowPosition;
 use serde_json::json;
 use std::{
     path::PathBuf,
@@ -193,7 +193,7 @@ impl Subscriber {
                 Ok(match serde_json::from_slice::<RowPosition>(bytes) {
                     Ok(position) => position,
                     Err(_) => {
-                        let whole: drasi_postgres_common::replication::Position =
+                        let whole: drasi_postgres_common::capture::Position =
                             serde_json::from_slice(bytes)?;
                         RowPosition::progress(
                             whole.binding,

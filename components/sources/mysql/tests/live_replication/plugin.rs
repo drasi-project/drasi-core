@@ -11,7 +11,7 @@ use drasi_lib::graph::{
     ComponentFailure, ComponentId, ComponentSpecification, ConfigurationResolver,
     ConfigurationValue, GraphBuilder, GraphError, GraphRevision, GraphSelection, ResourceId,
 };
-use drasi_mysql_common::replication::{
+use drasi_mysql_common::capture::{
     settings::StartFrom, MySqlConfig, MySqlRetention, MySqlSourceSettings, MySqlStartPosition,
 };
 use serde_json::{json, Value};

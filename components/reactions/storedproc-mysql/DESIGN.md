@@ -159,7 +159,7 @@ Rows are validated on every read (version 4, canonical decimal sequence,
 ## Retry and classification
 
 Classification is by MySQL error code and typed error, never by message text
-(`storedproc::delivery::classify`); the rules are the shared protocol's:
+(`storedproc::session::classify`); the rules are the shared protocol's:
 
 | Failure | Class | Notes |
 |---|---|---|

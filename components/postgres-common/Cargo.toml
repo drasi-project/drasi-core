@@ -18,7 +18,7 @@ name = "drasi-postgres-common"
 version = "0.1.2"
 edition = "2021"
 authors = ["Drasi Project"]
-description = "Shared PostgreSQL decoding, replication and parameterized delivery for Drasi plugins"
+description = "Shared PostgreSQL decoding, change capture and stored-procedure sessions for Drasi plugins"
 license = "Apache-2.0"
 repository = "https://github.com/drasi-project/drasi-core"
 keywords = ["drasi", "postgres", "common"]
@@ -56,7 +56,7 @@ tokio-postgres = { version = "0.7", features = ["with-chrono-0_4", "with-serde_j
 
 [features]
 default = []
-replication = [
+capture = [
     "dep:drasi-contracts", "dep:drasi-plugin-sdk", "dep:bytes", "dep:byteorder",
     "dep:hmac", "dep:log", "dep:drasi-network-common", "dep:pbkdf2",
     "dep:postgres-types", "dep:rand",

@@ -15,9 +15,9 @@
 //! Shared SQL Server connection, mapping and command helpers.
 //!
 //! This crate contains the client connection, change-data-capture engine and
-//! type conversion shared by SQL Server sources and bootstrap providers. The `sql`
-//! feature also exposes stored-procedure rendering, routing and parameter
-//! binding. These use shared value types and contracts, not a query engine or
+//! type conversion shared by SQL Server sources and bootstrap providers. The
+//! `storedproc` feature also exposes the stored-procedure reaction's rendering,
+//! routing, parameter binding and session. These use shared value types and contracts, not a query engine or
 //! component runtime. Select `native-tls` (default) or `rustls` for connections.
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
@@ -38,10 +38,10 @@ pub mod types;
 
 pub mod client;
 
-#[cfg(feature = "sql")]
-pub mod sql;
+pub mod capture;
 
-pub mod cdc;
+#[cfg(feature = "storedproc")]
+pub mod storedproc;
 
 // Re-export main types
 pub use lsn::Lsn;

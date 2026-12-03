@@ -96,7 +96,7 @@ async fn require_without_a_ca_verifies_the_server_certificate() -> Result<()> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn denied_session_ownership_query_never_falls_back_to_kill_by_id() -> Result<()> {
-    use crate::replication::session::SessionCleanup;
+    use crate::capture::session::SessionCleanup;
     use std::collections::BTreeSet;
 
     let (socket, peer) = duplex(4096);
@@ -122,7 +122,7 @@ async fn denied_session_ownership_query_never_falls_back_to_kill_by_id() -> Resu
     let mut peer = Packets::new(peer, 4096, Duration::from_secs(1));
     let server = Some("server".to_owned());
     let settings =
-        crate::replication::tests::config(3306, crate::replication::MySqlOutput::Changes);
+        crate::capture::tests::config(3306, crate::capture::MySqlOutput::Changes);
     let mut killed = BTreeSet::new();
     let denied = async {
         let request = peer.read().await?;

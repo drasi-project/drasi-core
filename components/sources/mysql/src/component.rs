@@ -8,8 +8,8 @@ use crate::config::SourceConfig;
 use crate::management;
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_mysql_common::replication::source::Activation;
-use drasi_mysql_common::replication::MySqlSource;
+use drasi_mysql_common::capture::source::Activation;
+use drasi_mysql_common::capture::MySqlSource;
 use drasi_plugin_sdk::contracts::sync::RwLockExt;
 use drasi_plugin_sdk::contracts::{
     ComponentDescriptor, ComponentId, OutputEnvelope, SourceProgressKey, SourceProgressView,
@@ -29,7 +29,7 @@ pub struct MySqlComponent {
     pub(crate) source: MySqlSource,
     /// The activation credentials shared with paired bootstrap providers,
     /// when the bootstrap coordinator constructed this source.
-    pub(crate) activation: Option<drasi_mysql_common::replication::ActivationCredentials>,
+    pub(crate) activation: Option<drasi_mysql_common::capture::ActivationCredentials>,
 }
 
 fn refused(reason: impl std::fmt::Display) -> ApplyError {

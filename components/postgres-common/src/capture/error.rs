@@ -101,14 +101,14 @@ mod resolution_tests {
     /// reconnection retries, rather than as an unclassified permanent error.
     #[tokio::test]
     async fn an_unresolvable_host_is_a_transient_failure() {
-        let config = crate::replication::PostgresTransactionConfig::new(
+        let config = crate::capture::PostgresTransactionConfig::new(
             "drasi-unresolvable.invalid",
             5432,
             "database",
             "user",
             "publication",
         );
-        let error = match crate::replication::connect(&config).await {
+        let error = match crate::capture::connect(&config).await {
             Ok(_) => panic!("an .invalid host must not resolve"),
             Err(error) => error,
         };

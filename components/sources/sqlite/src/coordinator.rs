@@ -31,7 +31,7 @@ use drasi_plugin_sdk::{
     PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapProgress,
     SubscriberScope,
 };
-use drasi_sqlite_common::execution::{snapshot::SqliteSnapshot, subscribers::LiveJournal};
+use drasi_sqlite_common::capture::{snapshot::SqliteSnapshot, subscribers::LiveJournal};
 use std::{
     pin::Pin,
     sync::{
@@ -224,7 +224,7 @@ impl Coordinator {
 #[async_trait]
 impl PluginSourceBootstrapCoordinator for Coordinator {
     fn protocol(&self) -> BootstrapProtocol {
-        drasi_sqlite_common::execution::coordination_protocol()
+        drasi_sqlite_common::capture::coordination_protocol()
     }
 
     fn create_source(

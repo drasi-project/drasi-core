@@ -11,7 +11,7 @@ use drasi_lib::graph::{
     BootstrapPreparation, OutputEnvelope, QuerySourceProgress, SourceCatchUp, SourceProgressReader,
     SourceTransactionCodec,
 };
-use drasi_mysql_common::replication::MySqlCatchUp;
+use drasi_mysql_common::capture::MySqlCatchUp;
 use futures::StreamExt;
 use std::sync::Arc;
 
@@ -244,8 +244,8 @@ async fn a_second_binlog_reader_catches_up_without_touching_the_live_reader() ->
         .expect_err("a cursor bound to other facts");
     assert!(
         error.chain().any(|cause| matches!(
-            cause.downcast_ref::<drasi_mysql_common::replication::errors::SourceFailure>(),
-            Some(drasi_mysql_common::replication::errors::SourceFailure::SchemaChanged(_))
+            cause.downcast_ref::<drasi_mysql_common::capture::errors::SourceFailure>(),
+            Some(drasi_mysql_common::capture::errors::SourceFailure::SchemaChanged(_))
         )),
         "{error:#}"
     );

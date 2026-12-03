@@ -10,7 +10,7 @@
 //! The coordinator also answers catch-up requests: a returning subscriber's
 //! provider reads the CDC change tables from the subscriber's saved position
 //! up to the head on its own session
-//! ([`drasi_mssql_common::cdc::catch_up`]), so the live source and its other
+//! ([`drasi_mssql_common::capture::catch_up`]), so the live source and its other
 //! subscribers are never delayed or restarted.
 
 use crate::{
@@ -20,7 +20,7 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_mssql_common::cdc::{
+use drasi_mssql_common::capture::{
     catch_up::CatchUp,
     coordination,
     provider::{CredentialSource, SnapshotProvider},

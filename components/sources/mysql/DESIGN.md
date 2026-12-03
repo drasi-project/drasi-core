@@ -44,7 +44,7 @@ compare a producer's progress persistence with a consuming query's (MY-36
 in the remaining-work list), so that pairing is accepted. The source
 does not check durability itself at start or while running. The in-process
 wrapper in `drasi-source-mysql` declares the same description
-(`drasi_mysql_common::replication::description`).
+(`drasi_mysql_common::capture::description`).
 
 ## Capture
 
@@ -131,7 +131,7 @@ with the typed `SourceFailure::SchemaChanged`.
 `startFrom: snapshot` pairs a `transactions` source with the coordinated
 bootstrap provider `drasi.mysql/coordinated-bootstrap`. The source declares
 the matching coordination protocol
-(`drasi_mysql_common::replication::coordination`) and requires it; the graph
+(`drasi_mysql_common::capture::coordination`) and requires it; the graph
 refuses any other provider on its `bootstrap` input when the edge binds.
 The source's coordinator (`coordinator.rs`) constructs the source and opens
 its query's provider from the same request, so the provider uses the

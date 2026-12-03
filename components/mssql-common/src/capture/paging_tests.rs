@@ -4,7 +4,7 @@
 //! Paging, cursor, grouping and retention against the in-memory session.
 
 use super::*;
-use crate::cdc::{
+use crate::capture::{
     memory::{lsn, MemoryDatabase},
     session::CdcConnector,
     StartPosition,

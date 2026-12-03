@@ -22,7 +22,7 @@ use drasi_plugin_sdk::lifecycle::StopMode;
 use drasi_postgres_common::{
     config::TlsMode,
     connection::{parse_lsn, ReplicationConnection},
-    replication::{Decoded, Position, ReplicationIo},
+    capture::{Decoded, Position, ReplicationIo},
 };
 use std::{
     collections::{BTreeMap, HashMap},
@@ -335,9 +335,9 @@ async fn empty_commits_are_progress_records_only_when_idle() -> Result<()> {
 /// The row cursor an output carries.
 fn row_cursor(
     output: &OutputEnvelope,
-) -> Result<drasi_postgres_common::replication::rows::RowPosition> {
+) -> Result<drasi_postgres_common::capture::rows::RowPosition> {
     let metadata = GraphChangeCodec::source_metadata(&output.envelope)?.context("row metadata")?;
-    let position: drasi_postgres_common::replication::rows::RowPosition =
+    let position: drasi_postgres_common::capture::rows::RowPosition =
         serde_json::from_slice(&metadata.source_position.context("row position")?)?;
     assert_eq!(metadata.sequence, Some(position.sequence));
     Ok(position)
@@ -681,7 +681,7 @@ fn managed_handover_requires_a_completed_owner_cursor_and_exact_slot_prefix() ->
 #[tokio::test]
 async fn plain_rows_preserve_partial_replay_and_confirm_only_complete_transactions() -> Result<()> {
     use drasi_plugin_sdk::types::interface::SourceCheckpoint;
-    use drasi_postgres_common::replication::rows::RowPosition;
+    use drasi_postgres_common::capture::rows::RowPosition;
     let limits = limits(16);
     let mut transaction = transactions();
     let mut rows = RowEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
@@ -743,7 +743,7 @@ async fn plain_rows_preserve_partial_replay_and_confirm_only_complete_transactio
 #[tokio::test]
 async fn rows_resume_from_the_port_views_oldest_position_above_its_reserved_floor() -> Result<()> {
     use drasi_plugin_sdk::types::interface::SourceCheckpoint;
-    use drasi_postgres_common::replication::rows::RowPosition;
+    use drasi_postgres_common::capture::rows::RowPosition;
     let limits = limits(16);
     let mut transaction = transactions();
     let mut rows = RowEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
@@ -1032,7 +1032,7 @@ async fn quiet_keepalives_emit_progress_records_that_advance_feedback() -> Resul
     Ok(())
 }
 
-use drasi_postgres_common::replication::rows::RowPosition;
+use drasi_postgres_common::capture::rows::RowPosition;
 
 struct NoProgress(ComponentId);
 impl drasi_plugin_sdk::contracts::SourceProgressProvider for NoProgress {

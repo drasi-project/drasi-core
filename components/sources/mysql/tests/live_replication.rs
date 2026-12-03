@@ -15,7 +15,7 @@ use drasi_lib::graph::{
     Component, ComponentId, EnvelopeSource, GraphChangeCodec, SourceTransactionCodec,
     SourceTransactionLimits, StreamId,
 };
-use drasi_mysql_common::replication::{
+use drasi_mysql_common::capture::{
     binlog, catalog, connection, file_number, MySqlConfig, MySqlConnectionConfig, MySqlOutput,
     MySqlRetention, MySqlServerError, MySqlStartPosition, ServerVerification, TlsMode,
 };
@@ -1130,9 +1130,9 @@ async fn transactions_replay_only_after_actual_query_commit_and_fail_on_purged_h
             .expect_err("purged replay anchor");
         assert!(
             matches!(
-                error.downcast_ref::<drasi_mysql_common::replication::source::SourceError>(),
+                error.downcast_ref::<drasi_mysql_common::capture::source::SourceError>(),
                 Some(
-                    drasi_mysql_common::replication::source::SourceError::PositionUnavailable { .. }
+                    drasi_mysql_common::capture::source::SourceError::PositionUnavailable { .. }
                 )
             ),
             "{error:#}"

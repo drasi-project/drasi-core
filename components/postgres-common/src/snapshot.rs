@@ -22,7 +22,7 @@ use postgres_types::Oid;
 
 use crate::{
     quote_identifier, quote_literal,
-    replication::{field, Connection},
+    capture::{field, Connection},
     types::{ColumnInfo, RelationInfo, ReplicaIdentity},
     PostgresValue,
 };

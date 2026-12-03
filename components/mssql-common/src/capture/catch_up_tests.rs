@@ -4,7 +4,7 @@
 //! Catch-up from CDC history against the in-memory database.
 
 use super::*;
-use crate::cdc::memory::{lsn, MemoryDatabase};
+use crate::capture::memory::{lsn, MemoryDatabase};
 use std::time::Duration;
 
 const SOURCE: &str = "585da1dd-2d7d-5cec-bcf7-e84ac13a88f8";

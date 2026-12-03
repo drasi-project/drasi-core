@@ -99,7 +99,7 @@ impl MySqlDecoder {
         table: &TableMapEvent<'_>,
         row: &BinlogRow,
         keys: &[String],
-        catalog: Option<&[crate::replication::catalog::Column]>,
+        catalog: Option<&[crate::capture::catalog::Column]>,
         timestamp: u64,
         max_bytes: usize,
     ) -> Result<Element> {
@@ -115,7 +115,7 @@ impl MySqlDecoder {
         table: &TableMapEvent<'_>,
         row: &BinlogRow,
         keys: &[String],
-        columns: &[crate::replication::catalog::Column],
+        columns: &[crate::capture::catalog::Column],
         timestamp: u64,
         max_bytes: usize,
     ) -> Result<Element> {
@@ -132,7 +132,7 @@ impl MySqlDecoder {
         table: &TableMapEvent<'_>,
         row: &BinlogRow,
         keys: &[String],
-        columns: Option<&[crate::replication::catalog::Column]>,
+        columns: Option<&[crate::capture::catalog::Column]>,
         positional: bool,
         timestamp: u64,
         max_bytes: usize,
@@ -387,7 +387,7 @@ impl MySqlDecoder {
 fn positional_value(
     value: &BinlogValue<'_>,
     context: &ColumnContext,
-    column: &crate::replication::catalog::Column,
+    column: &crate::capture::catalog::Column,
     binary: bool,
     unsigned: bool,
     max_bytes: usize,
@@ -419,7 +419,7 @@ fn positional_value(
 /// it is (already UTF-8, binary or without a character set).
 fn transcode_text(
     bytes: &[u8],
-    column: &crate::replication::catalog::Column,
+    column: &crate::capture::catalog::Column,
     max_bytes: usize,
 ) -> Result<Option<Value>> {
     if matches!(
@@ -1178,7 +1178,7 @@ mod tests {
 
     #[test]
     fn non_utf8_text_is_transcoded_from_the_catalog_charset() -> Result<()> {
-        let column = crate::replication::catalog::Column {
+        let column = crate::capture::catalog::Column {
             name: "name".into(),
             sql_type: "varchar(10)".into(),
             key: false,
@@ -1190,7 +1190,7 @@ mod tests {
             transcode_text(&[0x63, 0x61, 0x66, 0xe9], &column, 1024)?,
             Some(Value::Bytes("café".as_bytes().to_vec()))
         );
-        let utf8 = crate::replication::catalog::Column {
+        let utf8 = crate::capture::catalog::Column {
             charset: Some("utf8mb4".into()),
             ..column
         };
@@ -1200,7 +1200,7 @@ mod tests {
 
     #[test]
     fn positional_values_use_bounded_real_catalog_hints() -> Result<()> {
-        let mut column = crate::replication::catalog::Column {
+        let mut column = crate::capture::catalog::Column {
             name: "description".into(),
             sql_type: "varchar(80)".into(),
             key: false,

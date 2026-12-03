@@ -26,9 +26,8 @@
 )]
 mod backend;
 pub mod config;
-pub mod delivery;
+mod connection;
 pub mod management;
-mod session;
 
 use anyhow::Result;
 use drasi_plugin_sdk::contracts::GraphChangeCodec;
@@ -40,7 +39,8 @@ pub use backend::MsSql;
 pub use config::{Encryption, MsSqlStoredProcConfig, ProgressTable};
 pub use drasi_reaction_common::{OperationType, RouteTemplates, TemplateSpec};
 pub use drasi_storedproc_common::{owner, RenderError};
-pub use session::{create_table_sql, Authentication};
+pub use drasi_mssql_common::client::Authentication;
+pub use drasi_mssql_common::storedproc::session::create_table_sql;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const MSSQL_STOREDPROC: &str = "drasi.mssql/storedproc";

@@ -214,7 +214,7 @@ impl BootstrapFactory for SqliteSnapshotFactory {
             completion: BootstrapCompletionKind::Quiescent,
             pairing: None,
             namespace: ElementNamespace::ServedSource,
-            identity: Some(drasi_sqlite_common::execution::element_identity(
+            identity: Some(drasi_sqlite_common::capture::element_identity(
                 &config.tables,
                 &config.table_keys(),
             )?),
@@ -388,7 +388,7 @@ mod tests {
         let keyed = description.identity.expect("declared identity");
         // A source with the same selection declares an equal identity; one
         // that identifies sensors by rowid does not.
-        let source = drasi_sqlite_common::execution::element_identity(
+        let source = drasi_sqlite_common::capture::element_identity(
             &["sensors".into()],
             &[TableKey {
                 table: "sensors".into(),
@@ -396,7 +396,7 @@ mod tests {
             }],
         )?;
         assert_eq!(keyed, source);
-        let rowid = drasi_sqlite_common::execution::element_identity(&["sensors".into()], &[])?;
+        let rowid = drasi_sqlite_common::capture::element_identity(&["sensors".into()], &[])?;
         assert_ne!(keyed, rowid);
         Ok(())
     }
@@ -416,7 +416,7 @@ mod tests {
         let metadata = factory.metadata();
         assert_eq!(
             metadata.pairing,
-            Some(drasi_sqlite_common::execution::coordination_protocol())
+            Some(drasi_sqlite_common::capture::coordination_protocol())
         );
         assert!(metadata.source_progress);
         assert!(metadata.configuration.fields.is_empty());
