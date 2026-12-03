@@ -52,7 +52,6 @@ fn query_partition() -> drasi_core_types::OutputPartition {
     drasi_core_types::OutputPartition::Component(query_id())
 }
 
-#[path = "result_transactions/source_transactions.rs"]
 mod source_transactions;
 
 struct Fixture {
