@@ -10,7 +10,7 @@ publish = false
 anyhow = "1"
 async-trait = "0.1"
 axum = "0.7"
-drasi-lib = { path = "../..", features = ["otel-context"] }
+drasi-lib = { path = "../../../lib", features = ["otel-context"] }
 drasi-core = { path = "../../../core" }
 drasi-host-sdk = { path = "../../../components/host-sdk", features = ["otel-context"] }
 drasi-network-common = { path = "../../../components/network-common", features = ["http-source"] }

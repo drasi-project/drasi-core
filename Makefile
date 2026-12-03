@@ -185,28 +185,28 @@ test-handled-branch-ownership:
 	cargo test --manifest-path lib/tests/handled-branch-ownership/Cargo.toml -p handled-branch-ownership --locked
 
 observability-demo:
-	bash lib/examples/observability/demo.sh
+	bash examples/lib/observability/demo.sh
 
 observability-demo-smoke:
-	bash lib/examples/observability/demo.sh --smoke
+	bash examples/lib/observability/demo.sh --smoke
 
 observability-demo-incoming-trace:
-	DEMO_INCOMING_TRACE=true bash lib/examples/observability/demo.sh
+	DEMO_INCOMING_TRACE=true bash examples/lib/observability/demo.sh
 
 observability-demo-controls:
-	bash lib/examples/observability/demo.sh --scenario controls
+	bash examples/lib/observability/demo.sh --scenario controls
 
 observability-demo-latency:
-	bash lib/examples/observability/demo.sh --scenario latency
+	bash examples/lib/observability/demo.sh --scenario latency
 
 observability-demo-postgres:
-	bash lib/examples/observability/demo.sh --scenario postgres
+	bash examples/lib/observability/demo.sh --scenario postgres
 
 observability-demo-postgres-smoke:
-	bash lib/examples/observability/demo.sh --scenario postgres --smoke
+	bash examples/lib/observability/demo.sh --scenario postgres --smoke
 
 observability-demo-suite-smoke:
-	bash lib/examples/observability/demo.sh --suite-smoke
+	bash examples/lib/observability/demo.sh --suite-smoke
 
 test-mssql-plugins: build-test-plugins
 	$(NEXTEST) $(foreach package,$(MSSQL_PACKAGES),-p $(package)) --lib

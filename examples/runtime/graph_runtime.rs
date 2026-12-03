@@ -13,7 +13,7 @@
 // limitations under the License.
 
 //! Application components in the DrasiLib-owned ComputationGraph.
-//! Run: cargo run -p drasi-lib --example graph_runtime
+//! Run: cargo run -p drasi-examples --example graph_runtime
 
 use drasi_core::graph::InMemoryIndexProvider;
 use drasi_lib::application::{ApplicationReaction, ApplicationSource, PropertyMapBuilder};

@@ -13,7 +13,7 @@
 // limitations under the License.
 
 //! Independent query pipelines sharing one source in a DrasiLib instance.
-//! Run: cargo run -p drasi-lib --example graph_instance
+//! Run: cargo run -p drasi-examples --example graph_instance
 
 use anyhow::{Context, Result};
 use drasi_lib::application::{ApplicationSource, PropertyMapBuilder};

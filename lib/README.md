@@ -105,7 +105,7 @@ Start with the guide for your task:
 From the drasi-core repository root, run a complete in-process example:
 
 ```bash
-cargo run --locked -p drasi-lib --example graph_runtime
+cargo run --locked -p drasi-examples --example graph_runtime
 ```
 
 Use `DrasiLib::builder()` directly: no engine-selection call is needed or
@@ -214,7 +214,7 @@ async fn main() -> anyhow::Result<()> {
 
 The [developer book](docs/developer-guide/README.md#1-run-your-first-application)
 builds a complete application this way, and
-`cargo run -p drasi-lib --example graph_runtime` runs one with an
+`cargo run -p drasi-examples --example graph_runtime` runs one with an
 application source, a query and an application reaction.
 
 ---

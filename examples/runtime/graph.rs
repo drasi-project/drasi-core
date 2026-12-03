@@ -14,7 +14,7 @@
 
 //! Finite computations built directly from graph components, without a continuous query.
 //!
-//! Run: `cargo run -p drasi-lib --example graph`
+//! Run: `cargo run -p drasi-examples --example graph`
 //!
 //! Expected output:
 //! ```text

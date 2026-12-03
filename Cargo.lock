@@ -1530,6 +1530,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-examples"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "bytes",
+ "drasi-core",
+ "drasi-core-types",
+ "drasi-functions-cypher",
+ "drasi-host-sdk",
+ "drasi-index-rocksdb",
+ "drasi-lib",
+ "drasi-query-cypher",
+ "drasi-transformer-query",
+ "futures",
+ "rand 0.8.8",
+ "serde_json",
+ "sysinfo",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "drasi-functions-cypher"
 version = "0.5.10"
 dependencies = [
@@ -2748,19 +2771,6 @@ checksum = "de48cc4d1c1d97a20fd819def54b890cadde72ed3ad0c614822a0a433361be96"
 dependencies = [
  "cfg-if",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "examples"
-version = "0.0.0"
-dependencies = [
- "drasi-core",
- "drasi-functions-cypher",
- "drasi-query-cypher",
- "rand 0.8.8",
- "serde_json",
- "sysinfo",
- "tokio",
 ]
 
 [[package]]

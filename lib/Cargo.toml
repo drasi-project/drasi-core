@@ -45,17 +45,18 @@ otel-context = ["drasi-contracts/otel-context"]
 name = "drasi_lib"
 path = "src/lib.rs"
 
-[[example]]
-name = "graph"
+# Measurements with their own `main` (release builds): `cargo bench -p drasi-lib --bench <name> -- <args>`.
+[[bench]]
+name = "fast_path"
+harness = false
 
-[[example]]
-name = "graph_instance"
+[[bench]]
+name = "core_workload"
+harness = false
 
-[[example]]
-name = "graph_runtime"
-
-[[example]]
-name = "stockroom_plugins_persistent"
+[[bench]]
+name = "core_resource_soak"
+harness = false
 
 [dependencies]
 drasi-core-types = { workspace = true }

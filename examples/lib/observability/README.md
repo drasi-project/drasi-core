@@ -216,7 +216,7 @@ curl --fail-with-body http://127.0.0.1:19090/sources/http/events \
   -H 'tracestate: demo=upstream' \
   --data '{"operation":"insert","element":{"type":"node","id":"external-trace-1","labels":["trace_items"],"properties":{"id":777,"name":"Upstream trace","value":7}}}'
 
-python3 lib/examples/observability/verify_trace.py \
+python3 examples/lib/observability/verify_trace.py \
   http 4bf92f3577b34da6a3ce929d0e0e4736 --parent-span-id 00f067aa0ba902b7
 ```
 
@@ -289,9 +289,9 @@ This is demo qualification, not complete workspace or performance qualification.
 Container-free verifier and host checks:
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s lib/examples/observability -p 'test_*.py'
-node --test lib/examples/observability/test_dashboard.js
-cargo test --manifest-path lib/examples/observability/Cargo.toml --target-dir target/observability-demo --locked
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s examples/lib/observability -p 'test_*.py'
+node --test examples/lib/observability/test_dashboard.js
+cargo test --manifest-path examples/lib/observability/Cargo.toml --target-dir target/observability-demo --locked
 ```
 
 Node.js is needed only for the renderer regression tests, not to run the demo.
@@ -370,7 +370,7 @@ Sampling is host-owned; the plugin does not override the decision.
 Run the script directly, from any directory:
 
 ```sh
-bash /path/to/drasi-core/lib/examples/observability/demo.sh
+bash /path/to/drasi-core/examples/lib/observability/demo.sh
 ```
 
 Docker can be selected explicitly:
@@ -466,8 +466,8 @@ source-specific PostgreSQL I/O/decoding instrumentation remain separate work.
 For manual verification while the demo runs:
 
 ```sh
-python3 lib/examples/observability/verify_trace.py http YOUR_HTTP_TRACE_ID
-python3 lib/examples/observability/verify_telemetry.py
+python3 examples/lib/observability/verify_trace.py http YOUR_HTTP_TRACE_ID
+python3 examples/lib/observability/verify_telemetry.py
 ```
 
 For the optional mode, select `postgres` and `--scenario postgres` in the trace
@@ -476,7 +476,7 @@ rejects metrics/logs from an inactive pipeline.
 
 Saved Jaeger v3 responses can also be verified with `--file path/to/trace.json`.
 The underlying Rust binary remains available with
-`cargo run --manifest-path lib/examples/observability/Cargo.toml` when Jaeger is
+`cargo run --manifest-path examples/lib/observability/Cargo.toml` when Jaeger is
 configured separately. A manual PostgreSQL run additionally needs
 `DEMO_SCENARIO=postgres`, its database environment (including `PGPASSWORD`), and
 a prepared table/publication.

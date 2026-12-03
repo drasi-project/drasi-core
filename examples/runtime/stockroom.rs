@@ -3,7 +3,7 @@
 
 //! Application source/reaction API and direct-graph comparison example.
 //! The native-only developer book uses docs/developer-guide/stockroom instead.
-//! Run with `cargo run -p drasi-lib --example stockroom -- basic`
+//! Run with `cargo run -p drasi-examples --example stockroom -- basic`
 //! or `-- graph`. Both modes check the same inventory changes.
 
 #![allow(clippy::print_stdout)]
