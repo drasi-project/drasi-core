@@ -35,18 +35,13 @@ use ordered_float::OrderedFloat;
 use tokio::{runtime::Handle, sync::Notify, task::JoinHandle};
 use tokio_util::sync::CancellationToken;
 
-use super::transaction::{RequestHandler, RequestScope};
+use super::proxy::transaction::{RequestHandler, RequestScope};
 
-#[path = "processing_bootstrap_state.rs"]
 mod bootstrap_state;
-#[path = "processing_output.rs"]
 mod output;
-#[path = "processing_progress.rs"]
 mod progress;
 pub(super) use progress::Call as ProcessingCall;
-#[path = "processing_reset.rs"]
 mod reset;
-#[path = "processing_scheduling.rs"]
 mod scheduling;
 
 const MAX_OPERATIONS: usize = 16;

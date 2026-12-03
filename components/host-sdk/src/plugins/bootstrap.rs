@@ -1,10 +1,14 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+pub(crate) mod consumer;
+pub(crate) mod coordination;
+pub(crate) mod node;
+
 use super::{
-    loader::PluginOwner,
-    progress::ProgressBinding,
-    transaction::{RequestHandler, RequestScope},
+    library::PluginOwner,
+    proxy::transaction::{RequestHandler, RequestScope},
+    services::progress::ProgressBinding,
 };
 use anyhow::Context as _;
 use async_trait::async_trait;
@@ -362,7 +366,7 @@ struct Remote {
     _plugin: Arc<PluginOwner>,
     progress: Option<Arc<QuerySourceProgress>>,
     _binding: Option<ProgressBinding>,
-    pairing: Option<super::bootstrap_coordination::SourceBootstrapBinding>,
+    pairing: Option<super::bootstrap::coordination::SourceBootstrapBinding>,
     cleanup_required: AtomicBool,
     current_snapshot: AtomicU64,
     lifecycle: AtomicU8,

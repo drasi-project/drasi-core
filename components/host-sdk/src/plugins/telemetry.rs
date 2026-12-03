@@ -1,6 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+pub(crate) mod logging;
+pub(crate) mod timing;
+
 use anyhow::Context as _;
 use drasi_contracts::sync::{MutexExt, RwLockExt};
 use drasi_lib::observability::*;
@@ -11,7 +14,6 @@ use drasi_plugin_sdk::{
     wire,
 };
 #[cfg(test)]
-#[path = "query_telemetry_tests.rs"]
 mod query_tests;
 use std::{
     collections::BTreeMap,

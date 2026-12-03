@@ -24,40 +24,27 @@ use std::{
     time::Duration,
 };
 
+mod bootstrap;
 #[path = "../../tests/fixtures/bootstrap_fixture.rs"]
 mod bootstrap_fixture;
-#[path = "bootstrap_node_tests.rs"]
-pub(crate) mod bootstrap_node_tests;
-#[path = "bootstrap_tests.rs"]
-mod bootstrap_tests;
-#[path = "configuration_tests.rs"]
-mod configuration_tests;
+pub(crate) mod bootstrap_node;
+mod configuration;
+pub(super) mod delivery_reaction;
 #[path = "../../tests/fixtures/delivery_reaction_fixture.rs"]
 mod delivery_reaction_fixture;
-#[path = "delivery_reaction_tests.rs"]
-pub(super) mod delivery_reaction_tests;
-#[path = "deprovision_tests.rs"]
-mod deprovision_tests;
-#[path = "info_tests.rs"]
-mod info_tests;
-#[path = "input_progress_tests.rs"]
-mod input_progress_tests;
-#[path = "output_read_tests.rs"]
-mod output_read_tests;
-#[path = "port_format_tests.rs"]
-mod port_format_tests;
+mod deprovision;
+mod info;
+mod input_progress;
+mod output_read;
+mod port_format;
 #[path = "../../tests/fixtures/position_policy_fixture.rs"]
 pub(super) mod position_policy_fixture;
+mod processing;
 #[path = "../../tests/fixtures/processing_fixture.rs"]
 mod processing_fixture;
-#[path = "processing_tests.rs"]
-mod processing_tests;
-#[path = "service_binding_tests.rs"]
-mod service_binding_tests;
-#[path = "snapshot_tests.rs"]
-mod snapshot_tests;
-#[path = "source_schema_tests.rs"]
-mod source_schema_tests;
+mod service_binding;
+mod snapshot;
+mod source_schema;
 
 fn component_id(value: u128) -> ComponentId {
     ComponentId::try_new(format!("{value:032x}")).expect("numeric fixture UUID")

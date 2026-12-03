@@ -8,39 +8,21 @@
 //! graph execution manager, or task-local transfer between runtimes. The graph
 //! owns scheduling and cancellation of every operation.
 
-mod admission;
 mod bootstrap;
-mod bootstrap_consumer;
-mod bootstrap_coordination;
-mod bootstrap_node;
-mod component_state;
 #[cfg(feature = "test-support")]
 pub mod conformance;
-mod control;
-mod delivery_reaction;
 mod factory;
-mod identity;
-mod input_position;
-mod loader;
-mod logging;
-mod output_follow;
-mod output_reads;
-mod output_snapshots;
+mod library;
+mod output;
 mod processing;
-mod progress;
-mod providers;
 mod proxy;
-mod query;
-mod source_schema;
+mod services;
 mod telemetry;
-mod timing;
-mod transaction;
 
+pub use bootstrap::consumer::PluginBootstrapResource;
+pub use bootstrap::coordination::{PluginSourceBootstrapProgress, PluginSourceBootstrapResource};
+pub use bootstrap::node::PluginBootstrapNodeFactory;
 pub use bootstrap::{PluginBootstrapFactories, PluginBootstrapFactory, PluginBootstrapProxy};
-pub use bootstrap_consumer::PluginBootstrapResource;
-pub use bootstrap_coordination::{PluginSourceBootstrapProgress, PluginSourceBootstrapResource};
-pub use bootstrap_node::PluginBootstrapNodeFactory;
-pub use delivery_reaction::PluginDeliveryReactionProxy;
 /// Plugin ABI version this host loads.
 pub use drasi_plugin_abi::ABI_VERSION;
 pub use drasi_plugin_sdk::config;
@@ -49,22 +31,25 @@ pub use drasi_plugin_sdk::{
     IndexProviderRequest, PluginInfo, PluginMetadata, Presentation, ProviderCategory,
     ProviderCreateRequest, ProviderFactoryMetadata, ProviderScope,
 };
+pub(crate) use factory::query::select_query_factory;
 pub use factory::runtime_configuration_schema;
 pub use factory::{PluginComponentFactory, PluginServices};
-pub use identity::{IdentityResource, MAX_CREDENTIAL_REQUESTS};
-pub use loader::{load, try_load, EntryPoints, PluginLibrary};
-pub(crate) use loader::{try_load_library, try_read_metadata};
-pub use logging::set_max_log_level;
-pub use output_snapshots::{OutputSelector, OutputSnapshotsService, PluginOutputSnapshotsResource};
+pub use library::{load, try_load, EntryPoints, PluginLibrary};
+pub(crate) use library::{try_load_library, try_read_metadata};
+pub use output::snapshots::{
+    OutputSelector, OutputSnapshotsService, PluginOutputSnapshotsResource,
+};
 pub use processing::PluginProcessingResource;
-pub(crate) use providers::classify as classify_provider_error;
-pub use providers::{
+pub use proxy::delivery_reaction::PluginDeliveryReactionProxy;
+pub use proxy::PluginComponentProxy;
+pub use services::identity::{IdentityResource, MAX_CREDENTIAL_REQUESTS};
+pub(crate) use services::providers::classify as classify_provider_error;
+pub use services::providers::{
     category_role, role_category, IndexProviderEntry, ProviderEntry, ProviderFactoryProxy,
     ProviderProxy, ProviderRegistry, SecretStoreResolver, LOG_TARGET as PROVIDER_LOG_TARGET,
     PROVIDER_DEADLINE,
 };
-pub use proxy::PluginComponentProxy;
-pub(crate) use query::select_query_factory;
+pub use telemetry::logging::set_max_log_level;
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct PluginDeliveryReactionFactoryMetadata {
@@ -72,8 +57,6 @@ pub struct PluginDeliveryReactionFactoryMetadata {
     pub mode: drasi_plugin_sdk::DeliveryReactionMode,
 }
 
-#[cfg(test)]
-mod identity_tests;
 #[cfg(test)]
 mod test_hooks;
 #[cfg(test)]

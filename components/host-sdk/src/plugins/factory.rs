@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::{
-    loader::PluginOwner,
+    library::PluginOwner,
     proxy::{BoundPositionPolicy, BoundProgress, PluginComponentProxy, SourceBindings},
 };
 use anyhow::Context as _;
@@ -73,8 +73,8 @@ fn runtime_descriptor(metadata: &FactoryMetadata) -> FactoryDescriptor {
     }
 }
 
+pub(crate) mod query;
 #[cfg(test)]
-#[path = "recovery_tests.rs"]
 pub(super) mod recovery_tests;
 
 pub struct PluginComponentFactory {
@@ -924,7 +924,7 @@ impl PluginComponentFactory {
             _ => None,
         };
         let state = state
-            .map(super::component_state::ComponentStateBinding::new)
+            .map(super::services::component_state::ComponentStateBinding::new)
             .transpose()?;
         // The declared capabilities of the bindings this construction holds,
         // for the plugin's describer: an admission channel's producer
@@ -1012,7 +1012,9 @@ impl PluginComponentFactory {
         let credentials = identity
             .clone()
             .filter(|_| services.credentials)
-            .map(|identity| super::identity::CredentialBinding::new(identity, request.id.as_str()));
+            .map(|identity| {
+                super::services::identity::CredentialBinding::new(identity, request.id.as_str())
+            });
         let activation_identity = identity
             .filter(|_| services.activation_credentials)
             .map(|resource| -> anyhow::Result<_> {
@@ -1060,17 +1062,17 @@ impl PluginComponentFactory {
         let table = unsafe { &*self.raw.vtable };
         let mut component = abi::ComponentHandle::null();
         let output_snapshots = output_snapshots.map(|service| {
-            super::output_snapshots::OutputSnapshotsBinding::new(
+            super::output::snapshots::OutputSnapshotsBinding::new(
                 service.resource,
                 service.catalogue,
             )
         });
         let admission_binding = admission.as_ref().map(|admission| {
-            super::admission::AdmissionBinding::new(admission, self.codec.clone())
+            super::services::admission::AdmissionBinding::new(admission, self.codec.clone())
                 .with_context_transport(self.telemetry.is_some())
         });
         let progress = source_progress.map(|owner| BoundProgress {
-            binding: super::progress::ProgressBinding::new(&owner),
+            binding: super::services::progress::ProgressBinding::new(&owner),
             owner,
             extension: self.extensions.recovery.expect("declared"),
             retention: None,
@@ -1304,8 +1306,10 @@ impl ComponentFactory for PluginComponentFactory {
                     "query implementation '{}' does not bind a query result catalog; \
                      declare the query with implementation '{}' to use a 'catalog' dependency",
                     self.metadata.implementation.name,
-                    super::query::continuous_query_implementation(&self.metadata.implementation)?
-                        .name
+                    super::factory::query::continuous_query_implementation(
+                        &self.metadata.implementation
+                    )?
+                    .name
                 );
             }
             anyhow::bail!(

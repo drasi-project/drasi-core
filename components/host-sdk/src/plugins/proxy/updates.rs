@@ -71,7 +71,9 @@ macro_rules! unchanged {
 impl PluginComponentProxy {
     fn update_implementation(&self) -> anyhow::Result<ImplementationIdentity> {
         Ok(if self.query_construction.is_some() {
-            crate::plugins::query::continuous_query_implementation(&self.metadata.implementation)?
+            crate::plugins::factory::query::continuous_query_implementation(
+                &self.metadata.implementation,
+            )?
         } else {
             self.metadata.implementation.clone()
         })
@@ -82,7 +84,7 @@ impl PluginComponentProxy {
         specification: &ComponentSpecification,
     ) -> anyhow::Result<Option<serde_json::Value>> {
         Ok(match &self.query_construction {
-            Some(binding) => Some(super::super::query::configuration_for_update(
+            Some(binding) => Some(super::super::factory::query::configuration_for_update(
                 specification,
                 Some(binding.construction.provider.is_volatile()),
                 Some(binding.construction.edge_bootstrap),

@@ -20,10 +20,8 @@ use std::sync::{
     Arc, Mutex,
 };
 
-use super::{
-    control::{self, ControlBinding},
-    loader::PluginOwner,
-};
+use super::library::PluginOwner;
+use control::ControlBinding;
 use drasi_plugin_sdk::__host::telemetry_transport;
 use std::{
     future::Future,
@@ -57,7 +55,7 @@ impl PluginReply {
     fn decode(
         bytes: ReceivedBytes,
         contextual: bool,
-        timing: Option<&super::timing::HostBridge>,
+        timing: Option<&super::telemetry::timing::HostBridge>,
         timing_gap: bool,
     ) -> std::result::Result<Self, Failure> {
         if contextual {
@@ -140,7 +138,7 @@ impl Deref for PluginReply {
 pub(super) struct PluginOperation {
     operation: OperationFuture,
     contextual: bool,
-    timing: Option<Arc<super::timing::HostBridge>>,
+    timing: Option<Arc<super::telemetry::timing::HostBridge>>,
     timing_gap: bool,
 }
 
@@ -156,6 +154,9 @@ impl Future for PluginOperation {
     }
 }
 
+pub(crate) mod control;
+pub(crate) mod delivery_reaction;
+pub(crate) mod transaction;
 mod updates;
 
 pub(super) fn plugin_failure_disposition(error: &Failure) -> FailureDisposition {
@@ -328,7 +329,7 @@ pub(super) struct RemoteComponent {
     context_enabled: bool,
     timing: std::sync::OnceLock<Option<abi::telemetry::PluginTelemetry>>,
     timing_gap_reported: AtomicBool,
-    timing_resolver: Mutex<Option<Arc<super::timing::HostBridge>>>,
+    timing_resolver: Mutex<Option<Arc<super::telemetry::timing::HostBridge>>>,
     has_timing_resolver: AtomicBool,
     retiring: AtomicBool,
     operations: Mutex<Vec<TrackedOperation>>,
@@ -537,7 +538,7 @@ impl RemoteComponent {
                 .any(|context| context.handled_branch().is_some());
         let timing_extension = self.timing.get().copied().flatten();
         let fresh_timing = if timing_allowed && has_timing && timing_extension.is_some() {
-            super::timing::HostBridge::new(
+            super::telemetry::timing::HostBridge::new(
                 std::iter::once(current.clone()).chain(contexts.iter().cloned()),
             )
         } else {
@@ -763,9 +764,9 @@ pub struct PluginComponentProxy {
     bindings: SourceBindings,
     input_bindings: Vec<InputBinding>,
     batching: Option<abi::batching::PluginBatching>,
-    output_snapshots: Option<super::output_snapshots::OutputSnapshotsBinding>,
+    output_snapshots: Option<super::output::snapshots::OutputSnapshotsBinding>,
     processing: Option<super::processing::ProcessingBinding>,
-    bootstrap: Option<Box<super::bootstrap_consumer::BootstrapBinding>>,
+    bootstrap: Option<Box<super::bootstrap::consumer::BootstrapBinding>>,
     graph_bootstrap: Option<BootstrapPorts>,
     graph_bootstrap_bound: bool,
     /// An ordinary query's source-input bootstrap, bound at start together
@@ -783,21 +784,21 @@ pub struct PluginComponentProxy {
     source_coordinator: Option<SourceCoordinator>,
     graph_control: Option<ComponentControl>,
     bootstrap_replay: std::collections::VecDeque<InputEnvelope>,
-    source_schema: Option<Arc<super::source_schema::PluginSourceSchemaReader>>,
-    output_reads: Option<super::output_reads::PluginOutputReads>,
+    source_schema: Option<Arc<super::services::source_schema::PluginSourceSchemaReader>>,
+    output_reads: Option<super::output::reads::PluginOutputReads>,
     state_reads: std::collections::BTreeMap<PortId, drasi_plugin_sdk::wire::StateReadMode>,
     query_descriptions: std::collections::BTreeMap<PortId, drasi_contracts::QueryDescription>,
     query_api: Option<Arc<QueryApi>>,
-    query_construction: Option<Box<super::query::QueryBinding>>,
+    query_construction: Option<Box<super::factory::query::QueryBinding>>,
     identity: Option<(
         Arc<super::IdentityResource>,
         drasi_plugin_sdk::ActivationCredentialContext,
     )>,
     /// On-demand credentials, open from START until STOP completes and
     /// during an erasing DISPOSE.
-    credentials: Option<super::identity::CredentialBinding>,
+    credentials: Option<super::services::identity::CredentialBinding>,
     /// Durable component state; erased after an erasing DISPOSE succeeds.
-    component_state: Option<super::component_state::ComponentStateBinding>,
+    component_state: Option<super::services::component_state::ComponentStateBinding>,
     stop: tokio::sync::Mutex<StopState>,
     disposal: tokio::sync::Mutex<RetirementState>,
     update: tokio::sync::Mutex<Option<updates::UpdateState>>,
@@ -811,7 +812,7 @@ pub struct PluginComponentProxy {
 pub(super) struct SourceCoordinator {
     pub(super) coordinator: Arc<super::PluginSourceBootstrapResource>,
     pub(super) owned: bool,
-    _registration: super::bootstrap_coordination::SourceCoordinatorRegistration,
+    _registration: super::bootstrap::coordination::SourceCoordinatorRegistration,
 }
 
 impl SourceCoordinator {
@@ -852,7 +853,10 @@ struct RetirementState {
 
 #[derive(Default)]
 pub(super) struct SourceBindings {
-    pub(super) admission: Option<(Arc<SourceAdmission>, super::admission::AdmissionBinding)>,
+    pub(super) admission: Option<(
+        Arc<SourceAdmission>,
+        super::services::admission::AdmissionBinding,
+    )>,
     pub(super) progress: Option<BoundProgress>,
     pub(super) input_progress: Option<Arc<QuerySourceProgress>>,
     pub(super) position_policy: Option<BoundPositionPolicy>,
@@ -860,7 +864,7 @@ pub(super) struct SourceBindings {
 
 pub(super) struct BoundProgress {
     pub(super) owner: Arc<QuerySourceProgress>,
-    pub(super) binding: super::progress::ProgressBinding,
+    pub(super) binding: super::services::progress::ProgressBinding,
     pub(super) extension: abi::recovery::PluginRecovery,
     pub(super) retention: Option<drasi_core::interface::StorageDurability>,
 }
@@ -1102,7 +1106,7 @@ impl PluginComponentProxy {
             }
             // SAFETY: the other side supplied this pointer for the binding, and the ABI
             // requires it to obey that table's contract (the callee's `# Safety`).
-            binding.policy = unsafe { super::input_position::from_borrowed(raw)? };
+            binding.policy = unsafe { super::services::input_position::from_borrowed(raw)? };
             anyhow::ensure!(
                 binding.policy.is_some() == declaration.position_policy,
                 "producer changed its declared input position policy"
@@ -1188,7 +1192,7 @@ impl PluginComponentProxy {
             .capabilities
             .bootstrap_input()
             .ok_or_else(|| anyhow::anyhow!("transformer does not declare provider bootstrap"))?;
-        self.bootstrap = Some(Box::new(super::bootstrap_consumer::BootstrapBinding::new(
+        self.bootstrap = Some(Box::new(super::bootstrap::consumer::BootstrapBinding::new(
             resource,
             input.clone(),
             profile,
@@ -1205,7 +1209,7 @@ impl PluginComponentProxy {
     ) -> anyhow::Result<Self> {
         self.source_schema = extension
             .map(|extension| {
-                super::source_schema::PluginSourceSchemaReader::bind(
+                super::services::source_schema::PluginSourceSchemaReader::bind(
                     &self.inner,
                     extension,
                     self.metadata.role,
@@ -1222,7 +1226,7 @@ impl PluginComponentProxy {
         extension: Option<abi::output_reads::PluginOutputReads>,
         follow: Option<abi::output_follow::PluginOutputFollow>,
     ) -> anyhow::Result<Self> {
-        self.output_reads = super::output_reads::PluginOutputReads::bind(
+        self.output_reads = super::output::reads::PluginOutputReads::bind(
             extension,
             follow,
             &self.inner,
@@ -1266,21 +1270,21 @@ impl PluginComponentProxy {
     }
     pub(super) fn with_credentials(
         mut self,
-        credentials: Option<super::identity::CredentialBinding>,
+        credentials: Option<super::services::identity::CredentialBinding>,
     ) -> Self {
         self.credentials = credentials;
         self
     }
     pub(super) fn with_component_state(
         mut self,
-        state: Option<super::component_state::ComponentStateBinding>,
+        state: Option<super::services::component_state::ComponentStateBinding>,
     ) -> Self {
         self.component_state = state;
         self
     }
     pub(super) fn with_output_snapshots(
         mut self,
-        snapshots: Option<super::output_snapshots::OutputSnapshotsBinding>,
+        snapshots: Option<super::output::snapshots::OutputSnapshotsBinding>,
     ) -> Self {
         self.output_snapshots = snapshots;
         self
@@ -1464,7 +1468,7 @@ impl PluginComponentProxy {
                 construction.default_dispatch_capacity,
             )?);
         }
-        self.query_construction = Some(Box::new(super::query::QueryBinding {
+        self.query_construction = Some(Box::new(super::factory::query::QueryBinding {
             construction,
             session: None,
             observer: None,
@@ -2883,7 +2887,7 @@ impl TransactionalTransformer for PluginTransactionalProxy {
             input.changes().schema() == self.input.descriptor(),
             "transaction input schema mismatch"
         );
-        let output = super::transaction::run(&self.component, input, context).await?;
+        let output = super::proxy::transaction::run(&self.component, input, context).await?;
         anyhow::ensure!(
             output.changes().schema() == self.output.descriptor(),
             "transaction output schema mismatch"
