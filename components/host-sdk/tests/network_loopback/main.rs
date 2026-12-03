@@ -5,7 +5,7 @@
 //! make build-test-plugins
 //! cargo test --offline -p drasi-host-sdk --test network_loopback
 
-#[path = "common/hooks.rs"]
+#[path = "../common/hooks.rs"]
 mod hooks;
 use anyhow::{Context, Result};
 use axum::{
@@ -51,17 +51,12 @@ const NETWORK_SOURCE_ID: &str = "8e13c492-7d52-5d87-9353-6576206a6bb4";
 const NETWORK_REACTION_ID: &str = "0fa195af-476d-55ba-9a4a-8690b19f61cf";
 const RESULT_QUERY_ID: &str = "148802ca-c82a-5a87-9bfe-b3a01e4674d8";
 const RESULT_SOURCE_ID: &str = "5c3e49cc-32f8-5b75-888d-30b75b572221";
-#[path = "network/durable.rs"]
 mod durable_tests;
-#[path = "network/grpc_family.rs"]
 mod grpc_family;
-#[path = "network/http_family.rs"]
 mod http_family;
-#[path = "network/reaction_crash.rs"]
 mod reaction_crash;
-#[path = "fixtures/reaction_inputs.rs"]
+#[path = "../fixtures/reaction_inputs.rs"]
 mod reaction_inputs;
-#[path = "network/sse.rs"]
 mod sse_tests;
 /// The statically linked continuous query plugin's `QueryConfig` factory.
 fn query_factory() -> Arc<dyn ComponentFactory> {

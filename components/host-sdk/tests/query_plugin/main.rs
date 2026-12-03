@@ -3,17 +3,12 @@
 
 //! Prepare libraries with `make build-test-plugins`, then run this Cargo test target.
 
-#[path = "query_plugin/bootstrap.rs"]
 mod bootstrap;
-#[path = "query_plugin/durable.rs"]
 mod durable;
-#[path = "common/hooks.rs"]
+#[path = "../common/hooks.rs"]
 mod hooks;
-#[path = "query_plugin/materialized_middleware.rs"]
 mod materialized_middleware;
-#[path = "query_plugin/semantics.rs"]
 mod semantics;
-#[path = "query_plugin/upstream_snapshot.rs"]
 mod upstream_snapshot;
 
 use anyhow::{Context, Result};

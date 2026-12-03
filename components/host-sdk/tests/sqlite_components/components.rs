@@ -24,7 +24,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 const INSTANCE: &str = "plugin-sqlite-components";
 const DEADLINE: Duration = Duration::from_secs(10);
 
-#[path = "coordinated.rs"]
 mod coordinated;
 
 type Events = Arc<Mutex<Vec<ChangeEnvelope>>>;

@@ -9,17 +9,13 @@
 //! fixture to pre-create `<schema>.drasi_delivery_progress` (and its dead-letter table) and grant the
 //! application login SELECT, INSERT, UPDATE and DELETE on it.
 
-#[path = "fixtures/mssql/coverage.rs"]
 mod coverage;
-#[path = "fixtures/mssql/credentials.rs"]
 mod credentials;
-#[path = "fixtures/mssql/database.rs"]
 mod database;
-#[path = "common/hooks.rs"]
+#[path = "../common/hooks.rs"]
 mod hooks;
-#[path = "fixtures/reaction_inputs.rs"]
+#[path = "../fixtures/reaction_inputs.rs"]
 mod reaction_inputs;
-#[path = "fixtures/mssql/subscribers.rs"]
 mod subscribers;
 
 use anyhow::{ensure, Context, Result};

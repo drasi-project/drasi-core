@@ -26,11 +26,9 @@ use std::{
 };
 use tokio::time::timeout;
 
-#[path = "common/hooks.rs"]
+#[path = "../common/hooks.rs"]
 mod hooks;
-#[path = "sqlite_replay/progress.rs"]
 mod progress;
-#[path = "sqlite_replay/rest.rs"]
 mod rest;
 
 const GRAPH: &str = "sqlite-replay";

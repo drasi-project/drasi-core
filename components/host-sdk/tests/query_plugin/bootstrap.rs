@@ -4,7 +4,6 @@
 use super::*;
 use drasi_lib::DrasiLib;
 
-#[path = "provider.rs"]
 pub(crate) mod provider;
 
 pub(crate) async fn connect_with_capacity(

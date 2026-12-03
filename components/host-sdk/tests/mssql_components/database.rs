@@ -371,7 +371,7 @@ impl Database {
             ),
         )?;
         database.owns_schema = true;
-        let setup = include_str!("setup.sql")
+        let setup = include_str!("../fixtures/mssql/setup.sql")
             .replace("{{app_user}}", &identifier(&database.application.user))
             .replace("{{reader_user}}", &identifier(&database.reader.user))
             .replace("{{schema_name}}", &database.schema);
@@ -488,7 +488,7 @@ impl Database {
                     == self.token,
                 "owned-schema token changed; refusing external cleanup"
             );
-            self.sql(include_str!("cleanup.sql"))?;
+            self.sql(include_str!("../fixtures/mssql/cleanup.sql"))?;
             self.owns_schema = false;
         }
         Ok(())

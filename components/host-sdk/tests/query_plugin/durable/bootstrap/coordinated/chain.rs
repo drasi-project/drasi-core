@@ -4,7 +4,6 @@
 use super::*;
 use drasi_core::graph::IndexProvider;
 
-#[path = "durable_rebuild_crash.rs"]
 mod rebuild_crash;
 
 struct Child {

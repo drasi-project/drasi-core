@@ -28,7 +28,6 @@ use std::{
 };
 use tokio::time::timeout;
 
-#[path = "sqlite_coordination/snapshot.rs"]
 mod snapshot;
 
 /// The instance and graph of every source, provider and query. A standalone
@@ -39,7 +38,7 @@ const QUERY_ID: &str = "00000000-0000-0000-0000-00000000002e";
 const TOKEN: &str = "sqlite-coordination-rest-token";
 const DEADLINE: Duration = Duration::from_secs(10);
 
-#[path = "common/hooks.rs"]
+#[path = "../common/hooks.rs"]
 mod hooks;
 
 /// Keeps a context alive for futures that outlive the calling statement.

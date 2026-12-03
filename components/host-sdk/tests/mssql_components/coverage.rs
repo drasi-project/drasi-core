@@ -8,11 +8,8 @@ use drasi_core::graph::IndexProvider;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tokio::sync::Semaphore;
 
-#[path = "reaction_effects.rs"]
 mod reaction_effects;
-#[path = "recovery.rs"]
 mod recovery;
-#[path = "snapshots.rs"]
 mod snapshots;
 
 pub(super) struct Gate {

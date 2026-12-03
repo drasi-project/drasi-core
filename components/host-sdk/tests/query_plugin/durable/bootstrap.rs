@@ -7,13 +7,9 @@ use drasi_host_sdk::plugins::PluginBootstrapResource;
 
 pub(super) const TEXT: &str = "MATCH (n:items) RETURN sum(n.amount) AS total";
 
-#[path = "durable_composite.rs"]
 mod composite;
-#[path = "durable_sqlite.rs"]
 mod coordinated;
-#[path = "evaluator.rs"]
 mod evaluator;
-#[path = "durable_bootstrap_lifecycle.rs"]
 mod lifecycle;
 
 fn reader(query: &PluginComponentProxy) -> Result<Arc<dyn SnapshotProvider>> {

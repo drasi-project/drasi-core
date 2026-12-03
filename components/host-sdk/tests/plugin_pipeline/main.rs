@@ -8,7 +8,7 @@
 //! There is deliberately no Rust dependency on these component crates here.
 //! All component calls use plugins::load and the exported C tables.
 
-#[path = "common/hooks.rs"]
+#[path = "../common/hooks.rs"]
 mod hooks;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -45,11 +45,8 @@ const STANDARD_CAPTURE: &str = "drasi.standard/capture";
 const STANDARD_ARITHMETIC: &str = "drasi.standard/arithmetic";
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-#[path = "plugin_pipeline/input_bindings.rs"]
 mod input_bindings;
-#[path = "plugin_pipeline/shared.rs"]
 mod shared;
-#[path = "plugin_pipeline/sqlite_bootstrap.rs"]
 mod sqlite_bootstrap;
 
 fn workspace() -> PathBuf {

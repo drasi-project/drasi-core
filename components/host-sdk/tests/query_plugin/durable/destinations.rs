@@ -11,9 +11,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-#[path = "durable_fanout_crash.rs"]
 mod crashes;
-#[path = "durable_shared.rs"]
 mod shared;
 
 #[derive(Default)]

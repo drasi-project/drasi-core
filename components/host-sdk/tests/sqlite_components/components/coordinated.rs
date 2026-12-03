@@ -10,7 +10,6 @@ use futures::StreamExt;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-#[path = "subscribers.rs"]
 mod subscribers;
 
 struct SnapshotGate {

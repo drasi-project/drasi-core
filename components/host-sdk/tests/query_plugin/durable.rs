@@ -6,35 +6,20 @@ use drasi_host_sdk::plugins::{PluginComponentFactory, PluginComponentProxy};
 use drasi_plugin_sdk::wire::Scope;
 use std::path::Path;
 
-#[path = "archives.rs"]
 mod archives;
-#[path = "durable_bootstrap.rs"]
 mod bootstrap;
-#[path = "consumer_replay.rs"]
 mod consumer_replay;
-#[path = "corrupt_recovery.rs"]
 mod corrupt_recovery;
-#[path = "durable_destinations.rs"]
 mod destinations;
-#[path = "input_middleware.rs"]
 mod input_middleware;
-#[path = "memory_restart.rs"]
 mod memory_restart;
-#[path = "non_atomic.rs"]
 mod non_atomic;
-#[path = "non_atomic_store.rs"]
 mod non_atomic_store;
-#[path = "factory_integration.rs"]
 mod plain;
-#[path = "durable_progress.rs"]
 mod progress;
-#[path = "retained_recovery.rs"]
 mod retained_recovery;
-#[path = "scheduling.rs"]
 mod scheduling;
-#[path = "shared_output.rs"]
 mod shared_output;
-#[path = "durable_snapshots.rs"]
 mod snapshots;
 
 const QUERY: &str = "MATCH (n:Item) RETURN sum(n.value) AS total";

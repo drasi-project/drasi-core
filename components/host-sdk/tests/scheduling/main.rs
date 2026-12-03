@@ -4,7 +4,7 @@
 //! Standalone CW-81 contract, not the mixed SQLite/query/non-query CW-82 profile.
 //! Run `make build-test-plugins` before this target.
 
-#[path = "common/hooks.rs"]
+#[path = "../common/hooks.rs"]
 mod hooks;
 use std::{
     num::NonZeroUsize,
@@ -37,9 +37,8 @@ use futures::FutureExt;
 use serde_json::json;
 use tokio::sync::{mpsc, Notify};
 
-#[path = "fixtures/scheduling_fixture.rs"]
+#[path = "../fixtures/scheduling_fixture.rs"]
 mod fixture;
-#[path = "scheduling/restart.rs"]
 mod restart;
 
 const GRAPH: &str = "plugin-scheduling";

@@ -3,7 +3,7 @@
 
 //! Requires Podman and the three separately rebuilt native MySQL libraries.
 
-#[path = "common/hooks.rs"]
+#[path = "../common/hooks.rs"]
 mod hooks;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -23,19 +23,14 @@ use std::{
 use tokio::sync::mpsc;
 
 const INSTANCE: &str = "plugin-mysql-family";
-#[path = "fixtures/mysql/database.rs"]
+#[path = "../fixtures/mysql/database.rs"]
 mod database;
-#[path = "fixtures/mysql/identity.rs"]
 mod identity;
-#[path = "fixtures/mysql/parity.rs"]
 mod parity;
-#[path = "fixtures/reaction_inputs.rs"]
+#[path = "../fixtures/reaction_inputs.rs"]
 mod reaction_inputs;
-#[path = "fixtures/mysql/storedproc.rs"]
 mod storedproc;
-#[path = "fixtures/mysql/subscribers.rs"]
 mod subscribers;
-#[path = "fixtures/mysql/teardown.rs"]
 mod teardown;
 use database::Database;
 fn id(value: &str) -> ComponentId {

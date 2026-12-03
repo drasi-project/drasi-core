@@ -12,13 +12,9 @@ use std::{
     num::{NonZeroU64, NonZeroUsize},
 };
 
-#[path = "durable_chain.rs"]
 mod chain;
-#[path = "durable_bootstrap_crash.rs"]
 mod crashes;
-#[path = "synthetic_joins.rs"]
 mod joins;
-#[path = "query_subscriptions.rs"]
 mod subscriptions;
 
 struct Graph {

@@ -165,6 +165,14 @@ fn reachable_rust_files(root: &Path) -> Vec<PathBuf> {
         let Some(parent) = path.parent() else {
             continue;
         };
+        // `mod name;` in a crate root, `mod.rs` or `main.rs` looks next to the
+        // file; in any other `stem.rs` it looks in `stem/`.
+        let module_dir = match path.file_stem().and_then(|stem| stem.to_str()) {
+            Some("mod" | "main" | "lib") => parent.to_path_buf(),
+            _ if path == root => parent.to_path_buf(),
+            Some(stem) => parent.join(stem),
+            None => parent.to_path_buf(),
+        };
         let mut explicit_path = None;
         for line in src.lines() {
             let line = line.trim();
@@ -186,8 +194,8 @@ fn reachable_rust_files(root: &Path) -> Vec<PathBuf> {
                 stack.push(parent.join(path));
                 continue;
             }
-            let sibling = parent.join(format!("{name}.rs"));
-            let dir_mod = parent.join(name).join("mod.rs");
+            let sibling = module_dir.join(format!("{name}.rs"));
+            let dir_mod = module_dir.join(name).join("mod.rs");
             if sibling.is_file() {
                 stack.push(sibling);
             } else if dir_mod.is_file() {

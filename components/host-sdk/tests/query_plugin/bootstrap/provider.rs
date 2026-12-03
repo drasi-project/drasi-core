@@ -8,7 +8,6 @@ use std::path::Path;
 
 const INSTANCE: &str = "plugin-middleware-bootstrap";
 
-#[path = "middleware_bootstrap.rs"]
 mod middleware;
 
 pub(crate) fn bootstrap_library() -> PathBuf {
