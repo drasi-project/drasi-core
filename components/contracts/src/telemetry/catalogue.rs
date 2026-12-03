@@ -214,7 +214,7 @@ pub const METRICS: &[MetricDefinition] = &[
     metric!("drasi.queue.blocked_enqueues", Counter, Enqueues, Basic, false, ["queue_id"], "physical queue provider", "Provider-observed blocking events, not reconstructed from coalescing inspection"),
     metric!("drasi.queue.drops", Counter, Deliveries, Basic, false, ["queue_id"], "physical queue provider", "Provider-observed discarded deliveries; lossy acceptance can still discard"),
     metric!("drasi.queue.edge_info", Gauge, One, Basic, false, ["queue_id", "from_component_id", "to_component_id"], "physical queue provider", "One for each graph edge bound to the physical queue; zero once that edge or the queue's binding is gone"),
-    metric!("drasi.reaction.checkpoint_lag", Gauge, Events, Persistence, true, ["query_id"], "reaction checkpoint owner", "Known checkpoint lag only; no fabricated zero for opaque reactions"),
+    metric!("drasi.reaction.checkpoint_lag", Gauge, Envelopes, Persistence, true, ["query_id"], "reaction checkpoint owner", "Known checkpoint lag only; no fabricated zero for opaque reactions"),
     metric!("drasi.errors", Counter, Errors, Basic, true, ["error_kind"], "failed operation owner", "One failed operation, not each reporting or propagation of its cause"),
     metric!("drasi.query.engine.duration", Histogram, Seconds, Basic, true, ["phase"], "query evaluator", "Actual inner evaluation duration, excluding result hooks/commit and output-only replay"),
     metric!("drasi.query.commit.duration", Histogram, Seconds, Persistence, true, ["phase", "outcome"], "query transaction owner", "Actual session commit attempt duration, including failure/cancellation, excluding evaluation and result hooks"),
@@ -342,7 +342,7 @@ mod tests {
         }
         assert_eq!(
             metric_definition("drasi.reaction.checkpoint_lag").map(|metric| metric.unit.as_str()),
-            Some("{event}")
+            Some("{envelope}")
         );
     }
 }
