@@ -20,6 +20,7 @@
 
 use crate::{QueryHistoryError, QueryOutputState, QueryResults};
 use async_trait::async_trait;
+use drasi_contracts::sync::RwLockExt;
 use drasi_contracts::*;
 use std::sync::Arc;
 
@@ -56,8 +57,8 @@ impl QueryOutputProvider {
     fn state(&self) -> ReadResult<std::sync::RwLockReadGuard<'_, QueryOutputState>> {
         self.results
             .state
-            .read()
-            .map_err(|_| OutputReadError::Failed(anyhow::anyhow!("query output state poisoned")))
+            .read_checked("query output state")
+            .map_err(|poisoned| OutputReadError::Failed(anyhow::Error::new(poisoned)))
     }
 
     // The epoch is derived exactly as the query stamps it on published output.
@@ -216,10 +217,11 @@ impl SnapshotFollowProvider for QueryOutputProvider {
         &self,
         limits: OutputFollowLimits,
     ) -> ReadResult<OutputSnapshotFollow> {
-        let mut state =
-            self.results.state.write().map_err(|_| {
-                OutputReadError::Failed(anyhow::anyhow!("query output state poisoned"))
-            })?;
+        let mut state = self
+            .results
+            .state
+            .write_checked("query output state")
+            .map_err(|poisoned| OutputReadError::Failed(anyhow::Error::new(poisoned)))?;
         let snapshot = self.snapshot_at(&state)?;
         state.follow.open(snapshot, limits)
     }

@@ -3,6 +3,7 @@
 
 //! Scheduling metadata and Core queue mutations in the existing processing owner.
 
+use drasi_contracts::sync::MutexExt;
 use drasi_core_types::CheckpointKey;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -388,19 +389,14 @@ impl Draft {
                 .stage_checkpoint(&CheckpointKey::Metadata(CHECKPOINT.into()), 1, Some(&bytes))
                 .await?;
         }
-        *self
-            .publication
-            .lock()
-            .map_err(|_| anyhow::anyhow!("scheduling draft poisoned"))? =
-            Some(changes.records.next_due());
+        *self.publication.lock_checked("scheduling draft")? = Some(changes.records.next_due());
         Ok(())
     }
 
     pub(super) fn publish(&self) -> anyhow::Result<()> {
         let deadline = self
             .publication
-            .lock()
-            .map_err(|_| anyhow::anyhow!("scheduling draft poisoned"))?
+            .lock_checked("scheduling draft")?
             .context("scheduling draft was not staged")?;
         self.scheduling.schedule.publish(deadline)
     }
@@ -431,8 +427,8 @@ pub(super) unsafe extern "C" fn observe(
         let cancel = {
             let live = state
                 .live
-                .lock()
-                .map_err(|_| Failure::failed("processing state poisoned"))?;
+                .lock_checked("processing state")
+                .map_err(|poisoned| Failure::failed(poisoned.to_string()))?;
             if !live.active
                 || live
                     .owner

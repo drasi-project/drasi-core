@@ -12,8 +12,9 @@
 //!   source streams from. Only the first snapshot creates it; a later
 //!   snapshot exports from a temporary slot and hands over the main one.
 
+use drasi_plugin_sdk::contracts::sync::MutexExt;
 use drasi_postgres_common::replication::rows::{compare_row_positions, RowPosition};
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 
 /// The furthest position the running source has emitted and the last
 /// number it used.
@@ -76,7 +77,7 @@ impl Shared {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<Emitted>> {
-        self.emitted.lock().unwrap_or_else(PoisonError::into_inner)
+        self.emitted.lock_recover()
     }
 }
 

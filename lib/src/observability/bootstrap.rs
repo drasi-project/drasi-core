@@ -5,6 +5,7 @@ use super::{
     ComponentObservations, ExecutionContext, ExecutionScope, ObservedOperation,
     OperationObservation, TelemetryError,
 };
+use drasi_contracts::sync::MutexExt;
 use std::{
     cell::RefCell,
     future::Future,
@@ -58,7 +59,7 @@ impl BootstrapTrace {
 
     /// Call immediately before confirmed snapshot initialization, not replay.
     pub fn start(&self) -> Result<ExecutionContext, TelemetryError> {
-        let mut state = self.state.lock().map_err(|_| TelemetryError::Poisoned)?;
+        let mut state = self.state.lock_checked("telemetry bootstrap")?;
         if state.closed {
             return Err(TelemetryError::Invalid(
                 "bootstrap trace is already closed".into(),
@@ -84,7 +85,7 @@ impl BootstrapTrace {
     /// Propagates lazy initialization ownership while preserving poll/drop scope.
     pub async fn scope<T>(&self, future: impl Future<Output = T>) -> Result<T, TelemetryError> {
         let (context, span) = {
-            let state = self.state.lock().map_err(|_| TelemetryError::Poisoned)?;
+            let state = self.state.lock_checked("telemetry bootstrap")?;
             match &state.observation {
                 Some(observation) => (observation.context().clone(), observation.span()),
                 None => (self.start.clone(), tracing::Span::none()),

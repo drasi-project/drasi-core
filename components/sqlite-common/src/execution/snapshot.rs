@@ -6,6 +6,7 @@ use super::subscribers::{CatchUp, JournalRead, LiveJournal, Route};
 use super::{journal, worker, SqliteConfig, SqliteConnectionOptions};
 use anyhow::{Context, Result};
 use bytes::Bytes;
+use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{
     workers::{join_owned_worker_gracefully, spawn_owned_scoped_blocking_worker, WorkerCompletion},
     BootstrapPreparation, BootstrapState, BootstrapWatermark, ChangeEnvelope, ComponentId,
@@ -62,8 +63,7 @@ impl Shared {
     fn ensure_run(&self, expected: &Arc<SnapshotRun>) -> Result<()> {
         anyhow::ensure!(
             self.run
-                .lock()
-                .map_err(|_| anyhow::anyhow!("SQLite snapshot run poisoned"))?
+                .lock_checked("SQLite snapshot run")?
                 .as_ref()
                 .is_some_and(|run| Arc::ptr_eq(run, expected)),
             "SQLite snapshot stream belongs to a retired worker"
@@ -72,43 +72,23 @@ impl Shared {
     }
 
     fn cancel(&self) -> Result<()> {
-        if let Some(run) = self
-            .run
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite snapshot run poisoned"))?
-            .as_ref()
-        {
+        if let Some(run) = self.run.lock_checked("SQLite snapshot run")?.as_ref() {
             run.shutdown.send_replace(true);
         }
         Ok(())
     }
 
     fn current(&self) -> Result<Option<Handover>> {
-        Ok(self
-            .handover
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite handover poisoned"))?
-            .clone())
+        Ok(self.handover.lock_checked("SQLite handover")?.clone())
     }
 
     /// End the current run: its file lease, if any, is released and the
     /// session may prepare again.
     fn release_run(&self) -> Result<()> {
-        if let Some(run) = self
-            .run
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite snapshot run poisoned"))?
-            .take()
-        {
-            run.lease
-                .lock()
-                .map_err(|_| anyhow::anyhow!("SQLite snapshot lease poisoned"))?
-                .take();
+        if let Some(run) = self.run.lock_checked("SQLite snapshot run")?.take() {
+            run.lease.lock_checked("SQLite snapshot lease")?.take();
         }
-        self.binding
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite snapshot binding poisoned"))?
-            .active = false;
+        self.binding.lock_checked("SQLite snapshot binding")?.active = false;
         Ok(())
     }
 
@@ -226,13 +206,8 @@ impl SqliteSnapshot {
         let binding = self
             .shared
             .binding
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite snapshot binding poisoned"))?;
-        let mut client = self
-            .shared
-            .client
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite snapshot binding poisoned"))?;
+            .lock_checked("SQLite snapshot binding")?;
+        let mut client = self.shared.client.lock_checked("SQLite snapshot binding")?;
         anyhow::ensure!(
             !binding.active && client.as_ref().and_then(Weak::upgrade).is_none(),
             "SQLite snapshot still belongs to another active client owner"
@@ -249,8 +224,7 @@ impl SqliteSnapshot {
         anyhow::ensure!(
             self.shared
                 .run
-                .lock()
-                .map_err(|_| anyhow::anyhow!("SQLite snapshot run poisoned"))?
+                .lock_checked("SQLite snapshot run")?
                 .is_none(),
             "SQLite snapshot is still active"
         );
@@ -267,8 +241,7 @@ impl SqliteSnapshot {
         anyhow::ensure!(
             self.shared
                 .run
-                .lock()
-                .map_err(|_| anyhow::anyhow!("SQLite snapshot run poisoned"))?
+                .lock_checked("SQLite snapshot run")?
                 .is_none(),
             "SQLite snapshot worker is not joined"
         );
@@ -366,11 +339,7 @@ impl SnapshotReader {
                 .await?
                 .context("SQLite snapshot did not complete")?,
         };
-        *self
-            .shared
-            .handover
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite handover poisoned"))? = Some(handover);
+        *self.shared.handover.lock_checked("SQLite handover")? = Some(handover);
         Ok(None)
     }
 }
@@ -456,17 +425,12 @@ impl SqliteSnapshot {
         let mut binding = self
             .shared
             .binding
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite snapshot binding poisoned"))?;
+            .lock_checked("SQLite snapshot binding")?;
         anyhow::ensure!(
             !binding.active,
             "SQLite snapshot requires cleanup before preparation"
         );
-        *self
-            .shared
-            .handover
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite handover poisoned"))? = handover;
+        *self.shared.handover.lock_checked("SQLite handover")? = handover;
         binding.prepared = true;
         Ok(BootstrapPreparation::Ready)
     }
@@ -502,8 +466,7 @@ impl SqliteSnapshot {
             let mut binding = self
                 .shared
                 .binding
-                .lock()
-                .map_err(|_| anyhow::anyhow!("SQLite snapshot binding poisoned"))?;
+                .lock_checked("SQLite snapshot binding")?;
             anyhow::ensure!(
                 binding.prepared && !binding.active,
                 "SQLite snapshot requires preparation and completed cleanup"
@@ -511,8 +474,7 @@ impl SqliteSnapshot {
             let client = self
                 .shared
                 .client
-                .lock()
-                .map_err(|_| anyhow::anyhow!("SQLite snapshot binding poisoned"))?
+                .lock_checked("SQLite snapshot binding")?
                 .as_ref()
                 .map(|owner| {
                     owner
@@ -553,11 +515,7 @@ impl SqliteSnapshot {
         state
             .write(Bytes::from(serde_json::to_vec(&handover)?))
             .await?;
-        *self
-            .shared
-            .handover
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite handover poisoned"))? = Some(handover.clone());
+        *self.shared.handover.lock_checked("SQLite handover")? = Some(handover.clone());
         let lease = match route {
             Route::Direct { lease, .. } => Some(lease),
             Route::Live(_) => None,
@@ -567,11 +525,7 @@ impl SqliteSnapshot {
             shutdown: watch::channel(false).0,
             lease: Mutex::new(lease),
         });
-        *self
-            .shared
-            .run
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite snapshot run poisoned"))? = Some(run.clone());
+        *self.shared.run.lock_checked("SQLite snapshot run")? = Some(run.clone());
         let (outputs, receiver) = mpsc::channel(self.config.output_capacity.get());
         if live {
             let lane = self
@@ -741,8 +695,7 @@ impl SqliteSnapshot {
         self.shared.cancel()?;
         self.shared
             .binding
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite snapshot binding poisoned"))?
+            .lock_checked("SQLite snapshot binding")?
             .prepared = false;
         self.shared.join().await?;
         Ok(())

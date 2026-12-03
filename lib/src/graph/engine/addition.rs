@@ -18,6 +18,7 @@ use crate::graph::{
     ControlHandler, DesiredComponent, FailurePhase, ObservedComponent, OperationEpoch,
     RealizationState, ResourceRealization, ResourceSpecification, TopologyBindings,
 };
+use drasi_contracts::sync::MutexExt;
 use tokio::sync::oneshot;
 
 /// Ownership returned with a rejected addition. The graph also retains this
@@ -770,8 +771,7 @@ impl GraphControl {
                 if let Err(cause) = self.require_configuration_write() {
                     let addition = RejectedAddition::new(addition);
                     self.rejected_additions
-                        .lock()
-                        .map_err(|_| topology("rejected addition ownership poisoned"))?
+                        .lock_checked("rejected addition ownership")?
                         .push(addition.clone());
                     return Err(GraphError::AdditionRejected {
                         cause: Box::new(cause),

@@ -7,6 +7,7 @@
 pub use drasi_contracts::telemetry::facade::*;
 pub use drasi_contracts::telemetry::*;
 
+use drasi_contracts::sync::MutexExt;
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
@@ -408,7 +409,7 @@ impl GraphTelemetry {
         kind: drasi_contracts::ComponentSemanticKind,
         generation: u64,
     ) -> Result<Arc<super::ComponentObservations>> {
-        let mut owners = self.owners.lock().map_err(|_| TelemetryError::Poisoned)?;
+        let mut owners = self.owners.lock_checked("telemetry owners")?;
         if let Some(owner) = owners
             .get(&id)
             .filter(|owner| owner.generation == generation)

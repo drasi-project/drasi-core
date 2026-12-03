@@ -5,6 +5,7 @@
 //! this module does not install instrumentation or enable the deferred metric.
 
 use super::{Result, TelemetryError};
+use crate::sync::MutexExt;
 use std::{
     collections::BTreeMap,
     fmt,
@@ -213,7 +214,9 @@ impl HandledBranchTracker {
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, State>> {
-        self.state.lock().map_err(|_| TelemetryError::Poisoned)
+        self.state
+            .lock_checked("handled-branch telemetry")
+            .map_err(TelemetryError::from)
     }
 
     fn active(state: &mut State) -> Result<()> {

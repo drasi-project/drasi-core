@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
+use crate::sync::MutexExt;
 use opentelemetry::{
     trace::{SpanContext, SpanId, SpanKind, TraceFlags, TraceId, TraceState},
     Context, KeyValue,
@@ -194,11 +195,7 @@ impl<P: SpanProcessor, S: ShouldSample + Clone + 'static> CompletedSpanProcessor
             instrumentation_scope: opentelemetry::InstrumentationScope::builder(span.target)
                 .build(),
         };
-        let processor = self
-            .shared
-            .processor
-            .lock()
-            .map_err(|_| TelemetryError::Poisoned)?;
+        let processor = self.shared.processor.lock_checked("telemetry processor")?;
         if self.shared.closed.load(Ordering::Acquire) {
             return Err(TelemetryError::Retired);
         }

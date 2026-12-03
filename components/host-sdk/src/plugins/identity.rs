@@ -5,6 +5,7 @@
 //! components.
 
 use super::providers::{classify, failure_reason, retryable, ProviderProxy, LOG_TARGET};
+use drasi_contracts::sync::MutexExt;
 use drasi_lib::graph::{ResourceHandle, ResourceRole};
 use drasi_plugin_abi::{self as abi, identity::HostCredentials};
 use drasi_plugin_sdk::{
@@ -156,7 +157,7 @@ impl CredentialBinding {
         let runtime = tokio::runtime::Handle::try_current().map_err(|error| {
             anyhow::anyhow!("credentials need the owning host runtime: {error}")
         })?;
-        let mut fence = self.state.fence.lock().unwrap_or_else(|e| e.into_inner());
+        let mut fence = self.state.fence.lock_recover();
         if !fence.active {
             fence.cancelled = tokio_util::sync::CancellationToken::new();
         }
@@ -167,7 +168,7 @@ impl CredentialBinding {
 
     /// Close the window; pending requests fail CLOSED.
     pub(crate) fn deactivate(&self) {
-        let mut fence = self.state.fence.lock().unwrap_or_else(|e| e.into_inner());
+        let mut fence = self.state.fence.lock_recover();
         fence.active = false;
         fence.runtime = None;
         fence.cancelled.cancel();
@@ -222,7 +223,7 @@ unsafe extern "C" fn request(
         })
         .map_err(|error| Failure::new(abi::status::INVALID_ARGUMENT, format!("{error:#}")))?;
         let (runtime, cancelled) = {
-            let fence = state.fence.lock().unwrap_or_else(|e| e.into_inner());
+            let fence = state.fence.lock_recover();
             match (&fence.runtime, fence.active) {
                 (Some(runtime), true) => (runtime.clone(), fence.cancelled.clone()),
                 _ => return Err(Failure::closed()),

@@ -10,6 +10,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use drasi_mysql_common::replication::source::Activation;
 use drasi_mysql_common::replication::MySqlSource;
+use drasi_plugin_sdk::contracts::sync::RwLockExt;
 use drasi_plugin_sdk::contracts::{
     ComponentDescriptor, ComponentId, OutputEnvelope, SourceProgressKey, SourceProgressView,
 };
@@ -82,9 +83,7 @@ impl PluginComponent for MySqlComponent {
             .map(|credentials| credentials.try_into_auth_pair())
             .transpose()?;
         if let Some(activation) = &self.activation {
-            *activation
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = credentials.clone();
+            *activation.write_recover() = credentials.clone();
         }
         let cancellation = ctx.cancellation().clone();
         self.source
@@ -114,9 +113,7 @@ impl PluginComponent for MySqlComponent {
         self.source.stop_with(ctx.mode(), ctx.deadline()).await?;
         // The activation's credentials end with it.
         if let Some(activation) = &self.activation {
-            *activation
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            *activation.write_recover() = None;
         }
         Ok(())
     }

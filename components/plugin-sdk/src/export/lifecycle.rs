@@ -12,6 +12,7 @@ use crate::{
     wire::ApplyUpdateRequest,
     wire::LifecycleRequest,
 };
+use drasi_contracts::sync::MutexExt;
 use std::{future::Future, sync::MutexGuard};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -120,8 +121,8 @@ impl StateAdministration {
 
     pub(super) fn state(&self) -> Result<MutexGuard<'_, Lifecycle>, Failure> {
         self.lifecycle
-            .lock()
-            .map_err(|_| Failure::protocol("lifecycle lock is poisoned"))
+            .lock_checked("component lifecycle")
+            .map_err(|poisoned| Failure::protocol(poisoned.to_string()))
     }
 
     /// True acknowledges an already completed transition without repeating hooks.
@@ -374,8 +375,8 @@ impl StateAdministration {
         let generation = {
             let mut calls = self
                 .independent
-                .lock()
-                .map_err(|_| Failure::protocol("independent-call lock is poisoned"))?;
+                .lock_checked("independent-call admission")
+                .map_err(|poisoned| Failure::protocol(poisoned.to_string()))?;
             calls.accepting = false;
             calls.retired |= permanent;
             calls.generation = calls
@@ -391,8 +392,8 @@ impl StateAdministration {
     pub(super) fn activate_independent(&self) -> Result<(), Failure> {
         let mut calls = self
             .independent
-            .lock()
-            .map_err(|_| Failure::protocol("independent-call lock is poisoned"))?;
+            .lock_checked("independent-call admission")
+            .map_err(|poisoned| Failure::protocol(poisoned.to_string()))?;
         if calls.retired {
             return Err(Failure::closed());
         }
@@ -406,8 +407,8 @@ impl StateAdministration {
     ) -> Result<IndependentGuard, Failure> {
         let mut calls = self
             .independent
-            .lock()
-            .map_err(|_| Failure::protocol("independent-call lock is poisoned"))?;
+            .lock_checked("independent-call admission")
+            .map_err(|poisoned| Failure::protocol(poisoned.to_string()))?;
         if !calls.accepting || calls.retired {
             return Err(Failure::closed());
         }
@@ -428,8 +429,7 @@ impl StateAdministration {
         loop {
             let active = self
                 .independent
-                .lock()
-                .map_err(|_| anyhow::anyhow!("independent-call lock is poisoned"))?
+                .lock_checked("independent-call admission")?
                 .active;
             if active == 0 {
                 return Ok(());

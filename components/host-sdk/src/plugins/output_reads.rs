@@ -8,6 +8,7 @@
 //! to the component; a fence ends reads on stop, restart and release.
 
 use super::proxy::{plugin_operation_cause, RemoteComponent};
+use drasi_contracts::sync::{MutexExt, RwLockExt};
 mod recovery;
 mod transfer;
 use anyhow::Context as _;
@@ -90,21 +91,13 @@ impl Fence {
     }
 
     pub(super) fn track(&self, operation: &OperationFuture) {
-        let mut operations = self
-            .operations
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut operations = self.operations.lock_recover();
         operations.retain(OperationCancellation::is_active);
         operations.push(operation.cancellation());
     }
 
     fn cancel_operations(&self) {
-        let operations = std::mem::take(
-            &mut *self
-                .operations
-                .lock()
-                .unwrap_or_else(|error| error.into_inner()),
-        );
+        let operations = std::mem::take(&mut *self.operations.lock_recover());
         for operation in operations {
             let _ = operation.cancel();
         }
@@ -808,10 +801,7 @@ impl PluginOutputReads {
             .values()
             .zip(descriptions.values())
             .map(|(provider, proposed)| {
-                let current = provider
-                    .description
-                    .write()
-                    .map_err(|_| anyhow::anyhow!("query description poisoned"))?;
+                let current = provider.description.write_checked("query description")?;
                 anyhow::ensure!(
                     current.graph_id == proposed.graph_id
                         && current.output_stream == proposed.output_stream

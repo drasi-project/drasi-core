@@ -14,6 +14,7 @@
 //! member are re-evaluated; untouched pairs keep their records.
 
 use anyhow::{bail, ensure, Context, Result};
+use drasi_plugin_sdk::contracts::sync::MutexExt;
 use drasi_plugin_sdk::transformer::{
     apply_inputs_where, get_values, set_value, InputChange, StateStore,
 };
@@ -860,8 +861,8 @@ async fn persist<S: StateStore + ?Sized>(store: &S, delta: &Delta, namespace: &s
 
 fn lock(state: &Mutex<State>) -> Result<std::sync::MutexGuard<'_, State>> {
     state
-        .lock()
-        .map_err(|_| anyhow::anyhow!("geometry state poisoned"))
+        .lock_checked("geometry state")
+        .map_err(anyhow::Error::from)
 }
 
 /// Apply one batch: retain its relevant inputs, store the resulting

@@ -4,6 +4,7 @@
 //! MySQL replication with directly owned network I/O.
 
 use anyhow::{Context, Result};
+use drasi_contracts::sync::RwLockExt;
 use drasi_contracts::{SecretString, SourceTransactionLimits};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -321,12 +322,7 @@ pub fn with_activation(
     config: &MySqlConfig,
     activation: Option<&ActivationCredentials>,
 ) -> MySqlConfig {
-    let credentials = activation.and_then(|activation| {
-        activation
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
-    });
+    let credentials = activation.and_then(|activation| activation.read_recover().clone());
     match credentials {
         Some((user, password)) => config.with_credentials(user, password),
         None => config.clone(),

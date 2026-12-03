@@ -8,6 +8,7 @@
 //! activation generation: stop, restart, release or replacement ends it.
 
 use super::*;
+use drasi_contracts::sync::MutexExt;
 mod transfer;
 use crate::output_reads::{
     Outcome, OutputReadLimit, WireCursor, WireFrame, WireQueryHead, WireQueryReplay,
@@ -285,15 +286,15 @@ impl ReadBinding {
     pub(super) fn query_descriptions(&self) -> Result<BTreeMap<PortId, QueryDescription>, Failure> {
         Ok(self
             .query_descriptions
-            .lock()
-            .map_err(|_| Failure::protocol("query description lock is poisoned"))?
+            .lock_checked("query description")
+            .map_err(|poisoned| Failure::protocol(poisoned.to_string()))?
             .clone())
     }
 
     pub(super) fn query_description(&self, port: &PortId) -> Result<QueryDescription, Failure> {
         self.query_descriptions
-            .lock()
-            .map_err(|_| Failure::protocol("query description lock is poisoned"))?
+            .lock_checked("query description")
+            .map_err(|poisoned| Failure::protocol(poisoned.to_string()))?
             .get(port)
             .cloned()
             .ok_or_else(|| Failure::protocol("missing query description"))
@@ -305,8 +306,8 @@ impl ReadBinding {
     ) -> Result<(), Failure> {
         *self
             .query_descriptions
-            .lock()
-            .map_err(|_| Failure::protocol("query description lock is poisoned"))? = queries;
+            .lock_checked("query description")
+            .map_err(|poisoned| Failure::protocol(poisoned.to_string()))? = queries;
         Ok(())
     }
 
@@ -320,10 +321,7 @@ impl ReadBinding {
 
     /// Called when START succeeds. Earlier reads can never become valid again.
     pub(super) fn activate(&self) -> anyhow::Result<()> {
-        let mut lifecycle = self
-            .lifecycle
-            .lock()
-            .map_err(|_| anyhow::anyhow!("output read lifecycle lock is poisoned"))?;
+        let mut lifecycle = self.lifecycle.lock_checked("output read lifecycle")?;
         anyhow::ensure!(
             lifecycle.phase != Phase::Retired,
             "output reads were retired"
@@ -340,12 +338,7 @@ impl ReadBinding {
     /// Called on RESUME. A plain pause left reads open, and their leases stay
     /// valid; reads an update closed during the pause open again.
     pub(super) fn resume(&self) -> anyhow::Result<()> {
-        let active = self
-            .lifecycle
-            .lock()
-            .map_err(|_| anyhow::anyhow!("output read lifecycle lock is poisoned"))?
-            .phase
-            == Phase::Active;
+        let active = self.lifecycle.lock_checked("output read lifecycle")?.phase == Phase::Active;
         if active {
             return Ok(());
         }
@@ -380,10 +373,7 @@ impl ReadBinding {
 
     pub(super) fn retain_recovery(&self) -> anyhow::Result<()> {
         if self.query_recovery_views {
-            let mut lifecycle = self
-                .lifecycle
-                .lock()
-                .map_err(|_| anyhow::anyhow!("output read lifecycle lock is poisoned"))?;
+            let mut lifecycle = self.lifecycle.lock_checked("output read lifecycle")?;
             anyhow::ensure!(
                 lifecycle.phase != Phase::Retired,
                 "output reads were retired"
@@ -461,8 +451,8 @@ impl ReadBinding {
     ) -> Result<(ReadGuard, tokio::sync::watch::Receiver<()>), Failure> {
         let lifecycle = self
             .lifecycle
-            .lock()
-            .map_err(|_| Failure::protocol("output read lifecycle lock is poisoned"))?;
+            .lock_checked("output read lifecycle")
+            .map_err(|poisoned| Failure::protocol(poisoned.to_string()))?;
         match lifecycle.phase {
             Phase::Retired => return Err(retired()),
             Phase::Retained if recovery && self.query_recovery_views => {}
@@ -563,8 +553,8 @@ impl ReadBinding {
         };
         if self
             .lifecycle
-            .lock()
-            .map_err(|_| Failure::protocol("output read lifecycle lock is poisoned"))?
+            .lock_checked("output read lifecycle")
+            .map_err(|poisoned| Failure::protocol(poisoned.to_string()))?
             .phase
             == Phase::Retired
         {
@@ -605,8 +595,8 @@ impl ReadGuard {
         let lifecycle = self
             .binding
             .lifecycle
-            .lock()
-            .map_err(|_| Failure::protocol("output read lifecycle lock is poisoned"))?;
+            .lock_checked("output read lifecycle")
+            .map_err(|poisoned| Failure::protocol(poisoned.to_string()))?;
         if (lifecycle.phase == Phase::Active || self.recovery && lifecycle.phase == Phase::Retained)
             && lifecycle.generation == self.generation
         {

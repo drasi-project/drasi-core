@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use drasi_contracts::sync::{MutexExt, RwLockExt};
 use std::{num::NonZeroUsize, ops::Bound};
 
 use super::*;
@@ -382,10 +383,7 @@ impl RedbConfigurationStore {
     ) -> Result<()> {
         let owner = self.owner.clone();
         {
-            let leases = owner
-                .leases
-                .lock()
-                .map_err(|_| anyhow::anyhow!("configuration ownership lock poisoned"))?;
+            let leases = owner.leases.lock_checked("configuration ownership")?;
             anyhow::ensure!(
                 leases.is_empty(),
                 "close every configuration session before rotating its database key"
@@ -402,10 +400,7 @@ impl RedbConfigurationStore {
         let rotation = RotationGuard(owner);
         tokio::task::spawn_blocking(move || {
             let owner = &rotation.0;
-            let mut cipher = owner
-                .cipher
-                .write()
-                .map_err(|_| anyhow::anyhow!("configuration encryption lock poisoned"))?;
+            let mut cipher = owner.cipher.write_checked("configuration encryption")?;
             let replacement = XChaCha20Poly1305::new((&key).into());
             let mut transaction = owner.database.begin_write()?;
             transaction.set_durability(Durability::Immediate);

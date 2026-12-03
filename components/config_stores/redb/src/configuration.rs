@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use drasi_contracts::sync::{MutexExt, RwLockExt};
 use std::{
     collections::BTreeMap,
     path::Path,
@@ -254,10 +255,7 @@ fn key(instance: &str, name: &str) -> Result<String> {
 
 fn seal<T: Serialize>(owner: &DatabaseOwner, context: &str, value: &T) -> Result<Vec<u8>> {
     let plaintext = serde_json::to_vec(value)?;
-    let cipher = owner
-        .cipher
-        .read()
-        .map_err(|_| anyhow::anyhow!("configuration encryption lock poisoned"))?;
+    let cipher = owner.cipher.read_checked("configuration encryption")?;
     seal_bytes(&cipher, context, &plaintext)
 }
 
@@ -284,10 +282,7 @@ fn seal_bytes(cipher: &XChaCha20Poly1305, context: &str, plaintext: &[u8]) -> Re
 }
 
 fn unseal<T: DeserializeOwned>(owner: &DatabaseOwner, context: &str, bytes: &[u8]) -> Result<T> {
-    let cipher = owner
-        .cipher
-        .read()
-        .map_err(|_| anyhow::anyhow!("configuration encryption lock poisoned"))?;
+    let cipher = owner.cipher.read_checked("configuration encryption")?;
     let plaintext = unseal_bytes(&cipher, context, bytes)?;
     serde_json::from_slice(&plaintext).context("invalid stored configuration")
 }
@@ -336,11 +331,7 @@ impl ConfigurationStore for RedbConfigurationStore {
     async fn open(&self, instance_id: &str) -> Result<Arc<dyn ConfigurationSession>> {
         drasi_lib::graph::validate_identifier("instance", instance_id)?;
         let session = {
-            let mut leases = self
-                .owner
-                .leases
-                .lock()
-                .map_err(|_| anyhow::anyhow!("configuration ownership lock poisoned"))?;
+            let mut leases = self.owner.leases.lock_checked("configuration ownership")?;
             anyhow::ensure!(
                 !self.owner.rotating.load(Ordering::Acquire),
                 "configuration encryption key rotation is in progress"

@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
+use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{encode_bounded_messagepack, SourceSchemaReader};
 use std::{
     sync::{
@@ -40,10 +41,7 @@ impl SchemaState {
     }
 
     pub(super) fn activate(&self) -> anyhow::Result<()> {
-        let mut lifecycle = self
-            .lifecycle
-            .lock()
-            .map_err(|_| anyhow::anyhow!("source schema lifecycle lock is poisoned"))?;
+        let mut lifecycle = self.lifecycle.lock_checked("source schema lifecycle")?;
         lifecycle.0 = lifecycle
             .0
             .checked_add(1)
@@ -54,10 +52,7 @@ impl SchemaState {
     }
 
     pub(super) fn deactivate(&self) {
-        let mut lifecycle = self
-            .lifecycle
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut lifecycle = self.lifecycle.lock_recover();
         lifecycle.1 = false;
         self.busy.store(0, Ordering::Release);
         self.changed.send_modify(|_| ());
@@ -74,8 +69,8 @@ impl SchemaState {
     fn claim(self: &Arc<Self>) -> Result<(ReadGuard, tokio::sync::watch::Receiver<()>), Failure> {
         let lifecycle = self
             .lifecycle
-            .lock()
-            .map_err(|_| Failure::protocol("source schema lifecycle lock is poisoned"))?;
+            .lock_checked("source schema lifecycle")
+            .map_err(|poisoned| Failure::protocol(poisoned.to_string()))?;
         if !lifecycle.1 {
             return Err(Failure::new(
                 abi::status::CLOSED,
@@ -106,8 +101,8 @@ impl ReadGuard {
         let lifecycle = self
             .state
             .lifecycle
-            .lock()
-            .map_err(|_| Failure::protocol("source schema lifecycle lock is poisoned"))?;
+            .lock_checked("source schema lifecycle")
+            .map_err(|poisoned| Failure::protocol(poisoned.to_string()))?;
         if lifecycle.1 && lifecycle.0 == self.generation {
             Ok(())
         } else {

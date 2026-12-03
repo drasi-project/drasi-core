@@ -5,6 +5,7 @@
 //! transaction borrow lives in serve() and is dropped with the host step future.
 
 use super::proxy::PluginComponentProxy;
+use drasi_contracts::sync::MutexExt;
 use drasi_core::models::{Element, ElementReference, ElementValue};
 use drasi_lib::graph::{BinaryEnvelopeCodec, ChangeEnvelope, TransactionContext};
 use drasi_plugin_abi as abi;
@@ -71,11 +72,7 @@ impl RequestScope {
         }
     }
     pub(super) fn revoke(&mut self) {
-        let admission = self
-            .state
-            .admission
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let admission = self.state.admission.lock_recover();
         self.state.active.store(false, Ordering::Release);
         self.requests.close();
         drop(admission);
@@ -154,10 +151,13 @@ unsafe extern "C" fn request(
             return Err(Failure::protocol("null state request context or output"));
         }
         let state = unsafe { &*context.cast::<State>() };
-        let admission = state.admission.lock().map_err(|_| {
-            state.failed.store(true, Ordering::Release);
-            Failure::failed("state request admission poisoned")
-        })?;
+        let admission = state
+            .admission
+            .lock_checked("state request admission")
+            .map_err(|poisoned| {
+                state.failed.store(true, Ordering::Release);
+                Failure::failed(poisoned.to_string())
+            })?;
         if !state.active.load(Ordering::Acquire) {
             return Err(Failure::closed());
         }

@@ -4,6 +4,7 @@
 //! The volatile profile: state lives in memory and in the host's volatile
 //! stores, and each initialization publishes a new producer epoch.
 
+use drasi_contracts::sync::MutexExt;
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
@@ -145,10 +146,7 @@ impl<L: TransformerLogic> Engine<L> {
                     .as_ref()
                     .map_or(generation, |(_, g)| *g)
                     .max(context.reset_generation().await?.unwrap_or(0));
-                *result
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("volatile state construction poisoned"))? =
-                    Some(state);
+                *result.lock_checked("volatile state construction")? = Some(state);
                 Ok((
                     generation,
                     complete && connected_epoch.is_none(),
@@ -156,10 +154,7 @@ impl<L: TransformerLogic> Engine<L> {
                 ))
             })
             .await?;
-        self.state = opened
-            .lock()
-            .map_err(|_| anyhow::anyhow!("volatile state construction poisoned"))?
-            .take();
+        self.state = opened.lock_checked("volatile state construction")?.take();
         anyhow::ensure!(
             self.state.is_some(),
             "volatile state construction did not complete"

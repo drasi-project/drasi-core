@@ -6,6 +6,7 @@
 //! and delivery confirmation. Every state change commits in the same host
 //! operation as the output and input progress it implies.
 
+use drasi_contracts::sync::MutexExt;
 use std::{
     num::NonZeroUsize,
     sync::{Arc, Mutex},
@@ -702,8 +703,7 @@ impl<L: TransformerLogic> Engine<L> {
                 };
                 context.recover_input_progress().await?;
                 *staged_rows
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("transformer hydration state poisoned"))? =
+                    .lock_checked("transformer hydration state")? =
                     Some((rows, state, retained, generation));
                 Ok((producer, sequence, delivered, state_established, first_input == FirstInput::Rebuild))
                 }.await;
@@ -731,8 +731,7 @@ impl<L: TransformerLogic> Engine<L> {
             }
         };
         let (rows, state, retained, generation) = restored
-            .lock()
-            .map_err(|_| anyhow::anyhow!("transformer hydration state poisoned"))?
+            .lock_checked("transformer hydration state")?
             .take()
             .context("transformer hydration did not complete")?;
         self.pending = recovery::pending_outputs(&retained, sequence, delivered)?.pop_front();

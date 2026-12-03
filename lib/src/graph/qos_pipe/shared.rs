@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use drasi_contracts::sync::MutexExt;
 use std::sync::Weak;
 
 use drasi_core::{
@@ -32,8 +33,7 @@ impl SharedChannel {
     pub(super) fn subscriber_write_pending(&self, subscriber: &str) -> Result<bool, PipeError> {
         Ok(self
             .subscriber_writes
-            .lock()
-            .map_err(|_| backend("shared subscriber ownership poisoned"))?
+            .lock_checked("shared subscriber ownership")?
             .contains(subscriber))
     }
 }
@@ -233,9 +233,8 @@ impl TransactionGroupMutation for SharedMutation {
         }
         if let Some(reply) = &self.reply {
             *reply
-                .lock()
-                .map_err(|_| IndexError::other(backend("shared receipt publication poisoned")))? =
-                self.receipt.take();
+                .lock_checked("shared receipt publication")
+                .map_err(IndexError::other)? = self.receipt.take();
         }
         channel.changed.notify_waiters();
         Ok(())
@@ -340,10 +339,7 @@ impl SharedMutation {
                 None
             }
             Action::Retire { subscriber, .. } => {
-                let bindings = channel
-                    .bindings
-                    .lock()
-                    .map_err(|_| backend("QoS bindings poisoned"))?;
+                let bindings = channel.bindings.lock_checked("QoS bindings")?;
                 if bindings
                     .consumers
                     .get(subscriber)
@@ -412,10 +408,7 @@ impl QosChannel {
     ) -> Result<SubscriberWrite, PipeError> {
         self.check()?;
         let shared = self.shared.as_ref().ok_or(PipeError::Closed)?;
-        let bindings = self
-            .bindings
-            .lock()
-            .map_err(|_| backend("QoS bindings poisoned"))?;
+        let bindings = self.bindings.lock_checked("QoS bindings")?;
         let current = bindings.consumers.get(subscriber);
         match owner {
             Some(owner)
@@ -431,8 +424,7 @@ impl QosChannel {
         }
         if !shared
             .subscriber_writes
-            .lock()
-            .map_err(|_| backend("shared subscriber ownership poisoned"))?
+            .lock_checked("shared subscriber ownership")?
             .insert(subscriber.into())
         {
             return Err(backend(
@@ -648,8 +640,7 @@ impl QosChannel {
                 })?;
         }
         let receipt = reply
-            .lock()
-            .map_err(|_| backend("shared receipt publication poisoned"))?
+            .lock_checked("shared receipt publication")?
             .take()
             .ok_or_else(|| backend("shared commit did not publish its receipt"))?;
         Ok(receipt)

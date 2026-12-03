@@ -21,6 +21,7 @@ use super::{
 use crate::replication::{connection::Connection, file_number, MySqlConfig, MySqlOutput};
 use anyhow::{Context, Result};
 use bytes::Bytes;
+use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{
     pause::PauseControl, BootstrapPreparation, BootstrapSnapshot, BootstrapWatermark,
     ChangeEnvelope, ComponentId, SourceCatchUp, SourceProgressView, StreamId,
@@ -103,8 +104,7 @@ impl Reader {
 impl Shared {
     fn take_prepared(&self) -> Result<Position> {
         self.prepared
-            .lock()
-            .map_err(|_| anyhow::anyhow!("MySQL catch-up preparation poisoned"))?
+            .lock_checked("MySQL catch-up preparation")?
             .take()
             .context("MySQL catch-up requires preparation")
     }
@@ -265,8 +265,7 @@ impl MySqlCatchUp {
         *self
             .shared
             .prepared
-            .lock()
-            .map_err(|_| anyhow::anyhow!("MySQL catch-up preparation poisoned"))? = Some(position);
+            .lock_checked("MySQL catch-up preparation")? = Some(position);
         Ok(BootstrapPreparation::Ready)
     }
 
@@ -410,8 +409,7 @@ impl MySqlCatchUp {
         let handover = self
             .shared
             .handover
-            .lock()
-            .map_err(|_| anyhow::anyhow!("MySQL catch-up handover poisoned"))?
+            .lock_checked("MySQL catch-up handover")?
             .take()
             .context("MySQL catch-up did not reach the binlog head")?;
         Ok(vec![handover])
@@ -452,10 +450,7 @@ async fn next(
             if let Some(mut reader) = guard.take() {
                 reader.worker.drain().await;
             }
-            *shared
-                .handover
-                .lock()
-                .map_err(|_| anyhow::anyhow!("MySQL catch-up handover poisoned"))? = Some(handover);
+            *shared.handover.lock_checked("MySQL catch-up handover")? = Some(handover);
             return Ok(None);
         }
         let window = reader.worker.config.timeout();

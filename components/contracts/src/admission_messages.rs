@@ -35,6 +35,12 @@ pub enum PipeError {
     Backend(#[from] anyhow::Error),
 }
 
+impl From<crate::sync::Poisoned> for PipeError {
+    fn from(poisoned: crate::sync::Poisoned) -> Self {
+        Self::Backend(poisoned.into())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AdmissionRejection {
     #[error("client admission is not enabled")]

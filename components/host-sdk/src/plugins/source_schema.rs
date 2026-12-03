@@ -4,6 +4,7 @@
 use super::proxy::{plugin_operation_cause, RemoteComponent};
 use anyhow::Context;
 use async_trait::async_trait;
+use drasi_contracts::sync::MutexExt;
 use drasi_lib::graph::{decode_bounded_messagepack, ComponentRole, SourceSchemaReader};
 use drasi_plugin_abi::{self as abi, source_schema::*};
 use drasi_plugin_sdk::__host::transport::{
@@ -60,21 +61,13 @@ impl PluginSourceSchemaReader {
     }
 
     fn track(&self, operation: &OperationFuture) {
-        let mut operations = self
-            .operations
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut operations = self.operations.lock_recover();
         operations.retain(OperationCancellation::is_active);
         operations.push(operation.cancellation());
     }
 
     fn cancel_operations(&self) {
-        let operations = std::mem::take(
-            &mut *self
-                .operations
-                .lock()
-                .unwrap_or_else(|error| error.into_inner()),
-        );
+        let operations = std::mem::take(&mut *self.operations.lock_recover());
         for operation in operations {
             let _ = operation.cancel();
         }

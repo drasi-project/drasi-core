@@ -436,7 +436,7 @@ impl GraphError {
                 | super::ControlError::SelfConnection { .. }
                 | super::ControlError::PayloadTooLarge { .. }
                 | super::ControlError::PayloadTooDeep { .. }
-                | super::ControlError::Poisoned => Terminal,
+                | super::ControlError::Poisoned(_) => Terminal,
             },
             Self::StaleRevision { .. }
             | Self::StalePreview { .. }
@@ -461,6 +461,7 @@ impl GraphError {
             | Self::InvalidState { .. }
             | Self::StaleGeneration
             | Self::ControllerClosed
+            | Self::Poisoned(_)
             | Self::Emission { .. } => Terminal,
         }
     }

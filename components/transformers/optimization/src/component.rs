@@ -6,6 +6,7 @@
 
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
+use drasi_plugin_sdk::contracts::sync::MutexExt;
 use drasi_plugin_sdk::contracts::{
     ChangeEnvelope, ComponentDescriptor, ComponentUpdateData, ElementImage, ElementPatch,
     GraphChangeCodec, GraphProducerIdentity, GraphProducerProgress, InputEnvelope, OutputEnvelope,
@@ -583,12 +584,7 @@ impl PluginTransformer for Optimization {
             return Ok(Vec::new());
         }
         self.wake.clear_ready();
-        let events = std::mem::take(
-            &mut *self
-                .events
-                .lock()
-                .map_err(|_| anyhow::anyhow!("optimization job queue poisoned"))?,
-        );
+        let events = std::mem::take(&mut *self.events.lock_checked("optimization job queue")?);
         for (generation, event) in events {
             if generation == self.generation {
                 self.accept(event);

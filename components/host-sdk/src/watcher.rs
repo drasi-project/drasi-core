@@ -26,6 +26,7 @@
 //!   that periodically scans the directory. Suitable for development and
 //!   environments where native fs-event support is unavailable.
 
+use drasi_contracts::sync::MutexExt;
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -355,12 +356,7 @@ impl Drop for PollingStartWait {
         if !self.completed {
             self.watcher.request_stop();
             if !self.submitted {
-                self.watcher
-                    .inner
-                    .state
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .started = false;
+                self.watcher.inner.state.lock_recover().started = false;
             }
         }
     }
@@ -419,7 +415,7 @@ impl OwnedPollingWatcher {
             .map_err(|error| Arc::new(PollingWatcherError::Runtime(error)))?;
         let (stop, stopping) = std::sync::mpsc::channel();
         {
-            let mut state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+            let mut state = self.inner.state.lock_recover();
             if state.terminal.is_some() {
                 return Err(Arc::new(PollingWatcherError::Finalized));
             }
@@ -490,7 +486,7 @@ impl OwnedPollingWatcher {
 
     pub fn request_stop(&self) {
         let stop = {
-            let mut state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+            let mut state = self.inner.state.lock_recover();
             state.stopping = true;
             state.stop.take()
         };
@@ -501,21 +497,14 @@ impl OwnedPollingWatcher {
 
     /// Timeout/cancellation retain the original join. Never aborts a scan.
     pub async fn wait_until(&self, deadline: tokio::time::Instant) -> PollingResult {
-        if let Some(result) = self
-            .inner
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .terminal
-            .clone()
-        {
+        if let Some(result) = self.inner.state.lock_recover().terminal.clone() {
             return result;
         }
         let mut slot = tokio::time::timeout_at(deadline, self.inner.join.write())
             .await
             .map_err(|_| Arc::new(PollingWatcherError::WaitExpired))?;
         {
-            let mut state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+            let mut state = self.inner.state.lock_recover();
             if let Some(result) = &state.terminal {
                 return result.clone();
             }
@@ -536,11 +525,7 @@ impl OwnedPollingWatcher {
             Err(_) => return Err(Arc::new(PollingWatcherError::WaitExpired)),
         };
         *slot = None;
-        self.inner
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .terminal = Some(result.clone());
+        self.inner.state.lock_recover().terminal = Some(result.clone());
         result
     }
 
@@ -548,7 +533,7 @@ impl OwnedPollingWatcher {
     pub async fn wait_for_completion(&self) -> PollingResult {
         let mut slot = self.inner.join.write().await;
         {
-            let mut state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+            let mut state = self.inner.state.lock_recover();
             if let Some(result) = &state.terminal {
                 return result.clone();
             }
@@ -568,21 +553,12 @@ impl OwnedPollingWatcher {
             Err(error) => Err(Arc::new(PollingWatcherError::Join(error))),
         };
         *slot = None;
-        self.inner
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .terminal = Some(result.clone());
+        self.inner.state.lock_recover().terminal = Some(result.clone());
         result
     }
 
     pub fn is_joined(&self) -> bool {
-        self.inner
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .terminal
-            .is_some()
+        self.inner.state.lock_recover().terminal.is_some()
     }
 }
 

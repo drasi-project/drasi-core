@@ -3,6 +3,7 @@
 
 use super::{loader::PluginOwner, progress::ProgressBinding};
 use async_trait::async_trait;
+use drasi_contracts::sync::MutexExt;
 use drasi_lib::graph::{ComponentId, OutputCatalogue, QuerySourceProgress, ResourceCleanup};
 use drasi_plugin_abi::{self as abi, bootstrap_coordination::*};
 use drasi_plugin_sdk::{
@@ -21,6 +22,8 @@ use std::{
         Arc, Mutex, OnceLock, Weak,
     },
 };
+
+const LIFECYCLE: &str = "bootstrap coordinator lifecycle";
 
 #[cfg(test)]
 #[path = "bootstrap_coordination_tests.rs"]
@@ -310,7 +313,7 @@ impl PluginSourceBootstrapResource {
             single.is_some_and(|owner| Arc::ptr_eq(actual, owner)),
             "source bootstrap requires the exact actual live progress owner"
         );
-        let lifecycle = self.lifecycle.lock().map_err(|_| Failure::closed())?;
+        let lifecycle = self.lifecycle.lock_checked(LIFECYCLE)?;
         anyhow::ensure!(!lifecycle.retiring, "source bootstrap resource is retired");
         call(&self.raw)
     }
@@ -346,7 +349,7 @@ impl PluginSourceBootstrapResource {
             owner.component_id() == query && self.owners.may_bind(owner),
             "paired bootstrap requires its captured actual query progress owner"
         );
-        let lifecycle = self.lifecycle.lock().map_err(|_| Failure::closed())?;
+        let lifecycle = self.lifecycle.lock_checked(LIFECYCLE)?;
         anyhow::ensure!(!lifecycle.retiring, "source bootstrap resource is retired");
         Ok(SourceBootstrapBinding(Arc::new(QueryBinding {
             coordinator: self.clone(),
@@ -373,7 +376,7 @@ impl PluginSourceBootstrapResource {
         open: &[u8],
         progress: &ProgressBinding,
     ) -> anyhow::Result<abi::bootstrap::BootstrapHandle> {
-        let lifecycle = self.lifecycle.lock().map_err(|_| Failure::closed())?;
+        let lifecycle = self.lifecycle.lock_checked(LIFECYCLE)?;
         anyhow::ensure!(!lifecycle.retiring, "source bootstrap resource is retired");
         let mut raw = abi::bootstrap::BootstrapHandle::null();
         let progress = progress.table();
@@ -393,19 +396,14 @@ impl PluginSourceBootstrapResource {
 impl ResourceCleanup for PluginSourceBootstrapResource {
     async fn shutdown(&self) -> anyhow::Result<()> {
         {
-            let mut lifecycle = self.lifecycle.lock().map_err(|_| Failure::closed())?;
+            let mut lifecycle = self.lifecycle.lock_checked(LIFECYCLE)?;
             if lifecycle.stopped {
                 return Ok(());
             }
             lifecycle.retiring = true;
         }
         let mut pending = self.stop.lock().await;
-        if self
-            .lifecycle
-            .lock()
-            .map_err(|_| Failure::closed())?
-            .stopped
-        {
+        if self.lifecycle.lock_checked(LIFECYCLE)?.stopped {
             return Ok(());
         }
         if pending.is_none() {
@@ -431,7 +429,7 @@ impl ResourceCleanup for PluginSourceBootstrapResource {
             result?.is_empty(),
             "bootstrap coordinator stop returned an unexpected payload"
         );
-        let mut lifecycle = self.lifecycle.lock().map_err(|_| Failure::closed())?;
+        let mut lifecycle = self.lifecycle.lock_checked(LIFECYCLE)?;
         lifecycle.stopped = true;
         lifecycle.bindings = None;
         Ok(())
@@ -506,8 +504,8 @@ unsafe extern "C" fn describe(context: *mut c_void) -> abi::Reply {
         let lifecycle = binding
             .coordinator
             .lifecycle
-            .lock()
-            .map_err(|_| Failure::closed())?;
+            .lock_checked(LIFECYCLE)
+            .map_err(|poisoned| Failure::failed(poisoned.to_string()))?;
         if lifecycle.retiring {
             return Err(Failure::closed());
         }
@@ -608,7 +606,7 @@ impl PluginSourceBootstrapResource {
             self.request.id.clone(),
         );
         let coordinator = Arc::downgrade(self);
-        let mut directory = directory().lock().map_err(|_| Failure::closed())?;
+        let mut directory = directory().lock_checked("bootstrap coordinator directory")?;
         let entries = directory.entry(key.clone()).or_default();
         entries.retain(|entry| {
             !entry.scoped_to(graph.as_ref()) && entry.coordinator.strong_count() > 0

@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::{GraphTelemetry, TelemetryError};
+use drasi_contracts::sync::MutexExt;
 use metrics::{Counter, Gauge};
 use std::sync::{Arc, Mutex, Weak};
 
@@ -66,7 +67,7 @@ impl QueueObservations {
             scope.graph_id().to_owned(),
             queue_id.to_owned(),
         );
-        let mut state = self.state.lock().map_err(|_| TelemetryError::Poisoned)?;
+        let mut state = self.state.lock_checked("telemetry queues")?;
         if let Some(binding) = state.binding.upgrade() {
             if binding.identity != identity {
                 return Err(TelemetryError::Invalid(

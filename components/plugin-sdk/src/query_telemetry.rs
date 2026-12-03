@@ -4,6 +4,7 @@
 //! Host-owned, allowlisted query observations. No metric instruments are created here.
 
 use crate::telemetry::*;
+use drasi_contracts::sync::MutexExt;
 use std::{
     cell::RefCell,
     future::Future,
@@ -187,11 +188,7 @@ impl QueryScope {
     }
 
     fn enter(&self) -> Result<Arc<dyn QueryObservation>> {
-        let mut entries = self
-            .0
-            .entries
-            .lock()
-            .map_err(|_| TelemetryError::Poisoned)?;
+        let mut entries = self.0.entries.lock_checked("telemetry entries")?;
         let thread = thread::current().id();
         if entries.threads.contains(&thread) {
             // Entered beneath another query scope; nesting would interleave them.
@@ -207,7 +204,7 @@ impl QueryScope {
 
     fn leave(&self) {
         let thread = thread::current().id();
-        let deferred = match self.0.entries.lock() {
+        let deferred = match self.0.entries.lock_checked("query telemetry entries") {
             Ok(mut entries) => {
                 if let Some(index) = entries
                     .threads
@@ -218,8 +215,8 @@ impl QueryScope {
                 }
                 entries.deferred_finish()
             }
-            Err(_) => {
-                log::error!("Leaving query observation: {}", TelemetryError::Poisoned);
+            Err(poisoned) => {
+                log::error!("Leaving query observation: {poisoned}");
                 None
             }
         };
@@ -266,12 +263,7 @@ impl QueryObservationGuard {
         };
         result.validate()?;
         let observation = {
-            let mut entries = self
-                .scope
-                .0
-                .entries
-                .lock()
-                .map_err(|_| TelemetryError::Poisoned)?;
+            let mut entries = self.scope.0.entries.lock_checked("telemetry entries")?;
             if !entries.threads.is_empty() {
                 // Scoped work may still run on another runtime thread.
                 entries.finish.get_or_insert(result);

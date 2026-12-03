@@ -5,6 +5,7 @@
 //! allowed to use it. A stateful transformer's private stores are reachable
 //! only while their operation runs.
 
+use drasi_contracts::sync::MutexExt;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex, Weak,
@@ -56,8 +57,8 @@ impl<T> ContextBinding<T> {
     pub fn bind(&self, value: Arc<T>) -> Result<ContextGuard<T>, IndexError> {
         let mut current = self
             .0
-            .lock()
-            .map_err(|_| binding_error("transformer operation binding poisoned"))?;
+            .lock_checked("transformer operation binding")
+            .map_err(IndexError::other)?;
         if current
             .upgrade()
             .is_some_and(|context| context.active.load(Ordering::Acquire))
@@ -75,8 +76,8 @@ impl<T> ContextBinding<T> {
     /// The active operation's binding.
     pub fn current(&self) -> Result<Arc<BoundContext<T>>, IndexError> {
         self.0
-            .lock()
-            .map_err(|_| binding_error("transformer operation binding poisoned"))?
+            .lock_checked("transformer operation binding")
+            .map_err(IndexError::other)?
             .upgrade()
             .ok_or_else(|| binding_error("transformer has no active operation"))
     }

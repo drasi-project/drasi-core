@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::graph::StateMutation;
+use drasi_contracts::sync::MutexExt;
 use tokio::sync::{mpsc, oneshot, Notify};
 
 const PENDING_REQUESTS: usize = 16;
@@ -134,10 +135,7 @@ impl SourceAdmission {
         &self,
         activity: Option<Arc<super::super::feedback::Activity>>,
     ) -> Result<(), PipeError> {
-        let mut binding = self
-            .binding
-            .lock()
-            .map_err(|_| backend("source admission binding poisoned"))?;
+        let mut binding = self.binding.lock_checked("source admission binding")?;
         if binding.opening {
             return Err(backend("cannot change an active admission binding"));
         }
@@ -161,10 +159,7 @@ impl SourceAdmission {
     }
 
     fn queued(&self, request: Request) -> Result<QueuedRequest, PipeError> {
-        let binding = self
-            .binding
-            .lock()
-            .map_err(|_| backend("source admission binding poisoned"))?;
+        let binding = self.binding.lock_checked("source admission binding")?;
         Self::check_binding(&binding)?;
         Ok(QueuedRequest {
             request,
@@ -232,8 +227,7 @@ impl SourceAdmission {
         self.channel.check()?;
         Ok(self
             .binding
-            .lock()
-            .map_err(|_| backend("source admission binding poisoned"))?
+            .lock_checked("source admission binding")?
             .requests
             .is_some())
     }
@@ -261,10 +255,7 @@ impl SourceAdmission {
             channel_changed.as_mut().enable();
             self.channel.check()?;
             {
-                let binding = self
-                    .binding
-                    .lock()
-                    .map_err(|_| backend("source admission binding poisoned"))?;
+                let binding = self.binding.lock_checked("source admission binding")?;
                 if *generation.get_or_insert(binding.generation) != binding.generation {
                     return Err(PipeError::Closed);
                 }
@@ -296,15 +287,11 @@ impl SourceAdmission {
         if reason.is_empty() || reason.len() > 4096 {
             return Err(backend("source failure must contain 1..=4096 UTF-8 bytes"));
         }
-        let mut failure = self
-            .failure
-            .lock()
-            .map_err(|_| backend("source failure observation poisoned"))?;
+        let mut failure = self.failure.lock_checked("source failure observation")?;
         if failure.is_none() {
             *failure = Some(reason.to_owned());
             self.binding
-                .lock()
-                .map_err(|_| backend("source admission binding poisoned"))?
+                .lock_checked("source admission binding")?
                 .failure = Some(ActivationFailure::Worker(reason.to_owned()));
             self.activation_changed.notify_waiters();
             self.failed.notify_one();
@@ -396,8 +383,7 @@ impl SourceAdmission {
     fn timed_input(&self, input: &EnvelopeMessage) -> Result<EnvelopeMessage, PipeError> {
         let telemetry = self
             .binding
-            .lock()
-            .map_err(|_| backend("source admission binding poisoned"))?
+            .lock_checked("source admission binding")?
             .telemetry
             .clone();
         let context = match telemetry {
@@ -464,10 +450,7 @@ impl SourceAdmission {
             .encode(&input.envelope)
             .map_err(|error| PipeError::Backend(error.into()))?;
         let (generation, sender) = {
-            let binding = self
-                .binding
-                .lock()
-                .map_err(|_| backend("source admission binding poisoned"))?;
+            let binding = self.binding.lock_checked("source admission binding")?;
             (
                 binding.generation,
                 binding.requests.clone().ok_or(PipeError::Closed)?,
@@ -525,10 +508,7 @@ impl SourceAdmission {
             changed.as_mut().enable();
             self.channel.check()?;
             {
-                let binding = self
-                    .binding
-                    .lock()
-                    .map_err(|_| backend("source admission binding poisoned"))?;
+                let binding = self.binding.lock_checked("source admission binding")?;
                 if generation != binding.generation {
                     return Err(PipeError::Closed);
                 }
@@ -624,10 +604,7 @@ impl SourceAdmission {
     {
         self.channel.check()?;
         let bound = {
-            let binding = self
-                .binding
-                .lock()
-                .map_err(|_| backend("source admission binding poisoned"))?;
+            let binding = self.binding.lock_checked("source admission binding")?;
             Self::check_binding(&binding)?;
             binding
                 .requests
@@ -650,10 +627,7 @@ impl SourceAdmission {
     ) -> Result<T, PipeError> {
         self.channel.check()?;
         let sender = {
-            let binding = self
-                .binding
-                .lock()
-                .map_err(|_| backend("source admission binding poisoned"))?;
+            let binding = self.binding.lock_checked("source admission binding")?;
             Self::check_binding(&binding)?;
             binding.requests.clone().ok_or(PipeError::Closed)?
         };
@@ -667,14 +641,8 @@ impl SourceAdmission {
     }
 
     pub(crate) fn begin_activation(self: &Arc<Self>) -> Result<AdmissionActivation, PipeError> {
-        let failure = self
-            .failure
-            .lock()
-            .map_err(|_| backend("source failure observation poisoned"))?;
-        let mut binding = self
-            .binding
-            .lock()
-            .map_err(|_| backend("source admission binding poisoned"))?;
+        let failure = self.failure.lock_checked("source failure observation")?;
+        let mut binding = self.binding.lock_checked("source admission binding")?;
         self.channel.check()?;
         if binding.opening || binding.requests.is_some() {
             return Err(backend(
@@ -706,10 +674,7 @@ impl SourceAdmission {
     }
 
     pub(crate) fn bind(self: &Arc<Self>) -> Result<AdmissionLease, PipeError> {
-        let mut binding = self
-            .binding
-            .lock()
-            .map_err(|_| backend("source admission binding poisoned"))?;
+        let mut binding = self.binding.lock_checked("source admission binding")?;
         self.channel.check()?;
         if !binding.opening {
             return Err(PipeError::Closed);
@@ -791,7 +756,7 @@ impl AdmissionLease {
             biased;
             _ = quiesce.wait_for(|paused| *paused) => return Ok(None),
             _ = self.service.failed.notified() => {
-                let mut failure = self.service.failure.lock().map_err(|_| backend("source failure observation poisoned"))?;
+                let mut failure = self.service.failure.lock_checked("source failure observation")?;
                 return match failure.take() {
                     Some(reason) => Err(backend(format!("source worker failed: {reason}"))),
                     None => Ok(Some(false)),

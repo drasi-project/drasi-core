@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use drasi_contracts::sync::MutexExt;
 use std::{
     ffi::c_void,
     sync::{
@@ -162,8 +163,8 @@ unsafe extern "C" fn subscription_snapshot(context: *mut c_void) -> abi::Reply {
         let _owner = subscription.state.owner()?;
         let mut receiver = subscription
             .receiver
-            .lock()
-            .map_err(|_| Failure::failed("progress subscription poisoned"))?;
+            .lock_checked("progress subscription")
+            .map_err(|poisoned| Failure::failed(poisoned.to_string()))?;
         let mut observed = receiver.clone();
         let snapshot = observed.borrow_and_update().clone();
         let bytes = progress::encode_snapshot(&snapshot).map_err(Failure::from)?;
@@ -197,8 +198,8 @@ unsafe extern "C" fn wait(context: *mut c_void, out: *mut abi::OperationHandle) 
         let guard = WaitGuard(unsafe { Arc::from_raw(context.cast::<Subscription>()) });
         let mut receiver = subscription
             .receiver
-            .lock()
-            .map_err(|_| Failure::failed("progress subscription poisoned"))?
+            .lock_checked("progress subscription")
+            .map_err(|poisoned| Failure::failed(poisoned.to_string()))?
             .clone();
         let mut revoked = subscription.state.revoked.subscribe();
         let operation = transport::export_operation(

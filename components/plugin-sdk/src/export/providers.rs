@@ -14,6 +14,7 @@ use crate::{
     providers::{ProviderCreateRequest, ProviderError, ProviderFactory},
     secret_store::SecretStore,
 };
+use drasi_contracts::sync::MutexExt;
 
 pub(super) static EXTENSION: PluginProviders = PluginProviders {
     header: Header::new::<PluginProviders>(),
@@ -155,12 +156,12 @@ struct Provider {
 
 impl Provider {
     fn set_phase(&self, phase: Phase) {
-        *self.phase.lock().unwrap_or_else(|error| error.into_inner()) = phase;
+        *self.phase.lock_recover() = phase;
     }
 
     /// Moves to `next` when the current phase allows `code`.
     fn enter(&self, code: u32) -> Result<(), Failure> {
-        let mut phase = self.phase.lock().unwrap_or_else(|error| error.into_inner());
+        let mut phase = self.phase.lock_recover();
         if self.damaged.is_damaged() && code != operation::CLOSE {
             return Err(Failure::panicked());
         }

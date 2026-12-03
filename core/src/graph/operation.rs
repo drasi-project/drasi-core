@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use drasi_core_types::sync::{MutexExt, Poisoned, RwLockExt};
 use std::{
     future::Future,
     sync::{
@@ -163,10 +164,7 @@ impl Transaction {
         &self,
         observer: Option<Arc<dyn super::QueryObserver>>,
     ) -> Result<()> {
-        *self
-            .observer
-            .write()
-            .map_err(|_| crate::interface::IndexError::CorruptedData)? = observer;
+        *self.observer.write_recover() = observer;
         Ok(())
     }
 
@@ -185,7 +183,10 @@ impl Transaction {
             return Err(QueryExecutionError::RecoveryRequired);
         }
         let gate = Arc::new(Mutex::new(Some(gate)));
-        *self.retirement.lock().map_err(|_| retirement_poisoned())? = Arc::downgrade(&gate);
+        *self
+            .retirement
+            .lock_checked(RETIREMENT)
+            .map_err(retirement_poisoned)? = Arc::downgrade(&gate);
         if self.recovery_required() {
             return Err(QueryExecutionError::RecoveryRequired);
         }
@@ -201,12 +202,15 @@ impl Transaction {
     pub fn cancel_retirement(&self) -> Result<()> {
         let retirement = self
             .retirement
-            .lock()
-            .map_err(|_| retirement_poisoned())?
+            .lock_checked(RETIREMENT)
+            .map_err(retirement_poisoned)?
             .upgrade();
         if let Some(retirement) = retirement {
             self.recovery_required.store(true, Ordering::Release);
-            retirement.lock().map_err(|_| retirement_poisoned())?.take();
+            retirement
+                .lock_checked(RETIREMENT)
+                .map_err(retirement_poisoned)?
+                .take();
         }
         Ok(())
     }
@@ -293,10 +297,7 @@ impl Transaction {
     ) -> Result<T> {
         let _lock = self.lock_operation().await?;
         let configured = if observer.is_none() {
-            self.observer
-                .read()
-                .map_err(|_| crate::interface::IndexError::CorruptedData)?
-                .clone()
+            self.observer.read_recover().clone()
         } else {
             None
         };
@@ -391,11 +392,10 @@ impl Drop for Transaction {
 
 type RetirementGate = Mutex<Option<tokio::sync::OwnedMutexGuard<()>>>;
 
-fn retirement_poisoned() -> QueryExecutionError {
-    crate::interface::IndexError::other(std::io::Error::other(
-        "standalone transaction retirement ownership is poisoned",
-    ))
-    .into()
+const RETIREMENT: &str = "standalone transaction retirement ownership";
+
+fn retirement_poisoned(poisoned: Poisoned) -> QueryExecutionError {
+    crate::interface::IndexError::other(poisoned).into()
 }
 
 /// A live operation gate, not an empty-state sample or a persisted migration.

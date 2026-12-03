@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use drasi_core_types::sync::RwLockExt;
 use std::{
     collections::{HashMap, HashSet},
     fmt::Debug,
@@ -137,21 +138,19 @@ impl FunctionRegistry {
         }
     }
 
-    #[allow(clippy::unwrap_used)]
     pub fn register_function(&self, name: &str, function: Function) {
-        let mut lock = self.functions.write().unwrap();
+        // Each update is one insert, so the map stays valid after a panic.
+        let mut lock = self.functions.write_recover();
         lock.insert(name.to_string(), Arc::new(function));
     }
 
-    #[allow(clippy::unwrap_used)]
     pub fn get_function(&self, name: &str) -> Option<Arc<Function>> {
-        let lock = self.functions.read().unwrap();
+        let lock = self.functions.read_recover();
         lock.get(name).cloned()
     }
 
-    #[allow(clippy::unwrap_used)]
     pub fn aggregating_function_names(&self) -> HashSet<String> {
-        let lock = self.functions.read().unwrap();
+        let lock = self.functions.read_recover();
         lock.iter()
             .filter_map(|(name, function)| match function.as_ref() {
                 Function::Aggregating(_) => Some(name.clone()),

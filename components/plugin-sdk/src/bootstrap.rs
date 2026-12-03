@@ -31,6 +31,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use bytes::Bytes;
+use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{
     decode_bounded_messagepack, encode_bounded_messagepack, BinaryEnvelopeCodec,
     BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark, ComponentId,
@@ -838,10 +839,7 @@ impl Instance {
                 };
                 let watermarks: Vec<Watermark> = watermarks.into_iter().map(Into::into).collect();
                 validate_watermarks(&watermarks)?;
-                let mut slot = self
-                    .stream
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("bootstrap stream poisoned"))?;
+                let mut slot = self.stream.lock_checked("bootstrap stream")?;
                 slot.generation = slot
                     .generation
                     .checked_add(1)
@@ -1040,8 +1038,8 @@ unsafe extern "C" fn begin(
         if code == NEXT {
             let slot = instance
                 .stream
-                .lock()
-                .map_err(|_| Failure::failed("bootstrap stream poisoned"))?;
+                .lock_checked("bootstrap stream")
+                .map_err(|poisoned| Failure::failed(poisoned.to_string()))?;
             if generation == 0 || generation != slot.generation || slot.stream.is_none() {
                 return Err(Failure::closed());
             }

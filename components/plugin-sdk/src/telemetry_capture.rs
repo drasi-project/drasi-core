@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use crate::telemetry::*;
+use drasi_contracts::sync::MutexExt;
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -350,7 +351,7 @@ impl Capture {
     fn create(&self, attributes: &Attributes<'_>, binding: PluginTelemetry) -> Result<Id> {
         let key = binding.binding_key();
         let slot = {
-            let mut counts = self.0.counts.lock().map_err(|_| TelemetryError::Poisoned)?;
+            let mut counts = self.0.counts.lock_checked("telemetry counts")?;
             if counts.total >= MAX_PLUGIN_OPEN_SPANS
                 || counts.bindings.get(&key).copied().unwrap_or(0)
                     >= binding.config().limits.open_spans
@@ -424,8 +425,7 @@ impl Capture {
         };
         self.0
             .entries
-            .lock()
-            .map_err(|_| TelemetryError::Poisoned)?
+            .lock_checked("telemetry entries")?
             .insert(id, entry);
         Ok(Id::from_u64(id))
     }
@@ -444,8 +444,7 @@ impl Capture {
                 Some(id) => self
                     .0
                     .entries
-                    .lock()
-                    .map_err(|_| TelemetryError::Poisoned)?
+                    .lock_checked("telemetry entries")?
                     .get(&id)
                     .map(|entry| entry.binding.clone()),
                 None => None,
@@ -483,11 +482,7 @@ impl Capture {
             .filter(|context| !context.is_empty())
             .unwrap_or_else(ExecutionScope::supplied_context);
         if let Some(id) = parent_id {
-            let mut entries = self
-                .0
-                .entries
-                .lock()
-                .map_err(|_| TelemetryError::Poisoned)?;
+            let mut entries = self.0.entries.lock_checked("telemetry entries")?;
             if let Some(entry) = entries
                 .get_mut(&id)
                 .filter(|entry| entry.span.context.sampled())
@@ -725,11 +720,7 @@ impl Subscriber for Capture {
 }
 
 fn link(id: &Id, context: &TraceContextV1) -> Result<()> {
-    let mut entries = capture()
-        .0
-        .entries
-        .lock()
-        .map_err(|_| TelemetryError::Poisoned)?;
+    let mut entries = capture().0.entries.lock_checked("telemetry entries")?;
     let Some(entry) = entries.get_mut(&id.into_u64()) else {
         return Ok(());
     };
@@ -769,11 +760,7 @@ impl TraceContextAdapter for PluginContextAdapter {
     }
     fn set_parent(&self, span: &tracing::Span, parent: &ExecutionContext) -> Result<()> {
         if let (Some(id), Some(parent)) = (span.id(), parent.trace()) {
-            let mut entries = capture()
-                .0
-                .entries
-                .lock()
-                .map_err(|_| TelemetryError::Poisoned)?;
+            let mut entries = capture().0.entries.lock_checked("telemetry entries")?;
             if let Some(entry) = entries.get_mut(&id.into_u64()) {
                 entry.span.parent_span_id = Some(parent.span_id());
                 entry.span.context = TraceContextV1::new(

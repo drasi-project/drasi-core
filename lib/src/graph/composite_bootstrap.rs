@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use drasi_contracts::sync::MutexExt;
 use std::{
     collections::{BTreeSet, VecDeque},
     pin::Pin,
@@ -282,8 +283,7 @@ impl CompositeBootstrapProvider {
         Ok(self
             .control
             .lifecycle
-            .lock()
-            .map_err(|_| anyhow::anyhow!("composite bootstrap lifecycle poisoned"))?
+            .lock_checked("composite bootstrap lifecycle")?
             .run
             .clone())
     }
@@ -292,8 +292,7 @@ impl CompositeBootstrapProvider {
         let state = self
             .control
             .lifecycle
-            .lock()
-            .map_err(|_| anyhow::anyhow!("composite bootstrap lifecycle poisoned"))?;
+            .lock_checked("composite bootstrap lifecycle")?;
         anyhow::ensure!(
             !state.held && !state.retired,
             "composite bootstrap lifecycle is held or retired"
@@ -327,19 +326,14 @@ impl CompositeBootstrapProvider {
             let mut state = self
                 .control
                 .lifecycle
-                .lock()
-                .map_err(|_| anyhow::anyhow!("composite bootstrap lifecycle poisoned"))?;
+                .lock_checked("composite bootstrap lifecycle")?;
             state.reusable = false;
             state.stopped = false;
         }
         if let Some(run) = self.current()? {
             run.fail();
-            let streams = std::mem::take(
-                &mut *run
-                    .streams
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("composite bootstrap streams poisoned"))?,
-            );
+            let streams =
+                std::mem::take(&mut *run.streams.lock_checked("composite bootstrap streams")?);
             drop(streams);
         }
         let mut failures = Vec::new();
@@ -359,8 +353,7 @@ impl CompositeBootstrapProvider {
         let mut state = self
             .control
             .lifecycle
-            .lock()
-            .map_err(|_| anyhow::anyhow!("composite bootstrap lifecycle poisoned"))?;
+            .lock_checked("composite bootstrap lifecycle")?;
         state.run = None;
         state.reusable = true;
         state.stopped = true;
@@ -399,8 +392,7 @@ impl CompositeBootstrapProvider {
             let mut state = self
                 .control
                 .lifecycle
-                .lock()
-                .map_err(|_| anyhow::anyhow!("composite bootstrap lifecycle poisoned"))?;
+                .lock_checked("composite bootstrap lifecycle")?;
             anyhow::ensure!(
                 state.reusable && state.run.is_none(),
                 "composite bootstrap requires awaited cleanup before preparation"
@@ -430,7 +422,7 @@ impl CompositeBootstrapProvider {
                     pending |= member.provider.has_pending_snapshot()?;
                 }
                 self.validate_children()?;
-                *run.pending.lock().map_err(|_| anyhow::anyhow!("composite bootstrap pending state poisoned"))? = pending;
+                *run.pending.lock_checked("composite bootstrap pending state")? = pending;
                 Result::<_>::Ok(preparation)
             } => result,
         };
@@ -481,10 +473,10 @@ impl CompositeBootstrapProvider {
                         Some(StateScope::Scan(parent)) => member.provider.open_snapshot(Arc::new(NamespacedState { parent: StateScope::Scan(parent.clone()), record: run.record.clone(), index })).await,
                         None => member.provider.snapshot().await,
                     }.with_context(|| format!("open composite bootstrap child {}", member.id))?;
-                    run.streams.lock().map_err(|_| anyhow::anyhow!("composite bootstrap streams poisoned"))?.push_back(snapshot.changes);
+                    run.streams.lock_checked("composite bootstrap streams")?.push_back(snapshot.changes);
                     append_watermarks(&mut watermarks, snapshot.watermarks, &mut keys)?;
                 }
-                *run.initial_keys.lock().map_err(|_| anyhow::anyhow!("composite bootstrap watermark state poisoned"))? = keys;
+                *run.initial_keys.lock_checked("composite bootstrap watermark state")? = keys;
                 self.validate_children()?;
                 Result::<_>::Ok(watermarks)
             } => result,
@@ -645,8 +637,7 @@ impl SubscriberBootstrapProvider for CompositeBootstrapProvider {
                 );
                 let pending = *run
                     .pending
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("composite bootstrap pending state poisoned"))?;
+                    .lock_checked("composite bootstrap pending state")?;
                 Ok(pending)
             }
         }
@@ -682,7 +673,7 @@ impl SubscriberBootstrapProvider for CompositeBootstrapProvider {
             _ = stopped.wait_for(|stopped| *stopped) => Err(anyhow::anyhow!("composite bootstrap completion cancelled")),
             result = async {
                 let mut watermarks = Vec::new();
-                let mut keys = run.initial_keys.lock().map_err(|_| anyhow::anyhow!("composite bootstrap watermark state poisoned"))?.clone();
+                let mut keys = run.initial_keys.lock_checked("composite bootstrap watermark state")?.clone();
                 let mut record = run.record.lock().await.clone();
                 for (index, member) in self.members.iter().enumerate() {
                     append_watermarks(&mut watermarks, member.provider.complete_snapshot().await
@@ -694,7 +685,7 @@ impl SubscriberBootstrapProvider for CompositeBootstrapProvider {
                 }
                 self.validate_children()?;
                 let completion = record.providers.iter().any(|member| member.state.is_some()).then(|| record.encode()).transpose()?;
-                *run.completion.lock().map_err(|_| anyhow::anyhow!("composite bootstrap completion state poisoned"))? = completion;
+                *run.completion.lock_checked("composite bootstrap completion state")? = completion;
                 Result::<_>::Ok(watermarks)
             } => result,
         };
@@ -716,8 +707,7 @@ impl SubscriberBootstrapProvider for CompositeBootstrapProvider {
         );
         let state = run
             .completion
-            .lock()
-            .map_err(|_| anyhow::anyhow!("composite bootstrap completion state poisoned"))?
+            .lock_checked("composite bootstrap completion state")?
             .clone();
         Ok(state)
     }
@@ -754,8 +744,7 @@ impl SubscriberBootstrapProvider for CompositeBootstrapProvider {
         if self
             .control
             .lifecycle
-            .lock()
-            .map_err(|_| anyhow::anyhow!("composite bootstrap lifecycle poisoned"))?
+            .lock_checked("composite bootstrap lifecycle")?
             .stopped
         {
             return Ok(());
@@ -772,8 +761,7 @@ impl SubscriberBootstrapProvider for CompositeBootstrapProvider {
             let mut state = self
                 .control
                 .lifecycle
-                .lock()
-                .map_err(|_| anyhow::anyhow!("composite bootstrap lifecycle poisoned"))?;
+                .lock_checked("composite bootstrap lifecycle")?;
             anyhow::ensure!(
                 state.stopped && state.reusable && !state.held && !state.retired,
                 "composite bootstrap requires successful stop before retirement"
@@ -790,8 +778,7 @@ impl SubscriberBootstrapProvider for CompositeBootstrapProvider {
                     }
                     self.control
                         .lifecycle
-                        .lock()
-                        .map_err(|_| anyhow::anyhow!("composite bootstrap lifecycle poisoned"))?
+                        .lock_checked("composite bootstrap lifecycle")?
                         .held = false;
                     return Err(
                         error.context(format!("freeze composite bootstrap child {}", member.id))

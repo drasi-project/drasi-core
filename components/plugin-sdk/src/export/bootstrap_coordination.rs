@@ -8,6 +8,7 @@ use crate::{
     PluginSourceBootstrapCoordinator,
 };
 use async_trait::async_trait;
+use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{
     BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark, ComponentId,
 };
@@ -61,8 +62,8 @@ impl Coordinator {
         }
         let state = self
             .lifecycle
-            .lock()
-            .map_err(|_| Failure::protocol("bootstrap coordinator lifecycle lock is poisoned"))?;
+            .lock_checked("bootstrap coordinator lifecycle")
+            .map_err(|poisoned| Failure::protocol(poisoned.to_string()))?;
         if state.retiring {
             return Err(Failure::closed());
         }
@@ -226,10 +227,11 @@ impl crate::DurableBootstrapProvider for Provider {
     }
     async fn stop(&self) -> anyhow::Result<()> {
         {
-            let _state =
-                self.lease.owner.lifecycle.lock().map_err(|_| {
-                    anyhow::anyhow!("bootstrap coordinator lifecycle lock is poisoned")
-                })?;
+            let _state = self
+                .lease
+                .owner
+                .lifecycle
+                .lock_checked("bootstrap coordinator lifecycle")?;
             if self.lease.state.retired.load(Ordering::Acquire) {
                 return Ok(());
             }
@@ -577,11 +579,7 @@ unsafe extern "C" fn stop(raw: *mut c_void, out: *mut abi::OperationHandle) -> S
                 )
             })?;
         let guard = StopGuard(owner.clone());
-        owner
-            .lifecycle
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .retiring = true;
+        owner.lifecycle.lock_recover().retiring = true;
         let runtime = owner.plugin.io.runtime()?;
         let damaged = owner.damaged.clone();
         let scope = owner.execution_scope.has_plugin_telemetry().then(|| {

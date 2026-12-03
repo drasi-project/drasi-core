@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use drasi_contracts::sync::MutexExt;
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex, Weak},
@@ -32,8 +33,7 @@ impl InstanceResources {
     /// A live graph-owned QoS journal resolved by this instance.
     pub fn journal(&self, resource: &ResourceId) -> Result<Arc<QosChannel>> {
         self.journals
-            .lock()
-            .map_err(|_| anyhow::anyhow!("journal resource access poisoned"))?
+            .lock_checked("journal resource access")?
             .get(resource)
             .and_then(Weak::upgrade)
             .context("bridge admission journal is not a live graph-owned resource")
@@ -76,10 +76,7 @@ impl ManagementResourceResolver for InstanceResources {
         dependencies: &BTreeMap<ResourceId, ResourceHandle>,
     ) -> Result<ResourceHandle> {
         {
-            let mut scope = self
-                .scope
-                .lock()
-                .map_err(|_| anyhow::anyhow!("resource scope poisoned"))?;
+            let mut scope = self.scope.lock_checked("resource scope")?;
             let identity = (instance.to_owned(), graph.to_owned());
             if let Some(current) = scope.as_ref() {
                 ensure!(
@@ -95,10 +92,7 @@ impl ManagementResourceResolver for InstanceResources {
             .resolve_with_dependencies(instance, graph, specification, configuration, dependencies)
             .await?;
         if let Ok(journal) = handle.get::<QosChannel>() {
-            let mut journals = self
-                .journals
-                .lock()
-                .map_err(|_| anyhow::anyhow!("journal resource access poisoned"))?;
+            let mut journals = self.journals.lock_checked("journal resource access")?;
             journals.retain(|_, value| value.strong_count() > 0);
             journals.insert(specification.id.clone(), Arc::downgrade(&journal));
         }

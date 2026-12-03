@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use crate::{abi, telemetry::*, transport, wire};
+use drasi_contracts::sync::MutexExt;
 use serde::{Deserialize, Serialize};
 use serde_bytes::ByteBuf;
 use std::sync::{Arc, Mutex};
@@ -258,7 +259,7 @@ impl HandledBranchTransport for Client {
         }
     }
     fn keep_reply(&self, contexts: &[ExecutionContext]) -> Result<()> {
-        let mut replies = self.replies.lock().map_err(|_| TelemetryError::Poisoned)?;
+        let mut replies = self.replies.lock_checked("telemetry replies")?;
         if !replies.is_empty() {
             return Err(TelemetryError::Invalid("timing reply encoded twice".into()));
         }

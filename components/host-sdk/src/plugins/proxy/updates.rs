@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
+use drasi_contracts::sync::MutexExt;
 use drasi_plugin_sdk::{wire::ApplyUpdateRequest, wire::CreateRequest, wire::UpdateRequest};
 
 pub(super) struct UpdateState {
@@ -173,11 +174,7 @@ impl PluginComponentProxy {
         let Some(assessment) = self.assess_request(management, &request)? else {
             return Ok(None);
         };
-        *self
-            .assessment
-            .lock()
-            .map_err(|_| anyhow::anyhow!("assessment cache is poisoned"))? =
-            Some((request, assessment.clone()));
+        *self.assessment.lock_checked("assessment cache")? = Some((request, assessment.clone()));
         Ok(Some(assessment))
     }
 
@@ -228,11 +225,7 @@ impl PluginComponentProxy {
         request: &UpdateRequest,
         plan: ComponentUpdatePlan,
     ) -> anyhow::Result<Option<String>> {
-        let cached = self
-            .assessment
-            .lock()
-            .map_err(|_| anyhow::anyhow!("assessment cache is poisoned"))?
-            .take();
+        let cached = self.assessment.lock_checked("assessment cache")?.take();
         let assessment = match cached {
             Some((assessed, assessment)) if assessed == *request => Some(assessment),
             _ => match &self.management {

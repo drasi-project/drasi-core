@@ -14,6 +14,7 @@
 
 //! The query's canonical output projection, sequence and retained-history ownership.
 
+use drasi_contracts::sync::RwLockExt;
 use std::{
     collections::VecDeque,
     num::NonZeroUsize,
@@ -254,10 +255,7 @@ impl QueryOutputOwner {
     }
 
     pub fn begin_activation(&self) -> anyhow::Result<()> {
-        let mut state = self
-            .state
-            .write()
-            .map_err(|_| QueryHistoryError::Poisoned)?;
+        let mut state = self.state.write_checked("query history")?;
         state.ready = false;
         state.recovery_ready = false;
         state.follow.retire()?;
@@ -267,10 +265,7 @@ impl QueryOutputOwner {
     }
 
     pub fn activate(&self) -> anyhow::Result<()> {
-        let mut state = self
-            .state
-            .write()
-            .map_err(|_| QueryHistoryError::Poisoned)?;
+        let mut state = self.state.write_checked("query history")?;
         anyhow::ensure!(
             state.identity.is_some(),
             "query output has not initialized its identity"
@@ -283,10 +278,7 @@ impl QueryOutputOwner {
     }
 
     pub fn suspend(&self) -> anyhow::Result<()> {
-        let mut state = self
-            .state
-            .write()
-            .map_err(|_| QueryHistoryError::Poisoned)?;
+        let mut state = self.state.write_checked("query history")?;
         state.ready = false;
         state.follow.retire()?;
         drop(state);
@@ -299,7 +291,7 @@ impl QueryOutputOwner {
         output: &mut ChangeEnvelope,
         component: &ComponentId,
     ) -> anyhow::Result<()> {
-        let state = self.state.read().map_err(|_| QueryHistoryError::Poisoned)?;
+        let state = self.state.read_checked("query history")?;
         let identity = state
             .identity
             .as_ref()
@@ -332,7 +324,7 @@ impl QueryOutputOwner {
         mut confirmed: u64,
         pending: Option<&ChangeEnvelope>,
     ) -> anyhow::Result<u64> {
-        let state = self.state.read().map_err(|_| QueryHistoryError::Poisoned)?;
+        let state = self.state.read_checked("query history")?;
         let identity = state
             .identity
             .as_ref()
@@ -399,7 +391,7 @@ pub struct QueryOutputHead {
 
 impl QueryResults {
     pub fn head(&self) -> Result<QueryOutputHead, QueryHistoryError> {
-        let state = self.state.read().map_err(|_| QueryHistoryError::Poisoned)?;
+        let state = self.state.read_checked("query history")?;
         Ok(QueryOutputHead {
             sequence: state.sequence,
             generation: state.generation,
@@ -433,12 +425,7 @@ impl QueryResults {
             let notified = self.notify.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
-            if self
-                .state
-                .read()
-                .map_err(|_| QueryHistoryError::Poisoned)?
-                .ready
-            {
+            if self.state.read_checked("query history")?.ready {
                 return Ok(());
             }
             notified.await;
@@ -446,7 +433,7 @@ impl QueryResults {
     }
 
     pub fn snapshot(&self) -> Result<QueryResultSnapshot, QueryHistoryError> {
-        let state = self.state.read().map_err(|_| QueryHistoryError::Poisoned)?;
+        let state = self.state.read_checked("query history")?;
         Ok(QueryResultSnapshot {
             projector: state.projector.clone(),
             as_of_sequence: state.sequence,
@@ -459,21 +446,17 @@ impl QueryResults {
         &self,
         after: Option<u64>,
     ) -> Result<QueryRecoveryView, QueryHistoryError> {
-        let state = self.state.read().map_err(|_| QueryHistoryError::Poisoned)?;
+        let state = self.state.read_checked("query history")?;
         state.recovery_view(after)
     }
 
     pub fn recovery_head(&self) -> Result<QueryRecoveryHead, QueryHistoryError> {
-        self.state
-            .read()
-            .map_err(|_| QueryHistoryError::Poisoned)?
-            .recovery_head()
+        self.state.read_checked("query history")?.recovery_head()
     }
 
     pub fn replay(&self, after: u64) -> Result<Vec<ChangeEnvelope>, QueryHistoryError> {
         self.state
-            .read()
-            .map_err(|_| QueryHistoryError::Poisoned)?
+            .read_checked("query history")?
             .replay_after(after)
     }
 }

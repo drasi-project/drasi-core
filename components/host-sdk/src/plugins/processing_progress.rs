@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use drasi_contracts::sync::MutexExt;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
@@ -261,17 +262,13 @@ impl Progress {
     }
 
     pub(super) fn bind_bootstrap_ports(&self, ports: BootstrapPorts) {
-        *self
-            .bootstrap_ports
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ports);
+        *self.bootstrap_ports.lock_recover() = Some(ports);
     }
 
     fn check_output_reset(&self) -> Result<()> {
         if let Some(ports) = self
             .bootstrap_ports
-            .lock()
-            .map_err(|_| anyhow::anyhow!("bootstrap output bindings poisoned"))?
+            .lock_checked("bootstrap output bindings")?
             .as_ref()
         {
             ports.check_output_reset()?;
@@ -293,8 +290,7 @@ impl Progress {
         }
         Ok(self
             .deferred
-            .lock()
-            .map_err(|_| anyhow::anyhow!("deferred input progress poisoned"))?
+            .lock_checked("deferred input progress")?
             .is_some())
     }
 
@@ -319,10 +315,7 @@ impl Progress {
     pub(super) fn reset_after_quiesce(&self, owner: &Arc<Transaction>) -> Result<()> {
         self.suspend()?;
         self.publication.reset_after_quiesce(owner)?;
-        *self
-            .current
-            .lock()
-            .map_err(|_| anyhow::anyhow!("progress epoch poisoned"))? = Arc::new(Epoch::new(
+        *self.current.lock_checked("progress epoch")? = Arc::new(Epoch::new(
             self.graph.clone(),
             self.component.clone(),
             self.publication.clone(),
@@ -374,11 +367,7 @@ impl Progress {
     }
 
     pub(super) fn epoch(&self) -> Result<Arc<Epoch>> {
-        Ok(self
-            .current
-            .lock()
-            .map_err(|_| anyhow::anyhow!("progress epoch poisoned"))?
-            .clone())
+        Ok(self.current.lock_checked("progress epoch")?.clone())
     }
 
     pub(super) fn view(&self) -> Result<SourceProgressView> {
@@ -437,14 +426,8 @@ impl Progress {
     pub(super) fn reset(&self) -> Result<()> {
         self.suspend()?;
         self.publication.reset_after_close()?;
-        *self
-            .deferred
-            .lock()
-            .map_err(|_| anyhow::anyhow!("deferred input progress poisoned"))? = None;
-        *self
-            .current
-            .lock()
-            .map_err(|_| anyhow::anyhow!("progress epoch poisoned"))? = Arc::new(Epoch::new(
+        *self.deferred.lock_checked("deferred input progress")? = None;
+        *self.current.lock_checked("progress epoch")? = Arc::new(Epoch::new(
             self.graph.clone(),
             self.component.clone(),
             self.publication.clone(),
@@ -529,8 +512,7 @@ impl Draft {
     pub(super) fn validate_completion(&self) -> Result<()> {
         anyhow::ensure!(
             self.prepared_input
-                .lock()
-                .map_err(|_| anyhow::anyhow!("prepared input progress poisoned"))?
+                .lock_checked("prepared input progress")?
                 .is_none(),
             "prepared input progress was not staged"
         );
@@ -547,20 +529,12 @@ impl Draft {
             self.is_non_atomic(),
             "deferred progress requires non-atomic publication"
         );
-        let snapshot = self
-            .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("staged input progress poisoned"))?
-            .take();
-        let bootstrap = *self
-            .bootstrap
-            .lock()
-            .map_err(|_| anyhow::anyhow!("staged bootstrap progress poisoned"))?;
+        let snapshot = self.state.lock_checked("staged input progress")?.take();
+        let bootstrap = *self.bootstrap.lock_checked("staged bootstrap progress")?;
         let mut deferred = self
             .progress
             .deferred
-            .lock()
-            .map_err(|_| anyhow::anyhow!("deferred input progress poisoned"))?;
+            .lock_checked("deferred input progress")?;
         anyhow::ensure!(
             deferred.is_none(),
             "non-atomic publication is already pending"
@@ -582,8 +556,7 @@ impl Draft {
         let deferred = self
             .progress
             .deferred
-            .lock()
-            .map_err(|_| anyhow::anyhow!("deferred input progress poisoned"))?;
+            .lock_checked("deferred input progress")?;
         let deferred = deferred
             .as_ref()
             .context("no committed input progress is awaiting publication")?;
@@ -592,17 +565,10 @@ impl Draft {
                 && !self.input_seen.load(Ordering::Acquire),
             "deferred progress belongs to another operation or activation"
         );
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("staged input progress poisoned"))?;
+        let mut state = self.state.lock_checked("staged input progress")?;
         anyhow::ensure!(state.is_none(), "cannot replace staged input progress");
         *state = deferred.snapshot.clone();
-        *self
-            .bootstrap
-            .lock()
-            .map_err(|_| anyhow::anyhow!("staged bootstrap progress poisoned"))? =
-            deferred.bootstrap;
+        *self.bootstrap.lock_checked("staged bootstrap progress")? = deferred.bootstrap;
         self.resumed.store(true, Ordering::Release);
         Ok(())
     }
@@ -628,8 +594,7 @@ impl Draft {
             progress.retain_valid_position(saved.as_ref(), &self.progress.component);
             *self
                 .prepared_input
-                .lock()
-                .map_err(|_| anyhow::anyhow!("prepared input progress poisoned"))? = Some(progress);
+                .lock_checked("prepared input progress")? = Some(progress);
         }
         Ok(decision)
     }
@@ -699,8 +664,7 @@ impl Draft {
     pub(super) async fn stage_prepared_input(&self, resources: &IndexBundle) -> Result<()> {
         let input = self
             .prepared_input
-            .lock()
-            .map_err(|_| anyhow::anyhow!("prepared input progress poisoned"))?
+            .lock_checked("prepared input progress")?
             .take()
             .context("no prepared input progress")?;
         if let Some(producer) = input.producer() {
@@ -805,10 +769,7 @@ impl Draft {
                     "invalid committed bootstrap marker"
                 );
                 snapshot.bootstrap_complete = checkpoint.sequence == 1;
-                *self
-                    .bootstrap
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("staged bootstrap progress poisoned"))? =
+                *self.bootstrap.lock_checked("staged bootstrap progress")? =
                     Some(snapshot.bootstrap_complete);
                 continue;
             }
@@ -859,10 +820,7 @@ impl Draft {
             Self::insert(&mut snapshot, input, checkpoint)?;
         }
         drasi_plugin_sdk::__host::progress::encode_snapshot(&snapshot)?;
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("staged input progress poisoned"))?;
+        let mut state = self.state.lock_checked("staged input progress")?;
         anyhow::ensure!(
             state.as_ref().is_none_or(|snapshot| !snapshot.recovered),
             "progress recovery cannot replace staged progress"
@@ -906,8 +864,7 @@ impl Draft {
         self.epoch.ensure_current()?;
         let mut snapshot = self
             .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("staged input progress poisoned"))?
+            .lock_checked("staged input progress")?
             .as_ref()
             .cloned()
             .unwrap_or_else(|| self.epoch.publication.reader().snapshot().as_ref().clone());
@@ -931,10 +888,7 @@ impl Draft {
                 )
                 .await?;
         }
-        *self
-            .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("staged input progress poisoned"))? = Some(snapshot);
+        *self.state.lock_checked("staged input progress")? = Some(snapshot);
         if let Some((stream, sequence)) = transport {
             self.stage_transport(resources, stream, sequence).await?;
         }
@@ -945,8 +899,7 @@ impl Draft {
         self.epoch.ensure_current()?;
         Ok(self
             .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("staged input progress poisoned"))?
+            .lock_checked("staged input progress")?
             .as_ref()
             .cloned()
             .unwrap_or_else(|| self.epoch.publication.reader().snapshot().as_ref().clone()))
@@ -976,10 +929,7 @@ impl Draft {
         self.checkpoint_store(resources)?
             .stage_checkpoint(&self.progress.transport_key(&stream)?, sequence, None)
             .await?;
-        *self
-            .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("staged input progress poisoned"))? = Some(snapshot);
+        *self.state.lock_checked("staged input progress")? = Some(snapshot);
         Ok(())
     }
 
@@ -1006,16 +956,10 @@ impl Draft {
         store
             .stage_checkpoint(&key, u64::from(complete), None)
             .await?;
-        *self
-            .bootstrap
-            .lock()
-            .map_err(|_| anyhow::anyhow!("staged bootstrap progress poisoned"))? = Some(complete);
+        *self.bootstrap.lock_checked("staged bootstrap progress")? = Some(complete);
         if snapshot.recovered {
             snapshot.bootstrap_complete = complete;
-            *self
-                .state
-                .lock()
-                .map_err(|_| anyhow::anyhow!("staged input progress poisoned"))? = Some(snapshot);
+            *self.state.lock_checked("staged input progress")? = Some(snapshot);
         }
         Ok(())
     }
@@ -1033,47 +977,31 @@ impl Draft {
     }
 
     pub(super) fn reset(&self, generation: u64) -> Result<()> {
-        *self
-            .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("staged input progress poisoned"))? =
-            Some(SourceProgressSnapshot {
-                reset_generation: generation,
-                persistent: !self.is_volatile(),
-                ..Default::default()
-            });
+        *self.state.lock_checked("staged input progress")? = Some(SourceProgressSnapshot {
+            reset_generation: generation,
+            persistent: !self.is_volatile(),
+            ..Default::default()
+        });
         // The reset cleared the bootstrap marker. A component with a configured
         // bootstrap stages a new one; one without a bootstrap never reports one.
-        *self
-            .bootstrap
-            .lock()
-            .map_err(|_| anyhow::anyhow!("staged bootstrap progress poisoned"))? = None;
+        *self.bootstrap.lock_checked("staged bootstrap progress")? = None;
         Ok(())
     }
 
     pub(super) fn publish(&self) -> Result<()> {
         self.epoch.ensure_current()?;
-        if let Some(snapshot) = self
-            .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("staged input progress poisoned"))?
-            .take()
-        {
+        if let Some(snapshot) = self.state.lock_checked("staged input progress")?.take() {
             self.epoch.publication.publish_committed(
                 self.epoch.generation,
                 snapshot,
-                *self
-                    .bootstrap
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("staged bootstrap progress poisoned"))?,
+                *self.bootstrap.lock_checked("staged bootstrap progress")?,
             )?;
         }
         if self.resumed.load(Ordering::Acquire) {
             let mut deferred = self
                 .progress
                 .deferred
-                .lock()
-                .map_err(|_| anyhow::anyhow!("deferred input progress poisoned"))?;
+                .lock_checked("deferred input progress")?;
             anyhow::ensure!(
                 deferred
                     .as_ref()

@@ -10,6 +10,7 @@ use super::{
 use crate::keys::quote_identifier;
 use anyhow::{Context, Result};
 use bytes::Bytes;
+use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{
     workers::{join_owned_worker_gracefully, spawn_owned_scoped_worker, WorkerCompletion},
     *,
@@ -114,24 +115,16 @@ struct Shared {
 
 impl Shared {
     fn current(&self) -> Result<Option<Handover>> {
-        Ok(self
-            .handover
-            .lock()
-            .map_err(|_| anyhow::anyhow!("MySQL handover poisoned"))?
-            .clone())
+        Ok(self.handover.lock_checked("MySQL handover")?.clone())
     }
     fn store(&self, value: Handover) -> Result<()> {
-        *self
-            .handover
-            .lock()
-            .map_err(|_| anyhow::anyhow!("MySQL handover poisoned"))? = Some(value);
+        *self.handover.lock_checked("MySQL handover")? = Some(value);
         Ok(())
     }
     fn ensure_run(&self, run: &Arc<Run>) -> Result<()> {
         anyhow::ensure!(
             self.run
-                .lock()
-                .map_err(|_| anyhow::anyhow!("MySQL snapshot run poisoned"))?
+                .lock_checked("MySQL snapshot run")?
                 .as_ref()
                 .is_some_and(|active| Arc::ptr_eq(active, run)),
             "retired MySQL snapshot stream"
@@ -145,10 +138,7 @@ impl Shared {
         let mut worker = self.worker.write().await;
         let result = join_owned_worker_gracefully(&mut worker, timeout).await;
         if worker.is_none() {
-            self.run
-                .lock()
-                .map_err(|_| anyhow::anyhow!("MySQL snapshot run poisoned"))?
-                .take();
+            self.run.lock_checked("MySQL snapshot run")?.take();
         }
         match result? {
             WorkerCompletion::Absent => Ok(None),
@@ -401,16 +391,8 @@ impl MySqlSnapshot {
                 "MySQL snapshot ownership metadata is missing"
             );
         }
-        *self
-            .shared
-            .handover
-            .lock()
-            .map_err(|_| anyhow::anyhow!("MySQL handover poisoned"))? = handover;
-        *self
-            .shared
-            .prepared
-            .lock()
-            .map_err(|_| anyhow::anyhow!("MySQL preparation poisoned"))? = true;
+        *self.shared.handover.lock_checked("MySQL handover")? = handover;
+        *self.shared.prepared.lock_checked("MySQL preparation")? = true;
         Ok(BootstrapPreparation::Ready)
     }
     pub async fn snapshot(&self) -> Result<BootstrapSnapshot> {
@@ -426,11 +408,7 @@ impl MySqlSnapshot {
             "MySQL snapshot requires awaited cleanup"
         );
         {
-            let mut prepared = self
-                .shared
-                .prepared
-                .lock()
-                .map_err(|_| anyhow::anyhow!("MySQL preparation poisoned"))?;
+            let mut prepared = self.shared.prepared.lock_checked("MySQL preparation")?;
             anyhow::ensure!(*prepared, "MySQL snapshot requires preparation");
             *prepared = false;
         }
@@ -451,11 +429,7 @@ impl MySqlSnapshot {
         let run = Arc::new(Run {
             shutdown: watch::channel(false).0,
         });
-        *self
-            .shared
-            .run
-            .lock()
-            .map_err(|_| anyhow::anyhow!("MySQL snapshot run poisoned"))? = Some(run.clone());
+        *self.shared.run.lock_checked("MySQL snapshot run")? = Some(run.clone());
         let (outputs, receiver) = mpsc::channel(1);
         let (ready, started) = oneshot::channel();
         let mut work = Work {
@@ -547,21 +521,11 @@ impl MySqlSnapshot {
     }
     pub async fn stop(&self) -> Result<()> {
         let _guard = self.shared.lifecycle.lock().await;
-        if let Some(run) = self
-            .shared
-            .run
-            .lock()
-            .map_err(|_| anyhow::anyhow!("MySQL snapshot run poisoned"))?
-            .as_ref()
-        {
+        if let Some(run) = self.shared.run.lock_checked("MySQL snapshot run")?.as_ref() {
             run.shutdown.send_replace(true);
         }
         self.shared.retry.notify_waiters();
-        *self
-            .shared
-            .prepared
-            .lock()
-            .map_err(|_| anyhow::anyhow!("MySQL preparation poisoned"))? = false;
+        *self.shared.prepared.lock_checked("MySQL preparation")? = false;
         self.shared
             .join_within(super::session::stop_deadline(self.shared.timeout))
             .await?;

@@ -49,8 +49,8 @@ pub enum TelemetryError {
     Conflict(String),
     #[error("telemetry registration capacity exhausted: {0}")]
     Capacity(&'static str),
-    #[error("telemetry registration state is poisoned")]
-    Poisoned,
+    #[error(transparent)]
+    Poisoned(#[from] crate::sync::Poisoned),
     #[error("telemetry binding has been retired")]
     Retired,
 }

@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use drasi_contracts::sync::MutexExt;
 use std::{
     collections::BTreeMap,
     future::Future,
@@ -130,10 +131,7 @@ impl ResourceIdentity {
     }
 
     fn retain(&self, error: GraphError) -> GraphError {
-        let mut damage = self
-            .damage
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut damage = self.damage.lock_recover();
         if let Some(cause) = damage.as_ref() {
             GraphError::Cleanup {
                 primary: Some(Box::new(GraphError::Reported {
@@ -314,15 +312,9 @@ impl<T: Send + 'static> Tasks<T> {
             abort,
             join: RwLock::new(None),
         });
-        self.entries
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .insert(id, task.clone());
+        self.entries.lock_recover().insert(id, task.clone());
         if let Err(error) = crate::workers::try_spawn_owned_worker(&task.join, work) {
-            self.entries
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .remove(&id);
+            self.entries.lock_recover().remove(&id);
             return Err(task.identity.error(error.into()));
         }
         Ok(self.wait(id, task))
@@ -337,11 +329,7 @@ impl<T: Send + 'static> Tasks<T> {
             };
             let result = handle.await;
             *join = None;
-            owner
-                .entries
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .remove(&id);
+            owner.entries.lock_recover().remove(&id);
             result.map_err(|error| {
                 let error = if error.is_panic() {
                     task.identity.panic(error.into_panic())
@@ -355,30 +343,17 @@ impl<T: Send + 'static> Tasks<T> {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.entries
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .is_empty()
+        self.entries.lock_recover().is_empty()
     }
 
     pub fn cancel(&self) {
-        for task in self
-            .entries
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .values()
-        {
+        for task in self.entries.lock_recover().values() {
             task.abort.abort();
         }
     }
 
     pub fn cancel_processing(&self) {
-        for task in self
-            .entries
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .values()
-        {
+        for task in self.entries.lock_recover().values() {
             if !matches!(
                 task.identity.phase(),
                 FailurePhase::Stop | FailurePhase::Removal
@@ -391,8 +366,7 @@ impl<T: Send + 'static> Tasks<T> {
     pub async fn settle(self: &Arc<Self>, timeout: Duration) -> Vec<GraphResult<T>> {
         let pending: Vec<_> = self
             .entries
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .lock_recover()
             .iter()
             .map(|(&id, task)| (id, task.clone()))
             .collect();

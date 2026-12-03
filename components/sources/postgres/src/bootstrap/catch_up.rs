@@ -33,6 +33,7 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use bytes::Bytes;
+use drasi_plugin_sdk::contracts::sync::MutexExt;
 use drasi_plugin_sdk::contracts::{
     BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark, ChangeEnvelope,
     ComponentId, SourceCatchUp, SourceProgressKey, SourceProgressView, StreamId,
@@ -52,7 +53,7 @@ use drasi_postgres_common::{
 };
 use std::{
     collections::VecDeque,
-    sync::{atomic::AtomicU64, Arc, Mutex, PoisonError},
+    sync::{atomic::AtomicU64, Arc, Mutex},
 };
 
 /// Offset of the WAL payload in an XLogData (`w`) message.
@@ -249,7 +250,7 @@ impl PostgresCatchUp {
     }
 
     fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-        mutex.lock().unwrap_or_else(PoisonError::into_inner)
+        mutex.lock_recover()
     }
 
     /// The subscriber's own position, as the handover when nothing is read.

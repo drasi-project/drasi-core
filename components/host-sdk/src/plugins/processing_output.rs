@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use anyhow::{Context, Result};
+use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{BinaryEnvelopeCodec, ChangeEnvelope, GraphProducerProgress};
 use drasi_core::graph::{IndexBundle, IndexProvider, Transaction};
 use drasi_core_types::{CheckpointKey, ComponentId, OutputPartition};
@@ -80,10 +81,7 @@ impl Output {
             );
         }
         self.publication.invalidate()?;
-        *self
-            .current
-            .lock()
-            .map_err(|_| OutputBindingError::Poisoned)? = None;
+        *self.current.lock_checked("output binding current")? = None;
         self.publication
             .bind_standalone_owner(provider, Arc::downgrade(owner))?;
         self.failure.store(false, Ordering::Release);
@@ -96,10 +94,7 @@ impl Output {
     }
 
     pub(super) fn ensure_bound(&self) -> Result<()> {
-        let current = self
-            .current
-            .lock()
-            .map_err(|_| OutputBindingError::Poisoned)?;
+        let current = self.current.lock_checked("output binding current")?;
         let state = current
             .as_ref()
             .ok_or(OutputBindingError::RecoveryRequired)?;
@@ -121,8 +116,7 @@ impl Output {
         );
         anyhow::ensure!(
             self.current
-                .lock()
-                .map_err(|_| OutputBindingError::Poisoned)?
+                .lock_checked("output binding current")?
                 .is_some(),
             OutputBindingError::RecoveryRequired
         );
@@ -139,8 +133,7 @@ impl Output {
         self.ensure_bound()?;
         let bindings = self
             .current
-            .lock()
-            .map_err(|_| OutputBindingError::Poisoned)?
+            .lock_checked("output binding current")?
             .as_ref()
             .context("output progress is not recovered")?
             .bindings
@@ -179,8 +172,7 @@ impl Draft {
     async fn load(&self, resources: &IndexBundle, component: &ComponentId) -> Result<Stored> {
         if let Some(state) = self
             .state
-            .lock()
-            .map_err(|_| OutputBindingError::Poisoned)?
+            .lock_checked("output binding processing output")?
             .clone()
         {
             return Ok(state);
@@ -214,8 +206,7 @@ impl Draft {
         if let Some(current) = self
             .output
             .current
-            .lock()
-            .map_err(|_| OutputBindingError::Poisoned)?
+            .lock_checked("output binding current")?
             .as_ref()
         {
             anyhow::ensure!(
@@ -231,8 +222,7 @@ impl Draft {
         };
         *self
             .state
-            .lock()
-            .map_err(|_| OutputBindingError::Poisoned)? = Some(state.clone());
+            .lock_checked("output binding processing output")? = Some(state.clone());
         Ok(state)
     }
 
@@ -279,8 +269,7 @@ impl Draft {
             .await?;
         *self
             .state
-            .lock()
-            .map_err(|_| OutputBindingError::Poisoned)? = Some(state);
+            .lock_checked("output binding processing output")? = Some(state);
         Ok(())
     }
 
@@ -312,8 +301,7 @@ impl Draft {
         state.head = Some(sequence);
         *self
             .state
-            .lock()
-            .map_err(|_| OutputBindingError::Poisoned)? = Some(state);
+            .lock_checked("output binding processing output")? = Some(state);
         Ok(())
     }
 
@@ -336,8 +324,7 @@ impl Draft {
         );
         anyhow::ensure!(
             self.emission
-                .lock()
-                .map_err(|_| OutputBindingError::Poisoned)?
+                .lock_checked("output binding emission")?
                 .is_none(),
             "an output processing operation may retain only one output"
         );
@@ -356,10 +343,7 @@ impl Draft {
     }
 
     pub(super) fn record_emission(&self, envelope: ChangeEnvelope) -> Result<()> {
-        let mut emission = self
-            .emission
-            .lock()
-            .map_err(|_| OutputBindingError::Poisoned)?;
+        let mut emission = self.emission.lock_checked("output binding emission")?;
         anyhow::ensure!(
             emission.is_none(),
             "output processing emitted more than one result"
@@ -371,8 +355,7 @@ impl Draft {
     pub(super) fn emission(&self) -> Result<Option<ChangeEnvelope>> {
         Ok(self
             .emission
-            .lock()
-            .map_err(|_| OutputBindingError::Poisoned)?
+            .lock_checked("output binding emission")?
             .clone())
     }
 
@@ -410,8 +393,7 @@ impl Draft {
     pub(super) fn reset(&self, preserve_bootstrap: bool) -> Result<()> {
         *self
             .state
-            .lock()
-            .map_err(|_| OutputBindingError::Poisoned)? = Some(Stored {
+            .lock_checked("output binding processing output")? = Some(Stored {
             bindings: OutputBindings::default(),
             delivered: None,
             head: Some(0),
@@ -452,8 +434,7 @@ impl Draft {
     pub(super) fn publish(&self) -> Result<()> {
         if let Some(state) = self
             .state
-            .lock()
-            .map_err(|_| OutputBindingError::Poisoned)?
+            .lock_checked("output binding processing output")?
             .take()
         {
             if state.delivered.is_some() {
@@ -463,11 +444,7 @@ impl Draft {
             } else {
                 self.output.publication.invalidate()?;
             }
-            *self
-                .output
-                .current
-                .lock()
-                .map_err(|_| OutputBindingError::Poisoned)? = Some(state);
+            *self.output.current.lock_checked("output binding current")? = Some(state);
         }
         Ok(())
     }

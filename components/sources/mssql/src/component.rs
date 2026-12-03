@@ -20,6 +20,7 @@ use drasi_mssql_common::{
     client::Authentication,
 };
 use drasi_plugin_sdk::contracts::pause::PauseControl;
+use drasi_plugin_sdk::contracts::sync::{MutexExt, RwLockExt};
 use drasi_plugin_sdk::contracts::{
     workers::{
         cancel_owned_worker, join_owned_worker, join_owned_worker_gracefully, own_component_worker,
@@ -71,8 +72,7 @@ impl ReaderState {
     fn authentication(&self, settings: &CdcSettings) -> Result<Authentication> {
         if let Some(authentication) = self
             .authentication
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQL Server credential lock poisoned"))?
+            .lock_checked("SQL Server credential")?
             .clone()
         {
             return Ok(authentication);
@@ -318,9 +318,8 @@ impl MsSqlSource {
         *self
             .state
             .authentication
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQL Server credential lock poisoned"))? =
-            Some(authentication);
+            .lock_checked("SQL Server credential")
+            .map_err(anyhow::Error::from)? = Some(authentication);
         let (sender, receiver) = mpsc::channel(1);
         self.receiver = Some(receiver);
         self.pause.resume();
@@ -566,8 +565,8 @@ impl PluginManagement for MsSqlSource {
             .state
             .shared
             .settings
-            .write()
-            .map_err(|_| refused("SQL Server settings lock poisoned"))? = proposed.settings;
+            .write_checked("SQL Server settings")
+            .map_err(|poisoned| refused(poisoned.to_string()))? = proposed.settings;
         Ok(())
     }
 }

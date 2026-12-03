@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
+use drasi_contracts::sync::RwLockExt;
 
 #[cfg(feature = "test-support")]
 pub(super) struct QueryTestWakeup {
@@ -205,12 +206,7 @@ impl ContinuousQueryTransformer {
             return Ok(());
         }
         if self.failure.load(Ordering::Acquire)
-            || !self
-                .results
-                .state
-                .read()
-                .map_err(|_| anyhow::anyhow!("query output state poisoned"))?
-                .ready
+            || !self.results.state.read_checked("query output state")?.ready
         {
             return Err(super::super::OutputBindingError::RecoveryRequired.into());
         }
@@ -269,11 +265,7 @@ impl ContinuousQueryTransformer {
 
     fn resume_pending_delivery(&mut self) -> anyhow::Result<()> {
         let delivered = self.delivered_output.load(Ordering::Acquire);
-        let state = self
-            .results
-            .state
-            .read()
-            .map_err(|_| anyhow::anyhow!("query output state poisoned"))?;
+        let state = self.results.state.read_checked("query output state")?;
         let pending =
             drasi_query_common::pending_query_outputs(&state.outbox, state.sequence, delivered)?;
         drop(state);

@@ -5,6 +5,7 @@
 //! publish the resulting changes to its result rows. Storage, bootstrap,
 //! recovery and the output are the shared stateful-transformer runtime.
 
+use drasi_plugin_sdk::contracts::sync::RwLockExt;
 use std::{
     num::NonZeroUsize,
     sync::{Arc, RwLock},
@@ -57,8 +58,8 @@ pub(super) struct Prepared {
 impl QueryLogic {
     fn scopes(&self) -> Result<std::sync::RwLockReadGuard<'_, Option<QueryInputScopes>>> {
         self.input_scopes
-            .read()
-            .map_err(|_| anyhow::anyhow!("query input scopes poisoned"))
+            .read_checked("query input scopes")
+            .map_err(anyhow::Error::from)
     }
 
     fn identity(&self, producer: &GraphProducerIdentity) -> Result<QueryRecoveryIdentity> {
@@ -128,10 +129,7 @@ impl TransformerLogic for QueryLogic {
         } else {
             None
         };
-        *self
-            .input_scopes
-            .write()
-            .map_err(|_| anyhow::anyhow!("query input scopes poisoned"))? = scopes;
+        *self.input_scopes.write_checked("query input scopes")? = scopes;
         Ok(())
     }
 

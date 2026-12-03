@@ -5,6 +5,7 @@
 //! Providers serialize opening the tail with capture of their private snapshot.
 //! The shared hub retains only subsequent envelopes, never a second dataset.
 
+use crate::sync::MutexExt;
 use std::{
     collections::VecDeque,
     num::NonZeroUsize,
@@ -139,8 +140,8 @@ struct Tail {
 impl Tail {
     fn lock(&self) -> ReadResult<std::sync::MutexGuard<'_, TailState>> {
         self.state
-            .lock()
-            .map_err(|_| OutputReadError::Failed(anyhow::anyhow!("output follow state poisoned")))
+            .lock_checked("output follow state")
+            .map_err(|poisoned| OutputReadError::Failed(anyhow::Error::new(poisoned)))
     }
 }
 

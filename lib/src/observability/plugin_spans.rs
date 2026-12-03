@@ -6,6 +6,7 @@ use super::{
     RootSpanDecision, RootSpanRequest, TelemetryDiagnostics, TelemetryError, TelemetryLimits,
     TelemetryLoss, TelemetryLossSnapshot, TelemetrySubmission,
 };
+use drasi_contracts::sync::MutexExt;
 use drasi_contracts::workers::{
     join_owned_worker_gracefully, spawn_owned_blocking_worker, WorkerCleanupError, WorkerCompletion,
 };
@@ -22,8 +23,8 @@ pub enum PluginTelemetryError {
     Configuration(#[from] TelemetryError),
     #[error("telemetry worker could not start: {0}")]
     Startup(Arc<std::io::Error>),
-    #[error("telemetry state poisoned")]
-    Poisoned,
+    #[error(transparent)]
+    Poisoned(#[from] drasi_contracts::sync::Poisoned),
     #[error("telemetry worker panicked")]
     WorkerPanic,
     #[error("telemetry drain timed out after {0:?}; cleanup remains owned")]
@@ -90,10 +91,7 @@ impl State {
 
     fn discard(&self, reason: TelemetryLoss) -> Result<()> {
         let pending = {
-            let mut queue = self
-                .queue
-                .lock()
-                .map_err(|_| PluginTelemetryError::Poisoned)?;
+            let mut queue = self.queue.lock_checked("plugin telemetry queue")?;
             std::mem::take(&mut queue.pending)
         };
         self.diagnostics.record_many(reason, pending.len() as u64);
@@ -176,12 +174,7 @@ impl PluginSpanCollector {
         self.0.state.diagnostics.snapshot()
     }
     pub fn retained(&self) -> Result<(usize, usize)> {
-        let queue = self
-            .0
-            .state
-            .queue
-            .lock()
-            .map_err(|_| PluginTelemetryError::Poisoned)?;
+        let queue = self.0.state.queue.lock_checked("plugin telemetry queue")?;
         Ok((queue.records, queue.bytes))
     }
 
@@ -288,8 +281,7 @@ impl PluginSpanCollector {
         if let Some(result) = self
             .0
             .terminal
-            .lock()
-            .map_err(|_| PluginTelemetryError::Poisoned)?
+            .lock_checked("plugin telemetry terminal")?
             .clone()
         {
             return result;
@@ -299,8 +291,7 @@ impl PluginSpanCollector {
             spawn_owned_blocking_worker(&self.0.join, move || {
                 let thread = owner
                     .thread
-                    .lock()
-                    .map_err(|_| PluginTelemetryError::Poisoned)?
+                    .lock_checked("plugin telemetry thread")?
                     .take()
                     .ok_or_else(|| {
                         TelemetryError::Invalid("telemetry join owner is missing".into())
@@ -328,11 +319,7 @@ impl PluginSpanCollector {
             }
             Err(error) => Err(PluginTelemetryError::Cleanup(Arc::new(error))),
         };
-        *self
-            .0
-            .terminal
-            .lock()
-            .map_err(|_| PluginTelemetryError::Poisoned)? = Some(result.clone());
+        *self.0.terminal.lock_checked("plugin telemetry terminal")? = Some(result.clone());
         result
     }
 }
@@ -358,10 +345,7 @@ fn run(state: Arc<State>, processor: Arc<dyn CompletedSpanProcessor>) -> Result<
     };
     loop {
         let pending = {
-            let mut queue = state
-                .queue
-                .lock()
-                .map_err(|_| PluginTelemetryError::Poisoned)?;
+            let mut queue = state.queue.lock_checked("plugin telemetry queue")?;
             loop {
                 if let Some(pending) = queue.pending.pop_front() {
                     break Some(pending);
@@ -372,7 +356,9 @@ fn run(state: Arc<State>, processor: Arc<dyn CompletedSpanProcessor>) -> Result<
                 queue = state
                     .changed
                     .wait(queue)
-                    .map_err(|_| PluginTelemetryError::Poisoned)?;
+                    .map_err(|_| drasi_contracts::sync::Poisoned {
+                        what: "plugin telemetry queue",
+                    })?;
             }
         };
         let Some(pending) = pending else { break };

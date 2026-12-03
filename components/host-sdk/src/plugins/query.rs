@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use drasi_contracts::sync::MutexExt;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -189,8 +190,7 @@ impl PluginComponentFactory {
         );
         let mut cached = self
             .query_authoring
-            .lock()
-            .map_err(|_| anyhow::anyhow!("query authoring factory cache poisoned"))?;
+            .lock_checked("query authoring factory cache")?;
         if let Some(factory) = cached.as_ref().and_then(std::sync::Weak::upgrade) {
             return Ok(factory);
         }

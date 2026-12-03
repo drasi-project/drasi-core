@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use drasi_contracts::sync::{MutexExt, RwLockExt};
 use futures::StreamExt;
 
 use super::super::query_bootstrap::{
@@ -124,12 +125,10 @@ impl ContinuousQueryTransformer {
         self.pending_output.clear();
         self.results
             .state
-            .write()
-            .map_err(|_| anyhow::anyhow!("query output state poisoned"))?
+            .write_checked("query output state")?
             .reset_to_sequence(0, generation)?;
         self.input_producers
-            .lock()
-            .map_err(|_| anyhow::anyhow!("input producer identities poisoned"))?
+            .lock_checked("input producer identities")?
             .clear();
         Ok(())
     }
@@ -167,8 +166,7 @@ impl ContinuousQueryTransformer {
     pub(super) async fn initialize_recovery(&mut self) -> anyhow::Result<()> {
         self.results
             .state
-            .write()
-            .map_err(|_| anyhow::anyhow!("query output state poisoned"))?
+            .write_checked("query output state")?
             .ready = false;
         let volatile_failed = self.provider.is_volatile() && self.failure.load(Ordering::Acquire);
         if volatile_failed {
@@ -365,16 +363,11 @@ impl ContinuousQueryTransformer {
             self.build().await?;
             self.results
                 .state
-                .write()
-                .map_err(|_| anyhow::anyhow!("query output state poisoned"))?
+                .write_checked("query output state")?
                 .reset_to_sequence(highwater, generation)?;
-            self.watermarks
-                .lock()
-                .map_err(|_| anyhow::anyhow!("watermarks poisoned"))?
-                .clear();
+            self.watermarks.lock_checked("watermarks")?.clear();
             self.input_producers
-                .lock()
-                .map_err(|_| anyhow::anyhow!("input producer identities poisoned"))?
+                .lock_checked("input producer identities")?
                 .clear();
             self.bootstrap_complete.store(false, Ordering::Release);
             return Ok(());
@@ -515,16 +508,11 @@ impl ContinuousQueryTransformer {
             .await?;
         self.results
             .state
-            .write()
-            .map_err(|_| anyhow::anyhow!("query output state poisoned"))?
+            .write_checked("query output state")?
             .reset_to_sequence(highwater, generation)?;
-        self.watermarks
-            .lock()
-            .map_err(|_| anyhow::anyhow!("watermarks poisoned"))?
-            .clear();
+        self.watermarks.lock_checked("watermarks")?.clear();
         self.input_producers
-            .lock()
-            .map_err(|_| anyhow::anyhow!("input producer identities poisoned"))?
+            .lock_checked("input producer identities")?
             .clear();
         self.bootstrap_complete.store(false, Ordering::Release);
         Ok(())
@@ -694,8 +682,7 @@ impl ContinuousQueryTransformer {
                         }
                         self.results
                             .state
-                            .write()
-                            .map_err(|_| anyhow::anyhow!("query output state poisoned"))?
+                            .write_checked("query output state")?
                             .apply_rows(&output);
                     }
                     crate::observability::ComponentObservations::current_or_disabled()
@@ -822,22 +809,18 @@ impl ContinuousQueryTransformer {
                 {
                     let mut owners = self
                         .input_producers
-                        .lock()
-                        .map_err(|_| anyhow::anyhow!("input producer identities poisoned"))?;
+                        .lock_checked("input producer identities")?;
                     for (key, _, _, producer) in &watermarks {
                         if let Some(producer) = producer {
                             owners.insert(key.clone(), producer.clone());
                         }
                     }
                 }
-                self.watermarks
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("watermarks poisoned"))?
-                    .extend(
-                        watermarks
-                            .into_iter()
-                            .map(|(key, sequence, _, _)| (key, sequence)),
-                    );
+                self.watermarks.lock_checked("watermarks")?.extend(
+                    watermarks
+                        .into_iter()
+                        .map(|(key, sequence, _, _)| (key, sequence)),
+                );
                 self.bootstrap_complete.store(true, Ordering::Release);
                 Ok(())
             }))

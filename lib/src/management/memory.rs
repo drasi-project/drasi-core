@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use drasi_contracts::sync::MutexExt;
 use std::{
     collections::BTreeMap,
     num::NonZeroUsize,
@@ -39,8 +40,7 @@ impl Session {
     fn state(&self) -> anyhow::Result<MutexGuard<'_, State>> {
         let state = self
             .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("memory configuration storage ownership is poisoned"))?;
+            .lock_checked("memory configuration storage ownership")?;
         anyhow::ensure!(state.owner == Some(self.owner), ManagementError::Closed);
         Ok(state)
     }
@@ -55,8 +55,7 @@ impl ConfigurationStore for MemoryConfigStore {
     async fn open(&self, instance_id: &str) -> anyhow::Result<Arc<dyn ConfigurationSession>> {
         let mut state = self
             .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("memory configuration storage ownership is poisoned"))?;
+            .lock_checked("memory configuration storage ownership")?;
         anyhow::ensure!(
             state.owner.is_none(),
             ManagementError::AlreadyOwned(instance_id.into())
@@ -236,8 +235,7 @@ impl ConfigurationSession for Session {
     async fn close(&self) -> anyhow::Result<()> {
         let mut state = self
             .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("memory configuration storage ownership is poisoned"))?;
+            .lock_checked("memory configuration storage ownership")?;
         if state.owner == Some(self.owner) {
             state.owner = None;
         }

@@ -25,6 +25,7 @@ use drasi_mssql_common::cdc::{
     coordination,
     provider::{CredentialSource, SnapshotProvider},
 };
+use drasi_plugin_sdk::contracts::sync::MutexExt;
 use drasi_plugin_sdk::contracts::{
     BootstrapCoordination, BootstrapLabels, BootstrapPreparation, BootstrapProtocol,
     BootstrapSnapshot, BootstrapState, BootstrapWatermark, ComponentId, SourceCatchUp,
@@ -110,8 +111,7 @@ impl Coordinator {
     fn credential_source(&self) -> Result<CredentialSource> {
         let constructed = self
             .credentials
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQL Server coordinator credentials poisoned"))?
+            .lock_checked("SQL Server coordinator credentials")?
             .clone();
         Ok(match constructed {
             Some(credentials) => credentials,
@@ -159,9 +159,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         )?;
         *self
             .credentials
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQL Server coordinator credentials poisoned"))? =
-            Some(source.credential_source());
+            .lock_checked("SQL Server coordinator credentials")? = Some(source.credential_source());
         Ok(Component::Source(Box::new(source)).into())
     }
 

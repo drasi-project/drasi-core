@@ -16,6 +16,7 @@ use crate::live::Shared;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
+use drasi_plugin_sdk::contracts::sync::{MutexExt, RwLockExt};
 use drasi_plugin_sdk::contracts::SourceFailure;
 use drasi_plugin_sdk::contracts::{
     BootstrapLabels, BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark,
@@ -53,9 +54,7 @@ pub(crate) fn with_activation(
 ) -> PostgresTransactionConfig {
     match activation {
         Some(activation) => {
-            let active = activation
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let active = activation.read_recover();
             config.with_credentials(active.user.clone(), active.password.expose().to_owned())
         }
         None => config.clone(),
@@ -191,11 +190,7 @@ impl PostgresSnapshot {
     }
 
     fn current(&self) -> Result<Option<Handover>> {
-        Ok(self
-            .handover
-            .lock()
-            .map_err(|_| anyhow::anyhow!("PostgreSQL handover poisoned"))?
-            .clone())
+        Ok(self.handover.lock_checked("PostgreSQL handover")?.clone())
     }
 
     fn config_for(
@@ -329,10 +324,7 @@ impl PostgresSnapshot {
                 .write(Bytes::from(serde_json::to_vec(&handover)?))
                 .await?;
         }
-        *self
-            .handover
-            .lock()
-            .map_err(|_| anyhow::anyhow!("PostgreSQL handover poisoned"))? = Some(handover.clone());
+        *self.handover.lock_checked("PostgreSQL handover")? = Some(handover.clone());
 
         // No further command may use this connection before the second session
         // imports the exported snapshot: another command invalidates its name.
@@ -415,10 +407,7 @@ impl DurableBootstrapProvider for PostgresSnapshot {
                 progress.recovered && progress.failure.is_none(),
                 "PostgreSQL snapshot requires its recovered subscriber"
             );
-            *self
-                .handover
-                .lock()
-                .map_err(|_| anyhow::anyhow!("PostgreSQL handover poisoned"))? = None;
+            *self.handover.lock_checked("PostgreSQL handover")? = None;
             let present = progress
                 .checkpoints
                 .contains_key(&SourceProgressKey::Source(self.source.clone()));
@@ -478,10 +467,7 @@ impl DurableBootstrapProvider for PostgresSnapshot {
                 "PostgreSQL handover ownership state is missing"
             );
         }
-        *self
-            .handover
-            .lock()
-            .map_err(|_| anyhow::anyhow!("PostgreSQL handover poisoned"))? = handover;
+        *self.handover.lock_checked("PostgreSQL handover")? = handover;
         Ok(BootstrapPreparation::Ready)
     }
 
@@ -597,10 +583,7 @@ impl SnapshotReader {
         let Some(row) = self.reader.next(&mut self.connection).await? else {
             if let Some((handover, completed)) = &mut self.completed {
                 handover.completed = true;
-                *completed
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("PostgreSQL handover poisoned"))? =
-                    Some(handover.clone());
+                *completed.lock_checked("PostgreSQL handover")? = Some(handover.clone());
             }
             return Ok(None);
         };

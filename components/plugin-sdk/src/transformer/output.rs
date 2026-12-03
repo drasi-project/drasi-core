@@ -5,6 +5,7 @@
 //! retained history and live follow leases. Snapshot, snapshot-and-follow and
 //! replay readers all read this one state; there is no second copy of the rows.
 
+use drasi_contracts::sync::RwLockExt;
 use std::{
     collections::VecDeque,
     num::NonZeroUsize,
@@ -348,14 +349,14 @@ impl TransformerOutput {
     /// Read the current state. Hold the guard only briefly.
     pub fn read(&self) -> Result<RwLockReadGuard<'_, OutputState>> {
         self.state
-            .read()
-            .map_err(|_| anyhow::anyhow!("transformer output state poisoned"))
+            .read_checked("transformer output state")
+            .map_err(anyhow::Error::from)
     }
 
     fn write(&self) -> Result<std::sync::RwLockWriteGuard<'_, OutputState>> {
         self.state
-            .write()
-            .map_err(|_| anyhow::anyhow!("transformer output state poisoned"))
+            .write_checked("transformer output state")
+            .map_err(anyhow::Error::from)
     }
 
     /// Resolves after the next state or readiness change.
@@ -658,9 +659,9 @@ impl TransformerOutput {
     }
 
     fn read_state(&self) -> ReadResult<RwLockReadGuard<'_, OutputState>> {
-        self.state.read().map_err(|_| {
-            OutputReadError::Failed(anyhow::anyhow!("transformer output state poisoned"))
-        })
+        self.state
+            .read_checked("transformer output state")
+            .map_err(|poisoned| OutputReadError::Failed(anyhow::Error::new(poisoned)))
     }
 }
 
@@ -708,9 +709,10 @@ impl SnapshotFollowProvider for TransformerOutput {
         &self,
         limits: OutputFollowLimits,
     ) -> ReadResult<OutputSnapshotFollow> {
-        let mut state = self.state.write().map_err(|_| {
-            OutputReadError::Failed(anyhow::anyhow!("transformer output state poisoned"))
-        })?;
+        let mut state = self
+            .state
+            .write_checked("transformer output state")
+            .map_err(|poisoned| OutputReadError::Failed(anyhow::Error::new(poisoned)))?;
         let snapshot = state.snapshot()?;
         state.follow.open(snapshot, limits)
     }

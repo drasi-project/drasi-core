@@ -18,6 +18,7 @@ use super::output_reads::{
 };
 use super::*;
 use crate::output_reads::{Outcome, WireFollowItem, WireFollowLimits, WireNext, WireReadMetadata};
+use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{
     BinaryEnvelopeCodecError, ChangeEnvelope, GraphProducerProgress, OutputFollow, OutputReadError,
     OutputSnapshotFollow, PortId, SchemaDescriptor, SnapshotFollowProvider,
@@ -106,10 +107,12 @@ impl Drop for Lease {
 
 impl Lease {
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, LeaseState>, Failure> {
-        self.state.lock().map_err(|_| {
-            self.poisoned.store(true, Ordering::Release);
-            Failure::failed("output follow lease state is poisoned; the lease is fenced")
-        })
+        self.state
+            .lock_checked("output follow lease state")
+            .map_err(|poisoned| {
+                self.poisoned.store(true, Ordering::Release);
+                Failure::failed(format!("{poisoned}; the lease is fenced"))
+            })
     }
 
     /// Release the provider's resources even if a panic poisoned the lock. The
@@ -467,10 +470,13 @@ unsafe extern "C" fn begin(
             poisoned: AtomicBool::new(false),
         });
         {
-            let mut leases = binding.leases.lock().map_err(|_| {
-                binding.damaged.quarantine();
-                Failure::failed("output follow lease registry is poisoned")
-            })?;
+            let mut leases = binding
+                .leases
+                .lock_checked("output follow lease registry")
+                .map_err(|poisoned| {
+                    binding.damaged.quarantine();
+                    Failure::failed(poisoned.to_string())
+                })?;
             leases.retain(|lease| lease.strong_count() > 0);
             leases.push(Arc::downgrade(&lease));
         }

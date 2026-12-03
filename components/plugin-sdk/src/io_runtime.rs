@@ -28,11 +28,12 @@
 //! is ignored with a logged warning, and the next source applies.
 
 use crate::transport::Failure;
+use drasi_contracts::sync::MutexExt;
 use std::{
     collections::BTreeMap,
     ffi::OsString,
     num::NonZeroUsize,
-    sync::{Arc, Mutex, OnceLock, PoisonError},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 /// Worker threads of a plugin's I/O runtime when nothing else is configured.
@@ -123,7 +124,7 @@ fn shared_runtime(
     // code that created them live for the process lifetime.
     static RUNTIMES: Mutex<BTreeMap<(String, usize), Arc<tokio::runtime::Runtime>>> =
         Mutex::new(BTreeMap::new());
-    let mut runtimes = RUNTIMES.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut runtimes = RUNTIMES.lock_recover();
     let key = (plugin.to_owned(), workers.get());
     if let Some(runtime) = runtimes.get(&key) {
         return Ok(runtime.clone());

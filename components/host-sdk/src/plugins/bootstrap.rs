@@ -8,6 +8,7 @@ use super::{
 };
 use async_trait::async_trait;
 use bytes::Bytes;
+use drasi_contracts::sync::MutexExt;
 use drasi_lib::graph::{
     BinaryEnvelopeCodec, BootstrapPreparation, BootstrapRetirement, BootstrapSnapshot,
     BootstrapState, BootstrapWatermark, ChangeEnvelope, ComponentId, QuerySourceProgress,
@@ -591,14 +592,8 @@ impl PluginBootstrapProxy {
         let (_, mut guard) = stopping.take().expect("accepted stop");
         let bytes = result.map_err(super::proxy::plugin_operation_cause)?;
         wire::decode::<()>(&bytes)?;
-        *self
-            .pending
-            .lock()
-            .map_err(|_| anyhow::anyhow!("bootstrap preparation poisoned"))? = None;
-        *self
-            .completion
-            .lock()
-            .map_err(|_| anyhow::anyhow!("bootstrap completion poisoned"))? = None;
+        *self.pending.lock_checked("bootstrap preparation")? = None;
+        *self.completion.lock_checked("bootstrap completion")? = None;
         self.inner.cleanup_required.store(false, Ordering::Release);
         self.inner.stopped.store(true, Ordering::Release);
         if retire {
@@ -613,15 +608,8 @@ impl PluginBootstrapProxy {
         state: Option<&dyn BootstrapState>,
     ) -> anyhow::Result<BootstrapPreparation> {
         let (prepared, mut guard) = self.inner.call::<wire::Prepared>(PREPARE, state).await?;
-        *self
-            .pending
-            .lock()
-            .map_err(|_| anyhow::anyhow!("bootstrap preparation poisoned"))? =
-            Some(prepared.pending);
-        *self
-            .completion
-            .lock()
-            .map_err(|_| anyhow::anyhow!("bootstrap completion poisoned"))? = None;
+        *self.pending.lock_checked("bootstrap preparation")? = Some(prepared.pending);
+        *self.completion.lock_checked("bootstrap completion")? = None;
         guard.completed = true;
         Ok(prepared.preparation.into())
     }
@@ -715,8 +703,7 @@ impl SubscriberBootstrapProvider for PluginBootstrapProxy {
     }
     fn has_pending_snapshot(&self) -> anyhow::Result<bool> {
         self.pending
-            .lock()
-            .map_err(|_| anyhow::anyhow!("bootstrap preparation poisoned"))?
+            .lock_checked("bootstrap preparation")?
             .ok_or_else(|| anyhow::anyhow!("bootstrap has not been prepared"))
     }
     async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
@@ -750,18 +737,14 @@ impl SubscriberBootstrapProvider for PluginBootstrapProxy {
             self.inner.cancel();
             return Err(error);
         }
-        *self
-            .completion
-            .lock()
-            .map_err(|_| anyhow::anyhow!("bootstrap completion poisoned"))? =
+        *self.completion.lock_checked("bootstrap completion")? =
             Some(completed.state.map(|bytes| bytes.into_vec().into()));
         guard.completed = true;
         Ok(completed.watermarks.into_iter().map(Into::into).collect())
     }
     fn completion_state(&self) -> anyhow::Result<Option<Bytes>> {
         self.completion
-            .lock()
-            .map_err(|_| anyhow::anyhow!("bootstrap completion poisoned"))?
+            .lock_checked("bootstrap completion")?
             .clone()
             .ok_or_else(|| anyhow::anyhow!("bootstrap completion has not finished"))
     }

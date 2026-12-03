@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use drasi_contracts::sync::MutexExt;
 use std::collections::BTreeSet;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -102,8 +103,8 @@ pub enum OutputBindingError {
     },
     #[error("invalid output bindings: {0}")]
     Invalid(String),
-    #[error("output binding publication is poisoned")]
-    Poisoned,
+    #[error(transparent)]
+    Poisoned(#[from] drasi_contracts::sync::Poisoned),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -351,8 +352,7 @@ impl OutputBindingState {
     pub(crate) fn has_standalone_owner(&self) -> Result<bool, OutputBindingError> {
         Ok(self
             .standalone
-            .lock()
-            .map_err(|_| OutputBindingError::Poisoned)?
+            .lock_checked("output binding standalone")?
             .is_some())
     }
 
@@ -362,10 +362,7 @@ impl OutputBindingState {
         transaction: Weak<drasi_core::graph::Transaction>,
     ) -> Result<(), OutputBindingError> {
         if provider.transaction_group().is_none() {
-            *self
-                .standalone
-                .lock()
-                .map_err(|_| OutputBindingError::Poisoned)? = Some(StandaloneOwner {
+            *self.standalone.lock_checked("output binding standalone")? = Some(StandaloneOwner {
                 provider: Arc::downgrade(provider),
                 transaction,
             });
@@ -377,10 +374,7 @@ impl OutputBindingState {
         &self,
         provider: &Arc<dyn drasi_core::graph::IndexProvider>,
     ) -> anyhow::Result<Option<drasi_core::graph::TransactionRetirement>> {
-        let owner = self
-            .standalone
-            .lock()
-            .map_err(|_| OutputBindingError::Poisoned)?;
+        let owner = self.standalone.lock_checked("output binding standalone")?;
         let Some(owner) = owner
             .as_ref()
             .filter(|owner| owner.provider.ptr_eq(&Arc::downgrade(provider)))
@@ -405,8 +399,7 @@ impl OutputBindingState {
     ) -> Result<(), OutputBindingError> {
         if self
             .bindings
-            .lock()
-            .map_err(|_| OutputBindingError::Poisoned)?
+            .lock_checked("output binding bindings")?
             .is_none()
         {
             return Err(OutputBindingError::RecoveryRequired);
@@ -428,10 +421,7 @@ impl OutputBindingState {
     }
 
     pub fn validate(&self, proposed: &OutputBindings) -> Result<(), OutputBindingError> {
-        let bindings = self
-            .bindings
-            .lock()
-            .map_err(|_| OutputBindingError::Poisoned)?;
+        let bindings = self.bindings.lock_checked("output binding bindings")?;
         if let Some(current) = bindings.as_ref() {
             if current != proposed && self.failure.load(Ordering::Acquire) {
                 return Err(OutputBindingError::RecoveryRequired);
@@ -456,10 +446,7 @@ impl OutputBindingState {
         bindings: OutputBindings,
         pending: bool,
     ) -> Result<(), OutputBindingError> {
-        let mut saved = self
-            .bindings
-            .lock()
-            .map_err(|_| OutputBindingError::Poisoned)?;
+        let mut saved = self.bindings.lock_checked("output binding bindings")?;
         self.pending.store(pending, Ordering::Release);
         *saved = Some(bindings);
         Ok(())
@@ -470,10 +457,7 @@ impl OutputBindingState {
     }
 
     pub fn invalidate(&self) -> Result<(), OutputBindingError> {
-        *self
-            .bindings
-            .lock()
-            .map_err(|_| OutputBindingError::Poisoned)? = None;
+        *self.bindings.lock_checked("output binding bindings")? = None;
         self.pending.store(false, Ordering::Release);
         Ok(())
     }

@@ -5,6 +5,7 @@ use super::{OperationGuard, State, MAX_OPERATIONS};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
+use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{BootstrapState, BOOTSTRAP_STATE_CHECKPOINT, MAX_BOOTSTRAP_STATE_BYTES};
 use drasi_core::{graph::Transaction, interface::StorageDurability};
 use drasi_core_types::CheckpointKey;
@@ -26,10 +27,7 @@ impl ProcessingBootstrapState {
             .upgrade()
             .context("bootstrap processing owner was dropped")?;
         let (owner, cancel) = {
-            let mut live = state
-                .live
-                .lock()
-                .map_err(|_| anyhow::anyhow!("bootstrap processing state poisoned"))?;
+            let mut live = state.live.lock_checked("bootstrap processing state")?;
             anyhow::ensure!(live.active, "bootstrap processing owner is not active");
             anyhow::ensure!(
                 live.outstanding < MAX_OPERATIONS,

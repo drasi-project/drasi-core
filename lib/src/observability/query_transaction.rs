@@ -6,6 +6,7 @@ use super::{
     QueryObservation, QueryObservationKind, QueryObservationOutcome, QueryObservationRequest,
     QueryObservationResult, QueryPhase, Result, TelemetryError, TelemetryLifetime, TelemetryRecord,
 };
+use drasi_contracts::sync::MutexExt;
 use std::{
     cell::RefCell,
     sync::{
@@ -70,8 +71,7 @@ pub(super) fn query_input(
     let causal = transaction
         .0
         .causal_context
-        .lock()
-        .map_err(|_| TelemetryError::Poisoned)?;
+        .lock_checked("telemetry causal context")?;
     if let Some(root) = causal.root.as_ref().filter(|root| root.bootstrap) {
         root.input();
     }
@@ -153,19 +153,19 @@ impl QueryTransactionScope {
     }
 
     fn context(&self) -> Result<ExecutionContext> {
-        self.0
+        Ok(self
+            .0
             .causal_context
-            .lock()
-            .map(|causal| causal.context.clone())
-            .map_err(|_| TelemetryError::Poisoned)
+            .lock_checked("telemetry causal context")?
+            .context
+            .clone())
     }
 
     fn select_root(&self, context: &ExecutionContext, root: Option<Arc<QueryRoot>>) -> Result<()> {
         *self
             .0
             .causal_context
-            .lock()
-            .map_err(|_| TelemetryError::Poisoned)? = CausalContext {
+            .lock_checked("telemetry causal context")? = CausalContext {
             context: context.clone(),
             root,
         };

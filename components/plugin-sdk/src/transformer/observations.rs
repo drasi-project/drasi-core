@@ -4,6 +4,7 @@
 //! Transformer processing observations. Factories that do not declare query
 //! instrumentation receive a disabled binding, so every call is a no-op.
 
+use drasi_contracts::sync::MutexExt;
 use std::{
     future::Future,
     pin::Pin,
@@ -133,9 +134,7 @@ impl Run {
         let Some(observation) = &self.observation else {
             return Ok(());
         };
-        let mut current = observation
-            .lock()
-            .map_err(|_| anyhow::anyhow!("query observation ownership poisoned"))?;
+        let mut current = observation.lock_checked("query observation ownership")?;
         if current.is_none() {
             *current = self
                 .initiator
@@ -232,8 +231,7 @@ impl Run {
             return Ok(());
         };
         let observation = observations
-            .lock()
-            .map_err(|_| anyhow::anyhow!("query observation ownership poisoned"))?
+            .lock_checked("query observation ownership")?
             .take();
         if let Some(observation) = observation {
             let mut observation = Arc::try_unwrap(observation)
@@ -248,8 +246,7 @@ impl Run {
             return Ok(None);
         };
         Ok(observations
-            .lock()
-            .map_err(|_| anyhow::anyhow!("query observation ownership poisoned"))?
+            .lock_checked("query observation ownership")?
             .as_ref()
             .map(|observation| observation.context()))
     }

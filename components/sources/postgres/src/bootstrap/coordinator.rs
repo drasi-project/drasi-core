@@ -14,6 +14,7 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use drasi_plugin_sdk::contracts::sync::MutexExt;
 use drasi_plugin_sdk::contracts::{
     BootstrapLabels, BootstrapProtocol, ComponentId, SourceCatchUp, SourceProgressView, StreamId,
 };
@@ -74,8 +75,7 @@ impl Coordinator {
     fn activation(&self) -> Result<Option<Activation>> {
         Ok(self
             .activation
-            .lock()
-            .map_err(|_| anyhow::anyhow!("PostgreSQL coordinator activation poisoned"))?
+            .lock_checked("PostgreSQL coordinator activation")?
             .clone())
     }
 
@@ -136,9 +136,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         };
         *self
             .activation
-            .lock()
-            .map_err(|_| anyhow::anyhow!("PostgreSQL coordinator activation poisoned"))? =
-            Some(source.activation_handle());
+            .lock_checked("PostgreSQL coordinator activation")? = Some(source.activation_handle());
         Ok(Component::Source(Box::new(source)).into())
     }
 

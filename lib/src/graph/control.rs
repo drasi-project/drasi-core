@@ -30,6 +30,7 @@
 //! cancellation, and error policy; this module starts no tasks. Closing a plane
 //! permanently revokes all attachments; reopening requires a new plane.
 
+use drasi_contracts::sync::MutexExt;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
@@ -126,8 +127,8 @@ pub enum ControlError {
     PayloadTooLarge { limit: usize },
     #[error("control notification exceeds the maximum JSON child depth of {limit}")]
     PayloadTooDeep { limit: usize },
-    #[error("control plane state is poisoned")]
-    Poisoned,
+    #[error(transparent)]
+    Poisoned(#[from] drasi_contracts::sync::Poisoned),
 }
 
 /// A cloneable, restricted sender belonging to one component attachment.
@@ -656,7 +657,7 @@ impl ControlPlane {
     /// The watch is notified so host-supervised pending callbacks can be dropped.
     /// This method waits for no data operation or handler and starts no tasks.
     pub(crate) fn close(&self) -> Result<(), ControlError> {
-        let mut state = self.state.lock().map_err(|_| ControlError::Poisoned)?;
+        let mut state = self.state.lock_checked("control plane")?;
         if state.closed {
             return Ok(());
         }
@@ -835,7 +836,7 @@ impl ControlPlane {
     }
 
     fn lock_open(&self) -> Result<MutexGuard<'_, State>, ControlError> {
-        let state = self.state.lock().map_err(|_| ControlError::Poisoned)?;
+        let state = self.state.lock_checked("control plane")?;
         if state.closed {
             return Err(ControlError::PlaneClosed);
         }

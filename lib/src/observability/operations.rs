@@ -6,6 +6,7 @@ use super::{
     ReactionSubscriptionMetrics, ReactionSubscriptions, TelemetryError, TelemetryScope,
     TELEMETRY_TARGET,
 };
+use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{ComponentRole, ComponentSemanticKind, ImplementationIdentity};
 use metrics::{Counter, Gauge, Histogram};
 use std::{
@@ -441,7 +442,7 @@ impl ComponentObservations {
             return Ok(());
         }
         self.lifetime.with_active(|| {
-            let _state = self.state.lock().map_err(|_| TelemetryError::Poisoned)?;
+            let _state = self.state.lock_checked("telemetry operations")?;
             if self.query.get().is_none() {
                 self.query
                     .set(QueryMetrics::new(&self.config)?)
@@ -594,10 +595,7 @@ impl ComponentObservations {
         {
             return Ok(());
         }
-        let mut subscriptions = self
-            .subscriptions
-            .lock()
-            .map_err(|_| TelemetryError::Poisoned)?;
+        let mut subscriptions = self.subscriptions.lock_checked("telemetry subscriptions")?;
         for query in queries {
             if !subscriptions.contains_key(query) {
                 subscriptions.insert(

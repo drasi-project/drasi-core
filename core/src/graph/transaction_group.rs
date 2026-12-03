@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use drasi_core_types::sync::{MutexExt, Poisoned};
 use std::{
     collections::BTreeMap,
     sync::{
@@ -36,12 +37,16 @@ pub enum TransactionGroupError {
     NoActiveTransaction,
     #[error("a shared transaction supports at most 256 staged mutations")]
     MutationLimit,
-    #[error("shared transaction ownership is poisoned")]
-    Poisoned,
+    #[error(transparent)]
+    Poisoned(#[from] Poisoned),
 }
 
 fn failure(error: TransactionGroupError) -> IndexError {
     IndexError::other(error)
+}
+
+fn poisoned(poisoned: Poisoned) -> IndexError {
+    failure(TransactionGroupError::Poisoned(poisoned))
 }
 
 #[derive(Default)]
@@ -128,8 +133,8 @@ impl TransactionGroupRetirement {
         let members = self
             .group
             .members
-            .lock()
-            .map_err(|_| failure(TransactionGroupError::Poisoned))?;
+            .lock_checked("shared transaction membership")
+            .map_err(poisoned)?;
         Ok(members
             .journals
             .values()
@@ -146,8 +151,8 @@ impl TransactionGroupRetirement {
         let members = self
             .group
             .members
-            .lock()
-            .map_err(|_| failure(TransactionGroupError::Poisoned))?;
+            .lock_checked("shared transaction membership")
+            .map_err(poisoned)?;
         Ok(members
             .processor
             .upgrade()
@@ -280,8 +285,8 @@ impl TransactionGroup {
         let mut members = self
             .group
             .members
-            .lock()
-            .map_err(|_| failure(TransactionGroupError::Poisoned))?;
+            .lock_checked("shared transaction membership")
+            .map_err(poisoned)?;
         let session = Arc::new(GroupSession {
             group: self.group.clone(),
             closed: AtomicBool::new(false),
@@ -329,8 +334,8 @@ impl TransactionGroup {
         *self
             .group
             .retirement
-            .lock()
-            .map_err(|_| failure(TransactionGroupError::Poisoned))? = Arc::downgrade(&gate);
+            .lock_checked("shared transaction retirement")
+            .map_err(poisoned)? = Arc::downgrade(&gate);
         self.group.check()?;
         Ok(TransactionGroupRetirement {
             group: self.group.clone(),
@@ -346,13 +351,13 @@ impl TransactionGroup {
         let retirement = self
             .group
             .retirement
-            .lock()
-            .map_err(|_| failure(TransactionGroupError::Poisoned))?
+            .lock_checked("shared transaction retirement")
+            .map_err(poisoned)?
             .upgrade();
         if let Some(retirement) = retirement {
             retirement
-                .lock()
-                .map_err(|_| failure(TransactionGroupError::Poisoned))?
+                .lock_checked("shared transaction retirement gate")
+                .map_err(poisoned)?
                 .take();
         }
         let _gate = self
@@ -391,8 +396,8 @@ impl GroupSession {
         &self,
     ) -> std::result::Result<std::sync::MutexGuard<'_, Option<ActiveOperation>>, IndexError> {
         self.active
-            .lock()
-            .map_err(|_| failure(TransactionGroupError::Poisoned))
+            .lock_checked("shared transaction operation")
+            .map_err(poisoned)
     }
 
     pub(super) fn recovery_required(&self) -> bool {

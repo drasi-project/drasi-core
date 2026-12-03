@@ -82,7 +82,7 @@ pub use delivery_failure::{
     delivery_failure_class, DeliveryFailure, DeliveryFailureClass, PermanentFailurePolicy,
 };
 pub use description::*;
-pub use drasi_core_types::{profiling, schema};
+pub use drasi_core_types::{profiling, schema, sync};
 pub use element_image::{ElementImage, ElementImageError};
 pub use element_patch::{ElementPatch, ElementPatchError, ElementPatchKind};
 pub use envelope::*;

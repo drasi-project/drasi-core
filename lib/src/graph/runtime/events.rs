@@ -17,6 +17,7 @@ use crate::{
     component_events::{ComponentEvent, ComponentEventBroadcastSender},
     observability::ComponentEventHistory,
 };
+use drasi_contracts::sync::MutexExt;
 use std::sync::Mutex as SyncMutex;
 
 /// An event journal, not a component registry. Membership and statuses are
@@ -56,17 +57,11 @@ impl Events {
     }
 
     pub(super) fn component(&self, id: &ComponentId) -> Vec<ComponentEvent> {
-        self.history
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get_events(id)
+        self.history.lock_recover().get_events(id)
     }
 
     pub(super) fn all(&self) -> Vec<ComponentEvent> {
-        self.history
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .all_events()
+        self.history.lock_recover().all_events()
     }
 
     pub(super) fn subscribe(
@@ -76,17 +71,11 @@ impl Events {
         Vec<ComponentEvent>,
         tokio::sync::broadcast::Receiver<ComponentEvent>,
     ) {
-        self.history
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .subscribe(id)
+        self.history.lock_recover().subscribe(id)
     }
 
     fn record(&self, event: ComponentEvent) {
-        self.history
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .record_event(event.clone());
+        self.history.lock_recover().record_event(event.clone());
         let _ = self.broadcast.send(event);
     }
 
@@ -250,10 +239,7 @@ impl PublicationObserver for Events {
                     timestamp: current.timestamp,
                     message: Some("Component removed".into()),
                 });
-                self.history
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .remove_component(id);
+                self.history.lock_recover().remove_component(id);
             }
         }
     }

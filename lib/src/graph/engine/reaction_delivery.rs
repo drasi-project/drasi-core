@@ -16,6 +16,7 @@
 //! The node publishes both through the graph's metadata notification, which
 //! the controller applies to the observed graph; no extra task is involved.
 
+use drasi_contracts::sync::MutexExt;
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
@@ -123,17 +124,11 @@ impl ReactionDeliveryStatus {
     }
 
     fn change(&self, change: impl FnOnce(&mut Status) -> bool) {
-        let mut status = self
-            .status
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut status = self.status.lock_recover();
         if change(&mut status) {
             status.changed = true;
             drop(status);
-            self.changes
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .insert(self.id.clone());
+            self.changes.lock_recover().insert(self.id.clone());
             self.changes.notify();
         }
     }
@@ -163,10 +158,7 @@ impl ReactionDeliveryStatus {
     }
 
     fn take(&self) -> Option<(Option<Arc<GraphError>>, Option<Arc<GraphError>>, u64)> {
-        let mut status = self
-            .status
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut status = self.status.lock_recover();
         if !std::mem::take(&mut status.changed) {
             return None;
         }
@@ -183,8 +175,7 @@ impl ReactionDeliveryStatus {
 pub(super) fn publish(graph: &Graph) {
     let changed: Vec<ComponentId> = graph
         .metadata_changes
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
+        .lock_recover()
         .iter()
         .cloned()
         .collect();

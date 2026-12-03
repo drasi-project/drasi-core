@@ -13,6 +13,7 @@ use crate::graph::{
     PipeError, PipeProvider, ProvidedPipe, Schema, SendFailure,
 };
 use async_trait::async_trait;
+use drasi_contracts::sync::MutexExt;
 use futures::{stream::BoxStream, StreamExt};
 use sha2::{Digest, Sha256};
 use std::{
@@ -40,7 +41,7 @@ struct Control {
 
 impl Control {
     fn session(&self) -> MutexGuard<'_, Option<Sending>> {
-        self.session.lock().unwrap_or_else(|e| e.into_inner())
+        self.session.lock_recover()
     }
 }
 

@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use drasi_contracts::sync::{MutexExt, RwLockExt};
 use drasi_lib::observability::*;
 use drasi_plugin_abi::telemetry::{METRICS, SPANS};
 use drasi_plugin_abi::{self as abi, telemetry::*};
@@ -49,7 +50,7 @@ struct EnteredThread<'a>(&'a QueryEntry);
 impl<'a> EnteredThread<'a> {
     fn enter(entry: &'a QueryEntry) -> drasi_lib::observability::Result<Self> {
         let thread = std::thread::current().id();
-        let mut threads = entry.threads.lock().map_err(|_| TelemetryError::Poisoned)?;
+        let mut threads = entry.threads.lock_checked("telemetry threads")?;
         if threads.contains(&thread) {
             return Err(TelemetryError::Invalid("query observation is busy".into()));
         }
@@ -61,11 +62,7 @@ impl<'a> EnteredThread<'a> {
 impl Drop for EnteredThread<'_> {
     fn drop(&mut self) {
         let thread = std::thread::current().id();
-        let mut threads = self
-            .0
-            .threads
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut threads = self.0.threads.lock_recover();
         if let Some(index) = threads.iter().position(|entered| *entered == thread) {
             threads.swap_remove(index);
         }
@@ -277,8 +274,7 @@ impl PluginTelemetryBinding {
         *self
             .state
             .processing_context
-            .lock()
-            .map_err(|_| TelemetryError::Poisoned)? = None;
+            .lock_checked("telemetry processing context")? = None;
         Ok(())
     }
 
@@ -428,8 +424,7 @@ fn query_entry(
     }
     state
         .queries
-        .lock()
-        .map_err(|_| TelemetryError::Poisoned)?
+        .lock_checked("telemetry queries")?
         .entries
         .get(&token.lease)
         .cloned()
@@ -471,15 +466,14 @@ unsafe extern "C" fn begin_query(context: *mut c_void, bytes: abi::BorrowedBytes
                 });
                 let context = entry
                     .observation
-                    .read()
-                    .map_err(|_| TelemetryError::Poisoned)?
+                    .read_checked("telemetry observation")?
                     .as_ref()
                     .ok_or(TelemetryError::Retired)?
                     .context();
                 // The plugin only parents spans from this trace-only V1 encoding; the host
                 // keeps the full context, including handled-branch timing, for outputs.
                 let encoded_context = context.clone().without_handled_branch().encode()?;
-                let mut queries = state.queries.lock().map_err(|_| TelemetryError::Poisoned)?;
+                let mut queries = state.queries.lock_checked("telemetry queries")?;
                 queries.next = queries
                     .next
                     .checked_add(1)
@@ -498,8 +492,7 @@ unsafe extern "C" fn begin_query(context: *mut c_void, bytes: abi::BorrowedBytes
                 .map_err(|error| TelemetryError::Invalid(error.to_string()))?;
                 let mut processing = state
                     .processing_context
-                    .lock()
-                    .map_err(|_| TelemetryError::Poisoned)?;
+                    .lock_checked("telemetry processing context")?;
                 if matches!(
                     request.kind,
                     QueryObservationKind::Bootstrap
@@ -582,7 +575,7 @@ unsafe extern "C" fn finish_query(
                 state.lifetime.with_active(|| {
                     let result: QueryObservationResult = query_record(state, bytes)?;
                     let entry = query_entry(state, token)?;
-                    let mut queries = state.queries.lock().map_err(|_| TelemetryError::Poisoned)?;
+                    let mut queries = state.queries.lock_checked("telemetry queries")?;
                     if !queries
                         .entries
                         .get(&token.lease)

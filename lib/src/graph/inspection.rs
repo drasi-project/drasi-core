@@ -15,6 +15,7 @@
 use super::{entities::encode_entity_key as encode, *};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use drasi_contracts::sync::MutexExt;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
@@ -82,8 +83,7 @@ impl GraphInspector {
     pub(crate) fn observe(&self, observer: &Arc<dyn PublicationObserver>) {
         self.0
             .observers
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .lock_recover()
             .push(Arc::downgrade(observer));
     }
     pub fn snapshot(&self) -> Arc<GraphInspection> {
@@ -96,9 +96,11 @@ impl GraphInspector {
         self.0.latest.subscribe()
     }
     pub fn history(&self, after: u64) -> GraphResult<Vec<Arc<GraphInspection>>> {
-        let history = self.0.history.lock().map_err(|_| GraphError::Topology {
-            reason: "inspection history ownership poisoned".into(),
-        })?;
+        let history = self
+            .0
+            .history
+            .lock_checked("inspection history ownership")
+            .map_err(GraphError::from)?;
         if history
             .entries
             .front()
@@ -141,18 +143,14 @@ impl GraphInspector {
             history.entries.pop_front();
         }
         self.0.latest.send_replace(snapshot.clone());
-        self.0
-            .observers
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .retain(|observer| {
-                if let Some(observer) = observer.upgrade() {
-                    observer.publish(&previous, &snapshot);
-                    true
-                } else {
-                    false
-                }
-            });
+        self.0.observers.lock_recover().retain(|observer| {
+            if let Some(observer) = observer.upgrade() {
+                observer.publish(&previous, &snapshot);
+                true
+            } else {
+                false
+            }
+        });
     }
 }
 

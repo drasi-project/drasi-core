@@ -31,6 +31,7 @@ use super::{
 use crate::client::Authentication;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{
     source_failure, BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark,
     ChangeEnvelope, ComponentId, SourceCatchUp, SourceFailure, SourceProgressView, StreamId,
@@ -277,8 +278,7 @@ impl DurableBootstrapProvider for CatchUp {
         self.stopped()?;
         let reached = self
             .reached
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQL Server catch-up state poisoned"))?
+            .lock_checked("SQL Server catch-up state")?
             .take()
             .context("the SQL Server catch-up has not reached its head")?;
         Ok(vec![BootstrapWatermark {
@@ -333,14 +333,10 @@ impl Read {
                     .map(Some);
             }
             if self.cursor.compare(&self.head)? != Ordering::Less {
-                *self
-                    .reached
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("SQL Server catch-up state poisoned"))? =
-                    Some(Reached {
-                        sequence: self.sequence,
-                        head: self.head.clone(),
-                    });
+                *self.reached.lock_checked("SQL Server catch-up state")? = Some(Reached {
+                    sequence: self.sequence,
+                    head: self.head.clone(),
+                });
                 return Ok(None);
             }
             let page = tokio::select! {

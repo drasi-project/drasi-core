@@ -3,6 +3,7 @@
 
 //! The owned worker of a standalone snapshot.
 
+use crate::sync::MutexExt;
 use std::{
     future::Future,
     sync::{
@@ -119,8 +120,7 @@ impl<T: Send + 'static> SnapshotWorker<T> {
         !run.is_cancelled()
             && self
                 .run
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
+                .lock_recover()
                 .as_ref()
                 .is_some_and(|current| current.id == run.id)
     }
@@ -134,12 +134,7 @@ impl<T: Send + 'static> SnapshotWorker<T> {
 
     /// Cancels the current run, if any.
     pub fn cancel(&self) {
-        if let Some(run) = self
-            .run
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-        {
+        if let Some(run) = self.run.lock_recover().as_ref() {
             run.cancel();
         }
     }
@@ -166,7 +161,7 @@ impl<T: Send + 'static> SnapshotWorker<T> {
     }
 
     fn set_run(&self, run: Option<SnapshotRun>) {
-        *self.run.lock().unwrap_or_else(PoisonError::into_inner) = run;
+        *self.run.lock_recover() = run;
     }
 }
 

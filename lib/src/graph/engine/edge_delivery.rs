@@ -21,11 +21,12 @@
 //! into the relay already delivered what it missed: they pass that range of
 //! the re-read on once more, and the relay's other output edges drop it.
 
+use drasi_contracts::sync::MutexExt;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, MutexGuard,
     },
 };
 
@@ -131,7 +132,7 @@ impl EdgeDelivery {
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        self.state.lock_recover()
     }
 
     pub(super) fn is_on(&self) -> bool {
@@ -732,9 +733,7 @@ impl Switches {
 
 impl super::Graph {
     fn edge_switches(&self) -> MutexGuard<'_, Switches> {
-        self.edge_switches
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        self.edge_switches.lock_recover()
     }
 
     pub(super) fn install_edge_delivery(

@@ -49,6 +49,7 @@
 //!   behind it takes a new snapshot or fails. Writes to the producer never
 //!   fail because of retained history.
 
+use drasi_contracts::sync::MutexExt;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{
@@ -406,7 +407,7 @@ impl JournalMember {
         let Ok(progress) = GraphInputProgress::from_envelope(envelope) else {
             return;
         };
-        *self.stored.lock().unwrap_or_else(PoisonError::into_inner) = Some((
+        *self.stored.lock_recover() = Some((
             progress.identity.clone(),
             SourceCheckpoint::new(progress.sequence, progress.position.clone()),
         ));
@@ -417,8 +418,7 @@ impl JournalMember {
         MemberState::Active {
             checkpoints: self
                 .stored
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
+                .lock_recover()
                 .iter()
                 .filter(|(key, _)| keys.contains(key))
                 .cloned()
@@ -591,7 +591,7 @@ impl PortView {
     /// once loaded; nothing waits for a subscriber.
     pub(super) async fn activate(&self) -> anyhow::Result<()> {
         self.inner.load().await?;
-        let mut task = self.task.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut task = self.task.lock_recover();
         if task.as_ref().is_none_or(|task| task.is_finished()) {
             let inner = self.inner.clone();
             *task = Some(tokio::spawn(async move { inner.run().await }));
@@ -612,11 +612,7 @@ impl PortView {
     ) -> anyhow::Result<()> {
         let mut highest: BTreeMap<StreamId, u64> = BTreeMap::new();
         {
-            let mut sent = self
-                .inner
-                .sent
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
+            let mut sent = self.inner.sent.lock_recover();
             for emission in emissions {
                 let Some(stream) = streams.get(&emission.port) else {
                     continue;
@@ -666,8 +662,7 @@ impl PortView {
             let reserved = self
                 .inner
                 .reserved
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
+                .lock_recover()
                 .get(&stream)
                 .copied()
                 .unwrap_or(0);
@@ -726,11 +721,7 @@ impl PortView {
 
     /// A new activation of the producer may send its positions again.
     pub(super) fn restart(&self) {
-        self.inner
-            .sent
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
+        self.inner.sent.lock_recover().clear();
     }
 
     /// Record the confirmed position the producer's new activation starts
@@ -744,17 +735,13 @@ impl PortView {
                 .get(policy.key())
                 .cloned()
         });
-        *self
-            .inner
-            .started_after
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = started_after;
+        *self.inner.started_after.lock_recover() = started_after;
     }
 }
 
 impl Inner {
     fn pins(&self) -> std::sync::MutexGuard<'_, BTreeMap<ComponentId, Pin>> {
-        self.pins.lock().unwrap_or_else(PoisonError::into_inner)
+        self.pins.lock_recover()
     }
 
     /// Settle new pins, release those whose edges received the re-read, and
@@ -768,11 +755,7 @@ impl Inner {
         let mut pins = self.pins();
         pins.retain(|switched, pin| {
             if pin.target.is_none() {
-                let started_after = self
-                    .started_after
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .clone();
+                let started_after = self.started_after.lock_recover().clone();
                 match pin.settle(&self.producer, policy, started_after.as_ref()) {
                     None => return true,
                     Some(None) => {
@@ -826,12 +809,8 @@ impl Inner {
     }
 
     fn publish(&self, saved: &Saved) {
-        *self.reserved.lock().unwrap_or_else(PoisonError::into_inner) =
-            saved.recorded.reserved.clone();
-        *self
-            .confirmed
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = saved.recorded.checkpoints.clone();
+        *self.reserved.lock_recover() = saved.recorded.reserved.clone();
+        *self.confirmed.lock_recover() = saved.recorded.checkpoints.clone();
         self.view.publish(self.snapshot(saved));
     }
 
@@ -869,11 +848,7 @@ impl Inner {
         }
         #[cfg(test)]
         {
-            let hold = self
-                .hold
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone();
+            let hold = self.hold.lock_recover().clone();
             if let Some(hold) = hold {
                 hold.acquire().await?.forget();
             }
@@ -911,22 +886,9 @@ impl Inner {
             let entry = floors.entry(stream.clone()).or_default();
             *entry = (*entry).max(value);
         };
-        let streams: BTreeSet<StreamId> = self
-            .reserved
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .keys()
-            .cloned()
-            .collect();
-        let mut starts = self
-            .path_starts
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let confirmed = self
-            .confirmed
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let streams: BTreeSet<StreamId> = self.reserved.lock_recover().keys().cloned().collect();
+        let mut starts = self.path_starts.lock_recover();
+        let confirmed = self.confirmed.lock_recover().clone();
         let mut seen = BTreeSet::new();
         for (id, member) in &members.subscribers {
             let snapshot = member.progress.snapshot();
@@ -1120,9 +1082,7 @@ impl Graph {
     pub(super) fn port_views(
         &self,
     ) -> std::sync::MutexGuard<'_, BTreeMap<ComponentId, Arc<PortView>>> {
-        self.port_views
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        self.port_views.lock_recover()
     }
 
     /// The port view a producer binds, if any.

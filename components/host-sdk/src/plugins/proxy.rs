@@ -3,6 +3,7 @@
 
 use anyhow::Context as _;
 use async_trait::async_trait;
+use drasi_contracts::sync::MutexExt;
 use drasi_contracts::ClassifiedError;
 use drasi_lib::graph::*;
 use drasi_plugin_abi as abi;
@@ -524,10 +525,7 @@ impl RemoteComponent {
             None
         };
         let timing = if has_timing || self.has_timing_resolver.load(Ordering::Acquire) {
-            let mut resolver = self
-                .timing_resolver
-                .lock()
-                .map_err(|_| anyhow::anyhow!("timing resolver poisoned"))?;
+            let mut resolver = self.timing_resolver.lock_checked("timing resolver")?;
             if let Some(fresh) = fresh_timing {
                 *resolver = Some(fresh);
                 self.has_timing_resolver.store(true, Ordering::Release);
@@ -614,10 +612,7 @@ impl RemoteComponent {
     }
 
     fn track(&self, code: u32, operation: &OperationFuture) {
-        let mut operations = self
-            .operations
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut operations = self.operations.lock_recover();
         operations.retain(|operation| operation.cancellation.is_active());
         operations.push(TrackedOperation {
             code,
@@ -630,10 +625,7 @@ impl RemoteComponent {
     }
 
     fn cancel_operations_except(&self, preserved: Option<u32>) {
-        let mut tracked = self
-            .operations
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut tracked = self.operations.lock_recover();
         let operations = std::mem::take(&mut *tracked);
         let mut cancelled = Vec::new();
         for operation in operations {
@@ -709,10 +701,7 @@ impl RemoteComponent {
         Ok(())
     }
     fn revoke_control(&self) {
-        self.control
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .revoke();
+        self.control.lock_recover().revoke();
     }
 }
 impl Drop for RemoteComponent {
@@ -2017,11 +2006,7 @@ impl Component for PluginComponentProxy {
             schema.advance();
         }
         {
-            let binding = self
-                .inner
-                .control
-                .lock()
-                .map_err(|_| anyhow::anyhow!("control binding poisoned"))?;
+            let binding = self.inner.control.lock_checked("control binding")?;
             if let Some(error) = &binding.error {
                 return Err(operation_failure(error.clone()));
             }
@@ -2269,8 +2254,7 @@ impl Component for PluginComponentProxy {
         }
         self.inner
             .timing_resolver
-            .lock()
-            .map_err(|_| anyhow::anyhow!("timing resolver poisoned"))?
+            .lock_checked("timing resolver")?
             .take();
         self.inner
             .has_timing_resolver

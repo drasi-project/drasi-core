@@ -14,6 +14,7 @@
 
 use super::*;
 use async_trait::async_trait;
+use drasi_contracts::sync::MutexExt;
 use std::result::Result;
 use std::{
     collections::BTreeMap,
@@ -100,7 +101,7 @@ impl RankedInputQueue {
     }
 
     fn bind(self: &Arc<Self>, config: &RankedInputPipeConfig) -> Result<RankedPipe, PipeError> {
-        let mut state = self.state.lock().map_err(|_| poisoned())?;
+        let mut state = self.state.lock_checked(OWNERSHIP)?;
         if state.closed {
             return Err(PipeError::Closed);
         }
@@ -146,7 +147,7 @@ impl RankedInputQueue {
     }
 
     fn close(&self, binding: &Binding, cancel: bool) {
-        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        let mut state = self.state.lock_recover();
         if Self::closure(&state, binding) == Closure::Cancelled {
             return;
         }
@@ -167,9 +168,7 @@ impl RankedInputQueue {
     }
 }
 
-fn poisoned() -> PipeError {
-    PipeError::Backend(anyhow::anyhow!("ranked input ownership poisoned"))
-}
+const OWNERSHIP: &str = "ranked input ownership";
 fn exhausted() -> PipeError {
     PipeError::Backend(anyhow::anyhow!(
         "ranked input generation or admission counter exhausted"
@@ -179,10 +178,7 @@ fn exhausted() -> PipeError {
 #[async_trait]
 impl ResourceCleanup for RankedInputQueue {
     async fn shutdown(&self) -> anyhow::Result<()> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("ranked input ownership poisoned"))?;
+        let mut state = self.state.lock_checked(OWNERSHIP)?;
         state.closed = true;
         self.observations.discarded(state.heap.len());
         self.observations.set_depth(0);
@@ -271,7 +267,7 @@ impl PipeControl for Control {
     }
     async fn is_idle(&self) -> Result<bool, PipeError> {
         let queue = self.queue.upgrade().ok_or(PipeError::Closed)?;
-        let state = queue.state.lock().map_err(|_| poisoned())?;
+        let state = queue.state.lock_checked(OWNERSHIP)?;
         if RankedInputQueue::closure(&state, &self.binding) == Closure::Cancelled {
             return Err(PipeError::Closed);
         }
@@ -346,13 +342,13 @@ impl EnvelopeSender for Sender {
             tokio::pin!(changed);
             changed.as_mut().enable();
             {
-                let mut state = match self.queue.state.lock() {
+                let mut state = match self.queue.state.lock_checked(OWNERSHIP) {
                     Ok(state) => state,
-                    Err(_) => {
+                    Err(poisoned) => {
                         return Err(SendFailure {
                             envelope,
                             execution_context,
-                            error: poisoned(),
+                            error: poisoned.into(),
                         })
                     }
                 };
@@ -425,7 +421,7 @@ impl EnvelopeReceiver for Receiver {
             tokio::pin!(changed);
             changed.as_mut().enable();
             {
-                let mut state = self.queue.state.lock().map_err(|_| poisoned())?;
+                let mut state = self.queue.state.lock_checked(OWNERSHIP)?;
                 let closure = RankedInputQueue::closure(&state, &self.binding);
                 if state.closed || closure == Closure::Cancelled {
                     return Ok(None);

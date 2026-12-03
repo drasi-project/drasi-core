@@ -321,7 +321,7 @@ mod tests {
         fn validate_and_commit(&self, registration: &MetricRegistration) -> Result<()> {
             self.calls.fetch_add(1, Ordering::SeqCst);
             let projected = registration.name().replace('.', "_");
-            let mut names = self.names.lock().map_err(|_| TelemetryError::Poisoned)?;
+            let mut names = crate::sync::MutexExt::lock_checked(&self.names, "guard names")?;
             if names
                 .get(&projected)
                 .is_some_and(|existing| existing != registration.name())

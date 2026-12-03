@@ -14,6 +14,7 @@
 //! acknowledgement left over from an earlier Pause never satisfies a later one.
 //! A dropped gate counts as settled: its worker has exited.
 
+use crate::sync::MutexExt;
 use std::sync::{Arc, Mutex};
 
 use tokio::sync::watch;
@@ -76,7 +77,7 @@ impl PauseControl {
     /// before it does any work.
     pub fn gate(&self) -> PauseGate {
         let (acknowledged, receiver) = watch::channel(None);
-        let mut gates = self.gates.lock().unwrap_or_else(|e| e.into_inner());
+        let mut gates = self.gates.lock_recover();
         gates.retain(|gate| gate.has_changed().is_ok());
         gates.push(receiver);
         PauseGate {
@@ -191,7 +192,7 @@ impl PauseControl {
     }
 
     fn pending(&self, epoch: u64) -> Vec<watch::Receiver<Option<u64>>> {
-        let mut gates = self.gates.lock().unwrap_or_else(|e| e.into_inner());
+        let mut gates = self.gates.lock_recover();
         gates.retain(|gate| gate.has_changed().is_ok());
         gates
             .iter()

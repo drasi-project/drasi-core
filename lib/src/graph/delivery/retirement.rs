@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use drasi_contracts::sync::MutexExt;
 use std::sync::{Arc, Mutex, Weak};
 
 use drasi_core::graph::IndexProvider;
@@ -44,10 +45,7 @@ impl DeliveryRetirementState {
     }
 
     pub fn invalidate(&self) -> anyhow::Result<()> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("delivery retirement state poisoned"))?;
+        let mut state = self.state.lock_checked("delivery retirement state")?;
         anyhow::ensure!(
             !state.held && !state.retired,
             "delivery owner is held or retired"
@@ -73,10 +71,7 @@ impl DeliveryRetirementState {
             })
         };
         runner.shutdown().await?;
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("delivery retirement state poisoned"))?;
+        let mut state = self.state.lock_checked("delivery retirement state")?;
         state.drained = drained;
         state.closed = true;
         Ok(())
@@ -90,10 +85,7 @@ impl DeliveryRetirementState {
         if !self.provider.ptr_eq(&Arc::downgrade(provider)) {
             return Ok(None);
         }
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("delivery retirement state poisoned"))?;
+        let mut state = self.state.lock_checked("delivery retirement state")?;
         anyhow::ensure!(
             !state.held && !state.retired,
             "delivery owner is held or retired"

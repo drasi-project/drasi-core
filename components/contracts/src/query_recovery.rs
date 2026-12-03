@@ -40,8 +40,8 @@ pub enum QueryHistoryError {
         oldest: u64,
         latest: u64,
     },
-    #[error("query output state is poisoned")]
-    Poisoned,
+    #[error(transparent)]
+    Poisoned(#[from] crate::sync::Poisoned),
     #[error("query output is not ready for recovery")]
     NotReady,
     #[error("query output has no verified producer recovery identity")]

@@ -7,6 +7,7 @@
 //! output epoch, so a dependent following this output continues without a
 //! gap or a duplicate.
 
+use drasi_contracts::sync::MutexExt;
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
@@ -206,16 +207,13 @@ impl<L: TransformerLogic> Engine<L> {
                 context
                     .stage_checkpoint(BOOTSTRAP_STATE_CHECKPOINT, 1, Some(&handover))
                     .await?;
-                *staged
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("replacement state poisoned"))? = Some(next);
+                *staged.lock_checked("replacement state")? = Some(next);
                 Ok(bytes)
             })
             .await?;
         self.state = Some(
             replacement
-                .lock()
-                .map_err(|_| anyhow::anyhow!("replacement state poisoned"))?
+                .lock_checked("replacement state")?
                 .take()
                 .context("missing committed replacement state")?,
         );

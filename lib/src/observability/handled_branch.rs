@@ -6,6 +6,7 @@ use super::{
     HandledBranchKey, HandledBranchOutput, HandledBranchTracker, HandledBranchUnavailable,
     TelemetryError,
 };
+use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{
     ChangeEnvelope, GraphProducerProgress, QueryChangeCodec, QueryRecoveryIdentity,
 };
@@ -199,8 +200,7 @@ impl ComponentObservations {
         let result = self.lifetime.with_active(|| {
             let mut handles = self
                 .handled_histograms
-                .lock()
-                .map_err(|_| TelemetryError::Poisoned)?;
+                .lock_checked("telemetry handled histograms")?;
             let histogram = match handles.get(output.query_id.as_ref()) {
                 Some(histogram) => histogram.clone(),
                 None => {

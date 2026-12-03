@@ -3,6 +3,7 @@
 
 //! Geometry as one implementation of the shared stateful-transformer runtime.
 
+use drasi_plugin_sdk::contracts::sync::{MutexExt, RwLockExt};
 use std::{
     num::NonZeroUsize,
     sync::{Arc, Mutex, RwLock},
@@ -58,11 +59,7 @@ impl GeometryLogic {
     }
 
     pub(crate) fn engine(&self) -> Result<Arc<Engine>> {
-        Ok(self
-            .engine
-            .read()
-            .map_err(|_| anyhow::anyhow!("geometry configuration poisoned"))?
-            .clone())
+        Ok(self.engine.read_checked("geometry configuration")?.clone())
     }
 }
 
@@ -79,10 +76,7 @@ pub(crate) fn plan(
         GeometryConfig::parse(&request.proposed.configuration).context("proposed configuration")?;
     let mut in_place = config::in_place(&current, &proposed, inputs_changed(request))?;
     if let (true, Some(state)) = (in_place, state) {
-        in_place = state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("geometry state poisoned"))?
-            .fits(&proposed.limits);
+        in_place = state.lock_checked("geometry state")?.fits(&proposed.limits);
     }
     transformer::update_plan(request, in_place)
 }
@@ -122,9 +116,7 @@ impl TransformerLogic for GeometryLogic {
 
     async fn reset(&self, state: &Mutex<State>) -> Result<()> {
         let sets = self.engine()?.config.sets.len();
-        *state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("geometry state poisoned"))? = State::new(sets);
+        *state.lock_checked("geometry state")? = State::new(sets);
         Ok(())
     }
 
@@ -176,10 +168,7 @@ impl TransformerLogic for GeometryLogic {
         // Built completely before the swap, so a failure leaves the transformer unchanged.
         let engine = Engine::new(proposed, self.engine()?.namespace())?;
         let capacity = transformer::output_capacity(&request.request.proposed)?;
-        *self
-            .engine
-            .write()
-            .map_err(|_| anyhow::anyhow!("geometry configuration poisoned"))? = Arc::new(engine);
+        *self.engine.write_checked("geometry configuration")? = Arc::new(engine);
         Ok(capacity)
     }
 }

@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use drasi_contracts::sync::{MutexExt, RwLockExt};
 use std::{
     collections::BTreeMap,
     io::Read,
@@ -132,14 +133,13 @@ struct Shared {
 impl Shared {
     fn core(&self) -> Result<Arc<DrasiLib>> {
         self.core
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
+            .read_recover()
             .clone()
             .context("normal DrasiLib has not initialized; inspect host error")
     }
 
     fn phase(&self, phase: HostPhase, error: Option<String>) {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self.state.lock_recover();
         state.phase = phase;
         if error.is_some() {
             state.error = error.map(|value| bounded(&value, self.config.runtime.diagnostic_bytes));
@@ -147,7 +147,7 @@ impl Shared {
     }
 
     fn status(&self) -> HostObservation {
-        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let state = self.state.lock_recover();
         let mut observation = HostObservation {
             version: CONTROL_VERSION,
             instance_id: self.config.instance_id.clone(),
@@ -294,7 +294,7 @@ impl Shared {
 
     fn record(&self, id: Uuid, command: &ControlCommand) -> Result<bool> {
         let fingerprint = crate::config::digest(&serde_json::to_vec(command)?);
-        let mut operations = self.operations.lock().unwrap_or_else(|e| e.into_inner());
+        let mut operations = self.operations.lock_recover();
         if let Some(record) = operations.get(&id) {
             ensure!(
                 record.fingerprint == fingerprint,
@@ -328,12 +328,7 @@ impl Shared {
         result: Option<serde_json::Value>,
         error: Option<String>,
     ) {
-        if let Some(operation) = self
-            .operations
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get_mut(&id)
-        {
+        if let Some(operation) = self.operations.lock_recover().get_mut(&id) {
             operation.status.phase = phase;
             operation.status.result = result.map(|value| {
                 if serde_json::to_vec(&value).is_ok_and(|bytes| bytes.len() <= self.config.runtime.max_control_frame_bytes / 2) {
@@ -395,8 +390,7 @@ impl Shared {
             ControlCommand::Operation { operation_id } => {
                 let operation = self
                     .operations
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
+                    .lock_recover()
                     .get(operation_id)
                     .context("unknown control operation; no completion can be inferred")?
                     .status
@@ -448,10 +442,7 @@ impl Shared {
                         })
                         .is_err()
                 {
-                    self.operations
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .remove(&request.request_id);
+                    self.operations.lock_recover().remove(&request.request_id);
                     anyhow::bail!(
                         "host operation queue is full or closed; request was not accepted"
                     );
@@ -761,8 +752,7 @@ async fn initialize(shared: &Arc<Shared>) -> Result<()> {
         let loaded = drasi_host_sdk::plugins::load(&plugin.path)?;
         shared
             .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .lock_recover()
             .plugins
             .push(loaded.metadata().plugin.id.to_string());
         plugins.register_plugin(loaded)?;
@@ -783,7 +773,7 @@ async fn initialize(shared: &Arc<Shared>) -> Result<()> {
     ));
     let resources = provider_resources(&shared.config, &mut plugins, middleware).await?;
     let resources = Arc::new(InstanceResources::new(Arc::new(resources)));
-    *shared.resources.write().unwrap_or_else(|e| e.into_inner()) = Some(resources.clone());
+    *shared.resources.write_recover() = Some(resources.clone());
     let mut builder = DrasiLib::builder()
         .with_allow_external_component_ids(true)
         .with_id(&shared.config.instance_id)
@@ -802,7 +792,7 @@ async fn initialize(shared: &Arc<Shared>) -> Result<()> {
         builder = builder.with_configuration_store(store);
     }
     let core = Arc::new(builder.build().await?);
-    *shared.core.write().unwrap_or_else(|e| e.into_inner()) = Some(core.clone());
+    *shared.core.write_recover() = Some(core.clone());
     if shared.config.configuration_store.is_none() {
         core.apply_desired_state(0, "host-initial-manifest", shared.config.desired.clone())
             .await?;
@@ -820,7 +810,7 @@ async fn execute(shared: &Arc<Shared>, command: ControlCommand) -> Result<serde_
             .await
             .map(|_| serde_json::json!({"stopped":true}));
     }
-    ensure!(!shared.state.lock().unwrap_or_else(|e| e.into_inner()).prepared_shutdown,
+    ensure!(!shared.state.lock_recover().prepared_shutdown,
         "composition shutdown owns this instance; complete its cleanup before issuing new mutations");
     let core = shared.core()?;
     match command {
@@ -1006,12 +996,7 @@ fn bridge_config(spec: &drasi_lib::graph::ComponentSpecification) -> Result<Brid
 
 async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
     let core = shared.core().ok();
-    if shared
-        .state
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .prepared_shutdown
-    {
+    if shared.state.lock_recover().prepared_shutdown {
         if let Some(core) = core {
             core.shutdown().await?;
         }
@@ -1026,8 +1011,7 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
         shared.config.validate_stop_plan(&desired)?;
         let resources = shared
             .resources
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
+            .read_recover()
             .clone()
             .context("instance resource resolver is unavailable")?;
         revision = Some(core.graph_control()?.desired_snapshot().revision);
@@ -1088,8 +1072,7 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
                         inlet_cuts.insert(id.to_string(), cut.clone());
                         shared
                             .state
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
+                            .lock_recover()
                             .stop_cuts
                             .insert(format!("ingress:{id}"), cut);
                     }
@@ -1126,8 +1109,7 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
                         let cut = endpoint.seal(timeout).await?;
                         shared
                             .state
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
+                            .lock_recover()
                             .stop_cuts
                             .insert(format!("egress:{id}"), cut);
                     }
@@ -1186,11 +1168,7 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
             );
         }
     }
-    shared
-        .state
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .prepared_shutdown = true;
+    shared.state.lock_recover().prepared_shutdown = true;
     if let Some(core) = core {
         core.shutdown().await?;
     }

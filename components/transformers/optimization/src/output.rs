@@ -6,6 +6,7 @@
 
 use anyhow::Result;
 use async_trait::async_trait;
+use drasi_plugin_sdk::contracts::sync::RwLockExt;
 use drasi_plugin_sdk::contracts::{
     ElementImage, GraphChangeCodec, GraphProducerIdentity, OutputCursor, OutputReadError,
     OutputSnapshot, SnapshotProvider,
@@ -309,9 +310,7 @@ pub(crate) struct Output {
     reader: Arc<Reader>,
 }
 
-fn poisoned() -> anyhow::Error {
-    anyhow::anyhow!("optimization snapshot state poisoned")
-}
+const SNAPSHOT_STATE: &str = "optimization snapshot state";
 
 impl Output {
     pub(crate) fn new(identity: GraphProducerIdentity) -> Result<Self> {
@@ -330,7 +329,7 @@ impl Output {
     }
 
     pub(crate) fn set_running(&self, running: bool) -> Result<()> {
-        let mut published = self.published.write().map_err(|_| poisoned())?;
+        let mut published = self.published.write_checked(SNAPSHOT_STATE)?;
         anyhow::ensure!(
             !published.retired,
             "optimization state has been deprovisioned"
@@ -344,7 +343,7 @@ impl Output {
             .values()
             .map(|row| ElementImage::try_from(row.element.clone()))
             .collect::<Result<Vec<_>, _>>()?;
-        let mut published = self.published.write().map_err(|_| poisoned())?;
+        let mut published = self.published.write_checked(SNAPSHOT_STATE)?;
         anyhow::ensure!(
             published.running && !published.retired,
             "optimization is not accepting output"
@@ -355,7 +354,7 @@ impl Output {
     }
 
     pub(crate) fn retire(&self) -> Result<()> {
-        let mut published = self.published.write().map_err(|_| poisoned())?;
+        let mut published = self.published.write_checked(SNAPSHOT_STATE)?;
         anyhow::ensure!(
             !published.running,
             "stop the optimization before removing its state"
@@ -374,8 +373,8 @@ impl SnapshotProvider for Reader {
         let published = self.0.upgrade().ok_or(OutputReadError::Retired)?;
         let (cursor, rows) = {
             let published = published
-                .read()
-                .map_err(|_| OutputReadError::Failed(poisoned()))?;
+                .read_checked(SNAPSHOT_STATE)
+                .map_err(|poisoned| OutputReadError::Failed(poisoned.into()))?;
             if published.retired {
                 return Err(OutputReadError::Retired);
             }

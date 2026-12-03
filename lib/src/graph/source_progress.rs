@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::{ComponentId, StreamId};
+use drasi_contracts::sync::{MutexExt, RwLockExt};
 use drasi_core::interface::SourceCheckpoint;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -306,24 +307,15 @@ impl QuerySourceProgress {
         &self,
         subscriber: &ComponentId,
     ) -> Option<Arc<QuerySourceProgress>> {
-        self.port.as_ref().and_then(|port| {
-            port.subscribers
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .get(subscriber)
-                .cloned()
-        })
+        self.port
+            .as_ref()
+            .and_then(|port| port.subscribers.read_recover().get(subscriber).cloned())
     }
 
     /// The subscribers the graph found for this port view.
     pub fn subscriber_ids(&self) -> Vec<ComponentId> {
         self.port.as_ref().map_or_else(Vec::new, |port| {
-            port.subscribers
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .keys()
-                .cloned()
-                .collect()
+            port.subscribers.read_recover().keys().cloned().collect()
         })
     }
 
@@ -332,10 +324,7 @@ impl QuerySourceProgress {
         subscribers: BTreeMap<ComponentId, Arc<QuerySourceProgress>>,
     ) {
         if let Some(port) = &self.port {
-            *port
-                .subscribers
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = subscribers;
+            *port.subscribers.write_recover() = subscribers;
         }
     }
 
@@ -370,16 +359,14 @@ impl QuerySourceProgress {
         );
         let committed = self
             .committed_writer
-            .lock()
-            .map_err(|_| anyhow::anyhow!("query progress writer poisoned"))?;
+            .lock_checked("query progress writer")?;
         anyhow::ensure!(
             committed.upgrade().is_none(),
             "query progress already has a committed writer"
         );
         let mut writer = self
             .volatile_writer
-            .lock()
-            .map_err(|_| anyhow::anyhow!("volatile input progress ownership is poisoned"))?;
+            .lock_checked("volatile input progress ownership")?;
         anyhow::ensure!(
             !writer.as_ref().is_some_and(|writer| writer.active),
             "volatile input progress requires successful cleanup of its previous owner"
@@ -413,8 +400,7 @@ impl QuerySourceProgress {
     pub(super) fn release_volatile_writer(&self, identity: &Arc<()>) -> anyhow::Result<()> {
         let mut writer = self
             .volatile_writer
-            .lock()
-            .map_err(|_| anyhow::anyhow!("volatile input progress ownership is poisoned"))?;
+            .lock_checked("volatile input progress ownership")?;
         let writer = writer
             .as_mut()
             .filter(|writer| writer.active && writer.identity.ptr_eq(&Arc::downgrade(identity)))
@@ -444,8 +430,7 @@ impl QuerySourceProgress {
         }
         let mut positions = self
             .input_positions
-            .write()
-            .map_err(|_| anyhow::anyhow!("input position bindings are poisoned"))?;
+            .write_checked("input position bindings")?;
         for (bound_producer, bound) in positions.iter() {
             let previous = bound.policy.as_ref().map(|policy| policy.key());
             let next = policy.as_ref().map(|policy| policy.key());
@@ -498,8 +483,7 @@ impl QuerySourceProgress {
         producer: &ComponentId,
     ) -> Vec<(Vec<StreamId>, Option<SourceProgressKey>)> {
         self.input_positions
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .read_recover()
             .get(producer)
             .map(|binding| {
                 binding
@@ -528,20 +512,14 @@ impl QuerySourceProgress {
     ) {
         let known = self
             .input_positions
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .read_recover()
             .get(producer)
             .and_then(|binding| binding.bases.get(path))
             .is_some_and(|known| known == base);
         if known {
             return;
         }
-        if let Some(binding) = self
-            .input_positions
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get_mut(producer)
-        {
+        if let Some(binding) = self.input_positions.write_recover().get_mut(producer) {
             binding.bases.insert(path.to_vec(), base.clone());
         }
     }
@@ -553,10 +531,7 @@ impl QuerySourceProgress {
     /// covers each of them, so an owner saves its watermark under every one;
     /// a path without a rule is numbered like `key` from then on.
     pub fn relayed_keys(&self, key: &SourceProgressKey) -> Vec<SourceProgressKey> {
-        let mut positions = self
-            .input_positions
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut positions = self.input_positions.write_recover();
         let mut keys = Vec::new();
         for (producer, binding) in positions.iter_mut() {
             let paths: Vec<_> = binding
@@ -594,8 +569,7 @@ impl QuerySourceProgress {
         producer: &ComponentId,
     ) -> Option<Arc<super::InputPositionPolicy>> {
         self.input_positions
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .read_recover()
             .get(producer)
             .and_then(|binding| binding.policy.clone())
     }
@@ -610,8 +584,7 @@ impl QuerySourceProgress {
         }
         let bindings = self
             .input_positions
-            .read()
-            .map_err(|_| anyhow::anyhow!("input position bindings are poisoned"))?;
+            .read_checked("input position bindings")?;
         let mut selected = None;
         for (origin, binding) in bindings.iter() {
             for path in &binding.paths {
@@ -843,8 +816,7 @@ impl CommittedProgressPublication {
         );
         let mut writer = progress
             .committed_writer
-            .lock()
-            .map_err(|_| anyhow::anyhow!("query progress writer poisoned"))?;
+            .lock_checked("query progress writer")?;
         anyhow::ensure!(
             writer.upgrade().is_none(),
             "query progress already has a committed writer"
@@ -873,8 +845,7 @@ impl CommittedProgressPublication {
         anyhow::ensure!(
             progress
                 .volatile_writer
-                .lock()
-                .map_err(|_| anyhow::anyhow!("query progress writer poisoned"))?
+                .lock_checked("query progress writer")?
                 .is_none(),
             "query progress already has a volatile writer"
         );
@@ -901,8 +872,7 @@ impl CommittedProgressPublication {
     pub fn generation(&self) -> anyhow::Result<u64> {
         Ok(self
             .owner
-            .lock()
-            .map_err(|_| anyhow::anyhow!("committed progress owner poisoned"))?
+            .lock_checked("committed progress owner")?
             .generation)
     }
 
@@ -931,10 +901,7 @@ impl CommittedProgressPublication {
                 "committed progress requires the actual persistent checkpoint store"
             );
         }
-        let mut current = self
-            .owner
-            .lock()
-            .map_err(|_| anyhow::anyhow!("committed progress owner poisoned"))?;
+        let mut current = self.owner.lock_checked("committed progress owner")?;
         anyhow::ensure!(
             current.transaction.upgrade().is_none(),
             "committed progress still has an active storage owner"
@@ -974,10 +941,7 @@ impl CommittedProgressPublication {
         mut snapshot: SourceProgressSnapshot,
         bootstrap_complete: Option<bool>,
     ) -> anyhow::Result<()> {
-        let mut state = self
-            .owner
-            .lock()
-            .map_err(|_| anyhow::anyhow!("committed progress owner poisoned"))?;
+        let mut state = self.owner.lock_checked("committed progress owner")?;
         let owner = Self::active_owner(&state, generation)?;
         state.bootstrap_managed |= bootstrap_complete.is_some();
         snapshot.persistent = !self.volatile
@@ -998,10 +962,7 @@ impl CommittedProgressPublication {
     }
 
     pub fn ready(&self, generation: u64) -> anyhow::Result<()> {
-        let state = self
-            .owner
-            .lock()
-            .map_err(|_| anyhow::anyhow!("committed progress owner poisoned"))?;
+        let state = self.owner.lock_checked("committed progress owner")?;
         Self::active_owner(&state, generation)?;
         let mut result = Ok(());
         self.progress.state.send_if_modified(|snapshot| {
@@ -1026,10 +987,7 @@ impl CommittedProgressPublication {
     ///
     /// A retired generation cannot suspend its replacement.
     pub fn suspend(&self, generation: u64) -> anyhow::Result<()> {
-        let state = self
-            .owner
-            .lock()
-            .map_err(|_| anyhow::anyhow!("committed progress owner poisoned"))?;
+        let state = self.owner.lock_checked("committed progress owner")?;
         if state.generation == generation {
             self.progress.state.send_modify(|snapshot| {
                 let snapshot = Arc::make_mut(snapshot);
@@ -1066,10 +1024,7 @@ impl CommittedProgressPublication {
     /// Retire the publisher epoch after cleanup without losing durable cursors
     /// that an upstream producer still needs while it stops.
     pub fn reset_after_close(&self) -> anyhow::Result<()> {
-        let mut state = self
-            .owner
-            .lock()
-            .map_err(|_| anyhow::anyhow!("committed progress owner poisoned"))?;
+        let mut state = self.owner.lock_checked("committed progress owner")?;
         anyhow::ensure!(
             state.transaction.upgrade().is_none(),
             "committed progress cannot reset before its actual owner is released"
@@ -1091,10 +1046,7 @@ impl CommittedProgressPublication {
         &self,
         owner: &Arc<drasi_core::graph::Transaction>,
     ) -> anyhow::Result<()> {
-        let mut state = self
-            .owner
-            .lock()
-            .map_err(|_| anyhow::anyhow!("committed progress owner poisoned"))?;
+        let mut state = self.owner.lock_checked("committed progress owner")?;
         anyhow::ensure!(
             self.volatile
                 && !owner.recovery_required()

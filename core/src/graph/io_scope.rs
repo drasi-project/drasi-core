@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use drasi_core_types::sync::MutexExt;
 use std::{
     future::Future,
     pin::Pin,
@@ -29,8 +30,6 @@ type Job = JoinHandle<Result<(), IndexError>>;
 
 #[derive(Debug, thiserror::Error)]
 enum ScopeError {
-    #[error("computation provider I/O ownership poisoned: {0}")]
-    Poisoned(String),
     #[error("computation resource scope is closed")]
     Closed,
 }
@@ -78,8 +77,8 @@ pub struct BlockingScope {
 impl BlockingScope {
     fn lock(&self) -> Result<MutexGuard<'_, Work>, IndexError> {
         self.work
-            .lock()
-            .map_err(|error| IndexError::other(ScopeError::Poisoned(error.to_string())))
+            .lock_checked("provider I/O work registry")
+            .map_err(IndexError::other)
     }
 
     pub fn cancel(&self) {

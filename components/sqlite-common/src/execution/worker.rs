@@ -13,6 +13,7 @@ use anyhow::{Context, Result};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use drasi_contracts::pause::{PauseGate, PauseState};
+use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{
     ChangeEnvelope, ComponentId, GraphChangeCodec, OutputEnvelope, PortId,
     PreparedSourceTransaction, SourceProgressSnapshot, SourceProgressView,
@@ -549,23 +550,17 @@ impl Database {
     fn current_identity(&self) -> Result<super::identity::CaptureIdentity> {
         self.refresh_tables()?;
         Ok(super::identity::CaptureIdentity::new(
-            &self
-                .capture
-                .lock()
-                .map_err(|_| anyhow::anyhow!("SQLite capture poisoned"))?
-                .tables,
+            &self.capture.lock_checked("SQLite capture")?.tables,
         ))
     }
 
     fn internal<T>(&self, work: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         self.authorization
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite authorizer poisoned"))?
+            .lock_checked("SQLite authorizer")?
             .internal = true;
         let result = work(&self.connection);
         self.authorization
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite authorizer poisoned"))?
+            .lock_checked("SQLite authorizer")?
             .internal = false;
         result
     }
@@ -591,10 +586,7 @@ impl Database {
                 self.config.transactions.max_bytes.get(),
             )
         })?;
-        self.capture
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite capture poisoned"))?
-            .tables = tables;
+        self.capture.lock_checked("SQLite capture")?.tables = tables;
         self.schema_version.set(Some(version));
         Ok(())
     }
@@ -603,10 +595,7 @@ impl Database {
             .checked_add(self.config.transactions.duration())
             .context("SQLite transaction deadline overflow")?;
         {
-            let mut capture = self
-                .capture
-                .lock()
-                .map_err(|_| anyhow::anyhow!("SQLite capture poisoned"))?;
+            let mut capture = self.capture.lock_checked("SQLite capture")?;
             capture.clear();
             capture.timestamp = Utc::now();
             capture.deadline = Some(deadline);
@@ -617,10 +606,7 @@ impl Database {
             *self.reserved.borrow_mut() = Some(self.reserved_objects()?);
         }
         self.begun_version.set(self.schema_version.get());
-        self.authorization
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite authorizer poisoned"))?
-            .scoped = true;
+        self.authorization.lock_checked("SQLite authorizer")?.scoped = true;
         Ok(deadline)
     }
     fn rollback(&self) -> Result<()> {
@@ -631,21 +617,12 @@ impl Database {
             self.connection.is_autocommit(),
             "SQLite rollback did not restore autocommit"
         );
-        self.authorization
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite authorizer poisoned"))?
-            .scoped = false;
-        self.capture
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite capture poisoned"))?
-            .clear();
+        self.authorization.lock_checked("SQLite authorizer")?.scoped = false;
+        self.capture.lock_checked("SQLite capture")?.clear();
         self.refresh_tables()
     }
     fn check_capture(&self) -> Result<()> {
-        let mut capture = self
-            .capture
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite capture poisoned"))?;
+        let mut capture = self.capture.lock_checked("SQLite capture")?;
         if let Some(error) = capture.failure.take() {
             return Err(error);
         }
@@ -663,8 +640,7 @@ impl Database {
         let mut statements = 0usize;
         loop {
             self.authorization
-                .lock()
-                .map_err(|_| anyhow::anyhow!("SQLite authorizer poisoned"))?
+                .lock_checked("SQLite authorizer")?
                 .savepoint = None;
             let Some(mut statement) = batch.next()? else {
                 break;
@@ -683,14 +659,12 @@ impl Database {
             drop(statement);
             let savepoint = self
                 .authorization
-                .lock()
-                .map_err(|_| anyhow::anyhow!("SQLite authorizer poisoned"))?
+                .lock_checked("SQLite authorizer")?
                 .savepoint
                 .take();
             if let Some(command) = savepoint {
                 self.capture
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("SQLite capture poisoned"))?
+                    .lock_checked("SQLite capture")?
                     .savepoint(command)?;
             }
             self.refresh_tables()?;
@@ -700,15 +674,13 @@ impl Database {
     }
     fn query(&self, sql: &str, params: &[SqliteParam]) -> Result<Vec<SqliteRow>> {
         self.authorization
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite authorizer poisoned"))?
+            .lock_checked("SQLite authorizer")?
             .savepoint = None;
         let mut batch = Batch::new(&self.connection, sql);
         let mut statement = batch.next()?.context("SQLite query is empty")?;
         anyhow::ensure!(
             self.authorization
-                .lock()
-                .map_err(|_| anyhow::anyhow!("SQLite authorizer poisoned"))?
+                .lock_checked("SQLite authorizer")?
                 .savepoint
                 .is_none(),
             "SQLite query API cannot change savepoints"
@@ -721,11 +693,7 @@ impl Database {
             batch.next()?.is_none(),
             "SQLite query API accepts exactly one statement"
         );
-        let deadline = self
-            .capture
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite capture poisoned"))?
-            .deadline;
+        let deadline = self.capture.lock_checked("SQLite capture")?.deadline;
         let result = read_rows(&mut statement, params, self.config.transactions, deadline)?;
         self.check_capture()?;
         Ok(result)
@@ -733,10 +701,7 @@ impl Database {
     fn committed(&mut self, stream: &StreamId, sequence: u64) -> Result<Option<OutputEnvelope>> {
         self.check_capture()?;
         let (source, changes, timestamp) = {
-            let mut capture = self
-                .capture
-                .lock()
-                .map_err(|_| anyhow::anyhow!("SQLite capture poisoned"))?;
+            let mut capture = self.capture.lock_checked("SQLite capture")?;
             (
                 capture.source.clone(),
                 std::mem::take(&mut capture.changes),
@@ -823,14 +788,8 @@ impl Database {
             self.connection.is_autocommit(),
             "SQLite commit did not complete"
         );
-        self.authorization
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite authorizer poisoned"))?
-            .scoped = false;
-        self.capture
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite capture poisoned"))?
-            .clear();
+        self.authorization.lock_checked("SQLite authorizer")?.scoped = false;
+        self.capture.lock_checked("SQLite capture")?.clear();
         if let Some(journal) = &mut self.journal {
             if let Some(appended) = appended {
                 journal.head = appended.head;
@@ -868,13 +827,11 @@ impl Database {
             return Ok(false);
         };
         self.authorization
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite authorizer poisoned"))?
+            .lock_checked("SQLite authorizer")?
             .internal = true;
         let result = journal.feedback(&self.connection, snapshot, floor);
         self.authorization
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite authorizer poisoned"))?
+            .lock_checked("SQLite authorizer")?
             .internal = false;
         result
     }
@@ -888,13 +845,11 @@ impl Database {
             return Ok(None);
         };
         self.authorization
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite authorizer poisoned"))?
+            .lock_checked("SQLite authorizer")?
             .internal = true;
         let result = journal.next(&self.connection, self.config.transactions);
         self.authorization
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite authorizer poisoned"))?
+            .lock_checked("SQLite authorizer")?
             .internal = false;
         let Some((logical, timestamp, transaction)) = result? else {
             return Ok(None);
@@ -1103,10 +1058,7 @@ fn snapshot_rows(
 ) -> Result<bool> {
     let deadline = database.begin()?;
     let (tables, timestamp) = {
-        let capture = database
-            .capture
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite capture poisoned"))?;
+        let capture = database.capture.lock_checked("SQLite capture")?;
         (
             capture.tables.clone(),
             u64::try_from(capture.timestamp.timestamp_millis())?,
@@ -1375,10 +1327,7 @@ pub fn run(
         match command {
             Command::DescribeSchema { response } => {
                 {
-                    let mut capture = database
-                        .capture
-                        .lock()
-                        .map_err(|_| anyhow::anyhow!("SQLite capture poisoned"))?;
+                    let mut capture = database.capture.lock_checked("SQLite capture")?;
                     capture.deadline =
                         Instant::now().checked_add(database.config.transactions.duration());
                 }
@@ -1391,19 +1340,12 @@ pub fn run(
                         database.config.transactions.max_bytes.get(),
                     )
                 });
-                database
-                    .capture
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("SQLite capture poisoned"))?
-                    .deadline = None;
+                database.capture.lock_checked("SQLite capture")?.deadline = None;
                 let _ = response.send(result);
             }
             Command::KeyColumns { table, response } => {
                 let result = (|| -> Result<Vec<String>> {
-                    let capture = database
-                        .capture
-                        .lock()
-                        .map_err(|_| anyhow::anyhow!("SQLite capture poisoned"))?;
+                    let capture = database.capture.lock_checked("SQLite capture")?;
                     let table = capture
                         .tables
                         .get(&table)
@@ -1421,19 +1363,12 @@ pub fn run(
                 response,
             } => {
                 {
-                    let mut capture = database
-                        .capture
-                        .lock()
-                        .map_err(|_| anyhow::anyhow!("SQLite capture poisoned"))?;
+                    let mut capture = database.capture.lock_checked("SQLite capture")?;
                     capture.deadline =
                         Instant::now().checked_add(database.config.transactions.duration());
                 }
                 let result = database.query(&sql, &params);
-                database
-                    .capture
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("SQLite capture poisoned"))?
-                    .deadline = None;
+                database.capture.lock_checked("SQLite capture")?.deadline = None;
                 let _ = response.send(result);
             }
             Command::Transaction { ready, .. } if pausing => {

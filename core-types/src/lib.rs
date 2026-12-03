@@ -13,6 +13,7 @@ pub mod profiling;
 pub mod query;
 pub mod schema;
 pub mod storage_identity;
+pub mod sync;
 
 /// This crate's package version, published as the core version in plugin build
 /// provenance.

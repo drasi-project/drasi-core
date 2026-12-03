@@ -27,6 +27,7 @@ categories = ["database"]
 workspace = true
 
 [dependencies]
+drasi-contracts.workspace = true
 drasi-lib.workspace = true
 
 anyhow = "1"

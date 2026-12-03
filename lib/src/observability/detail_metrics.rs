@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::{ComponentObservations, GraphTelemetry, TelemetryError};
+use drasi_contracts::sync::MutexExt;
 use metrics::{Counter, Gauge, Histogram};
 use std::{
     collections::BTreeMap,
@@ -105,7 +106,7 @@ impl QueryMetrics {
         {
             return Ok(());
         }
-        let mut gauges = self.gauges.lock().map_err(|_| TelemetryError::Poisoned)?;
+        let mut gauges = self.gauges.lock_checked("telemetry gauges")?;
         if gauges.is_none() {
             let labels = Vec::new;
             *gauges = Some([
@@ -169,7 +170,7 @@ impl QueryProgressObservations {
         if !subscription.observes_progress() {
             return Ok(());
         }
-        let mut state = self.0.lock().map_err(|_| TelemetryError::Poisoned)?;
+        let mut state = self.0.lock_checked("telemetry detail metrics")?;
         state
             .subscribers
             .retain(|subscriber| subscriber.strong_count() > 0);
@@ -261,10 +262,7 @@ impl ReactionSubscriptionMetrics {
 
     #[cfg(test)]
     fn bind_epoch(&self, epoch: QueryEpoch) -> Result<(), TelemetryError> {
-        let mut state = self
-            .checkpoint
-            .lock()
-            .map_err(|_| TelemetryError::Poisoned)?;
+        let mut state = self.checkpoint.lock_checked("telemetry checkpoint")?;
         if state.epoch != Some(epoch) {
             state.epoch = Some(epoch);
             state.checkpoint = None;
@@ -273,20 +271,14 @@ impl ReactionSubscriptionMetrics {
     }
 
     fn head(&self, head: Option<QueryHead>) -> Result<(), TelemetryError> {
-        let mut state = self
-            .checkpoint
-            .lock()
-            .map_err(|_| TelemetryError::Poisoned)?;
+        let mut state = self.checkpoint.lock_checked("telemetry checkpoint")?;
         state.head = head;
         self.publish_lag(&mut state)
     }
 
     #[cfg(test)]
     pub(crate) fn checkpoint(&self, sequence: u64, config_hash: u64) -> Result<(), TelemetryError> {
-        let mut state = self
-            .checkpoint
-            .lock()
-            .map_err(|_| TelemetryError::Poisoned)?;
+        let mut state = self.checkpoint.lock_checked("telemetry checkpoint")?;
         state.checkpoint = Some((sequence, config_hash));
         self.publish_lag(&mut state)
     }

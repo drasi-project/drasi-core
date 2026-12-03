@@ -3,6 +3,7 @@
 
 use super::proxy::RemoteComponent;
 use async_trait::async_trait;
+use drasi_contracts::sync::MutexExt;
 use drasi_lib::graph::{
     ComponentControl, ControlDirection, ControlHandler, ControlNotification, PeerMessage,
 };
@@ -50,10 +51,7 @@ pub(super) fn bind(component: &RemoteComponent, control: ComponentControl) {
         send: Some(send),
     };
     let result = component.bind(&table);
-    let mut binding = component
-        .control
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
+    let mut binding = component.control.lock_recover();
     binding.revoke();
     binding.error = result.err();
     if binding.error.is_some() {

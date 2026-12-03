@@ -4,6 +4,7 @@
 use crate::PluginComponent;
 use crate::{abi, transport::Failure, wire, Component, HostTransactionContext};
 use async_trait::async_trait;
+use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{
     BinaryEnvelopeCodec, DeliveryBatch, DeliveryBatchIdentity, DeliveryGuarantee, DeliveryHandler,
     DeliveryItem, DeliveryScope, EnvelopeCodec, InputEnvelope, PortId, Schema,
@@ -208,10 +209,7 @@ impl DeliveryReactionState {
             batch.identity() == &input.identity,
             "delivery reaction batch identity/content mismatch"
         );
-        let mut slot = self
-            .batch
-            .lock()
-            .map_err(|_| anyhow::anyhow!("delivery reaction batch poisoned"))?;
+        let mut slot = self.batch.lock_checked("delivery reaction batch")?;
         anyhow::ensure!(
             slot.batch.is_none(),
             "delivery reaction has an unreleased batch"
@@ -224,10 +222,7 @@ impl DeliveryReactionState {
         wire::encode(&slot.generation)
     }
     pub(crate) fn end_batch(&self, generation: u64) -> anyhow::Result<()> {
-        let mut slot = self
-            .batch
-            .lock()
-            .map_err(|_| anyhow::anyhow!("delivery reaction batch poisoned"))?;
+        let mut slot = self.batch.lock_checked("delivery reaction batch")?;
         anyhow::ensure!(
             generation != 0 && generation == slot.generation && slot.batch.is_some(),
             "delivery reaction batch is stale"
@@ -236,10 +231,7 @@ impl DeliveryReactionState {
         Ok(())
     }
     pub(crate) fn clear(&self) -> anyhow::Result<()> {
-        self.batch
-            .lock()
-            .map_err(|_| anyhow::anyhow!("delivery reaction batch poisoned"))?
-            .batch = None;
+        self.batch.lock_checked("delivery reaction batch")?.batch = None;
         self.interrupted.store(false, Ordering::Release);
         Ok(())
     }
@@ -254,8 +246,8 @@ impl DeliveryReactionState {
         let batch = {
             let slot = self
                 .batch
-                .lock()
-                .map_err(|_| Failure::failed("delivery reaction batch poisoned"))?;
+                .lock_checked("delivery reaction batch")
+                .map_err(|poisoned| Failure::failed(poisoned.to_string()))?;
             if request.generation == 0 || request.generation != slot.generation {
                 return Err(Failure::closed());
             }

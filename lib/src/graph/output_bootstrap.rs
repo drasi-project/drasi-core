@@ -8,6 +8,7 @@
 use super::*;
 use async_trait::async_trait;
 use bytes::Bytes;
+use drasi_contracts::sync::MutexExt;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -79,8 +80,8 @@ impl OutputBootstrapProvider {
 
     fn prepared(&self) -> anyhow::Result<std::sync::MutexGuard<'_, Option<Prepared>>> {
         self.prepared
-            .lock()
-            .map_err(|_| anyhow::anyhow!("output bootstrap state poisoned"))
+            .lock_checked("output bootstrap state")
+            .map_err(anyhow::Error::from)
     }
 
     async fn prepare_outputs(

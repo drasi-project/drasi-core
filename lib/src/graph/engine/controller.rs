@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use drasi_contracts::sync::MutexExt;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     ops::{Deref, DerefMut},
@@ -263,16 +264,12 @@ impl InstanceSlot {
     pub(super) fn description(&self) -> GraphResult<Option<drasi_contracts::ComponentDescription>> {
         Ok(self
             .description
-            .lock()
-            .map_err(|_| topology(format!("instance {} description poisoned", self.id)))?
+            .lock_checked("instance description")?
             .clone())
     }
 
     fn set_description(&self, description: drasi_contracts::ComponentDescription) {
-        *self
-            .description
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(description);
+        *self.description.lock_recover() = Some(description);
     }
 
     pub(super) fn is_constructed(self: &Arc<Self>) -> GraphResult<bool> {
@@ -325,21 +322,14 @@ impl InstanceSlot {
     }
 
     pub(super) fn quarantine(&self, error: GraphError) -> Arc<GraphError> {
-        let mut damaged = self
-            .damaged
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut damaged = self.damaged.lock_recover();
         damaged.get_or_insert_with(|| Arc::new(error)).clone()
     }
 
     /// Releases (on a requested stop) or reclaims (on start or a withdrawn
     /// stop) this component's observer-only deliveries.
     fn set_observers_released(&self, released: bool) {
-        let observers = self
-            .observers
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone();
+        let observers = self.observers.lock_recover().clone();
         if let Some(observers) = observers {
             if released {
                 observers.release_observers();
@@ -350,10 +340,7 @@ impl InstanceSlot {
     }
 
     pub(super) fn damage(&self) -> Option<Arc<GraphError>> {
-        self.damaged
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone()
+        self.damaged.lock_recover().clone()
     }
 
     pub(super) fn preserve_failure(&self, error: GraphError) -> GraphError {
@@ -517,16 +504,8 @@ impl InstanceLease {
     }
 
     fn refresh_control(&self) {
-        *self
-            .slot
-            .handler
-            .lock()
-            .unwrap_or_else(|error| error.into_inner()) = self.component.control_handler();
-        *self
-            .slot
-            .observers
-            .lock()
-            .unwrap_or_else(|error| error.into_inner()) = self.component.observer_delivery();
+        *self.slot.handler.lock_recover() = self.component.control_handler();
+        *self.slot.observers.lock_recover() = self.component.observer_delivery();
         self.slot.requires_readiness.store(
             self.component.requires_readiness_confirmation(),
             std::sync::atomic::Ordering::Release,
@@ -4412,11 +4391,7 @@ impl Operations {
         if slot.damage().is_some() {
             return Ok(());
         }
-        let handler = slot
-            .handler
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone();
+        let handler = slot.handler.lock_recover().clone();
         if let Some(control) = self.peer_controls.get(&index) {
             if control.generation() == slot.generation {
                 if let Some(handler) = handler {
@@ -7872,7 +7847,7 @@ fn handle_command<'a>(
                 submit_handle_request(graph, operations, controls, cancel, HandleRequest::Stop { component, generation, reply }).await?;
             } else if let Command::Add { addition, reply, .. } = command {
                 let rejected = super::addition::RejectedAddition::new(addition);
-                graph.rejected_additions.lock().unwrap_or_else(|error| error.into_inner())
+                graph.rejected_additions.lock_recover()
                     .push(rejected.clone());
                 let _ = reply.send(Err(GraphError::AdditionRejected {
                     cause: Box::new(GraphError::OperationInProgress),

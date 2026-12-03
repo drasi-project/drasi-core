@@ -8,6 +8,7 @@ use super::{
     PluginMetricUpdate, PluginTelemetryConfig, Result, TelemetryDiagnostics, TelemetryError,
     TelemetryLifetime, TelemetryLoss, TelemetryRecord,
 };
+use crate::sync::MutexExt;
 use metrics::{Counter, CounterFn, Gauge, GaugeFn, Histogram, HistogramFn};
 use std::{
     collections::BTreeMap,
@@ -151,10 +152,7 @@ impl LocalMetricBinding {
                 registration.name().to_owned(),
                 registration.labels().to_vec(),
             );
-            let mut registrations = self
-                .registrations
-                .lock()
-                .map_err(|_| TelemetryError::Poisoned)?;
+            let mut registrations = self.registrations.lock_checked("telemetry registrations")?;
             if let Some((handle, kind, unit)) = registrations.series.get(&key) {
                 if *kind != request.kind || *unit != request.unit {
                     return Err(TelemetryError::Conflict(registration.name().into()));
@@ -218,8 +216,7 @@ impl LocalMetricBinding {
         update.validate()?;
         let instrument = self
             .registrations
-            .lock()
-            .map_err(|_| TelemetryError::Poisoned)?
+            .lock_checked("telemetry registrations")?
             .handles
             .get(&update.handle())
             .cloned()
@@ -232,8 +229,7 @@ impl LocalMetricBinding {
     pub fn handle_count(&self) -> Result<usize> {
         Ok(self
             .registrations
-            .lock()
-            .map_err(|_| TelemetryError::Poisoned)?
+            .lock_checked("telemetry registrations")?
             .handles
             .len())
     }
@@ -245,8 +241,7 @@ impl ScopedMetricBackend for LocalMetricBinding {
             return Ok(RegisteredMetric::Disabled);
         };
         self.registrations
-            .lock()
-            .map_err(|_| TelemetryError::Poisoned)?
+            .lock_checked("telemetry registrations")?
             .handles
             .get(&handle)
             .map(Instrument::facade)
@@ -325,7 +320,7 @@ struct ScopedCounter {
 impl ScopedCounter {
     fn update(&self, value: u64, absolute: bool) -> Result<()> {
         self.common.lifetime.with_active(|| {
-            let mut local = self.local.lock().map_err(|_| TelemetryError::Poisoned)?;
+            let mut local = self.local.lock_checked("telemetry local")?;
             let delta = if absolute {
                 value.saturating_sub(*local)
             } else {

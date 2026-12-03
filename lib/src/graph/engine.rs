@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use drasi_contracts::sync::MutexExt;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     future::Future,
@@ -87,6 +88,8 @@ pub type GraphResult<T> = std::result::Result<T, GraphError>;
 pub enum GraphError {
     #[error(transparent)]
     LifecycleTimeout(#[from] super::LifecycleTimeoutError),
+    #[error(transparent)]
+    Poisoned(#[from] drasi_contracts::sync::Poisoned),
     #[error(transparent)]
     Contract(#[from] ContractError),
     #[error(transparent)]
@@ -2311,8 +2314,7 @@ impl Graph {
         self.state.send_replace(GraphState::CleanupRequired);
         let rejected = self
             .rejected_additions
-            .lock()
-            .map_err(|_| topology("rejected addition cleanup registry is poisoned"))?
+            .lock_checked("rejected addition cleanup registry")?
             .clone();
         let mut errors = Vec::new();
         for addition in rejected {
@@ -2358,8 +2360,7 @@ impl Graph {
         self.rejected_resources
             .retain(|resources| !resources.complete());
         self.rejected_additions
-            .lock()
-            .map_err(|_| topology("rejected addition cleanup registry is poisoned"))?
+            .lock_checked("rejected addition cleanup registry")?
             .retain(|addition| !addition.complete());
         if !errors.is_empty() {
             return Err(GraphError::Cleanup {

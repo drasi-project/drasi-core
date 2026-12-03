@@ -21,6 +21,7 @@ use crate::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
+use drasi_plugin_sdk::contracts::sync::MutexExt;
 use drasi_plugin_sdk::contracts::{
     BootstrapLabels, BootstrapPreparation, BootstrapProtocol, BootstrapSnapshot, BootstrapState,
     BootstrapWatermark, ChangeEnvelope, ComponentId, SourceCatchUp, SourceProgressView, StreamId,
@@ -157,10 +158,7 @@ impl Coordinator {
         let scope = SubscriberScope::of_subscriber(&self.request, &progress)?;
         let session = Arc::new(self.snapshot.session());
         {
-            let mut sessions = self
-                .sessions
-                .lock()
-                .map_err(|_| anyhow::anyhow!("SQLite subscriber sessions poisoned"))?;
+            let mut sessions = self.sessions.lock_checked("SQLite subscriber sessions")?;
             sessions.retain(|session| session.strong_count() > 0);
             sessions.push(Arc::downgrade(&session));
         }
@@ -205,10 +203,7 @@ impl Coordinator {
                 "SQLite coordinator still belongs to another source or unfinished worker",
             )?);
         self.snapshot.bind_client(&owner)?;
-        *self
-            .current_source
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite source lease poisoned"))? = Arc::downgrade(&owner);
+        *self.current_source.lock_checked("SQLite source lease")? = Arc::downgrade(&owner);
         let source = SqliteSource::build(request.id.clone(), self.config.clone(), progress)?
             .with_control(control)
             .with_coordinator(SourceBinding {
@@ -269,8 +264,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         self.retired.retire();
         let sessions: Vec<_> = self
             .sessions
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite subscriber sessions poisoned"))?
+            .lock_checked("SQLite subscriber sessions")?
             .drain(..)
             .filter_map(|session| session.upgrade())
             .collect();
@@ -305,8 +299,7 @@ impl Provider {
         self.ensure_active()?;
         anyhow::ensure!(
             self.source
-                .lock()
-                .map_err(|_| anyhow::anyhow!("SQLite source lease poisoned"))?
+                .lock_checked("SQLite source lease")?
                 .upgrade()
                 .is_some(),
             "SQLite paired bootstrap has no actual source owner"

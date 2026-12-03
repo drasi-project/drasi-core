@@ -4,6 +4,7 @@
 use super::catalog::Tables;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use drasi_contracts::sync::RwLockExt;
 use drasi_contracts::SourceSchemaReader;
 use drasi_core_types::schema::{NodeSchema, PropertySchema, PropertyType, SourceSchema};
 use std::sync::{Arc, RwLock, Weak};
@@ -20,9 +21,7 @@ struct Reader(Weak<RwLock<State>>);
 impl SourceSchemaReader for Reader {
     async fn describe_schema(&self) -> Result<Option<SourceSchema>> {
         let owner = self.0.upgrade().context("MySQL schema source is retired")?;
-        let state = owner
-            .read()
-            .map_err(|_| anyhow::anyhow!("MySQL schema publication poisoned"))?;
+        let state = owner.read_checked("MySQL schema publication")?;
         anyhow::ensure!(!state.retired, "MySQL schema source is retired");
         Ok(state.schema.clone())
     }
@@ -48,10 +47,7 @@ impl Publication {
         self.reader.clone()
     }
     pub fn clear(&self) -> Result<()> {
-        self.state
-            .write()
-            .map_err(|_| anyhow::anyhow!("MySQL schema publication poisoned"))?
-            .schema = None;
+        self.state.write_checked("MySQL schema publication")?.schema = None;
         Ok(())
     }
     pub fn capture(&self, tables: &Tables) -> Result<()> {
@@ -117,10 +113,7 @@ impl Publication {
                 .collect(),
             relations: Vec::new(),
         };
-        let mut state = self
-            .state
-            .write()
-            .map_err(|_| anyhow::anyhow!("MySQL schema publication poisoned"))?;
+        let mut state = self.state.write_checked("MySQL schema publication")?;
         anyhow::ensure!(!state.retired, "MySQL schema source is retired");
         state.schema = Some(schema);
         Ok(())

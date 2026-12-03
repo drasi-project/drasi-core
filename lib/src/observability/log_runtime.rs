@@ -7,6 +7,7 @@ use super::{ComponentLogKey, ComponentLogLayer, ComponentLogRegistry, LogLevel, 
 use crate::workers::{
     join_owned_worker_gracefully, spawn_owned_blocking_worker, WorkerCleanupError, WorkerCompletion,
 };
+use drasi_contracts::sync::MutexExt;
 use std::{
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -47,8 +48,8 @@ pub enum LoggingError {
     Cleanup(#[source] Arc<WorkerCleanupError>),
     #[error("component-log shutdown exceeded {0:?}; cleanup ownership is retained")]
     TimedOut(Duration),
-    #[error("component-log ownership lock is poisoned")]
-    Poisoned,
+    #[error(transparent)]
+    Poisoned(#[from] drasi_contracts::sync::Poisoned),
 }
 
 pub type LoggingResult<T> = std::result::Result<T, LoggingError>;
@@ -278,7 +279,7 @@ impl ComponentLogRuntime {
             cleanup: tokio::sync::Mutex::new(()),
             terminal: Mutex::new(None),
         });
-        let mut owner = inner.thread.lock().map_err(|_| LoggingError::Poisoned)?;
+        let mut owner = inner.thread.lock_checked("component-log thread")?;
         *owner = Some(
             std::thread::Builder::new()
                 .name("drasi-log-worker".into())
@@ -419,8 +420,7 @@ impl ComponentLogRuntime {
         if let Some(result) = self
             .inner
             .terminal
-            .lock()
-            .map_err(|_| LoggingError::Poisoned)?
+            .lock_checked("component-log terminal")?
             .clone()
         {
             return result;
@@ -428,11 +428,7 @@ impl ComponentLogRuntime {
         if self.inner.join.read().await.is_none() {
             let inner = self.inner.clone();
             spawn_owned_blocking_worker(&self.inner.join, move || {
-                let thread = inner
-                    .thread
-                    .lock()
-                    .map_err(|_| LoggingError::Poisoned)?
-                    .take();
+                let thread = inner.thread.lock_checked("component-log thread")?.take();
                 let thread = thread.ok_or_else(|| {
                     LoggingError::Configuration("capture worker owner missing".into())
                 })?;
@@ -456,11 +452,7 @@ impl ComponentLogRuntime {
             }
             Err(error) => Err(LoggingError::Cleanup(Arc::new(error))),
         };
-        *self
-            .inner
-            .terminal
-            .lock()
-            .map_err(|_| LoggingError::Poisoned)? = Some(result.clone());
+        *self.inner.terminal.lock_checked("component-log terminal")? = Some(result.clone());
         result
     }
 
@@ -469,8 +461,7 @@ impl ComponentLogRuntime {
         let thread = self
             .inner
             .thread
-            .lock()
-            .map_err(|_| LoggingError::Poisoned)?
+            .lock_checked("component-log thread")?
             .take();
         if let Some(thread) = thread {
             thread.join().map_err(|_| LoggingError::WorkerPanic)?;
@@ -511,7 +502,7 @@ pub fn init_component_logging() -> LoggingResult<ComponentLogRuntime> {
 /// Installs or borrows the known process-wide default logging service.
 /// Does not install a metric recorder or an exporter. Shutdown is terminal.
 pub fn init_default_subscriber() -> LoggingResult<ComponentLogRuntime> {
-    let mut default = DEFAULT_LOGGING.lock().map_err(|_| LoggingError::Poisoned)?;
+    let mut default = DEFAULT_LOGGING.lock_checked("component-log default logging")?;
     if let Some(result) = default.as_ref() {
         let runtime = result.clone()?;
         return if runtime.is_closed() {
@@ -543,7 +534,7 @@ pub fn init_default_subscriber() -> LoggingResult<ComponentLogRuntime> {
 
 /// The known default service's log-only policy, not the subscriber's span level.
 pub fn default_log_level() -> LoggingResult<Option<log::LevelFilter>> {
-    let state = DEFAULT_LOGGING.lock().map_err(|_| LoggingError::Poisoned)?;
+    let state = DEFAULT_LOGGING.lock_checked("component-log default logging")?;
     match state.as_ref() {
         Some(Ok(runtime)) if runtime.is_closed() => Err(LoggingError::Closed),
         Some(Ok(runtime)) => Ok(Some(runtime.policy().max_level())),

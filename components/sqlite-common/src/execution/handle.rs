@@ -3,6 +3,7 @@
 
 use super::{SqliteConfig, SqliteParam, SqliteRow};
 use anyhow::{Context, Result};
+use drasi_contracts::sync::MutexExt;
 use std::{
     future::Future,
     sync::{Arc, Mutex},
@@ -236,10 +237,7 @@ impl SqliteTransactionHandle {
             .context("SQLite transaction scope has ended")?;
         let (response, result) = oneshot::channel();
         {
-            let active = self
-                .active
-                .lock()
-                .map_err(|_| anyhow::anyhow!("SQLite scope lease poisoned"))?;
+            let active = self.active.lock_checked("SQLite scope lease")?;
             anyhow::ensure!(*active, "SQLite transaction scope has ended");
             permit.send(command(response));
         }
@@ -324,10 +322,7 @@ struct Scope {
 }
 impl Scope {
     fn finish(&mut self, commit: bool) -> Result<()> {
-        let mut active = self
-            .active
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite scope lease poisoned"))?;
+        let mut active = self.active.lock_checked("SQLite scope lease")?;
         *active = false;
         self.cleanup
             .take()

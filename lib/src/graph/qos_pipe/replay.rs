@@ -7,6 +7,7 @@ pub(super) use super::super::output_identity::Candidate;
 use super::super::output_identity::Producer;
 pub use super::super::output_identity::ReplayRejection;
 use super::*;
+use drasi_contracts::sync::MutexExt;
 use drasi_core::interface::FailureMode;
 
 /// One persistent producer and a bounded retry window per outgoing channel.
@@ -241,10 +242,7 @@ impl QosChannel {
     }
 
     fn begin_replay_setup(&self) -> Result<ReplaySetup<'_>, PipeError> {
-        let bindings = self
-            .bindings
-            .lock()
-            .map_err(|_| backend("QoS bindings poisoned"))?;
+        let bindings = self.bindings.lock_checked("QoS bindings")?;
         if bindings.generation != 0 {
             return Err(backend(
                 "output replay tracking must be configured before binding pipes",

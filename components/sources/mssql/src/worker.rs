@@ -47,6 +47,7 @@ use drasi_mssql_common::cdc::{
     error::is_transient, CdcConnector, CdcSession, CdcSettings, Change, Cursor, Poller,
 };
 use drasi_plugin_sdk::contracts::pause::{PauseGate, PauseState};
+use drasi_plugin_sdk::contracts::sync::RwLockExt;
 use drasi_plugin_sdk::contracts::{
     reconnect::{reconnect_loop, Reconnect, ReconnectStatus, Reconnection},
     workers::StopRequest,
@@ -82,11 +83,7 @@ pub(crate) enum Output {
 
 impl Shared {
     pub(crate) fn settings(&self) -> Result<CdcSettings> {
-        Ok(self
-            .settings
-            .read()
-            .map_err(|_| anyhow::anyhow!("SQL Server settings lock poisoned"))?
-            .clone())
+        Ok(self.settings.read_checked("SQL Server settings")?.clone())
     }
 }
 

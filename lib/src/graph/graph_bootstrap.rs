@@ -25,6 +25,7 @@
 use super::*;
 use async_trait::async_trait;
 use bytes::Bytes;
+use drasi_contracts::sync::MutexExt;
 use drasi_core::interface::{FailureSurvival, SourceCheckpoint, StorageDurability};
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
@@ -126,9 +127,7 @@ const STOP_GRACE: Duration = Duration::from_secs(5);
 const DEFAULT_SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(30);
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    mutex.lock_recover()
 }
 
 fn failure_reason(error: impl std::fmt::Display) -> String {

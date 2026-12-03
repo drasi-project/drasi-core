@@ -5,6 +5,7 @@ use super::{SqliteConfig, SqliteReplayConfig};
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
+use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{
     ComponentId, InputPositionComparator, InputPositionPolicy, SourceFailure, SourceProgressKey,
     SourceProgressSnapshot, SourceProgressView, SourceTransaction, SourceTransactionCodec,
@@ -66,17 +67,11 @@ pub struct JournalBounds(std::sync::Mutex<Option<(Uuid, u64)>>);
 
 impl JournalBounds {
     fn set(&self, epoch: Uuid, retired: u64) {
-        *self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((epoch, retired));
+        *self.0.lock_recover() = Some((epoch, retired));
     }
 
     pub(super) fn clear(&self) {
-        *self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        *self.0.lock_recover() = None;
     }
 
     /// Whether every record after `position` (a journal position) is still
@@ -84,10 +79,7 @@ impl JournalBounds {
     /// worker runs the journal.
     pub fn retains(&self, position: &[u8]) -> Result<Option<bool>> {
         let (epoch, sequence) = position_of(position)?;
-        let bounds = *self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let bounds = *self.0.lock_recover();
         Ok(bounds.map(|(current, retired)| epoch == current && sequence >= retired))
     }
 }

@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
+use drasi_contracts::sync::MutexExt;
 use std::sync::{Arc, Weak};
 
 pub(super) fn bind(
@@ -11,7 +12,7 @@ pub(super) fn bind(
     logging: Option<ComponentLogRuntime>,
 ) -> Result<PluginTelemetry> {
     let existing = owner.lifetime.with_active(|| {
-        let bindings = owner.plugins.lock().map_err(|_| TelemetryError::Poisoned)?;
+        let bindings = owner.plugins.lock_checked("telemetry plugins")?;
         match bindings.get(kind) {
             Some(binding) if binding.is_active()? => Ok(Some(binding.clone())),
             _ => Ok(None),
@@ -22,7 +23,7 @@ pub(super) fn bind(
     }
     let lifetime = owner.lifetime.child()?;
     owner.lifetime.with_active(|| {
-        let mut bindings = owner.plugins.lock().map_err(|_| TelemetryError::Poisoned)?;
+        let mut bindings = owner.plugins.lock_checked("telemetry plugins")?;
         if let Some(binding) = bindings.get(kind) {
             if binding.is_active()? {
                 return Ok(binding.clone());

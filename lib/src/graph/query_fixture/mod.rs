@@ -4,6 +4,7 @@
 //! The in-process continuous query evaluator used by DrasiLib's own unit tests.
 //! Hosts run queries through the query plugin (`drasi.query/continuous`).
 
+use drasi_contracts::sync::{MutexExt, RwLockExt};
 use std::{
     collections::{BTreeMap, HashMap, VecDeque},
     num::NonZeroUsize,
@@ -327,11 +328,7 @@ impl ContinuousQueryTransformer {
         let scope = scope.into();
         super::data::validate_identifier("query construction scope", &scope)?;
         {
-            let state = self
-                .results
-                .state
-                .read()
-                .map_err(|_| anyhow::anyhow!("query output state poisoned"))?;
+            let state = self.results.state.read_checked("query output state")?;
             if self.registration.is_some()
                 || state.recovery_ready
                 || state.sequence != 0
@@ -354,11 +351,7 @@ impl ContinuousQueryTransformer {
             Some(self.projector.label()),
         )?;
         let identity = self.recovery_identity()?;
-        let mut state = self
-            .results
-            .state
-            .write()
-            .map_err(|_| anyhow::anyhow!("query output state poisoned"))?;
+        let mut state = self.results.state.write_checked("query output state")?;
         state.projector = self.projector.clone();
         state.identity = Some(identity);
         drop(state);
@@ -551,12 +544,7 @@ impl ContinuousQueryTransformer {
         } else {
             let previous = progress.snapshot();
             let same_generation = previous.reset_generation == self.results.snapshot()?.generation;
-            for (key, sequence) in self
-                .watermarks
-                .lock()
-                .map_err(|_| anyhow::anyhow!("watermarks poisoned"))?
-                .iter()
-            {
+            for (key, sequence) in self.watermarks.lock_checked("watermarks")?.iter() {
                 let key = progress_identity(key)?;
                 let position = previous
                     .checkpoints
@@ -588,8 +576,7 @@ impl ContinuousQueryTransformer {
     async fn build(&mut self) -> anyhow::Result<()> {
         *self
             .output_persistence_view
-            .write()
-            .map_err(|_| anyhow::anyhow!("query output persistence view poisoned"))? = None;
+            .write_checked("query output persistence view")? = None;
         let resources = self
             .provider
             .create_indexes(&self.definition.graph_id, &self.definition.id)
@@ -603,8 +590,7 @@ impl ContinuousQueryTransformer {
         {
             let mut identity = self
                 .publication_identity
-                .write()
-                .map_err(|_| anyhow::anyhow!("query output identity poisoned"))?;
+                .write_checked("query output identity")?;
             if self.output_persistent {
                 *identity = None;
             } else if identity.is_none() {
@@ -641,20 +627,16 @@ impl ContinuousQueryTransformer {
         self.bind_query_observer(crate::observability::QueryPhase::Bootstrap, false)?;
         *self
             .checkpoint_view
-            .write()
-            .map_err(|_| anyhow::anyhow!("query checkpoint view poisoned"))? = checkpoint;
+            .write_checked("query checkpoint view")? = checkpoint;
         self.recovery_contract = recovery_contract;
         self.configure_output_binding_state();
         self.results
             .state
-            .write()
-            .map_err(|_| anyhow::anyhow!("query output state poisoned"))?
+            .write_checked("query output state")?
             .identity = Some(self.recovery_identity()?);
         *self
             .output_persistence_view
-            .write()
-            .map_err(|_| anyhow::anyhow!("query output persistence view poisoned"))? =
-            Some(self.output_persistent);
+            .write_checked("query output persistence view")? = Some(self.output_persistent);
         Ok(())
     }
 
@@ -680,12 +662,10 @@ impl ContinuousQueryTransformer {
     fn release_query(&mut self) -> anyhow::Result<()> {
         *self
             .checkpoint_view
-            .write()
-            .map_err(|_| anyhow::anyhow!("query checkpoint view poisoned"))? = None;
+            .write_checked("query checkpoint view")? = None;
         *self
             .output_persistence_view
-            .write()
-            .map_err(|_| anyhow::anyhow!("query output persistence view poisoned"))? = None;
+            .write_checked("query output persistence view")? = None;
         self.query = None;
         Ok(())
     }
@@ -703,8 +683,7 @@ impl ContinuousQueryTransformer {
             self.definition.configuration_hash(&self.execution)?,
             *self
                 .publication_identity
-                .read()
-                .map_err(|_| anyhow::anyhow!("query output identity poisoned"))?,
+                .read_checked("query output identity")?,
         )?
         .with_construction_scope(&self.recovery_scope)?)
     }
@@ -781,10 +760,7 @@ impl ContinuousQueryTransformer {
             if configuration_missing {
                 self.write_configuration(&configuration).await?;
             }
-            *self
-                .watermarks
-                .lock()
-                .map_err(|_| anyhow::anyhow!("watermarks poisoned"))? = checkpoint
+            *self.watermarks.lock_checked("watermarks")? = checkpoint
                 .read_all_checkpoints()
                 .await?
                 .into_iter()
@@ -856,14 +832,10 @@ impl ContinuousQueryTransformer {
         }
         self.results
             .state
-            .write()
-            .map_err(|_| anyhow::anyhow!("query output state poisoned"))?
+            .write_checked("query output state")?
             .hydrate(rows, sequence, recovered, generation, identity)?;
         let saved = checkpoint.read_all_checkpoints().await?;
-        *self
-            .watermarks
-            .lock()
-            .map_err(|_| anyhow::anyhow!("watermarks poisoned"))? = saved
+        *self.watermarks.lock_checked("watermarks")? = saved
             .into_iter()
             .filter(|(key, _)| key.is_progress())
             .map(|(key, checkpoint)| (key, checkpoint.sequence))
@@ -951,8 +923,7 @@ impl ContinuousQueryTransformer {
             Some(output) => {
                 self.results
                     .state
-                    .write()
-                    .map_err(|_| anyhow::anyhow!("query output state poisoned"))?
+                    .write_checked("query output state")?
                     .apply(output.clone())?;
                 self.results.notify.notify_waiters();
                 if let Some(metrics) = &self.metrics {
@@ -972,11 +943,7 @@ impl ContinuousQueryTransformer {
         }
     }
     fn sync_metrics(&self) -> anyhow::Result<()> {
-        let state = self
-            .results
-            .state
-            .read()
-            .map_err(|_| anyhow::anyhow!("query output state poisoned"))?;
+        let state = self.results.state.read_checked("query output state")?;
         if let Some(metrics) = &self.metrics {
             metrics.update_outbox(
                 state.outbox.len(),
@@ -1065,14 +1032,10 @@ impl ContinuousQueryTransformer {
                             )
                             .await?
                     } else {
-                        let watermarks = self
-                            .watermarks
-                            .lock()
-                            .map_err(|_| anyhow::anyhow!("watermarks poisoned"))?;
+                        let watermarks = self.watermarks.lock_checked("watermarks")?;
                         let producers = self
                             .input_producers
-                            .lock()
-                            .map_err(|_| anyhow::anyhow!("input producer identities poisoned"))?;
+                            .lock_checked("input producer identities")?;
                         progress.graph.validate_owner(
                             watermarks.get(&progress.graph.key).copied(),
                             producers.get(&progress.graph.key),
@@ -1081,8 +1044,7 @@ impl ContinuousQueryTransformer {
                     };
                     let watermark = self
                         .watermarks
-                        .lock()
-                        .map_err(|_| anyhow::anyhow!("watermarks poisoned"))?
+                        .lock_checked("watermarks")?
                         .get(&progress.key)
                         .copied();
                     let duplicate = progress.graph.is_duplicate(
@@ -1266,16 +1228,14 @@ impl ContinuousQueryTransformer {
                     if let Some(producer) = &progress.graph.producer {
                         let mut owners = self
                             .input_producers
-                            .lock()
-                            .map_err(|_| anyhow::anyhow!("input producer identities poisoned"))?;
+                            .lock_checked("input producer identities")?;
                         if !owners.contains_key(&progress.graph.key) {
                             owners.insert(progress.graph.key.clone(), producer.clone());
                         }
                     }
                 }
                 self.watermarks
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("watermarks poisoned"))?
+                    .lock_checked("watermarks")?
                     .insert(progress.graph.key.clone(), progress.sequence);
                 // Keep completion timings on the live branch, not in already committed outbox bytes.
                 if let Some(output) = &mut output {

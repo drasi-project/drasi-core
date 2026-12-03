@@ -12,6 +12,7 @@ use crate::worker::{decoder_resume, Emission, Worker, WorkerProgress};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::pause::{PauseControl, PauseGate};
+use drasi_plugin_sdk::contracts::sync::RwLockExt;
 use drasi_plugin_sdk::contracts::{
     workers::{
         cancel_owned_worker, join_owned_worker, own_component_worker, Shutdown, StopSignal,
@@ -238,10 +239,7 @@ impl PostgresTransactionSource {
 
     /// The configuration this activation connects with.
     fn activation_config(&self) -> PostgresTransactionConfig {
-        self.activation
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+        self.activation.read_recover().clone()
     }
 
     /// Binds the configuration an activation or erasure connects with:
@@ -254,10 +252,7 @@ impl PostgresTransactionSource {
             Some((user, password)) => self.config.with_credentials(user, password),
             None => self.config.clone(),
         };
-        *self
-            .activation
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = config;
+        *self.activation.write_recover() = config;
         Ok(())
     }
 
@@ -811,11 +806,7 @@ struct SchemaReader(Arc<std::sync::RwLock<PostgresTransactionConfig>>);
 #[async_trait]
 impl SourceSchemaReader for SchemaReader {
     async fn describe_schema(&self) -> Result<Option<SourceSchema>> {
-        let config = self
-            .0
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
+        let config = self.0.read_recover().clone();
         let timeout = config.timeout().saturating_mul(2);
         Ok(Some(
             tokio::time::timeout(timeout, describe_schema(&config))

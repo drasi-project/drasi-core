@@ -9,6 +9,7 @@
 //! one producer, and a producer sends a session reply only on the pipe to the
 //! consumer that requested it.
 
+use drasi_contracts::sync::MutexExt;
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
@@ -215,9 +216,7 @@ impl BootstrapPorts {
     }
 
     fn table(&self) -> std::sync::MutexGuard<'_, Table> {
-        self.table
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.table.lock_recover()
     }
 
     /// Bound bootstrap inputs, ordered by producer endpoint.

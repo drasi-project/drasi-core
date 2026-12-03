@@ -28,6 +28,10 @@ impl MetadataChanges {
         self.changes.lock()
     }
 
+    pub(super) fn lock_recover(&self) -> std::sync::MutexGuard<'_, BTreeSet<ComponentId>> {
+        self.changes.lock_recover()
+    }
+
     pub(super) fn notify(&self) {
         self.changed.notify_one();
     }

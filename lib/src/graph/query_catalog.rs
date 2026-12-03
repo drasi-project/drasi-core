@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::*;
+use drasi_contracts::sync::MutexExt;
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex, Weak},
@@ -355,8 +356,7 @@ impl QueryResultsCatalog {
         let subscribers: Vec<_> = self
             .0
             .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("query catalogue ownership poisoned"))?
+            .lock_checked("query catalogue ownership")?
             .subscribers
             .iter()
             .filter(|((query, _), _)| query == &id)
@@ -410,8 +410,7 @@ impl QueryResultsCatalog {
             if matches!(delivered, Delivered::Closed) {
                 self.0
                     .state
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("query catalogue ownership poisoned"))?
+                    .lock_checked("query catalogue ownership")?
                     .subscribers
                     .remove(&key);
                 log::trace!("Retired a closed query output subscription");
@@ -435,11 +434,7 @@ impl QueryResultsCatalog {
     ) -> anyhow::Result<()> {
         let capacity = config.dispatch_buffer_capacity.unwrap_or(default_capacity);
         anyhow::ensure!(capacity > 0, "query delivery capacity must be nonzero");
-        let mut state = self
-            .0
-            .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("query catalogue ownership poisoned"))?;
+        let mut state = self.0.state.lock_checked("query catalogue ownership")?;
         let id = config.id.clone();
         state.delivery.insert(
             id,
@@ -458,8 +453,7 @@ impl QueryResultsCatalog {
         Ok(self
             .0
             .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("query catalogue ownership poisoned"))?
+            .lock_checked("query catalogue ownership")?
             .transport
             .entry(stream.clone())
             .or_default()
@@ -471,11 +465,7 @@ impl QueryResultsCatalog {
     ) -> anyhow::Result<(CatalogSubscription, u64)> {
         let id = id.clone();
         let (query, mut receiver) = {
-            let mut state = self
-                .0
-                .state
-                .lock()
-                .map_err(|_| anyhow::anyhow!("query catalogue ownership poisoned"))?;
+            let mut state = self.0.state.lock_checked("query catalogue ownership")?;
             let query = state
                 .entries
                 .get(&id)
@@ -586,8 +576,7 @@ impl QueryResultsCatalog {
         Ok(self
             .0
             .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("query catalogue ownership poisoned"))?
+            .lock_checked("query catalogue ownership")?
             .delivery
             .get(id)
             .map(|config| config.metrics.clone()))
@@ -786,11 +775,7 @@ impl QueryResultsCatalog {
         id: ComponentId,
         output: Arc<super::query_api::QueryApiOutput>,
     ) -> anyhow::Result<QueryRegistration> {
-        let mut state = self
-            .0
-            .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("query catalogue ownership poisoned"))?;
+        let mut state = self.0.state.lock_checked("query catalogue ownership")?;
         let generation = state.next_generation;
         state.next_generation = generation
             .checked_add(1)
@@ -851,8 +836,7 @@ impl QueryResultsCatalog {
         Ok(self
             .0
             .state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("query catalogue ownership poisoned"))?
+            .lock_checked("query catalogue ownership")?
             .entries
             .get(id)
             .cloned())

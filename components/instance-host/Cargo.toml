@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 anyhow = "1"
 async-trait = "0.1"
+drasi-contracts = { workspace = true }
 drasi-core = { workspace = true }
 drasi-host-sdk = { path = "../host-sdk" }
 drasi-bridge-common = { workspace = true }

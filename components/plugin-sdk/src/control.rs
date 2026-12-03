@@ -7,6 +7,7 @@ use crate::{
     wire,
 };
 use async_trait::async_trait;
+use drasi_contracts::sync::MutexExt;
 use drasi_contracts::ComponentId;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
@@ -94,8 +95,8 @@ impl ControlSender {
         let next = Arc::new(RetainedControl(table));
         let old = self
             .0
-            .lock()
-            .map_err(|_| Failure::failed("control binding poisoned"))?
+            .lock_checked("control binding")
+            .map_err(|poisoned| Failure::failed(poisoned.to_string()))?
             .replace(next);
         drop(old);
         Ok(())
@@ -107,8 +108,8 @@ impl ControlSender {
     ) -> anyhow::Result<()> {
         let binding = self
             .0
-            .lock()
-            .map_err(|_| Failure::failed("control binding poisoned"))?
+            .lock_checked("control binding")
+            .map_err(|poisoned| Failure::failed(poisoned.to_string()))?
             .clone()
             .ok_or_else(Failure::closed)?;
         let bytes = wire::encode(&SendControl {

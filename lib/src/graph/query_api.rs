@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use drasi_contracts::sync::{MutexExt, RwLockExt};
 use std::{sync::Arc, time::Duration};
 
 use crate::{
@@ -51,11 +52,7 @@ pub struct QueryApi {
 
 impl QueryApi {
     pub(crate) fn graph_activation_recorded(&self) -> anyhow::Result<bool> {
-        Ok(self
-            .graph_progress
-            .lock()
-            .map_err(|_| anyhow::anyhow!("query metrics poisoned"))?
-            .is_some())
+        Ok(self.graph_progress.lock_checked("query metrics")?.is_some())
     }
 
     pub fn recovery_reader(&self) -> Option<Arc<dyn drasi_contracts::QueryRecoveryReader>> {
@@ -111,10 +108,7 @@ impl QueryApi {
         } else {
             reader.query_head().await?
         };
-        *self
-            .graph_progress
-            .lock()
-            .map_err(|_| anyhow::anyhow!("query metrics poisoned"))? = Some(GraphQueryProgress {
+        *self.graph_progress.lock_checked("query metrics")? = Some(GraphQueryProgress {
             input: progress.as_ref().map(|progress| progress.snapshot()),
             cursor: head,
             generation,
@@ -135,10 +129,7 @@ impl QueryApi {
             return Ok(());
         };
         let description = reader.description();
-        let mut stored = self
-            .graph_progress
-            .lock()
-            .map_err(|_| anyhow::anyhow!("query metrics poisoned"))?;
+        let mut stored = self.graph_progress.lock_checked("query metrics")?;
         let mut next = stored
             .as_ref()
             .cloned()
@@ -380,11 +371,7 @@ impl QueryApi {
             if !current.ready || current.failure.is_some() {
                 return Ok(None);
             }
-            let cached = self
-                .graph_progress
-                .lock()
-                .map_err(|_| anyhow::anyhow!("query metrics poisoned"))?
-                .clone();
+            let cached = self.graph_progress.lock_checked("query metrics")?.clone();
             let Some(cached) = cached else {
                 return Ok(None);
             };
@@ -528,8 +515,7 @@ impl QueryApi {
             QueryApiOutput::Graph { reader, .. } => {
                 let observed = self
                     .graph_progress
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("query metrics poisoned"))?
+                    .lock_checked("query metrics")?
                     .as_ref()
                     .map(|progress| progress.generation);
                 match observed {
@@ -605,10 +591,7 @@ impl QueryApiOutput {
                 Ok((
                     head.sequence,
                     head.generation,
-                    *output
-                        .incarnation
-                        .read()
-                        .map_err(|_| anyhow::anyhow!("query output identity poisoned"))?,
+                    *output.incarnation.read_checked("query output identity")?,
                 ))
             }
             Self::Graph { reader, .. } => {
@@ -673,8 +656,7 @@ impl QueryApiOutput {
         };
         output
             .output_persistence
-            .read()
-            .map_err(|_| anyhow::anyhow!("query persistence observation poisoned"))?
+            .read_checked("query persistence observation")?
             .ok_or_else(|| anyhow::anyhow!("query output persistence is not yet known"))
     }
 }

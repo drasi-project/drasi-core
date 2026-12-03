@@ -11,6 +11,7 @@ use drasi_network_common::{
     security::Authenticator,
     server::{serve, ServerOptions},
 };
+use drasi_plugin_sdk::contracts::sync::RwLockExt;
 use drasi_sqlite_common::{
     execution::runtime::{RestServe, RestSettings},
     RestApiConfig,
@@ -32,10 +33,7 @@ pub(crate) struct Tokens(Arc<RwLock<Authenticator>>);
 impl Tokens {
     pub(crate) fn replace(&self, config: &SourceConfig) -> Result<()> {
         let authenticator = Authenticator::new(config.security()?.auth_tokens);
-        *self
-            .0
-            .write()
-            .map_err(|_| anyhow::anyhow!("SQLite REST token store poisoned"))? = authenticator;
+        *self.0.write_checked("SQLite REST token store")? = authenticator;
         Ok(())
     }
 

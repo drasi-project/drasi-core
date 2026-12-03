@@ -5,6 +5,7 @@
 
 use anyhow::Result;
 use async_trait::async_trait;
+use drasi_plugin_sdk::contracts::sync::RwLockExt;
 use drasi_plugin_sdk::contracts::{
     ElementImage, GraphChangeCodec, GraphProducerIdentity, OutputCursor, OutputReadError,
     OutputSnapshot, SnapshotProvider,
@@ -29,7 +30,7 @@ pub(crate) struct Output {
     reader: Arc<Reader>,
 }
 
-const POISONED: &str = "policy snapshot state poisoned";
+const SNAPSHOT_STATE: &str = "policy snapshot state";
 
 impl Output {
     pub(crate) fn new(identity: GraphProducerIdentity) -> Result<Self> {
@@ -48,10 +49,7 @@ impl Output {
     }
 
     pub(crate) fn set_running(&self, running: bool) -> Result<()> {
-        let mut published = self
-            .published
-            .write()
-            .map_err(|_| anyhow::anyhow!(POISONED))?;
+        let mut published = self.published.write_checked(SNAPSHOT_STATE)?;
         anyhow::ensure!(!published.retired, "policy state has been deprovisioned");
         published.running = running;
         Ok(())
@@ -63,10 +61,7 @@ impl Output {
         changes: impl IntoIterator<Item = (ElementReference, Option<Element>)>,
         sequence: u64,
     ) -> Result<()> {
-        let mut published = self
-            .published
-            .write()
-            .map_err(|_| anyhow::anyhow!(POISONED))?;
+        let mut published = self.published.write_checked(SNAPSHOT_STATE)?;
         anyhow::ensure!(
             published.running && !published.retired,
             "policy transformer is not accepting output"
@@ -82,10 +77,7 @@ impl Output {
     }
 
     pub(crate) fn retire(&self) -> Result<()> {
-        let mut published = self
-            .published
-            .write()
-            .map_err(|_| anyhow::anyhow!(POISONED))?;
+        let mut published = self.published.write_checked(SNAPSHOT_STATE)?;
         anyhow::ensure!(
             !published.running,
             "stop the policy transformer before removing its state"
@@ -104,8 +96,8 @@ impl SnapshotProvider for Reader {
         let published = self.0.upgrade().ok_or(OutputReadError::Retired)?;
         let (cursor, rows) = {
             let published = published
-                .read()
-                .map_err(|_| OutputReadError::Failed(anyhow::anyhow!(POISONED)))?;
+                .read_checked(SNAPSHOT_STATE)
+                .map_err(|poisoned| OutputReadError::Failed(poisoned.into()))?;
             if published.retired {
                 return Err(OutputReadError::Retired);
             }

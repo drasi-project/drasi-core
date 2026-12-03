@@ -11,6 +11,7 @@ use super::{
     ReactionBatching, SendFailure,
 };
 use async_trait::async_trait;
+use drasi_contracts::sync::MutexExt;
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
@@ -85,7 +86,7 @@ impl Window {
     }
 
     fn held(&self) -> std::sync::MutexGuard<'_, Held> {
-        self.held.lock().unwrap_or_else(|error| error.into_inner())
+        self.held.lock_recover()
     }
 
     fn gap(&self) -> WindowGap {

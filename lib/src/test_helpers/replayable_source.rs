@@ -22,6 +22,7 @@
 //! from its own history. [`ReplayLog::discard_through`] drops history, so a
 //! position before it is no longer available.
 
+use drasi_contracts::sync::MutexExt;
 use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
@@ -86,9 +87,7 @@ pub(crate) struct ReplayLog {
 
 impl ReplayLog {
     fn state(&self) -> std::sync::MutexGuard<'_, LogState> {
-        self.state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.state.lock_recover()
     }
 
     /// Append `count` changes and return the last position.
@@ -635,10 +634,7 @@ pub(crate) fn provider_paired(
     pairing: Option<drasi_contracts::BootstrapProtocol>,
 ) -> BootstrapProviderComponent {
     let factory: BootstrapProviderFactory = Arc::new(move |request: &BootstrapRequest| {
-        requests
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(request.clone());
+        requests.lock_recover().push(request.clone());
         Ok(Arc::new(LogProvider {
             log: log.clone(),
             source: source.clone(),

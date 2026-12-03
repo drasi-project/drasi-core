@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use drasi_contracts::sync::MutexExt;
 use std::{
     collections::BTreeMap,
     num::NonZeroUsize,
@@ -1128,11 +1129,7 @@ impl QosChannel {
     }
 
     fn storage(&self) -> Result<Option<Arc<Persistent>>, PipeError> {
-        Ok(self
-            .persistent
-            .lock()
-            .map_err(|_| backend("QoS storage poisoned"))?
-            .clone())
+        Ok(self.persistent.lock_checked("QoS storage")?.clone())
     }
 
     fn check(&self) -> Result<(), PipeError> {
@@ -1556,8 +1553,7 @@ impl QosChannel {
             }
         }
         self.bindings
-            .lock()
-            .map_err(|_| backend("QoS bindings poisoned"))?
+            .lock_checked("QoS bindings")?
             .positions
             .insert(subscriber.to_owned());
         Ok(())
@@ -1582,8 +1578,7 @@ impl QosChannel {
             // The same edge was subscribed and bound again meanwhile.
             if self
                 .bindings
-                .lock()
-                .map_err(|_| backend("QoS bindings poisoned"))?
+                .lock_checked("QoS bindings")?
                 .consumers
                 .get(subscriber)
                 .is_some_and(|binding| !binding.cancelled.load(Ordering::Acquire))
@@ -1604,10 +1599,7 @@ impl QosChannel {
             let mut state = self.state.lock().await;
             self.check()?;
             {
-                let bindings = self
-                    .bindings
-                    .lock()
-                    .map_err(|_| backend("QoS bindings poisoned"))?;
+                let bindings = self.bindings.lock_checked("QoS bindings")?;
                 if bindings
                     .consumers
                     .get(subscriber)
@@ -1627,8 +1619,7 @@ impl QosChannel {
             state.publish_metadata(metadata);
         }
         self.bindings
-            .lock()
-            .map_err(|_| backend("QoS bindings poisoned"))?
+            .lock_checked("QoS bindings")?
             .positions
             .remove(subscriber);
         Ok(())
@@ -1640,10 +1631,7 @@ impl QosChannel {
         gap_policy: ReplayGapPolicy,
     ) -> Result<ProvidedPipe, PipeError> {
         self.check()?;
-        let mut bindings = self
-            .bindings
-            .lock()
-            .map_err(|_| backend("QoS bindings poisoned"))?;
+        let mut bindings = self.bindings.lock_checked("QoS bindings")?;
         if !bindings.positions.contains(subscriber) {
             return Err(backend(
                 "QoS subscriber has no read position; subscribe its edge before binding",
@@ -1720,10 +1708,7 @@ impl ResourceCleanup for QosChannel {
         }
         state.contexts.clear();
         state.timing_floor = None;
-        self.persistent
-            .lock()
-            .map_err(|_| backend("QoS storage poisoned"))?
-            .take();
+        self.persistent.lock_checked("QoS storage")?.take();
         Ok(())
     }
 }
@@ -1781,10 +1766,7 @@ impl QosChannel {
         state.oldest = None;
         state.retained = 0;
         state.source_position = None;
-        self.persistent
-            .lock()
-            .map_err(|_| backend("QoS storage poisoned"))?
-            .take();
+        self.persistent.lock_checked("QoS storage")?.take();
         Ok(())
     }
 }
@@ -1822,11 +1804,7 @@ impl Endpoint {
 
     fn check(&self) -> Result<(), PipeError> {
         self.channel.check()?;
-        let bindings = self
-            .channel
-            .bindings
-            .lock()
-            .map_err(|_| backend("QoS bindings poisoned"))?;
+        let bindings = self.channel.bindings.lock_checked("QoS bindings")?;
         if self.binding.cancelled.load(Ordering::Acquire)
             || bindings
                 .consumers

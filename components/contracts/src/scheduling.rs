@@ -3,6 +3,7 @@
 
 //! Transaction-owned scheduled work and committed deadline observations.
 
+use crate::sync::RwLockExt;
 use std::sync::{Arc, RwLock};
 
 use async_trait::async_trait;
@@ -168,21 +169,13 @@ impl CommittedSchedule {
 
     /// Publish the earliest deadline after successful storage commit.
     pub fn publish(&self, deadline: Option<u64>) -> anyhow::Result<()> {
-        *self
-            .0
-            .deadline
-            .write()
-            .map_err(|_| anyhow::anyhow!("schedule observation poisoned"))? = deadline;
+        *self.0.deadline.write_checked("schedule observation")? = deadline;
         Ok(())
     }
 
     /// Read the last published committed deadline, never staged queue changes.
     pub fn next_due(&self) -> anyhow::Result<Option<u64>> {
-        Ok(*self
-            .0
-            .deadline
-            .read()
-            .map_err(|_| anyhow::anyhow!("schedule observation poisoned"))?)
+        Ok(*self.0.deadline.read_checked("schedule observation")?)
     }
 
     /// Read the same physical clock used by this observation's wakeup policy.

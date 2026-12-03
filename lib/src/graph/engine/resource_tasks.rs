@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use drasi_contracts::sync::MutexExt;
 use std::{
     collections::BTreeMap,
     future::Future,
@@ -56,7 +57,7 @@ pub(super) struct ResourceJob {
 
 impl ResourceJob {
     fn poll(&self, cx: &mut Context<'_>) -> Poll<GraphResult<()>> {
-        let mut join = self.join.lock().unwrap_or_else(|error| error.into_inner());
+        let mut join = self.join.lock_recover();
         if let Some(work) = join.as_mut() {
             let result = match work.as_mut().poll(cx) {
                 Poll::Pending => return Poll::Pending,
@@ -64,13 +65,10 @@ impl ResourceJob {
             };
             *join = None;
             if let Err(error) = result {
-                self.value
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .outcome = Some(Err(Arc::new(error)));
+                self.value.lock_recover().outcome = Some(Err(Arc::new(error)));
             }
         }
-        let mut value = self.value.lock().unwrap_or_else(|error| error.into_inner());
+        let mut value = self.value.lock_recover();
         let result = value.outcome.get_or_insert_with(|| {
             Err(Arc::new(self.identity.error(anyhow::anyhow!(
                 "resource callback exited without publishing its result"
@@ -88,10 +86,7 @@ impl ResourceJob {
     }
 
     pub fn joined(&self) -> bool {
-        self.join
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .is_none()
+        self.join.lock_recover().is_none()
     }
 }
 
@@ -107,25 +102,15 @@ pub(super) struct ResourceTasks {
 
 impl ResourceTasks {
     pub fn contains(&self, id: &ResourceId) -> bool {
-        self.jobs
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .contains_key(id)
+        self.jobs.lock_recover().contains_key(id)
     }
 
     pub fn is_empty(&self) -> bool {
-        self.jobs
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .is_empty()
+        self.jobs.lock_recover().is_empty()
     }
 
     fn get(&self, id: &ResourceId) -> Option<Arc<ResourceJob>> {
-        self.jobs
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .get(id)
-            .cloned()
+        self.jobs.lock_recover().get(id).cloned()
     }
 
     fn epoch(&self) -> GraphResult<OperationEpoch> {
@@ -162,8 +147,7 @@ impl ResourceTasks {
             applied: AtomicBool::new(false),
         });
         self.jobs
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .lock_recover()
             .insert(identity.resource.clone(), job.clone());
         let outcome = value.clone();
         let joined = self.tasks.spawn(identity.clone(), abort, async move {
@@ -174,20 +158,12 @@ impl ResourceTasks {
                         .unwrap_or(Err(GraphError::Cancelled))
                 })
                 .await;
-            outcome
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .outcome = Some(result.map_err(Arc::new));
+            outcome.lock_recover().outcome = Some(result.map_err(Arc::new));
         });
         match joined {
-            Ok(joined) => {
-                *job.join.lock().unwrap_or_else(|error| error.into_inner()) = Some(joined)
-            }
+            Ok(joined) => *job.join.lock_recover() = Some(joined),
             Err(error) => {
-                job.value
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .outcome = Some(Err(Arc::new(error)));
+                job.value.lock_recover().outcome = Some(Err(Arc::new(error)));
             }
         }
         self.changed.wake();
@@ -195,12 +171,7 @@ impl ResourceTasks {
     }
 
     pub fn cancel_construction(&self) {
-        for job in self
-            .jobs
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .values()
-        {
+        for job in self.jobs.lock_recover().values() {
             if job.operation == ResourceOperation::Construct {
                 job.abort.abort();
             }
@@ -210,12 +181,7 @@ impl ResourceTasks {
     pub async fn next(&self) -> Arc<ResourceJob> {
         futures::future::poll_fn(|cx| {
             self.changed.register(cx.waker());
-            for job in self
-                .jobs
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .values()
-            {
+            for job in self.jobs.lock_recover().values() {
                 if !job.applied.load(Ordering::Acquire) && job.poll(cx).is_ready() {
                     return Poll::Ready(job.clone());
                 }
@@ -226,13 +192,7 @@ impl ResourceTasks {
     }
 
     pub async fn settle(&self, timeout: Duration) -> Vec<(Arc<ResourceJob>, GraphResult<()>)> {
-        let jobs: Vec<_> = self
-            .jobs
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .values()
-            .cloned()
-            .collect();
+        let jobs: Vec<_> = self.jobs.lock_recover().values().cloned().collect();
         let mut pending: FuturesUnordered<_> = jobs
             .into_iter()
             .map(|job| async move {
@@ -280,7 +240,7 @@ impl ResourceTasks {
         if !job.joined() {
             return (None, Err(GraphError::OperationInProgress));
         }
-        let mut value = job.value.lock().unwrap_or_else(|error| error.into_inner());
+        let mut value = job.value.lock_recover();
         let result = value
             .outcome
             .clone()
@@ -288,10 +248,7 @@ impl ResourceTasks {
             .and_then(|outcome| outcome.map_err(|cause| GraphError::Reported { cause }));
         let handle = value.handle.take();
         if result.is_ok() || handle.is_some() {
-            self.jobs
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .remove(&job.identity.resource);
+            self.jobs.lock_recover().remove(&job.identity.resource);
         }
         (handle, result)
     }
@@ -309,11 +266,7 @@ impl ResourceTasks {
             ResourceOperation::Shutdown,
             Some(handle),
             move |value| async move {
-                let handle = value
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .handle
-                    .take();
+                let handle = value.lock_recover().handle.take();
                 let mut lease = ResourceLease { value, handle };
                 if !release_only {
                     tokio::time::timeout(timeout, async {
@@ -426,10 +379,7 @@ pub(super) fn construct(
             })?;
             let handle = handle.with_telemetry_owner(telemetry_owner);
             let actual = handle.role();
-            value
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .handle = Some(handle);
+            value.lock_recover().handle = Some(handle);
             if actual != expected {
                 return Err(GraphError::ResourceCreation {
                     resource: id,
@@ -488,10 +438,7 @@ struct ResourceLease {
 
 impl Drop for ResourceLease {
     fn drop(&mut self) {
-        self.value
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .handle = self.handle.take();
+        self.value.lock_recover().handle = self.handle.take();
     }
 }
 
@@ -524,16 +471,11 @@ pub(super) fn shutdown(graph: &mut Graph, id: &ResourceId) -> GraphResult<Arc<Re
 /// Apply only an actually joined callback. A timed-out waiter leaves this record
 /// and its handle untouched; a later controller turn or shutdown can join it.
 pub(super) fn complete(graph: &mut Graph, job: &Arc<ResourceJob>) -> GraphResult<()> {
-    if job
-        .join
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .is_some()
-    {
+    if job.join.lock_recover().is_some() {
         return Err(GraphError::OperationInProgress);
     }
     let id = &job.identity.resource;
-    let mut value = job.value.lock().unwrap_or_else(|error| error.into_inner());
+    let mut value = job.value.lock_recover();
     let outcome = value.outcome.clone().unwrap_or_else(|| {
         Err(Arc::new(job.identity.error(anyhow::anyhow!(
             "resource callback has no joined result"
@@ -571,12 +513,7 @@ pub(super) fn complete(graph: &mut Graph, job: &Arc<ResourceJob>) -> GraphResult
             },
         });
         value.outcome = Some(Err(cause.clone()));
-        let mut jobs = graph
-            .tasks
-            .resources
-            .jobs
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut jobs = graph.tasks.resources.jobs.lock_recover();
         if jobs
             .get(id)
             .is_some_and(|current| Arc::ptr_eq(current, job))
@@ -637,13 +574,7 @@ pub(super) fn complete(graph: &mut Graph, job: &Arc<ResourceJob>) -> GraphResult
         resource.transition_time = chrono::Utc::now();
     });
     if !destroyed_with_failure {
-        graph
-            .tasks
-            .resources
-            .jobs
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .remove(id);
+        graph.tasks.resources.jobs.lock_recover().remove(id);
     }
     outcome.map_err(|cause| GraphError::Reported { cause })
 }

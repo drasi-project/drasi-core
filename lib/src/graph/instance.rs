@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use drasi_contracts::sync::MutexExt;
 use futures::FutureExt;
 use std::{
     ops::{Deref, DerefMut},
@@ -111,17 +112,15 @@ impl RejectedBatches {
         let mut failures = Vec::new();
         let core = self
             .core
-            .lock()
-            .map_err(|_| operation("registration", "cleanup", "instance ownership poisoned"))?
+            .lock_checked("rejected batch instance ownership")
+            .map_err(|poisoned| operation_cause("registration", "cleanup", poisoned))?
             .clone();
         if let Some(core) = core {
             match core.shutdown().await {
                 Ok(()) => {
                     self.core
-                        .lock()
-                        .map_err(|_| {
-                            operation("registration", "cleanup", "instance ownership poisoned")
-                        })?
+                        .lock_checked("rejected batch instance ownership")
+                        .map_err(|poisoned| operation_cause("registration", "cleanup", poisoned))?
                         .take();
                 }
                 Err(error) => failures.push(error.into()),
@@ -169,8 +168,7 @@ impl GraphSlot {
     pub(super) fn take(self: &Arc<Self>) -> anyhow::Result<GraphLease> {
         let graph = self
             .0
-            .lock()
-            .map_err(|_| anyhow::anyhow!("graph ownership poisoned"))?
+            .lock_checked("graph ownership")?
             .take()
             .ok_or_else(|| anyhow::anyhow!("graph is already leased to its driver"))?;
         Ok(GraphLease {
@@ -826,8 +824,8 @@ impl InstanceGraph {
         let entry = {
             let mut current = self
                 .entry
-                .lock()
-                .map_err(|_| DrasiError::invalid_state("instance graph ownership poisoned"))?;
+                .lock_checked("instance graph ownership")
+                .map_err(anyhow::Error::from)?;
             if current.is_some() || self.closed.load(Ordering::Acquire) {
                 return Err(DrasiError::invalid_state(
                     "instance graph is already initialized or closed",
@@ -842,8 +840,8 @@ impl InstanceGraph {
     pub(crate) async fn get(&self) -> Result<GraphHandle> {
         let entry = self
             .entry
-            .lock()
-            .map_err(|_| DrasiError::invalid_state("instance graph ownership poisoned"))?
+            .lock_checked("instance graph ownership")
+            .map_err(anyhow::Error::from)?
             .clone()
             .ok_or_else(|| DrasiError::invalid_state("instance graph is not initialized"))?;
         entry.ready().await
@@ -864,23 +862,20 @@ impl InstanceGraph {
     }
 
     pub(crate) fn retain_pending(&self, batch: Arc<PendingComponents>) {
-        self.pending
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .push(batch);
+        self.pending.lock_recover().push(batch);
     }
     pub(crate) async fn shutdown(&self) -> anyhow::Result<()> {
         self.request_shutdown();
         self.join_startup().await?;
         let entry = self
             .entry
-            .lock()
-            .map_err(|_| DrasiError::invalid_state("instance graph ownership poisoned"))?
+            .lock_checked("instance graph ownership")
+            .map_err(anyhow::Error::from)?
             .clone();
         let pending = self
             .pending
-            .lock()
-            .map_err(|_| DrasiError::invalid_state("component cleanup ownership poisoned"))?
+            .lock_checked("component cleanup ownership")
+            .map_err(anyhow::Error::from)?
             .clone();
         if let Some(entry) = entry {
             entry.shutdown(&pending).await?;
@@ -898,13 +893,13 @@ impl InstanceGraph {
         }
         let entry = self
             .entry
-            .lock()
-            .map_err(|_| DrasiError::invalid_state("instance graph ownership poisoned"))?
+            .lock_checked("instance graph ownership")
+            .map_err(anyhow::Error::from)?
             .clone();
         if self
             .pending
-            .lock()
-            .map_err(|_| DrasiError::invalid_state("component cleanup ownership poisoned"))?
+            .lock_checked("component cleanup ownership")
+            .map_err(anyhow::Error::from)?
             .iter()
             .any(|batch| !batch.complete())
         {
@@ -940,10 +935,7 @@ pub(crate) struct PendingComponents {
 
 impl PendingComponents {
     pub(crate) fn attach_control(&self, control: GraphControl) {
-        *self
-            .control
-            .lock()
-            .unwrap_or_else(|error| error.into_inner()) = Some(control);
+        *self.control.lock_recover() = Some(control);
     }
 
     pub(crate) async fn lock(&self) -> Result<tokio::sync::MutexGuard<'_, Option<ComponentBatch>>> {
@@ -1027,8 +1019,7 @@ impl PendingComponents {
         }
         let existing = self
             .control
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .lock_recover()
             .as_ref()
             .map(|control| control.registry_snapshot());
         let handles = existing

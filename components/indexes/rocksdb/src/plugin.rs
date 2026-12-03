@@ -33,6 +33,7 @@
 
 use crate::IndexDb;
 use async_trait::async_trait;
+use drasi_contracts::sync::MutexExt;
 use drasi_core::interface::{CreatedIndexes, IndexBackendPlugin, IndexError, IndexSet};
 use drasi_core_types::{ComponentId, StorageScope};
 use sha2::{Digest, Sha256};
@@ -107,8 +108,8 @@ pub fn open_unified_db(
     static OPEN_DATABASES: OnceLock<Mutex<HashMap<String, Weak<IndexDb>>>> = OnceLock::new();
     let open_databases = OPEN_DATABASES.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(db) = open_databases
-        .lock()
-        .map_err(|_| IndexError::other(std::io::Error::other("RocksDB cache poisoned")))?
+        .lock_checked("RocksDB cache")
+        .map_err(IndexError::other)?
         .get(&db_path)
         .and_then(Weak::upgrade)
     {
@@ -142,8 +143,8 @@ pub fn open_unified_db(
     crate::storage_format::verify_database(&db, scope, query_id, &columns)?;
     let db = Arc::new(db);
     open_databases
-        .lock()
-        .map_err(|_| IndexError::other(std::io::Error::other("RocksDB cache poisoned")))?
+        .lock_checked("RocksDB cache")
+        .map_err(IndexError::other)?
         .insert(
             storage_directory(Path::new(path), &storage_key)
                 .to_string_lossy()

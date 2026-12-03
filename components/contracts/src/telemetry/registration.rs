@@ -5,6 +5,7 @@ use super::{
     metric_definition, valid_category, MetricKind, MetricUnit, Result, TelemetryError,
     TelemetryScope, COMPONENT_LABELS, GRAPH_LABELS, RESERVED_LABELS,
 };
+use crate::sync::MutexExt;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex},
@@ -349,10 +350,7 @@ impl MetricRegistrationState {
             name: registration.name.clone(),
             labels: registration.labels.clone(),
         };
-        let mut state = self
-            .registrations
-            .lock()
-            .map_err(|_| TelemetryError::Poisoned)?;
+        let mut state = self.registrations.lock_checked("telemetry registrations")?;
         let new_definition = match state.definitions.get(&registration.name) {
             Some(existing) if existing != &schema => {
                 return Err(TelemetryError::Conflict(registration.name.clone()));
@@ -385,18 +383,12 @@ impl MetricRegistrationState {
     /// ([`MetricUnit::as_str`]) here, or from the registration its
     /// [`MetricRegistrationGuard`] receives.
     pub fn unit(&self, name: &str) -> Result<Option<MetricUnit>> {
-        let state = self
-            .registrations
-            .lock()
-            .map_err(|_| TelemetryError::Poisoned)?;
+        let state = self.registrations.lock_checked("telemetry registrations")?;
         Ok(state.definitions.get(name).map(|schema| schema.unit))
     }
 
     pub fn counts(&self) -> Result<(usize, usize)> {
-        let state = self
-            .registrations
-            .lock()
-            .map_err(|_| TelemetryError::Poisoned)?;
+        let state = self.registrations.lock_checked("telemetry registrations")?;
         Ok((state.definitions.len(), state.series.len()))
     }
 }

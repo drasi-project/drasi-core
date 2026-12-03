@@ -5,6 +5,7 @@ use super::*;
 use crate::output_reads::{
     WireReadMetadata, WireReadPage, WireReplayMetadata, WireSnapshotMetadata,
 };
+use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{ChangeEnvelope, Record};
 use std::{
     future::Future,
@@ -324,8 +325,8 @@ pub(super) unsafe extern "C" fn open(
         {
             let mut transfers = binding
                 .transfers
-                .lock()
-                .map_err(|_| Failure::protocol("transfer registry poisoned"))?;
+                .lock_checked("transfer registry")
+                .map_err(|poisoned| Failure::protocol(poisoned.to_string()))?;
             transfers.retain(|entry| entry.strong_count() != 0);
             transfers.push(Arc::downgrade(&transfer));
         }

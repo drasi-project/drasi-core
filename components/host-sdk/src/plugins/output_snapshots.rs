@@ -9,6 +9,7 @@
 //! actual [`OutputCatalogue`] when it creates the binding, so a snapshot is
 //! always read from the same graph that constructs the component.
 
+use drasi_contracts::sync::MutexExt;
 use drasi_lib::graph::{
     ComponentId, OutputCatalogue, OutputEndpoint, OutputReadError, PortId, Record,
 };
@@ -157,11 +158,7 @@ impl OutputSnapshotsBinding {
         let runtime = tokio::runtime::Handle::try_current().map_err(|error| {
             anyhow::anyhow!("output snapshots need the owning host runtime: {error}")
         })?;
-        let mut epoch = self
-            .state
-            .epoch
-            .lock()
-            .map_err(|_| anyhow::anyhow!("output-snapshot lifecycle poisoned"))?;
+        let mut epoch = self.state.epoch.lock_checked("output-snapshot lifecycle")?;
         anyhow::ensure!(!epoch.active, "output snapshots are already active");
         epoch.cancelled = CancellationToken::new();
         epoch.runtime = Some(runtime);
@@ -244,8 +241,8 @@ unsafe extern "C" fn open(
         let state = unsafe { &*context.cast::<State>() };
         let epoch = state
             .epoch
-            .lock()
-            .map_err(|_| Failure::failed("output-snapshot lifecycle poisoned"))?;
+            .lock_checked("output-snapshot lifecycle")
+            .map_err(|poisoned| Failure::failed(poisoned.to_string()))?;
         if !epoch.active {
             return Err(Failure::closed());
         }
@@ -379,8 +376,8 @@ async fn read(reader: &Reader, code: u32) -> Result<Vec<u8>, Failure> {
     if code == operation::PREPARE {
         if reader
             .records
-            .lock()
-            .map_err(|_| Failure::failed("snapshot records poisoned"))?
+            .lock_checked("snapshot records")
+            .map_err(|poisoned| Failure::failed(poisoned.to_string()))?
             .is_some()
         {
             return Err(Failure::protocol("output snapshot is already prepared"));
@@ -412,14 +409,14 @@ async fn read(reader: &Reader, code: u32) -> Result<Vec<u8>, Failure> {
         let response = outcome(Ok(header))?;
         *reader
             .records
-            .lock()
-            .map_err(|_| Failure::failed("snapshot records poisoned"))? = Some(records.into_iter());
+            .lock_checked("snapshot records")
+            .map_err(|poisoned| Failure::failed(poisoned.to_string()))? = Some(records.into_iter());
         return Ok(response);
     }
     let next = reader
         .records
-        .lock()
-        .map_err(|_| Failure::failed("snapshot records poisoned"))?
+        .lock_checked("snapshot records")
+        .map_err(|poisoned| Failure::failed(poisoned.to_string()))?
         .as_mut()
         .ok_or_else(|| Failure::protocol("snapshot was not prepared"))?
         .next();

@@ -5,9 +5,10 @@
 //! writes through its `log` facade reach this process's logger, and
 //! [`set_max_log_level`] changes every loaded library's level after load.
 
+use drasi_contracts::sync::MutexExt;
 use drasi_plugin_abi as abi;
 use drasi_plugin_sdk::__host::transport::take_status;
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 
 struct Table(abi::logging::HostLogger);
 // The table has no context and a thread-safe callback.
@@ -23,7 +24,7 @@ static LIBRARIES: Mutex<Vec<abi::logging::SetMaxLevelFn>> = Mutex::new(Vec::new(
 /// the library, which is pinned for the process lifetime, so it is built
 /// once per load with the host's level at that time and leaked.
 pub(super) fn install(entry: abi::logging::InstallFn) -> anyhow::Result<()> {
-    let mut libraries = LIBRARIES.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut libraries = LIBRARIES.lock_recover();
     let table: &'static Table = Box::leak(Box::new(Table(abi::logging::HostLogger {
         header: abi::Header::new::<abi::logging::HostLogger>(),
         max_level: level_code(log::max_level()),
@@ -56,7 +57,7 @@ pub(super) fn install(entry: abi::logging::InstallFn) -> anyhow::Result<()> {
 /// Every library is updated even when one refuses; the refusals are reported
 /// together.
 pub fn set_max_log_level(level: log::LevelFilter) -> anyhow::Result<()> {
-    let libraries = LIBRARIES.lock().unwrap_or_else(PoisonError::into_inner);
+    let libraries = LIBRARIES.lock_recover();
     log::set_max_level(level);
     let code = level_code(level);
     let refusals: Vec<String> = libraries

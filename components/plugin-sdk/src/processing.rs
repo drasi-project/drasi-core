@@ -3,6 +3,7 @@
 
 //! Scoped access to a host-owned processing transaction.
 
+use drasi_contracts::sync::MutexExt;
 use std::{
     ffi::c_void,
     future::Future,
@@ -773,8 +774,8 @@ where
         let scope = work.scope.clone();
         let work = work
             .work
-            .lock()
-            .map_err(|_| Failure::failed("processing work poisoned"))?
+            .lock_checked("processing work")
+            .map_err(|poisoned| Failure::failed(poisoned.to_string()))?
             .take()
             .ok_or_else(Failure::closed)?;
         let transaction = unsafe { RetainedTransaction::new(transaction)? };

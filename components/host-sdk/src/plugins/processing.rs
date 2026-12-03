@@ -4,6 +4,7 @@
 //! Host-owned index sessions for opted-in transformers.
 
 use anyhow::Context;
+use drasi_contracts::sync::MutexExt;
 use drasi_core_types::{CheckpointKey, ComponentId, OutputPartition};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
@@ -352,11 +353,7 @@ impl ProcessingBinding {
         &self,
         scheduling: &drasi_lib::graph::QuerySchedulingResource,
     ) -> anyhow::Result<()> {
-        let live = self
-            .state
-            .live
-            .lock()
-            .map_err(|_| anyhow::anyhow!("processing state poisoned"))?;
+        let live = self.state.live.lock_checked("processing state")?;
         let owner = live
             .owner
             .as_ref()
@@ -441,11 +438,7 @@ impl ProcessingBinding {
             return Ok(());
         };
         let (owner, cancel) = {
-            let mut live = self
-                .state
-                .live
-                .lock()
-                .map_err(|_| anyhow::anyhow!("processing state poisoned"))?;
+            let mut live = self.state.live.lock_checked("processing state")?;
             anyhow::ensure!(
                 live.active && live.outstanding < MAX_OPERATIONS,
                 "output binding requires an active processing owner"
@@ -510,16 +503,10 @@ impl ProcessingBinding {
         let owned = self
             .state
             .live
-            .lock()
-            .map_err(|_| anyhow::anyhow!("processing state poisoned"))?
+            .lock_checked("processing state")?
             .owner
             .is_some();
-        Ok(owned
-            || self
-                .opening
-                .lock()
-                .map_err(|_| anyhow::anyhow!("processing opening poisoned"))?
-                .is_some())
+        Ok(owned || self.opening.lock_checked("processing opening")?.is_some())
     }
 
     pub(super) fn progress_ready(&self) -> anyhow::Result<()> {
@@ -568,11 +555,7 @@ impl ProcessingBinding {
             return Ok(());
         };
         let quiesced = {
-            let live = self
-                .state
-                .live
-                .lock()
-                .map_err(|_| anyhow::anyhow!("processing state poisoned"))?;
+            let live = self.state.live.lock_checked("processing state")?;
             live.owner.clone().filter(|_| live.quiesced)
         };
         match quiesced {
@@ -618,8 +601,7 @@ impl ProcessingBinding {
             let owner = self
                 .state
                 .live
-                .lock()
-                .map_err(|_| anyhow::anyhow!("processing state poisoned"))?
+                .lock_checked("processing state")?
                 .owner
                 .clone()
                 .context("missing scheduling transaction owner")?;
@@ -635,11 +617,7 @@ impl ProcessingBinding {
     async fn acquire(&mut self, activate: bool) -> anyhow::Result<()> {
         let progress_call = self.progress_call()?;
         {
-            let mut live = self
-                .state
-                .live
-                .lock()
-                .map_err(|_| anyhow::anyhow!("processing state poisoned"))?;
+            let mut live = self.state.live.lock_checked("processing state")?;
             if live.active || live.prepared {
                 anyhow::ensure!(
                     activate || !live.active,
@@ -684,11 +662,7 @@ impl ProcessingBinding {
         let result = opening.as_mut().expect("opening retained").await;
         *opening = None;
         let owner = Arc::new(Transaction::for_processing(result?));
-        let mut live = self
-            .state
-            .live
-            .lock()
-            .map_err(|_| anyhow::anyhow!("processing state poisoned"))?;
+        let mut live = self.state.live.lock_checked("processing state")?;
         live.cancel = CancellationToken::new();
         live.runtime = self.runtime.clone();
         live.owner = Some(owner.clone());
@@ -715,11 +689,7 @@ impl ProcessingBinding {
         let cleanup_call = self.cleanup_call()?;
         self.suspend_progress()?;
         let owner = {
-            let mut live = self
-                .state
-                .live
-                .lock()
-                .map_err(|_| anyhow::anyhow!("processing state poisoned"))?;
+            let mut live = self.state.live.lock_checked("processing state")?;
             live.active = false;
             live.prepared = false;
             live.cancel.cancel();
@@ -730,8 +700,7 @@ impl ProcessingBinding {
             if self
                 .state
                 .live
-                .lock()
-                .map_err(|_| anyhow::anyhow!("processing state poisoned"))?
+                .lock_checked("processing state")?
                 .outstanding
                 == 0
             {
@@ -749,11 +718,7 @@ impl ProcessingBinding {
                 let result = pending.await;
                 *opening = None;
                 let owner = Arc::new(Transaction::for_processing(result?));
-                self.state
-                    .live
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("processing state poisoned"))?
-                    .owner = Some(owner.clone());
+                self.state.live.lock_checked("processing state")?.owner = Some(owner.clone());
                 Some(owner)
             }
             (None, None) => None,
@@ -762,11 +727,7 @@ impl ProcessingBinding {
             if self.volatile_processing && !owner.recovery_required() {
                 owner.quiesce().await?;
                 {
-                    let mut live = self
-                        .state
-                        .live
-                        .lock()
-                        .map_err(|_| anyhow::anyhow!("processing state poisoned"))?;
+                    let mut live = self.state.live.lock_checked("processing state")?;
                     live.prepared = true;
                     live.quiesced = true;
                 }
@@ -781,11 +742,7 @@ impl ProcessingBinding {
                 return Ok(());
             }
             owner.shutdown().await?;
-            self.state
-                .live
-                .lock()
-                .map_err(|_| anyhow::anyhow!("processing state poisoned"))?
-                .owner = None;
+            self.state.live.lock_checked("processing state")?.owner = None;
         }
         if let Some(progress) = &self.state.progress {
             progress.discard_volatile_state().await?;
@@ -816,11 +773,7 @@ impl Drop for ProcessingBinding {
             log::error!("committed progress retirement failed: {error:#}");
         }
         let (owner, quiesced) = {
-            let mut live = self
-                .state
-                .live
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
+            let mut live = self.state.live.lock_recover();
             live.active = false;
             live.cancel.cancel();
             (live.owner.take(), live.quiesced && live.outstanding == 0)
@@ -862,13 +815,7 @@ impl Drop for ProcessingBinding {
                 if let Some(owner) = owner {
                     loop {
                         let settled = state.settled.notified();
-                        if state
-                            .live
-                            .lock()
-                            .unwrap_or_else(|error| error.into_inner())
-                            .outstanding
-                            == 0
-                        {
+                        if state.live.lock_recover().outstanding == 0 {
                             break;
                         }
                         settled.await;
@@ -888,11 +835,7 @@ impl Drop for ProcessingBinding {
 struct OperationGuard(Arc<State>);
 impl Drop for OperationGuard {
     fn drop(&mut self) {
-        let mut live = self
-            .0
-            .live
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut live = self.0.live.lock_recover();
         live.outstanding -= 1;
         drop(live);
         self.0.settled.notify_one();
@@ -995,8 +938,8 @@ unsafe extern "C" fn run(
         let (owner, cancel, runtime) = {
             let mut live = state
                 .live
-                .lock()
-                .map_err(|_| Failure::failed("processing state poisoned"))?;
+                .lock_checked("processing state")
+                .map_err(|poisoned| Failure::failed(poisoned.to_string()))?;
             if !live.active {
                 return Err(Failure::closed());
             }

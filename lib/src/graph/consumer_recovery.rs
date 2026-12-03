@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use drasi_contracts::sync::RwLockExt;
 use std::{
     collections::HashMap,
     sync::{
@@ -503,10 +504,7 @@ impl ConsumerRecoveryDecision {
 fn read_cursor(
     cursor: &RwLock<Option<ConsumerCheckpoint>>,
 ) -> anyhow::Result<Option<ConsumerCheckpoint>> {
-    Ok(cursor
-        .read()
-        .map_err(|_| anyhow::anyhow!("consumer replay cursor poisoned"))?
-        .clone())
+    Ok(cursor.read_checked("consumer replay cursor")?.clone())
 }
 
 struct ReplayWakeup {
@@ -929,10 +927,7 @@ impl QueryReplayTransformer {
         if current.identity != head.identity || current.generation != head.generation {
             return Err(QueryIdentityError::Mismatch.into());
         }
-        *self
-            .cursor
-            .write()
-            .map_err(|_| anyhow::anyhow!("consumer replay cursor poisoned"))? = Some(next);
+        *self.cursor.write_checked("consumer replay cursor")? = Some(next);
         self.pending.store(false, Ordering::Release);
         Ok(())
     }
@@ -947,10 +942,7 @@ impl Component for QueryReplayTransformer {
         &self.descriptor
     }
     async fn start(&mut self, _context: &super::StartContext) -> anyhow::Result<()> {
-        *self
-            .cursor
-            .write()
-            .map_err(|_| anyhow::anyhow!("consumer replay cursor poisoned"))? = None;
+        *self.cursor.write_checked("consumer replay cursor")? = None;
         self.pending.store(true, Ordering::Release);
         Ok(())
     }

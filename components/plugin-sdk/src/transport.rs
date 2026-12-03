@@ -4,6 +4,7 @@
 //! Ownership helpers shared as source code, never as Rust objects across a cdylib.
 //! Unsafe entry points require valid pointers obeying the ABI ownership contract.
 
+use drasi_contracts::sync::MutexExt;
 use std::{
     ffi::c_void,
     future::Future,
@@ -761,11 +762,7 @@ unsafe extern "C" fn wake_host(context: *mut c_void) {
         if context.closed.load(Ordering::Acquire) {
             return;
         }
-        let waker = context
-            .waker
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let waker = context.waker.lock_recover().clone();
         if let Some(waker) = waker {
             waker.wake();
         }
@@ -838,8 +835,8 @@ impl OperationCancellation {
             return Ok(());
         };
         let _call = calls
-            .lock()
-            .map_err(|_| Failure::protocol("operation call lock is poisoned"))?;
+            .lock_checked("operation call")
+            .map_err(|poisoned| Failure::protocol(poisoned.to_string()))?;
         let Some(active) = self.active.upgrade() else {
             return Ok(());
         };
@@ -856,7 +853,7 @@ impl Future for OperationFuture {
         if self.done {
             return Poll::Ready(Err(Failure::protocol("future polled after completion")));
         }
-        *self.wake.waker.lock().unwrap_or_else(|e| e.into_inner()) = Some(cx.waker().clone());
+        *self.wake.waker.lock_recover() = Some(cx.waker().clone());
         let wake = WakeContext::table(&self.wake);
         let calls = self.calls.clone();
         let _call = match calls.lock() {
@@ -891,11 +888,7 @@ impl Drop for OperationFuture {
         });
         self.active.store(false, Ordering::Release);
         self.wake.closed.store(true, Ordering::Release);
-        self.wake
-            .waker
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
+        self.wake.waker.lock_recover().take();
         let table = unsafe { &*self.handle.vtable };
         if !self.done {
             let _ = unsafe { take_status(table.cancel.expect("validated")(self.handle.state)) };

@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::{Result, TelemetryError};
+use crate::sync::{MutexExt, RwLockExt};
 use std::{
     cell::Cell,
     sync::{
@@ -27,17 +28,13 @@ pub(super) trait TelemetryRetirement: std::fmt::Debug + Send + Sync {
 
 impl Lifetime {
     fn revoke(&self, retire: impl FnOnce()) -> Result<bool> {
-        let mut active = self.active.write().map_err(|_| TelemetryError::Poisoned)?;
+        let mut active = self.active.write_checked("telemetry active")?;
         if !*active {
             return Ok(false);
         }
         *active = false;
-        let listeners = std::mem::take(
-            &mut *self
-                .retirements
-                .lock()
-                .map_err(|_| TelemetryError::Poisoned)?,
-        );
+        let listeners =
+            std::mem::take(&mut *self.retirements.lock_checked("telemetry retirements")?);
         for listener in listeners
             .into_iter()
             .filter_map(|listener| listener.upgrade())
@@ -68,7 +65,7 @@ impl Default for TelemetryLifetime {
 
 impl TelemetryLifetime {
     pub fn with_active<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
-        let active = self.0.active.read().map_err(|_| TelemetryError::Poisoned)?;
+        let active = self.0.active.read_checked("telemetry active")?;
         if !*active {
             return Err(TelemetryError::Retired);
         }
@@ -77,7 +74,7 @@ impl TelemetryLifetime {
     }
 
     pub fn is_active(&self) -> Result<bool> {
-        Ok(*self.0.active.read().map_err(|_| TelemetryError::Poisoned)?)
+        Ok(*self.0.active.read_checked("telemetry active")?)
     }
 
     pub fn child(&self) -> Result<Self> {
@@ -93,11 +90,7 @@ impl TelemetryLifetime {
     }
 
     pub(super) fn on_retire(&self, listener: Weak<dyn TelemetryRetirement>) -> Result<()> {
-        let mut listeners = self
-            .0
-            .retirements
-            .lock()
-            .map_err(|_| TelemetryError::Poisoned)?;
+        let mut listeners = self.0.retirements.lock_checked("telemetry retirements")?;
         listeners.retain(|listener| listener.strong_count() != 0);
         if listeners.len() >= 16_384 {
             return Err(TelemetryError::Capacity("telemetry retirement listeners"));

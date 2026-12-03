@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use drasi_contracts::sync::MutexExt;
 use std::{
     collections::BTreeMap,
     io::{Read, Write},
@@ -153,7 +154,7 @@ impl Drop for Owner {
             std::thread::sleep(Duration::from_millis(10));
         }
         if self.shared.finished.load(Ordering::Acquire) {
-            if let Some(thread) = self.thread.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            if let Some(thread) = self.thread.lock_recover().take() {
                 let _ = thread.join();
             }
         }
@@ -169,12 +170,7 @@ impl ChildSupervisor {
     }
 
     pub(crate) fn retain_parent_lease<T: Send + Sync + 'static>(&self, lease: Arc<T>) {
-        self.0
-            .shared
-            .leases
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(lease);
+        self.0.shared.leases.lock_recover().push(lease);
     }
 
     /// The executable is a host-selected capability, not a manifest-supplied
@@ -230,8 +226,7 @@ impl ChildSupervisor {
         self.0
             .shared
             .observations
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .lock_recover()
             .values()
             .cloned()
             .collect()
@@ -345,13 +340,7 @@ impl ChildSupervisor {
         while !self.0.shared.finished.load(Ordering::Acquire) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        if let Some(thread) = self
-            .0
-            .thread
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-        {
+        if let Some(thread) = self.0.thread.lock_recover().take() {
             thread
                 .join()
                 .map_err(|_| anyhow::anyhow!("child owner thread failed"))?;
@@ -398,14 +387,10 @@ impl Worker {
             }
             for slot in self.slots.values_mut() {
                 Self::poll_slot(&self.budget, slot);
-                self.shared
-                    .observations
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .insert(
-                        slot.observed.borrow().component.clone(),
-                        slot.observed.borrow().clone(),
-                    );
+                self.shared.observations.lock_recover().insert(
+                    slot.observed.borrow().component.clone(),
+                    slot.observed.borrow().clone(),
+                );
             }
             if closing {
                 if self.slots.values().all(|slot| slot.process.is_none()) {
