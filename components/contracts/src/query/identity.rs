@@ -21,6 +21,8 @@ use crate::{ChangeEnvelope, ComponentId, ContextEntry, ContextValue, ContractErr
 
 const IDENTITY: &str = "drasi.query-recovery-identity.v1";
 
+/// The recovery identity of a query's output.
+///
 /// The construction/instance scope, logical graph/query identity and configuration,
 /// plus the volatile publication lifetime. Persistent queries omit the incarnation
 /// and keep their identity when the same scoped configuration and stores reopen.
@@ -43,16 +45,22 @@ fn required_incarnation<'de, D: serde::Deserializer<'de>>(
     Option::<uuid::Uuid>::deserialize(deserializer)
 }
 
+/// A query output's recovery identity is missing, invalid or different.
 #[derive(Debug, thiserror::Error)]
 pub enum QueryIdentityError {
+    /// The output carries no recovery identity.
     #[error("query output omitted its producer recovery identity")]
     Missing,
+    /// The recovery identity is invalid.
     #[error("invalid query producer recovery identity: {0}")]
     Invalid(String),
+    /// The recovery identity record has an unsupported version.
     #[error("unsupported query producer identity version {0}")]
     UnsupportedVersion(u32),
+    /// The output belongs to a different recovery identity.
     #[error("query output belongs to a different producer recovery identity")]
     Mismatch,
+    /// An envelope broke its contract.
     #[error(transparent)]
     Contract(#[from] ContractError),
 }
@@ -65,7 +73,12 @@ struct IdentityRecord {
 }
 
 impl QueryRecoveryIdentity {
-    /// Use the actual producer's lifetime for query recovery identity.
+    /// Returns the recovery identity of a query's actual producer and
+    /// configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QueryIdentityError`] for an invalid producer identity.
     pub fn for_producer(
         producer: &crate::GraphProducerIdentity,
         configuration_hash: u64,
@@ -79,6 +92,12 @@ impl QueryRecoveryIdentity {
         .with_construction_scope(producer.construction_scope())
     }
 
+    /// Returns a validated identity whose construction scope is the graph.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QueryIdentityError`] for an invalid identifier or a nil
+    /// incarnation.
     pub fn try_new(
         graph_id: impl Into<String>,
         query_id: ComponentId,
@@ -97,34 +116,52 @@ impl QueryRecoveryIdentity {
         Ok(identity)
     }
 
+    /// Returns the logical graph.
     pub fn graph_id(&self) -> &str {
         &self.graph_id
     }
 
+    /// Returns the construction scope.
     pub fn construction_scope(&self) -> &str {
         &self.construction_scope
     }
 
+    /// Returns the identity with another construction scope.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QueryIdentityError::Invalid`] for an invalid scope.
     pub fn with_construction_scope(mut self, scope: &str) -> Result<Self, QueryIdentityError> {
         self.construction_scope = scope.to_owned();
         self.validate()?;
         Ok(self)
     }
 
+    /// Returns the query.
     pub fn query_id(&self) -> &ComponentId {
         &self.query_id
     }
 
+    /// Returns the hash of the query's configuration.
     pub fn configuration_hash(&self) -> u64 {
         self.configuration_hash
     }
 
+    /// Returns the volatile incarnation; `None` for a persistent query.
     pub fn incarnation(&self) -> Option<uuid::Uuid> {
         self.incarnation
     }
 
-    /// Publish through the same output identity contract as any other producer.
-    /// Persistent reconstruction keeps the epoch; a reset generation changes it.
+    /// Returns the producer identity of the query's output stream at a reset
+    /// generation.
+    ///
+    /// Publishes through the same output identity contract as any other
+    /// producer: persistent reconstruction keeps the epoch, a new reset
+    /// generation changes it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid identity.
     pub fn output_producer(
         &self,
         stream: crate::StreamId,
@@ -151,6 +188,12 @@ impl QueryRecoveryIdentity {
         )
     }
 
+    /// Checks the identifiers and incarnation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QueryIdentityError`] for an invalid identifier or a nil
+    /// incarnation.
     pub fn validate(&self) -> Result<(), QueryIdentityError> {
         crate::data::validate_identifier("query construction scope", &self.construction_scope)?;
         crate::data::validate_identifier("graph", &self.graph_id)?;
@@ -163,6 +206,12 @@ impl QueryRecoveryIdentity {
         Ok(())
     }
 
+    /// Adds this identity to an envelope's annotations, contributed by
+    /// `component`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QueryIdentityError`] for an invalid identity or annotation.
     pub fn annotate(
         &self,
         envelope: &mut ChangeEnvelope,
@@ -182,10 +231,24 @@ impl QueryRecoveryIdentity {
         Ok(())
     }
 
+    /// Reads the identity an envelope carries.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QueryIdentityError::Missing`] when it carries none, or another
+    /// [`QueryIdentityError`] for an invalid record.
     pub fn from_envelope(envelope: &ChangeEnvelope) -> Result<Self, QueryIdentityError> {
         Self::optional_from_envelope(envelope)?.ok_or(QueryIdentityError::Missing)
     }
 
+    /// Reads the identity of a query's own output, which the query itself
+    /// contributed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QueryIdentityError::Missing`] when the query contributed none,
+    /// [`QueryIdentityError::Mismatch`] when another component did, or another
+    /// [`QueryIdentityError`] for an invalid record.
     pub fn from_query_output(envelope: &ChangeEnvelope) -> Result<Self, QueryIdentityError> {
         let identity = Self::from_envelope(envelope)?;
         let immediate = envelope
@@ -200,6 +263,11 @@ impl QueryRecoveryIdentity {
         Ok(identity)
     }
 
+    /// Reads the identity an envelope carries, if any.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QueryIdentityError`] for an invalid or unsupported record.
     pub fn optional_from_envelope(
         envelope: &ChangeEnvelope,
     ) -> Result<Option<Self>, QueryIdentityError> {

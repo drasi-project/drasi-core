@@ -28,8 +28,11 @@ use crate::{
 /// Control kind used where a bootstrap request crosses a boundary without a
 /// typed notification variant.
 pub const BOOTSTRAP_REQUEST: &str = "bootstrap/request";
+/// Control kind of the marker that begins a session reply.
 pub const BOOTSTRAP_BEGIN: &str = "bootstrap/begin";
+/// Control kind of a snapshot record within a session reply.
 pub const BOOTSTRAP_RECORD: &str = "bootstrap/record";
+/// Control kind of provider state the consumer must retain.
 pub const BOOTSTRAP_STATE: &str = "bootstrap/state";
 const OUTPUT_REPLAY: &str = "bootstrap/output-replay";
 const OUTPUT_COMPLETE: &str = "bootstrap/output-complete";
@@ -42,7 +45,9 @@ pub const BOOTSTRAP_INPUT_PORT: &str = "bootstrap";
 
 /// The conventional bootstrap output port of a source, query or provider.
 pub const BOOTSTRAP_OUTPUT_PORT: &str = "snapshot";
+/// Control kind of a session's successful completion.
 pub const BOOTSTRAP_COMPLETE: &str = "bootstrap/complete";
+/// Control kind of a session's failure.
 pub const BOOTSTRAP_FAILED: &str = "bootstrap/failed";
 
 /// Maximum handover watermarks reported by one session.
@@ -62,14 +67,17 @@ pub const MAX_BOOTSTRAP_COMPLETION_BYTES: usize = MAX_BOOTSTRAP_STATE_BYTES
 pub struct BootstrapSessionId(uuid::Uuid);
 
 impl BootstrapSessionId {
+    /// Returns a new random session identity.
     pub fn new() -> Self {
         Self(uuid::Uuid::new_v4())
     }
 
+    /// Returns the session identity of a UUID.
     pub const fn from_uuid(value: uuid::Uuid) -> Self {
         Self(value)
     }
 
+    /// Returns the session identity's UUID.
     pub const fn as_uuid(&self) -> &uuid::Uuid {
         &self.0
     }
@@ -110,22 +118,35 @@ impl std::fmt::Display for BootstrapSessionId {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BootstrapRequest {
+    /// The session the request opens.
     pub session: BootstrapSessionId,
+    /// The consumer the reply travels to.
     pub consumer: ComponentId,
+    /// The consumer's bootstrap input port.
     pub input_port: PortId,
+    /// The producer's bootstrap output port.
     pub output_port: PortId,
+    /// Whether the consumer retains its bootstrap outcome durably.
     #[serde(default)]
     pub persistent: bool,
+    /// The completion state this producer returned to the consumer earlier, if
+    /// any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<Bytes>,
+    /// The component whose bootstrap the request serves; `None` means
+    /// `consumer`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<ComponentId>,
+    /// Whether a persistent consumer that already completed its bootstrap is
+    /// restarting.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub resume: bool,
-    /// Read retained output strictly after the consumer's committed logical
-    /// cursor. Distinct from restoring an opaque provider/connector handover.
+    /// The consumer's committed logical cursor; the producer replays retained
+    /// output strictly after it. Distinct from restoring an opaque
+    /// provider/connector handover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replay_after: Option<Box<OutputCursor>>,
+    /// The labels the origin reads; `None` does not restrict the snapshot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub labels: Option<BootstrapLabels>,
     /// A returning persistent subscriber's catch-up request: every change of
@@ -146,6 +167,7 @@ pub struct BootstrapRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SourceCatchUp {
+    /// The source to catch up with.
     pub source: ComponentId,
     /// The subscriber's saved logical sequence for `source`.
     pub sequence: u64,
@@ -155,6 +177,7 @@ pub struct SourceCatchUp {
 }
 
 impl SourceCatchUp {
+    /// Returns a catch-up request after a subscriber's saved checkpoint.
     pub fn new(
         source: ComponentId,
         checkpoint: &drasi_core_types::interface::SourceCheckpoint,
@@ -166,11 +189,17 @@ impl SourceCatchUp {
         }
     }
 
-    /// The saved checkpoint this request catches up after.
+    /// Returns the saved checkpoint this request catches up after.
     pub fn checkpoint(&self) -> drasi_core_types::interface::SourceCheckpoint {
         drasi_core_types::interface::SourceCheckpoint::new(self.sequence, self.position.clone())
     }
 
+    /// Checks the request's bounds.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a position longer than
+    /// [`MAX_SOURCE_POSITION_BYTES`](crate::MAX_SOURCE_POSITION_BYTES).
     pub fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.position
@@ -200,6 +229,13 @@ pub enum CatchUpFailure {
 }
 
 impl BootstrapRequest {
+    /// Checks that the request's options are consistent and within bounds.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a resume without persistent state, a catch-up or
+    /// output replay combined with options it excludes, invalid labels, or state
+    /// outside 1..=[`MAX_BOOTSTRAP_STATE_BYTES`] bytes.
     pub fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
             !self.resume || (self.persistent && self.state.is_some()),
@@ -229,7 +265,7 @@ impl BootstrapRequest {
         validate_state(self.state.as_ref())
     }
 
-    /// The component whose bootstrap this request ultimately serves.
+    /// Returns the component whose bootstrap this request ultimately serves.
     pub fn origin(&self) -> &ComponentId {
         self.origin.as_ref().unwrap_or(&self.consumer)
     }
@@ -251,13 +287,20 @@ pub const MAX_BOOTSTRAP_LABEL_BYTES: usize = 1024;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BootstrapLabels {
+    /// The node labels.
     #[serde(default)]
     pub nodes: std::collections::BTreeSet<String>,
+    /// The relation labels.
     #[serde(default)]
     pub relations: std::collections::BTreeSet<String>,
 }
 
 impl BootstrapLabels {
+    /// Returns validated labels.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error as [`BootstrapLabels::validate`] does.
     pub fn new(
         nodes: impl IntoIterator<Item = impl Into<String>>,
         relations: impl IntoIterator<Item = impl Into<String>>,
@@ -270,6 +313,12 @@ impl BootstrapLabels {
         Ok(labels)
     }
 
+    /// Checks the label counts and lengths.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for more than [`MAX_BOOTSTRAP_LABELS`] labels of one kind
+    /// or a label outside 1..=[`MAX_BOOTSTRAP_LABEL_BYTES`] bytes.
     pub fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.nodes.len() <= MAX_BOOTSTRAP_LABELS
@@ -285,23 +334,23 @@ impl BootstrapLabels {
         Ok(())
     }
 
-    /// Whether an element with `label` is requested, as a node or relation.
+    /// Returns whether an element with `label` is requested, as a node or relation.
     pub fn requests(&self, label: &str) -> bool {
         self.nodes.contains(label) || self.relations.contains(label)
     }
 
-    /// Whether a node label is requested.
+    /// Returns whether a node label is requested.
     pub fn requests_node(&self, label: &str) -> bool {
         self.nodes.contains(label)
     }
 
-    /// Whether a relation label is requested.
+    /// Returns whether a relation label is requested.
     pub fn requests_relation(&self, label: &str) -> bool {
         self.relations.contains(label)
     }
 }
 
-/// Whether `labels` (the origin's request, `None` = unrestricted) selects an
+/// Returns whether `labels` (the origin's request, `None` = unrestricted) selects an
 /// element carrying `label`.
 pub fn labels_select(labels: Option<&BootstrapLabels>, label: &str) -> bool {
     labels.is_none_or(|labels| labels.requests(label))
@@ -318,26 +367,36 @@ fn validate_state(state: Option<&Bytes>) -> anyhow::Result<()> {
 /// One event of a bootstrap session reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BootstrapSessionEvent {
+    /// The reply begins.
     Begin,
+    /// A snapshot record.
     Record,
     /// An original retained envelope; restore its event-local control on receipt.
     Replay {
+        /// The envelope's original event-local control.
         control: Option<ControlMessage>,
     },
     /// The cut of an output snapshot, or the verified head of a replay.
     OutputComplete(OutputCursor),
+    /// An output replay failed with a typed recovery failure.
     ReplayFailed(BootstrapReplayError),
     /// Provider state the consumer must retain durably before it continues,
     /// such as a handover a restarted session resumes or releases. The
     /// consumer returns the latest state with its next request.
     State {
+        /// The provider state.
         state: Bytes,
     },
+    /// The session completed.
     Complete {
+        /// The source watermarks the snapshot reached.
         watermarks: Vec<BootstrapWatermark>,
+        /// The completion state the consumer returns with its next request.
         state: Option<Bytes>,
     },
+    /// The session failed.
     Failed {
+        /// Why it failed.
         reason: String,
     },
     /// A typed catch-up failure; see [`CatchUpFailure`].
@@ -348,18 +407,27 @@ pub enum BootstrapSessionEvent {
 /// Transport, provider and malformed-reply errors remain ordinary failures.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BootstrapReplayError {
+    /// The retained history no longer reaches the requested cursor.
     Gap {
+        /// The sequence the replay asked to start after.
         requested: u64,
+        /// The oldest retained sequence, if any.
         oldest: Option<u64>,
+        /// The latest committed sequence.
         latest: u64,
     },
+    /// The producer's epoch changed since the cursor.
     EpochChanged {
+        /// The epoch the cursor belongs to.
         requested: Box<GraphProducerIdentity>,
+        /// The producer's current epoch.
         current: Box<GraphProducerIdentity>,
     },
 }
 
 impl BootstrapReplayError {
+    /// Returns the typed replay failure an output read error means for a replay
+    /// after `after`, or `None` for an ordinary failure.
     pub fn from_read(error: &OutputReadError, after: &OutputCursor) -> Option<Self> {
         match error {
             OutputReadError::Gap {
@@ -408,7 +476,9 @@ impl From<BootstrapReplayError> for OutputReadError {
 /// A session event as attached to an envelope's event-local control.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BootstrapMarker {
+    /// The session.
     pub session: BootstrapSessionId,
+    /// The session event.
     pub event: BootstrapSessionEvent,
 }
 
@@ -435,10 +505,17 @@ struct Failure {
 }
 
 impl BootstrapMarker {
+    /// Returns a marker of a session event.
     pub fn new(session: BootstrapSessionId, event: BootstrapSessionEvent) -> Self {
         Self { session, event }
     }
 
+    /// Checks the event's bounds and identities.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for invalid producer identities, too many watermarks, or
+    /// state or a failure reason outside its bounds.
     pub fn validate(&self) -> anyhow::Result<()> {
         match &self.event {
             BootstrapSessionEvent::Begin | BootstrapSessionEvent::Record => Ok(()),
@@ -474,7 +551,7 @@ impl BootstrapMarker {
         }
     }
 
-    /// Encode as an event-local control message.
+    /// Encodes as an event-local control message.
     pub fn to_control(&self) -> anyhow::Result<ControlMessage> {
         self.validate()?;
         let session = Bytes::copy_from_slice(self.session.0.as_bytes());
@@ -526,7 +603,7 @@ impl BootstrapMarker {
         Ok(ControlMessage::try_new(kind, payload)?)
     }
 
-    /// Decode a bootstrap control message; `None` for any other control kind.
+    /// Decodes a bootstrap control message; `None` for any other control kind.
     pub fn from_control(control: &ControlMessage) -> anyhow::Result<Option<Self>> {
         let session = |payload: &Bytes| -> anyhow::Result<BootstrapSessionId> {
             Ok(BootstrapSessionId(uuid::Uuid::from_slice(payload)?))
@@ -600,7 +677,7 @@ impl BootstrapMarker {
         Ok(Some(marker))
     }
 
-    /// Read the bootstrap marker carried by an envelope, if any.
+    /// Reads the bootstrap marker carried by an envelope, if any.
     pub fn of(envelope: &ChangeEnvelope) -> anyhow::Result<Option<Self>> {
         envelope
             .system()
@@ -608,7 +685,7 @@ impl BootstrapMarker {
             .map_or(Ok(None), Self::from_control)
     }
 
-    /// A record-free envelope carrying a `begin`, `complete` or `failed` marker.
+    /// Returns a record-free envelope carrying a `begin`, `complete` or `failed` marker.
     pub fn envelope(
         &self,
         stream: StreamId,
@@ -657,7 +734,7 @@ impl BootstrapMarker {
         ))
     }
 
-    /// Remove the session tag from a delivered snapshot record.
+    /// Removes the session tag from a delivered snapshot record.
     pub fn untag_record(record: &ChangeEnvelope) -> ChangeEnvelope {
         ChangeEnvelope::new(
             record.id().clone(),
@@ -666,6 +743,12 @@ impl BootstrapMarker {
         )
     }
 
+    /// Tags a retained envelope as a replay record of the session, keeping its
+    /// original control in the marker.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the marker cannot be encoded as a control.
     pub fn tag_replay(
         session: BootstrapSessionId,
         retained: &ChangeEnvelope,
@@ -679,6 +762,8 @@ impl BootstrapMarker {
         Ok(retained.with_event_control(Some(marker.to_control()?)))
     }
 
+    /// Removes the session tag from a delivered replay record, restoring its
+    /// original control.
     pub fn untag_replay(
         record: &ChangeEnvelope,
         control: Option<ControlMessage>,

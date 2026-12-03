@@ -35,6 +35,7 @@ pub enum ProgressPersistence {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ComponentCapabilities {
+    /// Whether the component's progress state survives a restart.
     pub progress: ProgressPersistence,
     /// What the graph does with a reaction input that failed permanently. Only
     /// reactions act on it; other roles keep the default.
@@ -63,6 +64,7 @@ pub enum OutputIdentity {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ReplayAbility {
+    /// Not declared; satisfies no requirement.
     Undeclared,
     /// Nothing before the current position can be produced again.
     None,
@@ -86,8 +88,11 @@ pub struct OutputRelation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OutputDescription {
+    /// The producer identity the output carries.
     pub identity: OutputIdentity,
+    /// Whether the output can be replayed from a committed position.
     pub replay: ReplayAbility,
+    /// How the output relates to the component's other ports.
     pub relation: OutputRelation,
 }
 
@@ -104,6 +109,8 @@ pub enum InputDelivery {
 }
 
 impl InputDelivery {
+    /// Returns the delivery guarantee the input requires, or `None` for an unkeyed
+    /// input.
     pub fn guarantee(self) -> Option<DeliveryGuarantee> {
         match self {
             Self::Unkeyed => None,
@@ -126,6 +133,7 @@ impl From<DeliveryGuarantee> for InputDelivery {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InputDescription {
+    /// What the input requires of the producer identity it receives.
     pub delivery: InputDelivery,
 }
 
@@ -133,7 +141,9 @@ pub struct InputDescription {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PortDescription {
+    /// A data input.
     Input(InputDescription),
+    /// A data output.
     Output(OutputDescription),
     /// A bootstrap input: what initialization the component accepts there.
     BootstrapInput(BootstrapInputDescription),
@@ -148,11 +158,14 @@ pub enum PortDescription {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BootstrapProtocol {
+    /// The protocol's name.
     pub name: String,
+    /// The protocol's version.
     pub version: u32,
 }
 
 impl BootstrapProtocol {
+    /// Returns a protocol of a name and version.
     pub fn new(name: impl Into<String>, version: u32) -> Self {
         Self {
             name: name.into(),
@@ -209,7 +222,9 @@ pub enum ElementNamespace {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ElementIdentity {
+    /// The family-defined identity scheme.
     pub scheme: String,
+    /// The scheme's canonical description of the identified elements.
     pub binding: String,
 }
 
@@ -217,11 +232,13 @@ pub struct ElementIdentity {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BootstrapOutputDescription {
+    /// What the provider's sessions complete with.
     pub completion: BootstrapCompletionKind,
     /// The coordination protocol the provider requires of the source it
     /// serves; `None` for an unpaired provider.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pairing: Option<BootstrapProtocol>,
+    /// Whose element namespace the provider's records use.
     pub namespace: ElementNamespace,
     /// The element identities the provider produces, when they must equal
     /// the served source's.
@@ -230,6 +247,7 @@ pub struct BootstrapOutputDescription {
 }
 
 impl BootstrapOutputDescription {
+    /// A bootstrap output that declares nothing.
     pub const UNDECLARED: Self = Self {
         completion: BootstrapCompletionKind::Undeclared,
         pairing: None,
@@ -267,6 +285,8 @@ pub enum BootstrapAcceptance {
 }
 
 impl BootstrapAcceptance {
+    /// Returns whether an input with this acceptance accepts a provider that
+    /// completes with `completion`.
     pub fn accepts(self, completion: BootstrapCompletionKind) -> bool {
         use BootstrapCompletionKind::{OutputCut, Quiescent};
         matches!(
@@ -282,6 +302,7 @@ impl BootstrapAcceptance {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BootstrapInputDescription {
+    /// What initialization the input accepts.
     pub accepts: BootstrapAcceptance,
     /// The input belongs to a source that relays its consumers' sessions to
     /// the provider connected here, so the provider serves that source's
@@ -317,6 +338,7 @@ impl BootstrapInputDescription {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BootstrapCoordination {
+    /// The coordination protocol the source offers.
     pub protocol: BootstrapProtocol,
     /// Only a provider paired through `protocol` may be connected (the
     /// source admits no live data before its coordinated snapshot).
@@ -332,8 +354,11 @@ pub struct BootstrapCoordination {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ResourceDurability {
+    /// Not declared; satisfies no requirement.
     Undeclared,
+    /// The resource's data is lost on restart.
     Volatile,
+    /// The resource's data survives a restart.
     Durable,
 }
 
@@ -341,16 +366,20 @@ pub enum ResourceDurability {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ResourceCapabilities {
+    /// The resource's durability.
     pub durability: ResourceDurability,
 }
 
 impl ResourceCapabilities {
+    /// A resource that declares nothing.
     pub const UNDECLARED: Self = Self {
         durability: ResourceDurability::Undeclared,
     };
+    /// A volatile resource.
     pub const VOLATILE: Self = Self {
         durability: ResourceDurability::Volatile,
     };
+    /// A durable resource.
     pub const DURABLE: Self = Self {
         durability: ResourceDurability::Durable,
     };
@@ -360,7 +389,9 @@ impl ResourceCapabilities {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DurabilityRequirement {
+    /// Any resource, whatever its durability.
     Any,
+    /// Only durable resources.
     Durable,
 }
 
@@ -368,6 +399,7 @@ pub enum DurabilityRequirement {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DependencyRequirement {
+    /// The durability every bound resource must have.
     pub durability: DurabilityRequirement,
 }
 
@@ -385,6 +417,7 @@ pub type DependencyCapabilities = BTreeMap<String, Vec<ResourceCapabilities>>;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ComponentDescription {
+    /// Component-level capabilities.
     pub component: ComponentCapabilities,
     /// Whether connected data inputs initialize from their producers' current
     /// state. A factory declares the effective value from this configuration.
@@ -399,7 +432,9 @@ pub struct ComponentDescription {
     /// carry the live suffix, not an additional baseline from each producer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub local_seed: bool,
+    /// The declared facts of each port; an absent port is undeclared.
     pub ports: BTreeMap<PortId, PortDescription>,
+    /// The requirements on the resources of each named dependency.
     pub dependencies: BTreeMap<String, DependencyRequirement>,
     /// A source's coordination offer to providers on its bootstrap input.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -417,7 +452,7 @@ pub struct ComponentDescription {
 }
 
 impl ComponentDescription {
-    /// A description that declares nothing: every fact is undeclared.
+    /// Returns a description that declares nothing: every fact is undeclared.
     pub fn undeclared() -> Self {
         Self {
             component: ComponentCapabilities {
@@ -435,6 +470,8 @@ impl ComponentDescription {
         }
     }
 
+    /// Returns a description with this progress persistence and every other fact
+    /// undeclared.
     pub fn new(progress: ProgressPersistence) -> Self {
         Self {
             component: ComponentCapabilities {
@@ -445,24 +482,26 @@ impl ComponentDescription {
         }
     }
 
-    /// Select current state or live-only delivery for this configuration.
+    /// Declares whether data inputs start from current state or receive live
+    /// changes only.
     pub fn with_upstream_initial_state(mut self, enabled: bool) -> Self {
         self.upstream_initial_state = Some(enabled);
         self
     }
 
+    /// Declares that state-bearing inputs must share one consistent cut.
     pub fn with_shared_input_cut(mut self) -> Self {
         self.requires_shared_input_cut = true;
         self
     }
 
-    /// Declare what the graph does with a reaction input that failed permanently.
+    /// Declares what the graph does with a reaction input that failed permanently.
     pub fn with_permanent_failure(mut self, policy: crate::PermanentFailurePolicy) -> Self {
         self.component.on_permanent_failure = policy;
         self
     }
 
-    /// Declare `description` on every data output port of `descriptor`.
+    /// Declares `description` on every data output port of `descriptor`.
     pub fn with_outputs(
         mut self,
         descriptor: &ComponentDescriptor,
@@ -477,7 +516,7 @@ impl ComponentDescription {
         self
     }
 
-    /// Declare `delivery` on every data input port of `descriptor`.
+    /// Declares `delivery` on every data input port of `descriptor`.
     pub fn with_inputs(
         mut self,
         descriptor: &ComponentDescriptor,
@@ -494,32 +533,32 @@ impl ComponentDescription {
         self
     }
 
-    /// Declare the source's coordination offer.
+    /// Declares the source's coordination offer.
     pub fn with_coordination(mut self, coordination: BootstrapCoordination) -> Self {
         self.coordination = Some(coordination);
         self
     }
 
-    /// Declare that the producer re-reads its live stream when its port view
+    /// Declares that the producer re-reads its live stream when its port view
     /// moves backward (see [`Self::rereads`]).
     pub fn with_rereads(mut self) -> Self {
         self.rereads = true;
         self
     }
 
-    /// Declare how the source identifies its elements.
+    /// Declares how the source identifies its elements.
     pub fn with_element_identity(mut self, identity: ElementIdentity) -> Self {
         self.element_identity = Some(identity);
         self
     }
 
-    /// Declare the facts of one port.
+    /// Declares the facts of one port.
     pub fn with_port(mut self, port: PortId, description: PortDescription) -> Self {
         self.ports.insert(port, description);
         self
     }
 
-    /// Declare `input` on every bootstrap input and `output` on every
+    /// Declares `input` on every bootstrap input and `output` on every
     /// bootstrap output of `descriptor`.
     pub fn with_bootstrap_ports(
         mut self,
@@ -540,6 +579,7 @@ impl ComponentDescription {
         self
     }
 
+    /// Declares the requirement on the resources of a named dependency.
     pub fn with_dependency(
         mut self,
         name: impl Into<String>,
@@ -549,6 +589,7 @@ impl ComponentDescription {
         self
     }
 
+    /// Returns the declared facts of a data output (undeclared when absent).
     pub fn output(&self, port: &PortId) -> OutputDescription {
         match self.ports.get(port) {
             Some(PortDescription::Output(output)) => *output,
@@ -556,6 +597,7 @@ impl ComponentDescription {
         }
     }
 
+    /// Returns the declared requirements of a data input (unkeyed when absent).
     pub fn input(&self, port: &PortId) -> InputDescription {
         match self.ports.get(port) {
             Some(PortDescription::Input(input)) => *input,
@@ -565,7 +607,7 @@ impl ComponentDescription {
         }
     }
 
-    /// The declared facts of a bootstrap output (undeclared when absent).
+    /// Returns the declared facts of a bootstrap output (undeclared when absent).
     pub fn bootstrap_output(&self, port: &PortId) -> BootstrapOutputDescription {
         match self.ports.get(port) {
             Some(PortDescription::BootstrapOutput(output)) => output.clone(),
@@ -573,7 +615,7 @@ impl ComponentDescription {
         }
     }
 
-    /// The declared facts of a bootstrap input, if declared.
+    /// Returns the declared facts of a bootstrap input, if declared.
     pub fn bootstrap_input(&self, port: &PortId) -> Option<BootstrapInputDescription> {
         match self.ports.get(port) {
             Some(PortDescription::BootstrapInput(input)) => Some(*input),
@@ -581,7 +623,7 @@ impl ComponentDescription {
         }
     }
 
-    /// Whether any input keys delivery on producer identity.
+    /// Returns whether any input keys delivery on producer identity.
     pub fn has_keyed_inputs(&self) -> bool {
         self.ports.values().any(|port| {
             matches!(
@@ -593,8 +635,13 @@ impl ComponentDescription {
         })
     }
 
-    /// Structural and internal-consistency check against the descriptor the
-    /// description belongs to.
+    /// Checks the description against the descriptor it belongs to.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message for an unknown port, a description of the wrong
+    /// direction or kind, an inconsistent output, or a paired bootstrap output
+    /// that does not serve its source's namespace and complete durably.
     pub fn validate(&self, descriptor: &ComponentDescriptor) -> std::result::Result<(), String> {
         for (id, port) in &self.ports {
             let declared = descriptor
@@ -643,6 +690,7 @@ impl ComponentDescription {
 }
 
 impl OutputDescription {
+    /// An output that declares nothing.
     pub const UNDECLARED: Self = Self {
         identity: OutputIdentity::Undeclared,
         replay: ReplayAbility::Undeclared,
@@ -679,7 +727,7 @@ impl OutputDescription {
         },
     };
 
-    /// The durable or volatile origin output matching a resource durability.
+    /// Returns the origin output matching a resource durability.
     pub fn following(durability: ResourceDurability) -> Self {
         match durability {
             ResourceDurability::Durable => Self::DURABLE,
@@ -702,6 +750,8 @@ impl OutputDescription {
 }
 
 impl OutputRelation {
+    /// An origin output: it owns its progress boundary and is not published
+    /// atomically with other outputs.
     pub const ORIGIN: Self = Self {
         progress: crate::OutputProgress::Origin,
         atomic_with_outputs: false,
@@ -711,82 +761,122 @@ impl OutputRelation {
 /// Why two declarations cannot be connected.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Incompatibility {
+    /// The consumer requires a shared input cut the inputs cannot supply.
     #[error(
         "the consumer requires a shared input cut; independent input snapshots cannot guarantee it"
     )]
     SharedInputCutUnavailable,
+    /// The output cannot supply the initial state the input requests.
     #[error("the connected output cannot supply the requested initial state")]
     InitialStateUnavailable,
+    /// The output does not support the requested state transfer.
     #[error("the connected output does not support the requested state transfer")]
     StateTransferUnavailable,
+    /// The input keys delivery on a producer identity the output does not carry.
     #[error(
         "input requires {required:?} delivery keyed on producer identity, but the producer's \
          output identity is {identity:?}"
     )]
     ProducerIdentity {
+        /// The input's required guarantee.
         required: DeliveryGuarantee,
+        /// The output's declared identity.
         identity: OutputIdentity,
     },
     #[error(
         "input requires exactly-once delivery, but neither the producer (replay {replay:?}) \
          nor the pipe can replay"
     )]
-    Replay { replay: ReplayAbility },
+    /// The input requires exactly-once delivery, but neither the producer nor
+    /// the pipe can replay.
+    Replay {
+        /// The producer's replay ability.
+        replay: ReplayAbility,
+    },
+    /// A bound resource is less durable than its dependency requires.
     #[error(
         "dependency '{dependency}' requires {required:?} resources, but a bound resource \
          declares {declared:?}"
     )]
     ResourceDurability {
+        /// The dependency's name.
         dependency: String,
+        /// The dependency's requirement.
         required: DurabilityRequirement,
+        /// The resource's declared durability.
         declared: ResourceDurability,
     },
+    /// A paired provider is connected to a source that does not offer its
+    /// coordination protocol.
     #[error(
         "bootstrap provider requires source coordination {required}, but the connected \
          input offers {offered:?}"
     )]
     BootstrapPairing {
+        /// The protocol the provider requires.
         required: Box<BootstrapProtocol>,
+        /// The protocol the source offers, if any.
         offered: Option<Box<BootstrapProtocol>>,
     },
     #[error(
         "source requires a provider paired through {required}, but the connected provider is \
          unpaired"
     )]
-    BootstrapCoordinationRequired { required: Box<BootstrapProtocol> },
+    /// The source requires a paired provider, but the connected one is
+    /// unpaired.
+    BootstrapCoordinationRequired {
+        /// The protocol the source requires.
+        required: Box<BootstrapProtocol>,
+    },
+    /// A provider serving its source's namespace is not connected to a source's
+    /// bootstrap input.
     #[error(
         "bootstrap provider serves its source's element namespace and must be connected to a \
          source's bootstrap input"
     )]
     BootstrapNamespace,
+    /// The bootstrap input does not accept the provider's completion kind.
     #[error(
         "bootstrap input accepts {accepts:?} initialization, but the connected provider \
          completes {completion:?}"
     )]
     BootstrapCompletion {
+        /// What the input accepts.
         accepts: BootstrapAcceptance,
+        /// What the provider completes with.
         completion: BootstrapCompletionKind,
     },
+    /// The provider's element identities differ from the served source's.
     #[error(
         "bootstrap provider produces element identities {provided:?}, but the served source \
          declares {declared:?}"
     )]
     BootstrapIdentity {
+        /// The provider's element identity.
         provided: Box<ElementIdentity>,
+        /// The source's declared element identity, if any.
         declared: Option<Box<ElementIdentity>>,
     },
+    /// An instance's description differs from its factory's declaration.
     #[error("instance description differs from its factory's declaration")]
     InstanceDescription,
+    /// A subscriber keeps its progress, but its producer can neither re-read nor
+    /// catch it up.
     #[error(
         "the subscriber keeps its progress, but its producer can neither re-read its live \
          stream nor catch it up from history through this subscriber's bootstrap edge"
     )]
     CatchUpUnavailable,
+    /// The description is internally inconsistent.
     #[error("invalid component description: {0}")]
     InvalidDescription(String),
 }
 
-/// Check one edge: producer output × pipe × consumer input.
+/// Checks one edge: producer output × pipe × consumer input.
+///
+/// # Errors
+///
+/// Returns the [`Incompatibility`] that prevents the connection.
 pub fn check_edge(
     output: OutputDescription,
     pipe: &PipeCapabilities,
@@ -828,12 +918,16 @@ pub enum ServedNamespace<'a> {
     Source(&'a ComponentDescription),
 }
 
-/// Check one bootstrap edge: the provider's bootstrap output against the
+/// Checks one bootstrap edge: the provider's bootstrap output against the
 /// consumer's bootstrap input and coordination offer.
 ///
 /// A `Relayed` output must be resolved by the caller first (see
 /// [`relayed_completion`]); an unresolved relay is treated as undeclared. An
 /// undeclared input (`None`) accepts any completion but is no source relay.
+///
+/// # Errors
+///
+/// Returns the [`Incompatibility`] that prevents the connection.
 pub fn check_bootstrap_edge(
     output: &BootstrapOutputDescription,
     consumer: &ComponentDescription,
@@ -893,7 +987,7 @@ pub fn check_bootstrap_edge(
     }
 }
 
-/// The completion a relay's consumers observe, given the completions of the
+/// Returns the completion a relay's consumers observe, given the completions of the
 /// providers connected to the relay's bootstrap inputs: quiescent with none,
 /// otherwise the weakest guarantee among them (`Undeclared` dominates, then
 /// `Durable`, then `OutputCut`). An unresolved nested relay counts as undeclared.
@@ -911,9 +1005,15 @@ pub fn relayed_completion(
         })
 }
 
-/// Check one resource bound to a named dependency against the requirement
-/// the component declares for it. Dependencies without a declared
-/// requirement accept any resource.
+/// Checks one resource bound to a named dependency against the requirement
+/// the component declares for it.
+///
+/// Dependencies without a declared requirement accept any resource.
+///
+/// # Errors
+///
+/// Returns [`Incompatibility::ResourceDurability`] for a resource that is
+/// not durable enough.
 pub fn check_dependency(
     description: &ComponentDescription,
     dependency: &str,

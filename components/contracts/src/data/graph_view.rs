@@ -178,7 +178,7 @@ impl GraphChange {
         self.before_properties().map(properties_json).transpose()
     }
 
-    /// The operation name used on the wire and in template contexts.
+    /// Returns the operation name used on the wire and in template contexts.
     pub fn operation(&self) -> &'static str {
         match self.kind {
             GraphChangeKind::Add => "ADD",
@@ -196,7 +196,7 @@ impl GraphChange {
         }
     }
 
-    /// The canonical element identity: output-scoped namespace and opaque key,
+    /// Returns the canonical element identity: output-scoped namespace and opaque key,
     /// exactly as the record states them.
     pub fn identity_json(&self) -> Value {
         reference_json(&self.reference)
@@ -271,12 +271,12 @@ pub struct ChangeNotification {
 }
 
 impl ChangeNotification {
-    /// The configured route/display alias of the output.
+    /// Returns the configured route/display alias of the output.
     pub fn alias(&self) -> &str {
         &self.alias
     }
 
-    /// The actual component output that produced the data.
+    /// Returns the actual component output that produced the data.
     pub fn output(&self) -> &ReactionOutput {
         &self.binding
     }
@@ -290,12 +290,12 @@ impl ChangeNotification {
         })
     }
 
-    /// The producing stream's own sequence for the envelope.
+    /// Returns the producing stream's own sequence for the envelope.
     pub fn sequence(&self) -> u64 {
         self.sequence
     }
 
-    /// The envelope's event time, or else the element's own business time;
+    /// Returns the envelope's event time, or else the element's own business time;
     /// `None` when neither is stated.
     pub fn timestamp(&self) -> Option<DateTime<Utc>> {
         self.timestamp
@@ -307,7 +307,7 @@ impl ChangeNotification {
 
     // INVARIANT: a change is an object
     #[allow(clippy::unreachable)]
-    /// The default HTTP body and the template context: the change object plus
+    /// Returns the default HTTP body and the template context: the change object plus
     /// `output` (the alias with the real `component` and `port`), `sequence` and,
     /// when the envelope carries one, an RFC 3339 `timestamp` (event time, never
     /// derived from the element's business time or the sequence).
@@ -559,7 +559,7 @@ impl ReactionOutputs {
             .map(|(alias, binding)| (alias.as_str(), binding))
     }
 
-    /// The configured output whose stream carried an input.
+    /// Returns the configured output whose stream carried an input.
     pub fn output_for(&self, stream: &StreamId) -> Result<BoundOutput<'_>, GraphViewError> {
         self.0
             .iter()
@@ -607,7 +607,7 @@ impl GraphChangeBatch {
         })
     }
 
-    /// Reject anything that is not ordinary graph data: a different schema, an
+    /// Rejects anything that is not ordinary graph data: a different schema, an
     /// event-local scheduling control, or a query snapshot/progress recovery frame.
     pub fn check_envelope(envelope: &ChangeEnvelope) -> Result<(), GraphViewError> {
         crate::data::validate_schema(
@@ -624,7 +624,7 @@ impl GraphChangeBatch {
         Ok(())
     }
 
-    /// The notification for one operation of a checked envelope, for consumers
+    /// Returns the notification for one operation of a checked envelope, for consumers
     /// that deliver operations individually.
     pub fn operation_notification(
         envelope: &ChangeEnvelope,
@@ -644,7 +644,7 @@ impl GraphChangeBatch {
         &self.stream
     }
 
-    /// The producing stream's own sequence for this envelope.
+    /// Returns the producing stream's own sequence for this envelope.
     pub fn sequence(&self) -> u64 {
         self.sequence
     }
@@ -732,7 +732,7 @@ fn shape(image: &ElementImage) -> (Option<GraphElementKind>, Vec<String>, Option
 }
 
 impl GraphChange {
-    /// Decode one operation of a standard graph-change record set.
+    /// Decodes one operation of a standard graph-change record set.
     pub fn from_operation(operation: &ChangeOperation) -> Result<Self, GraphViewError> {
         change(operation)
     }

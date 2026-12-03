@@ -1,20 +1,32 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+//! The catalogue of Drasi spans and metrics: names, units, detail levels and
+//! labels.
+//!
 //! Catalogue eligibility does not imply that production instrumentation exists.
 
+/// The telemetry profile detail level an observation belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ObservationDetail {
+    /// Collected by every profile but `off`.
     Basic,
+    /// Collected by the `debug` profile.
     Debug,
+    /// Collected by the `persistence` profile.
     Persistence,
+    /// Collected only when explicitly enabled.
     Deferred,
 }
 
+/// The kind of a metric.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MetricKind {
+    /// A monotonic counter.
     Counter,
+    /// A value that goes up and down.
     Gauge,
+    /// A distribution of samples.
     Histogram,
 }
 
@@ -54,7 +66,7 @@ pub enum MetricUnit {
 }
 
 impl MetricUnit {
-    /// The unit as exporters write it: UCUM, with OpenTelemetry's annotated
+    /// Returns the unit as exporters write it: UCUM, with OpenTelemetry's annotated
     /// count units.
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -74,12 +86,12 @@ impl MetricUnit {
         }
     }
 
-    /// Whether the unit counts something (an annotated unit).
+    /// Returns whether the unit counts something (an annotated unit).
     pub const fn is_count(self) -> bool {
         !matches!(self, Self::One | Self::Seconds)
     }
 
-    /// The nearest `metrics` facade unit. The facade has no annotated units,
+    /// Returns the nearest `metrics` facade unit. The facade has no annotated units,
     /// so every count and `1` become [`metrics::Unit::Count`]; exporters that
     /// write units read [`Self::as_str`] from the registration instead.
     pub const fn facade_unit(self) -> metrics::Unit {
@@ -96,9 +108,13 @@ impl std::fmt::Display for MetricUnit {
     }
 }
 
+/// The labels every graph metric carries.
 pub const GRAPH_LABELS: &[&str] = &["instance_id", "graph_id"];
+/// The labels every component metric carries.
 pub const COMPONENT_LABELS: &[&str] =
     &["instance_id", "graph_id", "component_id", "component_kind"];
+/// Label names only the Host sets; plugin metrics and attributes may not use
+/// them.
 pub const RESERVED_LABELS: &[&str] = &[
     "instance_id",
     "graph_id",
@@ -115,12 +131,18 @@ pub const RESERVED_LABELS: &[&str] = &[
     "error_message",
 ];
 
+/// A catalogue span: its name, detail level, owner and boundary.
 #[derive(Debug)]
 pub struct SpanDefinition {
+    /// The span name.
     pub name: &'static str,
+    /// The detail level that collects it.
     pub detail: ObservationDetail,
+    /// The code that owns the span.
     pub owner: &'static str,
+    /// What the span measures.
     pub boundary: &'static str,
+    /// The span's fields beyond the shared identity and outcome fields.
     pub fields: &'static [&'static str],
 }
 
@@ -136,6 +158,8 @@ macro_rules! span {
     };
 }
 
+/// Every span Drasi defines.
+///
 /// `fields` lists only the fields beyond the shared component identity and
 /// outcome fields. Durations use local monotonic clocks.
 pub const SPANS: &[SpanDefinition] = &[
@@ -166,15 +190,24 @@ pub const SPANS: &[SpanDefinition] = &[
     span!("control.apply", Basic, "graph/library control boundary", "One control request to its declared response boundary, not component readiness", ["target_count"]),
 ];
 
+/// A catalogue metric: its name, kind, unit, detail level, labels and meaning.
 #[derive(Debug)]
 pub struct MetricDefinition {
+    /// The metric name.
     pub name: &'static str,
+    /// The metric kind.
     pub kind: MetricKind,
+    /// The metric unit.
     pub unit: MetricUnit,
+    /// The detail level that collects it.
     pub detail: ObservationDetail,
+    /// Whether it is a component metric (with component labels).
     pub component: bool,
+    /// The metric's labels beyond the identity labels.
     pub labels: &'static [&'static str],
+    /// The code that records the metric.
     pub owner: &'static str,
+    /// What the metric measures.
     pub semantics: &'static str,
 }
 
@@ -193,6 +226,8 @@ macro_rules! metric {
     };
 }
 
+/// Every metric Drasi defines.
+///
 /// Identity labels are appended by the host: a component metric names its own
 /// component only through `component_id`, and `<kind>_id` labels (`query_id`,
 /// `queue_id`) name another component or a queue. Generic and specialized
@@ -226,10 +261,12 @@ pub const METRICS: &[MetricDefinition] = &[
     metric!("drasi.pipeline.end_to_end.duration", Histogram, Seconds, Deferred, true, ["query_id", "phase"], "host handled-branch timing owner", "Explicit opt-in; successful fully handled query-output envelope per reaction from a valid live source origin; not graph-wide completion"),
 ];
 
+/// Returns the catalogue definition of a metric name.
 pub fn metric_definition(name: &str) -> Option<&'static MetricDefinition> {
     METRICS.iter().find(|definition| definition.name == name)
 }
 
+/// Returns whether `value` is an allowed value of the categorical label `key`.
 pub fn valid_category(key: &str, value: &str) -> bool {
     match key {
         "phase" => matches!(value, "bootstrap" | "steady"),

@@ -10,36 +10,43 @@ use drasi_core_types::models::SourceChange;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, sync::Arc};
 
-/// Control events from sources for query coordination
+/// A control event from a source, for query coordination.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum SourceControl {
-    /// Query subscription control event
+    /// A query subscription changed.
     Subscription {
+        /// The subscribing query.
         query_id: ComponentId,
         /// Platform query-container instance, not a component identity.
         query_instance_id: String,
+        /// The node labels the query reads.
         node_labels: Vec<String>,
+        /// The relation labels the query reads.
         rel_labels: Vec<String>,
+        /// Whether the subscription is added, changed or removed.
         operation: ControlOperation,
     },
-    /// Signal from FutureQueueSource that one or more future items are due.
+    /// One or more scheduled future evaluations are due.
     FuturesDue,
 }
 
-/// Control operation types
+/// How a query subscription changed.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum ControlOperation {
+    /// Added.
     Insert,
+    /// Changed.
     Update,
+    /// Removed.
     Delete,
 }
 
-/// Unified event envelope carrying both data changes and control messages
+/// A source event: a data change or a control event.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum SourceEvent {
-    /// Data change event from source
+    /// A data change.
     Change(SourceChange),
-    /// Control event for query coordination
+    /// A control event for query coordination.
     Control(SourceControl),
 }
 
@@ -50,16 +57,18 @@ pub enum SourceEvent {
 ///
 #[derive(Debug, Clone)]
 pub struct SourceEventWrapper {
+    /// The source that produced the event.
     pub source_id: ComponentId,
+    /// The change or control event.
     pub event: SourceEvent,
+    /// When the source produced the event.
     pub timestamp: chrono::DateTime<chrono::Utc>,
     /// Optional profiling metadata for performance tracking.
     pub profiling: Option<ProfilingMetadata>,
     /// Opaque source position bytes for stream resumption on restart.
     /// Only the source can interpret these bytes — the framework persists
-    /// them alongside the assigned sequence and returns them on restart via
-    /// `subscribe(resume_from: ...)`. `None` for volatile sources that don't
-    /// support replay.
+    /// them with the subscriber's progress and the source reads them back on
+    /// restart. `None` for volatile sources that don't support replay.
     pub source_position: Option<Bytes>,
     /// Source-local sequence used for watermarks, gap detection, and dedup.
     /// Live events must be dispatched in increasing sequence order, starting
@@ -68,7 +77,7 @@ pub struct SourceEventWrapper {
 }
 
 impl SourceEventWrapper {
-    /// Create an event with an explicit sequence and without profiling.
+    /// Returns an event with an explicit sequence and without profiling.
     pub fn new(
         source_id: ComponentId,
         event: SourceEvent,
@@ -85,7 +94,7 @@ impl SourceEventWrapper {
         }
     }
 
-    /// Create an event with an explicit sequence and profiling metadata.
+    /// Returns an event with an explicit sequence and profiling metadata.
     pub fn with_profiling(
         source_id: ComponentId,
         event: SourceEvent,
@@ -103,7 +112,7 @@ impl SourceEventWrapper {
         }
     }
 
-    /// Create an event with a required sequence and optional profiling metadata.
+    /// Returns an event with a required sequence and optional profiling metadata.
     pub fn with_sequence(
         source_id: ComponentId,
         event: SourceEvent,
@@ -117,14 +126,15 @@ impl SourceEventWrapper {
         }
     }
 
-    /// Attach the opaque source position bytes for stream resumption.
+    /// Returns the event with opaque source position bytes for stream
+    /// resumption.
     #[must_use]
     pub fn with_source_position(mut self, position: Bytes) -> Self {
         self.source_position = Some(position);
         self
     }
 
-    /// Set the opaque source position bytes for stream resumption in place.
+    /// Sets the opaque source position bytes for stream resumption in place.
     pub fn set_source_position(&mut self, position: Bytes) {
         self.source_position = Some(position);
     }
@@ -137,17 +147,22 @@ impl SourceEventWrapper {
 /// field reordering and easier to evolve with new fields.
 #[derive(Debug)]
 pub struct SourceEventParts {
+    /// The source that produced the event.
     pub source_id: ComponentId,
+    /// The change or control event.
     pub event: SourceEvent,
+    /// When the source produced the event.
     pub timestamp: chrono::DateTime<chrono::Utc>,
+    /// Profiling timestamps, if recorded.
     pub profiling: Option<ProfilingMetadata>,
+    /// The source-local sequence.
     pub sequence: u64,
+    /// The opaque source position, if any.
     pub source_position: Option<Bytes>,
 }
 
 impl SourceEventWrapper {
-    /// Consume this event and return its components as a named struct.
-    /// This enables zero-copy extraction when the event has sole ownership.
+    /// Returns the event's components as a named struct, consuming it.
     pub fn into_parts(self) -> SourceEventParts {
         SourceEventParts {
             source_id: self.source_id,
@@ -159,12 +174,12 @@ impl SourceEventWrapper {
         }
     }
 
-    /// Try to extract components from an `Arc<SourceEventWrapper>`.
-    /// Uses Arc::try_unwrap to avoid cloning when we have sole ownership.
-    /// Returns Ok with owned components if sole owner, Err with Arc back if shared.
+    /// Extracts the components of a shared event without cloning when this is
+    /// its only owner.
     ///
-    /// This enables zero-copy in Channel dispatch mode (single consumer per event)
-    /// while still working correctly in Broadcast mode (cloning required).
+    /// # Errors
+    ///
+    /// Returns the `Arc` back when the event is shared.
     pub fn try_unwrap_arc(arc_self: Arc<Self>) -> Result<SourceEventParts, Arc<Self>> {
         Arc::try_unwrap(arc_self).map(|event| event.into_parts())
     }
@@ -179,35 +194,52 @@ impl SourceEventWrapper {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type")]
 pub enum ResultDiff {
+    /// A row was added.
     #[serde(rename = "ADD")]
     Add {
+        /// The added row.
         data: serde_json::Value,
+        /// The row's identity.
         #[serde(default)]
         row_signature: u64,
     },
+    /// A row was removed.
     #[serde(rename = "DELETE")]
     Delete {
+        /// The removed row.
         data: serde_json::Value,
+        /// The row's identity.
         #[serde(default)]
         row_signature: u64,
     },
+    /// A row changed.
     #[serde(rename = "UPDATE")]
     Update {
+        /// The row after the change.
         data: serde_json::Value,
+        /// The row before the change.
         before: serde_json::Value,
+        /// The row after the change.
         after: serde_json::Value,
+        /// The grouping keys of an aggregated row, if any.
         #[serde(skip_serializing_if = "Option::is_none")]
         grouping_keys: Option<Vec<String>>,
+        /// The row's identity.
         #[serde(default)]
         row_signature: u64,
     },
+    /// An aggregated row changed.
     #[serde(rename = "aggregation")]
     Aggregation {
+        /// The aggregated row before the change, if it existed.
         before: Option<serde_json::Value>,
+        /// The aggregated row after the change.
         after: serde_json::Value,
+        /// The grouping key's identity.
         #[serde(default)]
         row_signature: u64,
     },
+    /// Nothing changed.
     #[serde(rename = "noop")]
     Noop,
 }
@@ -215,9 +247,10 @@ pub enum ResultDiff {
 /// Result emitted by a continuous query when data changes.
 ///
 /// Contains the diff (added, updated, deleted rows) plus metadata and
-/// optional profiling information. Dispatched to reactions via the priority queue.
+/// optional profiling information.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QueryResult {
+    /// The query that produced the result.
     pub query_id: ComponentId,
     /// Current graph-owned name, when attached by a host with name authority.
     #[serde(default)]
@@ -230,15 +263,18 @@ pub struct QueryResult {
     /// and the bootstrap APIs return it as `as_of_sequence`.
     #[serde(default)]
     pub sequence: u64,
+    /// When the result was produced.
     pub timestamp: chrono::DateTime<chrono::Utc>,
+    /// The row changes.
     pub results: Vec<ResultDiff>,
+    /// Additional named values attached to the result.
     pub metadata: HashMap<String, serde_json::Value>,
-    /// Optional profiling metadata for performance tracking
+    /// Optional profiling metadata for performance tracking.
     pub profiling: Option<ProfilingMetadata>,
 }
 
 impl QueryResult {
-    /// Create a new QueryResult without profiling
+    /// Creates a new QueryResult without profiling
     pub fn new(
         query_id: ComponentId,
         sequence: u64,
@@ -258,7 +294,7 @@ impl QueryResult {
         }
     }
 
-    /// Create a new QueryResult with profiling metadata
+    /// Creates a new QueryResult with profiling metadata
     pub fn with_profiling(
         query_id: ComponentId,
         sequence: u64,

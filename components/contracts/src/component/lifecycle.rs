@@ -80,7 +80,7 @@ pub struct LifecycleError {
 pub type LifecycleResult<T = ()> = Result<T, LifecycleError>;
 
 impl LifecycleError {
-    /// A failure with an explicit kind.
+    /// Returns a failure with an explicit kind.
     pub fn new(kind: FailureKind, source: impl Into<anyhow::Error>) -> Self {
         Self {
             kind,
@@ -88,17 +88,18 @@ impl LifecycleError {
         }
     }
 
-    /// A failure the host may retry on the same owner.
+    /// Returns a failure the host may retry on the same owner.
     pub fn retryable(source: impl Into<anyhow::Error>) -> Self {
         Self::new(FailureKind::Transient, source)
     }
 
-    /// A failure that is not retried automatically.
+    /// Returns a failure that is not retried automatically.
     pub fn terminal(source: impl Into<anyhow::Error>) -> Self {
         Self::new(FailureKind::Permanent, source)
     }
 
-    /// The component does not support this operation.
+    /// Returns an unsupported failure: the component does not support this
+    /// operation.
     pub fn unsupported(reason: impl fmt::Display) -> Self {
         Self::new(
             FailureKind::Unsupported,
@@ -106,7 +107,8 @@ impl LifecycleError {
         )
     }
 
-    /// The operation observed cancellation before completing.
+    /// Returns a cancelled failure: the operation observed cancellation
+    /// before completing.
     pub fn cancelled() -> Self {
         Self::new(
             FailureKind::Cancelled,
@@ -114,19 +116,23 @@ impl LifecycleError {
         )
     }
 
+    /// Returns the failure kind.
     pub fn kind(&self) -> FailureKind {
         self.kind
     }
 
+    /// Returns whether the failure kind is retried on the same owner (transient or
+    /// cancelled).
     pub fn is_retryable(&self) -> bool {
         self.kind.is_retryable()
     }
 
-    /// The underlying error chain.
+    /// Returns the underlying error chain.
     pub fn source_error(&self) -> &anyhow::Error {
         &self.source
     }
 
+    /// Returns the underlying error chain, consuming the error.
     pub fn into_source(self) -> anyhow::Error {
         self.source
     }
@@ -226,12 +232,13 @@ pub async fn run_within<T, E: From<Interrupted>>(
     }
 }
 
-/// A hook that has no work for this component.
+/// Returns the result of a hook that has no work for this component.
 pub fn nothing_to_do() -> LifecycleResult {
     Ok(())
 }
 
-/// A hook the component does not support. Never a silent no-op.
+/// Returns the result of a hook the component does not support; never a
+/// silent no-op.
 pub fn unsupported(reason: impl fmt::Display) -> LifecycleResult {
     Err(LifecycleError::unsupported(reason))
 }
@@ -248,6 +255,7 @@ pub struct OperationScope {
 }
 
 impl OperationScope {
+    /// Returns the scope of one lifecycle operation.
     pub fn new(
         operation_id: impl Into<Arc<str>>,
         component_id: impl Into<Arc<str>>,
@@ -269,11 +277,12 @@ impl OperationScope {
         &self.operation_id
     }
 
+    /// Returns the component the operation acts on.
     pub fn component_id(&self) -> &str {
         &self.component_id
     }
 
-    /// The host's construction generation for this object.
+    /// Returns the host's construction generation for this object.
     pub fn generation(&self) -> u64 {
         self.generation
     }
@@ -294,6 +303,7 @@ impl OperationScope {
         &self.cancellation
     }
 
+    /// Returns whether cancellation has been signalled.
     pub fn is_cancelled(&self) -> bool {
         self.cancellation.is_cancelled()
     }
@@ -347,10 +357,15 @@ impl From<UpdateBoundary> for ComponentUpdateMode {
 #[serde(rename_all = "camelCase", tag = "outcome", deny_unknown_fields)]
 pub enum Assessment {
     /// The change cannot be applied by this component.
-    Unsupported { reason: String },
+    Unsupported {
+        /// Why the change cannot be applied.
+        reason: String,
+    },
     /// The change is supported at `boundary` with the given data policy.
     Supported {
+        /// The boundary at which the change is applied.
         boundary: UpdateBoundary,
+        /// What happens to the component's data.
         data: ComponentUpdateData,
         /// Names the live facts the assessment relied on; re-checked at execution.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -359,6 +374,7 @@ pub enum Assessment {
 }
 
 impl Assessment {
+    /// Returns a supported assessment without a fingerprint.
     pub fn supported(boundary: UpdateBoundary, data: ComponentUpdateData) -> Self {
         Self::Supported {
             boundary,
@@ -367,13 +383,14 @@ impl Assessment {
         }
     }
 
+    /// Returns an unsupported assessment with a reason.
     pub fn unsupported(reason: impl fmt::Display) -> Self {
         Self::Unsupported {
             reason: reason.to_string(),
         }
     }
 
-    /// The equivalent stored update plan, when supported.
+    /// Returns the equivalent stored update plan, when supported.
     pub fn plan(&self) -> Option<ComponentUpdatePlan> {
         match self {
             Self::Supported { boundary, data, .. } => Some(ComponentUpdatePlan {
@@ -384,7 +401,7 @@ impl Assessment {
         }
     }
 
-    /// Whether this is the supported, data-preserving plan at `boundary`.
+    /// Returns whether this is the supported, data-preserving plan at `boundary`.
     pub fn preserves_at(&self, boundary: UpdateBoundary) -> bool {
         matches!(
             self,
@@ -393,6 +410,7 @@ impl Assessment {
         )
     }
 
+    /// Returns the fingerprint of the facts the assessment relied on, if any.
     pub fn fingerprint(&self) -> Option<&str> {
         match self {
             Self::Supported { fingerprint, .. } => fingerprint.as_deref(),
@@ -413,7 +431,9 @@ pub enum ApplyError {
     /// Nothing was mutated; the change now needs a different boundary, if any.
     #[error("update refused: {reason}")]
     Refused {
+        /// The boundary the change now requires, if any.
         now_requires: Option<UpdateBoundary>,
+        /// Why the update was refused.
         reason: String,
     },
     /// The object is unchanged.
@@ -431,6 +451,7 @@ impl From<anyhow::Error> for ApplyError {
 }
 
 impl ApplyError {
+    /// Returns whether the component cannot continue and must be disposed.
     pub fn damages_object(&self) -> bool {
         matches!(self, Self::Damaged(_))
     }

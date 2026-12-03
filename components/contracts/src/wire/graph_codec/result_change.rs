@@ -8,7 +8,7 @@ use crate::QueryRowKind;
 /// One non-`Noop` query result, borrowed from the evaluator's ordered output.
 ///
 /// This is the only interpretation of `QueryPartEvaluationContext` used by the
-/// graph result projector and the legacy typed query-result conversion. It
+/// graph result projector and the typed `QueryResult` conversion. It
 /// performs no encoding or I/O; `ordinal` is the result's position in the
 /// original slice, so skipped `Noop` entries leave gaps.
 #[derive(Debug, Clone, Copy)]

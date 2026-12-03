@@ -47,7 +47,7 @@ fn valid_epoch(epoch: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-/// Whether a destination cursor's stored epoch column is valid: empty for an
+/// Returns whether a destination cursor's stored epoch column is valid: empty for an
 /// exactly-once stream, otherwise a delivery epoch.
 pub fn valid_cursor_epoch(epoch: &str) -> bool {
     epoch.is_empty() || valid_epoch(epoch)
@@ -63,7 +63,7 @@ pub enum CursorEpoch {
     New,
 }
 
-/// The shared destination-cursor epoch rule. `stored` and `incoming` are the
+/// Returns the shared destination-cursor epoch rule. `stored` and `incoming` are the
 /// row's and the item's epochs, empty for exactly-once. An exactly-once item
 /// never matches an at-least-once row, nor the reverse.
 pub fn cursor_epoch(stored: &str, incoming: &str) -> Result<CursorEpoch, &'static str> {
@@ -171,7 +171,7 @@ pub struct DeliveryBatchIdentity {
 }
 
 impl DeliveryBatchIdentity {
-    /// Derive the same identity used by delivery progress without opening a
+    /// Derives the same identity used by delivery progress without opening a
     /// progress store or invoking a destination.
     pub fn for_input(
         scope: &DeliveryScope,
@@ -201,12 +201,12 @@ impl DeliveryBatchIdentity {
         )
     }
 
-    /// The volatile producer epoch; `None` for exactly-once batches.
+    /// Returns the volatile producer epoch; `None` for exactly-once batches.
     pub fn epoch(&self) -> Option<&str> {
         self.epoch.as_deref()
     }
 
-    /// The durable query producer's output generation, if any.
+    /// Returns the durable query producer's output generation, if any.
     pub fn generation(&self) -> Option<u64> {
         self.generation
     }
@@ -352,11 +352,11 @@ impl DeliveryPosition {
     pub fn operations(&self) -> usize {
         self.operations
     }
-    /// The volatile producer epoch; `None` for exactly-once delivery.
+    /// Returns the volatile producer epoch; `None` for exactly-once delivery.
     pub fn epoch(&self) -> Option<&str> {
         self.epoch.as_deref()
     }
-    /// The durable query producer's output generation, if any.
+    /// Returns the durable query producer's output generation, if any.
     pub fn generation(&self) -> Option<u64> {
         self.generation
     }
@@ -390,7 +390,7 @@ impl DeliveryPosition {
 /// [`crate::PermanentFailurePolicy`] to a permanent one.
 #[async_trait]
 pub trait DeliveryHandler: Send + Sync {
-    /// The handler's configured guarantee. Only an `AtLeastOnce` handler may
+    /// Returns the handler's configured guarantee. Only an `AtLeastOnce` handler may
     /// receive items carrying a volatile producer epoch.
     fn delivery_guarantee(&self) -> DeliveryGuarantee {
         DeliveryGuarantee::ExactlyOnce
@@ -448,7 +448,7 @@ impl DeliveryBatch {
         Self::assemble(scope, input, candidate)
     }
 
-    /// Derive a batch under the consumer's configured guarantee. Strict
+    /// Derives a batch under the consumer's configured guarantee. Strict
     /// derivation is always tried first; only its missing-progress rejection of
     /// an output with a volatile producer identity falls back to the
     /// at-least-once identity, and only for an `AtLeastOnce` consumer.

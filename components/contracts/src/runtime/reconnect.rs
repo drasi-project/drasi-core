@@ -52,13 +52,13 @@ pub const RECONNECT_INITIAL: Duration = Duration::from_millis(250);
 pub const RECONNECT_MAX: Duration = Duration::from_secs(30);
 
 impl BackoffPolicy {
-    /// The reconnect policy of the database sources (PostgreSQL, MySQL and
+    /// Returns the reconnect policy of the database sources (PostgreSQL, MySQL and
     /// SQL Server), bounded by their configured reconnect budget.
     pub fn reconnect(budget: Duration) -> Self {
         Self::with_budget(RECONNECT_INITIAL, RECONNECT_MAX, budget)
     }
 
-    /// A policy bounded only by `budget`, with the given delay ceilings.
+    /// Returns a policy bounded only by `budget`, with the given delay ceilings.
     pub fn with_budget(initial: Duration, max: Duration, budget: Duration) -> Self {
         Self {
             initial,
@@ -92,7 +92,7 @@ impl Backoff {
         self.attempt
     }
 
-    /// The delay before the next attempt, or `None` once the attempts or the
+    /// Returns the delay before the next attempt, or `None` once the attempts or the
     /// budget are spent. A delay that would end beyond the budget also ends
     /// the sequence.
     pub fn next_delay(&mut self) -> Option<Duration> {
@@ -141,7 +141,7 @@ impl Backoff {
     }
 }
 
-/// The delay before retry `attempt` (from 0) of an unbounded sequence: the
+/// Returns the delay before retry `attempt` (from 0) of an unbounded sequence: the
 /// jittered backoff under `initial * 2^attempt` (capped at `max`), raised to
 /// `requested` when the other side asked for a longer delay. A caller that
 /// bounds a requested delay caps it before passing it.
@@ -155,7 +155,7 @@ pub fn delay(
     jitter(ceiling).max(requested.unwrap_or_default())
 }
 
-/// A uniformly random duration in `[ceiling / 2, ceiling]` ("equal
+/// Returns a uniformly random duration in `[ceiling / 2, ceiling]` ("equal
 /// jitter"), so many components retrying against one recovering server
 /// spread out without ever retrying at once.
 pub fn jitter(ceiling: Duration) -> Duration {
@@ -177,11 +177,11 @@ pub enum ReconnectStatus {
 
 /// What a database source's worker provides to [`reconnect_loop`].
 pub trait Reconnect: Send {
-    /// The worker's pause gate. The loop acknowledges a Pause while it
+    /// Returns the worker's pause gate. The loop acknowledges a Pause while it
     /// waits and reopens nothing until Resume.
     fn pause_gate(&mut self) -> &mut PauseGate;
 
-    /// Whether a new connection may cure `error`: a transport failure
+    /// Returns whether a new connection may cure `error`: a transport failure
     /// ([`crate::is_transport_failure`]) or one of the database's own
     /// transient server errors, and never a [`crate::SourceFailure`].
     fn is_transient(&self, error: &anyhow::Error) -> bool;

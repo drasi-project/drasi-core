@@ -29,11 +29,14 @@ use crate::{
     Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
 pub struct OutputEndpoint {
+    /// The component.
     pub component: ComponentId,
+    /// The component's output port.
     pub port: PortId,
 }
 
 impl OutputEndpoint {
+    /// Returns the endpoint of a component's output port.
     pub fn new(component: ComponentId, port: PortId) -> Self {
         Self { component, port }
     }
@@ -49,8 +52,11 @@ impl OutputEndpoint {
 )]
 #[serde(deny_unknown_fields)]
 pub struct InputBinding {
+    /// The consumer's input port that receives the data.
     pub input_port: PortId,
+    /// The producer's output port.
     pub output: OutputEndpoint,
+    /// The stream the producer's output carries.
     pub stream: crate::StreamId,
 }
 
@@ -60,10 +66,14 @@ impl std::fmt::Display for OutputEndpoint {
     }
 }
 
+/// A read capability an output port can provide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum OutputCapability {
+    /// A coherent snapshot ([`SnapshotProvider`]).
     Snapshot,
+    /// Replay of committed history ([`ReplayProvider`]).
     Replay,
+    /// A snapshot followed by a live tail ([`SnapshotFollowProvider`]).
     SnapshotFollow,
 }
 
@@ -77,6 +87,7 @@ impl std::fmt::Display for OutputCapability {
     }
 }
 
+/// An output read that could not be answered.
 #[derive(Debug, thiserror::Error)]
 pub enum OutputReadError {
     /// The component is not currently able to give a coherent answer.
@@ -85,40 +96,51 @@ pub enum OutputReadError {
     /// Committed history after `requested` is no longer (or not yet) available.
     #[error("output history after {requested} is unavailable; oldest retained {oldest:?}, latest {latest}")]
     Gap {
+        /// The sequence the read asked to start after.
         requested: u64,
+        /// The oldest retained sequence, if any.
         oldest: Option<u64>,
+        /// The latest committed sequence.
         latest: u64,
     },
     /// The cursor belongs to another producer epoch than the current output.
     #[error("output epoch changed")]
     EpochChanged {
+        /// The epoch the cursor belongs to.
         requested: Box<GraphProducerIdentity>,
+        /// The output's current epoch.
         current: Box<GraphProducerIdentity>,
     },
     /// The provider's component generation or lifecycle ended, or it was replaced.
     #[error("output provider was retired")]
     Retired,
+    /// The snapshot-follow lease expired.
     #[error("output follow lease expired")]
     LeaseExpired,
     /// No such declared output port exists in the current publication.
     #[error("unknown output {0}")]
     UnknownOutput(OutputEndpoint),
+    /// No such component exists in the current publication.
     #[error("unknown output component {0}")]
     UnknownComponent(ComponentId),
     /// The output exists but registered no such provider.
     #[error("output {endpoint} does not provide {capability}")]
     Absent {
+        /// The output.
         endpoint: OutputEndpoint,
+        /// The missing capability.
         capability: OutputCapability,
     },
     /// A provider's answer violated the output-read contract.
     #[error("invalid output read: {0}")]
     Invalid(String),
+    /// The provider failed.
     #[error(transparent)]
     Failed(anyhow::Error),
 }
 
 impl OutputReadError {
+    /// Returns an [`Invalid`](Self::Invalid) error with a message.
     pub fn invalid(message: impl Into<String>) -> Self {
         Self::Invalid(message.into())
     }
@@ -133,6 +155,11 @@ pub struct OutputCursor {
 }
 
 impl OutputCursor {
+    /// Returns a cursor at a committed sequence of a producer epoch.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutputReadError::Invalid`] for an invalid producer identity.
     pub fn try_new(
         producer: GraphProducerIdentity,
         sequence: u64,
@@ -143,19 +170,23 @@ impl OutputCursor {
         Ok(Self { producer, sequence })
     }
 
+    /// Returns the producer identity the cursor belongs to.
     pub fn producer(&self) -> &GraphProducerIdentity {
         &self.producer
     }
 
+    /// Returns the producer epoch (its incarnation).
     pub fn epoch(&self) -> uuid::Uuid {
         self.producer.incarnation()
     }
 
+    /// Returns the committed logical sequence.
     pub fn sequence(&self) -> u64 {
         self.sequence
     }
 
-    /// The same epoch at another committed sequence, e.g. 0 for "from the start".
+    /// Returns a cursor of the same epoch at another committed sequence, such as
+    /// 0 for "from the start".
     pub fn at_sequence(&self, sequence: u64) -> Self {
         Self {
             producer: self.producer.clone(),
@@ -163,9 +194,16 @@ impl OutputCursor {
         }
     }
 
-    /// Translate a cut only for a projector that emits one envelope per input
-    /// (including empty progress). Changing either producer changes the epoch;
-    /// the transformer's transport counter is not a logical output position.
+    /// Translates this cut into the epoch of a projector `owner` that emits one
+    /// envelope per input (including empty progress).
+    ///
+    /// Changing either producer changes the epoch; the transformer's transport
+    /// counter is not a logical output position.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutputReadError::Invalid`] for a persistent `owner`: a
+    /// projected cut is not durable replay.
     pub fn projected_by(&self, owner: &GraphProducerIdentity) -> Result<Self, OutputReadError> {
         use sha2::{Digest, Sha256};
         if owner.persistent() {
@@ -196,7 +234,12 @@ impl OutputCursor {
         Self::try_new(producer, self.sequence)
     }
 
-    /// Reject a cursor from another producer epoch, stream or scope.
+    /// Checks that `current` belongs to this cursor's producer epoch, stream
+    /// and scope.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutputReadError::EpochChanged`] otherwise.
     pub fn ensure_same_epoch(&self, current: &Self) -> Result<(), OutputReadError> {
         if self.producer == current.producer {
             Ok(())
@@ -221,6 +264,12 @@ pub struct OutputSnapshot {
 }
 
 impl OutputSnapshot {
+    /// Returns a snapshot of full-image records keyed by their identities.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutputReadError::Invalid`] for an empty dataset scope, or a
+    /// record keyed by another identity, of another schema or not a full image.
     pub fn try_new(
         cursor: OutputCursor,
         dataset: impl Into<String>,
@@ -251,15 +300,19 @@ impl OutputSnapshot {
         })
     }
 
+    /// Returns the cursor the snapshot was taken at.
     pub fn cursor(&self) -> &OutputCursor {
         &self.cursor
     }
+    /// Returns the dataset scope.
     pub fn dataset(&self) -> &str {
         &self.dataset
     }
+    /// Returns the records' schema.
     pub fn schema(&self) -> &SchemaDescriptor {
         &self.schema
     }
+    /// Returns the records, by identity.
     pub fn records(&self) -> &im::HashMap<RecordId, Record> {
         &self.records
     }
@@ -334,15 +387,19 @@ impl OutputReplay {
         })
     }
 
+    /// Returns the cursor the replay starts after.
     pub fn after(&self) -> &OutputCursor {
         &self.after
     }
+    /// Returns the committed head the replay reaches.
     pub fn head(&self) -> &OutputCursor {
         &self.head
     }
+    /// Returns the replayed envelopes, in order.
     pub fn envelopes(&self) -> &[ChangeEnvelope] {
         &self.envelopes
     }
+    /// Returns the replayed envelopes, consuming the replay.
     pub fn into_envelopes(self) -> Vec<ChangeEnvelope> {
         self.envelopes
     }
@@ -352,6 +409,7 @@ impl OutputReplay {
 /// return a typed error when it cannot; never an empty success.
 #[async_trait]
 pub trait SnapshotProvider: Send + Sync {
+    /// Returns the output's current coherent snapshot.
     async fn snapshot(&self) -> Result<OutputSnapshot, OutputReadError>;
 }
 
@@ -362,6 +420,8 @@ pub type StateScan = std::pin::Pin<
     Box<dyn futures_core::Stream<Item = Result<ChangeEnvelope, OutputReadError>> + Send>,
 >;
 
+/// An effect-free read of a provider's current state, separate from its
+/// bootstrap handover.
 #[async_trait]
 pub trait IndependentStateProvider: Send + Sync {
     /// `represented` is the data output being read. The other ports are the
@@ -391,7 +451,13 @@ pub trait StateProjector: Send + Sync {
     async fn project(&self, batch: ChangeEnvelope) -> Result<ChangeEnvelope, OutputReadError>;
 }
 
-/// Check a page before importing it or passing it to a read-only projector.
+/// Checks a state page before importing it or passing it to a read-only
+/// projector.
+///
+/// # Errors
+///
+/// Returns [`OutputReadError::Invalid`] unless the batch has no control and
+/// holds only full-image additions in `schema`.
 pub fn validate_state_batch(
     batch: &ChangeEnvelope,
     schema: &SchemaDescriptor,
@@ -414,11 +480,16 @@ pub fn validate_state_batch(
 /// [`SnapshotProvider`]; retention and persistence are the provider's own.
 #[async_trait]
 pub trait ReplayProvider: Send + Sync {
-    /// The current committed head, usable as `after` for a first replay.
+    /// Returns the current committed head, usable as `after` for a first
+    /// replay.
     async fn committed_head(&self) -> Result<OutputCursor, OutputReadError>;
 
-    /// Output after `after`, or [`OutputReadError::EpochChanged`] /
-    /// [`OutputReadError::Gap`] when that history cannot be supplied.
+    /// Returns the committed output after `after`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutputReadError::EpochChanged`] or [`OutputReadError::Gap`]
+    /// when that history cannot be supplied.
     async fn replay_after(&self, after: &OutputCursor) -> Result<OutputReplay, OutputReadError>;
 }
 
@@ -435,19 +506,24 @@ pub struct OutputPortReaders {
 }
 
 impl OutputPortReaders {
+    /// Returns the projected input and its projector, if registered.
     pub fn projection(&self) -> Option<(&PortId, &Arc<dyn StateProjector>)> {
         self.projection.as_ref().map(|(input, op)| (input, op))
     }
 
+    /// Returns the snapshot provider, if registered.
     pub fn snapshot(&self) -> Option<&Arc<dyn SnapshotProvider>> {
         self.snapshot.as_ref()
     }
+    /// Returns the replay provider, if registered.
     pub fn replay(&self) -> Option<&Arc<dyn ReplayProvider>> {
         self.replay.as_ref()
     }
+    /// Returns the snapshot-follow provider, if registered.
     pub fn snapshot_follow(&self) -> Option<&Arc<dyn SnapshotFollowProvider>> {
         self.snapshot_follow.as_ref()
     }
+    /// Returns the query view provider, if registered.
     pub fn query(&self) -> Option<&Arc<dyn crate::QueryViewProvider>> {
         self.query.as_ref()
     }
@@ -461,16 +537,18 @@ pub struct OutputReaders {
 }
 
 impl OutputReaders {
+    /// Returns an empty registration.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Registers a snapshot provider for an output port.
     pub fn with_snapshot(mut self, port: PortId, provider: Arc<dyn SnapshotProvider>) -> Self {
         self.ports.entry(port).or_default().snapshot = Some(provider);
         self
     }
 
-    /// Register a provider node's effect-free read separately from its
+    /// Registers a provider node's effect-free read separately from its
     /// potentially stateful handover protocol.
     pub fn with_independent_provider(
         mut self,
@@ -481,13 +559,16 @@ impl OutputReaders {
         self
     }
 
-    /// This output represents the external data supplied by the named input.
+    /// Declares that this output represents the external data supplied by the
+    /// named input.
+    ///
     /// A startup seed on a query or reaction is not implicitly its output.
     pub fn with_provider_input(mut self, output: PortId, input: PortId) -> Self {
         self.ports.entry(output).or_default().provider_input = Some(input);
         self
     }
 
+    /// Registers a projection of an input's state to an output port.
     pub fn with_projection(
         mut self,
         output: PortId,
@@ -498,11 +579,13 @@ impl OutputReaders {
         self
     }
 
+    /// Registers a replay provider for an output port.
     pub fn with_replay(mut self, port: PortId, provider: Arc<dyn ReplayProvider>) -> Self {
         self.ports.entry(port).or_default().replay = Some(provider);
         self
     }
 
+    /// Registers a snapshot-follow provider for an output port.
     pub fn with_snapshot_follow(
         mut self,
         port: PortId,
@@ -512,20 +595,28 @@ impl OutputReaders {
         self
     }
 
+    /// Registers a query view provider for an output port.
     pub fn with_query(mut self, port: PortId, provider: Arc<dyn crate::QueryViewProvider>) -> Self {
         self.ports.entry(port).or_default().query = Some(provider);
         self
     }
 
+    /// Returns the registrations, by output port.
     pub fn ports(&self) -> &BTreeMap<PortId, OutputPortReaders> {
         &self.ports
     }
 
+    /// Returns whether nothing is registered.
     pub fn is_empty(&self) -> bool {
         self.ports.is_empty()
     }
 
-    /// Every registration must name a declared output port.
+    /// Checks every registration against the component's declared ports.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutputReadError::Invalid`] for a registration on an undeclared
+    /// output port or of the wrong port kind.
     pub fn validate(&self, descriptor: &ComponentDescriptor) -> Result<(), OutputReadError> {
         for (port, readers) in &self.ports {
             let declared = descriptor.ports().iter().find(|declared| {
@@ -575,7 +666,7 @@ impl OutputReaders {
         Ok(())
     }
 
-    /// Non-owning copy for registry publication.
+    /// Returns a non-owning copy for registry publication.
     pub fn downgrade(&self) -> WeakOutputReaders {
         WeakOutputReaders {
             ports: self
@@ -603,6 +694,7 @@ impl OutputReaders {
     }
 }
 
+/// Non-owning references to the providers registered for one output port.
 #[derive(Clone)]
 pub struct WeakOutputPortReaders {
     independent: Option<std::sync::Weak<dyn IndependentStateProvider>>,
@@ -615,26 +707,38 @@ pub struct WeakOutputPortReaders {
 }
 
 impl WeakOutputPortReaders {
+    /// Returns the projected input and its projector, if registered.
     pub fn projection(&self) -> Option<(&PortId, &std::sync::Weak<dyn StateProjector>)> {
         self.projection.as_ref().map(|(input, op)| (input, op))
     }
 
+    /// Returns the independent state provider, if registered.
     pub fn independent_provider(&self) -> Option<&std::sync::Weak<dyn IndependentStateProvider>> {
         self.independent.as_ref()
     }
+    /// Returns the input whose provider data this output represents, if
+    /// registered.
     pub fn provider_input(&self) -> Option<&PortId> {
         self.provider_input.as_ref()
     }
+    /// Returns whether a snapshot provider is registered.
     pub fn snapshot_is_provided(&self) -> bool {
         self.snapshot.is_some()
     }
+    /// Returns whether a replay provider is registered.
     pub fn replay_is_provided(&self) -> bool {
         self.replay.is_some()
     }
+    /// Returns whether a snapshot-follow provider is registered.
     pub fn snapshot_follow_is_provided(&self) -> bool {
         self.snapshot_follow.is_some()
     }
 
+    /// Returns the snapshot-follow provider, if registered.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutputReadError::Retired`] when the provider was dropped.
     pub fn upgrade_snapshot_follow(
         &self,
     ) -> Result<Option<Arc<dyn SnapshotFollowProvider>>, OutputReadError> {
@@ -644,6 +748,11 @@ impl WeakOutputPortReaders {
             .transpose()
     }
 
+    /// Returns the snapshot provider, if registered.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutputReadError::Retired`] when the provider was dropped.
     pub fn upgrade_snapshot(&self) -> Result<Option<Arc<dyn SnapshotProvider>>, OutputReadError> {
         self.snapshot
             .as_ref()
@@ -651,6 +760,11 @@ impl WeakOutputPortReaders {
             .transpose()
     }
 
+    /// Returns the replay provider, if registered.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutputReadError::Retired`] when the provider was dropped.
     pub fn upgrade_replay(&self) -> Result<Option<Arc<dyn ReplayProvider>>, OutputReadError> {
         self.replay
             .as_ref()
@@ -658,7 +772,8 @@ impl WeakOutputPortReaders {
             .transpose()
     }
 
-    /// Whether both publications name the same registered provider objects.
+    /// Returns whether both publications name the same registered provider
+    /// objects.
     pub fn same_providers(&self, other: &Self) -> bool {
         fn same<T: ?Sized>(
             left: &Option<std::sync::Weak<T>>,
@@ -695,6 +810,7 @@ pub struct WeakOutputReaders {
 }
 
 impl WeakOutputReaders {
+    /// Returns the registrations of an output port.
     pub fn port(&self, port: &PortId) -> Option<&WeakOutputPortReaders> {
         self.ports.get(port)
     }

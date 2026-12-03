@@ -46,7 +46,9 @@ pub fn port_format_name(schema: &SchemaDescriptor) -> String {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PortFormatAlternative {
+    /// The port.
     pub port: PortId,
+    /// The alternative schema.
     pub schema: SchemaDescriptor,
 }
 
@@ -119,7 +121,7 @@ impl PortFormatCatalogue {
         Ok(Self { ports })
     }
 
-    /// A catalogue with no alternatives: only explicit selection of each
+    /// Returns a catalogue with no alternatives: only explicit selection of each
     /// port's own format is accepted.
     pub fn fixed(defaults: impl IntoIterator<Item = PortDescriptor>) -> Result<Self> {
         Self::try_new(defaults, [])
@@ -153,7 +155,7 @@ impl PortFormatCatalogue {
             .collect()
     }
 
-    /// Resolve the ports selected by the optional `ports` configuration value.
+    /// Resolves the ports selected by the optional `ports` configuration value.
     /// Unmentioned ports keep their defaults and all declared ports, in
     /// declaration order, are returned with their direction and requirements.
     pub fn resolve(&self, overrides: Option<&Value>) -> Result<Vec<PortDescriptor>> {
@@ -195,7 +197,7 @@ impl PortFormatCatalogue {
             .collect()
     }
 
-    /// Describe a component whose ports follow the optional `ports` value.
+    /// Describes a component whose ports follow the optional `ports` value.
     pub fn describe(
         &self,
         id: ComponentId,

@@ -38,28 +38,39 @@ pub use scoped_metrics::*;
 use crate::{ComponentId, ComponentRole, ComponentSemanticKind};
 use std::{str::FromStr, sync::Arc};
 
+/// A telemetry configuration, registration or record error.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum TelemetryError {
+    /// A setting or record is invalid.
     #[error("invalid telemetry configuration: {0}")]
     Invalid(String),
+    /// The telemetry capability is not implemented.
     #[error("telemetry capability is not implemented: {0}")]
     Unsupported(&'static str),
+    /// A metric is registered again with a different definition.
     #[error("conflicting metric definition for '{0}'")]
     Conflict(String),
+    /// A registration or record bound is exhausted.
     #[error("telemetry registration capacity exhausted: {0}")]
     Capacity(&'static str),
+    /// A telemetry lock was poisoned.
     #[error(transparent)]
     Poisoned(#[from] crate::sync::Poisoned),
+    /// The telemetry binding has been retired.
     #[error("telemetry binding has been retired")]
     Retired,
 }
 
+/// The result of a telemetry operation.
 pub type Result<T> = std::result::Result<T, TelemetryError>;
 
+/// Bounds on the trace links one batch span carries.
 #[derive(Debug, Clone, Copy)]
 pub struct TraceLinkLimits {
+    /// The most links.
     pub max_links: usize,
+    /// The most encoded bytes of the linked contexts.
     pub max_bytes: usize,
 }
 
@@ -73,6 +84,11 @@ impl Default for TraceLinkLimits {
 }
 
 impl TraceLinkLimits {
+    /// Returns the limits if both are positive.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Invalid`] otherwise.
     pub fn validate(self) -> Result<Self> {
         if self.max_links == 0 || self.max_bytes == 0 {
             return Err(TelemetryError::Invalid(
@@ -83,15 +99,23 @@ impl TraceLinkLimits {
     }
 }
 
+/// The trace parent of work done for a batch of inputs.
 #[derive(Debug)]
 pub struct BatchTraceParent {
+    /// The parent context: the inputs' shared trace, or empty when they differ.
     pub parent: ExecutionContext,
+    /// Links to the inputs' distinct traces when they differ.
     pub links: Vec<TraceContextV1>,
+    /// Whether links were dropped to stay within the limits.
     pub links_truncated: bool,
 }
 
 impl BatchTraceParent {
     // INVARIANT: identical contextual inputs
+    /// Chooses the trace parent of a batch from its inputs' contexts.
+    ///
+    /// Inputs that all share one trace make it the parent; otherwise the batch
+    /// starts a new root linked to each distinct input trace, within `limits`.
     #[allow(clippy::expect_used)]
     pub fn select<'a>(
         contexts: impl IntoIterator<Item = &'a ExecutionContext>,
@@ -137,12 +161,17 @@ impl BatchTraceParent {
     }
 }
 
+/// How much telemetry DrasiLib collects.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum TelemetryProfile {
+    /// No telemetry.
     #[default]
     Off,
+    /// The basic spans and metrics.
     Basic,
+    /// The basic telemetry plus debug detail.
     Debug,
+    /// The basic telemetry plus persistence detail.
     Persistence,
 }
 
@@ -163,6 +192,7 @@ impl FromStr for TelemetryProfile {
 }
 
 impl TelemetryProfile {
+    /// Returns the profile's policy with default settings.
     pub fn resolve(self) -> ResolvedTelemetry {
         ResolvedTelemetry {
             profile: self,
@@ -178,18 +208,29 @@ impl TelemetryProfile {
     }
 }
 
+/// How new root spans are sampled.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub enum RootSampling {
+    /// Samples every root span.
     #[default]
     Always,
+    /// Samples no root span.
     Never,
+    /// Samples a fraction of root spans.
     Ratio(SamplingRatio),
 }
 
+/// A sampling fraction between zero and one.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SamplingRatio(f64);
 
 impl SamplingRatio {
+    /// Returns a ratio.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Invalid`] unless `value` is finite and between
+    /// zero and one.
     pub fn new(value: f64) -> Result<Self> {
         if !value.is_finite() || !(0.0..=1.0).contains(&value) {
             return Err(TelemetryError::Invalid(
@@ -199,13 +240,15 @@ impl SamplingRatio {
         Ok(Self(value))
     }
 
+    /// Returns the fraction.
     pub fn value(self) -> f64 {
         self.0
     }
 }
 
 impl RootSampling {
-    /// Only a new root asks the host for a decision. A child inherits its parent.
+    /// Returns whether a span is sampled: a child inherits its parent's
+    /// decision, and only a new root under a ratio asks `choose_root`.
     pub fn decide(self, parent: Option<bool>, choose_root: impl FnOnce(Self) -> bool) -> bool {
         parent.unwrap_or_else(|| match self {
             Self::Always => true,
@@ -215,6 +258,8 @@ impl RootSampling {
     }
 }
 
+/// Telemetry settings: a profile and its refinements, resolved into a
+/// [`ResolvedTelemetry`] policy.
 #[derive(Debug, Clone)]
 pub struct TelemetrySettings {
     profile: TelemetryProfile,
@@ -235,6 +280,8 @@ impl Default for TelemetrySettings {
 }
 
 impl TelemetrySettings {
+    /// Returns settings for `profile` with tracing and metrics on and every root
+    /// sampled.
     pub fn new(profile: TelemetryProfile) -> Self {
         Self {
             profile,
@@ -249,50 +296,68 @@ impl TelemetrySettings {
         }
     }
 
+    /// Turns tracing on or off within the profile.
     pub fn with_tracing(mut self, enabled: bool) -> Self {
         self.traces = enabled;
         self
     }
 
+    /// Turns metrics on or off within the profile.
     pub fn with_metrics(mut self, enabled: bool) -> Self {
         self.metrics = enabled;
         self
     }
 
-    /// Literal substrings; `*` is not a wildcard. An empty substring excludes all.
+    /// Excludes metrics whose names contain `substring`.
+    ///
+    /// Substrings are literal; `*` is not a wildcard. An empty substring
+    /// excludes all.
     pub fn exclude_metrics(mut self, substring: impl Into<String>) -> Self {
         self.exclusions.push(substring.into());
         self
     }
 
+    /// Sets how new root spans are sampled.
     pub fn with_sampling(mut self, sampling: RootSampling) -> Self {
         self.sampling = sampling;
         self
     }
 
+    /// Requires distributed tracing support.
     pub fn require_distributed_tracing(mut self) -> Self {
         self.distributed_tracing = true;
         self
     }
 
+    /// Requires plugins to support plugin metrics.
     pub fn require_plugin_metrics(mut self) -> Self {
         self.plugin_metrics = true;
         self
     }
 
-    /// Require the optional query observation transport before construction.
+    /// Requires plugins to support query observations before construction.
     pub fn require_plugin_query_observations(mut self) -> Self {
         self.plugin_query_observations = true;
         self
     }
 
-    /// Opt-in source-to-handled-reaction timing, independent of traces and sampling.
-    /// Metric disablement/exclusions still take precedence.
+    /// Turns on source-to-handled-reaction timing, independent of traces and
+    /// sampling.
+    ///
+    /// Metric disablement and exclusions still take precedence.
     pub fn with_handled_branch_latency(mut self, limits: HandledBranchLimits) -> Self {
         self.handled_branch = Some(limits);
         self
     }
 
+    /// Resolves the settings into a policy.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Invalid`] for more than 64 metric exclusions or
+    /// one longer than 256 bytes, invalid handled-branch limits, required plugin
+    /// metrics without metrics, or required query observations without tracing or
+    /// metrics.
     pub fn resolve(&self) -> Result<ResolvedTelemetry> {
         if self.exclusions.len() > 64 || self.exclusions.iter().any(|value| value.len() > 256) {
             return Err(TelemetryError::Invalid(
@@ -325,6 +390,7 @@ impl TelemetrySettings {
     }
 }
 
+/// A resolved telemetry policy: which spans and metrics are collected.
 #[derive(Debug, Clone)]
 pub struct ResolvedTelemetry {
     profile: TelemetryProfile,
@@ -345,44 +411,55 @@ impl Default for ResolvedTelemetry {
 }
 
 impl ResolvedTelemetry {
+    /// Returns the handled-branch latency limits, when that metric is collected.
     pub fn handled_branch_limits(&self) -> Option<HandledBranchLimits> {
         self.handled_branch
             .filter(|_| self.allows_metric("drasi.pipeline.end_to_end.duration"))
     }
 
+    /// Returns whether plugins must support plugin metrics.
     pub fn plugin_metrics_required(&self) -> bool {
         self.plugin_metrics
     }
+    /// Returns whether plugins must support query observations.
     pub fn plugin_query_observations_required(&self) -> bool {
         self.plugin_query_observations
     }
+    /// Returns the excluded metric-name substrings.
     pub fn metric_exclusions(&self) -> &[String] {
         &self.exclusions
     }
+    /// Returns whether distributed tracing is required.
     pub fn distributed_tracing_required(&self) -> bool {
         self.distributed_tracing
     }
 
+    /// Returns the profile.
     pub fn profile(&self) -> TelemetryProfile {
         self.profile
     }
 
+    /// Returns whether spans are collected.
     pub fn tracing_enabled(&self) -> bool {
         self.traces
     }
 
+    /// Returns whether metrics are collected.
     pub fn metrics_enabled(&self) -> bool {
         self.metrics
     }
 
+    /// Returns whether spans or metrics are collected.
     pub fn enabled(&self) -> bool {
         self.traces || self.metrics
     }
 
+    /// Returns how new root spans are sampled.
     pub fn sampling(&self) -> RootSampling {
         self.sampling
     }
 
+    /// Returns whether the profile collects observations of this detail.
     pub fn allows_detail(&self, detail: ObservationDetail) -> bool {
         match detail {
             ObservationDetail::Basic => self.profile != TelemetryProfile::Off,
@@ -392,6 +469,7 @@ impl ResolvedTelemetry {
         }
     }
 
+    /// Returns whether the named catalogue span is collected.
     pub fn allows_span(&self, name: &str) -> bool {
         self.traces
             && SPANS
@@ -400,6 +478,8 @@ impl ResolvedTelemetry {
                 .is_some_and(|span| self.allows_detail(span.detail))
     }
 
+    /// Returns whether the named metric is collected: metrics are on, no
+    /// exclusion matches, and a catalogue metric's detail is allowed.
     pub fn allows_metric(&self, name: &str) -> bool {
         self.metrics
             && !self.exclusions.iter().any(|part| name.contains(part))
@@ -416,6 +496,7 @@ impl ResolvedTelemetry {
     }
 }
 
+/// The DrasiLib instance, graph and optional component telemetry belongs to.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "TelemetryScopeRecord")]
 pub struct TelemetryScope {
@@ -445,6 +526,12 @@ impl TryFrom<TelemetryScopeRecord> for TelemetryScope {
 }
 
 impl TelemetryScope {
+    /// Returns the scope of a graph in an instance.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Invalid`] for an empty identifier or one with
+    /// whitespace or control characters.
     pub fn graph(instance_id: impl Into<Arc<str>>, graph_id: impl Into<Arc<str>>) -> Result<Self> {
         let instance_id = instance_id.into();
         let graph_id = graph_id.into();
@@ -459,6 +546,7 @@ impl TelemetryScope {
         })
     }
 
+    /// Returns this scope narrowed to a component.
     pub fn component(
         &self,
         id: ComponentId,
@@ -472,26 +560,33 @@ impl TelemetryScope {
         }
     }
 
+    /// Returns the DrasiLib instance identifier.
     pub fn instance_id(&self) -> &str {
         &self.instance_id
     }
 
+    /// Returns the graph identifier.
     pub fn graph_id(&self) -> &str {
         &self.graph_id
     }
 
+    /// Returns the component, for a component scope.
     pub fn component_id(&self) -> Option<&ComponentId> {
         self.component.as_ref().map(|(id, _, _)| id)
     }
 
+    /// Returns the component's execution role, for a component scope.
     pub fn role(&self) -> Option<ComponentRole> {
         self.component.as_ref().map(|(_, role, _)| *role)
     }
 
+    /// Returns the component's kind, for a component scope.
     pub fn semantic_kind(&self) -> Option<ComponentSemanticKind> {
         self.component.as_ref().map(|(_, _, kind)| *kind)
     }
 
+    /// Returns the scope as metric labels: `instance_id`, `graph_id` and, for a
+    /// component, `component_id` and `component_kind`.
     pub fn labels(&self) -> Vec<(String, String)> {
         let mut labels = vec![
             ("instance_id".into(), self.instance_id.to_string()),

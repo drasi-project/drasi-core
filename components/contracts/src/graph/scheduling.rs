@@ -36,7 +36,7 @@ pub struct ScheduledRequest {
 }
 
 impl ScheduledRequest {
-    /// Validate the shared request bounds before touching storage.
+    /// Validates the shared request bounds before touching storage.
     pub fn validate(&self) -> anyhow::Result<()> {
         validate_key(&self.key)?;
         anyhow::ensure!(
@@ -61,7 +61,7 @@ pub struct ScheduledWorkToken {
 }
 
 impl ScheduledWorkToken {
-    /// Reject malformed or uninitialized identities.
+    /// Rejects malformed or uninitialized identities.
     pub fn validate(&self) -> anyhow::Result<()> {
         validate_key(&self.key)?;
         anyhow::ensure!(
@@ -86,7 +86,7 @@ pub struct ScheduledWork {
 }
 
 impl ScheduledWork {
-    /// Construct a fresh incarnation after validating a request.
+    /// Constructs a fresh incarnation after validating a request.
     pub fn try_new(request: ScheduledRequest) -> anyhow::Result<Self> {
         request.validate()?;
         Ok(Self {
@@ -99,7 +99,7 @@ impl ScheduledWork {
         })
     }
 
-    /// Validate recovered or received work without changing its identity.
+    /// Validates recovered or received work without changing its identity.
     pub fn validate(&self) -> anyhow::Result<()> {
         self.token.validate()?;
         anyhow::ensure!(
@@ -110,7 +110,7 @@ impl ScheduledWork {
     }
 }
 
-/// Validate a component-local scheduling key.
+/// Validates a component-local scheduling key.
 pub fn validate_scheduled_key(key: &str) -> anyhow::Result<()> {
     validate_key(key)
 }
@@ -125,7 +125,7 @@ fn validate_key(key: &str) -> anyhow::Result<()> {
 
 /// Physical eligibility time, separate from an input's logical event time.
 pub trait PhysicalClock: Send + Sync {
-    /// Return milliseconds since the Unix epoch.
+    /// Returns milliseconds since the Unix epoch.
     fn now(&self) -> anyhow::Result<u64>;
 }
 
@@ -167,23 +167,23 @@ impl CommittedSchedule {
         }))
     }
 
-    /// Publish the earliest deadline after successful storage commit.
+    /// Publishes the earliest deadline after successful storage commit.
     pub fn publish(&self, deadline: Option<u64>) -> anyhow::Result<()> {
         *self.0.deadline.write_checked("schedule observation")? = deadline;
         Ok(())
     }
 
-    /// Read the last published committed deadline, never staged queue changes.
+    /// Reads the last published committed deadline, never staged queue changes.
     pub fn next_due(&self) -> anyhow::Result<Option<u64>> {
         Ok(*self.0.deadline.read_checked("schedule observation")?)
     }
 
-    /// Read the same physical clock used by this observation's wakeup policy.
+    /// Reads the same physical clock used by this observation's wakeup policy.
     pub fn physical_time(&self) -> anyhow::Result<u64> {
         self.0.clock.now()
     }
 
-    /// Observe deadlines from the existing graph-owned wakeup operation.
+    /// Observes deadlines from the existing graph-owned wakeup operation.
     pub fn wakeup_source(&self) -> Arc<dyn WakeupSource> {
         Arc::new(FutureWakeup {
             deadline: Deadline::Committed(self.clone()),
@@ -196,13 +196,14 @@ enum Deadline {
     Committed(CommittedSchedule),
 }
 
-/// The shared linked-query, native-query and native scheduled-work wakeup policy.
+/// The wakeup policy shared by linked queries, in-process queries and
+/// component-scheduled work.
 pub struct FutureWakeup {
     deadline: Deadline,
 }
 
 impl FutureWakeup {
-    /// Observe a queue whose provider exposes committed deadline reads.
+    /// Observes a queue whose provider exposes committed deadline reads.
     pub fn for_queue(queue: Arc<dyn FutureQueue>) -> Self {
         Self {
             deadline: Deadline::Queue(queue),

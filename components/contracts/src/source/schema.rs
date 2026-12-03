@@ -12,5 +12,10 @@ use drasi_core_types::schema::SourceSchema;
 /// source state. `None` means no schema is available; failures remain errors.
 #[async_trait]
 pub trait SourceSchemaReader: Send + Sync {
+    /// Returns the source's data schema, or `None` when none is available.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the read fails or the source state is retired.
     async fn describe_schema(&self) -> anyhow::Result<Option<SourceSchema>>;
 }

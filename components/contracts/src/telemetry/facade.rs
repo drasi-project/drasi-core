@@ -14,23 +14,38 @@ use std::sync::Arc;
 
 const METADATA: Metadata<'static> = Metadata::new("drasi", Level::INFO, Some(module_path!()));
 
+/// The definition of a plugin metric a component registers.
 #[derive(Debug)]
 pub struct PluginMetricDefinition<'a> {
+    /// The last segment of the metric name.
     pub leaf: &'a str,
+    /// The metric kind.
     pub kind: MetricKind,
+    /// The metric unit.
     pub unit: MetricUnit,
+    /// A description of the metric.
     pub description: &'a str,
 }
 
+/// A registered metric's recorder handle.
 #[derive(Debug, Clone)]
 pub enum RegisteredMetric {
+    /// The metric is not collected; updates are discarded.
     Disabled,
+    /// A counter.
     Counter(Counter),
+    /// A gauge.
     Gauge(Gauge),
+    /// A histogram.
     Histogram(Histogram),
 }
 
 impl RegisteredMetric {
+    /// Returns the counter handle, or a no-op counter when disabled.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Invalid`] when the metric is not a counter.
     pub fn counter(self) -> Result<Counter> {
         match self {
             Self::Disabled => Ok(Counter::noop()),
@@ -41,6 +56,11 @@ impl RegisteredMetric {
         }
     }
 
+    /// Returns the gauge handle, or a no-op gauge when disabled.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Invalid`] when the metric is not a gauge.
     pub fn gauge(self) -> Result<Gauge> {
         match self {
             Self::Disabled => Ok(Gauge::noop()),
@@ -51,6 +71,11 @@ impl RegisteredMetric {
         }
     }
 
+    /// Returns the histogram handle, or a no-op histogram when disabled.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Invalid`] when the metric is not a histogram.
     pub fn histogram(self) -> Result<Histogram> {
         match self {
             Self::Disabled => Ok(Histogram::noop()),
@@ -112,10 +137,18 @@ impl MetricRegistrationContext {
         })))
     }
 
+    /// Returns the shared registry.
     pub fn registrations(&self) -> &MetricRegistrationState {
         &self.0.registrations
     }
 
+    /// Registers a catalogue metric for a scope under the policy and returns its
+    /// handle.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`TelemetryError`] for an invalid or conflicting registration or
+    /// at capacity.
     pub fn framework(
         &self,
         policy: &ResolvedTelemetry,
@@ -129,6 +162,13 @@ impl MetricRegistrationContext {
         self.register(MetricRegistration::framework(name, scope, labels)?)
     }
 
+    /// Registers a plugin metric for a component scope under the policy and
+    /// returns its handle.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`TelemetryError`] for an invalid or conflicting registration or
+    /// at capacity.
     pub fn plugin(
         &self,
         policy: &ResolvedTelemetry,

@@ -208,7 +208,7 @@ impl QueryChangeCodec {
         GraphChangeCodec::schema()
     }
 
-    /// Apply full-image result operations produced by this codec or
+    /// Applies full-image result operations produced by this codec or
     /// `ResultNodeProjector` to the canonical current rows.
     pub fn apply_result_operations(
         rows: &mut im::HashMap<RecordId, Record>,
@@ -226,7 +226,7 @@ impl QueryChangeCodec {
         }
     }
 
-    /// The canonical live-row storage mutations for this output's own scope.
+    /// Returns the canonical live-row storage mutations for this output's own scope.
     pub fn live_row_mutations<'a>(
         projector: &ResultNodeProjector,
         output: &'a ChangeEnvelope,
@@ -256,7 +256,7 @@ impl QueryChangeCodec {
             .collect()
     }
 
-    /// Restore a stored payload and verify its signature, dataset and label.
+    /// Restores a stored payload and verifies its signature, dataset and label.
     pub fn restore_live_row(
         projector: &ResultNodeProjector,
         signature: u64,
@@ -276,14 +276,14 @@ impl QueryChangeCodec {
         Ok(row)
     }
 
-    /// Whether the newest projection annotation was written for this envelope's
+    /// Returns whether the newest projection annotation was written for this envelope's
     /// own change set and agrees with its operations. A schema alone, an
     /// inherited annotation, or a malformed annotation is not a query output.
     pub fn is_query_output(envelope: &ChangeEnvelope) -> bool {
         Self::projection(envelope).is_ok()
     }
 
-    /// The current query projection, or an error if the envelope is not a current
+    /// Returns the current query projection, or an error if the envelope is not a current
     /// valid query output.
     pub fn projection(envelope: &ChangeEnvelope) -> Result<QueryProjection, QueryCodecError> {
         if !Self::is_current(envelope)? {
@@ -440,7 +440,7 @@ impl QueryChangeCodec {
         Self::current_marker(envelope, SNAPSHOT)
     }
 
-    /// Whether an envelope carries the explicit progress-only marker.
+    /// Returns whether an envelope carries the explicit progress-only marker.
     ///
     /// Recovery consumers must also validate the empty change set and their
     /// recovery-decision authorization before checkpointing it.
@@ -448,7 +448,7 @@ impl QueryChangeCodec {
         Self::current_marker(envelope, PROGRESS_ONLY)
     }
 
-    /// Describe an explicit recovery skip without pretending to replace rows.
+    /// Describes an explicit recovery skip without pretending to replace rows.
     /// This is not a handled checkpoint until a recovery-aware reaction accepts it.
     /// The explicit output scope is required even though no rows are carried.
     pub fn progress_envelope(
@@ -580,7 +580,7 @@ impl QueryChangeCodec {
         Ok(envelope)
     }
 
-    /// The query's own output sequence. It is explicit in every current output;
+    /// Returns the query's own output sequence. It is explicit in every current output;
     /// there is no fallback to the producer's transport sequence.
     pub fn query_sequence(envelope: &ChangeEnvelope) -> Result<u64, QueryCodecError> {
         let entries = Self::current_entries(envelope)?;
@@ -593,7 +593,7 @@ impl QueryChangeCodec {
         }
     }
 
-    /// The positive output sequence contributed by this query's own component.
+    /// Returns the positive output sequence contributed by this query's own component.
     pub fn output_sequence(envelope: &ChangeEnvelope) -> Result<u64, QueryCodecError> {
         Self::metadata(envelope)?;
         let query = Self::current_query_component(envelope)?;
@@ -610,7 +610,7 @@ impl QueryChangeCodec {
         }
     }
 
-    /// Encode one full result node for an explicit output scope.
+    /// Encodes one full result node for an explicit output scope.
     /// `effective_from` is business time in milliseconds, not an output sequence.
     pub fn encode_row(
         projector: &ResultNodeProjector,
@@ -625,7 +625,7 @@ impl QueryChangeCodec {
         )?)
     }
 
-    /// Read a result node using its own dataset and label. The record carries no
+    /// Reads a result node using its own dataset and label. The record carries no
     /// query ID, row kind or signature field; `signature` is derived from an
     /// eight-byte opaque identity. Use [`Self::decode_row_in`] to also require a
     /// particular output scope.
@@ -642,7 +642,7 @@ impl QueryChangeCodec {
         Self::decode_row_in(&projector, record)
     }
 
-    /// Read a result node and require that it belongs to `projector`'s dataset
+    /// Reads a result node and requires that it belongs to `projector`'s dataset
     /// and label.
     pub fn decode_row_in(
         projector: &ResultNodeProjector,
@@ -659,13 +659,13 @@ impl QueryChangeCodec {
         })
     }
 
-    /// The evaluator row signature an opaque row identity was derived from.
+    /// Returns the evaluator row signature an opaque row identity was derived from.
     pub fn row_signature(identity: &[u8]) -> Option<u64> {
         <[u8; 8]>::try_from(identity).ok().map(u64::from_be_bytes)
     }
 
-    /// Project typed row values to the established query JSON representation
-    /// without constructing a legacy QueryResult or source/reaction adapter.
+    /// Projects typed row values to the established query JSON representation,
+    /// without constructing a `QueryResult` or a source/reaction adapter.
     pub fn row_values_to_json(values: &QueryVariables) -> serde_json::Value {
         typed_change::query_variables_to_json(values)
     }
@@ -684,14 +684,25 @@ impl QueryChangeCodec {
     // INVARIANT: immutable snapshot row passed preflight decoding; preflight decoding requires
     // a row signature
     #[allow(clippy::expect_used)]
-    /// Validate immutable encoded rows before crossing the infallible legacy
-    /// stream boundary. Validation uses one decoded row at a time; JSON
-    /// projection remains demand-driven, including for capped consumers.
+    /// Validates immutable encoded rows, then returns an infallible iterator of
+    /// their JSON projections.
     ///
-    /// This scans all encoded rows before exposing the iterator. It retains
-    /// those same immutable records and an owned scope, so repeating the
-    /// deterministic decoder cannot introduce a new input error. An invariant
-    /// violation fails loudly rather than becoming EOF or an omitted row.
+    /// Validation uses one decoded row at a time; JSON projection remains
+    /// demand-driven, including for capped consumers. This scans all encoded
+    /// rows before exposing the iterator. It retains those same immutable
+    /// records and an owned scope, so repeating the deterministic decoder
+    /// cannot introduce a new input error.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`QueryCodecError`] for a row that does not decode or has no
+    /// row signature.
+    ///
+    /// # Panics
+    ///
+    /// The iterator panics if a row that passed validation fails to decode
+    /// again, an invariant violation that must not become EOF or an omitted
+    /// row.
     pub fn snapshot_json_rows(
         projector: &ResultNodeProjector,
         rows: im::HashMap<RecordId, Record>,
@@ -821,7 +832,7 @@ impl QueryChangeCodec {
         )?)
     }
 
-    /// Publish an evaluator result as ordinary graph changes. An evaluation with
+    /// Publishes an evaluator result as ordinary graph changes. An evaluation with
     /// only `Noop` results publishes nothing.
     ///
     /// Records are full result nodes for `projector`'s output scope, with
@@ -971,7 +982,7 @@ impl QueryChangeCodec {
             .collect()
     }
 
-    /// Project public result metadata without storing duplicate fields in native
+    /// Projects public result metadata without storing duplicate fields in
     /// envelopes. Shared by the query result APIs and network serializers.
     pub fn result_metadata(
         envelope: &ChangeEnvelope,

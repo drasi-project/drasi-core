@@ -12,7 +12,10 @@ use std::{
     time::Instant,
 };
 
-/// Updates and retirement are linearized; callers never hold this across an await.
+/// The lifetime of a telemetry binding, which retires once.
+///
+/// Updates and retirement are linearized; callers never hold this across an
+/// await.
 #[derive(Debug, Clone)]
 pub struct TelemetryLifetime(Arc<Lifetime>);
 
@@ -64,6 +67,12 @@ impl Default for TelemetryLifetime {
 }
 
 impl TelemetryLifetime {
+    /// Runs `work` while the lifetime is active, excluding retirement.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Retired`] after retirement, or the error of
+    /// `work`.
     pub fn with_active<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
         let active = self.0.active.read_checked("telemetry active")?;
         if !*active {
@@ -73,10 +82,21 @@ impl TelemetryLifetime {
         work()
     }
 
+    /// Returns whether the lifetime is still active.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Poisoned`] if its lock was poisoned.
     pub fn is_active(&self) -> Result<bool> {
         Ok(*self.0.active.read_checked("telemetry active")?)
     }
 
+    /// Returns a child lifetime that retires with this one.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Retired`] after retirement or
+    /// [`TelemetryError::Capacity`] when too many children are registered.
     pub fn child(&self) -> Result<Self> {
         let child = Self::default();
         let listener: Arc<dyn TelemetryRetirement> = child.0.clone();
@@ -84,7 +104,13 @@ impl TelemetryLifetime {
         Ok(child)
     }
 
-    /// Run final gauge resets while late writers are excluded.
+    /// Retires the lifetime and its children, running `retire` (final gauge
+    /// resets) while late writers are excluded; returns whether this call
+    /// retired it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Poisoned`] if a lock was poisoned.
     pub fn revoke(&self, retire: impl FnOnce()) -> Result<bool> {
         self.0.revoke(retire)
     }
@@ -125,20 +151,30 @@ mod tests {
     }
 }
 
+/// Why telemetry records were lost.
 #[derive(Debug, Clone, Copy)]
 #[repr(usize)]
 pub enum TelemetryLoss {
+    /// A buffer was full.
     Full,
+    /// A record was invalid.
     Invalid,
+    /// The binding was closed.
     Closed,
+    /// Shutdown timed out before records were exported.
     ShutdownTimeout,
+    /// A record could not be captured.
     Capture,
+    /// A metric update could not be recorded.
     Metric,
+    /// A record had no component attribution.
     Unattributed,
+    /// The exporter failed.
     Exporter,
 }
 
 impl TelemetryLoss {
+    /// Returns the reason as a label value.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Full => "full",
@@ -153,15 +189,24 @@ impl TelemetryLoss {
     }
 }
 
+/// Counts of lost telemetry records, by reason.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TelemetryLossSnapshot {
+    /// Records lost to full buffers.
     pub full: u64,
+    /// Invalid records.
     pub invalid: u64,
+    /// Records sent to a closed binding.
     pub closed: u64,
+    /// Records lost to a shutdown timeout.
     pub shutdown_timeout: u64,
+    /// Records that could not be captured.
     pub capture: u64,
+    /// Metric updates that could not be recorded.
     pub metric: u64,
+    /// Records without component attribution.
     pub unattributed: u64,
+    /// Records the exporter failed to export.
     pub exporter: u64,
 }
 
@@ -170,6 +215,7 @@ struct Diagnostics {
     reported: [AtomicU64; 8],
 }
 
+/// Shared counters of lost telemetry records.
 #[derive(Clone)]
 pub struct TelemetryDiagnostics(Arc<Diagnostics>);
 
@@ -193,10 +239,12 @@ thread_local! {
 }
 
 impl TelemetryDiagnostics {
+    /// Counts one lost record.
     pub fn record(&self, reason: TelemetryLoss) {
         self.record_many(reason, 1);
     }
 
+    /// Counts lost records, logging a warning at most once a second per reason.
     pub fn record_many(&self, reason: TelemetryLoss, count: u64) {
         if count == 0 {
             return;
@@ -236,6 +284,7 @@ impl TelemetryDiagnostics {
         );
     }
 
+    /// Returns the current counts.
     pub fn snapshot(&self) -> TelemetryLossSnapshot {
         let values: [u64; 8] =
             std::array::from_fn(|index| self.0.counts[index].load(Ordering::Relaxed));

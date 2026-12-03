@@ -73,7 +73,7 @@ fn enter(observer: &Option<WorkerPanicObserver>) -> Option<WorkerPanicScope> {
     observer.clone().map(observe_worker_panics)
 }
 
-/// A bounded, owned description of a panic payload.
+/// Returns a bounded, owned description of a panic payload.
 pub fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     let message = payload
         .downcast_ref::<String>()
@@ -136,6 +136,7 @@ where
     }
 }
 
+/// A worker slot is already occupied; the previous worker must be joined first.
 #[derive(Debug, thiserror::Error)]
 #[error("the previous worker must be joined before another worker can be started")]
 pub struct WorkerAlreadyOwned;
@@ -157,7 +158,7 @@ where
     register_owned_worker(slot, || tokio::spawn(future)).await
 }
 
-/// A long-lived component worker retains its binding, never its start parent.
+/// Returns a long-lived component worker retains its binding, never its start parent.
 ///
 /// A panic reaches the observer installed with [`observe_worker_panics`]
 /// when it happens. The caller owns the returned handle and joins it.
@@ -243,6 +244,12 @@ where
     spawn_owned_worker(slot, scope.scope(future)).await
 }
 
+/// Registers blocking work after acquiring ownership, keeping the current
+/// execution scope and context.
+///
+/// # Errors
+///
+/// Returns [`WorkerAlreadyOwned`] when the slot is occupied.
 pub async fn spawn_owned_scoped_blocking_worker<F, T>(
     slot: &RwLock<Option<JoinHandle<T>>>,
     work: F,
@@ -255,6 +262,12 @@ where
     spawn_owned_blocking_worker(slot, move || scope.in_scope(work)).await
 }
 
+/// Registers long-lived blocking work after acquiring ownership, keeping the
+/// component binding but not the initiating trace context.
+///
+/// # Errors
+///
+/// Returns [`WorkerAlreadyOwned`] when the slot is occupied.
 pub async fn spawn_owned_component_blocking_worker<F, T>(
     slot: &RwLock<Option<JoinHandle<T>>>,
     work: F,
@@ -313,17 +326,27 @@ async fn register_owned_worker<T: Send + 'static>(
     Ok(())
 }
 
+/// How an owned worker ended.
 #[derive(Debug, PartialEq, Eq)]
 pub enum WorkerCompletion<T> {
+    /// No worker was registered.
     Absent,
+    /// The worker completed with a value.
     Completed(T),
+    /// The worker was cancelled.
     Cancelled,
 }
 
+/// Why an owned worker could not be joined.
 #[derive(Debug, thiserror::Error)]
 pub enum WorkerCleanupError {
+    /// The worker did not stop within the timeout.
     #[error("worker did not stop within {timeout:?}; ownership is retained and joining is still required")]
-    TimedOut { timeout: Duration },
+    TimedOut {
+        /// The timeout.
+        timeout: Duration,
+    },
+    /// The worker panicked.
     #[error("worker failed while joining: {0}")]
     Join(#[source] tokio::task::JoinError),
 }

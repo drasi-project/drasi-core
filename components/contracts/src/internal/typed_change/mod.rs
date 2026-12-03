@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Migrated typed change validation and canonical identities used by computation
-//! boundary codecs. Graph edges use the versioned ChangeEnvelope, not this private
+//! Typed change validation and canonical identities used by the boundary
+//! codecs. Graph edges use the versioned ChangeEnvelope, not this private
 //! intermediate representation.
 
 mod adapters;

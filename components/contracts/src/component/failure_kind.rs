@@ -40,11 +40,12 @@ pub enum FailureKind {
 }
 
 impl FailureKind {
-    /// Whether the host may retry the operation on the same owner.
+    /// Returns whether the host may retry the operation on the same owner.
     pub fn is_retryable(self) -> bool {
         matches!(self, Self::Transient | Self::Cancelled)
     }
 
+    /// Returns the kind's name, as it is serialized.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Transient => "transient",
@@ -74,6 +75,7 @@ pub struct ClassifiedError {
 }
 
 impl ClassifiedError {
+    /// Returns an error of an explicit kind.
     pub fn new(kind: FailureKind, source: impl Into<anyhow::Error>) -> Self {
         Self {
             kind,
@@ -81,11 +83,12 @@ impl ClassifiedError {
         }
     }
 
+    /// Returns the failure kind.
     pub fn kind(&self) -> FailureKind {
         self.kind
     }
 
-    /// The underlying error chain.
+    /// Returns the underlying error chain.
     pub fn source_error(&self) -> &anyhow::Error {
         &self.source
     }
@@ -134,7 +137,7 @@ pub fn failure_kind(error: &anyhow::Error) -> Option<FailureKind> {
         .or_else(|| crate::is_transport_failure(error).then_some(FailureKind::Transient))
 }
 
-/// The explicit kind of one cause of an error chain (see [`failure_kind`]).
+/// Returns the explicit kind of one cause of an error chain (see [`failure_kind`]).
 pub fn cause_kind(cause: &(dyn std::error::Error + 'static)) -> Option<FailureKind> {
     use crate::component::lifecycle::{Interrupted, LifecycleError};
     if let Some(error) = cause.downcast_ref::<ClassifiedError>() {

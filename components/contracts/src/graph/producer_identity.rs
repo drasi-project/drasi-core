@@ -23,8 +23,14 @@ pub struct GraphProducerIdentity {
 }
 
 impl GraphProducerIdentity {
-    /// A new incarnation for a source whose position is lost on reconstruction.
+    /// Returns a new incarnation for a source whose position is lost on
+    /// reconstruction.
+    ///
     /// Persistent consumers must not treat this as a restart-stable stream.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid scope or graph identifier.
     pub fn volatile(
         scope: String,
         graph_id: String,
@@ -34,6 +40,11 @@ impl GraphProducerIdentity {
         Self::new(scope, graph_id, component_id, stream, false)
     }
 
+    /// Returns a new incarnation of a producer.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid scope or graph identifier.
     pub fn new(
         scope: String,
         graph_id: String,
@@ -51,7 +62,12 @@ impl GraphProducerIdentity {
         )
     }
 
-    /// Reconstruct the actual output epoch supplied by its state owner.
+    /// Returns the identity of an output epoch supplied by its state owner.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid scope or graph identifier or a nil
+    /// incarnation.
     pub fn for_epoch(
         scope: String,
         graph_id: String,
@@ -72,25 +88,36 @@ impl GraphProducerIdentity {
         Ok(identity)
     }
 
+    /// Returns the construction scope.
     pub fn construction_scope(&self) -> &str {
         &self.construction_scope
     }
+    /// Returns the logical graph.
     pub fn graph_id(&self) -> &str {
         &self.graph_id
     }
+    /// Returns the producing component.
     pub fn component_id(&self) -> &ComponentId {
         &self.component_id
     }
+    /// Returns the output stream.
     pub fn stream(&self) -> &StreamId {
         &self.stream
     }
+    /// Returns the incarnation (the output epoch).
     pub fn incarnation(&self) -> uuid::Uuid {
         self.incarnation
     }
+    /// Returns whether the incarnation survives a restart.
     pub fn persistent(&self) -> bool {
         self.persistent
     }
 
+    /// Checks the identifiers and incarnation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid identifier or a nil incarnation.
     pub fn validate(&self) -> anyhow::Result<()> {
         crate::data::validate_identifier("producer construction scope", &self.construction_scope)?;
         crate::data::validate_identifier("producer graph", &self.graph_id)?;
@@ -100,7 +127,7 @@ impl GraphProducerIdentity {
 }
 
 /// Versioned graph-only progress, separate from raw source provenance and the
-/// strictly increasing transport emission sequence. Does not change legacy FFI.
+/// strictly increasing transport emission sequence.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GraphProducerProgress {
@@ -110,15 +137,24 @@ pub struct GraphProducerProgress {
 }
 
 impl GraphProducerProgress {
+    /// Returns the producer identity.
     pub fn identity(&self) -> &GraphProducerIdentity {
         &self.identity
     }
+    /// Returns the logical sequence.
     pub fn sequence(&self) -> u64 {
         self.sequence
     }
 
-    /// Attach the immediate producer's logical position. This preserves its
-    /// declared volatility and validates that it owns this output stream.
+    /// Attaches the immediate producer's logical position to an envelope.
+    ///
+    /// This preserves its declared volatility and validates that it owns this
+    /// output stream.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid identity, a zero sequence, a stream
+    /// other than the envelope's, or an invalid annotation.
     pub fn annotate(
         envelope: &mut ChangeEnvelope,
         identity: &GraphProducerIdentity,
@@ -141,6 +177,12 @@ impl GraphProducerProgress {
         Ok(())
     }
 
+    /// Reads the immediate producer's progress marker of an envelope, if any.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid marker or one that does not identify the
+    /// immediate producer.
     pub fn from_envelope(envelope: &ChangeEnvelope) -> anyhow::Result<Option<Self>> {
         Self::read(envelope, false)
     }
@@ -155,6 +197,13 @@ impl GraphProducerProgress {
         Self::read_scoped(envelope, allow_query_ancestor).map(|(progress, _)| progress)
     }
 
+    /// Reads the immediate producer's progress marker, and whether a volatile
+    /// upstream marker was skipped.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid marker or one that does not identify the
+    /// immediate producer.
     pub fn read_scoped(
         envelope: &ChangeEnvelope,
         allow_query_ancestor: bool,
@@ -167,7 +216,7 @@ impl GraphProducerProgress {
         )
     }
 
-    /// Read a producer boundary already selected from this envelope's lineage.
+    /// Reads a producer boundary already selected from this envelope's lineage.
     /// The caller must separately validate the identity-preserving graph path.
     /// Later producer markers cannot be mistaken for this boundary's progress.
     pub fn read_boundary(
@@ -206,7 +255,7 @@ impl GraphProducerProgress {
         Ok((Some(progress), false))
     }
 
-    /// The most recent producer progress marker, from any stream.
+    /// Returns the most recent producer progress marker, from any stream.
     fn latest(envelope: &ChangeEnvelope) -> anyhow::Result<Option<Self>> {
         let Some(entry) = envelope
             .annotations()
@@ -231,7 +280,7 @@ impl GraphProducerProgress {
         Ok(Some(progress))
     }
 
-    /// The progress `query` recorded on an ancestor stream, when it is the
+    /// Returns the progress `query` recorded on an ancestor stream, when it is the
     /// latest marker: a transformer that derives an output without stamping
     /// its own progress keeps its upstream query's marker as history, and that
     /// marker carries the query's actual output epoch.
@@ -257,6 +306,7 @@ fn has_ancestor_stream(mut ancestor: Option<&Arc<crate::Lineage>>, stream: &Stre
     false
 }
 
+/// Returns whether the envelope's lineage includes another stream.
 pub fn has_distinct_producer_lineage(envelope: &ChangeEnvelope) -> bool {
     let mut ancestor = envelope.lineage();
     while let Some(entry) = ancestor {

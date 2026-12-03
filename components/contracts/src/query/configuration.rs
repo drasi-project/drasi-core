@@ -10,10 +10,13 @@ use crate::{
     SourceTransactionLimits,
 };
 
+/// The language of a query's text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum GraphQueryLanguage {
+    /// openCypher.
     #[default]
     Cypher,
+    /// ISO GQL.
     Gql,
 }
 
@@ -22,24 +25,31 @@ pub enum GraphQueryLanguage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QueryInputConfig {
+    /// The component the query reads.
     pub component: ComponentId,
+    /// Whether the input bootstraps; `None` follows the query-wide setting.
     #[serde(
         default,
         rename = "enableBootstrap",
         skip_serializing_if = "Option::is_none"
     )]
     pub enable_bootstrap: Option<bool>,
+    /// The producer's output port; `None` selects its data output.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<PortId>,
+    /// The node labels the query reads from the input.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub nodes: Vec<String>,
+    /// The relation labels the query reads from the input.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relations: Vec<String>,
+    /// The names of the middleware the input's changes pass through, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pipeline: Vec<String>,
 }
 
 impl QueryInputConfig {
+    /// Returns an input reading a component with default settings.
     pub fn new(component: ComponentId) -> Self {
         Self {
             component,
@@ -51,23 +61,35 @@ impl QueryInputConfig {
         }
     }
 
+    /// Returns the input reading a specific output port.
     pub fn with_port(mut self, port: PortId) -> Self {
         self.port = Some(port);
         self
     }
 
+    /// Returns the input with a middleware pipeline.
     pub fn with_pipeline(mut self, pipeline: Vec<String>) -> Self {
         self.pipeline = pipeline;
         self
     }
 
+    /// Checks the input's labels and middleware names.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an empty label or middleware name.
     pub fn validate(&self) -> Result<()> {
         validate_query_input_annotations(&self.nodes, &self.relations, &self.pipeline)
             .with_context(|| format!("query input '{}'", self.component))
     }
 }
 
-/// Validate data labels and middleware names shared by authoring and execution.
+/// Checks the data labels and middleware names shared by authoring and
+/// execution.
+///
+/// # Errors
+///
+/// Returns an error for an empty label or middleware name.
 pub fn validate_query_input_annotations(
     nodes: &[String],
     relations: &[String],
@@ -87,15 +109,22 @@ pub fn validate_query_input_annotations(
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QueryResultConfig {
+    /// The node label of result rows; `None` uses the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
 }
 
 impl QueryResultConfig {
+    /// Returns whether no label is set.
     pub fn is_default(&self) -> bool {
         self.label.is_none()
     }
 
+    /// Checks the result settings.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an empty label.
     pub fn validate(&self) -> Result<()> {
         if self.label.as_deref().is_some_and(str::is_empty) {
             anyhow::bail!("query result label must not be empty");
@@ -108,25 +137,40 @@ impl QueryResultConfig {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QueryExecutionSettings {
+    /// The synthetic joins.
     #[serde(default)]
     pub joins: Vec<QueryJoinConfig>,
+    /// The middleware the inputs' pipelines name.
     #[serde(default)]
     pub middleware: Vec<SourceMiddlewareConfig>,
+    /// The resolved inputs, in order.
     #[serde(default)]
     pub inputs: Vec<QueryInputConfig>,
+    /// The result settings.
     #[serde(default, skip_serializing_if = "QueryResultConfig::is_default")]
     pub result: QueryResultConfig,
+    /// The limits of source transactions, if set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_transactions: Option<SourceTransactionLimits>,
 }
 
 /// Host-side query authoring records that resolve to execution settings.
 pub trait QueryConfigurationSource {
+    /// Resolves the authoring records into execution settings.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the records cannot be resolved.
     fn execution_settings(&self) -> Result<QueryExecutionSettings>;
 }
 
-/// Identify the query-owned reader for an actual source UUID.
+/// Returns the identity of the query-owned reader of a source.
+///
 /// Editable component names are not valid inputs or part of the helper identity.
+///
+/// # Errors
+///
+/// Returns a [`ComponentIdentityError`] if the derived key is invalid.
 pub fn query_source_component_id(
     query: &ComponentId,
     source: &ComponentId,
@@ -145,6 +189,8 @@ where
 }
 
 impl QueryExecutionSettings {
+    /// Returns the settings normalized for a configuration fingerprint: no
+    /// per-input bootstrap flags, sorted labels and normalized joins.
     pub fn fingerprint_settings(&self) -> Self {
         let mut settings = self.clone();
         for input in &mut settings.inputs {
@@ -161,10 +207,16 @@ impl QueryExecutionSettings {
         settings
     }
 
+    /// Resolves authoring records into execution settings.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the records cannot be resolved.
     pub fn from_configuration(config: &impl QueryConfigurationSource) -> Result<Self> {
         config.execution_settings()
     }
 
+    /// Returns whether nothing is set.
     pub fn is_empty(&self) -> bool {
         self.joins.is_empty()
             && self.middleware.is_empty()

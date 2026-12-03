@@ -17,7 +17,7 @@ use super::{
     RecordValidationError, SchemaDescriptor,
 };
 
-/// Structured validation errors for v1 contracts, independent of legacy APIs.
+/// A structured validation error of a contract value.
 #[derive(Debug, thiserror::Error)]
 pub enum ContractError {
     #[error("invalid {kind} identifier {value:?}: expected nonempty text without whitespace or controls")]

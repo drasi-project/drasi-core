@@ -47,7 +47,7 @@ impl fmt::Display for SourceFailure {
 impl std::error::Error for SourceFailure {}
 
 impl SourceFailure {
-    /// The failure's kind: a changed schema or a lost position needs a reset,
+    /// Returns the failure's kind: a changed schema or a lost position needs a reset,
     /// an unusable server or configuration is unsupported, and state in use
     /// is permanent for this activation (an operator releases it). None is
     /// retryable.
@@ -62,7 +62,7 @@ impl SourceFailure {
     }
 }
 
-/// Whether `error`'s chain contains a [`SourceFailure`].
+/// Returns whether `error`'s chain contains a [`SourceFailure`].
 pub fn is_permanent_source_failure(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| cause.is::<SourceFailure>())
 }
@@ -70,7 +70,7 @@ pub fn is_permanent_source_failure(error: &anyhow::Error) -> bool {
 /// Bounds chain walks so a pathological error cannot loop forever.
 const CHAIN_LIMIT: usize = 64;
 
-/// Whether `error`'s chain contains a transport failure that a new
+/// Returns whether `error`'s chain contains a transport failure that a new
 /// connection may cure: an I/O error or an elapsed timeout.
 ///
 /// I/O errors that describe the request or the local configuration rather
@@ -82,7 +82,7 @@ pub fn is_transport_failure(error: &anyhow::Error) -> bool {
     !is_permanent_source_failure(error) && error.chain().take(CHAIN_LIMIT).any(is_transport_cause)
 }
 
-/// Whether one cause of an error chain is a transport failure (see
+/// Returns whether one cause of an error chain is a transport failure (see
 /// [`is_transport_failure`]).
 pub fn is_transport_cause(cause: &(dyn std::error::Error + 'static)) -> bool {
     match cause.downcast_ref::<std::io::Error>() {
@@ -91,7 +91,7 @@ pub fn is_transport_cause(cause: &(dyn std::error::Error + 'static)) -> bool {
     }
 }
 
-/// Whether an I/O error of `kind` is a transport failure (see
+/// Returns whether an I/O error of `kind` is a transport failure (see
 /// [`is_transport_failure`]), for drivers that report I/O failures by kind.
 pub fn is_transport_io_kind(kind: std::io::ErrorKind) -> bool {
     use std::io::ErrorKind;
@@ -104,7 +104,7 @@ pub fn is_transport_io_kind(kind: std::io::ErrorKind) -> bool {
     )
 }
 
-/// The first [`SourceFailure`] in `error`'s chain.
+/// Returns the first [`SourceFailure`] in `error`'s chain.
 pub fn source_failure(error: &anyhow::Error) -> Option<&SourceFailure> {
     error
         .chain()

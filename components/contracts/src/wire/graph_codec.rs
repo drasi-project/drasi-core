@@ -217,8 +217,14 @@ impl GraphChangeCodec {
         Ok(Some(metadata))
     }
 
-    /// Preserve the raw legacy fields separately from the adapter's stream/sequence.
-    /// The A2 owned ingress path is used when the source event has a sole owner.
+    /// Encodes a source event as a graph envelope on `stream` at `sequence`.
+    ///
+    /// The raw source-event fields are kept separately from the adapter's
+    /// stream and sequence. An event with a sole owner is moved, not cloned.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GraphCodecError`] when the event cannot be encoded.
     pub fn encode_source_event(
         event: Arc<SourceEventWrapper>,
         component: &ComponentId,
@@ -285,7 +291,7 @@ impl GraphChangeCodec {
         Ok(envelope)
     }
 
-    /// A source's progress-only record: an empty change set carrying the
+    /// Returns a source's progress-only record: an empty change set carrying the
     /// source metadata (source ID, source sequence and position) that keys a
     /// consumer's checkpoint to that source. A consumer commits it like any
     /// other source event, so a per-change source can persist a position that
@@ -331,7 +337,7 @@ impl GraphChangeCodec {
         Self::encode_change_with_position(change, stream, sequence, timestamp, None)
     }
 
-    /// Encode an ordered batch, including an empty progress-only batch.
+    /// Encodes an ordered batch, including an empty progress-only batch.
     pub fn encode_changes(
         changes: &[SourceChange],
         stream: StreamId,
@@ -350,7 +356,7 @@ impl GraphChangeCodec {
         Ok(ChangeEnvelope::new(id, changes, system))
     }
 
-    /// Emit transformed graph changes while preserving the input's annotations,
+    /// Emits transformed graph changes while preserving the input's annotations,
     /// timestamp, ordering policy, source position and lineage. The output has its own identity.
     /// Inherited source metadata remains provenance; downstream graph progress
     /// uses the new stream's sequence, or an explicit immediate producer marker.
@@ -454,7 +460,7 @@ impl GraphChangeCodec {
         Ok((changes, control))
     }
 
-    /// Encode one data change as its ordinary graph operation. Scheduled
+    /// Encodes one data change as its ordinary graph operation. Scheduled
     /// notifications are event-local controls, never graph records.
     pub(crate) fn encode_operation(
         ordinal: u64,
@@ -624,7 +630,7 @@ impl GraphChangeCodec {
         Ok(changes.into_iter().map(|(_, change)| change).collect())
     }
 
-    /// Decode ordered data operations without control or envelope context. The
+    /// Decodes ordered data operations without control or envelope context. The
     /// caller supplies the event time that identity-only deletions require.
     pub(crate) fn decode_operations(
         operations: &[ChangeOperation],

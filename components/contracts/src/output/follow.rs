@@ -27,12 +27,20 @@ type ReadResult<T> = Result<T, OutputReadError>;
 /// the complete binary envelope, including metadata and lineage.
 #[derive(Debug, Clone, Copy)]
 pub struct OutputFollowLimits {
+    /// The most envelopes the lease retains.
     pub max_envelopes: NonZeroUsize,
+    /// The most encoded bytes the lease retains.
     pub max_bytes: NonZeroUsize,
+    /// How long the lease lasts; it is not renewed.
     pub lifetime: Duration,
 }
 
 impl OutputFollowLimits {
+    /// Checks that the lifetime is positive and representable.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutputReadError::Invalid`] otherwise.
     pub fn validate(&self) -> ReadResult<()> {
         if self.lifetime.is_zero() || Instant::now().checked_add(self.lifetime).is_none() {
             return Err(OutputReadError::invalid("invalid output follow lifetime"));
@@ -46,23 +54,33 @@ impl OutputFollowLimits {
 /// must not leave a detached worker or require an asynchronous cleanup call.
 #[async_trait]
 pub trait OutputFollow: Send + Sync {
+    /// Returns the next committed output envelope.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`OutputReadError`] when the lease expired or overflowed, the
+    /// output's epoch changed, or the provider retired.
     async fn next(&mut self) -> ReadResult<ChangeEnvelope>;
 }
 
+/// A coherent snapshot and the live tail that continues it.
 pub struct OutputSnapshotFollow {
     snapshot: OutputSnapshot,
     follow: Box<dyn OutputFollow>,
 }
 
 impl OutputSnapshotFollow {
+    /// Returns a snapshot with its tail.
     pub fn new(snapshot: OutputSnapshot, follow: Box<dyn OutputFollow>) -> Self {
         Self { snapshot, follow }
     }
 
+    /// Returns the snapshot.
     pub fn snapshot(&self) -> &OutputSnapshot {
         &self.snapshot
     }
 
+    /// Returns the snapshot and its tail.
     pub fn into_parts(self) -> (OutputSnapshot, Box<dyn OutputFollow>) {
         (self.snapshot, self.follow)
     }
@@ -73,6 +91,12 @@ impl OutputSnapshotFollow {
 /// or the tail fails explicitly. This does not promise crash durability.
 #[async_trait]
 pub trait SnapshotFollowProvider: Send + Sync {
+    /// Captures a snapshot and opens its tail within `limits`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`OutputReadError`] when the limits are invalid or exceed the
+    /// provider's, at lease capacity, or when no coherent snapshot is available.
     async fn snapshot_and_follow(
         &self,
         limits: OutputFollowLimits,
@@ -191,6 +215,11 @@ pub struct OutputFollowHub {
 }
 
 impl OutputFollowHub {
+    /// Returns a hub with a lease capacity and per-lease ceilings.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutputReadError::Invalid`] for an invalid ceiling.
     pub fn new(max_leases: NonZeroUsize, ceiling: OutputFollowLimits) -> ReadResult<Self> {
         ceiling.validate()?;
         Ok(Self {
@@ -211,6 +240,12 @@ impl OutputFollowHub {
         Ok(())
     }
 
+    /// Opens a lease that continues `snapshot` within `limits`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutputReadError::Invalid`] for limits that are invalid or exceed
+    /// the ceilings, or [`OutputReadError::NotReady`] at lease capacity.
     pub fn open(
         &mut self,
         snapshot: OutputSnapshot,
@@ -273,6 +308,12 @@ impl OutputFollowHub {
         Ok(())
     }
 
+    /// Retains a committed output envelope for every open lease.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`OutputReadError`] for an envelope without producer progress or
+    /// that cannot be encoded.
     pub fn publish(&mut self, envelope: &ChangeEnvelope) -> ReadResult<()> {
         self.prune()?;
         if self.leases.is_empty() {

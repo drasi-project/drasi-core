@@ -45,7 +45,7 @@ pub enum DeliveryFailureClass {
 }
 
 impl DeliveryFailureClass {
-    /// The destination's requested minimum delay, if any.
+    /// Returns the destination's requested minimum delay, if any.
     pub fn retry_after(self) -> Option<Duration> {
         match self {
             Self::Transient { retry_after_ms } => retry_after_ms.map(Duration::from_millis),
@@ -53,7 +53,7 @@ impl DeliveryFailureClass {
         }
     }
 
-    /// Whether the input can never be delivered (permanent or skipped).
+    /// Returns whether the input can never be delivered (permanent or skipped).
     /// The class's [`crate::FailureKind`]: transient, or permanent for an
     /// input that can never be delivered or a skipped operation.
     pub fn kind(self) -> crate::FailureKind {
@@ -85,7 +85,7 @@ impl DeliveryFailure {
         }
     }
 
-    /// The same input may succeed later.
+    /// Returns a transient failure: the same input may succeed later.
     pub fn transient(source: impl Into<anyhow::Error>) -> Self {
         Self::new(
             DeliveryFailureClass::Transient {
@@ -95,7 +95,8 @@ impl DeliveryFailure {
         )
     }
 
-    /// The same input may succeed later, but not before `delay`.
+    /// Returns a transient failure: the same input may succeed later, but not
+    /// before `delay`.
     pub fn transient_after(source: impl Into<anyhow::Error>, delay: Duration) -> Self {
         Self::new(
             DeliveryFailureClass::Transient {
@@ -138,7 +139,7 @@ impl std::error::Error for DeliveryFailure {
     }
 }
 
-/// The class of the first [`DeliveryFailure`] in `error`'s chain.
+/// Returns the class of the first [`DeliveryFailure`] in `error`'s chain.
 pub fn delivery_failure_class(error: &anyhow::Error) -> Option<DeliveryFailureClass> {
     error
         .chain()

@@ -11,18 +11,44 @@ use std::{
     task::{Context, Poll},
 };
 
-/// A local backend attachment. It is dropped before the next future is polled.
+/// A local backend attachment of a context.
+///
+/// It is dropped before the next future is polled.
 pub trait TraceContextGuard {}
 
-/// Host-selected context integration; no exporter, recorder or global installation.
+/// Integrates execution contexts with a tracing backend.
+///
+/// The Host selects it; it installs no exporter, recorder or global state.
 pub trait TraceContextAdapter: std::fmt::Debug + Send + Sync {
+    /// Attaches `context` to the backend until the returned guard is dropped.
     fn enter(&self, context: &ExecutionContext) -> Box<dyn TraceContextGuard>;
+    /// Returns the backend's current context.
     fn current_context(&self) -> ExecutionContext;
+    /// Returns the context of a `tracing` span.
     fn span_context(&self, span: &tracing::Span) -> ExecutionContext;
+    /// Sets a span's parent context.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`TelemetryError`](super::TelemetryError) when the backend
+    /// cannot set the parent.
     fn set_parent(&self, span: &tracing::Span, parent: &ExecutionContext) -> Result<()>;
+    /// Adds a link from a span to another context.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`TelemetryError`](super::TelemetryError) when the backend
+    /// cannot add the link.
     fn add_link(&self, span: &tracing::Span, context: &TraceContextV1) -> Result<()>;
 
-    /// Called before context extraction or the first span entry.
+    /// Prepares a span's parent, links and sampling before context extraction
+    /// or the first span entry.
+    ///
+    /// # Errors
+    ///
+    /// The default returns [`TelemetryError::Unsupported`](super::TelemetryError::Unsupported)
+    /// for sampling other than `Always`, or the error of setting the parent or
+    /// a link.
     fn prepare_operation(
         &self,
         span: &tracing::Span,
@@ -46,11 +72,15 @@ pub trait TraceContextAdapter: std::fmt::Debug + Send + Sync {
 /// The receiver's host-assigned identity, independent of the sending trace.
 #[derive(Debug, Clone)]
 pub struct ComponentExecutionScope {
+    /// The receiving component's telemetry scope.
     pub identity: TelemetryScope,
+    /// The receiving component's generation.
     pub generation: u64,
 }
 
-/// Local polling state. Only its `ExecutionContext` belongs on a worker queue.
+/// The telemetry state work runs in: its context and attribution.
+///
+/// Local polling state; only its `ExecutionContext` belongs on a worker queue.
 #[derive(Debug, Clone)]
 pub struct ExecutionScope {
     context: ExecutionContext,
@@ -69,6 +99,7 @@ thread_local! {
 }
 
 impl ExecutionScope {
+    /// Returns a scope carrying `context`, using the current `tracing` dispatcher.
     pub fn new(context: ExecutionContext) -> Self {
         Self {
             context,
@@ -83,6 +114,7 @@ impl ExecutionScope {
         }
     }
 
+    /// Returns the scope attributed to a component and generation.
     pub fn with_component(mut self, identity: TelemetryScope, generation: u64) -> Self {
         self.component = Some(Arc::new(ComponentExecutionScope {
             identity,
@@ -91,6 +123,7 @@ impl ExecutionScope {
         self
     }
 
+    /// Returns the scope with a handled-branch timing transport.
     pub fn with_timing_transport(
         mut self,
         transport: Option<Arc<dyn super::HandledBranchTransport>>,
@@ -99,6 +132,7 @@ impl ExecutionScope {
         self
     }
 
+    /// Returns the current scope's handled-branch timing transport, if any.
     pub fn current_timing_transport() -> Option<Arc<dyn super::HandledBranchTransport>> {
         CURRENT.with(|current| {
             current
@@ -108,11 +142,13 @@ impl ExecutionScope {
         })
     }
 
+    /// Returns the scope with a timing lifetime.
     pub fn with_timing_lifetime(mut self, lifetime: Option<super::TelemetryLifetime>) -> Self {
         self.timing_lifetime = lifetime;
         self
     }
 
+    /// Returns the current scope's timing lifetime, if any.
     pub fn current_timing_lifetime() -> Option<super::TelemetryLifetime> {
         CURRENT.with(|current| {
             current
@@ -122,17 +158,21 @@ impl ExecutionScope {
         })
     }
 
+    /// Returns the scope with a plugin telemetry binding.
     pub fn with_plugin_telemetry(mut self, binding: Option<super::PluginTelemetry>) -> Self {
         self.plugin_telemetry = binding;
         self
     }
+    /// Returns whether the scope has a plugin telemetry binding.
     pub fn has_plugin_telemetry(&self) -> bool {
         self.plugin_telemetry.is_some()
     }
+    /// Returns the scope with plugin metrics disabled or enabled.
     pub fn with_disabled_plugin_metrics(mut self, disabled: bool) -> Self {
         self.disabled_plugin_metrics = disabled;
         self
     }
+    /// Returns whether the current scope disables plugin metrics.
     pub fn plugin_metrics_disabled() -> bool {
         CURRENT.with(|current| {
             current
@@ -142,6 +182,7 @@ impl ExecutionScope {
         })
     }
 
+    /// Returns the current scope's plugin telemetry binding, if any.
     pub fn current_plugin_telemetry() -> Option<super::PluginTelemetry> {
         CURRENT.with(|current| {
             current
@@ -151,8 +192,8 @@ impl ExecutionScope {
         })
     }
 
-    /// The supplied carrier, without consulting an adapter or recursing through
-    /// the current native subscriber.
+    /// Returns the current scope's supplied context, without consulting an
+    /// adapter or the current `tracing` subscriber.
     pub fn supplied_context() -> ExecutionContext {
         CURRENT.with(|current| {
             current
@@ -163,11 +204,13 @@ impl ExecutionScope {
         })
     }
 
+    /// Returns the scope with a trace context adapter.
     pub fn with_adapter(mut self, adapter: Option<Arc<dyn TraceContextAdapter>>) -> Self {
         self.adapter = adapter;
         self
     }
 
+    /// Returns a copy of the scope carrying another context.
     pub fn with_context(&self, context: ExecutionContext) -> Self {
         Self {
             context,
@@ -175,31 +218,36 @@ impl ExecutionScope {
         }
     }
 
-    /// Bind one incoming event or request, preserving the receiver's identity.
+    /// Returns a copy of the scope carrying the context of W3C trace headers,
+    /// preserving the receiver's identity.
     pub fn with_w3c_headers(&self, traceparent: Option<&[u8]>, tracestate: Option<&[u8]>) -> Self {
         self.with_context(
             self.in_scope(|| ExecutionContext::from_w3c_headers(traceparent, tracestate)),
         )
     }
 
+    /// Returns the context the scope carries.
     pub fn context(&self) -> &ExecutionContext {
         &self.context
     }
 
+    /// Returns whether the scope has a trace context adapter.
     pub fn has_adapter(&self) -> bool {
         self.adapter.is_some()
     }
 
+    /// Returns the scope with context transport required or not.
     pub fn with_required_transport(mut self, required: bool) -> Self {
         self.transport_required = required;
         self
     }
 
+    /// Returns whether context transport is required.
     pub fn transport_required(&self) -> bool {
         self.transport_required
     }
 
-    /// Capture the local binding and current portable context before spawning.
+    /// Captures the current scope and its portable context, before spawning.
     pub fn capture() -> Self {
         let current = CURRENT.with(|current| current.borrow().clone());
         match current {
@@ -211,8 +259,11 @@ impl ExecutionScope {
         }
     }
 
-    /// Direct component calls have no graph scope. An existing operation scope,
-    /// including an explicitly empty one, remains authoritative.
+    /// Returns the scope for handling an input: the current scope when there
+    /// is one, otherwise a new scope carrying the input's context.
+    ///
+    /// An existing operation scope, including an explicitly empty one, remains
+    /// authoritative; direct component calls have no graph scope.
     pub fn for_input(context: &ExecutionContext) -> Self {
         if CURRENT.with(|current| current.borrow().is_some()) {
             Self::capture()
@@ -221,6 +272,7 @@ impl ExecutionScope {
         }
     }
 
+    /// Returns the current scope's component attribution, if any.
     pub fn current_component() -> Option<Arc<ComponentExecutionScope>> {
         CURRENT.with(|current| {
             current
@@ -230,6 +282,8 @@ impl ExecutionScope {
         })
     }
 
+    /// Returns the scope's context, with the adapter's current trace when it has
+    /// one.
     pub fn capture_context(&self) -> ExecutionContext {
         self.adapter
             .as_ref()
@@ -239,12 +293,15 @@ impl ExecutionScope {
             .unwrap_or_else(|| self.context.clone())
     }
 
+    /// Runs `work` inside the scope.
+    ///
     /// Also suitable for `spawn_owned_blocking_worker`; the guard never escapes.
     pub fn in_scope<T>(&self, work: impl FnOnce() -> T) -> T {
         let _entered = self.enter();
         work()
     }
 
+    /// Returns `future` wrapped so that every poll runs inside this scope.
     pub fn scope<F: Future>(&self, future: F) -> ScopedExecution<F> {
         ScopedExecution {
             scope: self.clone(),
@@ -269,6 +326,7 @@ impl ExecutionScope {
 }
 
 impl ExecutionContext {
+    /// Returns the current scope's portable context.
     pub fn current() -> Self {
         ExecutionScope::capture().context
     }
@@ -291,6 +349,8 @@ impl Drop for EnteredScope {
 }
 
 pin_project! {
+    /// A future that runs every poll, and its drop, inside an
+    /// [`ExecutionScope`].
     pub struct ScopedExecution<F> {
         scope: ExecutionScope,
         #[pin]

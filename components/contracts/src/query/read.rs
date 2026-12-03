@@ -72,7 +72,7 @@ pub struct QueryOutputObservation {
 }
 
 impl QueryOutputObservation {
-    /// Reject mismatched ownership, configuration or retained-history bounds.
+    /// Rejects mismatched ownership, configuration or retained-history bounds.
     pub fn validate(
         &self,
         query: &crate::ComponentId,
@@ -108,25 +108,25 @@ impl QueryOutputObservation {
 /// Read-only query semantics over an output. It does not own or run an evaluator.
 #[async_trait]
 pub trait QueryViewProvider: Send + Sync {
-    /// Return immutable authoring metadata from the actual query owner.
+    /// Returns immutable authoring metadata from the actual query owner.
     fn description(&self) -> QueryDescription;
-    /// Whether separately retained recovery observations are implemented.
+    /// Returns whether separately retained recovery observations are implemented.
     fn supports_recovery_views(&self) -> bool {
         false
     }
-    /// Return the provider's recovery reader when supported.
+    /// Returns the provider's recovery reader when supported.
     fn recovery_reader(
         self: std::sync::Arc<Self>,
     ) -> Option<std::sync::Arc<dyn crate::QueryRecoveryReader>> {
         None
     }
-    /// Observe retained recovery metadata under the recovery reader's lifecycle contract.
+    /// Observes retained recovery metadata under the recovery reader's lifecycle contract.
     async fn query_recovery_observation(&self) -> Result<QueryOutputObservation, OutputReadError> {
         Err(OutputReadError::invalid(
             "query recovery observations are not supported",
         ))
     }
-    /// Read a coherent retained recovery view after the required cleanup.
+    /// Reads a coherent retained recovery view after the required cleanup.
     async fn query_recovery_view(
         &self,
     ) -> Result<(OutputCursor, QueryOutputView), OutputReadError> {
@@ -134,11 +134,11 @@ pub trait QueryViewProvider: Send + Sync {
             "query recovery views are not supported",
         ))
     }
-    /// Whether canonical output observations are available.
+    /// Returns whether canonical output observations are available.
     fn supports_observations(&self) -> bool {
         true
     }
-    /// Read coherent counts and bounds, falling back to a full view when necessary.
+    /// Reads coherent counts and bounds, falling back to a full view when necessary.
     async fn query_observation(&self) -> Result<QueryOutputObservation, OutputReadError> {
         let (cursor, view) = self.query_view().await?;
         if cursor.sequence() != view.snapshot.as_of_sequence
@@ -161,13 +161,13 @@ pub trait QueryViewProvider: Send + Sync {
                 .map(|output| output.system().sequence()),
         })
     }
-    /// Read the producer cursor and canonical result generation.
+    /// Reads the producer cursor and canonical result generation.
     async fn query_head(&self) -> Result<(OutputCursor, u64), OutputReadError>;
-    /// Read an immutable snapshot and its canonical result generation.
+    /// Reads an immutable snapshot and its canonical result generation.
     async fn query_snapshot(&self) -> Result<(OutputSnapshot, u64), OutputReadError>;
     /// Capture the producer cursor, rows and retained history in one observation.
     async fn query_view(&self) -> Result<(OutputCursor, QueryOutputView), OutputReadError>;
-    /// Read output after the supplied cursor together with its result generation.
+    /// Reads output after the supplied cursor together with its result generation.
     async fn query_replay(
         &self,
         after: &OutputCursor,

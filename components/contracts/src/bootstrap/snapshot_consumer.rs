@@ -17,5 +17,11 @@ use crate::InputEnvelope;
 /// consumer to the host's recovery policy.
 #[async_trait]
 pub trait SnapshotConsumer: Send + Sync {
+    /// Replaces the consumer's state with one snapshot envelope.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the replacement fails; the Host's recovery policy
+    /// decides what follows.
     async fn replace_snapshot(&mut self, input: InputEnvelope) -> anyhow::Result<()>;
 }

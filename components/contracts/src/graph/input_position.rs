@@ -11,6 +11,11 @@ use std::sync::Arc;
 /// or incomparable positions. Self-comparison must return false; the host uses
 /// it to validate a first position before saving that position as a checkpoint.
 pub trait InputPositionComparator: Send + Sync + 'static {
+    /// Returns whether the `event` position is after the `handled` position.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid or incompatible position.
     fn is_after(&self, event: &[u8], handled: &[u8]) -> anyhow::Result<bool>;
 }
 
@@ -32,6 +37,11 @@ impl std::fmt::Debug for InputPositionPolicy {
 }
 
 impl InputPositionPolicy {
+    /// Returns the policy of one input key.
+    ///
+    /// # Errors
+    ///
+    /// It does not currently fail.
     pub fn new(
         key: SourceProgressKey,
         comparator: Arc<dyn InputPositionComparator>,
@@ -39,10 +49,17 @@ impl InputPositionPolicy {
         Ok(Self { key, comparator })
     }
 
+    /// Returns the input key the policy applies to.
     pub fn key(&self) -> &SourceProgressKey {
         &self.key
     }
 
+    /// Returns whether the `event` position is after the `handled` position.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a position longer than
+    /// [`MAX_SOURCE_POSITION_BYTES`] or one the comparator rejects.
     pub fn is_after(&self, event: &[u8], handled: &[u8]) -> anyhow::Result<bool> {
         anyhow::ensure!(
             event.len() <= MAX_SOURCE_POSITION_BYTES && handled.len() <= MAX_SOURCE_POSITION_BYTES,

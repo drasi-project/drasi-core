@@ -15,14 +15,17 @@ use serde::{Deserialize, Serialize};
 pub struct SecretString(String);
 
 impl SecretString {
+    /// Returns a secret holding `value`.
     pub fn new(value: impl Into<String>) -> Self {
         Self(value.into())
     }
 
+    /// Returns the secret's text; keep it out of logs.
     pub fn expose(&self) -> &str {
         &self.0
     }
 
+    /// Returns whether the secret is empty.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }

@@ -18,7 +18,14 @@ use std::{
     },
 };
 
+/// The registry behind a [`ScopedMetricEmitter`].
 pub trait ScopedMetricBackend: std::fmt::Debug + Send + Sync {
+    /// Registers a plugin metric and returns its recorder handle.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`TelemetryError`] for an invalid or conflicting registration or
+    /// at capacity.
     fn register(&self, registration: &PluginMetricRegistration) -> Result<RegisteredMetric>;
 }
 
@@ -30,6 +37,7 @@ pub struct ScopedMetricEmitter {
 }
 
 impl ScopedMetricEmitter {
+    /// Returns an emitter whose metrics are all disabled.
     pub fn disabled() -> Self {
         #[derive(Debug)]
         struct Disabled;
@@ -40,6 +48,7 @@ impl ScopedMetricEmitter {
         }
         Self::new(Arc::new(Disabled))
     }
+    /// Returns an emitter over a backend, without labels.
     pub fn new(backend: Arc<dyn ScopedMetricBackend>) -> Self {
         Self {
             backend,
@@ -47,6 +56,7 @@ impl ScopedMetricEmitter {
         }
     }
 
+    /// Returns an emitter over the same backend with fixed labels.
     pub fn with_labels(&self, labels: impl IntoIterator<Item = (String, String)>) -> Self {
         Self {
             backend: self.backend.clone(),
@@ -70,16 +80,34 @@ impl ScopedMetricEmitter {
         })
     }
 
+    /// Registers a counter and returns its handle.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`TelemetryError`] for an invalid or conflicting registration or
+    /// at capacity.
     pub fn counter(&self, leaf: &str, unit: MetricUnit, description: &str) -> Result<Counter> {
         self.register(leaf, MetricKind::Counter, unit, description)?
             .counter()
     }
 
+    /// Registers a gauge and returns its handle.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`TelemetryError`] for an invalid or conflicting registration or
+    /// at capacity.
     pub fn gauge(&self, leaf: &str, unit: MetricUnit, description: &str) -> Result<Gauge> {
         self.register(leaf, MetricKind::Gauge, unit, description)?
             .gauge()
     }
 
+    /// Registers a histogram and returns its handle.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`TelemetryError`] for an invalid or conflicting registration or
+    /// at capacity.
     pub fn histogram(&self, leaf: &str, unit: MetricUnit, description: &str) -> Result<Histogram> {
         self.register(leaf, MetricKind::Histogram, unit, description)?
             .histogram()
@@ -105,6 +133,12 @@ pub struct LocalMetricBinding {
 }
 
 impl LocalMetricBinding {
+    /// Returns a binding for one component's plugin metrics.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Invalid`] for an invalid configuration or enabled
+    /// metrics without a recorder context.
     pub fn new(
         context: Option<MetricRegistrationContext>,
         config: Arc<PluginTelemetryConfig>,
@@ -126,10 +160,18 @@ impl LocalMetricBinding {
         }))
     }
 
+    /// Returns an emitter that registers through this binding.
     pub fn emitter(self: &Arc<Self>) -> ScopedMetricEmitter {
         ScopedMetricEmitter::new(self.clone())
     }
 
+    /// Registers a plugin metric and returns its handle, or `None` when the metric
+    /// is not collected; the same series returns the same handle.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`TelemetryError`] after retirement, for an invalid or
+    /// conflicting registration, or at capacity.
     pub fn register_handle(
         &self,
         request: &PluginMetricRegistration,
@@ -212,6 +254,12 @@ impl LocalMetricBinding {
         })
     }
 
+    /// Records an update of a metric registered through this binding.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Invalid`] for an invalid update or a handle of
+    /// another binding.
     pub fn update(&self, update: PluginMetricUpdate) -> Result<()> {
         update.validate()?;
         let instrument = self
@@ -226,6 +274,11 @@ impl LocalMetricBinding {
         instrument.update(update)
     }
 
+    /// Returns the number of registered handles.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Poisoned`] if the registry lock was poisoned.
     pub fn handle_count(&self) -> Result<usize> {
         Ok(self
             .registrations

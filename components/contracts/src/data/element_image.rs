@@ -100,7 +100,7 @@ impl ElementImage {
         }
     }
 
-    /// Check that every property is a valid data value.
+    /// Checks that every property is a valid data value.
     pub fn validate(&self) -> Result<(), ElementImageError> {
         for (property, value) in self.properties() {
             value
@@ -114,7 +114,7 @@ impl ElementImage {
         Ok(())
     }
 
-    /// Encode as one named MessagePack value of at most `limit` bytes.
+    /// Encodes as one named MessagePack value of at most `limit` bytes.
     ///
     /// The image is validated first, so an invalid value is never written.
     pub fn encode(&self, limit: usize) -> Result<Vec<u8>, ElementImageError> {
@@ -122,7 +122,7 @@ impl ElementImage {
         Ok(encode_bounded_messagepack(self, limit)?)
     }
 
-    /// Decode one image of at most `limit` bytes.
+    /// Decodes one image of at most `limit` bytes.
     ///
     /// Collection lengths are checked against the remaining input before any
     /// allocation. Truncated input, trailing bytes and invalid property values

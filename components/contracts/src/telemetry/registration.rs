@@ -11,14 +11,22 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+/// Bounds of a metric registry.
 #[derive(Debug, Clone, Copy)]
 pub struct RegistrationLimits {
+    /// The longest metric name, in bytes.
     pub name_bytes: usize,
+    /// The longest description, in bytes.
     pub description_bytes: usize,
+    /// The most labels on one metric.
     pub labels: usize,
+    /// The longest label key, in bytes.
     pub label_key_bytes: usize,
+    /// The longest label value, in bytes.
     pub label_value_bytes: usize,
+    /// The most distinct metric definitions.
     pub definitions: usize,
+    /// The most distinct series (metric and label values).
     pub series: usize,
 }
 
@@ -37,6 +45,11 @@ impl Default for RegistrationLimits {
 }
 
 impl RegistrationLimits {
+    /// Checks that every limit is positive.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Invalid`] otherwise.
     pub fn validate(&self) -> Result<()> {
         if [
             self.name_bytes,
@@ -57,6 +70,8 @@ impl RegistrationLimits {
     }
 }
 
+/// A validated metric registration: name, kind, unit, description and sorted
+/// labels.
 #[derive(Debug, Clone)]
 pub struct MetricRegistration {
     name: String,
@@ -68,6 +83,12 @@ pub struct MetricRegistration {
 }
 
 impl MetricRegistration {
+    /// Returns the registration of a catalogue metric for a scope.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Invalid`] for an unknown metric, a component
+    /// metric without a component scope, or a missing or invalid label.
     pub fn framework(
         name: &str,
         scope: &TelemetryScope,
@@ -116,6 +137,11 @@ impl MetricRegistration {
         Ok(registration)
     }
 
+    /// Returns the full name of a plugin metric, `drasi.plugin.<kind>.<leaf>`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Invalid`] for an invalid kind or leaf.
     pub fn plugin_name(plugin_kind: &str, leaf: &str) -> Result<String> {
         if !valid_word(plugin_kind, false) || !valid_word(leaf, true) || leaf.starts_with("drasi.")
         {
@@ -126,6 +152,12 @@ impl MetricRegistration {
         Ok(format!("drasi.plugin.{plugin_kind}.{leaf}"))
     }
 
+    /// Returns the registration of a plugin metric for a component scope.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Invalid`] without a component scope, for an
+    /// invalid name, or for a reserved or duplicate label.
     pub fn plugin(
         scope: &TelemetryScope,
         plugin_kind: &str,
@@ -176,26 +208,36 @@ impl MetricRegistration {
         })
     }
 
+    /// Returns the metric name.
     pub fn name(&self) -> &str {
         &self.name
     }
 
+    /// Returns the metric kind.
     pub fn kind(&self) -> MetricKind {
         self.kind
     }
 
+    /// Returns the metric unit.
     pub fn unit(&self) -> MetricUnit {
         self.unit
     }
 
+    /// Returns the description.
     pub fn description(&self) -> &str {
         &self.description
     }
 
+    /// Returns the labels, sorted by key.
     pub fn labels(&self) -> &[(String, String)] {
         &self.labels
     }
 
+    /// Checks the registration against registry limits.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Invalid`] for a registration outside the limits.
     pub fn validate(&self, limits: &RegistrationLimits) -> Result<()> {
         limits.validate()?;
         if self.name.len() > limits.name_bytes
@@ -327,6 +369,7 @@ impl MetricRegistrationState {
         })
     }
 
+    /// Returns the registry's limits.
     pub fn limits(&self) -> RegistrationLimits {
         self.limits
     }
@@ -377,7 +420,7 @@ impl MetricRegistrationState {
         Ok(())
     }
 
-    /// The unit of an accepted metric. The `metrics` facade carries only its
+    /// Returns the unit of an accepted metric. The `metrics` facade carries only its
     /// own fixed units ([`MetricUnit::facade_unit`]), so an exporter that
     /// writes units (OpenTelemetry) reads the annotated unit
     /// ([`MetricUnit::as_str`]) here, or from the registration its
@@ -387,6 +430,11 @@ impl MetricRegistrationState {
         Ok(state.definitions.get(name).map(|schema| schema.unit))
     }
 
+    /// Returns the numbers of accepted definitions and series.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Poisoned`] if the registry lock was poisoned.
     pub fn counts(&self) -> Result<(usize, usize)> {
         let state = self.registrations.lock_checked("telemetry registrations")?;
         Ok((state.definitions.len(), state.series.len()))

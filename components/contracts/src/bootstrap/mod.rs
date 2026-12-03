@@ -10,41 +10,71 @@ use bytes::Bytes;
 use drasi_core_types::interface::StorageDurability;
 use futures_core::Stream;
 use std::pin::Pin;
+/// The largest bootstrap state a provider keeps, in bytes.
 pub const MAX_BOOTSTRAP_STATE_BYTES: usize = 65536;
+/// The checkpoint key under which a query keeps its provider's bootstrap
+/// state.
 pub const BOOTSTRAP_STATE_CHECKPOINT: &str = "\0computation:query-bootstrap-state:v1";
+/// The checkpoint key that records whether a component's bootstrap completed.
 pub const BOOTSTRAP_COMPLETE_CHECKPOINT: &str = "\0computation:processing-bootstrap-complete:v1";
 
+/// The bootstrap status of a durable-bootstrap consumer, recovered on restart.
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BootstrapStatus {
+    /// Whether the component has a bootstrap input configured.
     pub configured: bool,
+    /// Whether its bootstrap completed.
     pub complete: bool,
+    /// Whether its recovery policy allows an automatic reset.
     pub reset_allowed: bool,
 }
 
+/// What a completed bootstrap snapshot reached.
 #[derive(Default)]
 pub struct BootstrapCompletion {
+    /// The source watermarks the snapshot reached.
     pub watermarks: Vec<BootstrapWatermark>,
+    /// The provider's completion state, if any.
     pub state: Option<Bytes>,
 }
 
+/// The durable bootstrap state a provider keeps in its consumer's storage.
+///
 /// Bounded connector handover metadata in the query's own transaction domain.
 /// Writes finish before external initialization effects may begin. State survives
 /// an explicit query reset, so a connector can identify its unfinished resources.
 /// Query deprovisioning removes it. The provider must not retain this borrowed service.
 #[async_trait]
 pub trait BootstrapState: Send + Sync {
+    /// Returns what the state survives.
     fn durability(&self) -> StorageDurability;
+    /// Reads the stored state, if any.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the state cannot be read.
     async fn read(&self) -> anyhow::Result<Option<Bytes>>;
+    /// Writes the state, replacing any stored state.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the state cannot be written or exceeds
+    /// [`MAX_BOOTSTRAP_STATE_BYTES`].
     async fn write(&self, state: Bytes) -> anyhow::Result<()>;
 }
 
+/// The position a bootstrap snapshot reached on one stream.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BootstrapWatermark {
+    /// The stream the watermark belongs to.
     pub stream: StreamId,
+    /// The source whose position this is, for a source-driver watermark.
     pub source_id: Option<ComponentId>,
+    /// The stream's logical sequence.
     pub sequence: u64,
+    /// The source's own position, for a source-driver watermark.
     pub position: Option<Bytes>,
     /// The output epoch observed with a generic producer snapshot. Source-driver
     /// positions use `source_id`/`position` instead; the two scopes cannot mix.
@@ -52,6 +82,7 @@ pub struct BootstrapWatermark {
 }
 
 impl BootstrapWatermark {
+    /// Returns the watermark of an output snapshot taken at `cursor`.
     pub fn from_output(cursor: &crate::OutputCursor) -> Self {
         Self {
             stream: cursor.producer().stream().clone(),
@@ -62,6 +93,12 @@ impl BootstrapWatermark {
         }
     }
 
+    /// Checks the watermark, as [`validate_bootstrap_watermark`] does.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a watermark that mixes producer and source-driver
+    /// positions or has an oversized position.
     pub fn validate(&self) -> anyhow::Result<()> {
         validate_bootstrap_watermark(
             &self.stream,
@@ -72,6 +109,13 @@ impl BootstrapWatermark {
     }
 }
 
+/// Checks a watermark's parts: a producer watermark carries no source-driver
+/// position, and a position fits the checkpoint limit.
+///
+/// # Errors
+///
+/// Returns an error for a watermark that mixes producer and source-driver
+/// positions, an invalid producer, or an oversized position.
 pub fn validate_bootstrap_watermark(
     stream: &StreamId,
     source_id: Option<&ComponentId>,
@@ -92,14 +136,21 @@ pub fn validate_bootstrap_watermark(
     Ok(())
 }
 
+/// A bootstrap snapshot: its change stream and the watermarks it starts at.
 pub struct BootstrapSnapshot {
+    /// The snapshot's envelopes.
     pub changes: Pin<Box<dyn Stream<Item = anyhow::Result<ChangeEnvelope>> + Send>>,
+    /// The source watermarks the snapshot starts at.
     pub watermarks: Vec<BootstrapWatermark>,
 }
 
+/// A provider's answer to preparing a bootstrap session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BootstrapPreparation {
+    /// The provider is ready to serve.
     Ready,
+    /// The provider must discard its volatile state and be prepared again before
+    /// it can serve a fresh snapshot.
     RefreshVolatile,
     /// The provider's history no longer reaches the subscriber's position:
     /// the subscriber must reset ([`crate::FailureKind::ResetRequired`]).

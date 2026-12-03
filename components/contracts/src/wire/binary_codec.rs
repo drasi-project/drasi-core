@@ -218,7 +218,7 @@ impl Write for LimitedBuffer {
     }
 }
 
-/// Encode a single named MessagePack value without growing past its byte limit.
+/// Encodes a single named MessagePack value without growing past its byte limit.
 #[doc(hidden)]
 #[inline]
 pub fn encode_bounded_messagepack<T: Serialize>(value: &T, limit: usize) -> Result<Vec<u8>> {

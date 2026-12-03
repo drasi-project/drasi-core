@@ -6,6 +6,7 @@
 //! Component messages and contracts shared by the runtime and plugins.
 //! This crate contains no graph executor, query evaluator, parser or storage backend.
 
+#![warn(missing_docs)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
     not(test),
@@ -94,5 +95,7 @@ pub use wire::query_codec::*;
 
 /// Maximum opaque source cursor size, shared by plugin and runtime validation.
 pub const MAX_SOURCE_POSITION_BYTES: usize = 65_536;
+/// The largest control message payload, in bytes.
 pub const MAX_CONTROL_PAYLOAD_BYTES: usize = 16 * 1024;
+/// The deepest nesting of a control message's JSON.
 pub const MAX_CONTROL_JSON_DEPTH: usize = 64;

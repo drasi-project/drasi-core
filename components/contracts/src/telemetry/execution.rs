@@ -5,8 +5,11 @@ use super::{Result, TelemetryError};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+/// The longest W3C trace state, in bytes.
 pub const MAX_TRACE_STATE_BYTES: usize = 512;
+/// The most members of a W3C trace state.
 pub const MAX_TRACE_STATE_MEMBERS: usize = 32;
+/// The largest encoded execution context, in bytes.
 pub const MAX_EXECUTION_CONTEXT_BYTES: usize = 1024;
 
 /// Portable identity of the sending span, not a live span or a component identity.
@@ -42,7 +45,7 @@ impl TryFrom<TraceContextFields> for TraceContextV1 {
 }
 
 impl TraceContextV1 {
-    /// Decode W3C transport metadata without installing a tracing backend.
+    /// Decodes W3C transport metadata without installing a tracing backend.
     pub fn from_w3c_headers(traceparent: &[u8], tracestate: Option<&[u8]>) -> Result<Self> {
         let invalid = || TelemetryError::Invalid("invalid W3C traceparent".into());
         if traceparent.len() < 55
@@ -76,6 +79,12 @@ impl TraceContextV1 {
         Self::new(trace_id, span_id, flags, state)
     }
 
+    /// Returns a trace context.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Invalid`] for a zero trace or span ID or an
+    /// invalid trace state.
     pub fn new(
         trace_id: [u8; 16],
         span_id: [u8; 8],
@@ -113,22 +122,27 @@ impl TraceContextV1 {
         Ok(decoded)
     }
 
+    /// Returns the trace ID.
     pub fn trace_id(&self) -> [u8; 16] {
         self.trace_id
     }
 
+    /// Returns the span ID.
     pub fn span_id(&self) -> [u8; 8] {
         self.span_id
     }
 
+    /// Returns the W3C trace flags.
     pub fn trace_flags(&self) -> u8 {
         self.trace_flags
     }
 
+    /// Returns whether the sampled flag is set.
     pub fn sampled(&self) -> bool {
         self.trace_flags & 1 != 0
     }
 
+    /// Returns the W3C trace state, if any.
     pub fn trace_state(&self) -> Option<&str> {
         self.trace_state.as_deref()
     }
@@ -215,6 +229,7 @@ impl ExecutionContext {
         }
     }
 
+    /// Returns a context carrying a trace.
     pub fn new(trace: TraceContextV1) -> Self {
         Self {
             trace: Some(Arc::new(trace)),
@@ -223,39 +238,48 @@ impl ExecutionContext {
         }
     }
 
+    /// Returns the trace context, if any.
     pub fn trace(&self) -> Option<&TraceContextV1> {
         self.trace.as_deref()
     }
 
+    /// Returns whether the context carries neither a trace nor a timing origin.
     pub fn is_empty(&self) -> bool {
         self.trace.is_none() && self.handled_branch.is_none()
     }
 
+    /// Returns the handled-branch timing origin, if any.
     pub fn handled_branch(&self) -> Option<&super::HandledBranchContext> {
         self.handled_branch.as_ref()
     }
 
+    /// Returns the query output the timing belongs to, if any.
     pub fn handled_output(&self) -> Option<&super::HandledBranchOutput> {
         self.handled_output.as_deref()
     }
 
+    /// Returns the context attributed to a query output.
     pub fn with_handled_output(mut self, output: super::HandledBranchOutput) -> Self {
         self.handled_output = Some(Arc::new(output));
         self
     }
 
+    /// Returns the context with a timing origin, clearing any output attribution.
     pub fn with_handled_branch(mut self, context: super::HandledBranchContext) -> Self {
         self.handled_branch = Some(context);
         self.handled_output = None;
         self
     }
 
-    /// Select a new span identity without replacing the input's timing owner.
+    /// Returns the context with another context's trace, keeping its timing
+    /// origin.
     pub fn with_trace_from(mut self, context: &Self) -> Self {
         self.trace = context.trace.clone();
         self
     }
 
+    /// Returns the context without its timing origin.
+    ///
     /// Only for an explicitly unsupported propagation boundary. The caller must
     /// diagnose coverage loss and prevent ambient timing inheritance on receipt.
     pub fn without_handled_branch(mut self) -> Self {
@@ -264,7 +288,13 @@ impl ExecutionContext {
         self
     }
 
-    /// Explicit transport encoding; this is not an event or persistence codec.
+    /// Encodes the context for transport; this is not an event or persistence
+    /// codec.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Unsupported`] for a context with a timing
+    /// origin, or [`TelemetryError::Invalid`] when it does not fit.
     pub fn encode(&self) -> Result<Vec<u8>> {
         if self.handled_branch.is_some() {
             return Err(TelemetryError::Unsupported(
@@ -281,6 +311,12 @@ impl ExecutionContext {
         .map_err(|error| TelemetryError::Invalid(error.to_string()))
     }
 
+    /// Decodes a context encoded by [`ExecutionContext::encode`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TelemetryError::Invalid`] for undecodable or oversized bytes, or
+    /// [`TelemetryError::Unsupported`] for another record version.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let record: ExecutionContextRecord =
             crate::decode_bounded_messagepack(bytes, MAX_EXECUTION_CONTEXT_BYTES)
@@ -295,7 +331,8 @@ impl ExecutionContext {
         })
     }
 
-    /// Maximum additional transport bytes for a nonempty context and its framing.
+    /// Returns the most additional transport bytes for a nonempty context and
+    /// its framing.
     pub fn transport_size(&self) -> usize {
         if self.is_empty() {
             0

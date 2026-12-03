@@ -25,7 +25,9 @@ use crate::component::lifecycle::{run_within, CancellationToken, LifecycleError,
 /// What the owner currently asks of its workers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PauseState {
+    /// Workers run normally.
     Running,
+    /// Workers pause at their next boundary.
     Paused,
     /// The activation is stopping; workers should exit.
     Closed,
@@ -59,6 +61,7 @@ impl std::fmt::Debug for PauseControl {
 }
 
 impl PauseControl {
+    /// Returns a control in the running state, with no workers.
     pub fn new() -> Self {
         Self {
             request: watch::channel(Request {
@@ -92,15 +95,17 @@ impl PauseControl {
         self.requested.subscribe()
     }
 
+    /// Returns the requested state.
     pub fn state(&self) -> PauseState {
         self.request.borrow().state
     }
 
+    /// Returns whether Pause is requested.
     pub fn is_pause_requested(&self) -> bool {
         self.state() == PauseState::Paused
     }
 
-    /// Whether every live gate has acknowledged the current Pause.
+    /// Returns whether every live gate has acknowledged the current Pause.
     pub fn is_paused(&self) -> bool {
         let request = *self.request.borrow();
         request.state == PauseState::Paused && self.pending(request.epoch).is_empty()
@@ -218,10 +223,12 @@ impl std::fmt::Debug for PauseGate {
 }
 
 impl PauseGate {
+    /// Returns the requested state.
     pub fn state(&self) -> PauseState {
         self.request.borrow().state
     }
 
+    /// Returns whether Pause is requested.
     pub fn is_pause_requested(&self) -> bool {
         self.state() == PauseState::Paused
     }

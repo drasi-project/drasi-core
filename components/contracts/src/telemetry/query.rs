@@ -6,35 +6,53 @@
 use super::{ExecutionContext, Result, TelemetryError, TelemetryRecord, TraceContextV1};
 use serde::{Deserialize, Serialize};
 
-/// Collection phase, not a component lifecycle or durable processing marker.
+/// The collection phase of a query observation.
+///
+/// Not a component lifecycle or durable processing marker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum QueryObservationPhase {
+    /// Live processing.
     Steady,
+    /// Bootstrap processing.
     Bootstrap,
 }
 
-/// Allowlisted authoritative query boundaries. Plugins cannot choose metric names.
+/// The query boundary an observation measures.
+///
+/// The list is fixed; plugins cannot choose metric names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum QueryObservationKind {
     /// Attribution scope for the host-owned transaction; not a timed phase/span.
     Transaction,
     /// Marks real transaction-owned work without timing the plugin's whole call.
     CommitWork,
+    /// Evaluating the query over a change.
     Evaluate,
+    /// Preparing an input for evaluation.
     PrepareInput,
+    /// Preparing the query's output.
     PrepareOutput,
+    /// Finalizing a processing step.
     Finalize,
+    /// Processing bootstrap data.
     Bootstrap,
+    /// Processing due future evaluations.
     FutureQueue,
+    /// Replaying retained output.
     OutputReplay,
 }
 
+/// A plugin's request to begin one query observation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QueryObservationRequest {
+    /// The query boundary observed.
     pub kind: QueryObservationKind,
+    /// The collection phase.
     pub phase: QueryObservationPhase,
+    /// The parent trace context, if any.
     pub parent: Option<TraceContextV1>,
+    /// The number of input changes, if known; at most `i64::MAX`.
     pub change_count: Option<u64>,
 }
 
@@ -52,17 +70,24 @@ impl TelemetryRecord for QueryObservationRequest {
     }
 }
 
+/// How an observed query step ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum QueryObservationOutcome {
+    /// It succeeded.
     Success,
+    /// It failed.
     Error,
+    /// It was cancelled.
     Cancelled,
 }
 
+/// The result that finishes a query observation.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QueryObservationResult {
+    /// How the step ended.
     pub outcome: QueryObservationOutcome,
+    /// The number of results produced, if known; at most `i64::MAX`.
     pub result_count: Option<u64>,
 }
 
@@ -80,18 +105,28 @@ impl TelemetryRecord for QueryObservationResult {
     }
 }
 
+/// A query observation event.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub enum QueryObservationEvent {
+    /// An input was received.
     Input {
+        /// The phase it was received in.
         phase: QueryObservationPhase,
     },
+    /// Results were produced.
     Results {
+        /// Rows added.
         added: u64,
+        /// Rows updated.
         updated: u64,
+        /// Rows deleted.
         deleted: u64,
     },
+    /// The size of the query's retained state.
     State {
+        /// Entries in the outbox.
         outbox: u64,
+        /// Live result rows.
         live: u64,
     },
 }
@@ -119,11 +154,25 @@ impl TelemetryRecord for QueryObservationEvent {
     }
 }
 
+/// One running query observation.
+///
 /// Local Rust integration only. Plugin SDK wrappers use opaque C handles and
 /// synchronous callbacks; no trait object crosses the shared-library boundary.
 pub trait QueryObservation: Send + Sync {
+    /// Returns the observation's execution context.
     fn context(&self) -> ExecutionContext;
+    /// Runs `work` inside the observation's scope.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`TelemetryError`] when the scope cannot be entered.
     fn in_scope(&self, work: &mut dyn FnMut()) -> Result<()>;
+    /// Finishes the observation with its result.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`TelemetryError`] for an invalid result or an already finished
+    /// observation.
     fn finish(&mut self, result: QueryObservationResult) -> Result<()>;
 }
 

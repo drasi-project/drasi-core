@@ -365,7 +365,7 @@ impl StoredOperation {
     }
 }
 
-/// Decode ordered operations into changes and validate each one for `source`.
+/// Decodes ordered operations into changes and validates each one for `source`.
 /// `event_time` supplies the time identity-only deletions need, if any.
 fn changes_from_operations(
     source: &ComponentId,
@@ -414,6 +414,8 @@ impl SourceTransactionBuilder {
         })
     }
 
+    /// Returns the deadline of the group being assembled.
+    ///
     /// The source must also select on this deadline while waiting for input.
     /// Checking only when another row arrives would leave idle assembly unbounded.
     pub fn deadline(&self) -> tokio::time::Instant {
@@ -482,7 +484,7 @@ impl SourceTransactionBuilder {
         Ok(self.prepare(transaction_id, position)?.confirm_committed())
     }
 
-    /// Validate and stage a complete group before a source-owned database commit.
+    /// Validates and stages a complete group before a source-owned database commit.
     /// The prepared value has no envelope API. Store its bytes in the same
     /// database transaction as the source changes, then confirm only after commit.
     pub fn prepare(
@@ -560,7 +562,7 @@ impl SourceTransaction {
         self.group.changes
     }
 
-    /// Retain the upstream logical position while assigning a fresh transport
+    /// Retains the upstream logical position while assigning a fresh transport
     /// sequence on every emission, including replays within the same graph.
     pub fn into_replay_envelope(
         self,
@@ -587,7 +589,7 @@ impl SourceTransaction {
         Ok(envelope)
     }
 
-    /// The only constructor of a completion marker: the whole validated group
+    /// Returns the only constructor of a completion marker: the whole validated group
     /// becomes one standard graph change set, marked for that change set alone.
     pub fn into_envelope(
         self,
@@ -672,7 +674,7 @@ struct Current {
 pub struct SourceTransactionCodec;
 
 impl SourceTransactionCodec {
-    /// Restore bytes read from a committed source-owned transaction journal.
+    /// Restores bytes read from a committed source-owned transaction journal.
     /// The caller, not the codec, must establish the journal's commit boundary.
     pub fn decode_committed(
         payload: &[u8],
@@ -730,20 +732,21 @@ impl SourceTransactionCodec {
         Ok(SourceTransaction { group })
     }
 
-    /// Complete transactions use the standard graph schema. The marker, not the
-    /// schema, distinguishes one; see [`Self::metadata`].
+    /// Returns the schema of complete transactions: the standard graph schema.
+    ///
+    /// The marker, not the schema, distinguishes one; see [`Self::metadata`].
     pub fn schema() -> Arc<Schema> {
         GraphChangeCodec::schema()
     }
 
-    /// Whether the envelope carries a current, valid completion marker for its
+    /// Returns whether the envelope carries a current, valid completion marker for its
     /// own change set. A matching schema, an inherited marker or a malformed one
     /// is not a complete transaction.
     pub fn is_complete_transaction(envelope: &ChangeEnvelope) -> bool {
         matches!(Self::metadata(envelope), Ok(Some(_)))
     }
 
-    /// The current marker, `Ok(None)` when absent or inherited from another
+    /// Returns the current marker, `Ok(None)` when absent or inherited from another
     /// logical change set, or an error when the current marker is malformed,
     /// duplicated or contradicts the envelope.
     pub fn metadata(
@@ -752,7 +755,7 @@ impl SourceTransactionCodec {
         Ok(Self::current(envelope)?.map(|current| current.metadata))
     }
 
-    /// Decode exactly one complete transaction. An envelope without its own
+    /// Decodes exactly one complete transaction. An envelope without its own
     /// current marker is rejected, however well formed its graph records are.
     pub fn decode(
         envelope: &ChangeEnvelope,

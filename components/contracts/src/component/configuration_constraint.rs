@@ -9,6 +9,7 @@ use anyhow::{ensure, Result};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{json, Map, Value};
 
+/// A compiled inline JSON Schema that constrains a configuration value.
 #[derive(Clone)]
 pub struct ConfigurationConstraint {
     schema: Map<String, Value>,
@@ -16,7 +17,8 @@ pub struct ConfigurationConstraint {
 }
 
 impl ConfigurationConstraint {
-    /// Validate and compile an inline schema without network or filesystem resolution.
+    /// Validates and compiles an inline schema without network or filesystem
+    /// resolution.
     pub fn try_new(schema: Value) -> Result<Self> {
         let object = schema
             .as_object()
@@ -84,17 +86,19 @@ impl ConfigurationConstraint {
         })
     }
 
+    /// Returns whether `value` satisfies the schema.
     pub fn accepts(&self, value: &Value) -> bool {
         self.compiled.is_valid(value)
     }
 
+    /// Returns the schema.
     pub fn schema(&self) -> &Map<String, Value> {
         &self.schema
     }
 
     // INVARIANT: constant output alias schema
     #[allow(clippy::expect_used)]
-    /// A reaction's alias map. Aliases are presentation labels, not component names.
+    /// Returns a reaction's alias map. Aliases are presentation labels, not component names.
     pub fn output_aliases() -> Self {
         Self::try_new(json!({
             "type": "object",
@@ -139,7 +143,7 @@ impl ConfigurationConstraint {
         })
     }
 
-    /// An array of [`Self::middleware_declaration`]s.
+    /// Returns an array of [`Self::middleware_declaration`]s.
     pub fn middleware_declarations(kinds: &[&str]) -> Result<Self> {
         Self::try_new(json!({"type": "array", "items": Self::middleware_declaration(kinds)}))
     }
@@ -227,7 +231,7 @@ impl<'a> ConfigurationPosition<'a> {
         Self { schemas: flattened }
     }
 
-    /// The position of an object member.
+    /// Returns the position of an object member.
     pub fn member(&self, name: &str) -> Self {
         Self::new(self.schemas.iter().filter_map(|schema| {
             schema
@@ -239,7 +243,7 @@ impl<'a> ConfigurationPosition<'a> {
         }))
     }
 
-    /// The position of every item of an array.
+    /// Returns the position of every item of an array.
     pub fn item(&self) -> Self {
         Self::new(
             self.schemas
@@ -248,14 +252,15 @@ impl<'a> ConfigurationPosition<'a> {
         )
     }
 
-    /// The position holds a secret (`writeOnly`).
+    /// Returns whether the position holds a secret (`writeOnly`).
     pub fn is_secret(&self) -> bool {
         self.schemas
             .iter()
             .any(|schema| schema.get("writeOnly") == Some(&Value::Bool(true)))
     }
 
-    /// The position or any member or item below it holds a secret.
+    /// Returns whether the position or any member or item below it holds a
+    /// secret.
     pub fn contains_secret(&self) -> bool {
         let mut pending = self.schemas.clone();
         while let Some(schema) = pending.pop() {
@@ -277,14 +282,14 @@ impl<'a> ConfigurationPosition<'a> {
         false
     }
 
-    /// The single JSON type the position declares, if any.
+    /// Returns the single JSON type the position declares, if any.
     pub fn json_type(&self) -> Option<&'a str> {
         self.schemas
             .iter()
             .find_map(|schema| schema.get("type").and_then(Value::as_str))
     }
 
-    /// The path (`/member/0/...`) of the first part of `value` the schemas
+    /// Returns the path (`/member/0/...`) of the first part of `value` the schemas
     /// mark secret, so that a literal can be refused there.
     pub fn secret_literal(&self, value: &Value) -> Option<String> {
         if self.is_secret() {
@@ -309,7 +314,7 @@ impl<'a> ConfigurationPosition<'a> {
 }
 
 impl ConfigurationConstraint {
-    /// The root position of a value this constraint applies to.
+    /// Returns the root position of a value this constraint applies to.
     pub fn position(&self) -> ConfigurationPosition<'_> {
         ConfigurationPosition::new([&self.schema])
     }

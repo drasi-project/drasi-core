@@ -4,20 +4,33 @@
 use crate::{data::validate_identifier, ComponentDescriptor};
 use std::sync::Arc;
 
+/// The plugin package an implementation comes from.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub struct PluginIdentity {
+    /// The plugin's identifier.
     pub id: Arc<str>,
+    /// The plugin's version.
     pub version: Arc<str>,
 }
 
+/// The implementation a component runs: its factory kind, version and plugin.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub struct ImplementationIdentity {
+    /// The factory kind, such as `drasi.postgres/transactions`.
     pub name: Arc<str>,
+    /// The implementation version.
     pub version: Arc<str>,
+    /// The plugin that provides the implementation, if any.
     pub plugin: Option<PluginIdentity>,
 }
 
 impl ImplementationIdentity {
+    /// Returns a validated identity without a plugin.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an empty name or version, or one with whitespace or
+    /// control characters.
     pub fn try_new(name: impl Into<Arc<str>>, version: impl Into<Arc<str>>) -> crate::Result<Self> {
         let value = Self {
             name: name.into(),
@@ -28,6 +41,12 @@ impl ImplementationIdentity {
         Ok(value)
     }
 
+    /// Checks every identifier of the identity.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an empty identifier or one with whitespace or control
+    /// characters.
     pub fn validate(&self) -> crate::Result<()> {
         validate_identifier("implementation", &self.name)?;
         validate_identifier("implementation version", &self.version)?;
@@ -47,9 +66,13 @@ impl ImplementationIdentity {
 /// same input/output execution contract with its own semantic kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ComponentRole {
+    /// Brings changes into the graph from an external system.
     Source,
+    /// Reads changes on its inputs and writes changes on its outputs.
     Transformer,
+    /// Delivers its inputs outside the graph; it has no outputs.
     Reaction,
+    /// Runs alongside the graph without data ports.
     Service,
     /// Serves bootstrap snapshots through bootstrap output ports only. It has
     /// no data ports and answers addressed bootstrap requests per session.
@@ -57,6 +80,7 @@ pub enum ComponentRole {
 }
 
 impl ComponentRole {
+    /// Returns the role's name.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Source => "source",
@@ -69,17 +93,24 @@ impl ComponentRole {
 }
 
 /// A component's public kind, separate from its port/lifecycle execution
-/// role. This is the one kind DrasiLib reports in events, logs, inspection and
+/// role.
+///
+/// This is the one kind DrasiLib reports in events, logs, inspection and
 /// its graph view. A descriptor may declare it through
 /// [`ComponentDescriptor::with_semantic_kind`]; otherwise it follows the role.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ComponentSemanticKind {
+    /// A source.
     Source,
+    /// A transformer.
     Transformer,
     /// A continuous query; it executes as a [`ComponentRole::Transformer`].
     Query,
+    /// A reaction.
     Reaction,
+    /// A service.
     Service,
+    /// A bootstrap provider.
     BootstrapProvider,
 }
 
@@ -96,6 +127,7 @@ impl From<ComponentRole> for ComponentSemanticKind {
 }
 
 impl ComponentSemanticKind {
+    /// Returns the kind's name.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Source => "source",
@@ -107,7 +139,7 @@ impl ComponentSemanticKind {
         }
     }
 
-    /// Parse [`Self::as_str`]'s spelling, ignoring ASCII case.
+    /// Parses [`Self::as_str`]'s spelling, ignoring ASCII case.
     pub fn parse(value: &str) -> Option<Self> {
         [
             Self::Source,
@@ -121,11 +153,12 @@ impl ComponentSemanticKind {
         .find(|kind| kind.as_str().eq_ignore_ascii_case(value))
     }
 
-    /// The declared kind, or the role's kind when none is declared.
+    /// Returns the declared kind, or the role's kind when none is declared.
     pub fn declared_or_role(role: ComponentRole, declared: Option<Self>) -> Self {
         declared.unwrap_or_else(|| role.into())
     }
 
+    /// Returns the kind a descriptor declares, or the role's kind.
     pub fn for_component(role: ComponentRole, descriptor: &ComponentDescriptor) -> Self {
         Self::declared_or_role(role, descriptor.semantic_kind())
     }

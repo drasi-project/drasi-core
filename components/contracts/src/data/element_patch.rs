@@ -106,7 +106,7 @@ pub struct ElementPatch {
 }
 
 impl ElementPatch {
-    /// Build a validated patch from the image of properties to set and the
+    /// Builds a validated patch from the image of properties to set and the
     /// names of properties to remove.
     pub fn try_new(
         image: ElementImage,
@@ -117,7 +117,7 @@ impl ElementPatch {
         Ok(patch)
     }
 
-    /// Build a patch from a normal update element: every property of the
+    /// Builds a patch from a normal update element: every property of the
     /// element is set and nothing is removed.
     pub fn from_update_element(element: &Element) -> Result<Self, ElementPatchError> {
         Self::try_new(ElementImage::try_from(element)?, BTreeSet::new())
@@ -140,7 +140,7 @@ impl ElementPatch {
         &self.image.metadata().reference
     }
 
-    /// Check that every set value is valid and no property is both set and removed.
+    /// Checks that every set value is valid and no property is both set and removed.
     pub fn validate(&self) -> Result<(), ElementPatchError> {
         self.image.validate()?;
         let set = self.image.properties();
@@ -153,7 +153,7 @@ impl ElementPatch {
         Ok(())
     }
 
-    /// Encode as one named MessagePack value of at most `limit` bytes.
+    /// Encodes as one named MessagePack value of at most `limit` bytes.
     ///
     /// The patch is validated first, so an invalid patch is never written.
     pub fn encode(&self, limit: usize) -> Result<Vec<u8>, ElementPatchError> {
@@ -161,7 +161,7 @@ impl ElementPatch {
         Ok(encode_bounded_messagepack(self, limit)?)
     }
 
-    /// Decode one patch of at most `limit` bytes.
+    /// Decodes one patch of at most `limit` bytes.
     ///
     /// Truncated input, trailing bytes, invalid property values and a property
     /// that is both set and removed are rejected.
@@ -171,7 +171,7 @@ impl ElementPatch {
         Ok(patch)
     }
 
-    /// Produce the element after the patch.
+    /// Produces the element after the patch.
     ///
     /// With a base, the base must be the same element reference and kind. The
     /// result keeps the base properties except those removed, then sets the

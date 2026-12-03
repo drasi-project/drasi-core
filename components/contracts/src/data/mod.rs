@@ -43,7 +43,7 @@ macro_rules! name_type {
         pub struct $name(Arc<str>);
 
         impl $name {
-            /// Reject empty identifiers, whitespace, and control characters.
+            /// Rejects empty identifiers, whitespace, and control characters.
             pub fn try_new(value: impl Into<Arc<str>>) -> Result<Self> {
                 let value = value.into();
                 validate_identifier(stringify!($name), &value)?;
@@ -89,12 +89,12 @@ name_type!(PortId, "Port identity within a component.");
 name_type!(ResourceId, "Resource identity within a computation graph.");
 
 impl PortId {
-    /// The conventional data input port, `in`.
+    /// Returns the conventional data input port, `in`.
     pub fn input() -> Self {
         Self(Arc::from("in"))
     }
 
-    /// The conventional data output port, `out`.
+    /// Returns the conventional data output port, `out`.
     pub fn output() -> Self {
         Self(Arc::from("out"))
     }
@@ -316,7 +316,7 @@ impl RecordValidationError {
 /// Validation must be deterministic for the same descriptor/identity/image/bytes.
 /// Different providers of the same descriptor must implement identical semantics.
 pub trait RecordValidator: Send + Sync {
-    /// Validate schema-specific identity namespace/encoding, including references
+    /// Validates schema-specific identity namespace/encoding, including references
     /// without an image (identity-only deletes). No permissive default is supplied.
     fn validate_identity(
         &self,
@@ -500,7 +500,7 @@ pub struct ChangeSet {
 }
 
 impl ChangeSet {
-    /// Reject invalid batches rather than sorting or repairing their contents.
+    /// Rejects invalid batches rather than sorting or repairing their contents.
     pub fn try_new(
         id: ChangeSetId,
         schema: SchemaDescriptor,

@@ -93,7 +93,7 @@ pub struct PipeCapabilities {
 }
 
 impl PipeCapabilities {
-    /// Reject inconsistent claims. This validates the declaration's structure,
+    /// Rejects inconsistent claims. This validates the declaration's structure,
     /// not the correctness of a pipe implementation or its failure model.
     pub fn try_new(
         supported: impl IntoIterator<Item = PipeCapability>,
@@ -121,7 +121,7 @@ impl PipeCapabilities {
         })
     }
 
-    /// The initial bounded in-process pipe's declaration: only FIFO and
+    /// Returns the initial bounded in-process pipe's declaration: only FIFO and
     /// backpressure. No durability, replay, acknowledgements, or transactions.
     /// This constructs a descriptor, not a functioning pipe.
     pub fn volatile_bounded(capacity: NonZeroUsize) -> Self {
@@ -221,7 +221,7 @@ impl PortDescriptor {
         &self.requirements
     }
 
-    /// A bootstrap port with the given snapshot record schema.
+    /// Returns a bootstrap port with the given snapshot record schema.
     pub fn bootstrap(
         id: PortId,
         direction: PortDirection,
@@ -340,7 +340,7 @@ impl ComponentDescriptor {
         &self.ports
     }
 
-    /// The state lane for this data endpoint. The one-data/one-state shorthand
+    /// Returns the state lane for this data endpoint. The one-data/one-state shorthand
     /// is unambiguous; outputs with registered readers need no bootstrap port.
     pub fn state_port_for(&self, id: &PortId) -> Option<&PortDescriptor> {
         let data = self.ports.iter().find(|p| p.id() == id)?;
@@ -438,7 +438,7 @@ pub fn validate_connection(
     pipe.validate(input.requirements())
 }
 
-/// Reject handling-dependent requirements at an acceptance-only reaction. A future
+/// Rejects handling-dependent requirements at an acceptance-only reaction. A future
 /// host must call this for both endpoints' requirements (and any graph-level
 /// requirements) before starting a reaction. Pipe capabilities never upgrade a reaction.
 /// Handled is necessary, not sufficient, for end-to-end transactional guarantees.

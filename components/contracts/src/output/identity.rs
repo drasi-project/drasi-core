@@ -62,7 +62,7 @@ pub enum Producer {
 }
 
 impl Producer {
-    /// Whether `self` is a later output generation of the same durable query
+    /// Returns whether `self` is a later output generation of the same durable query
     /// as `previous`: a reset or recreation that supersedes its earlier
     /// output, whose remaining obligations the reset discarded.
     pub fn supersedes(&self, previous: &Self) -> bool {
@@ -134,7 +134,7 @@ pub struct Candidate {
 }
 
 impl Candidate {
-    /// The output generation of a durable (strict) query producer; `None`
+    /// Returns the output generation of a durable (strict) query producer; `None`
     /// for graph producers and at-least-once candidates.
     pub fn generation(&self) -> Option<u64> {
         match (&self.producer, &self.epoch) {

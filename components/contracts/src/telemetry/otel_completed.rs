@@ -28,7 +28,7 @@ struct Shared<P> {
 }
 
 /// Compose this processor and its sampler into the host provider, and supply a
-/// clone to native collection. The provider alone owns exporter shutdown.
+/// clone to in-process span collection. The provider alone owns exporter shutdown.
 #[derive(Debug)]
 pub struct OpenTelemetrySpanProcessor<P, S> {
     shared: Arc<Shared<P>>,
@@ -45,6 +45,8 @@ impl<P, S: Clone> Clone for OpenTelemetrySpanProcessor<P, S> {
 }
 
 impl<P: SpanProcessor, S: ShouldSample + Clone + 'static> OpenTelemetrySpanProcessor<P, S> {
+    /// Returns a processor that forwards collected spans to an OpenTelemetry
+    /// span processor and samples roots with `sampler`.
     pub fn new(processor: P, sampler: S) -> Self {
         Self {
             shared: Arc::new(Shared {
@@ -54,6 +56,7 @@ impl<P: SpanProcessor, S: ShouldSample + Clone + 'static> OpenTelemetrySpanProce
             sampler,
         }
     }
+    /// Returns the sampler, wrapped for use by the tracing integration.
     pub fn sampler(&self) -> TelemetrySampler<S> {
         TelemetrySampler(self.sampler.clone())
     }

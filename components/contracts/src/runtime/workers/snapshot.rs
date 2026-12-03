@@ -56,7 +56,7 @@ impl std::ops::Deref for SnapshotRun {
 }
 
 impl<T: Send + 'static> SnapshotWorker<T> {
-    /// A worker named `name` in log lines and errors (for example `"SQLite
+    /// Returns a worker named `name` in log lines and errors (for example `"SQLite
     /// file snapshot"`), whose joins wait at most `timeout`.
     pub fn new(name: &'static str, timeout: Duration) -> Self {
         Self {
@@ -68,12 +68,12 @@ impl<T: Send + 'static> SnapshotWorker<T> {
         }
     }
 
-    /// Whether a worker is owned: running, or finished but not yet joined.
+    /// Returns whether a worker is owned: running, or finished but not yet joined.
     pub async fn is_owned(&self) -> bool {
         self.worker.read().await.is_some()
     }
 
-    /// Whether the owned worker has exited and awaits its join.
+    /// Returns whether the owned worker has exited and awaits its join.
     pub async fn is_finished(&self) -> bool {
         self.worker
             .read()
@@ -115,7 +115,7 @@ impl<T: Send + 'static> SnapshotWorker<T> {
         Ok(run)
     }
 
-    /// Whether `run` is the current, uncancelled run.
+    /// Returns whether `run` is the current, uncancelled run.
     pub fn is_current(&self, run: &SnapshotRun) -> bool {
         !run.is_cancelled()
             && self

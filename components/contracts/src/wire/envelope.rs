@@ -157,8 +157,11 @@ impl SystemMetadata {
         }
     }
 
-    /// Observational for FIFO transports. Explicit native ranked inputs may use
-    /// this as their declared event time; SourceEvent adapters preserve raw time separately.
+    /// Sets the event time.
+    ///
+    /// Observational for FIFO transports. Ranked inputs may use it as their
+    /// declared event time; source-event adapters preserve the raw time
+    /// separately.
     pub fn with_timestamp(mut self, timestamp: DateTime<Utc>) -> Self {
         self.timestamp = Some(timestamp);
         self
@@ -177,7 +180,7 @@ impl SystemMetadata {
         self
     }
 
-    /// The same metadata without its event-local control.
+    /// Returns the same metadata without its event-local control.
     pub fn without_control(mut self) -> Self {
         self.control = None;
         self
@@ -330,7 +333,7 @@ impl ChangeEvent {
     }
 }
 
-/// The computation graph's data-plane currency: a shared immutable change event
+/// The graph's data-plane currency: a shared immutable change event
 /// and a branch-owned appendable list of immutable annotations.
 ///
 /// Cloning shares the event and existing entries. Appending changes only this
@@ -406,13 +409,13 @@ impl ChangeEnvelope {
         Ok(envelope)
     }
 
-    /// Construct a new root event. Producers must not reuse an identity for
+    /// Constructs a new root event. Producers must not reuse an identity for
     /// different events. IDs are supplied identities, not content fingerprints.
     pub fn new(id: EnvelopeId, changes: ChangeSetRef, system: SystemMetadata) -> Self {
         Self::from_event(Arc::new(ChangeEvent::new(id, changes, system)))
     }
 
-    /// Start an annotation list for an already constructed immutable event.
+    /// Starts an annotation list for an already constructed immutable event.
     pub fn from_event(event: Arc<ChangeEvent>) -> Self {
         let context = ProcessingContext {
             inner: processing_context::new_context(event.id().namespace(), event.id().value()),
@@ -420,7 +423,7 @@ impl ChangeEnvelope {
         Self { event, context }
     }
 
-    /// Append one immutable annotation to this branch. Earlier entries remain
+    /// Appends one immutable annotation to this branch. Earlier entries remain
     /// immutable and shared; repeated keys retain their complete history.
     pub fn append_annotation(&mut self, entry: ContextEntry) -> Result<()> {
         self.context.inner = processing_context::append_context(&self.context.inner, entry)
@@ -435,7 +438,7 @@ impl ChangeEnvelope {
         Ok(branch)
     }
 
-    /// Emit a new event from this input, preserving context and input metadata
+    /// Emits a new event from this input, preserving context and input metadata
     /// in lineage. The producer supplies its own output-stream identity/sequence.
     /// An input sequence must not be reused as the sequence of multiple outputs.
     /// Context is inherited, but the input's control is not: the output has only
@@ -459,7 +462,7 @@ impl ChangeEnvelope {
         }
     }
 
-    /// Derive an output within the shared graph/wire ancestry limit.
+    /// Derives an output within the shared graph/wire ancestry limit.
     pub fn try_derive(
         &self,
         id: EnvelopeId,
@@ -474,7 +477,7 @@ impl ChangeEnvelope {
         self.lineage().map_or(0, |lineage| lineage.depth)
     }
 
-    /// Validate the constant-time ancestry bound before publication or encoding.
+    /// Validates the constant-time ancestry bound before publication or encoding.
     pub fn validate_lineage(&self) -> Result<()> {
         Lineage::validate_depth(self.lineage_depth())
     }

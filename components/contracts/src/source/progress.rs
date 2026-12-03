@@ -7,9 +7,12 @@ use drasi_core_types::interface::SourceCheckpoint;
 use std::{collections::BTreeMap, sync::Arc};
 use tokio::sync::watch;
 
+/// The key of one entry of a subscriber's input progress.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum SourceProgressKey {
+    /// A source the subscriber reads directly.
     Source(ComponentId),
+    /// A stream the subscriber reads.
     Stream(StreamId),
     /// One input path through stateless relays: `producer`'s positions as
     /// they reach the subscriber along `streams`, from the producer's output
@@ -17,7 +20,10 @@ pub enum SourceProgressKey {
     /// several paths keeps one entry per path, so each path advances at its
     /// own rate; the producer's direct edge keeps the rule's own key.
     Path {
+        /// The producer whose positions the path carries.
         producer: ComponentId,
+        /// The streams of the path, from the producer's output to the subscriber's
+        /// input.
         streams: Vec<StreamId>,
     },
 }
@@ -30,16 +36,20 @@ impl SourceProgressKey {}
 /// validated path through identity-preserving stateless components.
 #[derive(Debug, Clone, Default)]
 pub struct SourceProgressSnapshot {
+    /// The owner is ready: recovered and, where configured, bootstrapped.
     pub ready: bool,
     /// All source resume/reset preparation completed for this generation. Live
     /// inputs may now buffer, but evaluation still waits for bootstrap readiness.
     pub admitting: bool,
+    /// The owner recovered its committed progress for this generation.
     pub recovered: bool,
     /// The owner's configured bootstrap committed its completion. An owner
     /// without a configured bootstrap never reports one, even when ready, so a
     /// source can tell a consumer that has read a snapshot from one that has not.
     pub bootstrap_complete: bool,
+    /// The owner keeps its progress durably.
     pub persistent: bool,
+    /// Increases each time the owner resets its state.
     pub reset_generation: u64,
     /// For a producer's port view: increases each time the graph asks the
     /// producer to re-read its live stream from `checkpoints`, for a
@@ -54,10 +64,12 @@ pub struct SourceProgressSnapshot {
     /// subscriber that needed it takes a new snapshot or fails. Any other
     /// reader ignores it.
     pub history_unheld: bool,
+    /// The owner's committed input positions, by key.
     pub checkpoints: BTreeMap<SourceProgressKey, SourceCheckpoint>,
     /// Consumed transport positions are not source resume cursors. Replayed
     /// logical input can advance these without advancing `checkpoints`.
     pub transport_sequences: BTreeMap<StreamId, u64>,
+    /// Why the owner failed, if it did.
     pub failure: Option<Arc<str>>,
 }
 
@@ -65,7 +77,17 @@ pub struct SourceProgressSnapshot {
 /// changes may coalesce, but cancelling `changed` must not consume an update.
 #[async_trait]
 pub trait SourceProgressUpdates: Send + Sync {
+    /// Returns the current snapshot and marks it observed.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the progress is revoked or cannot be read.
     fn snapshot(&mut self) -> anyhow::Result<Arc<SourceProgressSnapshot>>;
+    /// Waits until the progress differs from the last observed snapshot.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the progress is revoked.
     async fn changed(&mut self) -> anyhow::Result<()>;
 }
 
@@ -85,9 +107,21 @@ impl SourceProgressUpdates for watch::Receiver<Arc<SourceProgressSnapshot>> {
 /// snapshot. Synchronous reads must be bounded and perform no storage or network
 /// I/O. Subscriptions own their observation state without forwarding tasks.
 pub trait SourceProgressProvider: Send + Sync + 'static {
+    /// Returns the graph of the progress owner.
     fn graph_id(&self) -> &str;
+    /// Returns the progress owner.
     fn component_id(&self) -> &ComponentId;
+    /// Returns the current progress.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the progress is revoked or cannot be read.
     fn snapshot(&self) -> anyhow::Result<Arc<SourceProgressSnapshot>>;
+    /// Subscribes to progress changes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the progress is revoked.
     fn subscribe(&self) -> anyhow::Result<Box<dyn SourceProgressUpdates>>;
 }
 
@@ -103,17 +137,20 @@ pub trait SourceProgressProvider: Send + Sync + 'static {
 pub struct SourceProgressView(Arc<dyn SourceProgressProvider>);
 
 impl SourceProgressView {
+    /// Returns a view over a provider.
     pub fn new(provider: Arc<dyn SourceProgressProvider>) -> Self {
         Self(provider)
     }
 
+    /// Returns the graph of the progress owner.
     pub fn graph_id(&self) -> &str {
         self.0.graph_id()
     }
+    /// Returns the progress owner.
     pub fn component_id(&self) -> &ComponentId {
         self.0.component_id()
     }
-    /// Whether a bootstrap coordinator of `source`, created with this view,
+    /// Returns whether a bootstrap coordinator of `source`, created with this view,
     /// may serve `subscriber` with `progress`. A source's own port view (its
     /// identity is the source's) serves any subscriber of the same graph with
     /// that subscriber's actual progress, which the host supplies; any other
@@ -126,23 +163,47 @@ impl SourceProgressView {
         }
     }
 
+    /// Returns whether both views read the same provider.
     pub fn same_owner(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
+    /// Returns the current progress.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the progress is revoked or cannot be read.
     pub fn snapshot(&self) -> anyhow::Result<Arc<SourceProgressSnapshot>> {
         self.0.snapshot()
     }
+    /// Subscribes to progress changes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the progress is revoked.
     pub fn subscribe(&self) -> anyhow::Result<Box<dyn SourceProgressUpdates>> {
         self.0.subscribe()
     }
+    /// Waits until the owner has recovered its progress.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the owner fails or the progress is revoked.
     pub async fn wait_recovered(&self) -> anyhow::Result<Arc<SourceProgressSnapshot>> {
         self.wait_for(|snapshot| snapshot.recovered).await
     }
+    /// Waits until the owner is ready.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the owner fails or the progress is revoked.
     pub async fn wait_ready(&self) -> anyhow::Result<Arc<SourceProgressSnapshot>> {
         self.wait_for(|snapshot| snapshot.ready).await
     }
-    /// Wait for the first snapshot that satisfies `predicate`. A failure ends
-    /// the wait with an error.
+    /// Waits for the first snapshot that satisfies `predicate`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the owner fails or the progress is revoked.
     pub async fn wait_for(
         &self,
         predicate: impl Fn(&SourceProgressSnapshot) -> bool,

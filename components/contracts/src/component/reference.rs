@@ -15,21 +15,28 @@ use crate::{ComponentId, ComponentName};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum ComponentReference {
+    /// A component name.
     Name(ComponentName),
-    Id { id: ComponentId },
+    /// A component ID.
+    Id {
+        /// The component's ID.
+        id: ComponentId,
+    },
 }
 
 impl ComponentReference {
-    /// Select a component by its current unique name.
+    /// Returns a selector of a component by its current unique name.
     pub fn by_name(name: ComponentName) -> Self {
         Self::Name(name)
     }
 
-    /// Select the component identity, independently of its current name.
+    /// Returns a selector of a component identity, independently of its
+    /// current name.
     pub fn by_id(id: ComponentId) -> Self {
         Self::Id { id }
     }
 
+    /// Returns the selected name, if it is one.
     pub fn as_name(&self) -> Option<&ComponentName> {
         match self {
             Self::Name(name) => Some(name),
@@ -37,6 +44,7 @@ impl ComponentReference {
         }
     }
 
+    /// Returns the selected ID, if it is one.
     pub fn as_id(&self) -> Option<&ComponentId> {
         match self {
             Self::Id { id } => Some(id),

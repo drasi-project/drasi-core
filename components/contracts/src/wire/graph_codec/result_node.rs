@@ -109,7 +109,7 @@ impl ResultNodeProjector {
         &self.label
     }
 
-    /// The current opaque row key for an evaluator row signature.
+    /// Returns the current opaque row key for an evaluator row signature.
     pub const fn signature_identity(row_signature: u64) -> [u8; 8] {
         row_signature.to_be_bytes()
     }
@@ -227,7 +227,7 @@ impl ResultNodeProjector {
         Ok(projection)
     }
 
-    /// Decode for a row-oriented reader; ordinary graph consumers need only
+    /// Decodes for a row-oriented reader; ordinary graph consumers need only
     /// `GraphChangeCodec::decode_element`, with no query metadata or this helper.
     pub fn decode_row(&self, record: &Record) -> Result<(Bytes, QueryVariables), ResultNodeError> {
         let ElementImage::Node {

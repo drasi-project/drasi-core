@@ -35,15 +35,17 @@ pub struct PortPrimaries {
 }
 
 impl PortPrimaries {
+    /// Returns designations of a primary input and output.
     pub fn new(input: Option<PortId>, output: Option<PortId>) -> Self {
         Self { input, output }
     }
 
+    /// Returns whether neither primary port is designated.
     pub fn is_empty(&self) -> bool {
         self.input.is_none() && self.output.is_none()
     }
 
-    /// The designated primary port for a direction, if any.
+    /// Returns the designated primary port for a direction, if any.
     pub fn primary(&self, direction: PortDirection) -> Option<&PortId> {
         match direction {
             PortDirection::Input => self.input.as_ref(),
@@ -61,7 +63,7 @@ impl PortPrimaries {
         Ok(())
     }
 
-    /// Resolve the port a shorthand endpoint refers to.
+    /// Resolves the port a shorthand endpoint refers to.
     ///
     /// An explicit port must exist with the requested direction. Without one,
     /// the validated primary for that direction is used, otherwise the only data
