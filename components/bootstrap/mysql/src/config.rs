@@ -20,6 +20,7 @@ pub struct BootstrapConfig {
     /// Upper bound on the tables loaded, within `settings.tables`; empty
     /// loads the whole allowlist. A query's labels narrow it further.
     pub labels: Vec<String>,
+    /// The source's flat settings.
     pub settings: MySqlSourceSettings,
 }
 

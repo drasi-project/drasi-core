@@ -48,11 +48,17 @@ pub enum Protocol {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum SpanKind {
+    /// `SPAN_KIND_UNSPECIFIED`.
     Unspecified,
+    /// `SPAN_KIND_INTERNAL`.
     Internal,
+    /// `SPAN_KIND_SERVER`.
     Server,
+    /// `SPAN_KIND_CLIENT`.
     Client,
+    /// `SPAN_KIND_PRODUCER`.
     Producer,
+    /// `SPAN_KIND_CONSUMER`.
     Consumer,
 }
 
@@ -75,11 +81,17 @@ impl SpanKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum Severity {
+    /// `TRACE` and above.
     Trace,
+    /// `DEBUG` and above.
     Debug,
+    /// `INFO` and above.
     Info,
+    /// `WARN` and above.
     Warn,
+    /// `ERROR` and above.
     Error,
+    /// `FATAL` only.
     Fatal,
 }
 
@@ -228,20 +240,38 @@ pub struct OtelSourceConfig {
 /// The projection settings, read per request and replaceable at a Pause.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Projection {
+    /// Metric names that become `Metric` nodes; `*` is the only wildcard.
     pub metric_allowlist: Vec<String>,
+    /// Data-point attribute keys that become part of a Metric's identity.
     pub metric_identity_attributes: Vec<String>,
+    /// Span attribute keys tried in order to name a span's callee; the first nonempty value wins.
+    /// Empty disables DEPENDS_ON.
     pub destination_attributes: Vec<String>,
+    /// Span kinds that may produce DEPENDS_ON: UNSPECIFIED, INTERNAL, SERVER, CLIENT, PRODUCER,
+    /// CONSUMER.
     pub span_kinds: Vec<i32>,
+    /// Metric name that refreshes a service's Heartbeat node; it need not be allowlisted.
     pub heartbeat_metric: Option<String>,
+    /// Log event_name that refreshes a service's Heartbeat node, regardless of severity.
     pub heartbeat_event_name: Option<String>,
+    /// Minimum severity of a LogEvent: TRACE, DEBUG, INFO, WARN, ERROR or FATAL.
     pub log_min_severity: i32,
+    /// When nonempty, only matching log `event_name`s become `LogEvent`s.
     pub log_event_name_allowlist: Vec<String>,
+    /// LogEvent lifetime in milliseconds from receipt.
     pub log_event_ttl_ms: u64,
+    /// DEPENDS_ON lifetime in milliseconds from the last refreshing span's receipt.
     pub dependency_ttl_ms: u64,
+    /// Maximum distinct live Service nodes.
     pub max_services: usize,
+    /// Maximum distinct live Metric nodes.
     pub max_metrics: usize,
+    /// Maximum live DEPENDS_ON relations.
     pub max_dependencies: usize,
+    /// Maximum live LogEvent nodes.
     pub max_log_events: usize,
+    /// Drop records whose resource or attributes carry drasi.source.origin=derived, so exported
+    /// Drasi output cannot loop back.
     pub reject_derived: bool,
 }
 

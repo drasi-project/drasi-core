@@ -98,8 +98,11 @@ fn default_method() -> HttpMethod {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum HttpMethod {
+    /// `GET` (the default).
     Get,
+    /// `POST`.
     Post,
+    /// `PUT`.
     Put,
 }
 
@@ -155,7 +158,9 @@ pub enum AuthConfig {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum ApiKeyLocation {
+    /// A request header.
     Header,
+    /// A query parameter.
     Query,
 }
 
@@ -397,8 +402,11 @@ fn default_items_path() -> String {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum ContentTypeOverride {
+    /// JSON.
     Json,
+    /// XML.
     Xml,
+    /// YAML.
     Yaml,
 }
 
@@ -432,9 +440,12 @@ pub struct ElementMappingConfig {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum OperationType {
+    /// Insert the element.
     Insert,
+    /// Update the element, inserting it if absent (the default).
     #[default]
     Update,
+    /// Delete the element.
     Delete,
 }
 
@@ -442,7 +453,9 @@ pub enum OperationType {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum ElementType {
+    /// A node.
     Node,
+    /// A relation.
     Relation,
 }
 

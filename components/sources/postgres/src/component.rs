@@ -217,6 +217,11 @@ impl PostgresTransactionSource {
         )]
     }
 
+    /// Returns the descriptor of a row-change source with `id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the descriptor is invalid.
     pub fn describe_rows(id: ComponentId) -> Result<ComponentDescriptor> {
         Ok(ComponentDescriptor::try_new(id, Self::row_ports())?)
     }
@@ -230,6 +235,11 @@ impl PostgresTransactionSource {
         )]
     }
 
+    /// Returns the descriptor of a whole-commit source with `id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the descriptor is invalid.
     pub fn describe(id: ComponentId) -> Result<ComponentDescriptor> {
         Ok(ComponentDescriptor::try_new(id, Self::transaction_ports())?)
     }

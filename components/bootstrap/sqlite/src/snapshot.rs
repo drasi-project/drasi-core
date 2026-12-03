@@ -41,6 +41,11 @@ struct Shared {
 }
 
 impl SqliteBootstrapProvider {
+    /// Creates a provider emitting in `source`'s namespace and `stream`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `config` is invalid.
     pub fn new(
         source: ComponentId,
         stream: StreamId,

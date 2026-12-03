@@ -56,7 +56,9 @@ pub use engine::CounterSnapshot;
 pub use otlp::proto;
 pub use projection::{SOURCE_ORIGIN_ATTRIBUTE, SOURCE_ORIGIN_DERIVED};
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// Factory kind `drasi.network/otel-source`.
 pub const NETWORK_OTEL_SOURCE: &str = "drasi.network/otel-source";
 
 /// Creates [`NETWORK_OTEL_SOURCE`] sources.

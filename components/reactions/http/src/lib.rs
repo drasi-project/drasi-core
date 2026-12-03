@@ -51,8 +51,11 @@ pub use config::{HttpReactionConfig, PermanentFailurePolicy};
 pub use delivery_reaction::{HttpDeliveryConfig, HttpDeliveryReaction};
 pub use transport::{StatusError, MAX_RESPONSE_BODY_BYTES};
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// Factory kind `drasi.network/http-reaction`.
 pub const NETWORK_HTTP_REACTION: &str = "drasi.network/http-reaction";
+/// Factory kind `drasi.network/http-delivery`.
 pub const NETWORK_HTTP_DELIVERY: &str = "drasi.network/http-delivery";
 
 /// Creates [`NETWORK_HTTP_REACTION`] reactions.

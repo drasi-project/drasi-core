@@ -89,55 +89,92 @@ pub enum Compression {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GrpcReactionConfig {
+    /// Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming
+    /// graph edge is accepted whether or not it is aliased; the graph supplies the producing
+    /// component, output port and stream. An unaliased output is named after its producing
+    /// component. The alias names the output in templates.
     #[serde(default, skip_serializing_if = "OutputAliases::is_empty")]
     pub outputs: OutputAliases,
+    /// Receiver address: grpc:// or http:// for plaintext, grpcs:// or https:// for TLS. Host and
+    /// optional port only; no path, credentials or query.
     #[serde(default = "endpoint")]
     pub endpoint: String,
+    /// Additional CA certificates (PEM) trusted when verifying the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_pem: Option<String>,
+    /// Client certificate chain (PEM) for mutual TLS.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_certificate_pem: Option<String>,
+    /// Private key (PEM) of the client certificate; a secret.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_private_key_pem: Option<SecretString>,
+    /// Server name verified against the receiver certificate instead of the endpoint host. Requires
+    /// a TLS endpoint.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_domain_name: Option<String>,
+    /// ASCII gRPC request metadata (name to value), sent as headers and in the request's metadata
+    /// map. Names are case-insensitive; x-drasi-component, x-drasi-port and x-drasi-delivery-id are
+    /// supplied automatically and may not be set.
     #[serde(default)]
     pub metadata: BTreeMap<String, String>,
+    /// Credential metadata (name to value), sent only as request headers and never logged. Names
+    /// may not repeat metadata or template metadata names or use reserved names.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub secret_metadata: BTreeMap<String, SecretString>,
+    /// Deadline for each ProcessChanges call in milliseconds, propagated to the receiver as grpc-
+    /// timeout. Connection setup is bounded separately by connectTimeoutMs.
     #[serde(default = "timeout_ms")]
     pub timeout_ms: u64,
+    /// Bound on each connection attempt (TCP, TLS and HTTP/2 setup), in milliseconds.
     #[serde(default = "connect_timeout")]
     pub connect_timeout_ms: u64,
+    /// Connect during Start, retrying within the retry policy and the Start deadline. When false,
+    /// Start does not contact the receiver and the first delivery connects.
     #[serde(default, skip_serializing_if = "is_false")]
     pub require_connected_at_start: bool,
+    /// Additional attempts for one request after a retryable failure.
     #[serde(default = "retries")]
     pub max_retries: u32,
+    /// Total time in milliseconds after the first attempt of one request within which retries may
+    /// start. Also bounds connection retries at Start.
     #[serde(default = "retry_budget")]
     pub retry_budget_ms: u64,
     /// What the graph does with an input the receiver can never accept.
     #[serde(default)]
     pub on_permanent_failure: PermanentFailurePolicy,
+    /// HTTP/2 PING interval while a call is open, in milliseconds; 0 disables keepalive.
     #[serde(default = "keepalive_interval")]
     pub keep_alive_interval_ms: u64,
+    /// Time to wait for a keepalive PING acknowledgement before closing the connection, in
+    /// milliseconds.
     #[serde(default = "keepalive_timeout")]
     pub keep_alive_timeout_ms: u64,
+    /// Request compression: none or gzip.
     #[serde(default)]
     pub compression: Compression,
+    /// Fixed batch item target; may not be combined with adaptive.
     #[serde(default = "batch_size")]
     pub batch_size: usize,
+    /// Host collection deadline in fixed mode; sparse batches flush without acknowledging early.
     #[serde(default = "flush_timeout")]
     pub batch_flush_timeout_ms: u64,
     /// The shared adaptive batching object; replaces the fixed
     /// `batchSize`/`batchFlushTimeoutMs`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adaptive: Option<AdaptiveBatchSettings>,
+    /// Per-output-alias and default body and request-metadata templates. Templates replace only the
+    /// payload; typed images, identity and operation are never rewritten.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_templates: Option<GrpcRouting>,
+    /// Host collection byte bound; larger individual inputs use direct handling.
     #[serde(default = "batch_bytes")]
     pub max_batch_bytes: usize,
+    /// Maximum encoded protobuf request; compatible changes split before this limit and a larger
+    /// single change fails under failurePolicy.
     #[serde(default = "request_bytes")]
     pub max_request_bytes: usize,
+    /// canonicalJson includes the canonical JSON payload; proto sends the typed before/after fields
+    /// without that payload.
     #[serde(default)]
     pub output_format: OutputFormat,
 }
@@ -147,10 +184,12 @@ pub struct GrpcReactionConfig {
 pub struct Destination {
     /// `http://host:port` or `https://host:port`, as tonic expects it.
     pub uri: String,
+    /// Whether the endpoint uses TLS (`grpcs://` or `https://`).
     pub tls: bool,
 }
 
 impl GrpcReactionConfig {
+    /// Returns the published configuration schema.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
         use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         use serde_json::json;
@@ -200,6 +239,12 @@ impl GrpcReactionConfig {
         Ok(value)
     }
 
+    /// Parses and validates a configuration object.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an unknown key, a wrong type or a value that
+    /// [`Self::validate`] refuses.
     pub fn parse(value: Value) -> Result<Self> {
         drasi_network_common::config::validate_output_templates(&value, &["metadata"])?;
         ensure!(
@@ -212,6 +257,11 @@ impl GrpcReactionConfig {
         Ok(config)
     }
 
+    /// Checks the ranges and combinations the published schema cannot express.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first invalid setting.
     pub fn validate(&self) -> Result<()> {
         self.outputs.validate()?;
         let destination = self.destination()?;
@@ -316,6 +366,7 @@ impl GrpcReactionConfig {
         Ok(Destination { uri, tls })
     }
 
+    /// Returns the client TLS settings.
     pub fn client_tls(&self) -> ClientTls {
         ClientTls {
             ca_pem: self.tls_ca_pem.clone(),

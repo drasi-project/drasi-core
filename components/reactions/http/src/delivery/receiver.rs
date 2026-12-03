@@ -49,6 +49,13 @@ struct Admission {
 }
 
 impl HttpDeliveryEndpoint {
+    /// Creates the endpoint over an external-mode `runner`, which hands each
+    /// admitted batch to `handler`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `max_message_bytes` is out of range or `runner`
+    /// keeps transactional state.
     pub fn new(
         runner: DeliveryRunner,
         codec: EnvelopeCodec,
@@ -73,6 +80,8 @@ impl HttpDeliveryEndpoint {
         })
     }
 
+    /// Returns the router serving [`super::DELIVERY_PATH`], with the body limit
+    /// and the single admission slot.
     pub fn router(&self) -> Router {
         Router::new()
             .route(DELIVERY_PATH, post(deliver))
@@ -84,6 +93,12 @@ impl HttpDeliveryEndpoint {
             ))
     }
 
+    /// Refuses new requests, cancels active ones, shuts the runner down and
+    /// drops the handler.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the runner fails to shut down.
     pub async fn shutdown(&self) -> Result<()> {
         self.admission.slots.close();
         self.admission.cancelled.cancel();

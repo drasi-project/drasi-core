@@ -90,52 +90,87 @@ impl UnroutedChanges {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HttpReactionConfig {
+    /// Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming
+    /// graph edge is accepted whether or not it is aliased; an unaliased output is named after its
+    /// producing component. The alias names the output in default URLs, template routes and the
+    /// template context.
     #[serde(default, skip_serializing_if = "OutputAliases::is_empty")]
     pub outputs: OutputAliases,
+    /// Fixed default destination (absolute http/https URL). Supply url, baseUrl or both.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub url: String,
+    /// Base URL for the default /changes/{alias} destination, template URLs and batchEndpoint.
+    /// Defaults to the origin of url.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_url: Option<String>,
+    /// Bearer token sent as `Authorization: Bearer <token>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<SecretString>,
+    /// Static request headers. Names are case-insensitive; x-drasi-component, x-drasi-port and
+    /// x-drasi-delivery-id are supplied by the reaction and may not be set. content-type defaults
+    /// to application/json.
     #[serde(default)]
     pub headers: BTreeMap<String, String>,
+    /// Secret static request headers (for example API keys), merged into headers. The same naming
+    /// rules apply and a name may not also appear in headers.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub secret_headers: BTreeMap<String, SecretString>,
+    /// Per-output-alias (routes) and default (defaultTemplate) Handlebars templates for each
+    /// operation (added, updated, deleted): body template, url, method and headers. Template
+    /// headers may not name the reaction's reserved headers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_templates: Option<HttpRouting>,
     /// The shared adaptive batching object; requires `batchEndpoint`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adaptive: Option<AdaptiveBatchSettings>,
+    /// Path relative to the base URL for POST {"batch":[...]} delivery; requires adaptive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub batch_endpoint: Option<String>,
+    /// Host collection byte bound for one batch of inputs.
     #[serde(default = "batch_bytes")]
     pub max_batch_bytes: usize,
+    /// Maximum rendered request body; adaptive batches split at this boundary.
     #[serde(default = "request_bytes")]
     pub max_request_bytes: usize,
+    /// Deadline for one HTTP attempt, from connecting until the response body is read.
     #[serde(default = "timeout_ms")]
     pub timeout_ms: u64,
+    /// Deadline for establishing a TCP and TLS connection.
     #[serde(default = "connect_timeout_ms")]
     pub connect_timeout_ms: u64,
+    /// Idle pooled connections are closed after this many milliseconds.
     #[serde(default = "pool_idle_timeout_ms")]
     pub pool_idle_timeout_ms: u64,
+    /// Idle pooled connections kept per host; 0 disables connection reuse.
     #[serde(default = "pool_max_idle_per_host")]
     pub pool_max_idle_per_host: usize,
+    /// Additional attempts after the first for a retryable failure.
     #[serde(default = "retries")]
     pub max_retries: u32,
+    /// Total time from the first attempt after which no retry starts; bounds how long one delivery
+    /// can hold a handle.
     #[serde(default = "retry_budget_ms")]
     pub retry_budget_ms: u64,
     /// What the graph does with an input the destination can never accept.
     #[serde(default)]
     pub on_permanent_failure: PermanentFailurePolicy,
+    /// Response statuses (200..=299) that complete a delivery. 202 is excluded by default because
+    /// it only reports queuing.
     #[serde(default = "success_status_codes")]
     pub success_status_codes: Vec<u16>,
+    /// What happens to a change whose operation has no template route (neither its alias's route
+    /// nor defaultTemplate): send posts the change notification to the default destination; ignore
+    /// completes it without a request, so a route that lists only added delivers nothing for
+    /// updates and deletes.
     #[serde(default, skip_serializing_if = "UnroutedChanges::is_send")]
     pub unrouted_changes: UnroutedChanges,
+    /// Additional CA certificates (PEM) trusted when verifying the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_pem: Option<String>,
+    /// Client certificate chain (PEM) for mutual TLS.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_certificate_pem: Option<String>,
+    /// Private key (PEM) of the client certificate; a secret.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_private_key_pem: Option<SecretString>,
 }

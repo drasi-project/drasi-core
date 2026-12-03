@@ -45,11 +45,18 @@ struct Batch {
     envelope: Box<RawValue>,
 }
 
+/// Why the delivery endpoint did not complete a batch.
 #[derive(Debug, thiserror::Error)]
 pub enum HttpDeliveryError {
-    /// `message` is the endpoint's (sanitized, truncated) response body.
+    /// The endpoint answered a status other than `200`.
     #[error("delivery endpoint rejected the batch ({status}): {message}")]
-    Rejected { status: StatusCode, message: String },
+    Rejected {
+        /// The response status.
+        status: StatusCode,
+        /// The endpoint's (sanitized, truncated) response body.
+        message: String,
+    },
+    /// The endpoint answered `200` without confirming exactly this batch.
     #[error("delivery endpoint did not confirm the exact completed batch")]
     ConfirmationMismatch,
 }
@@ -71,6 +78,14 @@ pub struct HttpDeliveryHandler {
 }
 
 impl HttpDeliveryHandler {
+    /// Creates a handler that posts each batch to `endpoint`, refusing a
+    /// request larger than `max_message_bytes` and bounding each attempt by
+    /// `timeout`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an endpoint that is not an http(s) URL without a
+    /// fragment, or a `max_message_bytes` or `timeout` out of range.
     pub fn new(
         client: reqwest::Client,
         endpoint: reqwest::Url,

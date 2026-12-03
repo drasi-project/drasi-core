@@ -118,6 +118,11 @@ impl MsSqlSource {
         )]
     }
 
+    /// Returns the descriptor of a source with `id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the descriptor is invalid.
     pub fn describe(id: ComponentId) -> Result<ComponentDescriptor> {
         Ok(ComponentDescriptor::try_new(id, Self::ports())?)
     }

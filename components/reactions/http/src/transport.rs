@@ -47,9 +47,11 @@ pub(crate) fn build_client(settings: &ClientSettings<'_>) -> Result<reqwest::Cli
 #[derive(Debug, thiserror::Error)]
 #[error("HTTP destination returned status {status}{}", if body.is_empty() { String::new() } else { format!(": {body}") })]
 pub struct StatusError {
+    /// The response status.
     pub status: StatusCode,
     /// The first bytes of the response body, sanitized for logs.
     pub body: String,
+    /// Whether the status may succeed on retry (see `transient_status`).
     pub retryable: bool,
 }
 

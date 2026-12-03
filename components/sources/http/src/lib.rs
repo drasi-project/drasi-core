@@ -46,7 +46,9 @@ use std::sync::Arc;
 
 pub use config::HttpSourceConfig;
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// Factory kind `drasi.network/http-source`.
 pub const NETWORK_HTTP_SOURCE: &str = "drasi.network/http-source";
 
 /// Creates [`NETWORK_HTTP_SOURCE`] sources.

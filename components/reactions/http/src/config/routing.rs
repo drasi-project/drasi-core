@@ -166,6 +166,12 @@ pub fn validate_batch_endpoint(endpoint: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Parses a configured HTTP method, case-insensitively; empty is `POST`.
+///
+/// # Errors
+///
+/// Returns an error for a method other than GET, POST, PUT, PATCH or
+/// DELETE.
 pub fn parse_http_method(method: &str) -> anyhow::Result<Method> {
     match method.trim().to_ascii_uppercase().as_str() {
         "" | "POST" => Ok(Method::POST),
@@ -179,6 +185,13 @@ pub fn parse_http_method(method: &str) -> anyhow::Result<Method> {
     }
 }
 
+/// Resolves a rendered template URL: an absolute URL must have the base
+/// URL's scheme, host and port; a path is appended to the base URL.
+///
+/// # Errors
+///
+/// Returns an error for an absolute URL on another origin or an invalid
+/// URL.
 pub fn resolve_http_url(base_url: &str, rendered_url: &str) -> anyhow::Result<String> {
     if rendered_url.starts_with("http://") || rendered_url.starts_with("https://") {
         let base = Url::parse(base_url).context("invalid baseUrl")?;

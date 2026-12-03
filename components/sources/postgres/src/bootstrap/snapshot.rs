@@ -109,6 +109,13 @@ pub struct PostgresSnapshot {
 }
 
 impl PostgresSnapshot {
+    /// Creates the coordinated whole-commit snapshot of `source`, whose slots
+    /// are authorized by `progress`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the configuration cannot be resolved for this
+    /// source or is not valid for a coordinated snapshot.
     pub fn new(
         source: ComponentId,
         stream: StreamId,
@@ -178,6 +185,11 @@ impl PostgresSnapshot {
         with_activation(&self.config, self.activation.as_ref())
     }
 
+    /// Creates the coordinated row snapshot of `source`; see [`Self::new`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error as [`Self::new`] does.
     pub fn rows(
         source: ComponentId,
         stream: StreamId,

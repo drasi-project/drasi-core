@@ -15,10 +15,15 @@ use std::{
 };
 use tokio::time::Instant;
 
+/// Default `maxTables`.
 pub const DEFAULT_MAX_TABLES: usize = 1024;
+/// Default `maxBytes`.
 pub const DEFAULT_MAX_BYTES: usize = 16 * 1024 * 1024;
+/// Default `maxDurationMs`.
 pub const DEFAULT_MAX_DURATION_MS: u64 = 300_000;
+/// Default `outputCapacity`.
 pub const DEFAULT_OUTPUT_CAPACITY: usize = 16;
+/// Default `shutdownTimeoutMs`.
 pub const DEFAULT_SHUTDOWN_TIMEOUT_MS: u64 = 10_000;
 
 fn default_max_tables() -> NonZeroUsize {
@@ -141,16 +146,23 @@ pub fn file_definition() -> Schema {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SqliteBootstrapConfig {
+    /// Database file, opened read-only. It must exist.
     pub path: PathBuf,
     /// Empty selects all ordinary application tables in the main database.
     pub tables: Vec<String>,
+    /// Explicit keys, as {"table": "name", "keyColumns": [..]}. Must equal the served
+    /// source's keys (checked when the provider's edge binds).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub table_keys: Vec<TableKey>,
+    /// Most tables in the selection.
     pub max_tables: NonZeroUsize,
     /// Bounds schema metadata and each emitted row independently.
     pub max_bytes: NonZeroUsize,
+    /// Deadline for the whole snapshot, in milliseconds.
     pub max_duration_ms: NonZeroU64,
+    /// Rows buffered between the reader and the query.
     pub output_capacity: NonZeroUsize,
+    /// Bound on waiting for the reader to stop, in milliseconds.
     pub shutdown_timeout_ms: NonZeroU64,
 }
 

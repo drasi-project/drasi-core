@@ -16,13 +16,21 @@ pub const MAX_STOP_TIMEOUT_MS: u64 = 3_600_000;
 /// source and stream come from the graph relation. Only `password` is secret.
 #[derive(Clone, Debug)]
 pub struct Configuration {
+    /// Upper bound on the tables read; each query's labels narrow it further. Empty reads every
+    /// configured table.
     pub labels: Vec<String>,
     /// Milliseconds `stop` waits for snapshot cleanup.
     pub stop_timeout_ms: u64,
+    /// The source's flat settings (without `barrierTable`).
     pub settings: CdcSettings,
 }
 
 impl Configuration {
+    /// Parses and validates a configuration object.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an unknown key, a wrong type or an invalid value.
     pub fn from_value(value: &serde_json::Value) -> Result<Self> {
         let mut object = value
             .as_object()

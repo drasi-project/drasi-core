@@ -43,7 +43,9 @@ use std::sync::Arc;
 
 pub use config::LogReactionConfig;
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// Factory kind `drasi.standard/log`.
 pub const STANDARD_LOG: &str = "drasi.standard/log";
 
 /// Creates [`STANDARD_LOG`] reactions.

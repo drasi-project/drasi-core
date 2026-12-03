@@ -23,6 +23,8 @@ struct Shared {
     lifecycle: tokio::sync::Mutex<()>,
 }
 
+/// A query-scoped HTTP snapshot: reads the configured REST endpoints and
+/// emits the mapped elements in the served source's namespace and stream.
 pub struct HttpBootstrapProvider {
     config: HttpBootstrapConfig,
     served: ServedSource,

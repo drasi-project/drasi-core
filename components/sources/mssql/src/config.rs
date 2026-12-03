@@ -15,7 +15,9 @@ const STREAM: &str = "stream";
 /// A parsed factory configuration.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SourceConfig {
+    /// The output stream.
     pub stream: String,
+    /// The shared connection, table and polling settings.
     pub settings: CdcSettings,
 }
 

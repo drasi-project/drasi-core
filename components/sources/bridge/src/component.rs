@@ -79,6 +79,14 @@ pub struct BridgeSource {
 }
 
 impl BridgeSource {
+    /// Creates the receiving endpoint; `admission` is the Host's admission
+    /// service, required by a durable link and refused by a volatile one.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the configuration is not a valid receiver
+    /// configuration, `graph_id` is not a valid identifier, or `admission`
+    /// does not match the profile.
     pub fn new(
         config: BridgeConfig,
         graph_id: String,
@@ -113,6 +121,7 @@ impl BridgeSource {
         })
     }
 
+    /// Returns the link's current status.
     pub fn status(&self) -> LinkStatus {
         self.observations.snapshot()
     }

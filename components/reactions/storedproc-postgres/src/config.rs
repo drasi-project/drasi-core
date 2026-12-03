@@ -22,10 +22,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, time::Duration};
 
+/// Default `host`.
 pub const DEFAULT_HOST: &str = "localhost";
+/// Default `port`.
 pub const DEFAULT_PORT: u16 = 5432;
+/// Default `commandTimeoutMs`.
 pub const DEFAULT_COMMAND_TIMEOUT_MS: u64 = 30_000;
+/// Default `connectTimeoutMs`.
 pub const DEFAULT_CONNECT_TIMEOUT_MS: u64 = settings::DEFAULT_CONNECT_TIMEOUT_MS;
+/// Default `shutdownTimeoutMs`.
 pub const DEFAULT_SHUTDOWN_TIMEOUT_MS: u64 = settings::DEFAULT_SHUTDOWN_TIMEOUT_MS;
 /// Upper bound on the connect and shutdown durations.
 pub const MAX_DURATION_MS: u64 = settings::MAX_DURATION_MS;
@@ -47,10 +52,13 @@ pub struct CommandSpec {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CommandRoute {
+    /// The template for an added element.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub added: Option<CommandSpec>,
+    /// The template for an updated element (a replacement or a patch).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated: Option<CommandSpec>,
+    /// The template for a deleted element.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted: Option<CommandSpec>,
 }
@@ -105,11 +113,15 @@ fn is_false(value: &bool) -> bool {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PostgresStoredProcConfig {
+    /// PostgreSQL host name or address. TLS verifies the certificate against this name.
     #[serde(default = "default_host")]
     pub host: String,
+    /// PostgreSQL port.
     #[serde(default = "default_port")]
     pub port: u16,
+    /// Database that holds the procedures and the progress table.
     pub database: String,
+    /// Login role. Replaced for one activation by host activation credentials.
     pub user: String,
     /// Optional when the host supplies activation credentials.
     #[serde(default, skip_serializing_if = "SecretString::is_empty")]
@@ -119,10 +131,13 @@ pub struct PostgresStoredProcConfig {
     /// set. `prefer` is refused.
     #[serde(default = "default_ssl_mode")]
     pub ssl_mode: TlsMode,
+    /// Whether `sslMode: disable` is allowed for a non-loopback host.
     #[serde(default, skip_serializing_if = "is_false")]
     pub allow_remote_plaintext: bool,
+    /// Additional CA certificates (PEM) trusted when verifying the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_pem: Option<String>,
+    /// Client certificate chain (PEM) for mutual TLS.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_certificate_pem: Option<String>,
     /// PEM key (PKCS#8, PKCS#1 or SEC1) for `tlsClientCertificatePem`.
@@ -131,12 +146,20 @@ pub struct PostgresStoredProcConfig {
     /// Optional aliases for the incoming outputs.
     #[serde(default)]
     pub outputs: OutputAliases,
+    /// Per-output-alias commands: {alias: {added?, updated?, deleted?: {template}}}. A key matches
+    /// the full alias or its last dotted segment.
     #[serde(default)]
     pub routes: BTreeMap<String, CommandRoute>,
+    /// Commands used when no route supplies the operation: {added?, updated?, deleted?:
+    /// {template}}.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_template: Option<CommandRoute>,
+    /// Destination cursor table, as table (in schema public) or schema.table, lowercase
+    /// identifiers. Its dead-letter table `<table>_dead_letter` sits beside it. Shared by several
+    /// consumers; each owns only its rows. Changing it is unsupported in place.
     #[serde(default = "default_progress_table")]
     pub progress_table: String,
+    /// Destination cursor rows (producer streams) this consumer may own.
     #[serde(default = "default_max_streams")]
     pub max_streams: u32,
     /// `exactlyOnce` (default) accepts only producers with persistent
@@ -147,10 +170,14 @@ pub struct PostgresStoredProcConfig {
     /// dead-letter table atomically with the cursor advance.
     #[serde(default)]
     pub on_permanent_failure: PermanentFailurePolicy,
+    /// Server statement_timeout for each command; the client waits this long plus a 5 second grace
+    /// before discarding the connection.
     #[serde(default = "default_command_timeout_ms")]
     pub command_timeout_ms: u64,
+    /// Deadline for one connection attempt (TCP, TLS and authentication).
     #[serde(default = "default_connect_timeout_ms")]
     pub connect_timeout_ms: u64,
+    /// Bound on closing the connection at Stop and Dispose when the host gives no earlier deadline.
     #[serde(default = "default_shutdown_timeout_ms")]
     pub shutdown_timeout_ms: u64,
 }
@@ -207,6 +234,12 @@ impl PostgresStoredProcConfig {
         Ok(config)
     }
 
+    /// Checks everything that does not depend on the graph's incoming edges,
+    /// including template compilation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first invalid setting or template.
     pub fn validate(&self) -> Result<()> {
         ensure!(
             self.port > 0
@@ -308,10 +341,16 @@ impl PostgresStoredProcConfig {
         )
     }
 
+    /// Returns the validated destination cursor table.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `progressTable` is not a valid table name.
     pub fn table(&self) -> Result<ProgressTable> {
         ProgressTable::parse(&self.progress_table)
     }
 
+    /// Returns `commandTimeoutMs` as a duration.
     pub fn command_timeout(&self) -> Duration {
         Duration::from_millis(self.command_timeout_ms)
     }
@@ -322,10 +361,12 @@ impl PostgresStoredProcConfig {
         self.command_timeout() + Duration::from_secs(5)
     }
 
+    /// Returns `connectTimeoutMs` as a duration.
     pub fn connect_timeout(&self) -> Duration {
         Duration::from_millis(self.connect_timeout_ms)
     }
 
+    /// Returns `shutdownTimeoutMs` as a duration.
     pub fn shutdown_timeout(&self) -> Duration {
         Duration::from_millis(self.shutdown_timeout_ms)
     }

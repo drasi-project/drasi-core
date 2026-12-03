@@ -68,24 +68,42 @@ pub use drasi_mssql_common::client::Encryption;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MsSqlStoredProcConfig {
+    /// SQL Server host name or IP address. Also the endpoint passed to an activation identity
+    /// provider.
     pub host: String,
+    /// SQL Server TCP port.
     #[serde(default = "port")]
     pub port: u16,
+    /// Database that holds the procedures and the progress table.
     pub database: String,
+    /// SQL authentication login. Required unless an activation identity is bound, which supplies
+    /// the login (or an Entra ID access token) at each start.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub user: String,
+    /// SQL authentication password. Required unless an activation identity is bound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<SecretString>,
+    /// required encrypts the session and verifies the server certificate. loginOnly encrypts only
+    /// the login packet and disabled sends everything in plaintext; both log a warning.
     #[serde(default)]
     pub encryption: Encryption,
+    /// Skip server certificate validation (testing only; logs a warning). Mutually exclusive with
+    /// tlsCaPem.
     #[serde(default)]
     pub trust_server_certificate: bool,
+    /// Additional CA certificates (PEM) trusted when verifying the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_pem: Option<String>,
+    /// Host name expected in the server certificate when it differs from host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_name_in_certificate: Option<String>,
+    /// Destination cursor table (format 4, shared by the stored-procedure reactions), as table (in
+    /// schema dbo) or schema.table, lowercase identifiers. Its dead-letter table
+    /// `<table>_dead_letter` sits beside it. Created at start when missing; see CONFIGURATION.md for
+    /// grants. Changing it is unsupported in place.
     #[serde(default = "progress_table")]
     pub progress_table: String,
+    /// Delivery streams this reaction may keep in the progress table (one per producer output).
     #[serde(default = "max_streams")]
     pub max_streams: u32,
     /// `exactlyOnce` (default) accepts only producers with persistent
@@ -96,16 +114,27 @@ pub struct MsSqlStoredProcConfig {
     /// dead-letter table atomically with the cursor advance.
     #[serde(default)]
     pub on_permanent_failure: PermanentFailurePolicy,
+    /// Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming
+    /// edge is accepted; an unaliased output is named after its producing component. Routes match
+    /// the alias.
     #[serde(default, skip_serializing_if = "OutputAliases::is_empty")]
     pub outputs: OutputAliases,
+    /// Per-output-alias command templates: {alias: {added?, updated?, deleted?: {template}}}. A
+    /// route may also name the last dotted segment of an alias.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub routes: HashMap<String, RouteTemplates>,
+    /// Command templates used when no route matches: {added?, updated?, deleted?: {template}}. At
+    /// least one template must be configured across routes and defaultTemplate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_template: Option<RouteTemplates>,
+    /// Deadline for each server round trip of a delivery statement (never for a whole input). An
+    /// expired command drops the connection.
     #[serde(default = "command_timeout_ms")]
     pub command_timeout_ms: u64,
+    /// Deadline for TCP, TLS and login of one connection attempt.
     #[serde(default = "connect_timeout_ms")]
     pub connect_timeout_ms: u64,
+    /// Bound on closing the connection at Stop and Dispose when the host gives no earlier deadline.
     #[serde(default = "shutdown_timeout_ms")]
     pub shutdown_timeout_ms: u64,
 }
@@ -216,14 +245,17 @@ impl MsSqlStoredProcConfig {
         ProgressTable::parse(&self.progress_table)
     }
 
+    /// Returns `commandTimeoutMs` as a duration.
     pub fn command_timeout(&self) -> Duration {
         Duration::from_millis(self.command_timeout_ms)
     }
 
+    /// Returns `connectTimeoutMs` as a duration.
     pub fn connect_timeout(&self) -> Duration {
         Duration::from_millis(self.connect_timeout_ms)
     }
 
+    /// Returns `shutdownTimeoutMs` as a duration.
     pub fn shutdown_timeout(&self) -> Duration {
         Duration::from_millis(self.shutdown_timeout_ms)
     }

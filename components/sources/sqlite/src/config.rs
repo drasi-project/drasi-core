@@ -27,24 +27,41 @@ use std::{
     time::Duration,
 };
 
+/// Default `maxTransactionChanges`.
 pub const DEFAULT_MAX_TRANSACTION_CHANGES: usize = 10_000;
+/// Default `maxTransactionBytes`.
 pub const DEFAULT_MAX_TRANSACTION_BYTES: usize = 16 * 1024 * 1024;
+/// Default `maxTransactionDurationMs`.
 pub const DEFAULT_MAX_TRANSACTION_DURATION_MS: u64 = 30_000;
+/// Default `maxSqlBytes`.
 pub const DEFAULT_MAX_SQL_BYTES: usize = 1024 * 1024;
+/// Default `commandCapacity`.
 pub const DEFAULT_COMMAND_CAPACITY: usize = 64;
+/// Default `outputCapacity`.
 pub const DEFAULT_OUTPUT_CAPACITY: usize = 16;
+/// Default `shutdownTimeoutMs`.
 pub const DEFAULT_SHUTDOWN_TIMEOUT_MS: u64 = 10_000;
+/// Default `restHost`.
 pub const DEFAULT_REST_HOST: &str = "127.0.0.1";
+/// Default `restPort`.
 pub const DEFAULT_REST_PORT: u16 = 8080;
+/// Default `maxRequestBytes`.
 pub const DEFAULT_MAX_REQUEST_BYTES: usize = 1024 * 1024;
+/// Default `requestTimeoutMs`.
 pub const DEFAULT_REQUEST_TIMEOUT_MS: u64 = 30_000;
+/// Default `maxConnections`.
 pub const DEFAULT_MAX_CONNECTIONS: usize = 128;
+/// Default `pageSize`.
 pub const DEFAULT_PAGE_SIZE: usize = 1_000;
+/// Default `maxJournalTransactions`.
 pub const DEFAULT_MAX_JOURNAL_TRANSACTIONS: usize = 10_000;
+/// Default `maxJournalBytes`.
 pub const DEFAULT_MAX_JOURNAL_BYTES: usize = 256 * 1024 * 1024;
 /// Upper bound on every channel capacity (Tokio's semaphore bound is larger).
 pub const MAX_CAPACITY: usize = 1 << 20;
+/// Upper bound on `maxConnections`.
 pub const MAX_CONNECTIONS: usize = 65_536;
+/// Upper bound on `maxRequestBytes`.
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024 * 1024;
 
 /// Which of the three factories a configuration belongs to.
@@ -66,6 +83,7 @@ impl Mode {
         matches!(self, Self::Replay)
     }
 
+    /// Returns the output format of the mode.
     pub fn output(self) -> SqliteOutput {
         match self {
             Self::Changes => SqliteOutput::Changes,
@@ -245,6 +263,7 @@ impl std::fmt::Debug for Settings {
 /// A parsed factory configuration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourceConfig {
+    /// The factory the configuration belongs to.
     pub mode: Mode,
     /// Output stream identifier.
     pub stream: String,
@@ -502,6 +521,7 @@ impl SourceConfig {
         .build()
     }
 
+    /// Returns `requestTimeoutMs` as a duration.
     pub fn request_timeout(&self) -> Duration {
         Duration::from_millis(self.settings.request_timeout_ms.get())
     }

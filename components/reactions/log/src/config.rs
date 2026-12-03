@@ -23,6 +23,7 @@ pub struct TemplateSpec {
 }
 
 impl TemplateSpec {
+    /// Creates a spec with the Handlebars source `template`.
     pub fn new(template: impl Into<String>) -> Self {
         Self {
             template: template.into(),
@@ -35,10 +36,13 @@ impl TemplateSpec {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OperationTemplates {
+    /// The template for an added element.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub added: Option<TemplateSpec>,
+    /// The template for an updated element (a replacement or a patch).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated: Option<TemplateSpec>,
+    /// The template for a deleted element.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted: Option<TemplateSpec>,
 }
@@ -71,11 +75,16 @@ pub enum LogFormat {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LogLevel {
+    /// `error`.
     Error,
+    /// `warn`.
     Warn,
+    /// `info`.
     #[default]
     Info,
+    /// `debug`.
     Debug,
+    /// `trace`.
     Trace,
 }
 
@@ -135,17 +144,27 @@ pub struct LogReactionConfig {
     /// Templates for operations a matching route does not define.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_template: Option<OperationTemplates>,
+    /// Representation of a change without a template, and of a failed render
+    /// under the fallback policy: `json` (full change context) or `compact`
+    /// (`[ADD] after`, `[UPDATE] before -> after`, `[DELETE] before`).
     #[serde(default)]
     pub format: LogFormat,
     /// Emit one header line per input before its changes.
     #[serde(default)]
     pub include_header: bool,
+    /// Level of each log record when output is 'log'.
     #[serde(default)]
     pub level: LogLevel,
+    /// Target of each log record when output is 'log'.
     #[serde(default = "default_target")]
     pub target: String,
+    /// Where lines go: 'log' (the host's logger, also when the reaction is loaded as a plugin
+    /// library), 'stdout' or 'stderr' (complete lines, flushed before the input completes).
     #[serde(default)]
     pub output: LogOutput,
+    /// On a template render failure: 'fallback' emits the change in `format` with a warning;
+    /// 'strict' emits nothing from the input and fails it permanently, so onPermanentFailure
+    /// applies.
     #[serde(default)]
     pub render_failure_policy: RenderFailurePolicy,
     /// What the graph does with an input that failed permanently.

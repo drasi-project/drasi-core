@@ -69,10 +69,14 @@ fn max_streams() -> u32 {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MySqlStoredProcConfig {
+    /// MySQL server host name or address. TLS verifies the certificate against this name.
     #[serde(default = "host")]
     pub host: String,
+    /// MySQL server port.
     #[serde(default = "port")]
     pub port: u16,
+    /// Database that holds the procedures and the delivery progress table (letters, digits and
+    /// underscores).
     pub database: String,
     /// Empty when activation credentials supply the account.
     #[serde(default)]
@@ -85,8 +89,10 @@ pub struct MySqlStoredProcConfig {
     /// set. `prefer` is refused.
     #[serde(default = "default_ssl_mode")]
     pub ssl_mode: TlsMode,
+    /// Whether `sslMode: disable` is allowed for a non-loopback host.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_remote_plaintext: bool,
+    /// Additional CA certificates (PEM) trusted when verifying the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_pem: Option<String>,
     /// Client certificate chain (PEM) for mutual TLS.
@@ -99,8 +105,11 @@ pub struct MySqlStoredProcConfig {
     /// output's producing component, port and stream.
     #[serde(default, skip_serializing_if = "OutputAliases::is_empty")]
     pub outputs: OutputAliases,
+    /// Per-output-alias command templates; a route may also name the last
+    /// dotted segment of an alias.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub routes: HashMap<String, RouteTemplates>,
+    /// Command templates used when no route matches.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_template: Option<RouteTemplates>,
     /// Destination cursor table in `database`.
@@ -117,12 +126,20 @@ pub struct MySqlStoredProcConfig {
     /// dead-letter table atomically with the cursor advance.
     #[serde(default)]
     pub on_permanent_failure: PermanentFailurePolicy,
+    /// Deadline for each SQL statement of an operation, including the procedure call. An expired
+    /// statement retires (KILLs) the session and rolls the operation back.
     #[serde(default = "command_timeout")]
     pub command_timeout_ms: u64,
+    /// Deadline for one connection attempt (TCP, TLS, authentication and session ownership check).
+    /// A failed attempt is retried by the graph (delivery) or the host lifecycle policy (Start).
     #[serde(default = "connect_timeout")]
     pub connect_timeout_ms: u64,
+    /// Bound on session cleanup in Stop and Dispose when the host gives no deadline, and on
+    /// retiring a failed session during delivery.
     #[serde(default = "shutdown_timeout")]
     pub shutdown_timeout_ms: u64,
+    /// Largest MySQL protocol packet, which bounds one command and its parameters (and any result
+    /// read).
     #[serde(default = "protocol_bytes")]
     pub max_protocol_bytes: usize,
 }
@@ -184,10 +201,22 @@ impl MySqlStoredProcConfig {
         Ok(config)
     }
 
+    /// Checks everything that does not depend on the graph's incoming edges,
+    /// requiring a configured account.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first invalid setting or template.
     pub fn validate(&self) -> Result<()> {
         self.validate_with_activation_credentials(false)
     }
 
+    /// As [`Self::validate`]; `credentials_bound` permits an empty account
+    /// because activation credentials supply it at Start.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first invalid setting or template.
     pub fn validate_with_activation_credentials(&self, credentials_bound: bool) -> Result<()> {
         ensure!(!self.host.trim().is_empty(), "host is required");
         ensure!(self.port != 0, "port must be in 1..=65535");

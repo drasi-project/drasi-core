@@ -43,7 +43,9 @@ use std::sync::Arc;
 pub use config::{Compression, GrpcReactionConfig, OutputFormat, PermanentFailurePolicy};
 pub use drasi_network_common::proto;
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// Factory kind `drasi.network/grpc-reaction`.
 pub const NETWORK_GRPC_REACTION: &str = "drasi.network/grpc-reaction";
 
 /// Creates [`NETWORK_GRPC_REACTION`] reactions.

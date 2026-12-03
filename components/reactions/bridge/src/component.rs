@@ -35,6 +35,12 @@ pub struct BridgeReaction {
 }
 
 impl BridgeReaction {
+    /// Creates the sending endpoint; nothing is opened until Start.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the configuration is not a valid sender
+    /// configuration or `graph_id` is not a valid identifier.
     pub fn new(config: BridgeConfig, graph_id: String) -> anyhow::Result<Self> {
         config.validate_role(ComponentRole::Reaction)?;
         let descriptor = config.descriptor(ComponentRole::Reaction)?;

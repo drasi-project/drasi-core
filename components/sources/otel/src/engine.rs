@@ -44,9 +44,13 @@ pub(crate) struct Counters {
 /// A point-in-time copy of the source object's admission counters.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CounterSnapshot {
+    /// Records that produced admitted graph changes.
     pub accepted: u64,
+    /// Records refused by an allowlist, filter, schema rule or timestamp check.
     pub rejected: u64,
+    /// Records dropped because a cardinality cap was reached.
     pub dropped: u64,
+    /// Elements deleted after their TTL elapsed.
     pub expired: u64,
 }
 

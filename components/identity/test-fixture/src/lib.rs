@@ -150,6 +150,8 @@ impl IdentityProviderFactory for TestIdentityFactory {
     }
 }
 
+/// An identity provider returning the configured fixed credentials, or the
+/// configured failure.
 pub struct TestIdentityProvider {
     kind: String,
     username: String,

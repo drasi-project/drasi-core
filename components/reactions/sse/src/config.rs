@@ -56,30 +56,58 @@ fn yes() -> bool {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SseReactionConfig {
+    /// Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming
+    /// graph edge is accepted whether or not it is aliased; the graph supplies the producing
+    /// component, output port and stream. An unaliased output is named after its producing
+    /// component. The alias names the output in routes and snapshot URLs.
     #[serde(default, skip_serializing_if = "OutputAliases::is_empty")]
     pub outputs: OutputAliases,
+    /// TCP port; zero requests an available local port.
     #[serde(default = "port")]
     pub port: u16,
+    /// Absolute event-stream path without query, fragment or control characters; /snapshot and its
+    /// descendants are reserved.
     #[serde(default = "path")]
     pub sse_path: String,
+    /// Interval in milliseconds between JSON heartbeat data frames ({"type":"heartbeat","ts"});
+    /// suspended while paused.
     #[serde(default = "heartbeat")]
     pub heartbeat_interval_ms: u64,
+    /// Interval in milliseconds between SSE comment keep-alives (': keep-alive'); continue while
+    /// paused so proxies keep idle streams open.
     #[serde(default = "keep_alive")]
     pub keep_alive_interval_ms: u64,
+    /// Send an 'id:' field with a monotonic per-path counter. Volatile: counters restart with each
+    /// activation and Last-Event-ID is not replayed.
     #[serde(default)]
     pub event_ids: bool,
+    /// Maximum retained notifications per path broadcast buffer; a lagging client is disconnected
+    /// and must obtain a fresh snapshot.
     #[serde(default = "capacity")]
     pub broadcast_capacity: usize,
+    /// Per-output-alias added/updated/deleted body templates and optional static or templated
+    /// paths; full aliases take precedence over their last dotted segment.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub routes: HashMap<String, SseRoute>,
+    /// Fallback operation templates for outputs without a matching route; an empty body uses the
+    /// default graph-change SSE payload.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_template: Option<SseRoute>,
+    /// Maximum number of configured and dynamically rendered event paths, including the base path.
+    /// Idle dynamic paths are pruned when the bound is reached; exceeding it otherwise fails before
+    /// broadcasting the input.
     #[serde(default = "max_paths")]
     pub max_paths: usize,
+    /// Maximum simultaneously connected event-stream subscribers across all paths; further
+    /// subscriptions get 503.
     #[serde(default = "max_subscribers")]
     pub max_subscribers: usize,
+    /// Also accept the bearer token as the access_token query parameter, for browser EventSource
+    /// clients that cannot set headers. Query strings may be logged by proxies.
     #[serde(default = "yes")]
     pub allow_query_token: bool,
+    /// Origins (`scheme://host[:port]`) allowed to read cross-origin; `["*"]` allows any origin. Empty
+    /// sends no CORS headers.
     #[serde(default)]
     pub cors_allowed_origins: Vec<String>,
     /// Address, connection limit, header deadline, tokens, rate limit and
@@ -92,6 +120,7 @@ pub struct SseReactionConfig {
 }
 
 impl SseReactionConfig {
+    /// Returns the published configuration schema.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
         use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         Schema::new([

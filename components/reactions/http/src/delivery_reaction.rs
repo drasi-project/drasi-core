@@ -47,19 +47,28 @@ fn max_message_bytes() -> usize {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HttpDeliveryConfig {
+    /// Absolute http/https URL of the confirming delivery endpoint, for example
+    /// `https://receiver.example/drasi/delivery/v1`.
     pub url: String,
+    /// Bearer token sent as `Authorization: Bearer <token>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<SecretString>,
+    /// Deadline for one delivery attempt, including reading the confirmation.
     #[serde(default = "timeout_ms")]
     pub timeout_ms: u64,
+    /// Deadline for establishing a TCP and TLS connection.
     #[serde(default = "connect_timeout_ms")]
     pub connect_timeout_ms: u64,
+    /// Maximum serialized delivery request.
     #[serde(default = "max_message_bytes")]
     pub max_message_bytes: usize,
+    /// Additional CA certificates (PEM) trusted when verifying the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_pem: Option<String>,
+    /// Client certificate chain (PEM) for mutual TLS.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_certificate_pem: Option<String>,
+    /// Private key (PEM) of the client certificate; a secret.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_private_key_pem: Option<SecretString>,
     /// `stall` (default) or `skip`: a batch the endpoint rejects permanently
@@ -85,6 +94,12 @@ impl HttpDeliveryConfig {
         .chain(ClientTls::fields("The default roots are the bundled Mozilla roots.", true)))
     }
 
+    /// Parses and validates a configuration object.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an unknown key, a wrong type, an invalid value or
+    /// invalid TLS material.
     pub fn parse(value: Value) -> Result<Self> {
         let config: Self = serde_json::from_value(value)?;
         check_url(&config.url, "url")?;
@@ -112,6 +127,7 @@ impl HttpDeliveryConfig {
         Ok(config)
     }
 
+    /// Returns the client TLS settings.
     pub fn client_tls(&self) -> ClientTls {
         ClientTls {
             ca_pem: self.tls_ca_pem.clone(),
@@ -184,6 +200,12 @@ pub struct HttpDeliveryReaction {
 }
 
 impl HttpDeliveryReaction {
+    /// Creates the reaction from its configuration; nothing is contacted until
+    /// Start.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the configuration is invalid.
     pub fn new(descriptor: ComponentDescriptor, config: HttpDeliveryConfig) -> Result<Self> {
         Ok(Self {
             descriptor,

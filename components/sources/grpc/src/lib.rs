@@ -42,14 +42,18 @@ use drasi_plugin_sdk::{
 use std::sync::Arc;
 
 pub use config::GrpcSourceConfig;
+/// The gRPC wire contracts the source serves.
 pub mod proto {
     pub use drasi_grpc_common::source;
+    /// The generated `drasi.admission.v1` producer-session protocol.
     pub mod admission {
         tonic::include_proto!("drasi.admission.v1");
     }
 }
 
+/// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
+/// Factory kind `drasi.network/grpc-source`.
 pub const NETWORK_GRPC_SOURCE: &str = "drasi.network/grpc-source";
 
 /// Creates [`NETWORK_GRPC_SOURCE`] sources.

@@ -33,31 +33,47 @@ pub(crate) const DEFAULT_MAX_DURATION_MS: u64 = 300_000;
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PostgresBootstrapConfig {
+    /// Server host name or address; defaults to `localhost`.
     #[serde(default = "default_host")]
     pub host: String,
+    /// Server port; defaults to 5432.
     #[serde(default = "default_port")]
     pub port: u16,
+    /// Database to read.
     pub database: String,
+    /// Login user.
     pub user: String,
+    /// Login password; a secret.
     #[serde(default)]
     pub password: SecretString,
+    /// `sslMode`: `disable`, `prefer` (the default) or `require`.
     #[serde(default = "default_tls_mode")]
     pub ssl_mode: TlsMode,
+    /// Additional CA certificates (PEM) trusted when verifying the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_pem: Option<String>,
+    /// Client certificate chain (PEM) for mutual TLS.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_certificate_pem: Option<String>,
+    /// Private key (PEM) of the client certificate; a secret.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_private_key_pem: Option<SecretString>,
+    /// Tables to read, as schema.table (public may be omitted); at least one and at most maxTables.
     pub tables: Vec<String>,
+    /// Explicit keys for tables without a usable primary key.
     #[serde(default)]
     pub table_keys: Vec<TableKey>,
+    /// Most tables in the selection.
     #[serde(default = "default_max_tables")]
     pub max_tables: NonZeroUsize,
+    /// Largest PostgreSQL protocol message or catalog result accepted, in
+    /// bytes.
     #[serde(default = "default_max_protocol_bytes")]
     pub max_protocol_bytes: NonZeroUsize,
+    /// Deadline for connecting and each catalog or row read.
     #[serde(default = "default_io_timeout_ms")]
     pub io_timeout_ms: NonZeroU64,
+    /// Deadline for the whole snapshot.
     #[serde(default = "default_max_duration_ms")]
     pub max_duration_ms: NonZeroU64,
 }
