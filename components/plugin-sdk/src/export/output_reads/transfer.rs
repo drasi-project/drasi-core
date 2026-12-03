@@ -221,9 +221,9 @@ impl Transfer {
     }
 
     fn poll(&self, cx: &mut Context<'_>, code: u32) -> Poll<Result<Vec<u8>, Failure>> {
-        let mut slot = match self.slot.lock() {
+        let mut slot = match self.slot.lock_checked("output transfer state") {
             Ok(slot) => slot,
-            Err(_) => return Poll::Ready(Err(Failure::protocol("transfer state poisoned"))),
+            Err(poisoned) => return Poll::Ready(Err(Failure::protocol(poisoned.to_string()))),
         };
         match (&mut *slot, code) {
             (Slot::Opening(opening), abi::output_reads::transfer_operation::START) => {

@@ -118,10 +118,8 @@ impl Lease {
     /// Releases the provider's resources even if a panic poisoned the lock. The
     /// lease stays fenced: every later operation reports the poisoned state.
     fn lock_for_cleanup(&self) -> std::sync::MutexGuard<'_, LeaseState> {
-        self.state.lock().unwrap_or_else(|error| {
-            self.poisoned.store(true, Ordering::Release);
-            error.into_inner()
-        })
+        self.state
+            .lock_recover_marking(|| self.poisoned.store(true, Ordering::Release))
     }
 
     /// Synchronously drop everything the provider holds for this lease and wake

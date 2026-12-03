@@ -720,16 +720,13 @@ impl Drop for PublicationGuard {
         if self.complete {
             return;
         }
-        match self.output.state.write() {
-            Ok(mut state) => {
-                state.ready = false;
-                state.recovery_ready = false;
-                if let Err(error) = state.follow.retire() {
-                    log::error!("Failed to retire transformer output readers: {error:#}");
-                }
-            }
-            Err(error) => log::error!("Failed to fence poisoned transformer output: {error}"),
+        let mut state = self.output.state.write_recover();
+        state.ready = false;
+        state.recovery_ready = false;
+        if let Err(error) = state.follow.retire() {
+            log::error!("Failed to retire transformer output readers: {error:#}");
         }
+        drop(state);
         self.output.notify.notify_waiters();
     }
 }

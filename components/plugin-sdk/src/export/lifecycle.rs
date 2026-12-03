@@ -470,11 +470,7 @@ impl Drop for IndependentGuard {
             let mut calls = self
                 .administration
                 .independent
-                .lock()
-                .unwrap_or_else(|error| {
-                    self.damaged.quarantine();
-                    error.into_inner()
-                });
+                .lock_recover_marking(|| self.damaged.quarantine());
             calls.active -= 1;
         }
         self.administration.independent_changed.send_modify(|_| ());

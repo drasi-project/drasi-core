@@ -1018,11 +1018,9 @@ impl Future for OperationFuture {
         *self.wake.waker.lock_recover() = Some(cx.waker().clone());
         let wake = WakeContext::table(&self.wake);
         let calls = self.calls.clone();
-        let _call = match calls.lock() {
+        let _call = match calls.lock_checked("operation call") {
             Ok(call) => call,
-            Err(_) => {
-                return Poll::Ready(Err(Failure::protocol("operation call lock is poisoned")));
-            }
+            Err(poisoned) => return Poll::Ready(Err(Failure::protocol(poisoned.to_string()))),
         };
         // SAFETY: the vtable was checked when the handle was adopted, and an owned
         // handle's state stays valid until it is released in `Drop`.
@@ -1047,10 +1045,7 @@ impl Future for OperationFuture {
 }
 impl Drop for OperationFuture {
     fn drop(&mut self) {
-        let _call = self.calls.lock().unwrap_or_else(|error| {
-            log::warn!("Operation call lock is poisoned during release");
-            error.into_inner()
-        });
+        let _call = self.calls.lock_recover();
         self.active.store(false, Ordering::Release);
         self.wake.closed.store(true, Ordering::Release);
         self.wake.waker.lock_recover().take();

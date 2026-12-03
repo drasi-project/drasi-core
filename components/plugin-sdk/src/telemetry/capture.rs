@@ -35,17 +35,13 @@ struct Slot {
 }
 impl Drop for Slot {
     fn drop(&mut self) {
-        match self.counts.lock() {
-            Ok(mut counts) => {
-                counts.total -= 1;
-                if let Some(count) = counts.bindings.get_mut(&self.key) {
-                    *count -= 1;
-                    if *count == 0 {
-                        counts.bindings.remove(&self.key);
-                    }
-                }
+        let mut counts = self.counts.lock_recover();
+        counts.total -= 1;
+        if let Some(count) = counts.bindings.get_mut(&self.key) {
+            *count -= 1;
+            if *count == 0 {
+                counts.bindings.remove(&self.key);
             }
-            Err(error) => log::error!("Span reservation poisoned: {error}"),
         }
     }
 }
@@ -128,24 +124,18 @@ fn now() -> Result<u64> {
         })
 }
 fn span_context(id: u64) -> ExecutionContext {
-    let request = match capture().0.entries.lock() {
-        Ok(entries) => entries.get(&id).map(|entry| {
-            (
-                entry.span.context.clone(),
-                entry.sampling.as_ref().map(|sampling| {
-                    (
-                        sampling.clone(),
-                        entry.binding.clone(),
-                        root_request(&entry.span),
-                    )
-                }),
-            )
-        }),
-        Err(_) => {
-            diagnostics().record(TelemetryLoss::Capture);
-            return ExecutionContext::default();
-        }
-    };
+    let request = capture().0.entries.lock_recover().get(&id).map(|entry| {
+        (
+            entry.span.context.clone(),
+            entry.sampling.as_ref().map(|sampling| {
+                (
+                    sampling.clone(),
+                    entry.binding.clone(),
+                    root_request(&entry.span),
+                )
+            }),
+        )
+    });
     let Some((context, pending)) = request else {
         return ExecutionContext::default();
     };
@@ -156,16 +146,11 @@ fn span_context(id: u64) -> ExecutionContext {
         return ExecutionContext::new(context);
     }
     let decision = decide(&sampling, &binding, &request);
-    match capture().0.entries.lock() {
-        Ok(mut entries) => {
-            if let Some(entry) = entries.get_mut(&id) {
-                if entry.sampling.is_some() {
-                    apply_decision(entry, decision);
-                }
-                return ExecutionContext::new(entry.span.context.clone());
-            }
+    if let Some(entry) = capture().0.entries.lock_recover().get_mut(&id) {
+        if entry.sampling.is_some() {
+            apply_decision(entry, decision);
         }
-        Err(_) => diagnostics().record(TelemetryLoss::Capture),
+        return ExecutionContext::new(entry.span.context.clone());
     }
     ExecutionContext::new(context)
 }
@@ -565,16 +550,13 @@ impl Subscriber for Capture {
         }
     }
     fn record(&self, id: &Id, values: &Record<'_>) {
-        let limits = match self.0.entries.lock() {
-            Ok(entries) => entries
-                .get(&id.into_u64())
-                .filter(|entry| entry.span.context.sampled() || entry.sampling.is_some())
-                .map(|entry| entry.remaining),
-            Err(_) => {
-                diagnostics().record(TelemetryLoss::Capture);
-                return;
-            }
-        };
+        let limits = self
+            .0
+            .entries
+            .lock_recover()
+            .get(&id.into_u64())
+            .filter(|entry| entry.span.context.sampled() || entry.sampling.is_some())
+            .map(|entry| entry.remaining);
         let Some(mut remaining) = limits else {
             return;
         };
@@ -591,27 +573,22 @@ impl Subscriber for Capture {
             message: None,
             event: false,
         });
-        match self.0.entries.lock() {
-            Ok(mut entries) => {
-                if let Some(entry) = entries.get_mut(&id.into_u64()) {
-                    entry.invalid |= invalid;
-                    let mut fields = Fields {
-                        attributes: &mut entry.span.attributes,
-                        remaining: &mut entry.remaining,
-                        invalid: &mut entry.invalid,
-                        status: &mut entry.span.status,
-                        message: None,
-                        event: false,
-                    };
-                    for (key, value) in attributes {
-                        fields.value(&key, value);
-                    }
-                    if status != TelemetrySpanStatus::Unset {
-                        entry.span.status = status;
-                    }
-                }
+        if let Some(entry) = self.0.entries.lock_recover().get_mut(&id.into_u64()) {
+            entry.invalid |= invalid;
+            let mut fields = Fields {
+                attributes: &mut entry.span.attributes,
+                remaining: &mut entry.remaining,
+                invalid: &mut entry.invalid,
+                status: &mut entry.span.status,
+                message: None,
+                event: false,
+            };
+            for (key, value) in attributes {
+                fields.value(&key, value);
             }
-            Err(_) => diagnostics().record(TelemetryLoss::Capture),
+            if status != TelemetrySpanStatus::Unset {
+                entry.span.status = status;
+            }
         }
     }
     fn record_follows_from(&self, id: &Id, follows: &Id) {
@@ -660,21 +637,14 @@ impl Subscriber for Capture {
         });
     }
     fn clone_span(&self, id: &Id) -> Id {
-        if let Ok(mut entries) = self.0.entries.lock() {
-            if let Some(entry) = entries.get_mut(&id.into_u64()) {
-                entry.references = entry.references.saturating_add(1);
-            }
-        } else {
-            diagnostics().record(TelemetryLoss::Capture);
+        if let Some(entry) = self.0.entries.lock_recover().get_mut(&id.into_u64()) {
+            entry.references = entry.references.saturating_add(1);
         }
         id.clone()
     }
     fn try_close(&self, id: Id) -> bool {
         let entry = {
-            let Ok(mut entries) = self.0.entries.lock() else {
-                diagnostics().record(TelemetryLoss::Capture);
-                return false;
-            };
+            let mut entries = self.0.entries.lock_recover();
             let Some(entry) = entries.get_mut(&id.into_u64()) else {
                 return true;
             };
@@ -703,19 +673,13 @@ impl Subscriber for Capture {
     }
     fn current_span(&self) -> Current {
         let id = ENTERED.with(|entered| entered.borrow().spans.last().copied());
-        match self.0.entries.lock() {
-            Ok(entries) => id
-                .and_then(|id| {
-                    entries
-                        .get(&id)
-                        .map(|entry| Current::new(Id::from_u64(id), entry.metadata))
-                })
-                .unwrap_or_else(Current::none),
-            Err(_) => {
-                diagnostics().record(TelemetryLoss::Capture);
-                Current::none()
-            }
-        }
+        let entries = self.0.entries.lock_recover();
+        id.and_then(|id| {
+            entries
+                .get(&id)
+                .map(|entry| Current::new(Id::from_u64(id), entry.metadata))
+        })
+        .unwrap_or_else(Current::none)
     }
 }
 

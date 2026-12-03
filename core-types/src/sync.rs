@@ -10,6 +10,11 @@
 //!   snapshots, counters, and state whose every update is one assignment.
 //!   Use [`MutexExt::lock_recover`], [`RwLockExt::read_recover`] or
 //!   [`RwLockExt::write_recover`].
+//! - **Recover and mark the owner damaged** where cleanup or fencing must
+//!   still run on state a panic may have left half updated. Use
+//!   [`MutexExt::lock_recover_marking`]: it calls the owner's `mark` (for
+//!   example a quarantine) before returning the guard, so later operations
+//!   report the damage.
 //! - **Fail with a typed [`Poisoned`]** for ownership or transactional state
 //!   that a panic can leave half updated. Use [`MutexExt::lock_checked`],
 //!   [`RwLockExt::read_checked`] or [`RwLockExt::write_checked`], naming the
@@ -47,6 +52,10 @@ pub trait MutexExt<T: ?Sized> {
     /// that stays valid after a panic.
     fn lock_recover(&self) -> MutexGuard<'_, T>;
 
+    /// Locks, recovering the guard if a panic poisoned the lock after calling
+    /// `mark`, which records that the owner is damaged.
+    fn lock_recover_marking(&self, mark: impl FnOnce()) -> MutexGuard<'_, T>;
+
     /// Borrows the data exclusively, failing with [`Poisoned`] naming `what`
     /// if a panic poisoned the lock.
     fn get_mut_checked(&mut self, what: &'static str) -> Result<&mut T, Poisoned>;
@@ -70,6 +79,13 @@ impl<T: ?Sized> MutexExt<T> for Mutex<T> {
 
     fn lock_recover(&self) -> MutexGuard<'_, T> {
         self.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn lock_recover_marking(&self, mark: impl FnOnce()) -> MutexGuard<'_, T> {
+        self.lock().unwrap_or_else(|poisoned| {
+            mark();
+            poisoned.into_inner()
+        })
     }
 
     fn get_mut_checked(&mut self, what: &'static str) -> Result<&mut T, Poisoned> {
@@ -176,6 +192,9 @@ mod tests {
             Some(Poisoned { what: "counter" })
         );
         assert_eq!(*mutex.lock_recover(), 1);
+        let mut marked = false;
+        assert_eq!(*mutex.lock_recover_marking(|| marked = true), 1);
+        assert!(marked);
 
         let rwlock = Arc::new(RwLock::new(2));
         poison(rwlock.clone(), |rwlock| {

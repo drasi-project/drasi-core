@@ -220,12 +220,10 @@ where
             .observation
             .as_ref()
             .context("enabled query run")?
-            .lock()
+            .lock_checked("query observation ownership")
         {
             Ok(observation) => observation.clone(),
-            Err(_) => {
-                return Poll::Ready(Err(anyhow::anyhow!("query observation ownership poisoned")))
-            }
+            Err(poisoned) => return Poll::Ready(Err(poisoned.into())),
         };
         let future = this
             .future
@@ -256,16 +254,12 @@ impl<F> Drop for RunFuture<'_, F> {
             .observation
             .as_ref()
             .expect("enabled query run")
-            .lock()
-            .map(|observation| observation.clone());
-        match observation {
-            Ok(Some(observation)) => {
-                if let Err(error) = observation.in_scope(&mut || drop(future.take())) {
-                    log::error!("Cannot restore query context during cleanup: {error}");
-                }
+            .lock_recover()
+            .clone();
+        if let Some(observation) = observation {
+            if let Err(error) = observation.in_scope(&mut || drop(future.take())) {
+                log::error!("Cannot restore query context during cleanup: {error}");
             }
-            Ok(None) => {}
-            Err(error) => log::error!("Cannot read query cleanup context: {error}"),
         }
         drop(future);
     }

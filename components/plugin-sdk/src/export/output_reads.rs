@@ -399,10 +399,7 @@ impl ReadBinding {
     /// observable: the component is quarantined and every later operation
     /// reports the panic state.
     fn lock_to_fence<'a, T>(&self, mutex: &'a Mutex<T>) -> std::sync::MutexGuard<'a, T> {
-        mutex.lock().unwrap_or_else(|error| {
-            self.damaged.quarantine();
-            error.into_inner()
-        })
+        mutex.lock_recover_marking(|| self.damaged.quarantine())
     }
 
     /// Closes the activation's leases. A lease never survives its activation: its

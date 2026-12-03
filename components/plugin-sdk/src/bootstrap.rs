@@ -912,10 +912,9 @@ impl Instance {
         Ok(())
     }
     fn cancel(&self, generation: u64) -> anyhow::Result<()> {
-        let mut slot = self.stream.lock().unwrap_or_else(|error| {
-            self.damaged.store(true, Ordering::Release);
-            error.into_inner()
-        });
+        let mut slot = self
+            .stream
+            .lock_recover_marking(|| self.damaged.store(true, Ordering::Release));
         if generation != 0 && generation != slot.generation {
             return Err(Failure::closed().into());
         }
@@ -1014,11 +1013,9 @@ impl Instance {
             }
             NEXT => {
                 let next = poll_fn(|cx| {
-                    let mut stream = match self.stream.lock() {
+                    let mut stream = match self.stream.lock_checked("bootstrap stream") {
                         Ok(stream) => stream,
-                        Err(_) => {
-                            return Poll::Ready(Err(anyhow::anyhow!("bootstrap stream poisoned")))
-                        }
+                        Err(poisoned) => return Poll::Ready(Err(poisoned.into())),
                     };
                     if generation == 0 || generation != stream.generation {
                         return Poll::Ready(Err(Failure::closed().into()));
