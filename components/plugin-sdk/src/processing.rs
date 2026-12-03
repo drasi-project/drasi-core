@@ -30,13 +30,28 @@ use crate::{
 type ScheduleObserver =
     unsafe extern "C" fn(*mut c_void, u32, *mut abi::OperationHandle) -> abi::Status;
 
-struct RetainedProcessing(Processing, Option<ScheduleObserver>);
-// Only the producer callbacks dereference the context; retain/release are thread-safe.
+checked_table! {
+    struct CheckedProcessing(Processing) {
+        retain: unsafe extern "C" fn(*mut std::ffi::c_void),
+        release: unsafe extern "C" fn(*mut std::ffi::c_void),
+        run: unsafe extern "C" fn(
+            *mut std::ffi::c_void,
+            *const abi::processing::ProcessingWork,
+            *mut abi::OperationHandle,
+        ) -> abi::Status,
+    }
+}
+
+struct RetainedProcessing(CheckedProcessing, Option<ScheduleObserver>);
+// SAFETY: Only the producer callbacks dereference the context; retain/release are thread-safe.
 unsafe impl Send for RetainedProcessing {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for RetainedProcessing {}
 impl Drop for RetainedProcessing {
     fn drop(&mut self) {
-        unsafe { self.0.release.expect("validated")(self.0.context) };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (self.0.release)(self.0.context) };
     }
 }
 
@@ -91,25 +106,29 @@ impl HostProcessing {
         if raw.is_null() || !raw.is_aligned() {
             return Err(Failure::protocol("null or unaligned processing service"));
         }
+        // SAFETY: every table starts with a `Header`; the pointer is non-null and aligned, and
+        // only the header is read until it is accepted.
         let header = unsafe { std::ptr::read(raw.cast::<abi::Header>()) };
         let (raw, scheduling) = if header.size == std::mem::size_of::<ScheduledProcessing>() as u32
         {
+            // SAFETY: the table pointer was passed for this call; `checked_table` refuses null
+            // or unaligned pointers and reads only the header until it matches.
             let extended = *unsafe { checked_table(raw.cast::<ScheduledProcessing>())? };
             if extended.observe.is_none() {
                 return Err(Failure::protocol("invalid scheduled processing extension"));
             }
             (extended.processing, extended.observe)
         } else {
+            // SAFETY: the table pointer was passed for this call; `checked_table` refuses null
+            // or unaligned pointers and reads only the header until it matches.
             (*unsafe { checked_table(raw)? }, None)
         };
-        if raw.context.is_null()
-            || raw.retain.is_none()
-            || raw.release.is_none()
-            || raw.run.is_none()
-        {
-            return Err(Failure::protocol("incomplete processing capability"));
-        }
-        unsafe { raw.retain.expect("validated")(raw.context) };
+        let raw = CheckedProcessing::check(raw)
+            .filter(|raw| !raw.context.is_null())
+            .ok_or_else(|| Failure::protocol("incomplete processing capability"))?;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (raw.retain)(raw.context) };
         Ok(Self(Arc::new(RetainedProcessing(raw, scheduling))))
     }
 
@@ -129,6 +148,8 @@ impl HostProcessing {
             .ok_or_else(|| Failure::protocol("scheduled processing was not negotiated"))?;
         let operation = {
             let mut raw = abi::OperationHandle::null();
+            // SAFETY: a successful request returned this operation handle, and this side owns
+            // it.
             unsafe {
                 take_status(observe(self.0 .0.context, code, &mut raw))?;
                 OperationFuture::new(raw)?
@@ -194,6 +215,8 @@ impl HostProcessing {
             };
             let mut operation = abi::OperationHandle::null();
             let service = &self.0 .0;
+            // SAFETY: a successful request returned this operation handle, and this side owns
+            // it.
             unsafe {
                 let extended = OutputProcessingWork {
                     work: ProcessingWork {
@@ -203,11 +226,7 @@ impl HostProcessing {
                     mode,
                 };
                 let table = if mode == 0 { &table } else { &extended.work };
-                take_status(service.run.expect("validated")(
-                    service.context,
-                    table,
-                    &mut operation,
-                ))?;
+                take_status((service.run)(service.context, table, &mut operation))?;
                 Ok(OperationFuture::new(operation)?)
             }
         })??;
@@ -749,10 +768,14 @@ struct Work<F> {
 }
 
 unsafe extern "C" fn retain<F>(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe { Arc::increment_strong_count(context.cast::<Work<F>>()) });
 }
 
 unsafe extern "C" fn release<F>(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe { Arc::decrement_strong_count(context.cast::<Work<F>>()) });
 }
 
@@ -770,6 +793,8 @@ where
         if context.is_null() || out.is_null() {
             return Err(Failure::protocol("null processing work or output"));
         }
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let work = unsafe { &*context.cast::<Work<F>>() };
         let scope = work.scope.clone();
         let work = work
@@ -778,6 +803,8 @@ where
             .map_err(|poisoned| Failure::failed(poisoned.to_string()))?
             .take()
             .ok_or_else(Failure::closed)?;
+        // SAFETY: the other side supplied this pointer for the binding, and the ABI requires it
+        // to obey that table's contract (the callee's `# Safety`).
         let transaction = unsafe { RetainedTransaction::new(transaction)? };
         let future = scope
             .in_scope(|| {
@@ -791,6 +818,8 @@ where
             .map_err(|error| Failure::from(anyhow::Error::from(error)))?;
         let operation =
             transport::export_operation(async move { future.await.map_err(work_failure) }, None);
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, operation) }
     })
 }

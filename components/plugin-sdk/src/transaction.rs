@@ -27,20 +27,30 @@ pub trait TransactionalComponent: Transformer {
     ) -> anyhow::Result<ChangeEnvelope>;
 }
 
-pub(crate) struct RetainedTransaction(abi::Transaction);
+checked_table! {
+    struct CheckedTransaction(abi::Transaction) {
+        retain: unsafe extern "C" fn(*mut std::ffi::c_void),
+        release: unsafe extern "C" fn(*mut std::ffi::c_void),
+        request: unsafe extern "C" fn(*mut std::ffi::c_void, u32, abi::BorrowedBytes, *mut abi::OperationHandle) -> abi::Status,
+    }
+}
+
+pub(crate) struct RetainedTransaction(CheckedTransaction);
+// SAFETY: the pointers in this type are only passed back to the producer's callbacks, which the
+// ABI requires to be callable from any thread.
 unsafe impl Send for RetainedTransaction {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for RetainedTransaction {}
 impl RetainedTransaction {
     pub(crate) unsafe fn new(raw: *const abi::Transaction) -> Result<Self, Failure> {
-        let raw = *unsafe { checked_table(raw)? };
-        if raw.context.is_null()
-            || raw.retain.is_none()
-            || raw.release.is_none()
-            || raw.request.is_none()
-        {
-            return Err(Failure::protocol("incomplete transaction callbacks"));
-        }
-        unsafe { raw.retain.expect("validated")(raw.context) };
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
+        let raw = CheckedTransaction::check(*unsafe { checked_table(raw)? })
+            .filter(|raw| !raw.context.is_null())
+            .ok_or_else(|| Failure::protocol("incomplete transaction callbacks"))?;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (raw.retain)(raw.context) };
         Ok(Self(raw))
     }
     pub(crate) async fn call<I: Serialize, O: DeserializeOwned>(
@@ -51,8 +61,10 @@ impl RetainedTransaction {
         let bytes = wire::encode(input)?;
         let operation = {
             let mut operation = abi::OperationHandle::null();
+            // SAFETY: a successful request returned this operation handle, and this side owns
+            // it.
             unsafe {
-                take_status(self.0.request.expect("validated")(
+                take_status((self.0.request)(
                     self.0.context,
                     code,
                     abi::BorrowedBytes::new(&bytes),
@@ -66,7 +78,9 @@ impl RetainedTransaction {
 }
 impl Drop for RetainedTransaction {
     fn drop(&mut self) {
-        unsafe { self.0.release.expect("validated")(self.0.context) };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (self.0.release)(self.0.context) };
     }
 }
 

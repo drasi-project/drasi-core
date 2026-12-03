@@ -33,7 +33,18 @@
 //! let store = Arc::new(RedbConfigurationStore::new("configuration.redb", key)?);
 //! ```
 #![warn(unreachable_pub)]
-
+// No panics in library code (see the root AGENTS.md); test code is exempt.
+#![cfg_attr(
+    not(test),
+    warn(
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::undocumented_unsafe_blocks
+    )
+)]
 mod configuration;
 
 pub use configuration::{ConfigurationStoreOptions, RedbConfigurationStore};

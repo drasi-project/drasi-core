@@ -229,7 +229,7 @@ impl ElementArchiveIndex for RocksDbElementIndex {
                 .clear_column_families(&[ARCHIVE_CF], require_session)
         });
 
-        task.await.expect("Failed to clear archive")
+        task.await.map_err(IndexError::other)?
     }
 }
 
@@ -240,10 +240,7 @@ pub(super) fn insert_archive(
     element: &Bytes,
     effective_from: u64,
 ) -> Result<(), IndexError> {
-    let archive_cf = context
-        .db
-        .cf_handle(ARCHIVE_CF)
-        .expect("Archive CF not found");
+    let archive_cf = crate::column_family(&context.db, ARCHIVE_CF)?;
     let mut key = element_key.to_vec();
     key.extend_from_slice(&effective_from.to_be_bytes());
     match txn.put_cf(&archive_cf, key, element) {

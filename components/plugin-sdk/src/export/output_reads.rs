@@ -1138,6 +1138,8 @@ unsafe extern "C" fn open(
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let instance = unsafe { state_ref::<Arc<Instance>>(raw)? };
         if instance.damaged.is_damaged() {
             return Err(Failure::panicked());
@@ -1148,16 +1150,22 @@ unsafe extern "C" fn open(
                 "component registered no output readers",
             )
         })?;
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let port = std::str::from_utf8(unsafe { transport::borrowed_bytes(port, 256)? })
             .map_err(|_| Failure::new(abi::status::INVALID_ARGUMENT, "output port is not UTF-8"))?;
         let port = PortId::try_new(port)
             .map_err(|error| Failure::new(abi::status::INVALID_ARGUMENT, error.to_string()))?;
         let handle = binding.open(&port, capability)?;
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, handle) }
     })
 }
 
 unsafe extern "C" fn release_handle(state: *mut c_void) {
+    // SAFETY: the pointer came from `Box::into_raw` when this side handed out the state, and
+    // the ABI calls release exactly once.
     transport::drop_boundary(|| unsafe { drop(Box::from_raw(state.cast::<Arc<HandleState>>())) });
 }
 
@@ -1169,6 +1177,8 @@ unsafe extern "C" fn request(
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let handle = unsafe { state_ref::<Arc<HandleState>>(state)? }.clone();
         if handle.binding.damaged.is_damaged() {
             return Err(Failure::panicked());
@@ -1179,6 +1189,8 @@ unsafe extern "C" fn request(
         } else {
             abi::output_reads::MAX_REQUEST_BYTES
         };
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let input = unsafe { transport::borrowed_bytes(input, max_bytes)? }.to_vec();
         let cursor = handle.request_cursor(code, &input)?;
         let (guard, mut changed) = handle.binding.claim_read(code)?;
@@ -1217,6 +1229,8 @@ unsafe extern "C" fn request(
             false,
             scope,
         );
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, operation) }
     })
 }

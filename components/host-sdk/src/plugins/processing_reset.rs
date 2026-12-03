@@ -34,8 +34,8 @@ async fn non_atomic_marker(
             &non_atomic_key(component),
             0,
             drasi_core::interface::OutboxPageLimits {
-                max_records: NonZeroUsize::new(2).expect("positive record limit"),
-                max_bytes: NonZeroUsize::new(4096).expect("positive byte limit"),
+                max_records: const { NonZeroUsize::new(2).expect("positive record limit") },
+                max_bytes: const { NonZeroUsize::new(4096).expect("positive byte limit") },
             },
         )
         .await?;

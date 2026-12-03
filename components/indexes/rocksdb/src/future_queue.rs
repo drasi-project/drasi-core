@@ -81,12 +81,8 @@ impl FutureQueue for RocksDbFutureQueue {
         let stored_element_ref: StoredElementReference = element_ref.into();
 
         let task = task::spawn_blocking(move || {
-            let index_cf = db
-                .cf_handle(INDEX_CF)
-                .expect("findex Column family not found");
-            let queue_cf = db
-                .cf_handle(QUEUE_CF)
-                .expect("fqueue Column family not found");
+            let index_cf = crate::column_family(&db, INDEX_CF)?;
+            let queue_cf = crate::column_family(&db, QUEUE_CF)?;
 
             let future_ref = StoredFutureElementRef {
                 element_ref: stored_element_ref,
@@ -163,12 +159,8 @@ impl FutureQueue for RocksDbFutureQueue {
         let session_state = self.session_state.clone();
 
         let task = task::spawn_blocking(move || {
-            let index_cf = db
-                .cf_handle(INDEX_CF)
-                .expect("findex column family not found");
-            let queue_cf = db
-                .cf_handle(QUEUE_CF)
-                .expect("fqueue column family not found");
+            let index_cf = crate::column_family(&db, INDEX_CF)?;
+            let queue_cf = crate::column_family(&db, QUEUE_CF)?;
 
             let prefix = encode_index_prefix(position_in_query as u32, group_signature);
 
@@ -186,12 +178,8 @@ impl FutureQueue for RocksDbFutureQueue {
         let session_state = self.session_state.clone();
 
         let task = task::spawn_blocking(move || {
-            let index_cf = db
-                .cf_handle(INDEX_CF)
-                .expect("findex column family not found");
-            let queue_cf = db
-                .cf_handle(QUEUE_CF)
-                .expect("fqueue column family not found");
+            let index_cf = crate::column_family(&db, INDEX_CF)?;
+            let queue_cf = crate::column_family(&db, QUEUE_CF)?;
 
             let read_opts = ReadOptions::default();
 
@@ -248,9 +236,7 @@ impl FutureQueue for RocksDbFutureQueue {
         let db = self.db.clone();
 
         let task = task::spawn_blocking(move || {
-            let queue_cf = db
-                .cf_handle(QUEUE_CF)
-                .expect("fqueue Column family not found");
+            let queue_cf = crate::column_family(&db, QUEUE_CF)?;
 
             let read_opts = ReadOptions::default();
             let mut iter = db.iterator_cf_opt(&queue_cf, read_opts, rocksdb::IteratorMode::Start);

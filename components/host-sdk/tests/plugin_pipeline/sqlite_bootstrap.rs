@@ -143,7 +143,7 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
         expected
     );
 
-    // The successful load above pins these function pointers for process lifetime.
+    // SAFETY: the successful load above pins these function pointers for process lifetime.
     let library = unsafe { libloading::Library::new(plugin_path(SQLITE_SNAPSHOT))? };
     let metadata = unsafe { *library.get::<abi::MetadataFn>(abi::METADATA_SYMBOL)? };
     let entry = unsafe { *library.get::<abi::EntryFn>(abi::ENTRY_SYMBOL)? };

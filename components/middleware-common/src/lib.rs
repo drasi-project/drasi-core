@@ -15,7 +15,18 @@
 
 #![deny(missing_docs)]
 #![warn(unreachable_pub)]
-
+// No panics in library code (see the root AGENTS.md); test code is exempt.
+#![cfg_attr(
+    not(test),
+    warn(
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::undocumented_unsafe_blocks
+    )
+)]
 use anyhow::{Context, Result};
 use drasi_contracts::{data::validate_identifier, ComponentName, ConfigurationConstraint};
 use drasi_core_types::models::{Element, SourceChange, SourceMiddlewareConfig};

@@ -17,22 +17,13 @@ use std::sync::LazyLock;
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 
 pub static EPOCH_NAIVE_DATE: LazyLock<NaiveDate> =
-    LazyLock::new(|| match NaiveDate::from_ymd_opt(1970, 1, 1) {
-        Some(date) => date,
-        None => unreachable!(),
-    });
+    LazyLock::new(|| const { NaiveDate::from_ymd_opt(1970, 1, 1).expect("1970-01-01 is a date") });
 pub static MIDNIGHT_NAIVE_TIME: LazyLock<NaiveTime> =
-    LazyLock::new(|| match NaiveTime::from_hms_opt(0, 0, 0) {
-        Some(time) => time,
-        None => unreachable!(),
-    });
+    LazyLock::new(|| const { NaiveTime::from_hms_opt(0, 0, 0).expect("00:00:00 is a time") });
 pub static EPOCH_MIDNIGHT_NAIVE_DATETIME: LazyLock<NaiveDateTime> =
     LazyLock::new(|| NaiveDateTime::new(*EPOCH_NAIVE_DATE, *MIDNIGHT_NAIVE_TIME));
 pub static UTC_FIXED_OFFSET: LazyLock<chrono::FixedOffset> =
-    LazyLock::new(|| match chrono::FixedOffset::east_opt(0) {
-        Some(offset) => offset,
-        None => unreachable!(),
-    });
+    LazyLock::new(|| const { chrono::FixedOffset::east_opt(0).expect("UTC is an offset") });
 
 pub const INVALID_LOCAL_DATETIME_FORMAT_ERROR: &str = "A valid string representation of a local datetime or a map of local datetime components.\n\
                                 Examples include: localdatetime('2015-07-21T21:40:32.142'), localdatetime('2015202T21'), localdatetime({year: 1984, week: 10, dayOfWeek: 3,hour: 12, minute: 31, second: 14, millisecond: 645})";

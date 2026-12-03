@@ -179,6 +179,8 @@ impl From<NaiveTime> for VariableValue {
 }
 
 impl From<Value> for VariableValue {
+    // INVARIANT: valid float
+    #[allow(clippy::expect_used)]
     fn from(value: Value) -> Self {
         match value {
             Value::Null => VariableValue::Null,

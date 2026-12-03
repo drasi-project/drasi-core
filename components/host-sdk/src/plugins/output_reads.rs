@@ -112,12 +112,15 @@ impl Fence {
 
 /// One producer-owned provider handle, released exactly once when dropped.
 struct ReadHandle(ext::OutputReadHandle);
-// The ABI permits concurrent bounded requests and release on any thread.
+// SAFETY: The ABI permits concurrent bounded requests and release on any thread.
 unsafe impl Send for ReadHandle {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for ReadHandle {}
 
 impl ReadHandle {
     unsafe fn new(raw: ext::OutputReadHandle) -> Result<Self, Failure> {
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
         let table = unsafe { checked_table(raw.vtable)? };
         if raw.state.is_null() || table.release.is_none() {
             return Err(Failure::protocol("incomplete output read handle"));
@@ -131,10 +134,15 @@ impl ReadHandle {
     }
 
     fn begin(&self, code: u32, input: &[u8]) -> Result<OperationFuture, Failure> {
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         let table = unsafe { &*self.0.vtable };
         let mut operation = abi::OperationHandle::null();
+        // SAFETY: a successful request returned this operation handle, and this side owns it.
         unsafe {
-            take_status(table.request.expect("validated")(
+            take_status(table.request.context(
+                "plugin callback table lacks an entry it was validated to have",
+            )?(
                 self.0.state,
                 code,
                 abi::BorrowedBytes::new(input),
@@ -145,11 +153,15 @@ impl ReadHandle {
     }
 
     fn transfer(&self, code: u32, input: &[u8]) -> Result<Self, Failure> {
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         let table = unsafe { &*self.0.vtable };
         let begin = table
             .transfer
             .ok_or_else(|| Failure::protocol("output provider omitted bounded transfers"))?;
         let mut handle = ext::OutputReadHandle::null();
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe {
             take_status(begin(
                 self.0.state,
@@ -163,8 +175,15 @@ impl ReadHandle {
 }
 
 impl Drop for ReadHandle {
+    // INVARIANT: the plugin's callback table was validated to have this entry when it
+    // was bound, and `Drop` cannot return an error.
+    #[allow(clippy::expect_used)]
     fn drop(&mut self) {
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         let table = unsafe { &*self.0.vtable };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe { table.release.expect("validated")(self.0.state) };
     }
 }
@@ -544,10 +563,8 @@ impl PluginQueryProvider {
 #[async_trait]
 impl drasi_contracts::QueryViewProvider for PluginQueryProvider {
     fn description(&self) -> drasi_contracts::QueryDescription {
-        self.description
-            .read()
-            .expect("query description poisoned")
-            .clone()
+        // Each update replaces the whole description, so it stays valid.
+        self.description.read_recover().clone()
     }
 
     fn supports_observations(&self) -> bool {
@@ -699,8 +716,12 @@ impl PluginOutputReads {
             let extension = extension.context("output reads were not negotiated")?;
             let context = context(port, kind)?;
             let mut raw = ext::OutputReadHandle::null();
+            // SAFETY: the callback table was validated when it was bound and its context stays
+            // retained until release; the call follows the callback's ABI contract.
             unsafe {
-                take_status(extension.open.expect("validated")(
+                take_status(extension.open.context(
+                    "plugin callback table lacks an entry it was validated to have",
+                )?(
                     component.state(),
                     abi::BorrowedBytes::new(port.as_str().as_bytes()),
                     capability,
@@ -708,6 +729,8 @@ impl PluginOutputReads {
                 ))
                 .map_err(plugin_operation_cause)?;
             }
+            // SAFETY: the other side supplied this pointer for the binding, and the ABI
+            // requires it to obey that table's contract (the callee's `# Safety`).
             let handle = unsafe { ReadHandle::new(raw) }.map_err(plugin_operation_cause)?;
             Ok::<_, anyhow::Error>(Reader { handle, context })
         };

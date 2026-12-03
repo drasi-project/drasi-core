@@ -182,6 +182,8 @@ pub(super) fn recheck_apply(
 
 pub(super) unsafe extern "C" fn assess(raw: *mut c_void, input: BorrowedBytes) -> Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state_ref::<FactoryState>(raw)? };
         let request = decode_update_request(input)?;
         encode_assessment(&assess_factory(state, &request).map_err(Failure::from)?)
@@ -189,6 +191,8 @@ pub(super) unsafe extern "C" fn assess(raw: *mut c_void, input: BorrowedBytes) -
 }
 
 pub(super) unsafe fn decode_update_request(input: BorrowedBytes) -> Result<UpdateRequest, Failure> {
+    // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+    // `borrowed_bytes` enforces the size bound.
     let bytes = unsafe { transport::borrowed_bytes(input, abi::MAX_METADATA_BYTES)? };
     serde_json::from_slice(bytes)
         .map_err(|error| Failure::protocol(format!("invalid update request: {error}")))

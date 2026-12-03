@@ -202,6 +202,8 @@ impl Iterator for SnapshotBatches {
 
 impl FusedIterator for SnapshotBatches {}
 
+// INVARIANT: validated snapshot page
+#[allow(clippy::unreachable)]
 /// Reuse the materialized batch encoder one provider page at a time. Page
 /// ordinals belong to this read, never to the live producer's history.
 pub(super) fn scan_batches(

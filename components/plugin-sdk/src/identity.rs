@@ -350,13 +350,24 @@ impl fmt::Display for CredentialError {
 }
 impl std::error::Error for CredentialError {}
 
-struct RetainedCredentials(HostCredentials);
-// Only Host callbacks dereference the context; the service is thread-safe.
+checked_table! {
+    struct CheckedCredentials(HostCredentials) {
+        retain: unsafe extern "C" fn(*mut std::ffi::c_void),
+        release: unsafe extern "C" fn(*mut std::ffi::c_void),
+        request: unsafe extern "C" fn(*mut std::ffi::c_void, abi::BorrowedBytes, *mut abi::OperationHandle) -> abi::Status,
+    }
+}
+
+struct RetainedCredentials(CheckedCredentials);
+// SAFETY: Only Host callbacks dereference the context; the service is thread-safe.
 unsafe impl Send for RetainedCredentials {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for RetainedCredentials {}
 impl Drop for RetainedCredentials {
     fn drop(&mut self) {
-        unsafe { self.0.release.expect("validated")(self.0.context) };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (self.0.release)(self.0.context) };
     }
 }
 
@@ -377,15 +388,14 @@ impl CredentialService {
     /// The Host table must obey the credential service contract and remain
     /// callable until the retained capability is released.
     pub unsafe fn from_borrowed(raw: *const HostCredentials) -> Result<Self, Failure> {
-        let raw = *unsafe { checked_table(raw)? };
-        if raw.context.is_null()
-            || raw.retain.is_none()
-            || raw.release.is_none()
-            || raw.request.is_none()
-        {
-            return Err(Failure::protocol("incomplete credential service"));
-        }
-        unsafe { raw.retain.expect("validated")(raw.context) };
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
+        let raw = CheckedCredentials::check(*unsafe { checked_table(raw)? })
+            .filter(|raw| !raw.context.is_null())
+            .ok_or_else(|| Failure::protocol("incomplete credential service"))?;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (raw.retain)(raw.context) };
         Ok(Self(Arc::new(RetainedCredentials(raw))))
     }
 
@@ -408,8 +418,9 @@ impl CredentialService {
             state: std::ptr::null_mut(),
             vtable: std::ptr::null(),
         };
+        // SAFETY: a successful request returned this operation handle, and this side owns it.
         unsafe {
-            take_status(table.request.expect("validated")(
+            take_status((table.request)(
                 table.context,
                 BorrowedBytes::new(&bytes),
                 &mut handle,

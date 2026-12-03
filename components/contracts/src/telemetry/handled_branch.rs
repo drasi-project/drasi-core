@@ -295,6 +295,8 @@ impl HandledBranchTracker {
         Ok(self.owned(self.retain_token(token)?))
     }
 
+    // INVARIANT: live origin
+    #[allow(clippy::expect_used)]
     /// Transfer API for a negotiated owner. Every successful acquisition
     /// must eventually be paired with `release_token`, including failed decoding.
     /// The callback context's lifetime is a separate ownership obligation.
@@ -315,6 +317,8 @@ impl HandledBranchTracker {
         })
     }
 
+    // INVARIANT: live origin; last origin
+    #[allow(clippy::expect_used)]
     /// Release remains available after retirement. Unknown/double releases fail
     /// explicitly; no token number is reused by this tracker.
     pub fn release_token(&self, token: HandledBranchToken) -> Result<()> {
@@ -340,6 +344,8 @@ impl HandledBranchTracker {
         Ok(())
     }
 
+    // INVARIANT: live origin
+    #[allow(clippy::expect_used)]
     /// Reserve before effect work. The required non-Noop row set must remain
     /// unchanged across splitting, filtering, retries, and duplicate reports.
     pub fn prepare(
@@ -427,6 +433,8 @@ impl HandledBranchTracker {
         self.complete(token, key, None)
     }
 
+    // INVARIANT: live origin
+    #[allow(clippy::expect_used)]
     fn complete(
         &self,
         token: HandledBranchToken,

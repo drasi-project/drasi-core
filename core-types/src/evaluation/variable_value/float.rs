@@ -171,6 +171,8 @@ mod bit_tests {
 }
 
 impl From<Float> for Number {
+    // INVARIANT: a finite float
+    #[allow(clippy::expect_used)]
     fn from(val: Float) -> Self {
         Number::from_f64(val.value).expect("a finite float")
     }

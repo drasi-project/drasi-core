@@ -26,7 +26,7 @@ static STARTED: AtomicUsize = AtomicUsize::new(0);
 static STOPPED: AtomicUsize = AtomicUsize::new(0);
 struct MeasuredSystem;
 
-// Preserve System's allocation/layout contract while accounting for live bytes.
+// SAFETY: preserve System's allocation/layout contract while accounting for live bytes.
 unsafe impl GlobalAlloc for MeasuredSystem {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let ptr = unsafe { System.alloc(layout) };

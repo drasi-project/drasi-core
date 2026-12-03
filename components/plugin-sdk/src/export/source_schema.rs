@@ -129,6 +129,8 @@ impl Drop for ReadGuard {
 
 unsafe extern "C" fn supported(raw: *mut c_void) -> Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let instance = unsafe { state_ref::<Arc<Instance>>(raw)? };
         if instance.damaged.is_damaged() {
             return Err(Failure::panicked());
@@ -140,6 +142,8 @@ unsafe extern "C" fn supported(raw: *mut c_void) -> Reply {
 unsafe extern "C" fn begin(raw: *mut c_void, out: *mut abi::OperationHandle) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let instance = unsafe { state_ref::<Arc<Instance>>(raw)? }.clone();
         if instance.damaged.is_damaged() {
             return Err(Failure::panicked());
@@ -188,6 +192,8 @@ unsafe extern "C" fn begin(raw: *mut c_void, out: *mut abi::OperationHandle) -> 
             false,
             scope,
         );
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, operation) }
     })
 }

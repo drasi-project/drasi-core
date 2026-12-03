@@ -4,6 +4,18 @@
 //! The Drasi plugin SDK. See the crate README for the ownership, scheduling
 //! and capability contracts.
 
+// No panics in library code (see the root AGENTS.md); test code is exempt.
+#![cfg_attr(
+    not(test),
+    warn(
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::undocumented_unsafe_blocks
+    )
+)]
 /// The shared contracts every plugin uses: envelopes, codecs, identities,
 /// descriptions, delivery and the worker primitives, re-exported so a
 /// plugin depends on this SDK alone.
@@ -22,6 +34,36 @@ pub mod telemetry {
     pub use drasi_contracts::telemetry::*;
     pub use metrics::{Counter, Gauge, Histogram, Recorder};
 }
+/// Declares a callback table whose required callbacks were checked once,
+/// when it was bound: they are plain function-pointer fields, so calls need
+/// no further check, and the table's other fields (context, header) are
+/// reached through `Deref` to the raw table.
+macro_rules! checked_table {
+    ($(#[$meta:meta])* $vis:vis struct $name:ident($raw:ty) { $($field:ident: $ty:ty),* $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy)]
+        $vis struct $name {
+            raw: $raw,
+            $($field: $ty,)*
+        }
+        impl $name {
+            /// The checked table, or `None` when a required callback is missing.
+            fn check(raw: $raw) -> Option<Self> {
+                Some(Self {
+                    $($field: raw.$field?,)*
+                    raw,
+                })
+            }
+        }
+        impl std::ops::Deref for $name {
+            type Target = $raw;
+            fn deref(&self) -> &$raw {
+                &self.raw
+            }
+        }
+    };
+}
+
 mod activation_credentials;
 mod admission;
 mod bootstrap;
@@ -55,7 +97,9 @@ mod secret_store;
 mod telemetry_bridge;
 mod telemetry_capture;
 mod telemetry_transport;
+// Test support: a failed expectation is an assertion that fails the test.
 #[cfg(feature = "test-support")]
+#[allow(clippy::expect_used, clippy::panic, clippy::unreachable)]
 pub mod testing;
 mod timing_transport;
 mod transaction;

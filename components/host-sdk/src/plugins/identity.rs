@@ -192,9 +192,13 @@ impl Drop for CredentialBinding {
 }
 
 unsafe extern "C" fn retain(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe { Arc::increment_strong_count(context.cast::<State>()) });
 }
 unsafe extern "C" fn release(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe { Arc::decrement_strong_count(context.cast::<State>()) });
 }
 
@@ -214,10 +218,14 @@ unsafe extern "C" fn request(
         if context.is_null() || out.is_null() {
             return Err(Failure::protocol("invalid credential request"));
         }
+        // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the
+        // ABI pairs every retain with one release.
         let state = unsafe {
             Arc::increment_strong_count(context.cast::<State>());
             Arc::from_raw(context.cast::<State>())
         };
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let request = drasi_plugin_sdk::__host::identity::decode_request(unsafe {
             transport::borrowed_bytes(input, abi::identity::MAX_REQUEST_BYTES)?
         })
@@ -271,6 +279,8 @@ unsafe extern "C" fn request(
             }),
             None,
         );
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, operation) }
     })
 }

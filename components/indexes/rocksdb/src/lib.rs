@@ -42,7 +42,18 @@
 //!     .build()?;
 //! ```
 #![warn(unreachable_pub)]
-
+// No panics in library code (see the root AGENTS.md); test code is exempt.
+#![cfg_attr(
+    not(test),
+    warn(
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::undocumented_unsafe_blocks
+    )
+)]
 /// The transactional RocksDB database type used for all query indexes.
 ///
 /// Pessimistic `TransactionDB` rather than `OptimisticTransactionDB`, for two
@@ -55,6 +66,19 @@
 /// which is what makes the small explicit `WRITE_BUFFER_HISTORY_BYTES` bound
 /// safe.
 pub type IndexDb = rocksdb::TransactionDB;
+
+/// Looks up a column family that the index database was opened with. A
+/// missing one means the database was not opened by this crate.
+pub(crate) fn column_family<'a>(
+    db: &'a IndexDb,
+    name: &str,
+) -> Result<std::sync::Arc<rocksdb::BoundColumnFamily<'a>>, drasi_core::interface::IndexError> {
+    db.cf_handle(name).ok_or_else(|| {
+        drasi_core::interface::IndexError::other(std::io::Error::other(format!(
+            "RocksDB column family `{name}` is missing"
+        )))
+    })
+}
 
 /// Flushed-memtable history retained per column family, in bytes.
 ///

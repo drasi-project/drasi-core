@@ -65,14 +65,25 @@ pub struct HostOutputSnapshot {
     pub records: Pin<Box<dyn futures::Stream<Item = anyhow::Result<Record>> + Send + 'static>>,
 }
 
-struct RetainedSnapshots(OutputSnapshots);
-// Only producer callbacks dereference context; the capability permits
+checked_table! {
+    struct CheckedSnapshots(OutputSnapshots) {
+        retain: unsafe extern "C" fn(*mut std::ffi::c_void),
+        release: unsafe extern "C" fn(*mut std::ffi::c_void),
+        open: unsafe extern "C" fn(*mut std::ffi::c_void, abi::BorrowedBytes, *mut abi::output_snapshots::OutputSnapshotHandle) -> abi::Status,
+    }
+}
+
+struct RetainedSnapshots(CheckedSnapshots);
+// SAFETY: Only producer callbacks dereference context; the capability permits
 // concurrent bounded readers and thread-safe retain/release.
 unsafe impl Send for RetainedSnapshots {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for RetainedSnapshots {}
 impl Drop for RetainedSnapshots {
     fn drop(&mut self) {
-        unsafe { self.0.release.expect("validated")(self.0.context) };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (self.0.release)(self.0.context) };
     }
 }
 
@@ -84,15 +95,14 @@ impl HostOutputSnapshots {
     /// The host table must obey the version-1 snapshot contract and remain
     /// callable until the retained capability is released.
     pub unsafe fn from_borrowed(raw: *const OutputSnapshots) -> Result<Self, Failure> {
-        let raw = *unsafe { checked_table(raw)? };
-        if raw.context.is_null()
-            || raw.retain.is_none()
-            || raw.release.is_none()
-            || raw.open.is_none()
-        {
-            return Err(Failure::protocol("incomplete output-snapshot capability"));
-        }
-        unsafe { raw.retain.expect("validated")(raw.context) };
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
+        let raw = CheckedSnapshots::check(*unsafe { checked_table(raw)? })
+            .filter(|raw| !raw.context.is_null())
+            .ok_or_else(|| Failure::protocol("incomplete output-snapshot capability"))?;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (raw.retain)(raw.context) };
         Ok(Self(Arc::new(RetainedSnapshots(raw))))
     }
 
@@ -163,29 +173,54 @@ impl HostOutputSnapshots {
         );
         let raw = &self.0 .0;
         let mut reader = OutputSnapshotHandle::null();
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe {
-            take_status(raw.open.expect("validated")(
+            take_status((raw.open)(
                 raw.context,
                 abi::BorrowedBytes::new(&request),
                 &mut reader,
             ))?;
         }
+        // SAFETY: the other side supplied this pointer for the binding, and the ABI requires it
+        // to obey that table's contract (the callee's `# Safety`).
         Ok(unsafe { Reader::new(reader)? })
     }
 }
 
-struct Reader(OutputSnapshotHandle);
-// Reader operations are serialized by the owning stream, and host callbacks
+checked_table! {
+    struct CheckedReader(abi::output_snapshots::OutputSnapshotVtable) {
+        release: unsafe extern "C" fn(*mut std::ffi::c_void),
+        request: unsafe extern "C" fn(
+            *mut std::ffi::c_void,
+            u32,
+            *mut abi::OperationHandle,
+        ) -> abi::Status,
+    }
+}
+
+/// A reader handle with its checked vtable copied out of the static table.
+struct Reader {
+    state: *mut std::ffi::c_void,
+    table: CheckedReader,
+}
+// SAFETY: Reader operations are serialized by the owning stream, and host callbacks
 // enforce independent operation/lifetime guards.
 unsafe impl Send for Reader {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for Reader {}
 impl Reader {
     unsafe fn new(raw: OutputSnapshotHandle) -> Result<Self, Failure> {
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
         let table = unsafe { checked_table(raw.vtable)? };
-        if raw.state.is_null() || table.release.is_none() || table.request.is_none() {
-            return Err(Failure::protocol("incomplete output-snapshot reader"));
-        }
-        Ok(Self(raw))
+        let table = CheckedReader::check(*table)
+            .filter(|_| !raw.state.is_null())
+            .ok_or_else(|| Failure::protocol("incomplete output-snapshot reader"))?;
+        Ok(Self {
+            state: raw.state,
+            table,
+        })
     }
 
     async fn request(&self, code: u32) -> Result<ReceivedBytes, Failure> {
@@ -193,21 +228,18 @@ impl Reader {
     }
 
     fn begin(&self, code: u32) -> Result<OperationFuture, Failure> {
-        let table = unsafe { &*self.0.vtable };
         let mut operation = abi::OperationHandle::null();
+        // SAFETY: a successful request returned this operation handle, and this side owns it.
         unsafe {
-            take_status(table.request.expect("validated")(
-                self.0.state,
-                code,
-                &mut operation,
-            ))?;
+            take_status((self.table.request)(self.state, code, &mut operation))?;
             OperationFuture::new(operation)
         }
     }
 }
 impl Drop for Reader {
     fn drop(&mut self) {
-        let table = unsafe { &*self.0.vtable };
-        unsafe { table.release.expect("validated")(self.0.state) };
+        // SAFETY: the callback table was validated when the handle was adopted; the
+        // handle's state is released exactly once, here.
+        unsafe { (self.table.release)(self.state) };
     }
 }

@@ -368,7 +368,7 @@ impl ContinuousQueryFactory {
                 .and_then(|value| usize::try_from(value).ok())
                 .and_then(NonZeroUsize::new)
                 .ok_or_else(|| anyhow::anyhow!("invalid query output retention capacity"))?,
-            None => NonZeroUsize::new(1000).expect("default capacity"),
+            None => const { NonZeroUsize::new(1000).expect("default capacity") },
         };
         let execution: QueryExecutionSettings = values
             .get("execution")

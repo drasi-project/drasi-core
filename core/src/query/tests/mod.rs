@@ -171,14 +171,15 @@ async fn hook_failure_rolls_back_session() {
                 labels: Arc::new([Arc::from("Person")]),
                 effective_from: 1000,
             },
-            properties: ElementPropertyMap::from(
+            properties: ElementPropertyMap::try_from(
                 vec![(
                     "name".to_string(),
                     crate::evaluation::variable_value::VariableValue::String("Alice".to_string()),
                 )]
                 .into_iter()
                 .collect::<std::collections::BTreeMap<_, _>>(),
-            ),
+            )
+            .unwrap(),
         },
     };
     let result = query.process_source_change(insert).await;
@@ -193,14 +194,15 @@ async fn hook_failure_rolls_back_session() {
                 labels: Arc::new([Arc::from("Person")]),
                 effective_from: 2000,
             },
-            properties: ElementPropertyMap::from(
+            properties: ElementPropertyMap::try_from(
                 vec![(
                     "name".to_string(),
                     crate::evaluation::variable_value::VariableValue::String("Bob".to_string()),
                 )]
                 .into_iter()
                 .collect::<std::collections::BTreeMap<_, _>>(),
-            ),
+            )
+            .unwrap(),
         },
     };
 
@@ -230,14 +232,15 @@ async fn hook_failure_rolls_back_session() {
                 labels: Arc::new([Arc::from("Person")]),
                 effective_from: 3000,
             },
-            properties: ElementPropertyMap::from(
+            properties: ElementPropertyMap::try_from(
                 vec![(
                     "name".to_string(),
                     crate::evaluation::variable_value::VariableValue::String("Charlie".to_string()),
                 )]
                 .into_iter()
                 .collect::<std::collections::BTreeMap<_, _>>(),
-            ),
+            )
+            .unwrap(),
         },
     };
 

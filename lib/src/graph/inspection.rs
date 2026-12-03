@@ -118,6 +118,8 @@ impl GraphInspector {
             .cloned()
             .collect())
     }
+    // INVARIANT: controller observation sequence exhausted; initial publication
+    #[allow(clippy::expect_used)]
     pub(super) fn publish(&self, desired: Arc<GraphSnapshot>, observed: Arc<ObservedGraph>) {
         let mut history = self.0.history.lock().unwrap_or_else(|error| {
             log::error!("Publishing through poisoned computation history: {error}");
@@ -198,6 +200,8 @@ pub struct TopologySource {
 }
 
 impl TopologySource {
+    // INVARIANT: port; topology descriptor
+    #[allow(clippy::expect_used)]
     pub fn new(id: ComponentId, stream: StreamId, inspector: GraphInspector) -> Self {
         let changes = inspector.subscribe();
         Self {
@@ -674,6 +678,8 @@ pub struct TopologySourceFactory {
 }
 
 impl Default for TopologySourceFactory {
+    // INVARIANT: a constant implementation identity is valid.
+    #[allow(clippy::expect_used)]
     fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {

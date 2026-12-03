@@ -144,6 +144,8 @@ impl QueryScope {
         CURRENT.with(|current| current.borrow().clone())
     }
 
+    // INVARIANT: entered observation
+    #[allow(clippy::expect_used)]
     pub(crate) fn in_scope<T>(&self, work: impl FnOnce() -> T) -> Result<T> {
         // A processing callback may synchronously re-enter its initiating query.
         // Do not enter the same local observation again in that case.
@@ -297,6 +299,8 @@ where
 {
     type Output = std::result::Result<T, E>;
 
+    // INVARIANT: polled after completion
+    #[allow(clippy::expect_used)]
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = self.get_mut();
         let scope = this.scope.clone();
@@ -364,6 +368,8 @@ where
     E: From<TelemetryError>,
 {
     type Output = std::result::Result<T, E>;
+    // INVARIANT: polled after completion
+    #[allow(clippy::expect_used)]
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = self.get_mut();
         match this.scope.in_scope(|| {

@@ -5,6 +5,7 @@
 //! bounded named MessagePack with binary buffers and binary computation envelopes.
 
 use crate::{abi, metadata::Capabilities};
+use anyhow::Context as _;
 use drasi_contracts::{
     decode_bounded_messagepack, encode_bounded_messagepack, BinaryEnvelopeCodec, ChangeEnvelope,
     ComponentDescriptor, ComponentId, ComponentUpdatePlan, ImplementationIdentity, InputBinding,
@@ -25,7 +26,7 @@ pub fn decode<'de, T: Deserialize<'de>>(bytes: &'de [u8]) -> anyhow::Result<T> {
 }
 pub fn codec(schemas: &[Arc<Schema>]) -> anyhow::Result<BinaryEnvelopeCodec> {
     let mut codec =
-        BinaryEnvelopeCodec::new(NonZeroUsize::new(abi::MAX_MESSAGE_BYTES).expect("constant"));
+        BinaryEnvelopeCodec::new(NonZeroUsize::new(abi::MAX_MESSAGE_BYTES).context("constant")?);
     for schema in schemas {
         codec.register_schema(schema.clone())?;
     }

@@ -402,6 +402,8 @@ impl Draft {
     }
 }
 
+// INVARIANT: validated observation
+#[allow(clippy::unreachable)]
 pub(super) unsafe extern "C" fn observe(
     context: *mut c_void,
     code: u32,
@@ -419,6 +421,8 @@ pub(super) unsafe extern "C" fn observe(
         ) {
             return Err(Failure::protocol("unknown scheduled observation request"));
         }
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { &*context.cast::<State>() };
         let scheduling = state
             .scheduling
@@ -461,6 +465,8 @@ pub(super) unsafe extern "C" fn observe(
             },
             None,
         );
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, operation) }
     })
 }

@@ -159,10 +159,14 @@ fn resource(kind: &str, id: &ComponentId) -> GraphResult<ResourceId> {
         encoded(id.as_str())
     ))?)
 }
+// INVARIANT: constant port
+#[allow(clippy::expect_used)]
 fn endpoint(component: ComponentId, port: &str) -> Endpoint {
     Endpoint::new(component, PortId::try_new(port).expect("constant port"))
 }
 
+// INVARIANT: pipeline factory is registered
+#[allow(clippy::expect_used)]
 fn builtin_factory<T: ComponentFactory + Default>() -> Arc<dyn ComponentFactory> {
     FactoryRegistry::standard()
         .get(&T::default().descriptor().implementation)
@@ -349,6 +353,8 @@ impl PipelineBuilder {
         self.build_inner(Some(ids))
     }
 
+    // INVARIANT: query authoring was required; bounded capacity; query factory was required
+    #[allow(clippy::expect_used)]
     fn build_inner(self, mut ids: Option<&mut ComponentIds>) -> GraphResult<ComponentBatch> {
         let invalid = |reason: String| GraphError::Topology { reason };
         let query_authoring = self

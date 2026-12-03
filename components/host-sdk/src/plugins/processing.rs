@@ -384,6 +384,8 @@ impl ProcessingBinding {
             .bind_clock(clock)
     }
 
+    // INVARIANT: volatile processing progress
+    #[allow(clippy::expect_used)]
     pub(super) fn recovery_contract(&self) -> drasi_lib::graph::ComponentRecovery {
         let mut recovery = drasi_lib::graph::ComponentRecovery::default();
         match self.state.live.lock() {
@@ -455,7 +457,7 @@ impl ProcessingBinding {
             .state
             .progress
             .as_ref()
-            .expect("durable output progress")
+            .context("durable output progress")?
             .serial
             .lock()
             .await;
@@ -659,7 +661,7 @@ impl ProcessingBinding {
         }
         // Keep the accepted provider operation in the binding if this caller is
         // cancelled; stop or Drop still owns its eventual resource cleanup.
-        let result = opening.as_mut().expect("opening retained").await;
+        let result = opening.as_mut().context("opening retained")?.await;
         *opening = None;
         let owner = Arc::new(Transaction::for_processing(result?));
         let mut live = self.state.live.lock_checked("processing state")?;
@@ -734,7 +736,7 @@ impl ProcessingBinding {
                 self.state
                     .progress
                     .as_ref()
-                    .expect("volatile processing progress")
+                    .context("volatile processing progress")?
                     .reset_after_quiesce(&owner)?;
                 if let Some(call) = cleanup_call {
                     call.complete();
@@ -880,18 +882,30 @@ enum WorkKind {
 }
 
 struct Work(ProcessingWork, WorkKind);
+// SAFETY: the pointers in this type are only passed back to the producer's callbacks, which the
+// ABI requires to be callable from any thread.
 unsafe impl Send for Work {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for Work {}
 impl Drop for Work {
+    // INVARIANT: the plugin's callback table was validated to have this entry when it
+    // was bound, and `Drop` cannot return an error.
+    #[allow(clippy::expect_used)]
     fn drop(&mut self) {
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe { self.0.release.expect("validated")(self.0.context) };
     }
 }
 
 unsafe extern "C" fn retain(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe { Arc::increment_strong_count(context.cast::<State>()) });
 }
 unsafe extern "C" fn release(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe { Arc::decrement_strong_count(context.cast::<State>()) });
 }
 unsafe extern "C" fn run(
@@ -906,8 +920,12 @@ unsafe extern "C" fn run(
         if work.is_null() || !work.is_aligned() {
             return Err(Failure::protocol("null or unaligned processing work"));
         }
+        // SAFETY: every table starts with a `Header`; the pointer is non-null and aligned, and
+        // only the header is read until it is accepted.
         let header = unsafe { std::ptr::read(work.cast::<abi::Header>()) };
         let (work, kind) = if header.size == std::mem::size_of::<OutputProcessingWork>() as u32 {
+            // SAFETY: the table pointer was passed for this call; `checked_table` refuses null
+            // or unaligned pointers and reads only the header until it matches.
             let extended = *unsafe { checked_table(work.cast::<OutputProcessingWork>())? };
             let kind = match extended.mode {
                 OUTPUT_WORK => WorkKind::Output,
@@ -916,6 +934,8 @@ unsafe extern "C" fn run(
             };
             (extended.work, kind)
         } else {
+            // SAFETY: the table pointer was passed for this call; `checked_table` refuses null
+            // or unaligned pointers and reads only the header until it matches.
             (*unsafe { checked_table(work)? }, WorkKind::Processing)
         };
         if work.context.is_null()
@@ -925,6 +945,8 @@ unsafe extern "C" fn run(
         {
             return Err(Failure::protocol("incomplete processing work"));
         }
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { &*context.cast::<State>() };
         if kind == WorkKind::DeferredProgress
             && !state
@@ -966,10 +988,21 @@ unsafe extern "C" fn run(
             live.outstanding += 1;
             (owner, live.cancel.clone(), runtime)
         };
+        // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the
+        // ABI pairs every retain with one release.
         unsafe { Arc::increment_strong_count(context.cast::<State>()) };
+        // SAFETY: the pointer came from `Arc::into_raw` on this side, and the ABI releases it
+        // exactly once.
         let guard = OperationGuard(unsafe { Arc::from_raw(context.cast::<State>()) });
         let progress_call = state.progress_call().map_err(Failure::from)?;
-        unsafe { work.retain.expect("validated")(work.context) };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe {
+            work.retain
+                .context("plugin callback table lacks an entry it was validated to have")?(
+                work.context,
+            )
+        };
         let work = Work(work, kind);
         let execution_scope = drasi_lib::observability::ExecutionScope::capture();
         let observer = drasi_lib::observability::QueryTransactionScope::current()
@@ -1004,6 +1037,8 @@ unsafe extern "C" fn run(
             }),
             None,
         );
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, operation) }
     })
 }
@@ -1131,6 +1166,9 @@ async fn drive(
     .await
 }
 
+// INVARIANT: the plugin's callback table was validated to have this entry when it was
+// bound, and the request service never completes successfully.
+#[allow(clippy::expect_used, clippy::unreachable)]
 #[allow(clippy::too_many_arguments)]
 async fn drive_inner(
     owner: &Transaction,
@@ -1151,6 +1189,8 @@ async fn drive_inner(
         let operation = {
             let mut raw = abi::OperationHandle::null();
             let table = scope.table();
+            // SAFETY: a successful request returned this operation handle, and this side owns
+            // it.
             unsafe {
                 take_status(work.0.begin.expect("validated")(
                     work.0.context,
@@ -1429,7 +1469,7 @@ impl RequestHandler for IndexRequests<'_> {
                 let generation = reset::reset_volatile(
                     self.resources,
                     self.component,
-                    self.progress.expect("volatile progress"),
+                    self.progress.context("volatile progress")?,
                     preserve,
                 )
                 .await?;
@@ -1635,7 +1675,7 @@ impl RequestHandler for IndexRequests<'_> {
                 let page = self
                     .resources
                     .live_results_writer()
-                    .expect("validated atomic live results")
+                    .context("validated atomic live results")?
                     .read_page(self.component, after, limits)
                     .await
                     .map_err(|error| index_error_to_failure(&error))?;
@@ -1662,7 +1702,7 @@ impl RequestHandler for IndexRequests<'_> {
                     .collect();
                 self.resources
                     .live_results_writer()
-                    .expect("validated atomic live results")
+                    .context("validated atomic live results")?
                     .apply_mutations(self.component, &mutations)
                     .await
                     .map_err(|error| index_error_to_failure(&error))?;
@@ -1675,7 +1715,7 @@ impl RequestHandler for IndexRequests<'_> {
                     persistent_checkpoints: self
                         .resources
                         .checkpoint_store()
-                        .expect("validated atomic checkpoint")
+                        .context("validated atomic checkpoint")?
                         .is_persistent(),
                 })
             }
@@ -1745,7 +1785,7 @@ impl RequestHandler for IndexRequests<'_> {
                 let page = self
                     .resources
                     .outbox_writer()
-                    .expect("validated atomic outbox")
+                    .context("validated atomic outbox")?
                     .read_page(
                         &OutputPartition::Component(self.component.clone()),
                         after,
@@ -1771,7 +1811,7 @@ impl RequestHandler for IndexRequests<'_> {
                 let removed = self
                     .resources
                     .outbox_writer()
-                    .expect("validated atomic outbox")
+                    .context("validated atomic outbox")?
                     .append_and_trim(
                         &OutputPartition::Component(self.component.clone()),
                         sequence,

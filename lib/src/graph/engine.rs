@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use anyhow::Context as _;
 use drasi_contracts::sync::MutexExt;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -363,6 +364,8 @@ fn validate_edge_contract(
     Ok(())
 }
 
+// INVARIANT: declared producer; declared consumer; declared successor
+#[allow(clippy::expect_used)]
 fn dependency_order(
     ids: &BTreeMap<ComponentId, usize>,
     edges: &[EdgeSnapshot],
@@ -1635,10 +1638,7 @@ impl GraphBuilder {
             im::OrdSet::new(),
         )))
         .0;
-        metadata_changes
-            .lock()
-            .expect("new metadata publication")
-            .clear();
+        metadata_changes.lock_recover().clear();
         let graph = Graph {
             feedback: self
                 .feedback_shutdown
@@ -2483,6 +2483,8 @@ impl GraphRun<'_> {
 impl Future for GraphRun<'_> {
     type Output = GraphResult<()>;
 
+    // INVARIANT: active graph run
+    #[allow(clippy::expect_used)]
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.future
@@ -2543,6 +2545,8 @@ impl Future for GraphRun<'_> {
 }
 
 impl Drop for GraphRun<'_> {
+    // INVARIANT: observed component
+    #[allow(clippy::expect_used)]
     fn drop(&mut self) {
         if !self.finished {
             self.control.cancel();
@@ -3216,6 +3220,9 @@ async fn run_admitted_source(
     }
 }
 
+// INVARIANT: a chosen input holds a pending delivery, only queries and
+// transformers receive input, and a source run emits at least one output.
+#[allow(clippy::expect_used, clippy::unreachable)]
 #[allow(clippy::too_many_arguments)]
 async fn run_node(
     component: &mut NodeObject,
@@ -3339,7 +3346,7 @@ async fn run_node(
                 drop(scheduled_work.take());
                 if ready.is_empty() {
                     let wait = async {
-                        let wakeup = wakeup.as_ref().expect("wakeup branch");
+                        let wakeup = wakeup.as_ref().context("wakeup branch")?;
                         if let Some(activity) = &activity {
                             let (result, work) =
                                 Box::pin(activity.poll_work(true, wakeup.wait())).await;
@@ -3661,6 +3668,9 @@ enum TransformerCall {
     Wakeup,
 }
 
+// INVARIANT: a `Wakeup` call takes the branch above and never reaches the
+// inner match.
+#[allow(clippy::unreachable)]
 async fn process_transformer(
     transformer: &mut dyn super::Transformer,
     node: &NodeSnapshot,

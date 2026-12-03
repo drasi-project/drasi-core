@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::*;
+use anyhow::Context as _;
 use async_trait::async_trait;
 use drasi_contracts::sync::MutexExt;
 use std::result::Result;
@@ -429,7 +430,7 @@ impl EnvelopeReceiver for Receiver {
                 if state.heap.peek().is_some_and(|entry| {
                     entry.key.1 == self.binding.rank && entry.generation == self.binding.generation
                 }) {
-                    let entry = state.heap.pop().expect("ranked head");
+                    let entry = state.heap.pop().context("ranked head")?;
                     self.binding.metrics.delivered();
                     self.queue.observations.set_depth(state.heap.len());
                     drop(state);

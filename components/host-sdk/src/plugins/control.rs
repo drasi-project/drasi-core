@@ -60,18 +60,26 @@ pub(super) fn bind(component: &RemoteComponent, control: ComponentControl) {
     binding.context = Some(context);
 }
 unsafe extern "C" fn retain(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe { Arc::increment_strong_count(context.cast::<Context>()) });
 }
 unsafe extern "C" fn release(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe { Arc::decrement_strong_count(context.cast::<Context>()) });
 }
 unsafe extern "C" fn send(context: *mut c_void, input: abi::BorrowedBytes) -> abi::Status {
     transport::status_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let context = unsafe { &*context.cast::<Context>() };
         if !context.active.load(Ordering::Acquire) {
             return Err(Failure::closed());
         }
         let request: sdk::SendControl =
+            // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+            // `borrowed_bytes` enforces the size bound.
             wire::decode(unsafe { transport::borrowed_bytes(input, abi::MAX_METADATA_BYTES)? })
                 .map_err(Failure::from)?;
         let notification = incoming(request.notification);

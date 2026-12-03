@@ -68,7 +68,7 @@ fn load() -> Result<Arc<PluginLibrary>> {
     anyhow::ensure!(path.is_file(),
         "missing fixture {}; run cargo build -p drasi-plugin-sdk --examples --features otel-context --locked",
         path.display());
-    plugins::load(path)
+    Ok(plugins::load(path)?)
 }
 
 fn factory(plugin: &PluginLibrary, kind: &str) -> Arc<PluginComponentFactory> {

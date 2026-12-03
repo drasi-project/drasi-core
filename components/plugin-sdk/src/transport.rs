@@ -168,6 +168,8 @@ pub fn reply_boundary(action: impl FnOnce() -> Result<Vec<u8>, Failure>) -> Repl
         catch_unwind(AssertUnwindSafe(action)).unwrap_or_else(|_| Err(Failure::panicked())),
     )
 }
+// INVARIANT: Failure is serializable
+#[allow(clippy::expect_used)]
 pub fn status_result(result: Result<(), Failure>) -> Status {
     match result {
         Ok(()) => Status::ok(),
@@ -213,6 +215,8 @@ pub fn owned_bytes(bytes: Vec<u8>) -> OwnedBytes {
     }
 }
 unsafe extern "C" fn release_bytes(context: *mut c_void) {
+    // SAFETY: the pointer came from `Box::into_raw` when this side handed out the state, and
+    // the ABI calls release exactly once.
     drop_boundary(|| unsafe { drop(Box::from_raw(context.cast::<Vec<u8>>())) });
 }
 
@@ -228,6 +232,8 @@ fn reply_with_timing(
         _timing: Arc<dyn crate::telemetry::HandledBranchTransport>,
     }
     unsafe extern "C" fn release_timed(context: *mut c_void) {
+        // SAFETY: the pointer came from `Box::into_raw` when this side handed out the state,
+        // and the ABI calls release exactly once.
         drop_boundary(|| unsafe { drop(Box::from_raw(context.cast::<TimedBuffer>())) });
     }
     match result {
@@ -262,6 +268,8 @@ pub unsafe fn borrowed_bytes<'a>(bytes: BorrowedBytes, limit: usize) -> Result<&
     if bytes.data.is_null() {
         return Err(Failure::protocol("null byte buffer"));
     }
+    // SAFETY: the producer keeps `len` readable bytes at `data` for the borrow (see `#
+    // Safety`), and `len` is bounded above.
     Ok(unsafe { std::slice::from_raw_parts(bytes.data, bytes.len) })
 }
 
@@ -269,6 +277,8 @@ struct BufferGuard(OwnedBytes);
 impl Drop for BufferGuard {
     fn drop(&mut self) {
         if let Some(release) = self.0.release {
+            // SAFETY: the callback table was validated when it was bound and its context stays
+            // retained until release; the call follows the callback's ABI contract.
             unsafe { release(self.0.context) };
         }
     }
@@ -278,8 +288,9 @@ impl Drop for BufferGuard {
 /// Borrow it for decoding; dropping it invokes the producer's release callback.
 pub struct ReceivedBytes(BufferGuard);
 
-// The ABI permits immutable buffers and their release callbacks on any thread.
+// SAFETY: The ABI permits immutable buffers and their release callbacks on any thread.
 unsafe impl Send for ReceivedBytes {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for ReceivedBytes {}
 
 impl std::ops::Deref for ReceivedBytes {
@@ -290,7 +301,7 @@ impl std::ops::Deref for ReceivedBytes {
         if bytes.len == 0 {
             &[]
         } else {
-            // take_bytes validated the complete buffer before constructing us.
+            // SAFETY: take_bytes validated the complete buffer before constructing us.
             unsafe { std::slice::from_raw_parts(bytes.data, bytes.len) }
         }
     }
@@ -325,6 +336,8 @@ pub unsafe fn take_bytes(bytes: OwnedBytes, limit: usize) -> Result<ReceivedByte
             "owned buffer has no producer-side owner/release",
         ));
     }
+    // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+    // `borrowed_bytes` enforces the size bound.
     unsafe {
         borrowed_bytes(
             BorrowedBytes {
@@ -340,6 +353,8 @@ pub unsafe fn take_bytes(bytes: OwnedBytes, limit: usize) -> Result<ReceivedByte
 /// # Safety
 /// Error buffer ownership is transferred according to the ABI.
 pub unsafe fn take_status(status: Status) -> Result<(), Failure> {
+    // SAFETY: the producer transferred this buffer to this side, which releases it exactly once
+    // through its release callback.
     let bytes = unsafe { take_bytes(status.error, abi::MAX_METADATA_BYTES)? };
     if status.code == status::OK {
         if !bytes.is_empty() {
@@ -358,7 +373,11 @@ pub unsafe fn take_status(status: Status) -> Result<(), Failure> {
 /// # Safety
 /// Both buffers transfer ownership and must obey their producer's contract.
 pub unsafe fn take_reply(reply: Reply) -> Result<ReceivedBytes, Failure> {
+    // SAFETY: the callback table was validated when it was bound and its context stays retained
+    // until release; the call follows the callback's ABI contract.
     let result = unsafe { take_status(reply.status) };
+    // SAFETY: the producer transferred this buffer to this side, which releases it exactly once
+    // through its release callback.
     let payload = unsafe { take_bytes(reply.payload, abi::MAX_MESSAGE_BYTES) };
     result?;
     payload
@@ -373,29 +392,41 @@ pub unsafe fn checked_table<'a, T>(table: *const T) -> Result<&'a T, Failure> {
     if table.is_null() || !table.is_aligned() {
         return Err(Failure::protocol("null or unaligned vtable"));
     }
+    // SAFETY: every table starts with a `Header`; the pointer is non-null and aligned, and only
+    // the header is read until it is accepted.
     let header = unsafe { ptr::read(table.cast::<Header>()) };
     header
         .validate::<T>()
         .map_err(|error| Failure::protocol(error.to_string()))?;
+    // SAFETY: the header was accepted, so the pointer refers to an initialized table valid for
+    // `'a` (see `# Safety`).
     Ok(unsafe { &*table })
 }
 
-struct ForeignWake(abi::Wake);
-// Only callback functions touch the producing side's state. Their ABI requires
+checked_table! {
+    struct CheckedWake(abi::Wake) {
+        retain: unsafe extern "C" fn(*mut std::ffi::c_void),
+        release: unsafe extern "C" fn(*mut std::ffi::c_void),
+        wake: unsafe extern "C" fn(*mut std::ffi::c_void),
+    }
+}
+
+struct ForeignWake(CheckedWake);
+// SAFETY: Only callback functions touch the producing side's state. Their ABI requires
 // thread safety, and this side owns exactly one retained reference.
 unsafe impl Send for ForeignWake {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for ForeignWake {}
 impl ForeignWake {
     unsafe fn from_borrowed(wake: *const abi::Wake) -> Result<Self, Failure> {
-        let wake = *unsafe { checked_table(wake)? };
-        if wake.context.is_null()
-            || wake.retain.is_none()
-            || wake.release.is_none()
-            || wake.wake.is_none()
-        {
-            return Err(Failure::protocol("incomplete wake callbacks"));
-        }
-        unsafe { wake.retain.expect("validated")(wake.context) };
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
+        let wake = CheckedWake::check(*unsafe { checked_table(wake)? })
+            .filter(|wake| !wake.context.is_null())
+            .ok_or_else(|| Failure::protocol("incomplete wake callbacks"))?;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (wake.retain)(wake.context) };
         Ok(Self(wake))
     }
 }
@@ -404,12 +435,16 @@ impl RustWake for ForeignWake {
         self.wake_by_ref();
     }
     fn wake_by_ref(self: &Arc<Self>) {
-        unsafe { self.0.wake.expect("validated")(self.0.context) };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (self.0.wake)(self.0.context) };
     }
 }
 impl Drop for ForeignWake {
     fn drop(&mut self) {
-        unsafe { self.0.release.expect("validated")(self.0.context) };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (self.0.release)(self.0.context) };
     }
 }
 
@@ -626,6 +661,8 @@ unsafe extern "C" fn poll_operation(state: *mut c_void, wake: *const abi::Wake) 
                 reply: reply_result(Err(Failure::protocol("null operation"))),
             };
         }
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let operation = unsafe { &mut *state.cast::<Operation>() };
         if operation.quarantined() {
             operation.record_panic();
@@ -647,6 +684,8 @@ unsafe extern "C" fn poll_operation(state: *mut c_void, wake: *const abi::Wake) 
             };
         };
         let polled = catch_unwind(AssertUnwindSafe(|| {
+            // SAFETY: the other side supplied this pointer for the binding, and the ABI
+            // requires it to obey that table's contract (the callee's `# Safety`).
             let waker = Waker::from(Arc::new(unsafe { ForeignWake::from_borrowed(wake)? }));
             let _entered = operation.runtime.as_ref().map(|runtime| runtime.enter());
             // Workers this operation registers report their panics to the instance.
@@ -692,7 +731,7 @@ unsafe extern "C" fn poll_operation(state: *mut c_void, wake: *const abi::Wake) 
     }));
     result.unwrap_or_else(|_| {
         if !state.is_null() {
-            // The uniquely polled allocation remains owned until release_operation.
+            // SAFETY: The uniquely polled allocation remains owned until release_operation.
             unsafe { &mut *state.cast::<Operation>() }.record_panic();
         }
         abi::PollResult {
@@ -707,6 +746,8 @@ unsafe extern "C" fn cancel_operation(state: *mut c_void) -> Status {
         if state.is_null() {
             return Err(Failure::protocol("null operation"));
         }
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let operation = unsafe { &mut *state.cast::<Operation>() };
         if operation.future.is_some() {
             operation.terminal = status::CANCELLED;
@@ -723,6 +764,8 @@ unsafe extern "C" fn cancel_operation(state: *mut c_void) -> Status {
 unsafe extern "C" fn release_operation(state: *mut c_void) {
     drop_boundary(|| {
         if !state.is_null() {
+            // SAFETY: the pointer came from `Box::into_raw` when this side handed out the
+            // state, and the ABI calls release exactly once.
             let mut operation = unsafe { Box::from_raw(state.cast::<Operation>()) };
             operation.drop_work();
         }
@@ -751,13 +794,19 @@ impl WakeContext {
     }
 }
 unsafe extern "C" fn retain_wake(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     drop_boundary(|| unsafe { Arc::increment_strong_count(context.cast::<WakeContext>()) });
 }
 unsafe extern "C" fn release_wake(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     drop_boundary(|| unsafe { Arc::decrement_strong_count(context.cast::<WakeContext>()) });
 }
 unsafe extern "C" fn wake_host(context: *mut c_void) {
     drop_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let context = unsafe { &*context.cast::<WakeContext>() };
         if context.closed.load(Ordering::Acquire) {
             return;
@@ -769,32 +818,51 @@ unsafe extern "C" fn wake_host(context: *mut c_void) {
     });
 }
 
+/// An operation vtable's callbacks, checked when its handle was adopted.
+#[derive(Clone, Copy)]
+struct CheckedOperation {
+    poll: unsafe extern "C" fn(*mut std::ffi::c_void, *const abi::Wake) -> abi::PollResult,
+    cancel: unsafe extern "C" fn(*mut std::ffi::c_void) -> abi::Status,
+    release: unsafe extern "C" fn(*mut std::ffi::c_void),
+}
+
+impl CheckedOperation {
+    fn check(table: &abi::OperationVtable) -> Option<Self> {
+        Some(Self {
+            poll: table.poll?,
+            cancel: table.cancel?,
+            release: table.release?,
+        })
+    }
+}
+
 /// A local Future around a foreign C operation. Drop cancels/releases work but
 /// never frees a wake context still retained by the producer or an I/O driver.
 pub struct OperationFuture {
     handle: OperationHandle,
+    /// The handle's vtable, checked when the handle was adopted.
+    table: CheckedOperation,
     wake: Arc<WakeContext>,
     active: Arc<AtomicBool>,
     calls: Arc<Mutex<()>>,
     done: bool,
 }
-// The native operation contract permits moving the owner between threads. It
+// SAFETY: The native operation contract permits moving the owner between threads. It
 // does not permit simultaneous poll/release of one handle.
 unsafe impl Send for OperationFuture {}
 impl OperationFuture {
     /// # Safety
     /// Transfers a unique, valid operation handle produced by a pinned library.
     pub unsafe fn new(handle: OperationHandle) -> Result<Self, Failure> {
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
         let table = unsafe { checked_table(handle.vtable)? };
-        if handle.state.is_null()
-            || table.poll.is_none()
-            || table.cancel.is_none()
-            || table.release.is_none()
-        {
-            return Err(Failure::protocol("incomplete operation table"));
-        }
+        let table = CheckedOperation::check(table)
+            .filter(|_| !handle.state.is_null())
+            .ok_or_else(|| Failure::protocol("incomplete operation table"))?;
         Ok(Self {
             handle,
+            table,
             wake: Arc::new(WakeContext::new()),
             active: Arc::new(AtomicBool::new(true)),
             calls: Arc::new(Mutex::new(())),
@@ -804,7 +872,7 @@ impl OperationFuture {
     pub fn cancellation(&self) -> OperationCancellation {
         OperationCancellation {
             state: self.handle.state,
-            vtable: self.handle.vtable,
+            cancel: self.table.cancel,
             active: Arc::downgrade(&self.active),
             calls: Arc::downgrade(&self.calls),
         }
@@ -817,11 +885,14 @@ impl OperationFuture {
 #[derive(Clone)]
 pub struct OperationCancellation {
     state: *mut std::ffi::c_void,
-    vtable: *const abi::OperationVtable,
+    cancel: unsafe extern "C" fn(*mut std::ffi::c_void) -> abi::Status,
     active: std::sync::Weak<AtomicBool>,
     calls: std::sync::Weak<Mutex<()>>,
 }
+// SAFETY: the pointers in this type are only passed back to the producer's callbacks, which the
+// ABI requires to be callable from any thread.
 unsafe impl Send for OperationCancellation {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for OperationCancellation {}
 impl OperationCancellation {
     pub fn is_active(&self) -> bool {
@@ -843,8 +914,9 @@ impl OperationCancellation {
         if !active.load(Ordering::Acquire) {
             return Ok(());
         }
-        let table = unsafe { &*self.vtable };
-        unsafe { take_status(table.cancel.expect("validated")(self.state)) }
+        // SAFETY: `cancel` was checked when the handle was adopted, and the
+        // operation is still active, so its state has not been released.
+        unsafe { take_status((self.cancel)(self.state)) }
     }
 }
 impl Future for OperationFuture {
@@ -862,8 +934,11 @@ impl Future for OperationFuture {
                 return Poll::Ready(Err(Failure::protocol("operation call lock is poisoned")));
             }
         };
-        let table = unsafe { &*self.handle.vtable };
-        let polled = unsafe { table.poll.expect("validated")(self.handle.state, &wake) };
+        // SAFETY: the vtable was checked when the handle was adopted, and an owned
+        // handle's state stays valid until it is released in `Drop`.
+        let polled = unsafe { (self.table.poll)(self.handle.state, &wake) };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         let reply = unsafe { take_reply(polled.reply) };
         if polled.state == abi::POLL_PENDING && reply.as_ref().is_ok_and(|bytes| bytes.is_empty()) {
             return Poll::Pending;
@@ -889,11 +964,14 @@ impl Drop for OperationFuture {
         self.active.store(false, Ordering::Release);
         self.wake.closed.store(true, Ordering::Release);
         self.wake.waker.lock_recover().take();
-        let table = unsafe { &*self.handle.vtable };
         if !self.done {
-            let _ = unsafe { take_status(table.cancel.expect("validated")(self.handle.state)) };
+            // SAFETY: the vtable was checked when the handle was adopted, and the
+            // state is not released yet.
+            let _ = unsafe { take_status((self.table.cancel)(self.handle.state)) };
         }
-        unsafe { table.release.expect("validated")(self.handle.state) };
+        // SAFETY: the vtable was checked when the handle was adopted; the owned
+        // handle is released exactly once, here.
+        unsafe { (self.table.release)(self.handle.state) };
     }
 }
 
@@ -905,6 +983,7 @@ pub unsafe fn write_out<T>(out: *mut T, value: T) -> Result<(), Failure> {
     if out.is_null() {
         return Err(Failure::protocol("null output pointer"));
     }
+    // SAFETY: `out` is non-null, and the caller guarantees it is writable and holds no value.
     unsafe { ptr::write(out, value) };
     Ok(())
 }

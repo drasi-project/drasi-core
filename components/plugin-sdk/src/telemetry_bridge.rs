@@ -17,9 +17,17 @@ use std::{
 };
 use tracing_subscriber::filter::Targets;
 
-struct HostLease(abi::telemetry::HostTelemetry);
-// The negotiated callback contract explicitly permits concurrent calls/releases.
+checked_table! {
+    struct CheckedTelemetry(abi::telemetry::HostTelemetry) {
+        retain: unsafe extern "C" fn(*mut std::ffi::c_void),
+        release: unsafe extern "C" fn(*mut std::ffi::c_void),
+    }
+}
+
+struct HostLease(CheckedTelemetry);
+// SAFETY: The negotiated callback contract explicitly permits concurrent calls/releases.
 unsafe impl Send for HostLease {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for HostLease {}
 impl std::fmt::Debug for HostLease {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -28,7 +36,9 @@ impl std::fmt::Debug for HostLease {
 }
 impl Drop for HostLease {
     fn drop(&mut self) {
-        unsafe { (self.0.release.expect("validated"))(self.0.context) };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (self.0.release)(self.0.context) };
     }
 }
 
@@ -65,13 +75,14 @@ impl Client {
         bytes: abi::BorrowedBytes,
         query: Option<Arc<crate::query_transport::QueryClient>>,
     ) -> anyhow::Result<(Self, ExecutionContext)> {
-        let host = *unsafe { transport::checked_table(host)? };
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
+        let host = CheckedTelemetry::check(*unsafe { transport::checked_table(host)? })
+            .ok_or_else(|| anyhow::anyhow!("incompatible host telemetry callbacks"))?;
         anyhow::ensure!(
             host.capabilities & !abi::telemetry::ALL == 0
                 && host.capabilities & abi::telemetry::CONTEXT != 0
                 && !host.context.is_null()
-                && host.retain.is_some()
-                && host.release.is_some()
                 && (host.capabilities & abi::telemetry::SPANS == 0
                     || (host.submit_span.is_some() && host.sample_root.is_some()))
                 && (host.capabilities & abi::telemetry::LOGS == 0 || host.submit_log.is_some())
@@ -80,6 +91,8 @@ impl Client {
             "incompatible host telemetry callbacks"
         );
         let frame: PluginTelemetryScope = decode_telemetry(
+            // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+            // `borrowed_bytes` enforces the size bound.
             unsafe { transport::borrowed_bytes(bytes, MAX_TELEMETRY_RECORD_BYTES)? },
             MAX_TELEMETRY_RECORD_BYTES,
         )?;
@@ -112,7 +125,9 @@ impl Client {
             })
             .map_err(|_| anyhow::anyhow!("telemetry binding capacity exhausted"))?;
         let slot = BindingSlot;
-        unsafe { (host.retain.expect("validated"))(host.context) };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (host.retain)(host.context) };
         Ok((
             Self(Arc::new(ClientState {
                 host: HostLease(host),
@@ -205,6 +220,8 @@ impl PluginTelemetryBackend for Client {
             .0
             .register_metric
             .ok_or(TelemetryError::Unsupported("metric registration"))?;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         let reply = unsafe {
             transport::take_reply(callback(
                 self.0.host.0.context,
@@ -230,6 +247,8 @@ impl PluginTelemetryBackend for Client {
             .0
             .update_metric
             .ok_or(TelemetryError::Unsupported("metric update"))?;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe {
             transport::take_status(callback(
                 self.0.host.0.context,
@@ -259,6 +278,8 @@ impl PluginTelemetryBackend for Client {
             return TelemetrySubmission::Invalid;
         }
         match self.0.host.0.submit_span {
+            // SAFETY: the callback table was validated when it was bound and its context stays
+            // retained until release; the call follows the callback's ABI contract.
             Some(callback) => self.submission(unsafe {
                 callback(self.0.host.0.context, abi::BorrowedBytes::new(bytes))
             }),
@@ -282,6 +303,8 @@ impl PluginTelemetryBackend for Client {
             self.0.host.0.submit_log,
             self.encode(record, TelemetryLoss::Capture),
         ) {
+            // SAFETY: the callback table was validated when it was bound and its context stays
+            // retained until release; the call follows the callback's ABI contract.
             (Some(callback), Ok(bytes)) => self.submission(unsafe {
                 callback(self.0.host.0.context, abi::BorrowedBytes::new(&bytes))
             }),
@@ -296,6 +319,8 @@ impl PluginTelemetryBackend for Client {
             .0
             .sample_root
             .ok_or(TelemetryError::Unsupported("host root sampling"))?;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         let reply = unsafe {
             transport::take_reply(callback(
                 self.0.host.0.context,
@@ -379,6 +404,8 @@ pub unsafe extern "C" fn with_scope(
 ) -> abi::Status {
     transport::status_boundary(|| {
         let (client, context) =
+            // SAFETY: the other side supplied this pointer for the binding, and the ABI
+            // requires it to obey that table's contract (the callee's `# Safety`).
             unsafe { Client::new(host, config, None) }.map_err(Failure::from)?;
         let _dispatch = tracing::dispatcher::set_default(crate::telemetry_capture::dispatch());
         let binding = PluginTelemetry::new(Arc::new(client));
@@ -388,6 +415,8 @@ pub unsafe extern "C" fn with_scope(
             .with_adapter(Some(Arc::new(
                 crate::telemetry_capture::PluginContextAdapter,
             )));
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         scope.in_scope(|| unsafe { transport::take_status(call(state)) })
     })
 }
@@ -403,8 +432,12 @@ pub unsafe extern "C" fn with_query_scope(
 ) -> abi::Status {
     transport::status_boundary(|| {
         let query =
+            // SAFETY: the other side supplied this pointer for the binding, and the ABI
+            // requires it to obey that table's contract (the callee's `# Safety`).
             unsafe { crate::query_transport::QueryClient::new(query) }.map_err(Failure::from)?;
         let (client, context) =
+            // SAFETY: the other side supplied this pointer for the binding, and the ABI
+            // requires it to obey that table's contract (the callee's `# Safety`).
             unsafe { Client::new(host, config, Some(query)) }.map_err(Failure::from)?;
         let _dispatch = tracing::dispatcher::set_default(crate::telemetry_capture::dispatch());
         let binding = PluginTelemetry::new(Arc::new(client));
@@ -414,6 +447,8 @@ pub unsafe extern "C" fn with_query_scope(
             .with_adapter(Some(Arc::new(
                 crate::telemetry_capture::PluginContextAdapter,
             )));
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         scope.in_scope(|| unsafe { transport::take_status(call(state)) })
     })
 }

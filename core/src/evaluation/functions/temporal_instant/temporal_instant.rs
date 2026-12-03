@@ -843,6 +843,8 @@ pub struct Truncate {}
 
 #[async_trait]
 impl ScalarFunction for Truncate {
+    // INVARIANT: the unmatched arm is excluded by the checks above it.
+    #[allow(clippy::unreachable)]
     async fn call(
         &self,
         _context: &ExpressionEvaluationContext,
@@ -1827,6 +1829,8 @@ async fn date_str_formatter(input: &str) -> Result<String, FunctionEvaluationErr
     Ok(date_str.to_string())
 }
 
+// INVARIANT: the quarter is parsed from a single digit checked to be 1 to 4.
+#[allow(clippy::unreachable)]
 async fn parse_quarter_date(date_str: &str) -> Result<String, FunctionEvaluationError> {
     let parts: Vec<&str> = date_str.split('-').collect();
     if parts.len() < 2 {

@@ -15,7 +15,18 @@
 //! The source is volatile: it owns no state, and a new object starts its
 //! element IDs and sensors afresh. See `DESIGN.md` and `CONFIGURATION.md`.
 #![warn(unreachable_pub)]
-
+// No panics in library code (see the root AGENTS.md); test code is exempt.
+#![cfg_attr(
+    not(test),
+    warn(
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::undocumented_unsafe_blocks
+    )
+)]
 mod bootstrap;
 mod component;
 mod config;

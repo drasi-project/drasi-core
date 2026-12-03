@@ -115,7 +115,9 @@ impl Node {
                 ),
                 effective_from: self.effective_from,
             },
-            properties: (&self.properties).into(),
+            properties: (&self.properties)
+                .try_into()
+                .expect("perf model properties are element values"),
         }
     }
 }

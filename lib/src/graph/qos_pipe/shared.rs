@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use anyhow::Context as _;
 use drasi_contracts::sync::MutexExt;
 use std::sync::Weak;
 
@@ -39,6 +40,9 @@ impl SharedChannel {
 }
 
 impl Persistent {
+    // INVARIANT: the durable pipe checked at open that its transaction has the resources
+    // it uses.
+    #[allow(clippy::expect_used)]
     pub(super) async fn read_metadata(&self) -> Result<Option<SourceCheckpoint>, IndexError> {
         if !self.shared {
             return self
@@ -80,6 +84,9 @@ impl Persistent {
         )))
     }
 
+    // INVARIANT: the durable pipe checked at open that its transaction has the resources
+    // it uses.
+    #[allow(clippy::expect_used)]
     pub(super) async fn stage_metadata(&self, head: u64, bytes: &Bytes) -> Result<(), IndexError> {
         if !self.shared {
             return self
@@ -378,7 +385,7 @@ impl SharedMutation {
                 .transaction
                 .resources()
                 .outbox_writer()
-                .expect("validated transaction")
+                .context("validated transaction")?
                 .append_and_trim(&store.key, *position, &record, *floor)
                 .await
                 .map_err(|error| PipeError::Backend(error.into()))?;

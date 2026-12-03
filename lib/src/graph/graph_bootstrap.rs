@@ -23,6 +23,7 @@
 //!   applied logical position on restart; replay completion advances no cursor.
 
 use super::*;
+use anyhow::Context as _;
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_contracts::sync::MutexExt;
@@ -380,7 +381,7 @@ impl BootstrapStateIntent {
     pub fn acknowledge(mut self) -> anyhow::Result<()> {
         self.binding
             .take()
-            .expect("unconsumed intent")
+            .context("unconsumed intent")?
             .confirm_intent(self.session, self.sequence)
     }
 }
@@ -1698,6 +1699,8 @@ impl SubscriberBootstrapProvider for PipeBootstrapProvider {
         anyhow::bail!("graph bootstrap requires the consumer's bootstrap state")
     }
 
+    // INVARIANT: a reader was just opened
+    #[allow(clippy::unreachable)]
     async fn open_snapshot(
         &self,
         state: Arc<dyn BootstrapState>,
@@ -1725,7 +1728,9 @@ impl SubscriberBootstrapProvider for PipeBootstrapProvider {
         // while waiting for another's would deadlock consumers that share
         // producers serving one session at a time.
         let mut pending: std::collections::VecDeque<_> = edges.into_iter().collect();
-        let first = pending.pop_front().expect("bootstrap inputs are not empty");
+        let first = pending
+            .pop_front()
+            .context("bootstrap inputs are not empty")?;
         let mut reader = open_reader(
             &self.ports,
             &self.control,

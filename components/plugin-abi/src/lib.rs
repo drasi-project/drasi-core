@@ -23,6 +23,18 @@
 //! Calls on one operation are serialized by its owner; wake/retain/release may be
 //! called concurrently. A poll must be cooperative and must never wait for I/O.
 
+// No panics in library code (see the root AGENTS.md); test code is exempt.
+#![cfg_attr(
+    not(test),
+    warn(
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::undocumented_unsafe_blocks
+    )
+)]
 use std::{ffi::c_void, fmt, mem::size_of, ptr};
 
 pub const ABI_VERSION: &str = "0.1.0";

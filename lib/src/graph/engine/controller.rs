@@ -122,8 +122,10 @@ impl InstanceSlot {
         })
     }
 
+    // INVARIANT: the builder takes each unstarted component exactly once.
+    #[allow(clippy::expect_used)]
     pub(super) fn take_unstarted(&self) -> NodeObject {
-        let mut value = self.value.lock().expect("unstarted component ownership");
+        let mut value = self.value.lock_recover();
         let instance = value.take().expect("unstarted component");
         assert!(!instance.attempted && instance.inputs.is_empty() && instance.outputs.is_empty());
         instance.component
@@ -516,6 +518,8 @@ impl InstanceLease {
 impl Deref for InstanceLease {
     type Target = Instance;
 
+    // INVARIANT: an active instance lease owns its value
+    #[allow(clippy::expect_used)]
     fn deref(&self) -> &Self::Target {
         self.value
             .as_ref()
@@ -524,6 +528,8 @@ impl Deref for InstanceLease {
 }
 
 impl DerefMut for InstanceLease {
+    // INVARIANT: an active instance lease owns its value
+    #[allow(clippy::expect_used)]
     fn deref_mut(&mut self) -> &mut Self::Target {
         self.value
             .as_mut()
@@ -968,6 +974,8 @@ fn component_configuration_access(
     Ok(())
 }
 
+// INVARIANT: pending component addition
+#[allow(clippy::expect_used)]
 fn addition_id(pending: &Option<super::ComponentAddition>) -> &ComponentId {
     pending
         .as_ref()
@@ -1498,6 +1506,8 @@ pub(super) fn update(graph: &Graph, change: impl FnOnce(&mut ObservedGraph)) {
         .publish(graph.desired.borrow().clone(), graph.observed());
 }
 
+// INVARIANT: observed component; observed relationship
+#[allow(clippy::expect_used)]
 pub(super) fn mark_cleanup_required(observed: &watch::Sender<Arc<ObservedGraph>>) {
     observed.send_modify(|snapshot| {
         let snapshot = Arc::make_mut(snapshot);
@@ -1771,6 +1781,9 @@ fn binding_waits(graph: &Graph, id: &ComponentId) -> Vec<super::super::Dependenc
     waiting
 }
 
+// INVARIANT: observed resource; owned creation task; relationship; declared relationship;
+// component
+#[allow(clippy::expect_used)]
 async fn deploy(
     graph: &mut Graph,
     cancel: &mut watch::Receiver<bool>,
@@ -3021,6 +3034,8 @@ fn check_bootstrap_edge_compatibility(
     Ok(())
 }
 
+// INVARIANT: relationship; component
+#[allow(clippy::expect_used)]
 /// Record an edge whose declarations are incompatible: the edge is failed and
 /// unbound, and its consumer node carries the terminal binding failure. Both
 /// nodes stay in the graph.
@@ -3232,6 +3247,8 @@ fn construct_pipe(
     Ok(async move { joined.await? }.boxed())
 }
 
+// INVARIANT: owned pipe control; owned pipe output; owned pipe input
+#[allow(clippy::expect_used)]
 fn install_pipe(
     graph: &Graph,
     controls: &mut PipeGuard,
@@ -3878,6 +3895,8 @@ impl Operations {
                 .any(|group| group.feedback.is_some() || !group.selected.is_disjoint(selected))
     }
 
+    // INVARIANT: the observed state has an entry for every node of this graph.
+    #[allow(clippy::expect_used)]
     fn begin_drain(&mut self, graph: &Graph, selected: BTreeSet<usize>, reply: DrainReply) {
         if self.conflicts(&selected, false) {
             reply.reject(GraphError::OperationInProgress);
@@ -3971,6 +3990,8 @@ impl Operations {
         self.draining.iter().map(|group| group.deadline).min()
     }
 
+    // INVARIANT: the observed state has an entry for every node of this graph.
+    #[allow(clippy::expect_used)]
     fn pause_for_drain(&mut self, graph: &Graph, index: usize, temporary: bool) {
         if let Some(active) = self
             .active
@@ -4017,6 +4038,8 @@ impl Operations {
         }
     }
 
+    // INVARIANT: the observed state has an entry for every node of this graph.
+    #[allow(clippy::expect_used)]
     fn resume_quiescing(&mut self, graph: &Graph, selected: &BTreeSet<usize>) {
         for index in selected {
             if self.quiescing.contains(index) {
@@ -4070,6 +4093,8 @@ impl Operations {
         group.reply.reject(error);
     }
 
+    // INVARIANT: feedback drain
+    #[allow(clippy::expect_used)]
     fn complete_drain(&mut self, graph: &Graph, completion: DrainCompletion) {
         let Some(position) = self
             .draining
@@ -4112,6 +4137,8 @@ impl Operations {
         }
     }
 
+    // INVARIANT: feedback enabled
+    #[allow(clippy::expect_used)]
     fn advance_drains(&mut self, graph: &Graph, controls: &PipeGuard) -> GraphResult<()> {
         for mut group in std::mem::take(&mut self.draining) {
             // A failed consumer cannot satisfy an already installed handled
@@ -4467,6 +4494,8 @@ impl Operations {
         Ok(())
     }
 
+    // INVARIANT: the observed state has an entry for every node of this graph.
+    #[allow(clippy::expect_used)]
     fn complete_control(&mut self, graph: &Graph, completed: ControlCompletion) {
         let Some(&index) = graph.ids.get(&completed.component) else {
             return;
@@ -4598,6 +4627,8 @@ impl Operations {
         Ok(())
     }
 
+    // INVARIANT: declared component
+    #[allow(clippy::expect_used)]
     fn defer_creation(
         &mut self,
         graph: &Graph,
@@ -4642,6 +4673,8 @@ impl Operations {
         outcome
     }
 
+    // INVARIANT: declared component; ready component
+    #[allow(clippy::expect_used)]
     fn advance_additions(&mut self, graph: &Graph) -> GraphResult<()> {
         for (index, driver) in std::mem::take(&mut self.parked_controls) {
             self.control_quiescing.remove(&index);
@@ -4870,6 +4903,8 @@ impl Operations {
         self.launch_guarded(graph, index, operation, retirement, None)
     }
 
+    // INVARIANT: component; validated requirement
+    #[allow(clippy::expect_used)]
     fn launch_guarded(
         &mut self,
         graph: &Graph,
@@ -5932,6 +5967,8 @@ impl Operations {
         self.begin_selected_start(graph, selected, reply, force, cancellation);
     }
 
+    // INVARIANT: selected component
+    #[allow(clippy::expect_used)]
     fn begin_selected_start(
         &mut self,
         graph: &Graph,
@@ -6027,6 +6064,8 @@ impl Operations {
         Ok(released)
     }
 
+    // INVARIANT: the observed state has an entry for every node of this graph.
+    #[allow(clippy::expect_used)]
     fn advance_start_group(&mut self, graph: &Graph, group: &mut Starting) -> GraphResult<bool> {
         for index in graph.order.iter().rev().copied() {
             if !group.pending.contains(&index)
@@ -6290,6 +6329,8 @@ impl Operations {
         self.begin_stop_reply(graph, selected, StopReply::Graceful(reply))
     }
 
+    // INVARIANT: selected resource user; nonempty conflicting scope
+    #[allow(clippy::expect_used)]
     fn force_scope(graph: &Graph, selected: &BTreeSet<usize>) -> GraphResult<()> {
         let desired = graph.snapshot.select(GraphSelection::All)?;
         let requested: BTreeSet<_> = selected
@@ -6375,6 +6416,8 @@ impl Operations {
         Ok(())
     }
 
+    // INVARIANT: selected generation
+    #[allow(clippy::expect_used)]
     fn begin_force_cancel(
         &mut self,
         graph: &mut Graph,
@@ -6455,6 +6498,8 @@ impl Operations {
         self.begin_stop_reply(graph, selected, StopReply::Forced { interrupted, reply })
     }
 
+    // INVARIANT: selected component
+    #[allow(clippy::expect_used)]
     fn begin_stop_reply(
         &mut self,
         graph: &Graph,
@@ -6610,6 +6655,8 @@ impl Operations {
         Ok(())
     }
 
+    // INVARIANT: dependent
+    #[allow(clippy::expect_used)]
     fn propagate(&mut self, graph: &Graph, origin: usize) -> GraphResult<()> {
         let mut affected = BTreeSet::from([origin]);
         loop {
@@ -6723,6 +6770,9 @@ impl Operations {
         }
     }
 
+    // INVARIANT: validated active operation; component; added component; outgoing relationship;
+    // creation handled above
+    #[allow(clippy::expect_used, clippy::unreachable)]
     fn complete(
         &mut self,
         graph: &Graph,
@@ -7144,6 +7194,8 @@ impl Operations {
         Ok(())
     }
 
+    // INVARIANT: component; outgoing relationship
+    #[allow(clippy::expect_used)]
     fn fail_operation(
         &mut self,
         graph: &Graph,
@@ -7241,6 +7293,8 @@ impl Operations {
     }
 }
 
+// INVARIANT: pending addition; added component; rejected addition retains ownership
+#[allow(clippy::expect_used)]
 fn accept_addition(
     graph: &mut Graph,
     operations: &mut Operations,
@@ -7474,6 +7528,8 @@ async fn bind_dirty_dependencies(
     Ok(())
 }
 
+// INVARIANT: declared relationship
+#[allow(clippy::expect_used)]
 async fn bind_ready_dependencies(
     graph: &mut Graph,
     operations: &mut Operations,
@@ -7800,6 +7856,9 @@ pub(super) async fn run(
     }
 }
 
+// INVARIANT: component; validated component; outgoing relationship; a received command is
+// present
+#[allow(clippy::expect_used, clippy::unreachable)]
 fn handle_command<'a>(
     graph: &'a mut Graph,
     operations: &'a mut Operations,
@@ -8586,6 +8645,8 @@ fn cleanup_blockers(
     Ok(blocked)
 }
 
+// INVARIANT: component; observed relationship; observed component
+#[allow(clippy::expect_used)]
 pub(super) async fn cleanup(graph: &mut Graph, dispose: bool) -> Vec<GraphError> {
     mark_cleanup_required(&graph.observed);
     graph.tasks.cancel();
@@ -8896,6 +8957,8 @@ pub(super) fn needs_cleanup(graph: &Graph) -> GraphResult<bool> {
     Ok(false)
 }
 
+// INVARIANT: resource
+#[allow(clippy::expect_used)]
 pub(super) async fn dispose_resources(graph: &mut Graph) -> GraphResult<()> {
     let mut failures = Vec::new();
     let order = super::resources::cleanup_order(

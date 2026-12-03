@@ -11,7 +11,7 @@ use drasi_plugin_sdk::__host::transport::take_status;
 use std::sync::Mutex;
 
 struct Table(abi::logging::HostLogger);
-// The table has no context and a thread-safe callback.
+// SAFETY: The table has no context and a thread-safe callback.
 unsafe impl Sync for Table {}
 
 /// The level setters of loaded libraries that installed the host logger.
@@ -35,6 +35,8 @@ pub(super) fn install(entry: abi::logging::InstallFn) -> anyhow::Result<()> {
         header: abi::Header::new::<abi::logging::PluginLogger>(),
         set_max_level: None,
     };
+    // SAFETY: the callback table was validated when it was bound and its context stays retained
+    // until release; the call follows the callback's ABI contract.
     unsafe { take_status(entry(&table.0, &mut plugin)) }
         .map_err(|failure| anyhow::anyhow!("logging extension refused: {failure}"))?;
     plugin
@@ -62,6 +64,8 @@ pub fn set_max_log_level(level: log::LevelFilter) -> anyhow::Result<()> {
     let code = level_code(level);
     let refusals: Vec<String> = libraries
         .iter()
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         .filter_map(|setter| unsafe { take_status(setter(code)) }.err())
         .map(|failure| failure.to_string())
         .collect();
@@ -103,7 +107,7 @@ unsafe extern "C" fn forward(
             if bytes.len == 0 || bytes.data.is_null() {
                 return std::borrow::Cow::Borrowed("");
             }
-            // Safety: the plugin borrows `len` readable bytes for this call.
+            // SAFETY: the plugin borrows `len` readable bytes for this call.
             String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(bytes.data, bytes.len) })
         };
         let target = text(target);

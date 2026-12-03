@@ -181,6 +181,8 @@ impl GraphChangeCodec {
         Ok(Some(decode(control.payload())?))
     }
 
+    // INVARIANT: constant schema id; constant schema version; constant graph schema
+    #[allow(clippy::expect_used)]
     pub fn schema() -> Arc<Schema> {
         static SCHEMA: OnceLock<Arc<Schema>> = OnceLock::new();
         SCHEMA.get_or_init(|| Arc::new(Schema::new(

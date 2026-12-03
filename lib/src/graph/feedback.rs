@@ -2,6 +2,9 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Accounting for the opt-in, finite feedback drain.
+//!
+//! The activity state is recovered after a poisoning panic: every critical
+//! section leaves its counters and flags consistent before it can panic.
 
 use std::{
     future::Future,
@@ -11,6 +14,7 @@ use std::{
 use tokio::sync::Notify;
 
 use super::PipeError;
+use drasi_contracts::sync::MutexExt as _;
 
 tokio::task_local! {
     static PROCESSING: Arc<Activity>;
@@ -34,8 +38,10 @@ pub(crate) struct Activity {
 pub(crate) struct Work(Arc<Activity>);
 
 impl Drop for Work {
+    // INVARIANT: a u64 epoch does not wrap within a process lifetime.
+    #[allow(clippy::expect_used)]
     fn drop(&mut self) {
-        let mut state = self.0.state.lock().expect("feedback activity poisoned");
+        let mut state = self.0.state.lock_recover();
         state.active -= 1;
         state.epoch = state
             .epoch
@@ -83,15 +89,18 @@ impl Activity {
     }
 
     pub(crate) fn check_admission(&self) -> Result<(), PipeError> {
-        self.authorized(&self.state.lock().expect("feedback activity poisoned"))
+        self.authorized(&self.state.lock_recover())
     }
 
     pub(crate) fn request(self: &Arc<Self>) -> Result<Work, PipeError> {
-        let mut state = self.state.lock().expect("feedback activity poisoned");
+        let mut state = self.state.lock_recover();
         self.authorized(&state)?;
         Ok(self.add(&mut state))
     }
 
+    // INVARIANT: live work is bounded by memory, far below `usize::MAX`, and a
+    // u64 epoch does not wrap within a process lifetime.
+    #[allow(clippy::expect_used)]
     fn add(self: &Arc<Self>, state: &mut State) -> Work {
         state.active = state
             .active
@@ -105,7 +114,7 @@ impl Activity {
     }
 
     pub(crate) fn enter(self: &Arc<Self>, scheduled: bool) -> Option<Work> {
-        let mut state = self.state.lock().expect("feedback activity poisoned");
+        let mut state = self.state.lock_recover();
         if state.sealed || scheduled && state.draining {
             return None;
         }
@@ -134,18 +143,12 @@ impl Activity {
     }
 
     pub(crate) fn begin(&self) {
-        self.state
-            .lock()
-            .expect("feedback activity poisoned")
-            .draining = true;
+        self.state.lock_recover().draining = true;
         self.changed.notify_waiters();
     }
 
     pub(crate) fn draining(&self) -> bool {
-        self.state
-            .lock()
-            .expect("feedback activity poisoned")
-            .draining
+        self.state.lock_recover().draining
     }
 
     pub(crate) async fn wait_draining(&self) {
@@ -161,12 +164,12 @@ impl Activity {
     }
 
     pub(crate) fn idle_epoch(&self) -> Option<u64> {
-        let state = self.state.lock().expect("feedback activity poisoned");
+        let state = self.state.lock_recover();
         (state.active == 0).then_some(state.epoch)
     }
 
     pub(crate) fn seal(&self, epoch: u64) -> bool {
-        let mut state = self.state.lock().expect("feedback activity poisoned");
+        let mut state = self.state.lock_recover();
         if state.active != 0 || state.epoch != epoch {
             return false;
         }
@@ -174,8 +177,10 @@ impl Activity {
         true
     }
 
+    // INVARIANT: a u64 epoch does not wrap within a process lifetime.
+    #[allow(clippy::expect_used)]
     pub(crate) fn resume(&self) {
-        let mut state = self.state.lock().expect("feedback activity poisoned");
+        let mut state = self.state.lock_recover();
         state.draining = false;
         state.sealed = false;
         state.epoch = state

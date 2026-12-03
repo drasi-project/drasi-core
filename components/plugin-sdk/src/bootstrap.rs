@@ -686,10 +686,16 @@ struct RemoteState {
 }
 impl RemoteState {
     unsafe fn new(raw: *const abi::bootstrap::BootstrapState) -> anyhow::Result<Self> {
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
         let raw = unsafe { transport::checked_table(raw)? };
         let durability =
+            // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+            // `borrowed_bytes` enforces the size bound.
             decode(unsafe { transport::borrowed_bytes(raw.durability, MAX_CONTROL_BYTES)? })?;
         Ok(Self {
+            // SAFETY: the other side supplied this pointer for the binding, and the ABI
+            // requires it to obey that table's contract (the callee's `# Safety`).
             requests: unsafe { RetainedTransaction::new(&raw.requests)? },
             durability,
         })
@@ -995,6 +1001,8 @@ unsafe fn instance<'a>(state: *mut c_void) -> Result<&'a Arc<Instance>, Failure>
     if state.is_null() {
         return Err(Failure::protocol("null bootstrap handle"));
     }
+    // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps it
+    // alive until the release callback, and null is refused.
     Ok(unsafe { &*state.cast::<Arc<Instance>>() })
 }
 static VTABLE: BootstrapVtable = BootstrapVtable {
@@ -1004,10 +1012,14 @@ static VTABLE: BootstrapVtable = BootstrapVtable {
     cancel_snapshot: Some(cancel),
 };
 unsafe extern "C" fn release(state: *mut c_void) {
+    // SAFETY: the pointer came from `Box::into_raw` when this side handed out the state, and
+    // the ABI calls release exactly once.
     transport::drop_boundary(|| unsafe { drop(Box::from_raw(state.cast::<Arc<Instance>>())) });
 }
 unsafe extern "C" fn cancel(state: *mut c_void, generation: u64) -> abi::Status {
     transport::status_boundary(|| {
+        // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's
+        // `# Safety` contract is this callback's own.
         unsafe { instance(state)? }
             .cancel(generation)
             .map_err(Failure::from)
@@ -1032,8 +1044,12 @@ unsafe extern "C" fn begin(
         let state = if state.is_null() {
             None
         } else {
+            // SAFETY: the other side supplied this pointer for the binding, and the ABI
+            // requires it to obey that table's contract (the callee's `# Safety`).
             Some(unsafe { RemoteState::new(state) }.map_err(Failure::from)?)
         };
+        // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's
+        // `# Safety` contract is this callback's own.
         let instance = unsafe { instance(raw)? }.clone();
         if code == NEXT {
             let slot = instance
@@ -1076,6 +1092,8 @@ unsafe extern "C" fn begin(
             }),
             Some(runtime),
         );
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, operation) }
     })
 }

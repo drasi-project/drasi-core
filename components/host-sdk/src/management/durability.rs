@@ -15,6 +15,8 @@ use drasi_core::interface::FailureMode;
 use drasi_lib::graph::*;
 use serde::{Deserialize, Serialize};
 
+// INVARIANT: constant capacity
+#[allow(clippy::expect_used)]
 fn default_capacity() -> NonZeroUsize {
     NonZeroUsize::new(10_000).expect("constant capacity")
 }
@@ -22,10 +24,10 @@ fn default_failure_scope() -> FailureMode {
     FailureMode::ProcessRestart
 }
 fn default_max_producers() -> NonZeroUsize {
-    NonZeroUsize::new(64).expect("constant producer limit")
+    const { NonZeroUsize::new(64).expect("constant producer limit") }
 }
 fn default_receipts_per_producer() -> NonZeroUsize {
-    NonZeroUsize::new(128).expect("constant receipt limit")
+    const { NonZeroUsize::new(128).expect("constant receipt limit") }
 }
 fn default_retention() -> RetentionPolicy {
     RetentionPolicy::Backpressure

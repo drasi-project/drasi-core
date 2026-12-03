@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use anyhow::Context as _;
 use std::sync::Arc;
 
 use drasi_contracts::{
@@ -16,11 +17,17 @@ use drasi_plugin_sdk::{
 use super::proxy::plugin_operation_cause;
 
 struct Comparator(PolicyTable);
-// The producer alone dereferences and releases its immutable policy context.
+// SAFETY: The producer alone dereferences and releases its immutable policy context.
 unsafe impl Send for Comparator {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for Comparator {}
 impl Drop for Comparator {
+    // INVARIANT: the plugin's callback table was validated to have this entry when it
+    // was bound, and `Drop` cannot return an error.
+    #[allow(clippy::expect_used)]
     fn drop(&mut self) {
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe { self.0.release.expect("validated")(self.0.context) };
     }
 }
@@ -31,8 +38,12 @@ impl InputPositionComparator for Comparator {
             event.len() <= MAX_SOURCE_POSITION_BYTES && handled.len() <= MAX_SOURCE_POSITION_BYTES,
             "input position exceeds the source cursor limit"
         );
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         let bytes = unsafe {
-            take_reply(self.0.is_after.expect("validated")(
+            take_reply(self.0.is_after.context(
+                "plugin callback table lacks an entry it was validated to have",
+            )?(
                 self.0.context,
                 abi::BorrowedBytes::new(event),
                 abi::BorrowedBytes::new(handled),
@@ -65,10 +76,23 @@ pub(super) unsafe fn from_borrowed(
             && raw.is_after.is_some(),
         "incomplete input position policy"
     );
-    let description = unsafe { take_reply(raw.describe.expect("validated")(raw.context)) }
-        .map_err(plugin_operation_cause)?;
+    // SAFETY: the callback table was validated when it was bound and its context stays retained
+    // until release; the call follows the callback's ABI contract.
+    let description = unsafe {
+        take_reply(raw.describe.context(
+            "plugin callback table lacks an entry it was validated to have",
+        )?(raw.context))
+    }
+    .map_err(plugin_operation_cause)?;
     let key = decode_key(&description)?;
-    unsafe { raw.retain.expect("validated")(raw.context) };
+    // SAFETY: the callback table was validated when it was bound and its context stays retained
+    // until release; the call follows the callback's ABI contract.
+    unsafe {
+        raw.retain
+            .context("plugin callback table lacks an entry it was validated to have")?(
+            raw.context
+        )
+    };
     let comparator = Arc::new(Comparator(raw));
     Ok(Some(Arc::new(InputPositionPolicy::new(key, comparator)?)))
 }

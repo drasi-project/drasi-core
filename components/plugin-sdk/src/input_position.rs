@@ -110,16 +110,24 @@ unsafe fn state<'a>(context: *mut c_void) -> Result<&'a State, Failure> {
     if context.is_null() {
         return Err(Failure::protocol("null input position policy"));
     }
+    // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps it
+    // alive until the release callback, and null is refused.
     Ok(unsafe { &*context.cast::<State>() })
 }
 unsafe extern "C" fn retain(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe { Arc::increment_strong_count(context.cast::<State>()) });
 }
 unsafe extern "C" fn release(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe { Arc::decrement_strong_count(context.cast::<State>()) });
 }
 unsafe extern "C" fn describe(context: *mut c_void) -> abi::Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state(context)? };
         if state.damaged.is_damaged() {
             return Err(Failure::panicked());
@@ -133,11 +141,17 @@ unsafe extern "C" fn is_after(
     handled: abi::BorrowedBytes,
 ) -> abi::Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state(context)? };
         if state.damaged.is_damaged() {
             return Err(Failure::panicked());
         }
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let event = unsafe { transport::borrowed_bytes(event, MAX_POSITION_BYTES)? };
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let handled = unsafe { transport::borrowed_bytes(handled, MAX_POSITION_BYTES)? };
         let result = match catch_unwind(AssertUnwindSafe(|| state.policy.is_after(event, handled)))
         {

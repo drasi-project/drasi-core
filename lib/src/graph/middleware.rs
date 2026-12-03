@@ -133,6 +133,9 @@ impl MiddlewareTransformerDefinition {
     }
 }
 
+// INVARIANT: the port names are constant and valid, and a descriptor with one
+// input and one distinct output is always accepted.
+#[allow(clippy::expect_used)]
 fn descriptor(id: ComponentId, durable: bool) -> ComponentDescriptor {
     ComponentDescriptor::try_new(
         id,
@@ -438,7 +441,7 @@ impl MiddlewareTransformer {
             let output = self
                 .durable
                 .as_mut()
-                .expect("durable replay")
+                .context("durable replay")?
                 .replay(sequence)
                 .await?;
             self.pending.pop_front();
@@ -530,6 +533,8 @@ impl Component for MiddlewareTransformer {
     fn description(&self) -> crate::graph::ComponentDescription {
         middleware_description(self.descriptor(), self.durable.is_some())
     }
+    // INVARIANT: durable middleware validates atomic resource participation
+    #[allow(clippy::expect_used)]
     fn recovery_contract(&self) -> super::ComponentRecovery {
         match &self.durable {
             Some(store) => {
@@ -748,6 +753,8 @@ impl super::TransactionalTransformer for MiddlewareTransformer {
 }
 
 impl Default for MiddlewareTransformerFactory {
+    // INVARIANT: middleware implementation
+    #[allow(clippy::expect_used)]
     fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {

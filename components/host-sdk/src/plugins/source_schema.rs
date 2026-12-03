@@ -27,9 +27,13 @@ impl PluginSourceSchemaReader {
         extension: PluginSourceSchema,
         role: ComponentRole,
     ) -> anyhow::Result<Option<Arc<Self>>> {
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         let bytes = unsafe {
-            take_reply(extension.supported.expect("validated")(component.state()))
-                .map_err(plugin_operation_cause)?
+            take_reply(extension.supported.context(
+                "plugin callback table lacks an entry it was validated to have",
+            )?(component.state()))
+            .map_err(plugin_operation_cause)?
         };
         let supported: bool = decode_bounded_messagepack(&bytes, 16)?;
         if !supported {
@@ -91,12 +95,12 @@ impl SourceSchemaReader for PluginSourceSchemaReader {
             .component
             .upgrade()
             .context("source schema owner was retired")?;
+        // SAFETY: a successful request returned this operation handle, and this side owns it.
         let operation = unsafe {
             let mut raw = abi::OperationHandle::null();
-            take_status(self.extension.begin.expect("validated")(
-                component.state(),
-                &mut raw,
-            ))
+            take_status(self.extension.begin.context(
+                "plugin callback table lacks an entry it was validated to have",
+            )?(component.state(), &mut raw))
             .map_err(plugin_operation_cause)?;
             OperationFuture::new(raw).map_err(plugin_operation_cause)?
         };

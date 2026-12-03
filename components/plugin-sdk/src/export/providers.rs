@@ -31,6 +31,8 @@ static PROVIDER_VTABLE: ProviderVtable = ProviderVtable {
 
 unsafe extern "C" fn factories(state: *mut c_void) -> Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state_ref::<Arc<PluginState>>(state)? };
         crate::providers::encode_metadata(&state.definition.provider_metadata)
             .map_err(Failure::from)
@@ -61,6 +63,8 @@ unsafe fn creation(
         .get(index)
         .zip(state.definition.provider_metadata.get(index))
         .ok_or_else(|| Failure::protocol("unknown provider factory"))?;
+    // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+    // `borrowed_bytes` enforces the size bound.
     let request = crate::providers::decode_create_request(unsafe {
         transport::borrowed_bytes(input, abi::providers::MAX_CREATE_BYTES)?
     })
@@ -80,7 +84,11 @@ unsafe fn creation(
 
 unsafe extern "C" fn validate(state: *mut c_void, index: u32, input: BorrowedBytes) -> Status {
     transport::status_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state_ref::<Arc<PluginState>>(state)? };
+        // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's
+        // `# Safety` contract is this callback's own.
         unsafe { creation(state, index, input) }.map(|_| ())
     })
 }
@@ -93,7 +101,11 @@ unsafe extern "C" fn create(
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state_ref::<Arc<PluginState>>(state)? };
+        // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's
+        // `# Safety` contract is this callback's own.
         let (factory, metadata, request) = unsafe { creation(state, index, input)? };
         let instance = match factory {
             ProviderFactory::SecretStore(factory) => {
@@ -117,6 +129,8 @@ unsafe extern "C" fn create(
             damaged: Arc::new(transport::PanicState::default()),
             io: state.io.clone(),
         });
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe {
             transport::write_out(
                 out,
@@ -229,12 +243,16 @@ unsafe extern "C" fn begin(
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let provider = unsafe { state_ref::<Arc<Provider>>(raw)? }.clone();
         let limit = match (&provider.instance, code) {
             (Instance::SecretStore(_), operation::REQUEST) => abi::secret_store::MAX_REQUEST_BYTES,
             (Instance::Identity(_), operation::REQUEST) => abi::identity::MAX_REQUEST_BYTES,
             _ => 0,
         };
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let payload = unsafe { transport::borrowed_bytes(input, limit)? }.to_vec();
         let runtime = provider.io.runtime()?;
         let damaged = provider.damaged.clone();
@@ -310,10 +328,14 @@ unsafe extern "C" fn begin(
             }
             _ => return Err(Failure::protocol("unknown provider operation")),
         };
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, operation) }
     })
 }
 
 unsafe extern "C" fn release(state: *mut c_void) {
+    // SAFETY: the pointer came from `Box::into_raw` when this side handed out the state, and
+    // the ABI calls release exactly once.
     transport::drop_boundary(|| unsafe { drop(Box::from_raw(state.cast::<Arc<Provider>>())) });
 }

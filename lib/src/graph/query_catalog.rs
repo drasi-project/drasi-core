@@ -602,6 +602,8 @@ fn outlet_descriptor(id: ComponentId) -> GraphResult<ComponentDescriptor> {
 }
 
 impl QueryResultsOutlet {
+    // INVARIANT: an outlet descriptor built from a valid component ID is valid.
+    #[allow(clippy::expect_used)]
     pub fn new(id: ComponentId, catalog: QueryResultsCatalog) -> Self {
         Self {
             descriptor: outlet_descriptor(id).expect("outlet"),
@@ -647,6 +649,8 @@ pub struct QueryResultsOutletFactory {
     descriptor: FactoryDescriptor,
 }
 impl Default for QueryResultsOutletFactory {
+    // INVARIANT: a constant implementation identity is valid.
+    #[allow(clippy::expect_used)]
     fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {

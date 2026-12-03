@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use anyhow::Context as _;
 use std::{future::Future, pin::Pin, sync::Arc};
 
 use drasi_contracts::{BootstrapAcceptance, BootstrapCompletion, BootstrapState, BootstrapStatus};
@@ -408,7 +409,7 @@ impl BootstrapBinding {
             let resource = self.resource.clone();
             *stopping = Some(Box::pin(async move { resource.0.stop().await }));
         }
-        let result = stopping.as_mut().expect("owned bootstrap cleanup").await;
+        let result = stopping.as_mut().context("owned bootstrap cleanup")?.await;
         *stopping = None;
         result?;
         self.cleanup_required = false;

@@ -11,8 +11,12 @@ pub(super) static EXTENSION: PluginActivationCredentials = PluginActivationCrede
 
 unsafe extern "C" fn context(state: *mut c_void, input: BorrowedBytes) -> Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state_ref::<FactoryState>(state)? };
         let mut request: CreateRequest =
+            // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+            // `borrowed_bytes` enforces the size bound.
             wire::decode(unsafe { transport::borrowed_bytes(input, abi::MAX_MESSAGE_BYTES)? })
                 .map_err(|error| {
                     Failure::undecodable("invalid activation credential context request", &error)

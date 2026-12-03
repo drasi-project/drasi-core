@@ -221,9 +221,13 @@ struct Reader {
 }
 
 unsafe extern "C" fn retain(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe { Arc::increment_strong_count(context.cast::<State>()) });
 }
 unsafe extern "C" fn release(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe { Arc::decrement_strong_count(context.cast::<State>()) });
 }
 
@@ -238,6 +242,8 @@ unsafe extern "C" fn open(
                 "null output-snapshot capability or output",
             ));
         }
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { &*context.cast::<State>() };
         let epoch = state
             .epoch
@@ -248,6 +254,8 @@ unsafe extern "C" fn open(
         }
         let resource = state.resource.upgrade().ok_or_else(Failure::closed)?;
         let runtime = epoch.runtime.clone().ok_or_else(Failure::closed)?;
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let bytes = unsafe { transport::borrowed_bytes(request, MAX_OPEN_BYTES)? };
         let open: SnapshotOpen =
             wire::decode(bytes).map_err(|error| Failure::protocol(error.to_string()))?;
@@ -264,7 +272,11 @@ unsafe extern "C" fn open(
                 (count < resource.max_readers).then_some(count + 1)
             })
             .map_err(|_| Failure::new(abi::status::BUSY, "output-snapshot reader limit reached"))?;
+        // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the
+        // ABI pairs every retain with one release.
         unsafe { Arc::increment_strong_count(context.cast::<State>()) };
+        // SAFETY: the pointer came from `Arc::into_raw` on this side, and the ABI releases it
+        // exactly once.
         let permit = ReaderPermit(unsafe { Arc::from_raw(context.cast::<State>()) });
         let reader = Arc::new(Reader {
             resource,
@@ -277,6 +289,8 @@ unsafe extern "C" fn open(
             records: Mutex::new(None),
             _permit: permit,
         });
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe {
             transport::write_out(
                 out,
@@ -298,6 +312,8 @@ static READER: OutputSnapshotVtable = OutputSnapshotVtable {
 unsafe extern "C" fn release_reader(state: *mut c_void) {
     transport::drop_boundary(|| {
         if !state.is_null() {
+            // SAFETY: the pointer came from `Box::into_raw` when this side handed out the
+            // state, and the ABI calls release exactly once.
             let reader = unsafe { Box::from_raw(state.cast::<Arc<Reader>>()) };
             reader.cancelled.cancel();
             drop(reader);
@@ -327,6 +343,8 @@ unsafe extern "C" fn request(
                 "unknown snapshot operation",
             ));
         }
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let reader = unsafe { &*state.cast::<Arc<Reader>>() };
         if reader.cancelled.is_cancelled() {
             return Err(Failure::closed());
@@ -362,6 +380,8 @@ unsafe extern "C" fn request(
             }),
             None,
         );
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, operation) }
     })
 }

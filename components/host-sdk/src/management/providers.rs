@@ -62,6 +62,8 @@ impl ProviderSelector {
             .insert(Arc::from(key), ConfigurationValue::Literal(value.into()));
         self
     }
+    // INVARIANT: valid resource identifier
+    #[allow(clippy::expect_used)]
     pub fn with_reference(
         mut self,
         key: &str,

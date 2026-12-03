@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use anyhow::Context as _;
 use std::{
     collections::BTreeMap,
     num::NonZeroUsize,
@@ -486,7 +487,7 @@ impl EnvelopeReceiver for Receiver {
                             }),
                         });
                     }
-                    let batch = self.batch.as_mut().expect("batch lease");
+                    let batch = self.batch.as_mut().context("batch lease")?;
                     if !batch.buffer.can_push(&stored.envelope, bytes) {
                         return self.take_pending_batch();
                     }
@@ -676,7 +677,7 @@ mod foundation_tests {
     #[tokio::test]
     async fn poisoned_binding_preserves_errors_and_releases_inflight_bookkeeping() {
         let store = Arc::new(super::super::MemoryEnvelopeStore::new(
-            NonZeroUsize::new(1).expect("capacity"),
+            const { NonZeroUsize::new(1).expect("capacity") },
             RetentionPolicy::Backpressure,
         ));
         let mut pipe = RetainedPipe::new(store, ReplayGapPolicy::Strict).expect("pipe");

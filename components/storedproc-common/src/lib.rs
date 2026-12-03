@@ -24,7 +24,18 @@
 //! classification), its configuration, login and connector, and the
 //! conversion of bound values.
 #![warn(unreachable_pub)]
-
+// No panics in library code (see the root AGENTS.md); test code is exempt.
+#![cfg_attr(
+    not(test),
+    warn(
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::undocumented_unsafe_blocks
+    )
+)]
 pub mod commands;
 pub mod context;
 pub mod cursor;
@@ -34,6 +45,7 @@ pub mod settings;
 pub mod update;
 
 #[cfg(any(test, feature = "conformance"))]
+#[allow(clippy::expect_used)] // Test support: a broken fixture should fail the test loudly.
 pub mod conformance;
 
 pub use commands::{Commands, RenderError};

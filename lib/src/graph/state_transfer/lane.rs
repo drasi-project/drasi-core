@@ -12,6 +12,7 @@ use crate::graph::{
     EnvelopeReceiver, EnvelopeSender, OutputReadError, Pipe, PipeCapabilities, PipeControl,
     PipeError, PipeProvider, ProvidedPipe, Schema, SendFailure,
 };
+use anyhow::Context as _;
 use async_trait::async_trait;
 use drasi_contracts::sync::MutexExt;
 use futures::{stream::BoxStream, StreamExt};
@@ -161,6 +162,8 @@ impl Sender {
             .map_err(backend)
     }
 
+    // INVARIANT: writer just installed
+    #[allow(clippy::unreachable)]
     async fn accept(&self, message: &EnvelopeMessage) -> PipeResult<EnqueueReceipt> {
         let _serial = self.serial.lock().await;
         let _working = self.control.work.clone();
@@ -338,7 +341,7 @@ impl Receiver {
                         return Err(backend(e));
                     }
                     None => {
-                        let end = importing.take().expect("active file import").end;
+                        let end = importing.take().context("active file import")?.end;
                         return Ok(Some(Delivery::from_message(end.message, None)));
                     }
                 }

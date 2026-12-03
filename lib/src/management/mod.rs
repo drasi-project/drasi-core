@@ -162,6 +162,8 @@ impl<'de> Deserialize<'de> for DesiredInstance {
 }
 
 impl Default for DesiredInstance {
+    // INVARIANT: instance graph identity; empty component definition
+    #[allow(clippy::expect_used)]
     fn default() -> Self {
         Self {
             version: DESIRED_INSTANCE_VERSION,

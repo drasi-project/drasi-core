@@ -46,6 +46,8 @@ impl QueryOutputProvider {
         self.results.clone()
     }
 
+    // INVARIANT: static query output port
+    #[allow(clippy::expect_used)]
     pub fn readers(self: &Arc<Self>) -> OutputReaders {
         let port = PortId::try_new(QUERY_OUTPUT_PORT).expect("static query output port");
         OutputReaders::new()
@@ -186,6 +188,8 @@ impl QueryOutputProvider {
         Ok((snapshot.cursor().clone(), view))
     }
 
+    // INVARIANT: requested retained history
+    #[allow(clippy::expect_used)]
     pub fn query_recovery_view(&self) -> ReadResult<(OutputCursor, QueryOutputView)> {
         let state = self.state()?;
         let view = state.recovery_view(Some(0))?;

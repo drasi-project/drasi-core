@@ -5,6 +5,7 @@ use super::{
     proxy::{PluginComponentProxy, RemoteComponent},
     transaction::{RequestScope, TransactionRequests},
 };
+use anyhow::Context as _;
 use async_trait::async_trait;
 use drasi_contracts::{delivery, output_identity, DeliveryGuarantee, FailureKind};
 use drasi_core::{
@@ -198,12 +199,14 @@ impl PluginDeliveryReactionProxy {
             .await
     }
     fn validate_mode(&self) -> anyhow::Result<()> {
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         let response = unsafe {
             drasi_plugin_sdk::__host::transport::take_reply(self
                 .extension
                 .inspect
-                .expect("validated")(
-                self.component.inner.state()
+                .context("plugin callback table lacks an entry it was validated to have")?(
+                self.component.inner.state(),
             ))?
         };
         let actual: drasi_plugin_sdk::__host::delivery_reaction::FactoryDeliveryReaction =
@@ -291,7 +294,7 @@ fn assemble_runner(
 }
 fn codec(schemas: &[Arc<Schema>]) -> anyhow::Result<EnvelopeCodec> {
     let mut codec =
-        EnvelopeCodec::new(NonZeroUsize::new(abi::MAX_MESSAGE_BYTES).expect("wire bound"));
+        EnvelopeCodec::new(NonZeroUsize::new(abi::MAX_MESSAGE_BYTES).context("wire bound")?);
     for schema in schemas {
         codec.register_schema(schema.clone())?;
     }
@@ -366,7 +369,7 @@ impl Component for PluginDeliveryReactionProxy {
         );
         self.cleanup_required = true;
         self.reopen().await?;
-        self.runner.as_mut().expect("opened").progress().await?;
+        self.runner.as_mut().context("opened")?.progress().await?;
         self.validate_mode()?;
         self.component.start(context).await?;
         self.validate_mode()?;
@@ -539,7 +542,7 @@ impl PluginDeliveryReactionProxy {
     /// Exactly-once delivery through the host `DeliveryRunner` ledger, keyed
     /// on the producer's durable identity.
     async fn deliver_exactly_once(&mut self, input: &InputEnvelope) -> anyhow::Result<()> {
-        let runner = self.runner.as_mut().expect("running delivery reaction");
+        let runner = self.runner.as_mut().context("running delivery reaction")?;
         let identity = runner
             .batch_identity(input)
             .map_err(|error| missing_identity(DeliveryGuarantee::ExactlyOnce, error))?;
@@ -701,11 +704,12 @@ impl Batch {
     }
     fn finish(&mut self) -> anyhow::Result<()> {
         self.active = false;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe {
-            take_status(self.extension.end_batch.expect("validated")(
-                self.component.state(),
-                self.generation,
-            ))?
+            take_status(self.extension.end_batch.context(
+                "plugin callback table lacks an entry it was validated to have",
+            )?(self.component.state(), self.generation))?
         };
         Ok(())
     }
@@ -754,6 +758,8 @@ impl DeliveryHandler for Batch {
 }
 #[async_trait]
 impl TransactionalDeliveryHandler for Batch {
+    // INVARIANT: request service never completes successfully
+    #[allow(clippy::unreachable)]
     async fn handle(
         &self,
         item: DeliveryItem<'_>,

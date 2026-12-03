@@ -76,6 +76,8 @@ pub async fn apply_inputs<S: StateStore + ?Sized>(
     apply_inputs_where(store, changes, |_| true).await
 }
 
+// INVARIANT: rejected above
+#[allow(clippy::unreachable)]
 /// [`apply_inputs`] for a transformer that retains only the inputs it reads.
 /// An image `retain` rejects is forgotten as if it were deleted, and a patch
 /// for an input that is not retained fails only when `retain` accepts the
@@ -326,7 +328,9 @@ impl StateStore for HostState {
 #[cfg(any(test, feature = "test-support"))]
 pub use memory::{MemoryState, MemoryTransaction};
 
+// Test support: a failed expectation is an assertion that fails the test.
 #[cfg(any(test, feature = "test-support"))]
+#[allow(clippy::expect_used)]
 mod memory {
     use std::{collections::HashMap, sync::Mutex};
 

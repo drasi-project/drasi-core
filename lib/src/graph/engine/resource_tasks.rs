@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use anyhow::Context as _;
 use drasi_contracts::sync::MutexExt;
 use std::{
     collections::BTreeMap,
@@ -273,7 +274,7 @@ impl ResourceTasks {
                         lease
                             .handle
                             .as_ref()
-                            .expect("owned cleanup resource")
+                            .context("owned cleanup resource")?
                             .shutdown()
                             .await
                     })
@@ -468,6 +469,8 @@ pub(super) fn shutdown(graph: &mut Graph, id: &ResourceId) -> GraphResult<Arc<Re
         .start_shutdown(identity, handle, timeout, false))
 }
 
+// INVARIANT: successful resource construction; resource generation checked
+#[allow(clippy::expect_used)]
 /// Apply only an actually joined callback. A timed-out waiter leaves this record
 /// and its handle untouched; a later controller turn or shutdown can join it.
 pub(super) fn complete(graph: &mut Graph, job: &Arc<ResourceJob>) -> GraphResult<()> {

@@ -82,8 +82,9 @@ pub struct ExportedPlugin {
     _info_manifest: Box<[u8]>,
     state: Arc<PluginState>,
 }
-// Metadata borrows immutable allocations owned by this object/static TARGET.
+// SAFETY: Metadata borrows immutable allocations owned by this object/static TARGET.
 unsafe impl Send for ExportedPlugin {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for ExportedPlugin {}
 impl ExportedPlugin {
     pub fn new(definition: PluginDefinition) -> anyhow::Result<Self> {
@@ -206,6 +207,8 @@ impl ExportedPlugin {
     /// returned handle only via its producer-side release callback.
     pub unsafe fn entry(&self, out: *mut abi::PluginHandle) -> Result<(), Failure> {
         require_output(out)?;
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe {
             transport::write_out(
                 out,
@@ -229,10 +232,12 @@ unsafe fn state_ref<'a, T>(state: *mut c_void) -> Result<&'a T, Failure> {
     if state.is_null() {
         return Err(Failure::protocol("null handle"));
     }
+    // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps it
+    // alive until the release callback, and null is refused.
     Ok(unsafe { &*state.cast::<T>() })
 }
 unsafe fn copy_input(input: BorrowedBytes) -> Result<Vec<u8>, Failure> {
-    // begin returns before its operation runs; the caller's borrow ends there.
+    // SAFETY: begin returns before its operation runs; the caller's borrow ends there.
     Ok(unsafe { transport::borrowed_bytes(input, abi::MAX_MESSAGE_BYTES)? }.to_vec())
 }
 
@@ -263,6 +268,8 @@ static PLUGIN_BATCHING: abi::batching::PluginBatching = abi::batching::PluginBat
 
 unsafe extern "C" fn batching_policy(state: *mut c_void) -> Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let instance = unsafe { state_ref::<Arc<Instance>>(state)? };
         if instance.damaged.is_damaged() {
             return Err(Failure::panicked());
@@ -325,6 +332,8 @@ static PLUGIN_DELIVERY_REACTION: abi::delivery_reaction::PluginDeliveryReaction 
     };
 unsafe extern "C" fn inspect_delivery_reaction(raw: *mut c_void) -> Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let instance = unsafe { state_ref::<Arc<Instance>>(raw)? };
         wire::encode(&crate::delivery_reaction::FactoryDeliveryReaction {
             mode: instance.delivery_reaction.as_ref().map(|state| state.mode),
@@ -334,6 +343,8 @@ unsafe extern "C" fn inspect_delivery_reaction(raw: *mut c_void) -> Reply {
 }
 unsafe extern "C" fn end_delivery_reaction_batch(raw: *mut c_void, generation: u64) -> Status {
     transport::status_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let instance = unsafe { state_ref::<Arc<Instance>>(raw)? };
         instance
             .busy
@@ -360,6 +371,8 @@ unsafe extern "C" fn begin_delivery_reaction(
     transaction: *const abi::Transaction,
     out: *mut abi::OperationHandle,
 ) -> Status {
+    // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's `#
+    // Safety` contract is this callback's own.
     unsafe { begin_delivery_reaction_operation(raw, code, input, transaction, out, None) }
 }
 
@@ -371,10 +384,14 @@ unsafe extern "C" fn begin_delivery_reaction_context(
     out: *mut abi::OperationHandle,
 ) -> Status {
     transport::status_boundary(|| {
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let request = crate::telemetry_transport::decode_request(unsafe {
             transport::borrowed_bytes(input, abi::MAX_MESSAGE_BYTES)?
         })
         .map_err(|error| Failure::protocol(error.to_string()))?;
+        // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's
+        // `# Safety` contract is this callback's own.
         unsafe {
             transport::take_status(begin_delivery_reaction_operation(
                 raw,
@@ -398,6 +415,8 @@ unsafe fn begin_delivery_reaction_operation(
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let instance = unsafe { state_ref::<Arc<Instance>>(raw)? }.clone();
         let scope = contexts
             .as_ref()
@@ -440,10 +459,14 @@ unsafe fn begin_delivery_reaction_operation(
         } else {
             abi::delivery_reaction::MAX_CONTROL_BYTES
         };
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let input = unsafe { transport::borrowed_bytes(input, limit)? }.to_vec();
         let transaction = if transaction.is_null() {
             None
         } else {
+            // SAFETY: the other side supplied this pointer for the binding, and the ABI
+            // requires it to obey that table's contract (the callee's `# Safety`).
             Some(unsafe { RetainedTransaction::new(transaction)? })
         };
         instance
@@ -461,7 +484,10 @@ unsafe fn begin_delivery_reaction_operation(
         let operation = crate::telemetry_transport::export_operation(
             async move {
                 let _guard = guard;
-                let state = instance.delivery_reaction.as_ref().expect("validated");
+                let state = instance
+                    .delivery_reaction
+                    .as_ref()
+                    .ok_or_else(|| anyhow::anyhow!("component is not a delivery reaction"))?;
                 state.check_ready()?;
                 instance.administration.check_processing()?;
                 if !instance.running.load(Ordering::Acquire) {
@@ -509,12 +535,16 @@ unsafe fn begin_delivery_reaction_operation(
             false,
             scope,
         );
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, operation) }
     })
 }
 
 unsafe extern "C" fn bootstrap_factories(state: *mut c_void) -> Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state_ref::<Arc<PluginState>>(state)? };
         crate::bootstrap::encode(&state.definition.bootstrap_metadata).map_err(Failure::from)
     })
@@ -538,12 +568,16 @@ unsafe extern "C" fn describe_bootstrap(
     input: BorrowedBytes,
 ) -> Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state_ref::<Arc<PluginState>>(state)? };
         let metadata = state
             .definition
             .bootstrap_metadata
             .get(index as usize)
             .ok_or_else(|| Failure::protocol("unknown bootstrap factory"))?;
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let configuration: serde_json::Value = crate::bootstrap::decode(unsafe {
             transport::borrowed_bytes(input, abi::bootstrap::MAX_CONTROL_BYTES)?
         })
@@ -567,12 +601,16 @@ unsafe extern "C" fn create_bootstrap(
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state_ref::<Arc<PluginState>>(state)? };
         let metadata = state
             .definition
             .bootstrap_metadata
             .get(index as usize)
             .ok_or_else(|| Failure::protocol("unknown bootstrap factory"))?;
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let crate::BootstrapCreateRequest { request, session } = crate::bootstrap::decode(unsafe {
             transport::borrowed_bytes(input, abi::bootstrap::MAX_CONTROL_BYTES)?
         })
@@ -602,6 +640,8 @@ unsafe extern "C" fn create_bootstrap(
         let progress = if progress.is_null() {
             None
         } else {
+            // SAFETY: the other side supplied this pointer for the binding, and the ABI
+            // requires it to obey that table's contract (the callee's `# Safety`).
             let progress = unsafe { crate::HostSourceProgress::from_borrowed(progress) }
                 .map_err(Failure::from)?;
             let scope = request
@@ -632,6 +672,8 @@ unsafe extern "C" fn create_bootstrap(
                 "bootstrap did not preserve its bound progress reader",
             ));
         }
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe {
             transport::write_out(
                 out,
@@ -647,6 +689,8 @@ unsafe extern "C" fn create_bootstrap(
 }
 
 unsafe extern "C" fn release_plugin(state: *mut c_void) {
+    // SAFETY: the pointer came from `Box::into_raw` when this side handed out the state, and
+    // the ABI calls release exactly once.
     transport::drop_boundary(|| unsafe { drop(Box::from_raw(state.cast::<Arc<PluginState>>())) });
 }
 struct FactoryState {
@@ -707,6 +751,8 @@ unsafe extern "C" fn get_factory(
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let plugin = unsafe { state_ref::<Arc<PluginState>>(state)? };
         if index as usize >= plugin.definition.factories.len() {
             return Err(Failure::new(
@@ -714,6 +760,8 @@ unsafe extern "C" fn get_factory(
                 "unknown factory index",
             ));
         }
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe {
             transport::write_out(
                 out,
@@ -731,8 +779,12 @@ unsafe extern "C" fn get_factory(
 }
 unsafe extern "C" fn validate_record(state: *mut c_void, input: BorrowedBytes) -> Status {
     transport::status_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let plugin = unsafe { state_ref::<Arc<PluginState>>(state)? };
         let request: wire::RecordValidation =
+            // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+            // `borrowed_bytes` enforces the size bound.
             wire::decode(unsafe { transport::borrowed_bytes(input, abi::MAX_MESSAGE_BYTES)? })
                 .map_err(Failure::from)?;
         let schema = plugin
@@ -781,7 +833,11 @@ static FACTORY_VTABLE: abi::FactoryVtable = abi::FactoryVtable {
 };
 unsafe extern "C" fn describe_component(raw: *mut c_void, input: BorrowedBytes) -> Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state_ref::<FactoryState>(raw)? };
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let bytes = unsafe { transport::borrowed_bytes(input, abi::MAX_METADATA_BYTES)? };
         let request: crate::wire::DescribeRequest = serde_json::from_slice(bytes)
             .map_err(|error| Failure::protocol(format!("invalid describe request: {error}")))?;
@@ -801,6 +857,8 @@ unsafe extern "C" fn describe_component(raw: *mut c_void, input: BorrowedBytes) 
     })
 }
 unsafe extern "C" fn release_factory(state: *mut c_void) {
+    // SAFETY: the pointer came from `Box::into_raw` when this side handed out the state, and
+    // the ABI calls release exactly once.
     transport::drop_boundary(|| unsafe { drop(Box::from_raw(state.cast::<FactoryState>())) });
 }
 
@@ -912,13 +970,19 @@ unsafe extern "C" fn create_component(
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state_ref::<FactoryState>(state)? };
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
         let bindings = *unsafe { transport::checked_table(bindings)? };
         if bindings.delivery_reaction > 1 {
             return Err(Failure::protocol("invalid service bindings"));
         }
         let metadata = &state.plugin.definition.metadata.factories[state.index];
         let (request, execution_scope, contextual) = crate::telemetry_transport::decode_creation(
+            // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+            // `borrowed_bytes` enforces the size bound.
             unsafe { transport::borrowed_bytes(input, abi::MAX_MESSAGE_BYTES)? },
             metadata,
         )
@@ -938,11 +1002,15 @@ unsafe extern "C" fn create_component(
             let delivery_reaction_mode = declared.delivery_reaction;
             let services = ServiceBindings {
                 source_progress: (!bindings.source_progress.is_null())
+                    // SAFETY: the other side supplied this pointer for the binding, and the ABI
+                    // requires it to obey that table's contract (the callee's `# Safety`).
                     .then(|| unsafe {
                         crate::HostSourceProgress::from_borrowed(bindings.source_progress)
                     })
                     .transpose()?,
                 admission: (!bindings.admission.is_null())
+                    // SAFETY: the other side supplied this pointer for the binding, and the ABI
+                    // requires it to obey that table's contract (the callee's `# Safety`).
                     .then(|| unsafe {
                         crate::HostAdmission::from_borrowed(
                             bindings.admission,
@@ -952,19 +1020,27 @@ unsafe extern "C" fn create_component(
                     })
                     .transpose()?,
                 output_snapshots: (!bindings.output_snapshots.is_null())
+                    // SAFETY: the other side supplied this pointer for the binding, and the ABI
+                    // requires it to obey that table's contract (the callee's `# Safety`).
                     .then(|| unsafe {
                         crate::HostOutputSnapshots::from_borrowed(bindings.output_snapshots)
                     })
                     .transpose()?,
                 processing: (!bindings.processing.is_null())
+                    // SAFETY: the other side supplied this pointer for the binding, and the ABI
+                    // requires it to obey that table's contract (the callee's `# Safety`).
                     .then(|| unsafe { crate::HostProcessing::from_borrowed(bindings.processing) })
                     .transpose()?,
                 credentials: (!bindings.credentials.is_null())
+                    // SAFETY: the other side supplied this pointer for the binding, and the ABI
+                    // requires it to obey that table's contract (the callee's `# Safety`).
                     .then(|| unsafe {
                         crate::identity::CredentialService::from_borrowed(bindings.credentials)
                     })
                     .transpose()?,
                 state: (!bindings.state.is_null())
+                    // SAFETY: the other side supplied this pointer for the binding, and the ABI
+                    // requires it to obey that table's contract (the callee's `# Safety`).
                     .then(|| unsafe { crate::ComponentStateService::from_borrowed(bindings.state) })
                     .transpose()?,
             };
@@ -996,6 +1072,8 @@ unsafe extern "C" fn create_component(
                     declared.bootstrap_coordination,
                     "factory does not declare source/bootstrap coordination"
                 );
+                // SAFETY: the arguments are the ones the ABI passed to this callback, so the
+                // callee's `# Safety` contract is this callback's own.
                 Some(unsafe {
                     bootstrap_coordination::source_lease(bindings.coordinator, state, &request)?
                 })
@@ -1123,12 +1201,12 @@ unsafe extern "C" fn create_component(
                     .ports
                     .iter()
                     .find(|p| p.direction() == PortDirection::Input)
-                    .expect("validated");
+                    .ok_or_else(|| anyhow::anyhow!("transactional component has no input port"))?;
                 let output = metadata
                     .ports
                     .iter()
                     .find(|p| p.direction() == PortDirection::Output)
-                    .expect("validated");
+                    .ok_or_else(|| anyhow::anyhow!("transactional component has no output port"))?;
                 anyhow::ensure!(
                     step.transaction_input_schema().descriptor() == input.schema()
                         && step.transaction_output_schema().descriptor() == output.schema(),
@@ -1223,6 +1301,8 @@ unsafe extern "C" fn create_component(
             }))
         };
         let instance = execution_scope.in_scope(create).map_err(Failure::from)?;
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe {
             transport::write_out(
                 out,
@@ -1245,6 +1325,8 @@ static COMPONENT_VTABLE: abi::ComponentVtable = abi::ComponentVtable {
 };
 unsafe extern "C" fn release_component(state: *mut c_void) {
     transport::drop_boundary(|| {
+        // SAFETY: the pointer came from `Box::into_raw` when this side handed out the state,
+        // and the ABI calls release exactly once.
         let instance = unsafe { Box::from_raw(state.cast::<Arc<Instance>>()) };
         // Release fences borrowed capabilities but cannot run or acknowledge
         // asynchronous disposal. The owner must have awaited DISPOSE first.
@@ -1262,6 +1344,8 @@ unsafe extern "C" fn release_component(state: *mut c_void) {
 }
 unsafe extern "C" fn inspect_component(state: *mut c_void) -> Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let instance = unsafe { state_ref::<Arc<Instance>>(state)? };
         let mut metadata = instance.metadata.clone();
         if let Some(reads) = &instance.output_reads {
@@ -1274,6 +1358,8 @@ unsafe extern "C" fn inspect_component(state: *mut c_void) -> Reply {
 }
 unsafe extern "C" fn inspect_recovery(state: *mut c_void) -> Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let instance = unsafe { state_ref::<Arc<Instance>>(state)? };
         let recovery = instance.recovery.as_ref().ok_or_else(|| {
             Failure::new(abi::status::UNSUPPORTED, "source progress is not bound")
@@ -1283,6 +1369,8 @@ unsafe extern "C" fn inspect_recovery(state: *mut c_void) -> Reply {
 }
 unsafe extern "C" fn inspect_position_policy(state: *mut c_void) -> Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let instance = unsafe { state_ref::<Arc<Instance>>(state)? };
         crate::input_position::encode(&crate::input_position::PositionPolicyDeclaration {
             position_policy: instance.input_position_policy.is_some(),
@@ -1296,16 +1384,22 @@ unsafe extern "C" fn input_position_policy(
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let instance = unsafe { state_ref::<Arc<Instance>>(state)? };
         let policy = instance.input_position_policy.as_ref().map_or_else(
             abi::position_policy::InputPositionPolicy::null,
             crate::input_position::ExportedInputPositionPolicy::table,
         );
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, policy) }
     })
 }
 unsafe extern "C" fn configuration(state: *mut c_void) -> Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let instance = unsafe { state_ref::<Arc<Instance>>(state)? };
         if instance.damaged.is_damaged() {
             return Err(Failure::panicked());
@@ -1347,6 +1441,8 @@ unsafe extern "C" fn configuration(state: *mut c_void) -> Reply {
 }
 unsafe extern "C" fn bind_control(state: *mut c_void, control: *const abi::Control) -> Status {
     transport::status_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let instance = unsafe { state_ref::<Arc<Instance>>(state)? };
         if !instance.factory.capabilities.control {
             return Err(Failure::new(
@@ -1357,6 +1453,8 @@ unsafe extern "C" fn bind_control(state: *mut c_void, control: *const abi::Contr
         if instance.administration.state()?.retiring {
             return Err(Failure::closed());
         }
+        // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's
+        // `# Safety` contract is this callback's own.
         unsafe { instance.control.bind(control) }
     })
 }
@@ -1378,11 +1476,15 @@ unsafe extern "C" fn begin(
     transaction: *const abi::Transaction,
     out: *mut abi::OperationHandle,
 ) -> Status {
+    // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's `#
+    // Safety` contract is this callback's own.
     unsafe { begin_operation(state, code, input, transaction, out, None) }
 }
 
 unsafe extern "C" fn supports_query_factory(state: *mut c_void, out: *mut u32) -> Status {
     transport::status_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state_ref::<FactoryState>(state)? };
         let factory = state
             .plugin
@@ -1400,6 +1502,8 @@ unsafe extern "C" fn supports_query_factory(state: *mut c_void, out: *mut u32) -
                 "query instrumentation requires a semantic query transformer",
             ));
         }
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, u32::from(supported)) }
     })
 }
@@ -1414,14 +1518,20 @@ unsafe extern "C" fn begin_timing(
 ) -> Status {
     transport::status_boundary(|| {
         let client =
+            // SAFETY: the other side supplied this pointer for the binding, and the ABI
+            // requires it to obey that table's contract (the callee's `# Safety`).
             unsafe { crate::timing_transport::Client::new(host) }.map_err(Failure::from)?;
         let request = crate::timing_transport::decode_request(
+            // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+            // `borrowed_bytes` enforces the size bound.
             unsafe { transport::borrowed_bytes(input, abi::MAX_MESSAGE_BYTES)? },
             client.as_ref(),
         )
         .map_err(Failure::from)?;
         crate::telemetry::ExecutionScope::capture()
             .with_timing_transport(Some(client))
+            // SAFETY: the arguments are the ones the ABI passed to this callback, so the
+            // callee's `# Safety` contract is this callback's own.
             .in_scope(|| unsafe {
                 transport::take_status(begin_operation(
                     state,
@@ -1443,10 +1553,14 @@ unsafe extern "C" fn begin_context(
     out: *mut abi::OperationHandle,
 ) -> Status {
     transport::status_boundary(|| {
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let request = crate::telemetry_transport::decode_request(unsafe {
             transport::borrowed_bytes(input, abi::MAX_MESSAGE_BYTES)?
         })
         .map_err(|error| Failure::protocol(error.to_string()))?;
+        // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's
+        // `# Safety` contract is this callback's own.
         unsafe {
             transport::take_status(begin_operation(
                 state,
@@ -1470,7 +1584,11 @@ unsafe fn begin_operation(
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let instance = unsafe { state_ref::<Arc<Instance>>(state)? }.clone();
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let input = unsafe { copy_input(input)? };
         if (code == abi::operation::TRANSACT) == transaction.is_null() {
             return Err(Failure::protocol(
@@ -1485,9 +1603,13 @@ unsafe fn begin_operation(
         let transaction = if transaction.is_null() {
             None
         } else {
+            // SAFETY: the other side supplied this pointer for the binding, and the ABI
+            // requires it to obey that table's contract (the callee's `# Safety`).
             Some(unsafe { RetainedTransaction::new(transaction)? })
         };
         let operation = start_contextual_operation(instance, code, input, transaction, contexts)?;
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, operation) }
     })
 }
@@ -1655,7 +1777,7 @@ fn start_contextual_operation(
                 let consumer = instance
                     .delivery_reaction
                     .as_ref()
-                    .expect("checked delivery reaction");
+                    .context("checked delivery reaction")?;
                 consumer
                     .run(execute_guarded(
                         instance.clone(),
@@ -1699,6 +1821,8 @@ struct Call {
 }
 
 impl Call {
+    // INVARIANT: lifecycle operation has a context
+    #[allow(clippy::expect_used)]
     fn scope(&self) -> crate::lifecycle::OperationScope {
         self.context
             .as_ref()
@@ -1780,6 +1904,8 @@ async fn execute(
     crate::telemetry_transport::encode_reply(payload, &output_contexts, contextual)
 }
 
+// INVARIANT: validated role
+#[allow(clippy::unreachable)]
 async fn execute_payload(
     instance: Arc<Instance>,
     call: Call,
@@ -1816,7 +1942,7 @@ async fn execute_payload(
         instance
             .control_handler
             .as_ref()
-            .expect("validated")
+            .ok_or_else(|| anyhow::anyhow!("component has no control interface"))?
             .on_message(wire::decode(input)?, instance.control.clone())
             .await?;
         return Ok(Vec::new());
@@ -1826,13 +1952,18 @@ async fn execute_payload(
         let retained = instance
             .reread_check
             .as_ref()
-            .expect("validated")
+            .ok_or_else(|| anyhow::anyhow!("component has no re-read check"))?
             .can_reread(&after)
             .await?;
         return wire::encode(&retained);
     }
     if code == WAKE_WAIT {
-        instance.wakeup.as_ref().expect("validated").wait().await?;
+        instance
+            .wakeup
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("component has no wake-up source"))?
+            .wait()
+            .await?;
         return Ok(Vec::new());
     }
     if code == WAKE_PENDING {
@@ -1840,7 +1971,7 @@ async fn execute_payload(
             &instance
                 .wakeup
                 .as_ref()
-                .expect("validated")
+                .ok_or_else(|| anyhow::anyhow!("component has no wake-up source"))?
                 .has_pending()
                 .await?,
         );
@@ -1981,7 +2112,7 @@ async fn execute_payload(
                     .context
                     .as_ref()
                     .and_then(|context| context.stop_mode)
-                    .expect("validated stop mode");
+                    .context("validated stop mode")?;
                 let context = crate::lifecycle::StopContext::new(scope.clone(), mode);
                 run_hook(&scope, component.base_mut().stop(&context)).await?;
                 instance.administration.state()?.stop_hook_complete = true;
@@ -2008,7 +2139,7 @@ async fn execute_payload(
                 .context
                 .as_ref()
                 .and_then(|context| context.dispose)
-                .expect("validated dispose request");
+                .context("validated dispose request")?;
             let credentials = call
                 .context
                 .as_ref()
@@ -2371,7 +2502,9 @@ async fn execute_payload(
             );
             let context = HostTransactionContext::new(
                 instance.metadata.descriptor.id(),
-                transaction.as_ref().expect("validated"),
+                transaction
+                    .as_ref()
+                    .ok_or_else(|| anyhow::anyhow!("transactional step has no transaction"))?,
                 &instance.codec,
             );
             let output = step.transform_in_transaction(input, &context).await?;

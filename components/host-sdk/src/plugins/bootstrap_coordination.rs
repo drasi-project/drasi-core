@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::{loader::PluginOwner, progress::ProgressBinding};
+use anyhow::Context as _;
 use async_trait::async_trait;
 use drasi_contracts::sync::MutexExt;
 use drasi_lib::graph::{ComponentId, OutputCatalogue, QuerySourceProgress, ResourceCleanup};
@@ -134,7 +135,10 @@ pub struct PluginSourceBootstrapResource {
     _telemetry: Option<super::telemetry::PluginTelemetryBinding>,
 }
 
+// SAFETY: `raw` is the plugin's coordinator handle, whose callbacks the ABI requires to be
+// thread-safe, and `_plugin` keeps the library loaded; the other fields are thread-safe.
 unsafe impl Send for PluginSourceBootstrapResource {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for PluginSourceBootstrapResource {}
 
 struct CoordinatorReleaseGuard {
@@ -144,6 +148,8 @@ struct CoordinatorReleaseGuard {
 
 impl CoordinatorReleaseGuard {
     unsafe fn new(raw: BootstrapCoordinatorHandle) -> anyhow::Result<Self> {
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
         let table = unsafe { checked_table(raw.vtable)? };
         anyhow::ensure!(!raw.state.is_null(), "null bootstrap coordinator state");
         let release = table
@@ -155,6 +161,8 @@ impl CoordinatorReleaseGuard {
         })
     }
 
+    // INVARIANT: owned coordinator
+    #[allow(clippy::expect_used)]
     fn into_raw(mut self) -> BootstrapCoordinatorHandle {
         self.raw.take().expect("owned coordinator")
     }
@@ -163,6 +171,8 @@ impl CoordinatorReleaseGuard {
 impl Drop for CoordinatorReleaseGuard {
     fn drop(&mut self) {
         if let Some(raw) = self.raw.take() {
+            // SAFETY: the callback table was validated when it was bound and its context stays
+            // retained until release; the call follows the callback's ABI contract.
             unsafe { (self.release)(raw.state) };
         }
     }
@@ -171,6 +181,8 @@ impl Drop for CoordinatorReleaseGuard {
 unsafe fn coordinator_table(
     raw: BootstrapCoordinatorHandle,
 ) -> anyhow::Result<BootstrapCoordinatorVtable> {
+    // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+    // unaligned pointers and reads only the header until it matches.
     let table = *unsafe { checked_table(raw.vtable)? };
     anyhow::ensure!(
         !raw.state.is_null()
@@ -211,8 +223,12 @@ impl PluginSourceBootstrapResource {
         );
         let mut raw = BootstrapCoordinatorHandle::null();
         super::telemetry::scope(telemetry.as_ref(), || {
+            // SAFETY: the callback table was validated when it was bound and its context stays
+            // retained until release; the call follows the callback's ABI contract.
             bindings.with_table(|table| unsafe {
-                take_status(extension.create.expect("validated")(
+                take_status(extension.create.context(
+                    "plugin callback table lacks an entry it was validated to have",
+                )?(
                     factory_state,
                     abi::BorrowedBytes::new(&bytes),
                     table,
@@ -221,13 +237,17 @@ impl PluginSourceBootstrapResource {
             })?;
             Ok(())
         })?;
-        // A valid release callback owns even an otherwise incomplete handle.
+        // SAFETY: A valid release callback owns even an otherwise incomplete handle.
         // Install it before validating the rest of the producer's table.
         let owner = unsafe { CoordinatorReleaseGuard::new(raw)? };
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
         let table = unsafe { coordinator_table(raw)? };
-        // An early return drops the guard, which releases the handle.
+        // SAFETY: An early return drops the guard, which releases the handle.
         let described: CoordinatorDescription = bootstrap::decode(&unsafe {
-            take_reply(table.describe.expect("validated")(raw.state))?
+            take_reply(table.describe.context(
+                "plugin callback table lacks an entry it was validated to have",
+            )?(raw.state))?
         })?;
         let resource = Arc::new(Self {
             request,
@@ -251,7 +271,7 @@ impl PluginSourceBootstrapResource {
     }
 
     fn validate_scope(&self, scope: Option<&Scope>) -> anyhow::Result<()> {
-        let expected = self.request.scope.as_ref().expect("validated scope");
+        let expected = self.request.scope.as_ref().context("validated scope")?;
         anyhow::ensure!(
             scope.is_some_and(|scope| scope.instance_id == expected.instance_id
                 && scope.graph_id == expected.graph_id),
@@ -380,8 +400,12 @@ impl PluginSourceBootstrapResource {
         anyhow::ensure!(!lifecycle.retiring, "source bootstrap resource is retired");
         let mut raw = abi::bootstrap::BootstrapHandle::null();
         let progress = progress.table();
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         unsafe {
-            take_status((*self.raw.vtable).open.expect("validated")(
+            take_status((*self.raw.vtable).open.context(
+                "plugin callback table lacks an entry it was validated to have",
+            )?(
                 self.raw.state,
                 abi::BorrowedBytes::new(open),
                 &progress,
@@ -409,21 +433,24 @@ impl ResourceCleanup for PluginSourceBootstrapResource {
         if pending.is_none() {
             let mut raw = abi::OperationHandle::null();
             super::telemetry::scope(self._telemetry.as_ref(), || {
+                // SAFETY: the table was checked when the handle was adopted and stays valid
+                // while the handle is owned.
                 unsafe {
-                    take_status((*self.raw.vtable).stop.expect("validated")(
-                        self.raw.state,
-                        &mut raw,
-                    ))?;
+                    take_status((*self.raw.vtable).stop.context(
+                        "plugin callback table lacks an entry it was validated to have",
+                    )?(self.raw.state, &mut raw))?;
                 }
                 Ok(())
             })?;
+            // SAFETY: a successful request returned this operation handle, and this side owns
+            // it.
             unsafe {
                 *pending = Some(OperationFuture::new(raw)?);
             }
         }
         // Poll in place: dropping this await leaves the accepted operation and
         // every progress binding in the resource for the next cleanup attempt.
-        let result = pending.as_mut().expect("accepted stop").await;
+        let result = pending.as_mut().context("accepted stop")?.await;
         *pending = None;
         anyhow::ensure!(
             result?.is_empty(),
@@ -437,7 +464,12 @@ impl ResourceCleanup for PluginSourceBootstrapResource {
 }
 
 impl Drop for PluginSourceBootstrapResource {
+    // INVARIANT: the plugin's callback table was validated to have this entry when it
+    // was bound, and `Drop` cannot return an error.
+    #[allow(clippy::expect_used)]
     fn drop(&mut self) {
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         unsafe { (*self.raw.vtable).release.expect("validated")(self.raw.state) };
     }
 }
@@ -483,20 +515,28 @@ unsafe fn binding<'a>(context: *mut c_void) -> Result<&'a QueryBinding, Failure>
     if context.is_null() {
         return Err(Failure::protocol("null source bootstrap binding"));
     }
+    // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps it
+    // alive until the release callback, and null is refused.
     Ok(unsafe { &*context.cast::<QueryBinding>() })
 }
 unsafe extern "C" fn retain(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe {
         Arc::increment_strong_count(context.cast::<QueryBinding>())
     });
 }
 unsafe extern "C" fn release(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe {
         Arc::decrement_strong_count(context.cast::<QueryBinding>())
     });
 }
 unsafe extern "C" fn describe(context: *mut c_void) -> abi::Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let binding = unsafe { binding(context)? };
         if binding.revoked.load(Ordering::Acquire) {
             return Err(Failure::closed());
@@ -520,6 +560,8 @@ unsafe extern "C" fn open(
         if out.is_null() {
             return Err(Failure::protocol("null paired bootstrap output"));
         }
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let binding = unsafe { binding(context)? };
         if binding.revoked.load(Ordering::Acquire) {
             return Err(Failure::closed());
@@ -533,6 +575,8 @@ unsafe extern "C" fn open(
             .coordinator
             .open(&binding.open, &binding.progress)
             .map_err(Failure::from)?;
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, raw) }
     })
 }
@@ -599,7 +643,7 @@ impl PluginSourceBootstrapResource {
         self: &Arc<Self>,
         graph: Option<OutputCatalogue>,
     ) -> anyhow::Result<SourceCoordinatorRegistration> {
-        let scope = self.request.scope.as_ref().expect("validated scope");
+        let scope = self.request.scope.as_ref().context("validated scope")?;
         let key = (
             scope.instance_id.clone(),
             scope.graph_id.clone(),

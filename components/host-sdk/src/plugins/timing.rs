@@ -54,9 +54,13 @@ impl HostBridge {
 }
 
 unsafe extern "C" fn retain(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     unsafe { Arc::increment_strong_count(context.cast::<HostBridge>()) };
 }
 unsafe extern "C" fn release(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     unsafe { Arc::decrement_strong_count(context.cast::<HostBridge>()) };
 }
 fn token(token: TimingToken) -> HandledBranchToken {
@@ -80,9 +84,12 @@ unsafe extern "C" fn acquire(
     if context.is_null() || output.is_null() {
         return abi::status::PROTOCOL;
     }
+    // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps it
+    // alive until the release callback, and null is refused.
     let bridge = unsafe { &*context.cast::<HostBridge>() };
     match bridge.active(|| bridge.resolver.retain_token(token(input))) {
         Ok(token) => {
+            // SAFETY: `output` is the non-null output slot passed for this call.
             unsafe {
                 output.write(TimingToken {
                     owner: token.owner,
@@ -101,6 +108,8 @@ unsafe extern "C" fn release_token(context: *mut c_void, input: TimingToken) -> 
     if context.is_null() {
         return abi::status::PROTOCOL;
     }
+    // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps it
+    // alive until the release callback, and null is refused.
     let bridge = unsafe { &*context.cast::<HostBridge>() };
     match bridge.resolver.release_token(token(input)) {
         Ok(()) => abi::status::OK,

@@ -5,6 +5,7 @@ use super::{
     loader::PluginOwner,
     proxy::{BoundPositionPolicy, BoundProgress, PluginComponentProxy, SourceBindings},
 };
+use anyhow::Context as _;
 use async_trait::async_trait;
 use drasi_lib::graph::*;
 use drasi_plugin_abi as abi;
@@ -15,6 +16,8 @@ use drasi_plugin_sdk::{
 };
 use std::{collections::BTreeMap, sync::Arc};
 
+// INVARIANT: a validated configuration schema compiles
+#[allow(clippy::expect_used)]
 /// The graph's view of a published plugin schema. A field with nested members or
 /// items carries its whole structure as its constraint, so the graph checks
 /// nested values and refuses literals at nested secret (`writeOnly`)
@@ -95,7 +98,10 @@ pub struct PluginComponentFactory {
     schemas: Vec<Arc<Schema>>,
     extensions: FactoryExtensions,
 }
+// SAFETY: `raw` and the telemetry table are plugin handles whose callbacks the ABI requires to
+// be thread-safe, and `_plugin` keeps the library loaded; the other fields are thread-safe.
 unsafe impl Send for PluginComponentFactory {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for PluginComponentFactory {}
 
 /// The validated extension tables a factory's declared services use. Each is
@@ -186,6 +192,8 @@ impl PluginComponentFactory {
         schemas: Vec<Arc<Schema>>,
         extensions: FactoryExtensions,
     ) -> anyhow::Result<Self> {
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
         let table = unsafe { checked_table(raw.vtable)? };
         anyhow::ensure!(
             !raw.state.is_null()
@@ -315,11 +323,12 @@ impl PluginComponentFactory {
             return Ok(self);
         }
         let mut supported = u32::MAX;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe {
-            take_status(table.supports_query_factory.expect("validated")(
-                self.raw.state,
-                &mut supported,
-            ))?
+            take_status(table.supports_query_factory.context(
+                "plugin callback table lacks an entry it was validated to have",
+            )?(self.raw.state, &mut supported))?
         };
         anyhow::ensure!(supported <= 1, "invalid query instrumentation capability");
         if supported == 1 {
@@ -374,11 +383,15 @@ impl PluginComponentFactory {
             payload.len() <= abi::MAX_MESSAGE_BYTES,
             "update request exceeds size limit"
         );
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
         let table = unsafe { checked_table(self.raw.vtable)? };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         let response = unsafe {
             drasi_plugin_sdk::__host::transport::take_reply(table
                 .assess
-                .expect("validated factory assessment")(
+                .context("validated factory assessment")?(
                 self.raw.state,
                 abi::BorrowedBytes::new(&payload),
             ))?
@@ -392,7 +405,7 @@ impl PluginComponentFactory {
             Assessment::Unsupported { reason } => {
                 anyhow::bail!("factory reports the update as unsupported: {reason}")
             }
-            supported => supported.plan().expect("supported assessment"),
+            supported => supported.plan().context("supported assessment")?,
         };
         anyhow::ensure!(
             self.metadata.capabilities.update_modes.contains(&plan.mode),
@@ -538,11 +551,15 @@ impl PluginComponentFactory {
             payload.len() <= abi::MAX_METADATA_BYTES,
             "describe request exceeds size limit"
         );
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
         let table = unsafe { checked_table(self.raw.vtable)? };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         let response = unsafe {
             drasi_plugin_sdk::__host::transport::take_reply(table
                 .describe
-                .expect("validated factory describer")(
+                .context("validated factory describer")?(
                 self.raw.state,
                 abi::BorrowedBytes::new(&payload),
             ))?
@@ -646,11 +663,15 @@ impl PluginComponentFactory {
         let extension = self
             .extensions
             .delivery_reaction
-            .expect("declared delivery-reaction extension");
+            .context("declared delivery-reaction extension")?;
         bindings.delivery_reaction = true;
         let component = self.construct(request, bindings)?;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         let response = unsafe {
-            drasi_plugin_sdk::__host::transport::take_reply(extension.inspect.expect("validated")(
+            drasi_plugin_sdk::__host::transport::take_reply(extension
+                .inspect
+                .context("plugin callback table lacks an entry it was validated to have")?(
                 component.inner.state(),
             ))?
         };
@@ -845,7 +866,7 @@ impl PluginComponentFactory {
         let descriptor = self.metadata.descriptor_for(id, &configuration)?;
         let configuration = configuration
             .as_object()
-            .expect("validated object")
+            .context("validated object")?
             .iter()
             .map(|(name, value)| {
                 (
@@ -865,6 +886,8 @@ impl PluginComponentFactory {
         })
     }
 
+    // INVARIANT: declared
+    #[allow(clippy::expect_used)]
     /// The single construction path: every bound service goes to the plugin
     /// together through its one create entry. Only undeclared and missing
     /// required services are refused; declared services combine freely
@@ -993,13 +1016,15 @@ impl PluginComponentFactory {
         let activation_identity = identity
             .filter(|_| services.activation_credentials)
             .map(|resource| -> anyhow::Result<_> {
-                let extension = self.extensions.activation_credentials.expect("declared");
+                let extension = self.extensions.activation_credentials.context("declared")?;
                 request.activation_credentials_bound = true;
                 let request_bytes = wire::encode(&request)?;
+                // SAFETY: the callback table was validated when it was bound and its context
+                // stays retained until release; the call follows the callback's ABI contract.
                 let response = unsafe {
-                    drasi_plugin_sdk::__host::transport::take_reply(extension
-                        .context
-                        .expect("validated")(
+                    drasi_plugin_sdk::__host::transport::take_reply(extension.context.context(
+                        "plugin callback table lacks an entry it was validated to have",
+                    )?(
                         self.raw.state,
                         abi::BorrowedBytes::new(&request_bytes),
                     ))?
@@ -1030,6 +1055,8 @@ impl PluginComponentFactory {
             );
             bytes
         };
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         let table = unsafe { &*self.raw.vtable };
         let mut component = abi::ComponentHandle::null();
         let output_snapshots = output_snapshots.map(|service| {
@@ -1073,8 +1100,12 @@ impl PluginComponentFactory {
                     delivery_reaction: u32::from(delivery_reaction),
                     ..abi::services::ServiceBindings::none()
                 };
+                // SAFETY: the callback table was validated when it was bound and its context
+                // stays retained until release; the call follows the callback's ABI contract.
                 unsafe {
-                    take_status(table.create.expect("validated")(
+                    take_status(table.create.context(
+                        "plugin callback table lacks an entry it was validated to have",
+                    )?(
                         self.raw.state,
                         abi::BorrowedBytes::new(&bytes),
                         &services,
@@ -1116,6 +1147,8 @@ impl PluginComponentFactory {
             }
             Ok(())
         })?;
+        // SAFETY: the other side supplied this pointer for the binding, and the ABI requires it
+        // to obey that table's contract (the callee's `# Safety`).
         let component = unsafe {
             PluginComponentProxy::new(
                 component,
@@ -1165,7 +1198,12 @@ impl PluginComponentFactory {
     }
 }
 impl Drop for PluginComponentFactory {
+    // INVARIANT: the plugin's callback table was validated to have this entry when it
+    // was bound, and `Drop` cannot return an error.
+    #[allow(clippy::expect_used)]
     fn drop(&mut self) {
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         unsafe { (*self.raw.vtable).release.expect("validated")(self.raw.state) };
     }
 }

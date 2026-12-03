@@ -29,6 +29,8 @@ pub(super) fn cleanup_order<'a>(
     dependency_order(specifications, dependencies, true)
 }
 
+// INVARIANT: declared resource; declared dependent
+#[allow(clippy::expect_used)]
 fn dependency_order<'a>(
     specifications: impl IntoIterator<Item = &'a ResourceSpecification>,
     dependencies: &BTreeMap<ResourceId, BTreeMap<ResourceId, ResourceRole>>,

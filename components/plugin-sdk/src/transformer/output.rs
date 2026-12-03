@@ -127,6 +127,8 @@ pub fn restore_row(key: u64, payload: Bytes) -> Result<Record> {
     Ok(record)
 }
 
+// INVARIANT: key came from one of the two views
+#[allow(clippy::unreachable)]
 /// The keyed difference from `old` to `new` as graph changes, or `None` when
 /// they are equal.
 pub fn difference(
@@ -180,6 +182,8 @@ pub struct OutputState {
 }
 
 impl OutputState {
+    // INVARIANT: nonzero lease capacity
+    #[allow(clippy::expect_used)]
     fn new(dataset: Arc<str>, capacity: NonZeroUsize) -> Self {
         Self {
             dataset,
@@ -192,10 +196,12 @@ impl OutputState {
             generation: 0,
             producer: None,
             follow: OutputFollowHub::new(
-                NonZeroUsize::new(64).expect("nonzero lease capacity"),
+                const { NonZeroUsize::new(64).expect("nonzero lease capacity") },
                 OutputFollowLimits {
                     max_envelopes: capacity,
-                    max_bytes: NonZeroUsize::new(16 * 1024 * 1024).expect("nonzero byte capacity"),
+                    max_bytes: const {
+                        NonZeroUsize::new(16 * 1024 * 1024).expect("nonzero byte capacity")
+                    },
                     lifetime: std::time::Duration::from_secs(300),
                 },
             )

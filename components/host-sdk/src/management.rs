@@ -202,8 +202,9 @@ impl SharedQosConfig {
             self.definition.clone(),
             group,
             specification.id.as_str(),
-            factories
-                .envelope_codec(NonZeroUsize::new(64 * 1024 * 1024).expect("constant size"))?,
+            factories.envelope_codec(
+                const { NonZeroUsize::new(64 * 1024 * 1024).expect("constant size") },
+            )?,
             replay,
         )
         .await?
@@ -759,6 +760,11 @@ impl ManagementResourceResolver for HostManagementResources {
         .await
     }
 
+    // INVARIANT: graph-owned indexes resolved separately; provider recipes resolved separately;
+    // shared QoS resolved with dependencies; consumer resolved with dependencies; time merge
+    // storage resolved with dependencies; output snapshots resolved separately; source progress
+    // resolved with dependencies
+    #[allow(clippy::unreachable)]
     async fn resolve_with_dependencies(
         &self,
         instance: &str,
@@ -969,7 +975,7 @@ impl ManagementResourceResolver for HostManagementResources {
                         definition,
                         indexes,
                         self.factories.envelope_codec(
-                            NonZeroUsize::new(64 * 1024 * 1024).expect("constant size"),
+                            const { NonZeroUsize::new(64 * 1024 * 1024).expect("constant size") },
                         )?,
                         specification.id.as_str(),
                         recovery,
@@ -1017,7 +1023,7 @@ mod tests {
         )?;
         let definition = QosChannelDefinition {
             stream: StreamId::try_new("source/out")?,
-            capacity: NonZeroUsize::new(4).expect("capacity"),
+            capacity: const { NonZeroUsize::new(4).expect("capacity") },
             durable: false,
             retention: RetentionPolicy::Backpressure,
         };
@@ -1114,7 +1120,7 @@ mod tests {
             json!({"kind":"sharedStorage","provider":"disk","component":query.as_str()});
         let definition = QosChannelDefinition {
             stream: StreamId::try_new("query/out")?,
-            capacity: NonZeroUsize::new(4).expect("capacity"),
+            capacity: const { NonZeroUsize::new(4).expect("capacity") },
             durable: true,
             retention: RetentionPolicy::Backpressure,
         };
@@ -1225,10 +1231,10 @@ mod tests {
             assert!(serde_json::from_value::<QosRecoveryConfig>(forged).is_err());
         }
         let mut oversized = options;
-        oversized.max_producers = NonZeroUsize::new(1025).expect("invalid bound");
+        oversized.max_producers = const { NonZeroUsize::new(1025).expect("invalid bound") };
         let definition = QosChannelDefinition {
             stream: StreamId::try_new("source/out")?,
-            capacity: NonZeroUsize::new(4).expect("capacity"),
+            capacity: const { NonZeroUsize::new(4).expect("capacity") },
             durable: true,
             retention: RetentionPolicy::Backpressure,
         };
@@ -1276,7 +1282,7 @@ mod tests {
         };
         let definition = QosChannelDefinition {
             stream: StreamId::try_new("source/out")?,
-            capacity: NonZeroUsize::new(4).expect("capacity"),
+            capacity: const { NonZeroUsize::new(4).expect("capacity") },
             durable: true,
             retention: RetentionPolicy::Backpressure,
         };

@@ -160,6 +160,8 @@ fn settings(configuration: &Value) -> anyhow::Result<Settings> {
 
 #[async_trait]
 impl IndexProviderFactory for RocksDbIndexesFactory {
+    // INVARIANT: valid RocksDB index provider identity
+    #[allow(clippy::expect_used)]
     fn metadata(&self) -> ProviderFactoryMetadata {
         ProviderFactoryMetadata::new(
             ImplementationIdentity::try_new(ROCKSDB_INDEXES, "1")

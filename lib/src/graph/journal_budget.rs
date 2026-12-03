@@ -64,6 +64,8 @@ impl JournalBudget {
         Ok(JournalAppend { remove, size, used })
     }
 
+    // INVARIANT: nonempty journal accounting
+    #[allow(clippy::expect_used)]
     pub fn retain_last(&mut self, count: usize) {
         while self.sizes.len() > count {
             self.used -= self.sizes.pop_front().expect("nonempty journal accounting");

@@ -88,6 +88,8 @@ impl QueryOutputState {
         })
     }
 
+    // INVARIANT: nonzero lease capacity
+    #[allow(clippy::expect_used)]
     pub fn new(capacity: NonZeroUsize, projector: ResultNodeProjector) -> Self {
         Self {
             projector,
@@ -101,10 +103,12 @@ impl QueryOutputState {
             identity: None,
             producer: None,
             follow: OutputFollowHub::new(
-                NonZeroUsize::new(64).expect("nonzero lease capacity"),
+                const { NonZeroUsize::new(64).expect("nonzero lease capacity") },
                 OutputFollowLimits {
                     max_envelopes: capacity,
-                    max_bytes: NonZeroUsize::new(16 * 1024 * 1024).expect("nonzero byte capacity"),
+                    max_bytes: const {
+                        NonZeroUsize::new(16 * 1024 * 1024).expect("nonzero byte capacity")
+                    },
                     lifetime: std::time::Duration::from_secs(300),
                 },
             )

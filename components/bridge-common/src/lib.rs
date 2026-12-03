@@ -4,7 +4,18 @@
 //! Shared bridge protocol, transport, controls and recovery state. The
 //! source and reaction plugins live in their own crates.
 #![warn(unreachable_pub)]
-
+// No panics in library code (see the root AGENTS.md); test code is exempt.
+#![cfg_attr(
+    not(test),
+    warn(
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::undocumented_unsafe_blocks
+    )
+)]
 mod boundary;
 #[doc(hidden)]
 pub mod client;

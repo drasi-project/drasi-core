@@ -717,14 +717,9 @@ impl QueryEvaluator {
 
         let element_variable = element.to_expression_variable();
 
-        if element_spec.annotation.is_some() {
+        if let Some(annotation) = &element_spec.annotation {
             variables.insert(
-                element_spec
-                    .annotation
-                    .clone()
-                    .unwrap()
-                    .to_string()
-                    .into_boxed_str(),
+                annotation.to_string().into_boxed_str(),
                 element_variable.clone(),
             );
         }

@@ -148,6 +148,8 @@ impl PluginLoader {
 /// plugin ABI is refused as an unsupported plugin ABI.
 pub fn load_plugin_from_path(path: &Path) -> Result<LoadedPlugin, crate::HostError> {
     let result: anyhow::Result<LoadedPlugin> = (move || {
+        // SAFETY: loading runs the library's initializers; plugin libraries are trusted
+        // in-process code, pinned for the process lifetime.
         let library = Arc::new(unsafe {
             Library::new(path)
                 .map_err(|error| anyhow::anyhow!("Failed to load {}: {error}", path.display()))?
@@ -331,6 +333,8 @@ pub struct PluginMetadataSummary {
 /// Returns `None` if the library cannot be loaded, has an unsupported plugin
 /// ABI, or its metadata is invalid.
 pub fn scan_plugin_metadata(path: &Path) -> Option<PluginMetadataSummary> {
+    // SAFETY: loading runs the library's initializers; plugin libraries are trusted in-process
+    // code, pinned for the process lifetime.
     let lib = Arc::new(unsafe { Library::new(path).ok()? });
     match crate::plugins::try_read_metadata(lib) {
         Ok(Some((metadata, info))) => {

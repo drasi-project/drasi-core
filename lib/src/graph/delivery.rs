@@ -8,6 +8,7 @@ mod retirement;
 pub(crate) use retirement::DeliveryRetirement;
 pub use retirement::{DeliveryReactionResource, DeliveryRetirementState};
 
+use anyhow::Context as _;
 use std::{collections::VecDeque, num::NonZeroUsize};
 
 use async_trait::async_trait;
@@ -223,7 +224,7 @@ impl Ledger {
                 );
                 previous = receipt.sequence;
             }
-            let last = stream.receipts.back().expect("nonempty receipts");
+            let last = stream.receipts.back().context("nonempty receipts")?;
             anyhow::ensure!(
                 if last.completed == last.operations {
                     stream.handled == last.sequence
@@ -433,7 +434,7 @@ impl DeliveryRunner {
             .transaction
             .resources()
             .outbox_writer()
-            .expect("validated outbox");
+            .context("validated outbox")?;
         let (head, records) = self
             .transaction
             .run(async {
@@ -484,7 +485,7 @@ impl DeliveryRunner {
             .transaction
             .resources()
             .outbox_writer()
-            .expect("validated outbox");
+            .context("validated outbox")?;
         self.transaction
             .run(async {
                 outbox.append(&self.metadata_key(), 1, &bytes).await?;
@@ -527,7 +528,7 @@ impl DeliveryRunner {
             StreamId::try_new(item.position.stream())?,
             item.position.sequence(),
         );
-        let outbox = resources.outbox_writer().expect("validated outbox");
+        let outbox = resources.outbox_writer().context("validated outbox")?;
         let id = item.id.clone();
         let failed = |source| {
             IndexError::other(DeliveryError::Handling {
@@ -575,7 +576,7 @@ impl DeliveryRunner {
         bounded_identifier(input.envelope.system().stream().as_str())?;
         let candidate = Candidate::new(&input.envelope, &self.codec)?;
         self.load().await?;
-        let mut ledger = self.ledger.as_ref().expect("loaded ledger").clone();
+        let mut ledger = self.ledger.as_ref().context("loaded ledger")?.clone();
         let (stream, completed, added) = ledger.admit(input, &candidate, &self.options)?;
         // Record identity and exact content before any destination can act.
         if added {
@@ -592,9 +593,9 @@ impl DeliveryRunner {
             .skip(completed)
         {
             let id = operation_id(&self.scope, input, &candidate, operation.ordinal())?;
-            let mut next = self.ledger.as_ref().expect("loaded ledger").clone();
+            let mut next = self.ledger.as_ref().context("loaded ledger")?.clone();
             let progress = &mut next.streams[stream];
-            let receipt = progress.receipts.back_mut().expect("admitted receipt");
+            let receipt = progress.receipts.back_mut().context("admitted receipt")?;
             receipt.completed += 1;
             if receipt.completed == receipt.operations {
                 progress.handled = receipt.sequence;
@@ -641,12 +642,14 @@ impl DeliveryRunner {
         DeliveryBatchIdentity::for_input(&self.scope, input, &self.codec)
     }
 
+    // INVARIANT: nonempty receipts
+    #[allow(clippy::expect_used)]
     pub async fn progress(&mut self) -> anyhow::Result<Vec<DeliveryProgress>> {
         self.load().await?;
         Ok(self
             .ledger
             .as_ref()
-            .expect("loaded ledger")
+            .context("loaded ledger")?
             .streams
             .iter()
             .map(|stream| {

@@ -48,6 +48,8 @@ impl SourceTimeMergeTransformer {
             .ok_or_else(|| anyhow::anyhow!("merge snapshot limit overflow"))
     }
 
+    // INVARIANT: validated checkpoint
+    #[allow(clippy::expect_used)]
     pub(super) async fn save(&self) -> anyhow::Result<()> {
         let Some(transaction) = &self.transaction else {
             return Ok(());
@@ -115,7 +117,7 @@ impl SourceTimeMergeTransformer {
             let store = transaction
                 .resources()
                 .checkpoint_store()
-                .expect("validated checkpoint");
+                .context("validated checkpoint")?;
             let saved = transaction
                 .run(async { Ok(store.read_all_checkpoints().await?) })
                 .await?;
@@ -149,7 +151,7 @@ impl SourceTimeMergeTransformer {
                         && transaction
                             .resources()
                             .outbox_writer()
-                            .expect("atomic outbox")
+                            .context("atomic outbox")?
                             .read_from(
                                 &drasi_core::interface::OutputPartition::Component(
                                     self.definition.id.clone()
@@ -161,7 +163,7 @@ impl SourceTimeMergeTransformer {
                         && transaction
                             .resources()
                             .live_results_writer()
-                            .expect("atomic projection")
+                            .context("atomic projection")?
                             .read_snapshot(&self.definition.id)
                             .await?
                             .is_empty(),

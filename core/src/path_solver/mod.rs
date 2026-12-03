@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#![allow(clippy::unwrap_used)]
 pub mod match_path;
 pub mod solution;
 
@@ -137,6 +136,9 @@ enum SolutionStreamCommand {
     Unsolvable,
 }
 
+// INVARIANT: the solver's own receiver, forwarder and semaphore outlive every send and
+// acquire here; a panicking solution task is re-raised on the consumer.
+#[allow(clippy::expect_used, clippy::panic)]
 async fn create_solution_stream(
     initial_sol: MatchPathSolution,
     path: Arc<match_path::MatchPath>,
@@ -148,7 +150,9 @@ async fn create_solution_stream(
 
     stream! {
         let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::unbounded_channel::<SolutionStreamCommand>();
-        cmd_tx.send(SolutionStreamCommand::Partial(initial_sol)).unwrap();
+        cmd_tx
+            .send(SolutionStreamCommand::Partial(initial_sol))
+            .expect("the solver holds its own receiver");
         let mut inflight = 0;
 
         #[cfg(feature = "parallel_solver")]
@@ -160,7 +164,8 @@ async fn create_solution_stream(
             tokio::spawn(async move {
                 while let Some(task) = task_rx.recv().await {
                     if let Err(err) = task.await {
-                        cmd_tx2.send(SolutionStreamCommand::Panic(err)).unwrap();
+                        // The stream may already be gone; then nobody needs the report.
+                        let _ = cmd_tx2.send(SolutionStreamCommand::Panic(err));
                     }
                 }
             });
@@ -182,10 +187,10 @@ async fn create_solution_stream(
                     {
                         let permits = permits.clone();
                         let task = tokio::spawn(async move {
-                            let _permit = permits.acquire().await.unwrap();
+                            let _permit = permits.acquire().await.expect("the solver never closes its semaphore");
                             try_complete_solution(solution, path, element_index, cmd_tx, excluded).await;
                         });
-                        task_tx.send(task).unwrap();
+                        task_tx.send(task).expect("the task forwarder runs until its senders drop");
                     }
                 },
                 SolutionStreamCommand::Complete((hash, solution)) => {
@@ -212,24 +217,50 @@ async fn create_solution_stream(
     }
 }
 
+/// Sends a solver command. A closed channel means the consumer dropped the
+/// solution stream, so the search is abandoned.
+fn emit(
+    cmd_tx: &tokio::sync::mpsc::UnboundedSender<SolutionStreamCommand>,
+    command: SolutionStreamCommand,
+) -> Result<(), ()> {
+    cmd_tx.send(command).map_err(|_| ())
+}
+
 #[tracing::instrument(skip_all, level = "debug")]
 async fn try_complete_solution(
-    mut solution: MatchPathSolution,
+    solution: MatchPathSolution,
     path: Arc<match_path::MatchPath>,
     element_index: Arc<dyn ElementIndex>,
     cmd_tx: tokio::sync::mpsc::UnboundedSender<SolutionStreamCommand>,
     excluded: Option<ElementReference>,
 ) {
+    if search_solution(solution, path, element_index, &cmd_tx, excluded)
+        .await
+        .is_ok()
+    {
+        let _ = emit(&cmd_tx, SolutionStreamCommand::Unsolvable);
+    }
+}
+
+/// Advances one partial solution. `Ok` means the branch ended unsolved; `Err`
+/// means it already reported its outcome or the consumer is gone.
+async fn search_solution(
+    mut solution: MatchPathSolution,
+    path: Arc<match_path::MatchPath>,
+    element_index: Arc<dyn ElementIndex>,
+    cmd_tx: &tokio::sync::mpsc::UnboundedSender<SolutionStreamCommand>,
+    excluded: Option<ElementReference>,
+) -> Result<(), ()> {
     while let Some((slot_num, element)) = solution.slot_cursors.pop_front() {
         solution.mark_slot_solved(slot_num, element.clone());
 
         if solution.solution_signature().is_some() {
             solution.clear_incomplete_optional_paths(&path);
-            let hash = solution.solution_signature().expect("complete solution");
-            cmd_tx
-                .send(SolutionStreamCommand::Complete((hash, solution)))
-                .unwrap();
-            return;
+            if let Some(hash) = solution.solution_signature() {
+                emit(cmd_tx, SolutionStreamCommand::Complete((hash, solution)))?;
+                // A completed solution is not also unsolvable.
+                return Err(());
+            }
         }
 
         let slot = &path.slots[slot_num];
@@ -254,8 +285,8 @@ async fn try_complete_solution(
                 {
                     Ok(s) => s,
                     Err(e) => {
-                        cmd_tx.send(SolutionStreamCommand::Error(e.into())).unwrap();
-                        return;
+                        emit(cmd_tx, SolutionStreamCommand::Error(e.into()))?;
+                        return Err(());
                     }
                 };
 
@@ -269,8 +300,8 @@ async fn try_complete_solution(
                             adjacent_elements.push(Some(adjacent_element));
                         }
                         Err(e) => {
-                            cmd_tx.send(SolutionStreamCommand::Error(e.into())).unwrap();
-                            return;
+                            emit(cmd_tx, SolutionStreamCommand::Error(e.into()))?;
+                            return Err(());
                         }
                     }
                 }
@@ -300,8 +331,8 @@ async fn try_complete_solution(
                 {
                     Ok(s) => s,
                     Err(e) => {
-                        cmd_tx.send(SolutionStreamCommand::Error(e.into())).unwrap();
-                        return;
+                        emit(cmd_tx, SolutionStreamCommand::Error(e.into()))?;
+                        return Err(());
                     }
                 };
 
@@ -315,8 +346,8 @@ async fn try_complete_solution(
                             adjacent_elements.push(Some(adjacent_element));
                         }
                         Err(e) => {
-                            cmd_tx.send(SolutionStreamCommand::Error(e.into())).unwrap();
-                            return;
+                            emit(cmd_tx, SolutionStreamCommand::Error(e.into()))?;
+                            return Err(());
                         }
                     }
                 }
@@ -333,7 +364,9 @@ async fn try_complete_solution(
             match adjacent_elements.len() {
                 0 => {}
                 1 => {
-                    solution.enqueue_slot(*slot, adjacent_elements.pop().unwrap());
+                    if let Some(element) = adjacent_elements.pop() {
+                        solution.enqueue_slot(*slot, element);
+                    }
                 }
                 _ => {
                     pointers.insert(*slot, 0);
@@ -351,17 +384,19 @@ async fn try_complete_solution(
             let mut alt_solution = solution.clone();
 
             for (slot, pointer) in &p {
-                if let Some(adjacent_element) = alt_by_slot.get(slot).unwrap().get(*pointer) {
+                if let Some(adjacent_element) = alt_by_slot
+                    .get(slot)
+                    .and_then(|elements| elements.get(*pointer))
+                {
                     alt_solution.enqueue_slot(*slot, adjacent_element.clone());
                 }
             }
 
-            cmd_tx
-                .send(SolutionStreamCommand::Partial(alt_solution))
-                .unwrap();
+            emit(cmd_tx, SolutionStreamCommand::Partial(alt_solution))?;
 
             for (slot, pointer) in &mut p {
-                if *pointer < alt_by_slot.get(slot).unwrap().len() - 1 {
+                let alternatives = alt_by_slot.get(slot).map_or(0, Vec::len);
+                if *pointer + 1 < alternatives {
                     *pointer += 1;
                     permutations.push(p);
                     break;
@@ -380,10 +415,8 @@ async fn try_complete_solution(
         let mut candidates = match element_index.get_slot_elements(anchor).await {
             Ok(candidates) => candidates,
             Err(error) => {
-                cmd_tx
-                    .send(SolutionStreamCommand::Error(error.into()))
-                    .unwrap();
-                return;
+                emit(cmd_tx, SolutionStreamCommand::Error(error.into()))?;
+                return Err(());
             }
         };
         let mut found = false;
@@ -393,14 +426,12 @@ async fn try_complete_solution(
                     found = true;
                     let mut branch = solution.clone();
                     branch.enqueue_slot(anchor, Some(element));
-                    cmd_tx.send(SolutionStreamCommand::Partial(branch)).unwrap();
+                    emit(cmd_tx, SolutionStreamCommand::Partial(branch))?;
                 }
                 Ok(_) => {}
                 Err(error) => {
-                    cmd_tx
-                        .send(SolutionStreamCommand::Error(error.into()))
-                        .unwrap();
-                    return;
+                    emit(cmd_tx, SolutionStreamCommand::Error(error.into()))?;
+                    return Err(());
                 }
             }
         }
@@ -408,12 +439,10 @@ async fn try_complete_solution(
             for slot in component {
                 solution.enqueue_slot(slot, None);
             }
-            cmd_tx
-                .send(SolutionStreamCommand::Partial(solution))
-                .unwrap();
+            emit(cmd_tx, SolutionStreamCommand::Partial(solution))?;
         }
     }
-    cmd_tx.send(SolutionStreamCommand::Unsolvable).unwrap();
+    Ok(())
 }
 
 fn unvisited_component(

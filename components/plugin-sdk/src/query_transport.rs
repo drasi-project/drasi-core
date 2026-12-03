@@ -14,9 +14,21 @@ pub struct QueryBeginReply {
     pub context: Vec<u8>,
 }
 
-pub(crate) struct QueryClient(abi::telemetry::HostQueryTelemetry);
-// Only the host dereferences context; the negotiated callbacks are thread-safe.
+checked_table! {
+    struct CheckedQueryTelemetry(abi::telemetry::HostQueryTelemetry) {
+        retain: unsafe extern "C" fn(*mut std::ffi::c_void),
+        release: unsafe extern "C" fn(*mut std::ffi::c_void),
+        begin: abi::telemetry::Request,
+        in_scope: abi::telemetry::QueryScope,
+        finish: abi::telemetry::QueryFinish,
+        event: abi::telemetry::Update,
+    }
+}
+
+pub(crate) struct QueryClient(CheckedQueryTelemetry);
+// SAFETY: Only the host dereferences context; the negotiated callbacks are thread-safe.
 unsafe impl Send for QueryClient {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for QueryClient {}
 
 impl std::fmt::Debug for QueryClient {
@@ -27,7 +39,9 @@ impl std::fmt::Debug for QueryClient {
 
 impl Drop for QueryClient {
     fn drop(&mut self) {
-        unsafe { self.0.release.expect("validated")(self.0.context) };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (self.0.release)(self.0.context) };
     }
 }
 
@@ -39,18 +53,14 @@ impl QueryClient {
     pub(crate) unsafe fn new(
         raw: *const abi::telemetry::HostQueryTelemetry,
     ) -> anyhow::Result<Arc<Self>> {
-        let table = *unsafe { transport::checked_table(raw)? };
-        anyhow::ensure!(
-            !table.context.is_null()
-                && table.retain.is_some()
-                && table.release.is_some()
-                && table.begin.is_some()
-                && table.in_scope.is_some()
-                && table.finish.is_some()
-                && table.event.is_some(),
-            "incompatible query observation callbacks"
-        );
-        unsafe { table.retain.expect("validated")(table.context) };
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
+        let table = CheckedQueryTelemetry::check(*unsafe { transport::checked_table(raw)? })
+            .filter(|table| !table.context.is_null())
+            .ok_or_else(|| anyhow::anyhow!("incompatible query observation callbacks"))?;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (table.retain)(table.context) };
         Ok(Arc::new(Self(table)))
     }
 
@@ -60,8 +70,10 @@ impl QueryClient {
         limit: usize,
     ) -> Result<Option<Box<dyn QueryObservation>>> {
         let bytes = encode_telemetry(request, limit)?;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         let reply = unsafe {
-            transport::take_reply(self.0.begin.expect("validated")(
+            transport::take_reply((self.0.begin)(
                 self.0.context,
                 abi::BorrowedBytes::new(&bytes),
             ))
@@ -98,8 +110,10 @@ impl QueryClient {
 
     pub(crate) fn event(&self, event: QueryObservationEvent, limit: usize) -> Result<()> {
         let bytes = encode_telemetry(&event, limit)?;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe {
-            transport::take_status(self.0.event.expect("validated")(
+            transport::take_status((self.0.event)(
                 self.0.context,
                 abi::BorrowedBytes::new(&bytes),
             ))
@@ -132,6 +146,8 @@ impl QueryObservation for Observation {
         }
         unsafe extern "C" fn invoke(state: *mut c_void) -> abi::Status {
             transport::status_boundary(|| {
+                // SAFETY: the pointer is the state this side handed out with its table; the ABI
+                // keeps it alive until the release callback, and null is refused.
                 let call = unsafe { &mut *state.cast::<Call<'_>>() };
                 if call.called {
                     call.repeated = true;
@@ -149,8 +165,10 @@ impl QueryObservation for Observation {
             called: false,
             repeated: false,
         };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe {
-            transport::take_status(self.client.0.in_scope.expect("validated")(
+            transport::take_status((self.client.0.in_scope)(
                 self.client.0.context,
                 self.token,
                 invoke,
@@ -172,8 +190,10 @@ impl QueryObservation for Observation {
         }
         let bytes = encode_telemetry(&result, self.limit)?;
         self.finished = true;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe {
-            transport::take_status(self.client.0.finish.expect("validated")(
+            transport::take_status((self.client.0.finish)(
                 self.client.0.context,
                 self.token,
                 abi::BorrowedBytes::new(&bytes),

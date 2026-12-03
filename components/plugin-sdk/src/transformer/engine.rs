@@ -83,16 +83,20 @@ pub(super) struct Engine<L: TransformerLogic> {
     pub(super) observations: Observations,
 }
 
+// INVARIANT: positive page bound
+#[allow(clippy::expect_used)]
 pub(super) fn page_limits() -> OutboxPageLimits {
     OutboxPageLimits {
-        max_records: NonZeroUsize::new(1).expect("one retained output"),
+        max_records: const { NonZeroUsize::new(1).expect("one retained output") },
         max_bytes: NonZeroUsize::new(1 << 20).expect("positive page bound"),
     }
 }
 
+// INVARIANT: positive page bound
+#[allow(clippy::expect_used)]
 pub(super) fn row_page_limits() -> OutboxPageLimits {
     OutboxPageLimits {
-        max_records: NonZeroUsize::new(256).expect("positive row bound"),
+        max_records: const { NonZeroUsize::new(256).expect("positive row bound") },
         max_bytes: NonZeroUsize::new(1 << 20).expect("positive page bound"),
     }
 }

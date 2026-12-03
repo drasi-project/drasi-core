@@ -681,6 +681,9 @@ impl QueryChangeCodec {
         Ok(row)
     }
 
+    // INVARIANT: immutable snapshot row passed preflight decoding; preflight decoding requires
+    // a row signature
+    #[allow(clippy::expect_used)]
     /// Validate immutable encoded rows before crossing the infallible legacy
     /// stream boundary. Validation uses one decoded row at a time; JSON
     /// projection remains demand-driven, including for capped consumers.

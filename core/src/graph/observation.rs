@@ -30,6 +30,8 @@ pub trait QueryObservation: Send + Sync {
     fn finish(&mut self, success: bool, result_count: Option<usize>);
 }
 
+// INVARIANT: observation polls its operation exactly once
+#[allow(clippy::expect_used)]
 pub(super) async fn observe<T, E: From<crate::interface::IndexError>>(
     observer: Option<&Arc<dyn QueryObserver>>,
     operation: QueryOperation,

@@ -46,6 +46,8 @@ impl AdmissionBinding {
         }
     }
 
+    // INVARIANT: unpublished admission binding
+    #[allow(clippy::expect_used)]
     pub(super) fn with_context_transport(mut self, contextual: bool) -> Self {
         Arc::get_mut(&mut self.state)
             .expect("unpublished admission binding")
@@ -80,9 +82,13 @@ impl Drop for RequestGuard {
 }
 
 unsafe extern "C" fn retain(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe { Arc::increment_strong_count(context.cast::<State>()) });
 }
 unsafe extern "C" fn release(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe { Arc::decrement_strong_count(context.cast::<State>()) });
 }
 
@@ -91,6 +97,8 @@ unsafe extern "C" fn describe(context: *mut c_void) -> abi::Reply {
         if context.is_null() {
             return Err(Failure::protocol("null admission handle"));
         }
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { &*context.cast::<State>() };
         if !state.active.load(Ordering::Acquire) {
             return Err(Failure::closed());
@@ -108,11 +116,15 @@ unsafe extern "C" fn report_failure(
         if context.is_null() {
             return Err(Failure::protocol("null admission handle"));
         }
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { &*context.cast::<State>() };
         if !state.active.load(Ordering::Acquire) {
             return Err(Failure::closed());
         }
         let admission = state.admission.upgrade().ok_or_else(Failure::closed)?;
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let reason = std::str::from_utf8(unsafe { transport::borrowed_bytes(input, 4096)? })
             .map_err(|error| Failure::protocol(error.to_string()))?;
         admission
@@ -134,6 +146,8 @@ unsafe extern "C" fn request(
         if context.is_null() || out.is_null() {
             return Err(Failure::protocol("null admission handle or output"));
         }
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { &*context.cast::<State>() };
         if !state.active.load(Ordering::Acquire) {
             return Err(Failure::closed());
@@ -153,8 +167,14 @@ unsafe extern "C" fn request(
                 (count < REQUEST_LIMIT).then_some(count + 1)
             })
             .map_err(|_| Failure::new(abi::status::BUSY, "admission operation limit reached"))?;
+        // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the
+        // ABI pairs every retain with one release.
         unsafe { Arc::increment_strong_count(context.cast::<State>()) };
+        // SAFETY: the pointer came from `Arc::into_raw` on this side, and the ABI releases it
+        // exactly once.
         let guard = RequestGuard(unsafe { Arc::from_raw(context.cast::<State>()) });
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let input = unsafe { transport::borrowed_bytes(input, abi::MAX_MESSAGE_BYTES)? }.to_vec();
         let operation = transport::export_operation(
             async move {
@@ -172,6 +192,8 @@ unsafe extern "C" fn request(
             },
             None,
         );
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, operation) }
     })
 }

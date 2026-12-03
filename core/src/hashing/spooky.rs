@@ -6,7 +6,6 @@
 use std::hash::Hasher;
 use std::mem;
 use std::num::Wrapping;
-use std::ptr;
 
 /// number of uint64's in internal state
 const SC_NUM_VARS: usize = 12;
@@ -22,8 +21,20 @@ const SC_BUF_SIZE: usize = 2 * SC_BLOCK_SIZE; // 192
 const SC_CONST: u64 = 0xdeadbeefdeadbeefu64;
 
 #[inline]
-fn offset_to_align<T>(ptr: *const T, align: usize) -> usize {
-    align - (ptr as usize & (align - 1))
+/// The first `N` native-endian words of `bytes`. The imported implementation
+/// reinterpreted the bytes in place, or copied them when unaligned; both read
+/// these same values.
+fn words<const N: usize>(bytes: &[u8]) -> [Wrapping<u64>; N] {
+    let mut words = [Wrapping(0u64); N];
+    for (word, chunk) in words
+        .iter_mut()
+        .zip(bytes.chunks_exact(mem::size_of::<u64>()))
+    {
+        let mut buf = [0u8; mem::size_of::<u64>()];
+        buf.copy_from_slice(chunk);
+        *word = Wrapping(u64::from_ne_bytes(buf));
+    }
+    words
 }
 
 #[inline]
@@ -292,38 +303,14 @@ fn short(message: &[u8], length: usize, hash1: &mut Wrapping<u64>, hash2: &mut W
     let mut h: [Wrapping<u64>; 4] = [*hash1, *hash2, Wrapping(SC_CONST), Wrapping(SC_CONST)];
     for chunk in message.chunks(4 * mem::size_of::<u64>()) {
         if chunk.len() == 4 * mem::size_of::<u64>() {
-            let mut buf = [Wrapping(0u64); 4 * mem::size_of::<u64>()];
-            let words: &[Wrapping<u64>] = if offset_to_align(chunk.as_ptr(), 4) == 0 {
-                unsafe { mem::transmute::<&[u8], &[Wrapping<u64>]>(chunk) }
-            } else {
-                unsafe {
-                    ptr::copy_nonoverlapping(
-                        chunk.as_ptr(),
-                        &mut buf as *mut _ as *mut u8,
-                        4 * mem::size_of::<u64>(),
-                    );
-                }
-                &buf
-            };
+            let words = words::<4>(chunk);
             h[2] += words[0];
             h[3] += words[1];
             short_mix(&mut h);
             h[0] += words[2];
             h[1] += words[3];
         } else if chunk.len() >= 2 * mem::size_of::<u64>() {
-            let mut buf = [Wrapping(0u64); 2 * mem::size_of::<u64>()];
-            let words: &[Wrapping<u64>] = if offset_to_align(message.as_ptr(), 4) == 0 {
-                unsafe { mem::transmute::<&[u8], &[Wrapping<u64>]>(message) }
-            } else {
-                unsafe {
-                    ptr::copy_nonoverlapping(
-                        chunk.as_ptr(),
-                        &mut buf as *mut _ as *mut u8,
-                        2 * mem::size_of::<u64>(),
-                    );
-                }
-                &buf
-            };
+            let words = words::<2>(chunk);
             h[2] += words[0];
             h[3] += words[1];
             short_mix(&mut h);
@@ -435,25 +422,14 @@ impl SpookyHasher {
         let mut remainder = self.m_remainder;
         let mut processed = 0;
         if self.m_remainder >= SC_BLOCK_SIZE {
-            let data = unsafe { mem::transmute::<&[u8], &[Wrapping<u64>]>(&self.m_data) };
-            mix(data, &mut state);
+            mix(&words::<SC_NUM_VARS>(&self.m_data), &mut state);
             processed = SC_BLOCK_SIZE;
             remainder -= SC_BLOCK_SIZE;
         }
-        let mut data = [Wrapping(0u64); SC_NUM_VARS];
-        unsafe {
-            ptr::copy_nonoverlapping::<u8>(
-                (&self.m_data as &_ as *const u8).add(processed),
-                data.as_mut_ptr() as *mut u8,
-                remainder,
-            );
-            ptr::write_bytes(
-                (data.as_mut_ptr() as *mut u8).add(SC_BLOCK_SIZE - 1),
-                remainder as u8,
-                1,
-            );
-        }
-        end(&data, &mut state);
+        let mut last = [0u8; SC_BLOCK_SIZE];
+        last[..remainder].copy_from_slice(&self.m_data[processed..processed + remainder]);
+        last[SC_BLOCK_SIZE - 1] = remainder as u8;
+        end(&words::<SC_NUM_VARS>(&last), &mut state);
         (state[0].0, state[1].0)
     }
 }
@@ -475,13 +451,7 @@ impl Hasher for SpookyHasher {
         let new_length = self.m_remainder + bytes.len();
         // if the fragment is too short, store it for later
         if new_length < SC_BUF_SIZE {
-            unsafe {
-                ptr::copy_nonoverlapping(
-                    bytes.as_ptr(),
-                    self.m_data.as_mut_ptr().add(self.m_remainder),
-                    bytes.len(),
-                );
-            }
+            self.m_data[self.m_remainder..new_length].copy_from_slice(bytes);
             self.m_length += bytes.len();
             self.m_remainder = new_length;
             return;
@@ -492,16 +462,9 @@ impl Hasher for SpookyHasher {
         if self.m_remainder > 0 {
             // add the prefix of bytes to m_data
             processed = SC_BUF_SIZE - self.m_remainder;
-            unsafe {
-                ptr::copy_nonoverlapping(
-                    bytes.as_ptr(),
-                    self.m_data.as_mut_ptr().add(self.m_remainder),
-                    processed,
-                );
-            }
-            let data: &[Wrapping<u64>] =
-                unsafe { mem::transmute::<&[u8], &[Wrapping<u64>]>(&self.m_data) };
-            mix(data, &mut self.m_state);
+            self.m_data[self.m_remainder..].copy_from_slice(&bytes[..processed]);
+            let data = words::<{ 2 * SC_NUM_VARS }>(&self.m_data);
+            mix(&data, &mut self.m_state);
             mix(&data[SC_NUM_VARS..], &mut self.m_state);
             self.m_remainder = 0;
         }
@@ -509,27 +472,11 @@ impl Hasher for SpookyHasher {
         for chunk in bytes[processed..].chunks(SC_BLOCK_SIZE) {
             if chunk.len() == SC_BLOCK_SIZE {
                 // handle whole blocks of SC_BLOCK_SIZE bytes
-                if offset_to_align(&chunk, 8) == 0 {
-                    let data: &[Wrapping<u64>] =
-                        unsafe { mem::transmute::<&[u8], &[Wrapping<u64>]>(chunk) };
-                    mix(data, &mut self.m_state);
-                } else {
-                    unsafe {
-                        ptr::copy_nonoverlapping(
-                            chunk.as_ptr(),
-                            self.m_data.as_mut_ptr(),
-                            SC_BLOCK_SIZE,
-                        );
-                    }
-                    let data: &[Wrapping<u64>] =
-                        unsafe { mem::transmute::<&[u8], &[Wrapping<u64>]>(&self.m_data) };
-                    mix(data, &mut self.m_state);
-                }
+                self.m_data[..SC_BLOCK_SIZE].copy_from_slice(chunk);
+                mix(&words::<SC_NUM_VARS>(&self.m_data), &mut self.m_state);
             } else {
                 // stuff away the last few bytes
-                unsafe {
-                    ptr::copy_nonoverlapping(chunk.as_ptr(), self.m_data.as_mut_ptr(), chunk.len());
-                }
+                self.m_data[..chunk.len()].copy_from_slice(chunk);
                 self.m_remainder = chunk.len();
             }
         }

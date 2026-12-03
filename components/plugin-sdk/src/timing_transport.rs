@@ -50,11 +50,8 @@ pub fn decode_context(
         "invalid timing carrier"
     );
     let mut context = record.trace.map(ExecutionContext::new).unwrap_or_default();
-    if let Some(owner) = record.owner {
-        let token = HandledBranchToken {
-            owner,
-            lease: record.lease.expect("validated"),
-        };
+    if let (Some(owner), Some(lease)) = (record.owner, record.lease) {
+        let token = HandledBranchToken { owner, lease };
         anyhow::ensure!(owner != [0; 16] && token.lease > 0, "invalid timing token");
         let acquired = match transport.acquire(token) {
             Ok(context) => context,
@@ -191,13 +188,28 @@ pub fn decode_reply(
     })
 }
 
+checked_table! {
+    #[derive(Debug)]
+    struct CheckedTiming(abi::telemetry::HostTiming) {
+        retain_context: unsafe extern "C" fn(*mut std::ffi::c_void),
+        release_context: unsafe extern "C" fn(*mut std::ffi::c_void),
+        acquire: abi::telemetry::RetainTiming,
+        release: abi::telemetry::ReleaseTiming,
+    }
+}
+
 #[derive(Debug)]
-struct HostLease(abi::telemetry::HostTiming);
+struct HostLease(CheckedTiming);
+// SAFETY: the pointers in this type are only passed back to the producer's callbacks, which the
+// ABI requires to be callable from any thread.
 unsafe impl Send for HostLease {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for HostLease {}
 impl Drop for HostLease {
     fn drop(&mut self) {
-        unsafe { self.0.release_context.expect("validated")(self.0.context) };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (self.0.release_context)(self.0.context) };
     }
 }
 
@@ -211,16 +223,14 @@ impl Client {
     pub(crate) unsafe fn new(
         table: *const abi::telemetry::HostTiming,
     ) -> anyhow::Result<Arc<Self>> {
-        let host = *unsafe { transport::checked_table(table)? };
-        anyhow::ensure!(
-            !host.context.is_null()
-                && host.retain_context.is_some()
-                && host.release_context.is_some()
-                && host.acquire.is_some()
-                && host.release.is_some(),
-            "invalid timing callback table"
-        );
-        unsafe { host.retain_context.expect("validated")(host.context) };
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
+        let host = CheckedTiming::check(*unsafe { transport::checked_table(table)? })
+            .filter(|host| !host.context.is_null())
+            .ok_or_else(|| anyhow::anyhow!("invalid timing callback table"))?;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (host.retain_context)(host.context) };
         Ok(Arc::new(Self {
             host: Arc::new(HostLease(host)),
             replies: Mutex::new(Vec::new()),
@@ -238,13 +248,10 @@ fn to_abi(token: HandledBranchToken) -> abi::telemetry::TimingToken {
 impl HandledBranchTransport for Client {
     fn acquire(&self, token: HandledBranchToken) -> Result<HandledBranchContext> {
         let mut acquired = abi::telemetry::TimingToken::default();
-        let status = unsafe {
-            self.host.0.acquire.expect("validated")(
-                self.host.0.context,
-                to_abi(token),
-                &mut acquired,
-            )
-        };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        let status =
+            unsafe { (self.host.0.acquire)(self.host.0.context, to_abi(token), &mut acquired) };
         match status {
             abi::status::OK => Ok(HandledBranchContext::Tracked(Arc::new(TimingLease {
                 host: self.host.clone(),
@@ -287,9 +294,9 @@ impl HandledBranchLease for TimingLease {
 }
 impl Drop for TimingLease {
     fn drop(&mut self) {
-        let status = unsafe {
-            self.host.0.release.expect("validated")(self.host.0.context, to_abi(self.token))
-        };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        let status = unsafe { (self.host.0.release)(self.host.0.context, to_abi(self.token)) };
         if status != abi::status::OK {
             log::error!("Timing lease release failed: {status}");
         }

@@ -6,6 +6,18 @@
 //! Component messages and contracts shared by the runtime and plugins.
 //! This crate contains no graph executor, query evaluator, parser or storage backend.
 
+// No panics in library code (see the root AGENTS.md); test code is exempt.
+#![cfg_attr(
+    not(test),
+    warn(
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::undocumented_unsafe_blocks
+    )
+)]
 mod admission_messages;
 #[doc(hidden)]
 pub mod binary_codec;

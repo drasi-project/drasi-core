@@ -627,7 +627,7 @@ impl Worker {
             stop_operation: None,
             handshaken: false,
         });
-        let process = slot.process.as_mut().expect("reserved process");
+        let process = slot.process.as_mut().context("reserved process")?;
         process.stdout = process.child.stdout.take();
         process.stderr = process.child.stderr.take();
         slot.observed
@@ -655,7 +655,7 @@ impl Worker {
             .child
             .stdin
             .as_mut()
-            .expect("ownership pipe")
+            .context("ownership pipe")?
             .flush()?;
         slot.deadline =
             Some(Instant::now() + Duration::from_millis(slot.config.runtime.startup_timeout_ms));
@@ -1025,6 +1025,8 @@ impl SupervisorFactory {
         Self::configured(Some(supervisor))
     }
 
+    // INVARIANT: constant identity
+    #[allow(clippy::expect_used)]
     fn configured(supervisor: Option<ChildSupervisor>) -> Self {
         Self {
             descriptor: FactoryDescriptor {

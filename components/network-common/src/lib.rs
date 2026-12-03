@@ -10,7 +10,18 @@
 //! This crate registers no component factories. Each component crate owns its
 //! configuration type, factory, transport and export.
 #![warn(unreachable_pub)]
-
+// No panics in library code (see the root AGENTS.md); test code is exempt.
+#![cfg_attr(
+    not(test),
+    warn(
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::undocumented_unsafe_blocks
+    )
+)]
 #[cfg(any(
     feature = "http-reaction",
     feature = "grpc-reaction",

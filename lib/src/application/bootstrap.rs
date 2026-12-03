@@ -39,6 +39,8 @@ impl ApplicationBootstrapProvider {
         Self::with_shared_data(Arc::new(RwLock::new(Vec::new())))
     }
 
+    // INVARIANT: constant stream
+    #[allow(clippy::expect_used)]
     /// Create a provider over application-owned snapshot data.
     pub fn with_shared_data(bootstrap_data: Arc<RwLock<Vec<SourceChange>>>) -> Self {
         Self {

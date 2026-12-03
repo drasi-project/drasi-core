@@ -56,6 +56,8 @@ pub struct SourceTimeMergeFactory {
 }
 
 impl Default for SourceTimeMergeFactory {
+    // INVARIANT: fixed time merge identity
+    #[allow(clippy::expect_used)]
     fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {

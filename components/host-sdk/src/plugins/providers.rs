@@ -7,6 +7,7 @@
 //! management recipes turn its providers into graph resources.
 
 use super::loader::PluginOwner;
+use anyhow::Context as _;
 use drasi_lib::graph::{
     ConfigurationResolver, ImplementationIdentity, ResourceCleanup, ResourceRole,
 };
@@ -63,7 +64,13 @@ pub(super) fn read_factories(
     plugin: &Arc<PluginOwner>,
     identity: &drasi_lib::graph::PluginIdentity,
 ) -> anyhow::Result<Vec<Arc<ProviderFactoryProxy>>> {
-    let bytes = unsafe { take_reply(table.factories.expect("validated")(plugin.state()))? };
+    // SAFETY: the callback table was validated when it was bound and its context stays retained
+    // until release; the call follows the callback's ABI contract.
+    let bytes = unsafe {
+        take_reply(table.factories.context(
+            "plugin callback table lacks an entry it was validated to have",
+        )?(plugin.state()))?
+    };
     let metadata = drasi_plugin_sdk::__host::providers::decode_metadata(&bytes)?;
     let mut identities = std::collections::BTreeSet::new();
     metadata
@@ -97,8 +104,9 @@ pub struct ProviderFactoryProxy {
     table: PluginProviders,
     plugin: Arc<PluginOwner>,
 }
-// The extension's callbacks are thread-safe; the plugin owner pins them.
+// SAFETY: The extension's callbacks are thread-safe; the plugin owner pins them.
 unsafe impl Send for ProviderFactoryProxy {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for ProviderFactoryProxy {}
 
 impl ProviderFactoryProxy {
@@ -110,8 +118,12 @@ impl ProviderFactoryProxy {
     pub fn validate(&self, request: &ProviderCreateRequest) -> anyhow::Result<()> {
         request.validate(&self.metadata)?;
         let bytes = drasi_plugin_sdk::__host::providers::encode_create_request(request)?;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe {
-            take_status(self.table.validate.expect("validated")(
+            take_status(self.table.validate.context(
+                "plugin callback table lacks an entry it was validated to have",
+            )?(
                 self.plugin.state(),
                 self.index,
                 abi::BorrowedBytes::new(&bytes),
@@ -152,14 +164,20 @@ impl ProviderFactoryProxy {
     fn construct(&self, request: &ProviderCreateRequest) -> anyhow::Result<Arc<ProviderOwner>> {
         let bytes = drasi_plugin_sdk::__host::providers::encode_create_request(request)?;
         let mut handle = ProviderHandle::null();
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe {
-            take_status(self.table.create.expect("validated")(
+            take_status(self.table.create.context(
+                "plugin callback table lacks an entry it was validated to have",
+            )?(
                 self.plugin.state(),
                 self.index,
                 abi::BorrowedBytes::new(&bytes),
                 &mut handle,
             ))?
         };
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
         let vtable = *unsafe { checked_table(handle.vtable)? };
         // An incomplete table cannot be released safely; it stays pinned.
         anyhow::ensure!(
@@ -226,15 +244,19 @@ struct ProviderOwner {
     vtable: ProviderVtable,
     _plugin: Arc<PluginOwner>,
 }
-// Provider operations may begin concurrently from any thread.
+// SAFETY: Provider operations may begin concurrently from any thread.
 unsafe impl Send for ProviderOwner {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for ProviderOwner {}
 
 impl ProviderOwner {
     fn begin(&self, code: u32, payload: &[u8]) -> Result<OperationFuture, Failure> {
         let mut operation = abi::OperationHandle::null();
+        // SAFETY: a successful request returned this operation handle, and this side owns it.
         unsafe {
-            take_status(self.vtable.begin.expect("validated")(
+            take_status(self.vtable.begin.context(
+                "plugin callback table lacks an entry it was validated to have",
+            )?(
                 self.handle.state,
                 code,
                 abi::BorrowedBytes::new(payload),
@@ -246,7 +268,12 @@ impl ProviderOwner {
 }
 
 impl Drop for ProviderOwner {
+    // INVARIANT: the plugin's callback table was validated to have this entry when it
+    // was bound, and `Drop` cannot return an error.
+    #[allow(clippy::expect_used)]
     fn drop(&mut self) {
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         unsafe { self.vtable.release.expect("validated")(self.handle.state) };
     }
 }

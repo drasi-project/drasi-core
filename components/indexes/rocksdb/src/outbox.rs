@@ -245,7 +245,7 @@ impl OutboxWriter for RocksDbOutboxWriter {
         let require_session = session_state.has_active_session()?;
 
         task::spawn_blocking(move || {
-            let cf = db.cf_handle(OUTBOX_CF).expect("outbox cf not found");
+            let cf = crate::column_family(&db, OUTBOX_CF)?;
             if require_session {
                 session_state
                     .with_txn(|txn| txn.put_cf(&cf, &key, &data).map_err(IndexError::other))
@@ -271,7 +271,7 @@ impl OutboxWriter for RocksDbOutboxWriter {
         let start_key = make_key(&query_id.storage_key(), first_sequence);
 
         task::spawn_blocking(move || {
-            let cf = db.cf_handle(OUTBOX_CF).expect("outbox cf not found");
+            let cf = crate::column_family(&db, OUTBOX_CF)?;
             let iter = db.iterator_cf(
                 &cf,
                 IteratorMode::From(&start_key, rocksdb::Direction::Forward),
@@ -312,7 +312,7 @@ impl OutboxWriter for RocksDbOutboxWriter {
         end_seek.extend_from_slice(&[0xFF; 8]);
 
         task::spawn_blocking(move || {
-            let cf = db.cf_handle(OUTBOX_CF).expect("outbox cf not found");
+            let cf = crate::column_family(&db, OUTBOX_CF)?;
             // Use reverse iterator from end of prefix range
             let mut iter = db.iterator_cf(
                 &cf,
@@ -354,7 +354,7 @@ impl OutboxWriter for RocksDbOutboxWriter {
         let require_session = session_state.has_active_session()?;
 
         task::spawn_blocking(move || {
-            let cf = db.cf_handle(OUTBOX_CF).expect("outbox cf not found");
+            let cf = crate::column_family(&db, OUTBOX_CF)?;
             let keys = collect_keys_for_trim(
                 &db,
                 &session_state,
@@ -383,7 +383,7 @@ impl OutboxWriter for RocksDbOutboxWriter {
         let require_session = session_state.has_active_session()?;
 
         task::spawn_blocking(move || {
-            let cf = db.cf_handle(OUTBOX_CF).expect("outbox cf not found");
+            let cf = crate::column_family(&db, OUTBOX_CF)?;
             let keys =
                 collect_keys_for_trim(&db, &session_state, require_session, &cf, &prefix, None)?;
             let total = keys.len();

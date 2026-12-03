@@ -1726,6 +1726,8 @@ impl PreparationSnapshot {
     }
 }
 
+// INVARIANT: one retirement failure
+#[allow(clippy::expect_used)]
 async fn prepare_owned(
     graph: &mut Graph,
     operations: &mut Operations,
@@ -2519,6 +2521,8 @@ async fn pause(
     Ok(())
 }
 
+// INVARIANT: the observed state has an entry for every node of this graph.
+#[allow(clippy::expect_used)]
 pub(super) fn resume(
     graph: &Graph,
     operations: &mut Operations,
@@ -2592,6 +2596,8 @@ pub(super) fn resume(
     }
 }
 
+// INVARIANT: owned stop task
+#[allow(clippy::expect_used)]
 async fn stop_instance(
     graph: &mut Graph,
     operations: &mut Operations,
@@ -2762,6 +2768,9 @@ pub(super) async fn execute(
     }
 }
 
+// INVARIANT: component; resource user; resource; relationship; reserved reconciliation;
+// committed node
+#[allow(clippy::expect_used)]
 async fn execute_reserved(
     graph: &mut Graph,
     operations: &mut Operations,
@@ -3419,6 +3428,8 @@ fn defer_startup(
     }
 }
 
+// INVARIANT: declared resource
+#[allow(clippy::expect_used)]
 async fn realize_resources(
     graph: &mut Graph,
     operations: &mut Operations,
@@ -3522,6 +3533,10 @@ async fn realize_resources(
     Ok(())
 }
 
+// INVARIANT: edge; prepared edge lease; prepared source lease; prepared receiver lease; removed
+// component; prepared removal lease; prepared replacement lease; prepared retained update
+// lease; observed component
+#[allow(clippy::expect_used)]
 fn commit_desired(
     graph: &mut Graph,
     operations: &mut Operations,
@@ -4175,6 +4190,8 @@ fn commit_desired(
     Ok(failures)
 }
 
+// INVARIANT: declared component
+#[allow(clippy::expect_used)]
 async fn realize_component(
     graph: &mut Graph,
     operations: &mut Operations,
@@ -4274,6 +4291,8 @@ async fn realize_component(
     })
 }
 
+// INVARIANT: relationship; component
+#[allow(clippy::expect_used)]
 /// Clear the edge-incompatibility failure of every component whose current
 /// edges are all compatible again (an endpoint changed or the edge was
 /// removed). Its incompatible edges that are now compatible return to
@@ -4333,6 +4352,8 @@ fn clear_resolved_incompatibilities(graph: &mut Graph) -> GraphResult<()> {
     Ok(())
 }
 
+// INVARIANT: relationship; component
+#[allow(clippy::expect_used)]
 #[allow(clippy::too_many_arguments)]
 async fn realize(
     graph: &mut Graph,

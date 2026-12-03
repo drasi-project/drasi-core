@@ -109,33 +109,48 @@ pub struct CoordinatorDescription {
     pub catch_up: bool,
 }
 
+checked_table! {
+    struct CheckedPairing(SourceBootstrap) {
+        retain: unsafe extern "C" fn(*mut std::ffi::c_void),
+        release: unsafe extern "C" fn(*mut std::ffi::c_void),
+        describe: unsafe extern "C" fn(*mut std::ffi::c_void) -> abi::Reply,
+        open: unsafe extern "C" fn(
+            *mut std::ffi::c_void,
+            *mut abi::bootstrap::BootstrapHandle,
+        ) -> abi::Status,
+    }
+}
+
 /// A query-scoped pairing supplied only to its independently loaded bootstrap provider.
 /// It can acquire a bootstrap provider, but cannot run SQL or mutate progress.
 pub struct SourceBootstrapPairing {
-    raw: SourceBootstrap,
+    raw: CheckedPairing,
     metadata: SourceBootstrapMetadata,
 }
 
+// SAFETY: the pointers in this type are only passed back to the producer's callbacks, which the
+// ABI requires to be callable from any thread.
 unsafe impl Send for SourceBootstrapPairing {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for SourceBootstrapPairing {}
 
 impl SourceBootstrapPairing {
     /// # Safety
     /// The table must obey the versioned producer-owned callback contract.
     pub(crate) unsafe fn from_borrowed(raw: *const SourceBootstrap) -> anyhow::Result<Self> {
-        let raw = *unsafe { transport::checked_table(raw)? };
-        anyhow::ensure!(
-            !raw.context.is_null()
-                && raw.retain.is_some()
-                && raw.release.is_some()
-                && raw.describe.is_some()
-                && raw.open.is_some(),
-            "incomplete source/bootstrap pairing"
-        );
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
+        let raw = CheckedPairing::check(*unsafe { transport::checked_table(raw)? })
+            .filter(|raw| !raw.context.is_null())
+            .ok_or_else(|| anyhow::anyhow!("incomplete source/bootstrap pairing"))?;
         let bytes =
-            unsafe { transport::take_reply(raw.describe.expect("validated")(raw.context))? };
+            // SAFETY: the callback table was validated when it was bound and its context stays
+            // retained until release; the call follows the callback's ABI contract.
+            unsafe { transport::take_reply((raw.describe)(raw.context))? };
         let metadata: SourceBootstrapMetadata = bootstrap::decode(&bytes)?;
-        unsafe { raw.retain.expect("validated")(raw.context) };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (raw.retain)(raw.context) };
         Ok(Self { raw, metadata })
     }
 
@@ -146,11 +161,10 @@ impl SourceBootstrapPairing {
     /// Transfer one actual source-owned provider through the existing bootstrap ABI.
     pub fn open(&self) -> anyhow::Result<PairedBootstrapProvider> {
         let mut raw = abi::bootstrap::BootstrapHandle::null();
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe {
-            transport::take_status(self.raw.open.expect("validated")(
-                self.raw.context,
-                &mut raw,
-            ))?;
+            transport::take_status((self.raw.open)(self.raw.context, &mut raw))?;
             PairedBootstrapProvider::from_raw(raw)
         }
     }
@@ -158,24 +172,30 @@ impl SourceBootstrapPairing {
 
 impl Drop for SourceBootstrapPairing {
     fn drop(&mut self) {
-        unsafe { self.raw.release.expect("validated")(self.raw.context) };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (self.raw.release)(self.raw.context) };
     }
 }
 
 /// Owns a provider allocated by the source library. Its Rust layout is never
 /// transferred: only the original handle and producer callbacks cross the ABI.
 pub struct PairedBootstrapProvider {
-    raw: Option<abi::bootstrap::BootstrapHandle>,
+    raw: abi::bootstrap::BootstrapHandle,
+    /// The handle's release callback, checked when the handle was adopted.
+    release: unsafe extern "C" fn(*mut std::ffi::c_void),
 }
 
 impl PairedBootstrapProvider {
     unsafe fn from_raw(raw: abi::bootstrap::BootstrapHandle) -> anyhow::Result<Self> {
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
         let table = unsafe { transport::checked_table(raw.vtable)? };
-        anyhow::ensure!(
-            !raw.state.is_null() && table.release.is_some(),
-            "incomplete paired bootstrap provider"
-        );
-        let provider = Self { raw: Some(raw) };
+        let release = table
+            .release
+            .filter(|_| !raw.state.is_null())
+            .ok_or_else(|| anyhow::anyhow!("incomplete paired bootstrap provider"))?;
+        let provider = Self { raw, release };
         anyhow::ensure!(
             table.begin.is_some() && table.cancel_snapshot.is_some(),
             "incomplete paired bootstrap operations"
@@ -183,16 +203,17 @@ impl PairedBootstrapProvider {
         Ok(provider)
     }
 
-    pub(crate) fn into_raw(mut self) -> abi::bootstrap::BootstrapHandle {
-        self.raw.take().expect("owned linked bootstrap provider")
+    /// Transfers the handle; the receiver releases it.
+    pub(crate) fn into_raw(self) -> abi::bootstrap::BootstrapHandle {
+        std::mem::ManuallyDrop::new(self).raw
     }
 }
 
 impl Drop for PairedBootstrapProvider {
     fn drop(&mut self) {
-        if let Some(raw) = self.raw.take() {
-            unsafe { (*raw.vtable).release.expect("validated")(raw.state) };
-        }
+        // SAFETY: `release` was checked when the handle was adopted, and an owned
+        // handle is released exactly once, here.
+        unsafe { (self.release)(self.raw.state) };
     }
 }
 
@@ -291,6 +312,8 @@ impl DurableBootstrapProvider for LiveStartProvider {
 pub(crate) unsafe fn decode_open(
     bytes: abi::BorrowedBytes,
 ) -> Result<crate::bootstrap::SourceBootstrapOpen, Failure> {
+    // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+    // `borrowed_bytes` enforces the size bound.
     let open: crate::bootstrap::SourceBootstrapOpen = bootstrap::decode(unsafe {
         transport::borrowed_bytes(bytes, abi::bootstrap::MAX_CONTROL_BYTES)?
     })

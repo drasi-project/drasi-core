@@ -166,6 +166,9 @@ pub struct Between {}
 
 #[async_trait]
 impl ScalarFunction for Between {
+    // INVARIANT: midnight and 2020-01-01 are always valid, and the unmatched
+    // arm is excluded by the checks above it.
+    #[allow(clippy::unreachable)]
     async fn call(
         &self,
         _context: &ExpressionEvaluationContext,

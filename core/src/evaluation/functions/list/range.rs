@@ -24,6 +24,8 @@ pub struct Range {}
 
 #[async_trait]
 impl ScalarFunction for Range {
+    // INVARIANT: the argument count is checked above.
+    #[allow(clippy::unreachable)]
     async fn call(
         &self,
         _context: &ExpressionEvaluationContext,

@@ -286,11 +286,15 @@ pub(super) unsafe extern "C" fn open(
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let handle = unsafe { state_ref::<Arc<HandleState>>(raw)? }.clone();
         if handle.binding.damaged.is_damaged() {
             return Err(Failure::panicked());
         }
         let input =
+            // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+            // `borrowed_bytes` enforces the size bound.
             unsafe { transport::borrowed_bytes(input, abi::output_reads::MAX_REQUEST_BYTES)? };
         let cursor = handle.request_cursor(code, input)?;
         if matches!(
@@ -331,6 +335,8 @@ pub(super) unsafe extern "C" fn open(
             transfers.push(Arc::downgrade(&transfer));
         }
         guard.validate()?;
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe {
             transport::write_out(
                 out,
@@ -345,6 +351,8 @@ pub(super) unsafe extern "C" fn open(
 
 unsafe extern "C" fn release(raw: *mut c_void) {
     transport::drop_boundary(|| {
+        // SAFETY: the pointer came from `Box::into_raw` when this side handed out the state,
+        // and the ABI calls release exactly once.
         let transfer = unsafe { Box::from_raw(raw.cast::<Arc<Transfer>>()) };
         transfer.close();
     });
@@ -358,10 +366,14 @@ unsafe extern "C" fn request(
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let transfer = unsafe { state_ref::<Arc<Transfer>>(raw)? }.clone();
         if transfer.binding.damaged.is_damaged() {
             return Err(Failure::panicked());
         }
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         if !unsafe { transport::borrowed_bytes(input, 0)? }.is_empty()
             || !matches!(
                 code,
@@ -412,6 +424,8 @@ unsafe extern "C" fn request(
             damaged,
             false,
         );
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, operation) }
     })
 }

@@ -102,14 +102,27 @@ pub struct AdmitRequest<'a> {
 /// its own callers below this bound, so a plugin never observes that refusal.
 pub const MAX_OUTSTANDING_REQUESTS: usize = 16;
 
-struct RetainedAdmission(SourceAdmission);
-// The callbacks, not this side, dereference host state. The contract permits
+checked_table! {
+    struct Admission(SourceAdmission) {
+        retain: unsafe extern "C" fn(*mut std::ffi::c_void),
+        release: unsafe extern "C" fn(*mut std::ffi::c_void),
+        request: unsafe extern "C" fn(*mut std::ffi::c_void, u32, abi::BorrowedBytes, *mut abi::OperationHandle) -> abi::Status,
+        report_failure: unsafe extern "C" fn(*mut std::ffi::c_void, abi::BorrowedBytes) -> abi::Status,
+        describe: unsafe extern "C" fn(*mut std::ffi::c_void) -> abi::Reply,
+    }
+}
+
+struct RetainedAdmission(Admission);
+// SAFETY: The callbacks, not this side, dereference host state. The contract permits
 // concurrent retain/release and independent bounded requests.
 unsafe impl Send for RetainedAdmission {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for RetainedAdmission {}
 impl Drop for RetainedAdmission {
     fn drop(&mut self) {
-        unsafe { self.0.release.expect("validated")(self.0.context) };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (self.0.release)(self.0.context) };
     }
 }
 
@@ -131,17 +144,14 @@ impl HostAdmission {
         raw: *const SourceAdmission,
         codec: Arc<BinaryEnvelopeCodec>,
     ) -> Result<Self, Failure> {
-        let raw = *unsafe { checked_table(raw)? };
-        if raw.context.is_null()
-            || raw.retain.is_none()
-            || raw.release.is_none()
-            || raw.request.is_none()
-            || raw.report_failure.is_none()
-            || raw.describe.is_none()
-        {
-            return Err(Failure::protocol("incomplete admission capability"));
-        }
-        let description = unsafe { take_reply(raw.describe.expect("validated")(raw.context))? };
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
+        let raw = Admission::check(*unsafe { checked_table(raw)? })
+            .filter(|raw| !raw.context.is_null())
+            .ok_or_else(|| Failure::protocol("incomplete admission capability"))?;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        let description = unsafe { take_reply((raw.describe)(raw.context))? };
         if description.len() > abi::MAX_METADATA_BYTES {
             return Err(Failure::protocol("admission description is too large"));
         }
@@ -151,7 +161,9 @@ impl HostAdmission {
                 "admission requires a persistent producer identity",
             ));
         }
-        unsafe { raw.retain.expect("validated")(raw.context) };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (raw.retain)(raw.context) };
         Ok(Self {
             raw: Arc::new(RetainedAdmission(raw)),
             codec,
@@ -177,8 +189,10 @@ impl HostAdmission {
             ));
         }
         let table = &self.raw.0;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe {
-            take_status(table.report_failure.expect("validated")(
+            take_status((table.report_failure)(
                 table.context,
                 abi::BorrowedBytes::new(reason.as_bytes()),
             ))
@@ -201,8 +215,10 @@ impl HostAdmission {
         };
         let table = &self.raw.0;
         let mut operation = abi::OperationHandle::null();
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe {
-            take_status(table.request.expect("validated")(
+            take_status((table.request)(
                 table.context,
                 code,
                 abi::BorrowedBytes::new(input),
@@ -210,6 +226,7 @@ impl HostAdmission {
             ))
             .map_err(before)?;
         }
+        // SAFETY: a successful request returned this operation handle, and this side owns it.
         unsafe { OperationFuture::new(operation) }.map_err(|error| AdmissionError {
             kind: uncertainty,
             message: error.to_string(),

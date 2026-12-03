@@ -4,6 +4,7 @@
 //! Transformer processing observations. Factories that do not declare query
 //! instrumentation receive a disabled binding, so every call is a no-op.
 
+use anyhow::Context as _;
 use drasi_contracts::sync::MutexExt;
 use std::{
     future::Future,
@@ -139,7 +140,7 @@ impl Run {
             *current = self
                 .initiator
                 .as_ref()
-                .expect("enabled query scope")
+                .context("enabled query scope")?
                 .in_scope(|| self.telemetry.begin(kind, self.phase, None))?
                 .map(Arc::new);
         }
@@ -175,7 +176,7 @@ where
             .run
             .observation
             .as_ref()
-            .expect("enabled query run")
+            .context("enabled query run")?
             .lock()
         {
             Ok(observation) => observation.clone(),
@@ -186,7 +187,7 @@ where
         let future = this
             .future
             .as_mut()
-            .expect("query work is retained until drop");
+            .context("query work is retained until drop")?;
         match observation {
             Some(observation) => {
                 let mut result = None;
@@ -203,6 +204,8 @@ where
 }
 
 impl<F> Drop for RunFuture<'_, F> {
+    // INVARIANT: enabled query run
+    #[allow(clippy::expect_used)]
     fn drop(&mut self) {
         let mut future = self.future.take();
         let observation = self

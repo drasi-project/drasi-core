@@ -19,6 +19,8 @@ pub(super) static MANAGEMENT_V1: abi::management::PluginManagement =
 /// component.
 unsafe extern "C" fn assess(state: *mut c_void, input: BorrowedBytes) -> Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let instance = unsafe { state_ref::<Arc<Instance>>(state)? }.clone();
         if instance.damaged.is_damaged() {
             return Err(Failure::panicked());
@@ -29,6 +31,8 @@ unsafe extern "C" fn assess(state: *mut c_void, input: BorrowedBytes) -> Reply {
                 "component does not export management",
             ));
         }
+        // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's
+        // `# Safety` contract is this callback's own.
         let request = unsafe { update::decode_update_request(input)? };
         instance
             .busy
@@ -56,9 +60,15 @@ unsafe extern "C" fn apply(
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let instance = unsafe { state_ref::<Arc<Instance>>(state)? }.clone();
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let input = unsafe { copy_input(input)? };
         let operation = start_operation(instance, abi::operation::APPLY, input, None)?;
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, operation) }
     })
 }

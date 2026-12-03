@@ -565,6 +565,8 @@ impl QueryReplayTransformer {
         Self::with_reader(id, query_id, stream, Arc::new(results), progress, policy)
     }
 
+    // INVARIANT: port; replay descriptor
+    #[allow(clippy::expect_used)]
     pub fn with_reader(
         id: ComponentId,
         query_id: crate::ComponentId,
@@ -1308,6 +1310,8 @@ pub struct QueryReplayFactory {
 }
 
 impl Default for QueryReplayFactory {
+    // INVARIANT: a constant implementation identity is valid.
+    #[allow(clippy::expect_used)]
     fn default() -> Self {
         Self {
             descriptor: super::FactoryDescriptor {

@@ -189,9 +189,7 @@ impl CheckpointStore for RocksDbCheckpointStore {
         let source_position_owned = source_position.map(|b| b.to_vec());
 
         let task = task::spawn_blocking(move || {
-            let cf = db
-                .cf_handle(STREAM_STATE_CF)
-                .expect("stream_state cf not found");
+            let cf = crate::column_family(&db, STREAM_STATE_CF)?;
 
             session_state.with_txn(|txn| {
                 let seq_key = format!("{SOURCE_SEQUENCE_PREFIX}{source_id}");
@@ -227,9 +225,7 @@ impl CheckpointStore for RocksDbCheckpointStore {
         let source_id = source_id.storage_key().map_err(IndexError::other)?;
 
         let task = task::spawn_blocking(move || {
-            let cf = db
-                .cf_handle(STREAM_STATE_CF)
-                .expect("stream_state cf not found");
+            let cf = crate::column_family(&db, STREAM_STATE_CF)?;
 
             // Read from the active transaction if one exists (to see staged
             // but uncommitted writes), otherwise read committed data from the
@@ -265,9 +261,7 @@ impl CheckpointStore for RocksDbCheckpointStore {
         let session_state = self.session_state.clone();
 
         let task = task::spawn_blocking(move || {
-            let cf = db
-                .cf_handle(STREAM_STATE_CF)
-                .expect("stream_state cf not found");
+            let cf = crate::column_family(&db, STREAM_STATE_CF)?;
 
             // Use transaction if active (sees staged writes), else read from DB directly.
             let prefix = SOURCE_SEQUENCE_PREFIX.as_bytes();
@@ -297,9 +291,7 @@ impl CheckpointStore for RocksDbCheckpointStore {
         let db = self.db.clone();
 
         let task = task::spawn_blocking(move || {
-            let cf = db
-                .cf_handle(STREAM_STATE_CF)
-                .expect("stream_state cf not found");
+            let cf = crate::column_family(&db, STREAM_STATE_CF)?;
 
             // Delete all source_sequence: keys
             let seq_prefix = SOURCE_SEQUENCE_PREFIX.as_bytes();
@@ -350,9 +342,7 @@ impl CheckpointStore for RocksDbCheckpointStore {
         let db = self.db.clone();
 
         let task = task::spawn_blocking(move || {
-            let cf = db
-                .cf_handle(STREAM_STATE_CF)
-                .expect("stream_state cf not found");
+            let cf = crate::column_family(&db, STREAM_STATE_CF)?;
 
             db.put_cf(&cf, CONFIG_HASH_KEY, hash.to_be_bytes())
                 .map_err(IndexError::other)?;
@@ -369,9 +359,7 @@ impl CheckpointStore for RocksDbCheckpointStore {
         let db = self.db.clone();
 
         let task = task::spawn_blocking(move || {
-            let cf = db
-                .cf_handle(STREAM_STATE_CF)
-                .expect("stream_state cf not found");
+            let cf = crate::column_family(&db, STREAM_STATE_CF)?;
 
             let data = db.get_cf(&cf, CONFIG_HASH_KEY).map_err(IndexError::other)?;
             match data {
@@ -400,9 +388,7 @@ impl CheckpointStore for RocksDbCheckpointStore {
         let key = format!("{RESULT_SEQUENCE_PREFIX}{}", query_id.storage_key());
 
         let task = task::spawn_blocking(move || {
-            let cf = db
-                .cf_handle(STREAM_STATE_CF)
-                .expect("stream_state cf not found");
+            let cf = crate::column_family(&db, STREAM_STATE_CF)?;
             session_state.with_txn(|txn| {
                 txn.put_cf(&cf, &key, sequence.to_be_bytes())
                     .map_err(IndexError::other)
@@ -425,9 +411,7 @@ impl CheckpointStore for RocksDbCheckpointStore {
         let key = format!("{RESULT_SEQUENCE_PREFIX}{}", query_id.storage_key());
 
         let task = task::spawn_blocking(move || {
-            let cf = db
-                .cf_handle(STREAM_STATE_CF)
-                .expect("stream_state cf not found");
+            let cf = crate::column_family(&db, STREAM_STATE_CF)?;
             db.put_cf(&cf, &key, sequence.to_be_bytes())
                 .map_err(IndexError::other)
         });
@@ -447,9 +431,7 @@ impl CheckpointStore for RocksDbCheckpointStore {
         let key = format!("{RESULT_SEQUENCE_PREFIX}{}", query_id.storage_key());
 
         let task = task::spawn_blocking(move || {
-            let cf = db
-                .cf_handle(STREAM_STATE_CF)
-                .expect("stream_state cf not found");
+            let cf = crate::column_family(&db, STREAM_STATE_CF)?;
             let data = db.get_cf(&cf, &key).map_err(IndexError::other)?;
             match data {
                 Some(v) => {
@@ -479,9 +461,7 @@ impl CheckpointStore for RocksDbCheckpointStore {
         let key = format!("{OUTPUT_GENERATION_PREFIX}{}", query_id.storage_key());
 
         let task = task::spawn_blocking(move || {
-            let cf = db
-                .cf_handle(STREAM_STATE_CF)
-                .expect("stream_state cf not found");
+            let cf = crate::column_family(&db, STREAM_STATE_CF)?;
             db.put_cf(&cf, &key, generation.to_be_bytes())
                 .map_err(IndexError::other)
         });
@@ -501,9 +481,7 @@ impl CheckpointStore for RocksDbCheckpointStore {
         let key = format!("{OUTPUT_GENERATION_PREFIX}{}", query_id.storage_key());
 
         let task = task::spawn_blocking(move || {
-            let cf = db
-                .cf_handle(STREAM_STATE_CF)
-                .expect("stream_state cf not found");
+            let cf = crate::column_family(&db, STREAM_STATE_CF)?;
             let data = db.get_cf(&cf, &key).map_err(IndexError::other)?;
             match data {
                 Some(v) => {

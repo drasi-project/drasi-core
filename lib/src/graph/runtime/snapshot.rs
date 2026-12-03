@@ -14,6 +14,7 @@
 
 use super::*;
 use crate::component_graph::{ComponentNode, GraphEdge, RelationshipKind};
+use anyhow::Context as _;
 
 impl Runtime {
     pub(crate) async fn graph_snapshot(
@@ -43,7 +44,7 @@ impl Runtime {
         {
             let id = node.descriptor.id();
             let kind = Self::public_semantic_kind(&publication.desired, node)
-                .expect("filtered component kind");
+                .context("filtered component kind")?;
             let state = self.component_observation_at(&publication, id, kind.as_str())?;
             let mut metadata = HashMap::from([(
                 "autoStart".into(),

@@ -93,7 +93,8 @@ fn span_context(trace: &TraceContextV1) -> SpanContext {
         trace
             .trace_state()
             .map_or_else(TraceState::default, |state| {
-                TraceState::from_str(state).expect("validated portable W3C trace state")
+                // Portable trace state is validated when it is built.
+                TraceState::from_str(state).unwrap_or_default()
             }),
     )
 }

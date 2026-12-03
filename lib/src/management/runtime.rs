@@ -1084,7 +1084,7 @@ impl Driver {
         let pending = self
             .pending_realization
             .take()
-            .expect("owned reconciliation");
+            .context("owned reconciliation")?;
         if result.as_ref().is_ok_and(|report| report.committed) {
             self.applied = pending.desired;
             self.pending_deprovision
@@ -1318,7 +1318,7 @@ impl Driver {
             let report = self
                 .settle_realization()
                 .await?
-                .expect("submitted reconciliation");
+                .context("submitted reconciliation")?;
             status.resource_errors = resource_errors(&control.observed(), desired);
             if report.committed {
                 status.applied = true;

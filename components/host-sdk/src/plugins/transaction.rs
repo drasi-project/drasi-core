@@ -135,9 +135,13 @@ impl Drop for RequestGuard {
     }
 }
 unsafe extern "C" fn retain(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe { Arc::increment_strong_count(context.cast::<State>()) });
 }
 unsafe extern "C" fn release(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe { Arc::decrement_strong_count(context.cast::<State>()) });
 }
 unsafe extern "C" fn request(
@@ -150,6 +154,8 @@ unsafe extern "C" fn request(
         if out.is_null() || context.is_null() {
             return Err(Failure::protocol("null state request context or output"));
         }
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { &*context.cast::<State>() };
         let admission = state
             .admission
@@ -168,10 +174,16 @@ unsafe extern "C" fn request(
                 "unsupported scoped state request",
             ));
         }
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let input = unsafe { transport::borrowed_bytes(input, state.limit) }
             .inspect_err(|_| state.failed.store(true, Ordering::Release))?
             .to_vec();
+        // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the
+        // ABI pairs every retain with one release.
         unsafe { Arc::increment_strong_count(context.cast::<State>()) };
+        // SAFETY: the pointer came from `Arc::into_raw` on this side, and the ABI releases it
+        // exactly once.
         let owner = unsafe { Arc::from_raw(context.cast::<State>()) };
         state.outstanding.fetch_add(1, Ordering::AcqRel);
         let mut guard = RequestGuard {
@@ -204,10 +216,14 @@ unsafe extern "C" fn request(
             },
             None,
         );
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, operation) }
     })
 }
 
+// INVARIANT: request service never completes successfully
+#[allow(clippy::unreachable)]
 pub(super) async fn run(
     component: &PluginComponentProxy,
     input: ChangeEnvelope,

@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use anyhow::Context as _;
 use drasi_contracts::sync::MutexExt;
 use std::{
     collections::BTreeMap,
@@ -405,6 +406,8 @@ impl State {
         Ok(retain_from)
     }
 
+    // INVARIANT: configured journal budget
+    #[allow(clippy::expect_used)]
     fn append_committed(
         &mut self,
         position: u64,
@@ -496,6 +499,9 @@ impl Persistent {
         }
     }
 
+    // INVARIANT: the durable pipe checked at open that its transaction has the resources
+    // it uses.
+    #[allow(clippy::expect_used)]
     async fn read_records(
         &self,
         after: u64,
@@ -782,6 +788,9 @@ impl QosChannel {
         }
     }
 
+    // INVARIANT: the durable pipe checked at open that its transaction has the resources
+    // it uses.
+    #[allow(clippy::expect_used)]
     async fn load_persistent(
         definition: QosChannelDefinition,
         store: Arc<Persistent>,
@@ -1301,6 +1310,9 @@ impl QosChannel {
         self.persist_with_state(metadata, append, &[]).await
     }
 
+    // INVARIANT: the durable pipe checked at open that its transaction has the resources
+    // it uses.
+    #[allow(clippy::expect_used)]
     /// Commits metadata, an optional appended record and component state
     /// mutations in one transaction.
     async fn persist_with_state(
@@ -1714,6 +1726,9 @@ impl ResourceCleanup for QosChannel {
 }
 
 impl QosChannel {
+    // INVARIANT: the durable pipe checked at open that its transaction has the resources
+    // it uses.
+    #[allow(clippy::expect_used)]
     /// Permanently delete this journal: retained records, subscriber cursors,
     /// producer sessions, receipts and component state are removed in one
     /// transaction, then the
@@ -1825,7 +1840,7 @@ impl Endpoint {
         let cursor = metadata
             .cursors
             .get_mut(&self.subscriber)
-            .expect("subscribed endpoint");
+            .context("subscribed endpoint")?;
         if cursor.retired
             || position > metadata.head
             || position < cursor.position
@@ -2133,7 +2148,7 @@ impl EnvelopeReceiver for Receiver {
                         }),
                     });
                 }
-                let batch = self.batch.as_mut().expect("batch lease");
+                let batch = self.batch.as_mut().context("batch lease")?;
                 if !batch.buffer.can_push(&envelope, bytes) {
                     drop(state);
                     return self.take_pending_batch();
@@ -2287,7 +2302,7 @@ mod foundation_tests {
     fn definition() -> QosChannelDefinition {
         QosChannelDefinition {
             stream: StreamId::try_new("test/out").expect("stream"),
-            capacity: NonZeroUsize::new(2).expect("capacity"),
+            capacity: const { NonZeroUsize::new(2).expect("capacity") },
             durable: false,
             retention: RetentionPolicy::Backpressure,
         }

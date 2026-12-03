@@ -515,6 +515,8 @@ impl SessionControl for GroupSession {
         Ok(())
     }
 
+    // INVARIANT: active operation
+    #[allow(clippy::expect_used)]
     fn rollback(&self) -> std::result::Result<(), IndexError> {
         let mut active = self.active()?;
         // A cancelled waiter must never roll back another member's transaction.

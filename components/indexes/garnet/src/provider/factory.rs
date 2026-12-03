@@ -98,6 +98,8 @@ fn settings(configuration: &Value) -> anyhow::Result<(String, bool, StorageDurab
 
 #[async_trait]
 impl IndexProviderFactory for GarnetIndexesFactory {
+    // INVARIANT: valid Garnet index provider identity
+    #[allow(clippy::expect_used)]
     fn metadata(&self) -> ProviderFactoryMetadata {
         ProviderFactoryMetadata::new(
             ImplementationIdentity::try_new(GARNET_INDEXES, "1")

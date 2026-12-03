@@ -112,6 +112,8 @@ impl<T: QueueOrder + Clone + Send + Sync + 'static> OrderedHeap<T> {
             key.clone(),
         )
     }
+    // INVARIANT: nonempty stream
+    #[allow(clippy::expect_used)]
     pub(crate) fn push(&mut self, event: Arc<T>, order: u64) {
         let key = match event.priority_rank() {
             Some((rank, _)) => StreamKey::Ranked(rank),
@@ -145,6 +147,8 @@ impl<T: QueueOrder + Clone + Send + Sync + 'static> OrderedHeap<T> {
             .or(Some(barrier))
     }
 
+    // INVARIANT: head owns a stream; head owns an event
+    #[allow(clippy::expect_used)]
     pub(crate) fn pop(&mut self) -> Option<Arc<T>> {
         let head = self.first_head()?.clone();
         self.heads.remove(&head);

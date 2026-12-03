@@ -34,9 +34,10 @@ struct HostLogger {
     level: AtomicU32,
 }
 
-// The table is host-owned for the process lifetime and its callback is
+// SAFETY: The table is host-owned for the process lifetime and its callback is
 // callable from any thread.
 unsafe impl Send for HostLogger {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for HostLogger {}
 
 static HOST_LOGGER: OnceLock<HostLogger> = OnceLock::new();
@@ -55,7 +56,7 @@ impl log::Log for HostLogger {
         };
         let message = record.args().to_string();
         let target = record.target();
-        // Safety: the host guarantees the callback and its context for the
+        // SAFETY: the host guarantees the callback and its context for the
         // process lifetime; both byte strings are borrowed for the call.
         unsafe {
             callback(
@@ -116,6 +117,7 @@ pub unsafe fn install_host_logger(
     table: *const abi::logging::HostLogger,
     out: *mut abi::logging::PluginLogger,
 ) -> Result<(), Failure> {
+    // SAFETY: the host passes null or a logger table that outlives the plugin.
     let table = unsafe { table.as_ref() }
         .copied()
         .ok_or_else(|| Failure::protocol("missing host logger table"))?;
@@ -140,6 +142,8 @@ pub unsafe fn install_host_logger(
     if installed {
         apply_max_level();
     }
+    // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be writable
+    // and unowned, and `write_out` refuses null.
     unsafe { crate::transport::write_out(out, PLUGIN_LOGGER) }
 }
 

@@ -558,7 +558,7 @@ pub(in crate::plugins) fn foreign_entry_points() -> crate::plugins::EntryPoints 
 
 extern "C" fn empty_configuration() -> *const abi::configuration::ConfigurationMetadata {
     struct Table(abi::configuration::ConfigurationMetadata);
-    // The table borrows only a static manifest.
+    // SAFETY: the table borrows only a static manifest.
     unsafe impl Send for Table {}
     unsafe impl Sync for Table {}
     static TABLE: std::sync::OnceLock<Table> = std::sync::OnceLock::new();
@@ -578,7 +578,7 @@ extern "C" fn empty_info() -> *const abi::info::PluginInfo {
         table: abi::info::PluginInfo,
         _manifest: Vec<u8>,
     }
-    // The table borrows the manifest it keeps alive.
+    // SAFETY: the table borrows the manifest it keeps alive.
     unsafe impl Send for Table {}
     unsafe impl Sync for Table {}
     static TABLE: std::sync::OnceLock<Table> = std::sync::OnceLock::new();

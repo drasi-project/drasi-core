@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use anyhow::Context as _;
 use std::{
     collections::BTreeMap,
     num::NonZeroUsize,
@@ -246,7 +247,7 @@ impl RetainedEnvelopeStore for MemoryEnvelopeStore {
                 .entries
                 .keys()
                 .nth(remove - 1)
-                .expect("bounded journal accounting");
+                .context("bounded journal accounting")?;
             if self.policy == RetentionPolicy::Backpressure && *last_removed > state.progress {
                 return Err(PipeError::CapacityExhausted);
             }
@@ -266,7 +267,7 @@ impl RetainedEnvelopeStore for MemoryEnvelopeStore {
             state
                 .budget
                 .as_mut()
-                .expect("configured budget")
+                .context("configured budget")?
                 .apply(append);
         }
         state.entries.insert(position, envelope.clone());
@@ -503,7 +504,7 @@ impl IndexedEnvelopeStore {
         let checkpoints = self
             .indexes
             .checkpoint_store()
-            .expect("validated checkpoint");
+            .context("validated checkpoint")?;
         let progress = checkpoints
             .read_checkpoint(&self.consumer_key())
             .await
@@ -515,7 +516,7 @@ impl IndexedEnvelopeStore {
             .await
             .map_err(|error| PipeError::Backend(error.into()))?
             .unwrap_or(0);
-        let outbox = self.indexes.outbox_writer().expect("validated outbox");
+        let outbox = self.indexes.outbox_writer().context("validated outbox")?;
         let mut entries = BTreeMap::new();
         let mut budget = self.max_bytes.map(JournalBudget::new);
         let mut previous: Option<u64> = None;
@@ -592,6 +593,8 @@ impl IndexedEnvelopeStore {
         })
     }
 
+    // INVARIANT: loaded retained state
+    #[allow(clippy::expect_used)]
     async fn lock_state(
         &self,
         generation: u64,
@@ -712,8 +715,8 @@ impl RetainedEnvelopeStore for IndexedEnvelopeStore {
         let checkpoint = self
             .indexes
             .checkpoint_store()
-            .expect("validated checkpoint");
-        let outbox = self.indexes.outbox_writer().expect("validated outbox");
+            .context("validated checkpoint")?;
+        let outbox = self.indexes.outbox_writer().context("validated outbox")?;
         let remove = state
             .retained
             .saturating_add(1)
@@ -792,7 +795,7 @@ impl RetainedEnvelopeStore for IndexedEnvelopeStore {
             state
                 .budget
                 .as_mut()
-                .expect("configured budget")
+                .context("configured budget")?
                 .apply(append);
         }
         if self.page_limits.map_or(true, |limits| {
@@ -854,7 +857,7 @@ impl RetainedEnvelopeStore for IndexedEnvelopeStore {
                 let records = self
                     .indexes
                     .outbox_writer()
-                    .expect("validated outbox")
+                    .context("validated outbox")?
                     .read_page(&self.key, after, limits)
                     .await
                     .map_err(|error| PipeError::Backend(error.into()))?;
@@ -910,7 +913,7 @@ impl RetainedEnvelopeStore for IndexedEnvelopeStore {
         let checkpoint = self
             .indexes
             .checkpoint_store()
-            .expect("validated checkpoint");
+            .context("validated checkpoint")?;
         if position < state.progress || position > state.head {
             return Err(PipeError::Backend(anyhow::anyhow!(
                 "invalid retained acknowledgement position"
@@ -990,7 +993,7 @@ mod foundation_tests {
     fn a_retained_memory_journal_does_not_promise_restart_survival() {
         use drasi_core::interface::{FailureMode, StorageDurability};
         let store = MemoryEnvelopeStore::new(
-            NonZeroUsize::new(1).expect("capacity"),
+            const { NonZeroUsize::new(1).expect("capacity") },
             RetentionPolicy::Backpressure,
         );
         assert_eq!(store.durability(), StorageDurability::VOLATILE);
@@ -1003,7 +1006,7 @@ mod foundation_tests {
     #[tokio::test]
     async fn memory_journal_counters_and_progress_cannot_wrap_or_regress() {
         let store = MemoryEnvelopeStore::new(
-            NonZeroUsize::new(1).expect("capacity"),
+            const { NonZeroUsize::new(1).expect("capacity") },
             RetentionPolicy::Backpressure,
         );
         store.epoch.store(u64::MAX, Ordering::Release);
@@ -1054,7 +1057,7 @@ mod foundation_tests {
     #[tokio::test]
     async fn poisoned_journal_does_not_turn_failed_storage_into_empty_history() {
         let store = MemoryEnvelopeStore::new(
-            NonZeroUsize::new(1).expect("capacity"),
+            const { NonZeroUsize::new(1).expect("capacity") },
             RetentionPolicy::Backpressure,
         );
         let generation = store.acquire_generation().expect("generation");

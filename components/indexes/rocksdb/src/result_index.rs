@@ -85,7 +85,7 @@ impl AccumulatorIndex for RocksDbResultIndex {
         let set_id = get_hash_key(owner, key);
 
         let task = task::spawn_blocking(move || {
-            let values_cf = db.cf_handle(VALUES_CF).expect("values cf not found");
+            let values_cf = crate::column_family(&db, VALUES_CF)?;
 
             session_state.with_txn(|txn| {
                 let data = txn.get_cf(&values_cf, set_id.to_be_bytes());
@@ -125,7 +125,7 @@ impl AccumulatorIndex for RocksDbResultIndex {
         let set_id = get_hash_key(&owner, &key);
 
         let task = task::spawn_blocking(move || {
-            let values_cf = db.cf_handle(VALUES_CF).expect("values cf not found");
+            let values_cf = crate::column_family(&db, VALUES_CF)?;
 
             session_state.with_txn(|txn| match value {
                 None => txn
@@ -172,7 +172,7 @@ impl LazySortedSetStore for RocksDbResultIndex {
         let session_state = self.session_state.clone();
 
         let task = task::spawn_blocking(move || {
-            let set_cf = db.cf_handle(SETS_CF).expect("sorted-sets cf not found");
+            let set_cf = crate::column_family(&db, SETS_CF)?;
             let prefix = set_id.to_be_bytes();
 
             session_state.with_txn(|txn| {
@@ -238,7 +238,7 @@ impl LazySortedSetStore for RocksDbResultIndex {
         let db = self.db.clone();
         let session_state = self.session_state.clone();
         let task = task::spawn_blocking(move || {
-            let set_cf = db.cf_handle(SETS_CF).expect("sorted-sets cf not found");
+            let set_cf = crate::column_family(&db, SETS_CF)?;
             let key = encode_set_value_key(set_id, value);
 
             session_state.with_txn(|txn| {
@@ -268,7 +268,7 @@ impl LazySortedSetStore for RocksDbResultIndex {
         let session_state = self.session_state.clone();
 
         let task = task::spawn_blocking(move || {
-            let set_cf = db.cf_handle(SETS_CF).expect("sorted-sets cf not found");
+            let set_cf = crate::column_family(&db, SETS_CF)?;
             let key = encode_set_value_key(set_id, value);
 
             session_state.with_txn(|txn| {
@@ -297,7 +297,7 @@ impl ResultSequenceCounter for RocksDbResultIndex {
         let session_state = self.session_state.clone();
         let source_change_id = source_change_id.to_string();
         let task = task::spawn_blocking(move || {
-            let metadata_cf = db.cf_handle(METADATA_CF).expect("metadata cf not found");
+            let metadata_cf = crate::column_family(&db, METADATA_CF)?;
 
             session_state.with_txn(|txn| {
                 txn.put_cf(&metadata_cf, "sequence", sequence.to_be_bytes())
@@ -321,7 +321,7 @@ impl ResultSequenceCounter for RocksDbResultIndex {
         let db = self.db.clone();
         let session_state = self.session_state.clone();
         let task = task::spawn_blocking(move || {
-            let metadata_cf = db.cf_handle(METADATA_CF).expect("metadata cf not found");
+            let metadata_cf = crate::column_family(&db, METADATA_CF)?;
 
             session_state.with_txn(|txn| {
                 let sequence = match txn

@@ -337,7 +337,10 @@ struct TrackedOperation {
     code: u32,
     cancellation: OperationCancellation,
 }
+// SAFETY: the plugin handle and telemetry tables are only passed to the plugin's callbacks,
+// which the ABI requires to be thread-safe; the other fields are thread-safe.
 unsafe impl Send for RemoteComponent {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for RemoteComponent {}
 impl RemoteComponent {
     pub(super) fn state(&self) -> *mut std::ffi::c_void {
@@ -349,6 +352,8 @@ impl RemoteComponent {
         telemetry: Option<abi::telemetry::PluginTelemetry>,
         context_enabled: bool,
     ) -> anyhow::Result<Self> {
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
         let table = unsafe { checked_table(raw.vtable)? };
         anyhow::ensure!(
             !raw.state.is_null()
@@ -375,30 +380,39 @@ impl RemoteComponent {
         })
     }
     fn table(&self) -> &abi::ComponentVtable {
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         unsafe { &*self.raw.vtable }
     }
     fn inspect(&self) -> anyhow::Result<InstanceMetadata> {
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         let bytes = unsafe {
-            take_reply(self.table().inspect.expect("validated")(self.raw.state))
-                .map_err(operation_failure)?
+            take_reply(self.table().inspect.context(
+                "plugin callback table lacks an entry it was validated to have",
+            )?(self.raw.state))
+            .map_err(operation_failure)?
         };
         Ok(serde_json::from_slice(&bytes)?)
     }
     fn configuration(&self) -> anyhow::Result<serde_json::Value> {
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         let bytes = unsafe {
-            take_reply(self.table().configuration.expect("validated")(
-                self.raw.state,
-            ))
+            take_reply(self.table().configuration.context(
+                "plugin callback table lacks an entry it was validated to have",
+            )?(self.raw.state))
             .map_err(operation_failure)?
         };
         Ok(serde_json::from_slice(&bytes)?)
     }
     pub(super) fn bind(&self, control: &abi::Control) -> std::result::Result<(), Failure> {
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         unsafe {
-            take_status(self.table().bind_control.expect("validated")(
-                self.raw.state,
-                control,
-            ))
+            take_status(self.table().bind_control.context(
+                "plugin callback table lacks an entry it was validated to have",
+            )?(self.raw.state, control))
         }
     }
     pub(super) fn begin(
@@ -423,7 +437,9 @@ impl RemoteComponent {
             input,
             contexts,
             transaction,
-            self.table().begin.expect("validated"),
+            self.table()
+                .begin
+                .context("plugin callback table lacks an entry it was validated to have")?,
             self.telemetry.and_then(|extension| extension.begin),
             true,
         )?;
@@ -447,7 +463,9 @@ impl RemoteComponent {
             input,
             contexts,
             transaction,
-            extension.begin.expect("validated"),
+            extension
+                .begin
+                .context("plugin callback table lacks an entry it was validated to have")?,
             self.telemetry
                 .and_then(|extension| extension.begin_delivery_reaction),
             false,
@@ -472,6 +490,7 @@ impl RemoteComponent {
             "operation input exceeds size limit"
         );
         let mut operation = abi::OperationHandle::null();
+        // SAFETY: a successful request returned this operation handle, and this side owns it.
         unsafe {
             take_status(begin(
                 self.raw.state,
@@ -544,8 +563,12 @@ impl RemoteComponent {
             )?;
             let table = timing.table();
             let mut operation = abi::OperationHandle::null();
+            // SAFETY: the callback table was validated when it was bound and its context stays
+            // retained until release; the call follows the callback's ABI contract.
             unsafe {
-                take_status(extension.begin_timing.expect("validated")(
+                take_status(extension.begin_timing.context(
+                    "plugin callback table lacks an entry it was validated to have",
+                )?(
                     self.raw.state,
                     code,
                     abi::BorrowedBytes::new(&encoded),
@@ -556,6 +579,8 @@ impl RemoteComponent {
                 .map_err(operation_failure)?;
             }
             return Ok(PluginOperation {
+                // SAFETY: a successful request returned this operation handle, and this side
+                // owns it.
                 operation: unsafe { OperationFuture::new(operation) }.map_err(operation_failure)?,
                 contextual: true,
                 timing: Some(timing.clone()),
@@ -588,11 +613,13 @@ impl RemoteComponent {
             .then(|| telemetry_transport::encode_request(&current, contexts, input))
             .transpose()?;
         let callback = if requested {
-            extension.expect("validated")
+            extension.context("plugin callback table lacks an entry it was validated to have")?
         } else {
             base
         };
         let mut operation = abi::OperationHandle::null();
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe {
             take_status(callback(
                 self.raw.state,
@@ -705,9 +732,14 @@ impl RemoteComponent {
     }
 }
 impl Drop for RemoteComponent {
+    // INVARIANT: the plugin's callback table was validated to have this entry when it
+    // was bound, and `Drop` cannot return an error.
+    #[allow(clippy::expect_used)]
     fn drop(&mut self) {
         self.cancel_operations();
         self.revoke_control();
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         unsafe { self.table().release.expect("validated")(self.raw.state) };
     }
 }
@@ -992,6 +1024,8 @@ mod position_policy_tests {
 }
 
 impl PluginComponentProxy {
+    // INVARIANT: timing extension is configured once
+    #[allow(clippy::expect_used)]
     pub(super) fn with_timing_extension(
         self,
         extension: Option<abi::telemetry::PluginTelemetry>,
@@ -1015,6 +1049,8 @@ impl PluginComponentProxy {
         context_enabled: bool,
     ) -> anyhow::Result<Self> {
         let inner =
+            // SAFETY: the other side supplied this pointer for the binding, and the ABI
+            // requires it to obey that table's contract (the callee's `# Safety`).
             Arc::new(unsafe { RemoteComponent::new(raw, plugin, telemetry, context_enabled)? });
         let mut bindings = bindings;
         let actual = inner.inspect()?;
@@ -1035,30 +1071,37 @@ impl PluginComponentProxy {
         );
         metadata.configuration.validate(&inner.configuration()?)?;
         if let Some(progress) = &mut bindings.progress {
+            // SAFETY: the callback table was validated when it was bound and its context stays
+            // retained until release; the call follows the callback's ABI contract.
             let bytes = unsafe {
-                take_reply(progress.extension.inspect.expect("validated")(
-                    inner.raw.state,
-                ))?
+                take_reply(progress.extension.inspect.context(
+                    "plugin callback table lacks an entry it was validated to have",
+                )?(inner.raw.state))?
             };
             let recovery: drasi_plugin_sdk::__host::progress::InstanceRecovery =
                 drasi_plugin_sdk::__host::progress::decode(&bytes)?;
             progress.retention = recovery.retention;
         }
         if let Some(binding) = &mut bindings.position_policy {
+            // SAFETY: the callback table was validated when it was bound and its context stays
+            // retained until release; the call follows the callback's ABI contract.
             let bytes = unsafe {
-                take_reply(binding.extension.inspect.expect("validated")(
-                    inner.raw.state,
-                ))?
+                take_reply(binding.extension.inspect.context(
+                    "plugin callback table lacks an entry it was validated to have",
+                )?(inner.raw.state))?
             };
             let declaration: drasi_plugin_sdk::input_position::PositionPolicyDeclaration =
                 drasi_plugin_sdk::input_position::decode(&bytes)?;
             let mut raw = abi::position_policy::InputPositionPolicy::null();
+            // SAFETY: the callback table was validated when it was bound and its context stays
+            // retained until release; the call follows the callback's ABI contract.
             unsafe {
-                take_status(binding.extension.position_policy.expect("validated")(
-                    inner.raw.state,
-                    &mut raw,
-                ))?;
+                take_status(binding.extension.position_policy.context(
+                    "plugin callback table lacks an entry it was validated to have",
+                )?(inner.raw.state, &mut raw))?;
             }
+            // SAFETY: the other side supplied this pointer for the binding, and the ABI
+            // requires it to obey that table's contract (the callee's `# Safety`).
             binding.policy = unsafe { super::input_position::from_borrowed(raw)? };
             anyhow::ensure!(
                 binding.policy.is_some() == declaration.position_policy,
@@ -2112,68 +2155,69 @@ impl Component for PluginComponentProxy {
             Ok::<(), anyhow::Error>(())
         }
         .await;
-        if result.is_err()
-            && (self.bootstrap.is_some()
-                || self
-                    .metadata
-                    .capabilities
-                    .committed_input_progress
-                    .is_some())
-        {
-            let error = result.expect_err("initialization failed");
-            let scope = context.scope();
-            let cleanup = StopContext::new(
-                OperationScope::new(
-                    format!("{}/abort", scope.operation_id()),
-                    scope.component_id(),
-                    scope.generation(),
-                    scope.deadline(),
-                    scope.cancellation().clone(),
-                ),
-                StopMode::Abort,
-            );
-            let cleaned = self.stop(&cleanup).await.and_then(|()| {
-                self.processing
-                    .as_mut()
-                    .map_or(Ok(()), |processing| processing.fail_start())
-            });
-            return match cleaned {
-                Ok(()) => Err(error),
-                Err(cleanup) => Err(drasi_lib::error::OperationFailures::new(
-                    "startup and owned initialization cleanup failed",
-                    vec![error, cleanup],
-                )
-                .into()),
-            };
-        }
-        if result.is_err() {
-            if let Some(binding) = &self.output_snapshots {
-                binding.deactivate();
-            }
-            if let Some(binding) = &self.credentials {
-                binding.deactivate();
-            }
-            if let Some(processing) = &mut self.processing {
-                let closed = processing.close().await;
-                if let Err(cleanup) = closed.and_then(|()| processing.fail_start()) {
-                    return Err(drasi_lib::error::OperationFailures::new(
-                        "startup and indexed processing cleanup failed",
-                        vec![result.expect_err("startup failed"), cleanup],
+        let owned_cleanup = self.bootstrap.is_some()
+            || self
+                .metadata
+                .capabilities
+                .committed_input_progress
+                .is_some();
+        match result {
+            Err(error) if owned_cleanup => {
+                let scope = context.scope();
+                let cleanup = StopContext::new(
+                    OperationScope::new(
+                        format!("{}/abort", scope.operation_id()),
+                        scope.component_id(),
+                        scope.generation(),
+                        scope.deadline(),
+                        scope.cancellation().clone(),
+                    ),
+                    StopMode::Abort,
+                );
+                let cleaned = self.stop(&cleanup).await.and_then(|()| {
+                    self.processing
+                        .as_mut()
+                        .map_or(Ok(()), |processing| processing.fail_start())
+                });
+                match cleaned {
+                    Ok(()) => Err(error),
+                    Err(cleanup) => Err(drasi_lib::error::OperationFailures::new(
+                        "startup and owned initialization cleanup failed",
+                        vec![error, cleanup],
                     )
-                    .into());
+                    .into()),
                 }
             }
-        }
-        if result.is_ok() {
-            self.pending = self.metadata.capabilities.startup_continuation;
-            if let Some(reads) = &self.output_reads {
-                reads.recovery_ready();
+            Err(error) => {
+                if let Some(binding) = &self.output_snapshots {
+                    binding.deactivate();
+                }
+                if let Some(binding) = &self.credentials {
+                    binding.deactivate();
+                }
+                if let Some(processing) = &mut self.processing {
+                    let closed = processing.close().await;
+                    if let Err(cleanup) = closed.and_then(|()| processing.fail_start()) {
+                        return Err(drasi_lib::error::OperationFailures::new(
+                            "startup and indexed processing cleanup failed",
+                            vec![error, cleanup],
+                        )
+                        .into());
+                    }
+                }
+                Err(error)
             }
-            if let Some(call) = progress_call {
-                call.complete();
+            Ok(()) => {
+                self.pending = self.metadata.capabilities.startup_continuation;
+                if let Some(reads) = &self.output_reads {
+                    reads.recovery_ready();
+                }
+                if let Some(call) = progress_call {
+                    call.complete();
+                }
+                Ok(())
             }
         }
-        result
     }
     async fn stop(&mut self, context: &StopContext) -> anyhow::Result<()> {
         if self.inner.retiring.load(Ordering::Acquire) {
@@ -2234,7 +2278,7 @@ impl Component for PluginComponentProxy {
                 .get_mut()
                 .operation
                 .as_mut()
-                .expect("owned stop operation")
+                .context("owned stop operation")?
                 .await;
             self.stop.get_mut().operation.take();
             anyhow::ensure!(
@@ -2380,7 +2424,7 @@ impl PluginComponentProxy {
         let result = state
             .operation
             .as_mut()
-            .expect("owned dispose operation")
+            .context("owned dispose operation")?
             .await;
         state.operation.take();
         anyhow::ensure!(
@@ -2486,7 +2530,7 @@ impl Transformer for PluginComponentProxy {
             let call = self
                 .processing
                 .as_ref()
-                .expect("durable processing")
+                .context("durable processing")?
                 .progress_call()?;
             self.inner
                 .unit(abi::operation::DELIVERY_RESUME, &[])
@@ -2600,9 +2644,13 @@ impl EnvelopeReaction for PluginComponentProxy {
         let Some(extension) = &self.batching else {
             return Ok(None);
         };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         let bytes = unsafe {
-            take_reply(extension.policy.expect("validated")(self.inner.state()))
-                .map_err(operation_failure)?
+            take_reply(extension.policy.context(
+                "plugin callback table lacks an entry it was validated to have",
+            )?(self.inner.state()))
+            .map_err(operation_failure)?
         };
         let mut policy: Option<ReactionBatching> = wire::decode(&bytes)?;
         if let Some(policy) = &mut policy {
@@ -2654,6 +2702,8 @@ impl EnvelopeReaction for PluginComponentProxy {
             None
         }
     }
+    // INVARIANT: reaction role
+    #[allow(clippy::expect_used)]
     fn completion(&self) -> ReactionCompletion {
         self.metadata.completion.expect("reaction role")
     }

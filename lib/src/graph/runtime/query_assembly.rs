@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::graph::QueryDeclaration;
+use anyhow::Context as _;
 
 pub(super) fn bind_inputs(
     config: &mut QueryConfig,
@@ -748,7 +749,7 @@ impl Runtime {
                 {
                     builder = builder.graph_source(Endpoint::new(
                         source.id()?.clone(),
-                        source.port.clone().expect("explicit port"),
+                        source.port.clone().context("explicit port")?,
                     ))?;
                     continue;
                 }

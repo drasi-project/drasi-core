@@ -361,6 +361,8 @@ unsafe extern "C" fn open(
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let instance = unsafe { state_ref::<Arc<Instance>>(raw)? };
         if instance.damaged.is_damaged() {
             return Err(Failure::panicked());
@@ -371,6 +373,8 @@ unsafe extern "C" fn open(
                 "component registered no output follow providers",
             )
         })?;
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let port = std::str::from_utf8(unsafe { transport::borrowed_bytes(port, 256)? })
             .map_err(|_| Failure::new(abi::status::INVALID_ARGUMENT, "output port is not UTF-8"))?;
         let port = PortId::try_new(port)
@@ -399,6 +403,8 @@ unsafe extern "C" fn open(
                     format!("output {port} has no snapshot-follow provider"),
                 )
             })?;
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe {
             transport::write_out(
                 out,
@@ -417,6 +423,8 @@ unsafe extern "C" fn open(
 }
 
 unsafe extern "C" fn release_provider(state: *mut c_void) {
+    // SAFETY: the pointer came from `Box::into_raw` when this side handed out the state, and
+    // the ABI calls release exactly once.
     transport::drop_boundary(|| unsafe { drop(Box::from_raw(state.cast::<Arc<ProviderState>>())) });
 }
 
@@ -429,12 +437,16 @@ unsafe extern "C" fn begin(
     transport::status_boundary(|| {
         require_output(out_lease)?;
         require_output(out_operation)?;
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let provider = unsafe { state_ref::<Arc<ProviderState>>(state)? }.clone();
         let binding = provider.binding.clone();
         if binding.damaged.is_damaged() {
             return Err(Failure::panicked());
         }
         let input =
+            // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+            // `borrowed_bytes` enforces the size bound.
             unsafe { transport::borrowed_bytes(input, abi::output_follow::MAX_REQUEST_BYTES)? }
                 .to_vec();
         let invalid = |message: String| Failure::new(abi::status::INVALID_ARGUMENT, message);
@@ -517,6 +529,8 @@ unsafe extern "C" fn begin(
             false,
             scope,
         );
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe {
             transport::write_out(
                 out_lease,
@@ -532,6 +546,8 @@ unsafe extern "C" fn begin(
 
 unsafe extern "C" fn release_lease(state: *mut c_void) {
     transport::drop_boundary(|| {
+        // SAFETY: the pointer came from `Box::into_raw` when this side handed out the state,
+        // and the ABI calls release exactly once.
         let lease = unsafe { Box::from_raw(state.cast::<Arc<Lease>>()) };
         lease.close();
     });
@@ -542,10 +558,14 @@ unsafe extern "C" fn next(
     input: BorrowedBytes,
     out: *mut abi::OperationHandle,
 ) -> Status {
+    // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's `#
+    // Safety` contract is this callback's own.
     unsafe { lease_request(state, input, out, false) }
 }
 
 unsafe extern "C" fn snapshot_page(state: *mut c_void, out: *mut abi::OperationHandle) -> Status {
+    // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's `#
+    // Safety` contract is this callback's own.
     unsafe { lease_request(state, BorrowedBytes::new(&[]), out, true) }
 }
 
@@ -557,6 +577,8 @@ unsafe fn lease_request(
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let lease = unsafe { state_ref::<Arc<Lease>>(state)? }.clone();
         if lease.binding.damaged.is_damaged() {
             return Err(Failure::panicked());
@@ -567,6 +589,8 @@ unsafe fn lease_request(
             ));
         }
         let input =
+            // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+            // `borrowed_bytes` enforces the size bound.
             unsafe { transport::borrowed_bytes(input, abi::output_follow::MAX_REQUEST_BYTES)? }
                 .to_vec();
         let request = if snapshot {
@@ -616,6 +640,8 @@ unsafe fn lease_request(
             false,
             scope,
         );
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, operation) }
     })
 }

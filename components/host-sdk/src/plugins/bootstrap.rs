@@ -6,6 +6,7 @@ use super::{
     progress::ProgressBinding,
     transaction::{RequestHandler, RequestScope},
 };
+use anyhow::Context as _;
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_contracts::sync::MutexExt;
@@ -114,6 +115,8 @@ impl PluginBootstrapFactory {
             .extension
             .describe
             .ok_or_else(|| anyhow::anyhow!("bootstrap factory has no describer"))?;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         let reply = unsafe {
             take_reply(describe(
                 self.plugin.state(),
@@ -279,8 +282,8 @@ impl PluginBootstrapFactory {
             .map(|source| {
                 source.bind_query_after(
                     &request.id,
-                    request.scope.as_ref().expect("paired scope"),
-                    progress.as_ref().expect("paired progress"),
+                    request.scope.as_ref().context("paired scope")?,
+                    progress.as_ref().context("paired progress")?,
                     labels.clone(),
                     catch_up_after.clone(),
                 )
@@ -291,13 +294,15 @@ impl PluginBootstrapFactory {
             self.metadata.implementation.name.as_ref(),
         )?;
         super::telemetry::scope(telemetry_binding.as_ref(), || {
+            // SAFETY: the coordination and factory tables were validated when the plugin was
+            // loaded and stay valid while it is pinned; the call follows their ABI contract.
             unsafe {
                 if let Some(pairing) = &pairing {
                     take_status(self
                         .coordination
-                        .expect("paired")
+                        .context("paired")?
                         .create_bootstrap
-                        .expect("validated")(
+                        .context("plugin coordination table lacks create_bootstrap")?(
                         self.plugin.state(),
                         self.index,
                         abi::BorrowedBytes::new(&bytes),
@@ -305,7 +310,9 @@ impl PluginBootstrapFactory {
                         &mut raw,
                     ))?;
                 } else {
-                    take_status(self.extension.create.expect("validated")(
+                    take_status(self.extension.create.context(
+                        "plugin callback table lacks an entry it was validated to have",
+                    )?(
                         self.plugin.state(),
                         self.index,
                         abi::BorrowedBytes::new(&bytes),
@@ -316,6 +323,8 @@ impl PluginBootstrapFactory {
             }
             Ok(())
         })?;
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
         let vtable = unsafe { checked_table(raw.vtable)? };
         anyhow::ensure!(
             !raw.state.is_null()
@@ -359,9 +368,10 @@ struct Remote {
     lifecycle: AtomicU8,
     stopped: AtomicBool,
 }
-// Only the producer dereferences its handle; independent cancellation is
+// SAFETY: Only the producer dereferences its handle; independent cancellation is
 // thread-safe, and begin rejects overlapping data/lifecycle operations.
 unsafe impl Send for Remote {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for Remote {}
 impl Remote {
     fn revoke_bindings(&self) {
@@ -374,6 +384,8 @@ impl Remote {
     }
 
     fn table(&self) -> &BootstrapVtable {
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         unsafe { &*self.raw.vtable }
     }
     fn begin(
@@ -393,8 +405,12 @@ impl Remote {
         self.stopped.store(false, Ordering::Release);
         let mut raw = abi::OperationHandle::null();
         super::telemetry::scope(self._telemetry.as_ref(), || {
+            // SAFETY: the table was checked when the handle was adopted and stays valid while
+            // the handle is owned.
             unsafe {
-                take_status(self.table().begin.expect("validated")(
+                take_status(self.table().begin.context(
+                    "plugin callback table lacks an entry it was validated to have",
+                )?(
                     self.raw.state,
                     code,
                     generation,
@@ -405,17 +421,23 @@ impl Remote {
             }
             Ok(())
         })?;
+        // SAFETY: a successful request returned this operation handle, and this side owns it.
         unsafe { OperationFuture::new(raw).map_err(super::proxy::plugin_operation_cause) }
     }
     fn cancel(&self) {
         self.cancel_snapshot(0);
     }
+    // INVARIANT: the plugin's callback table was validated to have this entry when it
+    // was bound, and `Drop` cannot return an error.
+    #[allow(clippy::expect_used)]
     fn cancel_snapshot(&self, generation: u64) {
         if generation != 0 && generation != self.current_snapshot.load(Ordering::Acquire) {
             return;
         }
         self.cleanup_required.store(true, Ordering::Release);
         self.current_snapshot.store(0, Ordering::Release);
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         if let Err(error) = unsafe {
             take_status(self.table().cancel_snapshot.expect("validated")(
                 self.raw.state,
@@ -443,6 +465,8 @@ impl Remote {
             completed: false,
         })
     }
+    // INVARIANT: scoped request service does not complete successfully
+    #[allow(clippy::unreachable)]
     async fn call<T: DeserializeOwned>(
         self: &Arc<Self>,
         code: u32,
@@ -487,7 +511,12 @@ impl Remote {
     }
 }
 impl Drop for Remote {
+    // INVARIANT: the plugin's callback table was validated to have this entry when it
+    // was bound, and `Drop` cannot return an error.
+    #[allow(clippy::expect_used)]
     fn drop(&mut self) {
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         unsafe { self.table().release.expect("validated")(self.raw.state) };
     }
 }
@@ -588,8 +617,8 @@ impl PluginBootstrapProxy {
         }
         // A cancelled caller must not cancel the accepted provider cleanup.
         // Keep both its operation and acquisition fence until a later waiter joins it.
-        let result = (&mut stopping.as_mut().expect("accepted stop").0).await;
-        let (_, mut guard) = stopping.take().expect("accepted stop");
+        let result = (&mut stopping.as_mut().context("accepted stop")?.0).await;
+        let (_, mut guard) = stopping.take().context("accepted stop")?;
         let bytes = result.map_err(super::proxy::plugin_operation_cause)?;
         wire::decode::<()>(&bytes)?;
         *self.pending.lock_checked("bootstrap preparation")? = None;
@@ -816,7 +845,7 @@ impl Stream for SnapshotStream {
                 }
             }
         }
-        let result = match Pin::new(self.operation.as_mut().expect("initialized")).poll(cx) {
+        let result = match Pin::new(self.operation.as_mut().context("initialized")?).poll(cx) {
             Poll::Pending => return Poll::Pending,
             Poll::Ready(result) => result,
         };

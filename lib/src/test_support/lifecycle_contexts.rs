@@ -39,12 +39,16 @@ pub fn stop() -> StopContext {
     StopContext::new(scope(), StopMode::Drain)
 }
 
+// INVARIANT: shutdown preserves state
+#[allow(clippy::expect_used)]
 /// A shutdown Dispose context that preserves state.
 pub fn dispose() -> DisposeContext {
     DisposeContext::new(scope(), DisposeReason::Shutdown, StateIntent::Preserve, 1)
         .expect("shutdown preserves state")
 }
 
+// INVARIANT: removal may erase state
+#[allow(clippy::expect_used)]
 /// A removal Dispose context that erases state.
 pub fn erase() -> DisposeContext {
     DisposeContext::new(scope(), DisposeReason::Removal, StateIntent::Erase, 1)

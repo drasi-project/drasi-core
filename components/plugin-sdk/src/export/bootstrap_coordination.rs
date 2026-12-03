@@ -104,6 +104,8 @@ impl Coordinator {
             return Ok(reader.clone());
         }
         if reader.component_id() == &self.request.id && !progress.is_null() {
+            // SAFETY: the other side supplied this pointer for the binding, and the ABI
+            // requires it to obey that table's contract (the callee's `# Safety`).
             let subscriber = unsafe { crate::HostSourceProgress::from_borrowed(progress) }
                 .map_err(Failure::from)?
                 .reader();
@@ -300,6 +302,8 @@ impl futures::Stream for PairedStream {
 
 unsafe extern "C" fn bootstrap_factory(raw: *mut c_void, index: u32) -> Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let plugin = unsafe { state_ref::<Arc<PluginState>>(raw)? };
         // The declared pairing selects creation through a source coordinator.
         let metadata = plugin
@@ -315,6 +319,8 @@ unsafe fn progress(
     raw: *const BootstrapProgress,
     request: &CreateRequest,
 ) -> anyhow::Result<SourceBootstrapProgress> {
+    // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+    // unaligned pointers and reads only the header until it matches.
     let raw = unsafe { transport::checked_table(raw)? };
     let scope = request
         .scope
@@ -324,6 +330,8 @@ unsafe fn progress(
         !raw.single.is_null(),
         "bootstrap coordinator requires its single progress owner"
     );
+    // SAFETY: the other side supplied this pointer for the binding, and the ABI requires it to
+    // obey that table's contract (the callee's `# Safety`).
     let reader = unsafe { crate::HostSourceProgress::from_borrowed(raw.single)? }.reader();
     anyhow::ensure!(
         reader.graph_id() == scope.graph_id,
@@ -340,7 +348,11 @@ unsafe extern "C" fn create(
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let factory = unsafe { state_ref::<FactoryState>(raw)? };
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let request: CreateRequest = crate::activation_credentials::decode_create_request(unsafe {
             transport::borrowed_bytes(input, abi::bootstrap::MAX_CONTROL_BYTES)?
         })
@@ -361,6 +373,8 @@ unsafe extern "C" fn create(
                 "source/bootstrap coordinator factory mismatch"
             );
             validate_create_request(factory, &request)?;
+            // SAFETY: the arguments are the ones the ABI passed to this callback, so the
+            // callee's `# Safety` contract is this callback's own.
             let readers = unsafe { progress(readers, &request)? };
             anyhow::ensure!(
                 services.source_progress,
@@ -386,6 +400,8 @@ unsafe extern "C" fn create(
             }))
         };
         let coordinator = construct().map_err(Failure::from)?;
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe {
             transport::write_out(
                 out,
@@ -408,11 +424,15 @@ pub(super) unsafe fn source_lease(
             && (raw as usize).is_multiple_of(std::mem::align_of::<BootstrapCoordinatorHandle>()),
         "missing or misaligned source/bootstrap coordinator"
     );
+    // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's `#
+    // Safety` contract is this callback's own.
     let raw = unsafe { &*raw };
     anyhow::ensure!(
         std::ptr::eq(raw.vtable, &VTABLE) && !raw.state.is_null(),
         "source/bootstrap coordinator belongs to another producer"
     );
+    // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's `#
+    // Safety` contract is this callback's own.
     let owner = unsafe { clone_owner(raw.state)? };
     let mut lifecycle = owner.active()?;
     anyhow::ensure!(
@@ -463,19 +483,27 @@ static VTABLE: BootstrapCoordinatorVtable = BootstrapCoordinatorVtable {
 
 unsafe fn clone_owner(raw: *mut c_void) -> Result<Arc<Coordinator>, Failure> {
     crate::bootstrap_coordination::require_context(raw)?;
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     unsafe {
         Arc::increment_strong_count(raw.cast::<Coordinator>());
         Ok(Arc::from_raw(raw.cast::<Coordinator>()))
     }
 }
 unsafe extern "C" fn retain(raw: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe { Arc::increment_strong_count(raw.cast::<Coordinator>()) });
 }
 unsafe extern "C" fn release(raw: *mut c_void) {
+    // SAFETY: the pointer came from `Arc::into_raw` on this side, and the ABI releases it
+    // exactly once.
     transport::drop_boundary(|| unsafe { drop(Arc::from_raw(raw.cast::<Coordinator>())) });
 }
 unsafe extern "C" fn describe(raw: *mut c_void) -> Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's
+        // `# Safety` contract is this callback's own.
         let owner = unsafe { clone_owner(raw)? };
         drop(owner.active()?);
         crate::bootstrap::encode(&crate::CoordinatorDescription {
@@ -494,13 +522,19 @@ unsafe extern "C" fn open(
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
+        // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's
+        // `# Safety` contract is this callback's own.
         let owner = unsafe { clone_owner(raw)? };
         let crate::SourceBootstrapOpen {
             query,
             labels,
             catch_up_after,
+            // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's
+            // `# Safety` contract is this callback's own.
         } = unsafe { crate::bootstrap_coordination::decode_open(query)? };
         let mut lifecycle = owner.active()?;
+        // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's
+        // `# Safety` contract is this callback's own.
         let reader = unsafe { owner.member(&query, progress)? };
         if let Some(previous) = lifecycle.providers.get(&query) {
             if !previous.stopped.load(Ordering::Acquire) {
@@ -544,6 +578,8 @@ unsafe extern "C" fn open(
             state,
         });
         let provider = Arc::new(Provider { inner, lease });
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe {
             transport::write_out(
                 out,
@@ -568,6 +604,8 @@ impl Drop for StopGuard {
 unsafe extern "C" fn stop(raw: *mut c_void, out: *mut abi::OperationHandle) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
+        // SAFETY: the arguments are the ones the ABI passed to this callback, so the callee's
+        // `# Safety` contract is this callback's own.
         let owner = unsafe { clone_owner(raw)? };
         owner
             .stopping
@@ -601,6 +639,8 @@ unsafe extern "C" fn stop(raw: *mut c_void, out: *mut abi::OperationHandle) -> S
             true,
             scope,
         );
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, operation) }
     })
 }
@@ -614,6 +654,8 @@ unsafe extern "C" fn create_bootstrap(
 ) -> Status {
     transport::status_boundary(|| {
         require_output(out)?;
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let plugin = unsafe { state_ref::<Arc<PluginState>>(raw)? };
         let factory = plugin
             .definition
@@ -626,6 +668,8 @@ unsafe extern "C" fn create_bootstrap(
                 "bootstrap factory did not declare source pairing",
             ));
         };
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let crate::BootstrapCreateRequest { request, session } = crate::bootstrap::decode(unsafe {
             transport::borrowed_bytes(input, abi::bootstrap::MAX_CONTROL_BYTES)?
         })
@@ -639,6 +683,8 @@ unsafe extern "C" fn create_bootstrap(
                 "paired bootstrap requires its actual query progress",
             ));
         }
+        // SAFETY: the other side supplied this pointer for the binding, and the ABI requires it
+        // to obey that table's contract (the callee's `# Safety`).
         let source = unsafe { crate::SourceBootstrapPairing::from_borrowed(source)? };
         let binding = source.metadata();
         if binding.query != request.id || binding.source == request.id {
@@ -652,6 +698,8 @@ unsafe extern "C" fn create_bootstrap(
         let provider = factory
             .create_with_source_bootstrap(&request, source)
             .map_err(Failure::from)?;
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, provider.into_raw()) }
     })
 }

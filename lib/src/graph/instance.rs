@@ -179,11 +179,15 @@ impl GraphSlot {
 }
 impl Deref for GraphLease {
     type Target = Graph;
+    // INVARIANT: leased graph
+    #[allow(clippy::expect_used)]
     fn deref(&self) -> &Self::Target {
         self.graph.as_ref().expect("leased graph")
     }
 }
 impl DerefMut for GraphLease {
+    // INVARIANT: leased graph
+    #[allow(clippy::expect_used)]
     fn deref_mut(&mut self) -> &mut Self::Target {
         self.graph.as_mut().expect("leased graph")
     }
@@ -288,6 +292,8 @@ async fn finish_driver(
 }
 
 impl Entry {
+    // INVARIANT: new instance owns a vacant driver slot
+    #[allow(clippy::expect_used)]
     fn new(mut graph: Graph, instance: &str) -> Arc<Self> {
         let id = graph.snapshot().id.to_string();
         graph.set_execution_scope(Arc::from(instance));
@@ -509,6 +515,8 @@ impl GraphHandle {
     pub fn id(&self) -> &str {
         &self.entry.id
     }
+    // INVARIANT: published graph control
+    #[allow(clippy::expect_used)]
     pub fn control(&self) -> GraphControl {
         self.entry
             .control
@@ -636,6 +644,8 @@ impl InstanceGraph {
         }
     }
 
+    // INVARIANT: instance stop epoch exhausted
+    #[allow(clippy::expect_used)]
     pub(crate) fn interrupt_startup(&self) {
         self.stop_epoch.send_modify(|epoch| {
             *epoch = epoch.checked_add(1).expect("instance stop epoch exhausted");

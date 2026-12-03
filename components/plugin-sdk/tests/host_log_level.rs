@@ -30,7 +30,7 @@ fn forwarded() -> Vec<(u32, String)> {
 #[test]
 fn the_host_changes_the_forwarding_level_after_install() {
     struct Host(abi::logging::HostLogger);
-    // No context and a thread-safe callback.
+    // SAFETY: no context and a thread-safe callback.
     unsafe impl Sync for Host {}
     static HOST: Host = Host(abi::logging::HostLogger {
         header: abi::Header::new::<abi::logging::HostLogger>(),

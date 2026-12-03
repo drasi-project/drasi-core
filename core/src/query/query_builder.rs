@@ -160,6 +160,13 @@ impl QueryBuilder {
         self
     }
 
+    /// Builds the query for tests and examples.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the query cannot be built; production code uses
+    /// [`Self::try_build`].
+    #[allow(clippy::unwrap_used)]
     pub async fn build(self) -> ContinuousQuery {
         self.try_build().await.unwrap()
     }

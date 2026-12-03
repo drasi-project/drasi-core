@@ -91,6 +91,8 @@ pub struct BatchTraceParent {
 }
 
 impl BatchTraceParent {
+    // INVARIANT: identical contextual inputs
+    #[allow(clippy::expect_used)]
     pub fn select<'a>(
         contexts: impl IntoIterator<Item = &'a ExecutionContext>,
         limits: TraceLinkLimits,

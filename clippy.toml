@@ -2,3 +2,5 @@ allow-print-in-tests = true
 allow-unwrap-in-tests = true
 # Treat acronyms as one word in names (Rust API guidelines C-CASE).
 upper-case-acronyms-aggressive = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true

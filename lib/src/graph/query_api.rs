@@ -355,6 +355,8 @@ impl QueryApi {
         }))
     }
 
+    // INVARIANT: a `Graph` output returns above, so only `Local` remains.
+    #[allow(clippy::unreachable)]
     pub(crate) fn progress_metrics(
         &self,
         component: &super::ObservedComponent,

@@ -6,6 +6,7 @@
 //! buffered duplicates, while replay precedes newly buffered live input.
 
 use super::*;
+use anyhow::Context as _;
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_contracts::sync::MutexExt;
@@ -126,7 +127,7 @@ impl OutputBootstrapProvider {
         let mut owners = Vec::new();
         for (index, output) in self.outputs.iter().enumerate() {
             if resuming {
-                let saved = &saved.as_ref().expect("resume handover validated").outputs[index];
+                let saved = &saved.as_ref().context("resume handover validated")?.outputs[index];
                 saved.producer.validate()?;
                 let Some(checkpoint) = progress
                     .checkpoints
@@ -245,7 +246,7 @@ impl SubscriberBootstrapProvider for OutputBootstrapProvider {
             .map(|snapshot| BootstrapWatermark::from_output(snapshot.cursor()))
             .collect();
         let mut streams = Vec::with_capacity(snapshots.len());
-        let origins = &mut prepared.as_mut().expect("prepared snapshot").origins;
+        let origins = &mut prepared.as_mut().context("prepared snapshot")?.origins;
         for (snapshot, output) in snapshots.into_iter().zip(&self.outputs) {
             let stream = StreamId::try_new(format!("bootstrap/{}", uuid::Uuid::new_v4()))?;
             origins.insert(stream.clone(), output.clone());

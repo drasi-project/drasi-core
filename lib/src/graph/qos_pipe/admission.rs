@@ -573,11 +573,11 @@ impl QosChannel {
         let mut metadata = state.metadata.clone();
         metadata.head = position;
         metadata.producer_sequence = Some(position);
-        let admission = metadata.admission.as_mut().expect("validated admission");
+        let admission = metadata.admission.as_mut().context("validated admission")?;
         let producer = admission
             .producers
             .get_mut(&session.producer)
-            .expect("validated producer");
+            .context("validated producer")?;
         producer.head = sequence;
         producer.last_position = position;
         producer

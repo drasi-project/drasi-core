@@ -421,6 +421,8 @@ impl ComponentObservations {
         Ok(())
     }
 
+    // INVARIANT: disabled observations
+    #[allow(clippy::expect_used)]
     pub(crate) fn current_or_disabled() -> Arc<Self> {
         static DISABLED: std::sync::OnceLock<Arc<ComponentObservations>> =
             std::sync::OnceLock::new();
@@ -433,6 +435,8 @@ impl ComponentObservations {
         })
     }
 
+    // INVARIANT: query metric binding is serialized
+    #[allow(clippy::expect_used)]
     pub(crate) fn bind_query_metrics(&self) -> Result<(), TelemetryError> {
         if !self.config.policy().metrics_enabled()
             || self.query.get().is_some()
@@ -745,6 +749,8 @@ impl ComponentObservations {
         self.begin_query_phase_with_parent(phase, &ExecutionContext::current())
     }
 
+    // INVARIANT: query processing phases have span names
+    #[allow(clippy::expect_used)]
     fn begin_query_phase_with_parent(
         self: &Arc<Self>,
         phase: QueryProcessingPhase,
@@ -951,6 +957,8 @@ impl ComponentObservations {
         self.begin_operation(operation, parent, fields, links, truncated, true)
     }
 
+    // INVARIANT: only ratio sampling needs a local draw; UUID prefix
+    #[allow(clippy::expect_used, clippy::unreachable)]
     fn begin_operation(
         self: &Arc<Self>,
         operation: ObservedOperation,
@@ -1327,6 +1335,8 @@ impl Drop for OperationObservation {
 }
 
 // OpenTelemetry has signed integer attributes; u64 fields fall back to strings.
+// INVARIANT: envelope/change collection lengths fit signed trace counts
+#[allow(clippy::expect_used)]
 fn trace_count(count: usize) -> i64 {
     i64::try_from(count).expect("envelope/change collection lengths fit signed trace counts")
 }

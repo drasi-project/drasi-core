@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#![allow(clippy::unwrap_used)]
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     hash::{Hash, Hasher},
@@ -653,7 +652,7 @@ impl ElementArchiveIndex for InMemoryElementIndex {
             Some(archive) => match from {
                 TimestampBound::Included(from) => archive.get_range(from, to),
                 TimestampBound::StartFromPrevious(from) => {
-                    let initial_start = archive.retrieve_previous_start_timestamp(from).unwrap();
+                    let initial_start = archive.retrieve_previous_start_timestamp(from);
                     archive.get_range(initial_start, to)
                 }
             },
@@ -682,19 +681,12 @@ impl ElementArchive {
         self.data.insert(element.effective_from(), element);
     }
 
-    fn retrieve_previous_start_timestamp(
-        &self,
-        time: ElementTimestamp,
-    ) -> Option<ElementTimestamp> {
-        match self
-            .data
+    fn retrieve_previous_start_timestamp(&self, time: ElementTimestamp) -> ElementTimestamp {
+        self.data
             .range((Bound::Included(&0), Bound::Included(&time)))
             .map(|x| *x.0)
             .next_back()
-        {
-            None => Some(0),
-            Some(v) => Some(v),
-        }
+            .unwrap_or(0)
     }
 
     fn get(&self, time: ElementTimestamp) -> Option<Arc<Element>> {

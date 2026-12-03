@@ -21,6 +21,8 @@ use super::{
 };
 
 impl FactoryRegistry {
+    // INVARIANT: standard component implementations are unique
+    #[allow(clippy::expect_used)]
     /// Built-in graph components.
     pub fn standard() -> Self {
         static STANDARD: OnceLock<FactoryRegistry> = OnceLock::new();

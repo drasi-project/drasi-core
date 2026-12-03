@@ -11,6 +11,7 @@
 //! [`lifecycle_contexts`] builds the hook contexts for tests that drive a
 //! component directly.
 
+use drasi_contracts::sync::MutexExt as _;
 use std::{
     collections::HashMap,
     sync::{
@@ -125,7 +126,7 @@ impl QueryTestControl {
         tokio::time::timeout(timeout, async {
             let operation = self.inner.operation.clone().lock_owned().await;
             let endpoint = {
-                let state = self.inner.state.lock().expect("test control state");
+                let state = self.inner.state.lock_recover();
                 state.endpoint.clone().ok_or_else(|| unavailable(&state))?
             };
             let permit = endpoint
@@ -134,7 +135,7 @@ impl QueryTestControl {
                 .await
                 .map_err(|_| stopped())?;
             let rx = {
-                let mut state = self.inner.state.lock().expect("test control state");
+                let mut state = self.inner.state.lock_recover();
                 if !state
                     .endpoint
                     .as_ref()
@@ -207,7 +208,7 @@ impl QueryTestControl {
     }
 
     pub(crate) fn connect(&self) -> Result<QueryTestSession> {
-        let mut state = self.inner.state.lock().expect("test control state");
+        let mut state = self.inner.state.lock_recover();
         if state.endpoint.is_some() {
             return Err(DrasiError::invalid_state(
                 "controlled query is already started",
@@ -313,7 +314,7 @@ impl PublicationObserver for FailureObserver {
                 .is_some_and(|old| Arc::ptr_eq(&old.cause, &failure.cause));
             (!unchanged).then_some(failure)
         }) {
-            let mut state = inner.state.lock().expect("test control state");
+            let mut state = inner.state.lock_recover();
             state.failure.get_or_insert_with(|| failure.cause.clone());
             state.endpoint = None;
             for (_, request) in std::mem::take(&mut state.pending) {
@@ -333,7 +334,7 @@ impl QueryTestSession {
     pub(crate) fn begin(&mut self) -> bool {
         if self.active.is_none() {
             // Serialize notification state with enqueue, even during a replay continuation.
-            let _state = self.control.inner.state.lock().expect("test control state");
+            let _state = self.control.inner.state.lock_recover();
             if let Ok(id) = self.rx.try_recv() {
                 self.control.inner.queued.store(false, Ordering::Release);
                 self.active = Some(id);
@@ -344,14 +345,7 @@ impl QueryTestSession {
 
     pub(crate) fn complete(&mut self, report: DrainReport) {
         if let Some(id) = self.active.take() {
-            let pending = self
-                .control
-                .inner
-                .state
-                .lock()
-                .expect("test control state")
-                .pending
-                .remove(&id);
+            let pending = self.control.inner.state.lock_recover().pending.remove(&id);
             if let Some(pending) = pending {
                 let _ = pending.tx.send(Ok(report));
             }
@@ -361,7 +355,7 @@ impl QueryTestSession {
 
 impl Drop for QueryTestSession {
     fn drop(&mut self) {
-        let mut state = self.control.inner.state.lock().expect("test control state");
+        let mut state = self.control.inner.state.lock_recover();
         state.endpoint = None;
         for (_, request) in std::mem::take(&mut state.pending) {
             let _ = request.tx.send(Err(unavailable(&state)));

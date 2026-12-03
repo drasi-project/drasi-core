@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#![allow(clippy::unwrap_used)]
 use super::ConversionError;
 
 use std::{
@@ -113,6 +112,8 @@ impl TypedElementValue {
         Ok(Self(DataValue::encode(value)?))
     }
 
+    // INVARIANT: TypedElementValue is validated at construction and deserialization
+    #[allow(clippy::expect_used)]
     fn to_variable(&self) -> VariableValue {
         self.0
             .clone()
@@ -216,6 +217,8 @@ impl From<&ElementValue> for VariableValue {
 impl TryInto<ElementValue> for &VariableValue {
     type Error = ConversionError;
 
+    // INVARIANT: checked signed integer
+    #[allow(clippy::expect_used)]
     fn try_into(self) -> Result<ElementValue, ConversionError> {
         match self {
             VariableValue::Null => Ok(ElementValue::Null),
@@ -230,7 +233,7 @@ impl TryInto<ElementValue> for &VariableValue {
             VariableValue::List(l) => Ok(ElementValue::List(
                 l.iter().map(|x| x.try_into()).collect::<Result<_, _>>()?,
             )),
-            VariableValue::Object(o) => Ok(ElementValue::Object(o.into())),
+            VariableValue::Object(o) => Ok(ElementValue::Object(o.try_into()?)),
             VariableValue::LocalDateTime(dt) => Ok(ElementValue::LocalDateTime(*dt)),
             VariableValue::ZonedDateTime(zdt) if zdt.timezone_name().is_none() => {
                 Ok(ElementValue::ZonedDateTime(*zdt.datetime()))
@@ -478,23 +481,27 @@ impl IndexMut<&str> for ElementPropertyMap {
     }
 }
 
-impl From<&BTreeMap<String, VariableValue>> for ElementPropertyMap {
-    fn from(map: &BTreeMap<String, VariableValue>) -> Self {
+impl TryFrom<&BTreeMap<String, VariableValue>> for ElementPropertyMap {
+    type Error = ConversionError;
+
+    fn try_from(map: &BTreeMap<String, VariableValue>) -> Result<Self, Self::Error> {
         let mut values = BTreeMap::new();
         for (key, value) in map.iter() {
-            values.insert(Arc::from(key.as_str()), value.try_into().unwrap());
+            values.insert(Arc::from(key.as_str()), value.try_into()?);
         }
-        ElementPropertyMap { values }
+        Ok(ElementPropertyMap { values })
     }
 }
 
-impl From<BTreeMap<String, VariableValue>> for ElementPropertyMap {
-    fn from(map: BTreeMap<String, VariableValue>) -> Self {
+impl TryFrom<BTreeMap<String, VariableValue>> for ElementPropertyMap {
+    type Error = ConversionError;
+
+    fn try_from(map: BTreeMap<String, VariableValue>) -> Result<Self, Self::Error> {
         let mut values = BTreeMap::new();
         for (key, value) in map {
-            values.insert(Arc::from(key.as_str()), value.try_into().unwrap());
+            values.insert(Arc::from(key.as_str()), value.try_into()?);
         }
-        ElementPropertyMap { values }
+        Ok(ElementPropertyMap { values })
     }
 }
 

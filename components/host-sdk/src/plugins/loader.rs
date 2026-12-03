@@ -57,7 +57,7 @@ impl PluginLibrary {
                 ));
             }
             let exported = drasi_plugin_sdk::__host::ExportedPlugin::new(definition)?;
-            // Exported handles retain the definition; metadata is copied before the
+            // SAFETY: Exported handles retain the definition; metadata is copied before the
             // temporary export backing is released. Statically linked code cannot unload.
             let plugin = unsafe {
                 Self::from_exports(
@@ -66,7 +66,7 @@ impl PluginLibrary {
                     Extensions::exported(&exported),
                 )?
             };
-            let mut plugin = Arc::into_inner(plugin).expect("a new plugin has one owner");
+            let mut plugin = Arc::into_inner(plugin).context("a new plugin has one owner")?;
             plugin.index_providers = index_providers;
             Ok(Arc::new(plugin.with_info(info)?))
         })();
@@ -197,6 +197,8 @@ impl PluginLibrary {
         entry: abi::EntryFn,
         extensions: EntryPoints,
     ) -> Result<Arc<Self>, crate::HostError> {
+        // SAFETY: the entry points come from a loaded plugin library, which the plugin ABI
+        // requires to export these tables with their declared layouts and lifetimes.
         unsafe {
             Self::from_exports(
                 || exported_metadata(metadata),
@@ -214,14 +216,24 @@ impl PluginLibrary {
         ) -> Result<(), drasi_plugin_sdk::__host::transport::Failure>,
         extensions: Extensions,
     ) -> anyhow::Result<Arc<Self>> {
+        // SAFETY: the entry points come from a loaded plugin library, which the plugin ABI
+        // requires to export these tables with their declared layouts and lifetimes.
         let manifest = unsafe { read_metadata(metadata()?)? };
+        // SAFETY: the entry points come from a loaded plugin library, which the plugin ABI
+        // requires to export these tables with their declared layouts and lifetimes.
         let tables = unsafe { extensions.read()? };
+        // SAFETY: the entry points come from a loaded plugin library, which the plugin ABI
+        // requires to export these tables with their declared layouts and lifetimes.
         let mut configurations = unsafe { read_configuration(tables.configuration, &manifest)? };
+        // SAFETY: the entry points come from a loaded plugin library, which the plugin ABI
+        // requires to export these tables with their declared layouts and lifetimes.
         let info = unsafe { read_info(tables.info)? };
         let telemetry = tables.telemetry;
         let coordination = tables.bootstrap_coordination;
         let mut handle = abi::PluginHandle::null();
         entry(&mut handle)?;
+        // SAFETY: the other side supplied this pointer for the binding, and the ABI requires it
+        // to obey that table's contract (the callee's `# Safety`).
         let plugin = Arc::new(unsafe { PluginOwner::new(handle)? });
         let providers =
             super::providers::read_factories(tables.providers, &plugin, &manifest.plugin)?;
@@ -242,16 +254,18 @@ impl PluginLibrary {
         for (index, metadata) in manifest.factories.iter().enumerate() {
             let mut handle = abi::FactoryHandle::null();
             let index = u32::try_from(index).context("too many factories")?;
+            // SAFETY: the table was checked when the handle was adopted and stays valid while
+            // the handle is owned.
             unsafe {
-                take_status(plugin.table().factory.expect("validated")(
-                    plugin.raw.state,
-                    index,
-                    &mut handle,
-                ))?
+                take_status(plugin.table().factory.context(
+                    "plugin callback table lacks an entry it was validated to have",
+                )?(plugin.raw.state, index, &mut handle))?
             };
             // Every service the factory is constructed with comes from its
             // declaration; the extension tables were required at load.
             let services = &metadata.capabilities.services;
+            // SAFETY: the other side supplied this pointer for the binding, and the ABI
+            // requires it to obey that table's contract (the callee's `# Safety`).
             factories.push(Arc::new(unsafe {
                 PluginComponentFactory::new(
                     metadata.clone(),
@@ -285,11 +299,13 @@ impl PluginLibrary {
         {
             let extension = tables.bootstrap;
             use drasi_plugin_sdk::__host::bootstrap;
+            // SAFETY: the callback table was validated when it was bound and its context stays
+            // retained until release; the call follows the callback's ABI contract.
             let bytes = unsafe {
                 drasi_plugin_sdk::__host::transport::take_reply(extension
                     .factories
-                    .expect("validated")(
-                    plugin.raw.state
+                    .context("plugin callback table lacks an entry it was validated to have")?(
+                    plugin.raw.state,
                 ))?
             };
             let metadata: Vec<bootstrap::BootstrapFactoryMetadata> = bootstrap::decode(&bytes)?;
@@ -304,10 +320,14 @@ impl PluginLibrary {
                     "duplicate bootstrap factory"
                 );
                 let index = u32::try_from(index)?;
+                // SAFETY: the callback table was validated when it was bound and its context
+                // stays retained until release; the call follows the callback's ABI contract.
                 let response = unsafe {
                     drasi_plugin_sdk::__host::transport::take_reply(coordination
                         .bootstrap_factory
-                        .expect("validated")(
+                        .context(
+                            "plugin callback table lacks an entry it was validated to have",
+                        )?(
                         plugin.raw.state, index
                     ))?
                 };
@@ -355,6 +375,8 @@ macro_rules! extension_tables {
             /// The entry points `library` exports.
             fn exported_by(library: &Library) -> Self {
                 Self {
+                    // SAFETY: the symbol's type is the one the plugin ABI declares for this
+                    // name.
                     $($name: unsafe {
                         library.get::<abi::ExtensionFn<$table>>(
                             concat!(stringify!($symbol), "\0").as_bytes(),
@@ -371,6 +393,9 @@ macro_rules! extension_tables {
 
             unsafe fn resolve(self) -> Extensions {
                 Extensions {
+                    // SAFETY: the entry points come from a loaded plugin library, which the
+                    // plugin ABI requires to export these tables with their declared layouts
+                    // and lifetimes.
                     $($name: self.$name.map(|entry| unsafe { entry() }),)*
                 }
             }
@@ -392,6 +417,9 @@ macro_rules! extension_tables {
             /// Require and validate every table, before any plugin entry.
             unsafe fn read(self) -> anyhow::Result<Tables> {
                 Ok(Tables {
+                    // SAFETY: the entry points come from a loaded plugin library, which the
+                    // plugin ABI requires to export these tables with their declared layouts
+                    // and lifetimes.
                     $($name: unsafe { read_extension(self.$name)? },)*
                 })
             }
@@ -412,6 +440,8 @@ pub(super) unsafe fn read_extension<T: abi::Extension>(
 ) -> anyhow::Result<T> {
     let entry =
         entry.ok_or_else(|| anyhow::anyhow!("library does not export the {} table", T::NAME))?;
+    // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+    // unaligned pointers and reads only the header until it matches.
     let table = *unsafe { checked_table(entry) }
         .with_context(|| format!("invalid {} extension", T::NAME))?;
     anyhow::ensure!(
@@ -439,6 +469,8 @@ pub fn load(path: impl AsRef<Path>) -> Result<Arc<PluginLibrary>, crate::HostErr
 pub fn try_load(path: impl AsRef<Path>) -> Result<Option<Arc<PluginLibrary>>, crate::HostError> {
     let result: anyhow::Result<Option<Arc<PluginLibrary>>> = (move || {
         let library = Arc::new(
+            // SAFETY: loading runs the library's initializers; plugin libraries are trusted
+            // in-process code, pinned for the process lifetime.
             unsafe { Library::new(path.as_ref()) }
                 .with_context(|| format!("load plugin candidate {}", path.as_ref().display()))?,
         );
@@ -451,12 +483,15 @@ pub(crate) fn try_load_library(
     library: Arc<Library>,
 ) -> anyhow::Result<Option<Arc<PluginLibrary>>> {
     let extensions = EntryPoints::exported_by(&library);
+    // SAFETY: the symbol's type is the one the plugin ABI declares for this name.
     let metadata = unsafe { library.get::<abi::MetadataFn>(abi::METADATA_SYMBOL) }
         .ok()
         .map(|symbol| *symbol);
+    // SAFETY: the symbol's type is the one the plugin ABI declares for this name.
     let entry = unsafe { library.get::<abi::EntryFn>(abi::ENTRY_SYMBOL) }
         .ok()
         .map(|symbol| *symbol);
+    // SAFETY: the symbol's type is the one the plugin ABI declares for this name.
     let logging = unsafe { library.get::<abi::logging::InstallFn>(abi::logging::SYMBOL) }
         .ok()
         .map(|symbol| *symbol);
@@ -473,6 +508,8 @@ pub(crate) fn try_load_library(
     }
     let metadata = metadata.ok_or_else(|| anyhow::anyhow!("plugin metadata symbol is missing"))?;
     let entry = entry.ok_or_else(|| anyhow::anyhow!("plugin entry symbol is missing"))?;
+    // SAFETY: the entry points come from a loaded plugin library, which the plugin ABI requires
+    // to export these tables with their declared layouts and lifetimes.
     Ok(Some(unsafe {
         PluginLibrary::from_entry_points(metadata, entry, extensions)?
     }))
@@ -482,18 +519,26 @@ pub(crate) fn try_load_library(
 /// why; the loader's callers log the error with the library they loaded.
 unsafe fn exported_metadata(metadata: abi::MetadataFn) -> anyhow::Result<*const abi::Metadata> {
     let mut out = std::ptr::null();
+    // SAFETY: the callback table was validated when it was bound and its context stays retained
+    // until release; the call follows the callback's ABI contract.
     unsafe { take_status(metadata(&mut out)) }
         .map_err(|failure| anyhow::anyhow!("plugin definition failed: {}", failure.message))?;
     Ok(out)
 }
 
 unsafe fn read_metadata(metadata: *const abi::Metadata) -> anyhow::Result<PluginMetadata> {
+    // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+    // unaligned pointers and reads only the header until it matches.
     let metadata = unsafe { checked_table(metadata)? };
+    // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+    // `borrowed_bytes` enforces the size bound.
     let target = std::str::from_utf8(unsafe { borrowed_bytes(metadata.target, 4096)? })?;
     anyhow::ensure!(
         target == TARGET,
         "plugin target mismatch: expected {TARGET}, got {target}"
     );
+    // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+    // `borrowed_bytes` enforces the size bound.
     let manifest: PluginMetadata = serde_json::from_slice(unsafe {
         borrowed_bytes(metadata.manifest, abi::MAX_METADATA_BYTES)?
     })
@@ -513,6 +558,8 @@ unsafe fn read_configuration(
     >,
 > {
     let details: drasi_plugin_sdk::config::DetailsManifest =
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         serde_json::from_slice(unsafe { borrowed_bytes(table.manifest, abi::MAX_METADATA_BYTES)? })
             .context("invalid configuration descriptions")?;
     details.validate(manifest)?;
@@ -526,6 +573,8 @@ unsafe fn read_configuration(
 /// Validate the info manifest on its own; its factory entries are checked
 /// against the plugin's factories once those are known.
 unsafe fn read_info(table: abi::info::PluginInfo) -> anyhow::Result<drasi_plugin_sdk::PluginInfo> {
+    // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+    // `borrowed_bytes` enforces the size bound.
     let bytes = unsafe { borrowed_bytes(table.manifest, abi::MAX_METADATA_BYTES)? };
     drasi_plugin_sdk::PluginInfo::decode(bytes)
 }
@@ -636,9 +685,11 @@ pub(crate) fn try_read_metadata(
     library: Arc<Library>,
 ) -> anyhow::Result<Option<(PluginMetadata, Option<drasi_plugin_sdk::PluginInfo>)>> {
     let extensions = EntryPoints::exported_by(&library);
+    // SAFETY: the symbol's type is the one the plugin ABI declares for this name.
     let metadata = unsafe { library.get::<abi::MetadataFn>(abi::METADATA_SYMBOL) }
         .ok()
         .map(|symbol| *symbol);
+    // SAFETY: the symbol's type is the one the plugin ABI declares for this name.
     let has_entry = unsafe { library.get::<abi::EntryFn>(abi::ENTRY_SYMBOL) }.is_ok();
     if !has_entry && extensions.is_empty() {
         return Ok(None);
@@ -646,9 +697,17 @@ pub(crate) fn try_read_metadata(
     std::mem::forget(library);
     anyhow::ensure!(has_entry, "plugin entry symbol is missing");
     let metadata = metadata.ok_or_else(|| anyhow::anyhow!("plugin metadata symbol is missing"))?;
+    // SAFETY: the entry points come from a loaded plugin library, which the plugin ABI requires
+    // to export these tables with their declared layouts and lifetimes.
     let manifest = unsafe { read_metadata(exported_metadata(metadata)?)? };
+    // SAFETY: the entry points come from a loaded plugin library, which the plugin ABI requires
+    // to export these tables with their declared layouts and lifetimes.
     let tables = unsafe { extensions.resolve().read()? };
+    // SAFETY: the entry points come from a loaded plugin library, which the plugin ABI requires
+    // to export these tables with their declared layouts and lifetimes.
     unsafe { read_configuration(tables.configuration, &manifest)? };
+    // SAFETY: the entry points come from a loaded plugin library, which the plugin ABI requires
+    // to export these tables with their declared layouts and lifetimes.
     let info = unsafe { read_info(tables.info)? };
     Ok(Some((manifest, Some(info))))
 }
@@ -656,15 +715,18 @@ pub(crate) fn try_read_metadata(
 pub(super) struct PluginOwner {
     raw: abi::PluginHandle,
 }
-// ABI factories/validators are thread-safe; handle release runs only after the
+// SAFETY: ABI factories/validators are thread-safe; handle release runs only after the
 // last local owner. The producer alone dereferences its opaque state.
 unsafe impl Send for PluginOwner {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for PluginOwner {}
 impl PluginOwner {
     pub(super) fn state(&self) -> *mut std::ffi::c_void {
         self.raw.state
     }
     unsafe fn new(raw: abi::PluginHandle) -> anyhow::Result<Self> {
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
         let table = unsafe { checked_table(raw.vtable)? };
         anyhow::ensure!(
             !raw.state.is_null()
@@ -676,11 +738,18 @@ impl PluginOwner {
         Ok(Self { raw })
     }
     fn table(&self) -> &abi::PluginVtable {
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         unsafe { &*self.raw.vtable }
     }
 }
 impl Drop for PluginOwner {
+    // INVARIANT: the plugin's callback table was validated to have this entry when it
+    // was bound, and `Drop` cannot return an error.
+    #[allow(clippy::expect_used)]
     fn drop(&mut self) {
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         unsafe { self.table().release.expect("validated")(self.raw.state) };
     }
 }
@@ -692,10 +761,13 @@ impl RemoteValidator {
     fn validate(&self, request: wire::RecordValidation<'_>) -> Result<(), RecordValidationError> {
         let execute = || -> anyhow::Result<()> {
             let bytes = wire::encode(&request)?;
+            // SAFETY: the table was checked when the handle was adopted and stays valid while
+            // the handle is owned.
             unsafe {
-                take_status(self.plugin.table().validate_record.expect("validated")(
-                    self.plugin.raw.state,
-                    abi::BorrowedBytes::new(&bytes),
+                take_status(self.plugin.table().validate_record.context(
+                    "plugin callback table lacks an entry it was validated to have",
+                )?(
+                    self.plugin.raw.state, abi::BorrowedBytes::new(&bytes)
                 ))?
             };
             Ok(())

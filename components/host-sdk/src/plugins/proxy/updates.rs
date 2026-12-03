@@ -188,10 +188,13 @@ impl PluginComponentProxy {
             payload.len() <= abi::MAX_METADATA_BYTES,
             "update request exceeds size limit"
         );
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         let response = unsafe {
-            take_reply(management.assess.expect("validated management")(
-                self.inner.raw.state,
-                abi::BorrowedBytes::new(&payload),
+            take_reply(management.assess.context(
+                "plugin management table lacks an entry it was validated to have",
+            )?(
+                self.inner.raw.state, abi::BorrowedBytes::new(&payload)
             ))
         };
         let response = match response {
@@ -301,9 +304,9 @@ impl PluginComponentProxy {
             });
         }
         let lifecycle = self.lifecycle_request(apply.scope());
-        let update = self.update.get_mut().as_mut().expect("owned update");
+        let update = self.update.get_mut().as_mut().context("owned update")?;
         if update.completed {
-            return match update.result.as_ref().expect("completed update") {
+            return match update.result.as_ref().context("completed update")? {
                 Ok(()) => Ok(()),
                 Err(failure) => Err(apply_error(failure.clone())),
             };
@@ -337,10 +340,12 @@ impl PluginComponentProxy {
                     .management
                     .as_ref()
                     .and_then(|management| management.apply)
-                    .expect("validated management");
+                    .context("plugin management table lacks an entry it was validated to have")?;
                 match self.inner.begin_with(
                     abi::operation::APPLY,
                     &payload,
+                    // SAFETY: the arguments are the ones the ABI passed to this callback, so
+                    // the callee's `# Safety` contract is this callback's own.
                     |state, input, out| unsafe { apply_fn(state, input, out) },
                 ) {
                     Ok(operation) => update.operation = Some(operation),
@@ -369,7 +374,7 @@ impl PluginComponentProxy {
             }
             self.stop.get_mut().cleanup_complete = true;
         }
-        if let Err(failure) = update.result.as_ref().expect("finished update") {
+        if let Err(failure) = update.result.as_ref().context("finished update")? {
             update.completed = true;
             if apply_unchanged(failure) {
                 if let Some(reads) = &self.output_reads {
@@ -424,7 +429,7 @@ impl PluginComponentProxy {
     }
 
     fn finish_managed_update(&mut self) -> anyhow::Result<()> {
-        let update = self.update.get_mut().as_mut().expect("owned update");
+        let update = self.update.get_mut().as_mut().context("owned update")?;
         let actual = self.inner.inspect()?;
         anyhow::ensure!(
             actual.descriptor == self.descriptor

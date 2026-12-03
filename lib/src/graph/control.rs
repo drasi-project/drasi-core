@@ -155,6 +155,8 @@ impl fmt::Debug for ComponentControl {
 }
 
 impl ComponentControl {
+    // INVARIANT: validated attachment
+    #[allow(clippy::expect_used)]
     /// Graph-owned state notification. Latest state is retained per peer/category,
     /// independently of the bounded custom-command queue.
     pub(crate) fn publish_status(

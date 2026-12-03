@@ -89,7 +89,7 @@ impl ElementIndex for RocksDbElementIndex {
     async fn get_slot_elements(&self, slot: usize) -> Result<ElementStream, IndexError> {
         let context = self.context.clone();
         let rows = task::spawn_blocking(move || {
-            let slots = context.db.cf_handle(SLOT_CF).expect("Slot CF not found");
+            let slots = crate::column_family(&context.db, SLOT_CF)?;
             context.session_state.with_txn(|txn| {
                 let mut rows: Vec<Arc<Element>> = Vec::new();
                 for entry in txn.iterator_cf(&slots, rocksdb::IteratorMode::Start) {
@@ -186,7 +186,7 @@ impl ElementIndex for RocksDbElementIndex {
         let element_key = hash_element_ref(element_ref);
         let context = self.context.clone();
         let task = task::spawn_blocking(move || {
-            let slot_cf = context.db.cf_handle(SLOT_CF).expect("Slot CF not found");
+            let slot_cf = crate::column_family(&context.db, SLOT_CF)?;
 
             context.session_state.with_txn(|txn| {
                 let prev_slots = match txn.get_cf(&slot_cf, element_key) {
@@ -226,10 +226,7 @@ impl ElementIndex for RocksDbElementIndex {
         let element_key = hash_element_ref(inbound_ref);
 
         let task = task::spawn_blocking(move || {
-            let inbound_cf = context
-                .db
-                .cf_handle(INBOUND_CF)
-                .expect("Inbound CF not found");
+            let inbound_cf = crate::column_family(&context.db, INBOUND_CF)?;
             let prefix = encode_inout_prefix(&element_key, slot);
 
             context.session_state.with_txn(|txn| {
@@ -284,10 +281,7 @@ impl ElementIndex for RocksDbElementIndex {
         let element_key = hash_element_ref(outbound_ref);
 
         let task = task::spawn_blocking(move || {
-            let outbound_cf = context
-                .db
-                .cf_handle(OUTBOUND_CF)
-                .expect("Outbound CF not found");
+            let outbound_cf = crate::column_family(&context.db, OUTBOUND_CF)?;
             let prefix = encode_inout_prefix(&element_key, slot);
 
             context.session_state.with_txn(|txn| {
@@ -409,10 +403,7 @@ fn get_element_internal(
     element_key: &ReferenceHash,
     txn: &Transaction<'_, IndexDb>,
 ) -> Result<Option<StoredElement>, IndexError> {
-    let element_cf = context
-        .db
-        .cf_handle(ELEMENTS_CF)
-        .expect("Element CF not found");
+    let element_cf = crate::column_family(&context.db, ELEMENTS_CF)?;
 
     let element = match txn.get_cf(&element_cf, element_key) {
         Ok(Some(element)) => element,
@@ -431,19 +422,10 @@ fn delete_element_internal(
     txn: &Transaction<'_, IndexDb>,
     element_key: &ReferenceHash,
 ) -> Result<(), IndexError> {
-    let element_cf = context
-        .db
-        .cf_handle(ELEMENTS_CF)
-        .expect("Element CF not found");
-    let slot_cf = context.db.cf_handle(SLOT_CF).expect("Slot CF not found");
-    let inbound_cf = context
-        .db
-        .cf_handle(INBOUND_CF)
-        .expect("Inbound CF not found");
-    let outbound_cf = context
-        .db
-        .cf_handle(OUTBOUND_CF)
-        .expect("Outbound CF not found");
+    let element_cf = crate::column_family(&context.db, ELEMENTS_CF)?;
+    let slot_cf = crate::column_family(&context.db, SLOT_CF)?;
+    let inbound_cf = crate::column_family(&context.db, INBOUND_CF)?;
+    let outbound_cf = crate::column_family(&context.db, OUTBOUND_CF)?;
 
     let prev_slots = match txn.get_cf(&slot_cf, element_key) {
         Ok(Some(prev_slots)) => Some(BitSet::from_bytes(&prev_slots)),
@@ -518,19 +500,10 @@ fn set_element_internal(
 ) -> Result<(), IndexError> {
     let eref = element.reference();
     let key_hash = hash_stored_element_ref(eref);
-    let element_cf = context
-        .db
-        .cf_handle(ELEMENTS_CF)
-        .expect("Element CF not found");
-    let slot_cf = context.db.cf_handle(SLOT_CF).expect("Slot CF not found");
-    let inbound_cf = context
-        .db
-        .cf_handle(INBOUND_CF)
-        .expect("Inbound CF not found");
-    let outbound_cf = context
-        .db
-        .cf_handle(OUTBOUND_CF)
-        .expect("Outbound CF not found");
+    let element_cf = crate::column_family(&context.db, ELEMENTS_CF)?;
+    let slot_cf = crate::column_family(&context.db, SLOT_CF)?;
+    let inbound_cf = crate::column_family(&context.db, INBOUND_CF)?;
+    let outbound_cf = crate::column_family(&context.db, OUTBOUND_CF)?;
 
     let prev_slots = match txn.get_cf(&slot_cf, key_hash) {
         Ok(Some(prev_slots)) => Some(BitSet::from_bytes(&prev_slots)),
@@ -659,10 +632,7 @@ fn update_source_joins(
                     continue;
                 }
 
-                let partial_cf = context
-                    .db
-                    .cf_handle(PARTIAL_CF)
-                    .expect("Partial CF not found");
+                let partial_cf = crate::column_family(&context.db, PARTIAL_CF)?;
 
                 for (qj, slots) in joins {
                     for qjk in &qj.keys {
@@ -677,10 +647,7 @@ fn update_source_joins(
                                 // The new element was already written to the txn, so reading
                                 // through the txn would return the new value and the property
                                 // comparison below would always see "no change".
-                                let element_cf = context
-                                    .db
-                                    .cf_handle(ELEMENTS_CF)
-                                    .expect("Element CF not found");
+                                let element_cf = crate::column_family(&context.db, ELEMENTS_CF)?;
                                 let old_element = match context.db.get_cf(&element_cf, element_key)
                                 {
                                     Ok(Some(data)) => {
@@ -854,10 +821,7 @@ fn delete_source_join(
     join_key: &QueryJoinKey,
     value: &StoredValue,
 ) -> Result<(), IndexError> {
-    let partial_cf = context
-        .db
-        .cf_handle(PARTIAL_CF)
-        .expect("Partial CF not found");
+    let partial_cf = crate::column_family(&context.db, PARTIAL_CF)?;
 
     let pj_prefix =
         encode_partial_join_prefix(&query_join.id, value, &join_key.label, &join_key.property);

@@ -52,7 +52,7 @@ fn record(size: usize) {
     }
 }
 
-// Every allocation and deallocation retains System's original layout contract.
+// SAFETY: every allocation and deallocation retains System's original layout contract.
 unsafe impl GlobalAlloc for MeasuredSystem {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let ptr = unsafe { System.alloc(layout) };

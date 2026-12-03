@@ -20,12 +20,15 @@ use drasi_plugin_sdk::{
 use std::{result::Result, sync::Arc};
 
 struct ProviderHandle(ext::OutputFollowProviderHandle);
-// The ABI permits concurrent `begin` calls and release on any thread.
+// SAFETY: The ABI permits concurrent `begin` calls and release on any thread.
 unsafe impl Send for ProviderHandle {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for ProviderHandle {}
 
 impl ProviderHandle {
     unsafe fn new(raw: ext::OutputFollowProviderHandle) -> Result<Self, Failure> {
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
         let table = unsafe { checked_table(raw.vtable)? };
         if raw.state.is_null() || table.release.is_none() {
             return Err(Failure::protocol("incomplete output follow handle"));
@@ -40,38 +43,55 @@ impl ProviderHandle {
 
     /// The lease exists as soon as this returns; the operation opens it.
     fn begin(&self, limits: &[u8]) -> Result<(LeaseHandle, OperationFuture), Failure> {
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         let table = unsafe { &*self.0.vtable };
         let mut lease = ext::OutputFollowLeaseHandle::null();
         let mut operation = abi::OperationHandle::null();
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe {
-            take_status(table.begin.expect("validated")(
+            take_status(table.begin.context(
+                "plugin callback table lacks an entry it was validated to have",
+            )?(
                 self.0.state,
                 abi::BorrowedBytes::new(limits),
                 &mut lease,
                 &mut operation,
             ))?;
         }
-        // Wrap both before failing so a malformed half is released exactly once.
+        // SAFETY: Wrap both before failing so a malformed half is released exactly once.
         let lease = unsafe { LeaseHandle::new(lease) };
+        // SAFETY: a successful request returned this operation handle, and this side owns it.
         let operation = unsafe { OperationFuture::new(operation) };
         Ok((lease?, operation?))
     }
 }
 
 impl Drop for ProviderHandle {
+    // INVARIANT: the plugin's callback table was validated to have this entry when it
+    // was bound, and `Drop` cannot return an error.
+    #[allow(clippy::expect_used)]
     fn drop(&mut self) {
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         let table = unsafe { &*self.0.vtable };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe { table.release.expect("validated")(self.0.state) };
     }
 }
 
 struct LeaseHandle(ext::OutputFollowLeaseHandle);
-// Operations on one lease are serialized by its single owner (`&mut` next).
+// SAFETY: Operations on one lease are serialized by its single owner (`&mut` next).
 unsafe impl Send for LeaseHandle {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for LeaseHandle {}
 
 impl LeaseHandle {
     unsafe fn new(raw: ext::OutputFollowLeaseHandle) -> Result<Self, Failure> {
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
         let table = unsafe { checked_table(raw.vtable)? };
         if raw.state.is_null() || table.release.is_none() {
             return Err(Failure::protocol("incomplete output follow lease"));
@@ -84,10 +104,15 @@ impl LeaseHandle {
     }
 
     fn next(&self, request: &[u8]) -> Result<OperationFuture, Failure> {
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         let table = unsafe { &*self.0.vtable };
         let mut operation = abi::OperationHandle::null();
+        // SAFETY: a successful request returned this operation handle, and this side owns it.
         unsafe {
-            take_status(table.next.expect("validated")(
+            take_status(table.next.context(
+                "plugin callback table lacks an entry it was validated to have",
+            )?(
                 self.0.state,
                 abi::BorrowedBytes::new(request),
                 &mut operation,
@@ -97,11 +122,14 @@ impl LeaseHandle {
     }
 
     fn snapshot_page(&self) -> Result<OperationFuture, Failure> {
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         let table = unsafe { &*self.0.vtable };
         let next = table
             .snapshot_page
             .ok_or_else(|| Failure::protocol("follow lease omitted snapshot pages"))?;
         let mut operation = abi::OperationHandle::null();
+        // SAFETY: a successful request returned this operation handle, and this side owns it.
         unsafe {
             take_status(next(self.0.state, &mut operation))?;
             OperationFuture::new(operation)
@@ -110,8 +138,15 @@ impl LeaseHandle {
 }
 
 impl Drop for LeaseHandle {
+    // INVARIANT: the plugin's callback table was validated to have this entry when it
+    // was bound, and `Drop` cannot return an error.
+    #[allow(clippy::expect_used)]
     fn drop(&mut self) {
+        // SAFETY: the table was checked when the handle was adopted and stays valid while the
+        // handle is owned.
         let table = unsafe { &*self.0.vtable };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe { table.release.expect("validated")(self.0.state) };
     }
 }
@@ -129,14 +164,20 @@ impl PluginFollowProvider {
         context: Context,
     ) -> anyhow::Result<Self> {
         let mut raw = ext::OutputFollowProviderHandle::null();
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe {
-            take_status(extension.open.expect("validated")(
+            take_status(extension.open.context(
+                "plugin callback table lacks an entry it was validated to have",
+            )?(
                 component.state(),
                 abi::BorrowedBytes::new(port.as_str().as_bytes()),
                 &mut raw,
             ))
             .map_err(plugin_operation_cause)?;
         }
+        // SAFETY: the other side supplied this pointer for the binding, and the ABI requires it
+        // to obey that table's contract (the callee's `# Safety`).
         let handle = unsafe { ProviderHandle::new(raw) }
             .map_err(plugin_operation_cause)
             .with_context(|| format!("output {port} follow handle"))?;

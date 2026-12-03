@@ -87,6 +87,8 @@ impl ContinuousQueryDefinition {
     }
 }
 
+// INVARIANT: port; typed query descriptor
+#[allow(clippy::expect_used)]
 pub fn query_descriptor(id: ComponentId) -> ComponentDescriptor {
     ComponentDescriptor::try_new(
         id,

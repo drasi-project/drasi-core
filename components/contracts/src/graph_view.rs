@@ -202,6 +202,8 @@ impl GraphChange {
         reference_json(&self.reference)
     }
 
+    // INVARIANT: object literal
+    #[allow(clippy::expect_used)]
     /// Labels and, when the record states it, node or relation shape. `kind`
     /// is absent for a deletion that carries only identity metadata; the whole
     /// object is absent when nothing beyond the identity is known.
@@ -303,6 +305,8 @@ impl ChangeNotification {
         &self.change
     }
 
+    // INVARIANT: a change is an object
+    #[allow(clippy::unreachable)]
     /// The default HTTP body and the template context: the change object plus
     /// `output` (the alias with the real `component` and `port`), `sequence` and,
     /// when the envelope carries one, an RFC 3339 `timestamp` (event time, never
@@ -734,6 +738,8 @@ impl GraphChange {
     }
 }
 
+// INVARIANT: deletion with a before record
+#[allow(clippy::expect_used)]
 fn change(operation: &ChangeOperation) -> Result<GraphChange, GraphViewError> {
     let ordinal = operation.ordinal();
     let before_of =

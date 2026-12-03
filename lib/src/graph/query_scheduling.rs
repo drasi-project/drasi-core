@@ -318,6 +318,8 @@ pub struct QueryScheduledSourceFactory {
     descriptor: FactoryDescriptor,
 }
 impl Default for QueryScheduledSourceFactory {
+    // INVARIANT: a constant implementation identity is valid.
+    #[allow(clippy::expect_used)]
     fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {

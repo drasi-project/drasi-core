@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use anyhow::Context as _;
 use std::{
     collections::{BTreeMap, VecDeque},
     future::Future,
@@ -253,7 +254,8 @@ impl TransformStore {
                 .is_some_and(|store| store.is_persistent()),
             "durable transformer requires persistent transactional storage"
         );
-        let mut codec = EnvelopeCodec::new(NonZeroUsize::new(MAX_ENVELOPE_BYTES).expect("limit"));
+        let mut codec =
+            EnvelopeCodec::new(const { NonZeroUsize::new(MAX_ENVELOPE_BYTES).expect("limit") });
         for schema in schemas {
             codec.register_schema(schema)?;
         }
@@ -325,8 +327,10 @@ impl TransformStore {
 
     async fn load(&self) -> anyhow::Result<Recovered> {
         let resources = self.transaction.resources();
-        let checkpoint = resources.checkpoint_store().expect("validated checkpoint");
-        let outbox = resources.outbox_writer().expect("validated outbox");
+        let checkpoint = resources
+            .checkpoint_store()
+            .context("validated checkpoint")?;
+        let outbox = resources.outbox_writer().context("validated outbox")?;
         let saved = checkpoint.read_all_checkpoints().await?;
         let marker = |name: &str| CheckpointKey::Metadata(name.to_owned());
         let bindings =
@@ -382,7 +386,7 @@ impl TransformStore {
                     && outbox.read_from(&output, 0).await?.is_empty()
                     && resources
                         .live_results_writer()
-                        .expect("validated projection")
+                        .context("validated projection")?
                         .read_snapshot(&self.id)
                         .await?
                         .is_empty(),
@@ -590,7 +594,7 @@ impl TransformStore {
         let head = state.head;
         state.bindings.validate_change(bindings, pending)?;
         if &state.bindings == bindings {
-            self.state.as_mut().expect("recovered").bindings = bindings.clone();
+            self.state.as_mut().context("recovered")?.bindings = bindings.clone();
             return Ok(());
         }
         let bytes = bindings.encode()?;
@@ -598,7 +602,7 @@ impl TransformStore {
             .transaction
             .resources()
             .checkpoint_store()
-            .expect("checkpoint");
+            .context("checkpoint")?;
         self.transaction
             .run(async {
                 checkpoint
@@ -620,7 +624,7 @@ impl TransformStore {
                 Ok(())
             })
             .await?;
-        self.state.as_mut().expect("recovered").bindings = bindings.clone();
+        self.state.as_mut().context("recovered")?.bindings = bindings.clone();
         self.bindings.publish(bindings.clone(), pending)?;
         Ok(())
     }
@@ -641,7 +645,7 @@ impl TransformStore {
             .transaction
             .resources()
             .checkpoint_store()
-            .expect("checkpoint");
+            .context("checkpoint")?;
         self.transaction
             .run(async {
                 checkpoint
@@ -654,7 +658,7 @@ impl TransformStore {
                 Ok(())
             })
             .await?;
-        self.state.as_mut().expect("recovered").emission = emission;
+        self.state.as_mut().context("recovered")?.emission = emission;
         Ok(envelope)
     }
 
@@ -732,7 +736,7 @@ impl TransformStore {
             .transaction
             .resources()
             .checkpoint_store()
-            .expect("checkpoint");
+            .context("checkpoint")?;
         let saved = progress.validate(checkpoint.as_ref(), true).await?;
         let owner_key = progress.key.associated(QUERY_INPUT_OWNER_PREFIX);
         let previous_owner = checkpoint.read_checkpoint(&owner_key).await?;
@@ -804,7 +808,11 @@ impl TransformStore {
                     })
                     .await?;
                 progress.record_transport(
-                    &mut self.state.as_mut().expect("recovered").transport_sequences,
+                    &mut self
+                        .state
+                        .as_mut()
+                        .context("recovered")?
+                        .transport_sequences,
                 );
             }
             if let Some(sequence) = replay_sequence {
@@ -857,7 +865,7 @@ impl TransformStore {
                 self.transaction
                     .resources()
                     .outbox_writer()
-                    .expect("outbox")
+                    .context("outbox")?
                     .append_and_trim(
                         &OutputPartition::Component(self.id.clone()).metadata(JOURNAL),
                         logical_sequence,
@@ -911,7 +919,7 @@ impl TransformStore {
         } else {
             self.transaction.run(operation).await?
         };
-        let state = self.state.as_mut().expect("recovered");
+        let state = self.state.as_mut().context("recovered")?;
         state.head = logical_sequence;
         state.emission = emission;
         self.bindings.pending(true);
@@ -961,7 +969,7 @@ impl TransformStore {
                 .transaction
                 .resources()
                 .checkpoint_store()
-                .expect("checkpoint");
+                .context("checkpoint")?;
             self.transaction
                 .run(async {
                     checkpoint
@@ -974,7 +982,7 @@ impl TransformStore {
                     Ok(())
                 })
                 .await?;
-            self.state.as_mut().expect("recovered").confirmed = confirmed;
+            self.state.as_mut().context("recovered")?.confirmed = confirmed;
             self.bindings.pending(self.state()?.head > confirmed);
         }
         Ok(())

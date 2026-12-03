@@ -45,6 +45,9 @@ impl Index for usize {
         }
     }
 
+    // Mirrors `serde_json::Value`'s `IndexMut`, which documents that it panics
+    // for an index past the end or a value that is not an array.
+    #[allow(clippy::panic)]
     fn index_or_insert<'a>(&self, value: &'a mut VariableValue) -> &'a mut VariableValue {
         match value {
             VariableValue::List(list) => {
@@ -73,6 +76,9 @@ impl Index for str {
         }
     }
 
+    // Mirrors `serde_json::Value`'s `IndexMut`, which documents that it panics
+    // when the value is neither an object nor null.
+    #[allow(clippy::panic)]
     fn index_or_insert<'a>(&self, value: &'a mut VariableValue) -> &'a mut VariableValue {
         if let VariableValue::Null = value {
             *value = VariableValue::Object(BTreeMap::new());

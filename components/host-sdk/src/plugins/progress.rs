@@ -70,17 +70,25 @@ unsafe fn state<'a>(context: *mut c_void) -> Result<&'a State, Failure> {
     if context.is_null() {
         return Err(Failure::protocol("null source progress context"));
     }
+    // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps it
+    // alive until the release callback, and null is refused.
     Ok(unsafe { &*context.cast::<State>() })
 }
 
 unsafe extern "C" fn retain(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe { Arc::increment_strong_count(context.cast::<State>()) });
 }
 unsafe extern "C" fn release(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe { Arc::decrement_strong_count(context.cast::<State>()) });
 }
 unsafe extern "C" fn describe(context: *mut c_void) -> abi::Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let owner = unsafe { state(context)? }.owner()?;
         progress::encode(&ProgressIdentity {
             graph_id: owner.graph_id().into(),
@@ -91,6 +99,8 @@ unsafe extern "C" fn describe(context: *mut c_void) -> abi::Reply {
 }
 unsafe extern "C" fn snapshot(context: *mut c_void) -> abi::Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let owner = unsafe { state(context)? }.owner()?;
         progress::encode_snapshot(&owner.snapshot()).map_err(Failure::from)
     })
@@ -115,6 +125,8 @@ unsafe extern "C" fn subscribe(
         if out.is_null() {
             return Err(Failure::protocol("null progress subscription output"));
         }
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state(context)? };
         let owner = state.owner()?;
         state
@@ -123,12 +135,18 @@ unsafe extern "C" fn subscribe(
                 (count < MAX_SUBSCRIPTIONS).then_some(count + 1)
             })
             .map_err(|_| Failure::new(abi::status::BUSY, "source progress subscription limit"))?;
+        // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the
+        // ABI pairs every retain with one release.
         unsafe { Arc::increment_strong_count(context.cast::<State>()) };
         let subscription = Arc::new(Subscription {
+            // SAFETY: the pointer came from `Arc::into_raw` on this side, and the ABI releases
+            // it exactly once.
             state: unsafe { Arc::from_raw(context.cast::<State>()) },
             receiver: Mutex::new(owner.subscribe()),
             waiting: AtomicBool::new(false),
         });
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe {
             transport::write_out(
                 out,
@@ -148,10 +166,14 @@ unsafe fn subscription<'a>(context: *mut c_void) -> Result<&'a Subscription, Fai
     if context.is_null() {
         return Err(Failure::protocol("null progress subscription"));
     }
+    // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps it
+    // alive until the release callback, and null is refused.
     Ok(unsafe { &*context.cast::<Subscription>() })
 }
 
 unsafe extern "C" fn release_subscription(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe {
         Arc::decrement_strong_count(context.cast::<Subscription>())
     });
@@ -159,6 +181,8 @@ unsafe extern "C" fn release_subscription(context: *mut c_void) {
 
 unsafe extern "C" fn subscription_snapshot(context: *mut c_void) -> abi::Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let subscription = unsafe { subscription(context)? };
         let _owner = subscription.state.owner()?;
         let mut receiver = subscription
@@ -188,13 +212,19 @@ unsafe extern "C" fn wait(context: *mut c_void, out: *mut abi::OperationHandle) 
             return Err(Failure::protocol("null progress wait output"));
         }
 
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let subscription = unsafe { subscription(context)? };
         subscription.state.owner()?;
         subscription
             .waiting
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| Failure::new(abi::status::BUSY, "progress wait already active"))?;
+        // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the
+        // ABI pairs every retain with one release.
         unsafe { Arc::increment_strong_count(context.cast::<Subscription>()) };
+        // SAFETY: the pointer came from `Arc::into_raw` on this side, and the ABI releases it
+        // exactly once.
         let guard = WaitGuard(unsafe { Arc::from_raw(context.cast::<Subscription>()) });
         let mut receiver = subscription
             .receiver
@@ -219,6 +249,8 @@ unsafe extern "C" fn wait(context: *mut c_void, out: *mut abi::OperationHandle) 
             },
             None,
         );
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, operation) }
     })
 }

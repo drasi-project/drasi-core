@@ -3,6 +3,7 @@
 
 //! Bounded source-time merging, independent of ordinary FIFO pipe scheduling.
 
+use anyhow::Context as _;
 use std::{
     collections::{BTreeMap, BTreeSet},
     num::NonZeroUsize,
@@ -495,6 +496,8 @@ impl SourceTimeMergeTransformer {
         Ok(())
     }
 
+    // INVARIANT: held event has an emitted frontier
+    #[allow(clippy::expect_used)]
     fn late_error(&self, key: Key) -> SourceTimeMergeError {
         SourceTimeMergeError::Late {
             stream: self.definition.sources[key.1].clone(),
@@ -624,7 +627,7 @@ impl SourceTimeMergeTransformer {
                 .state
                 .buffer
                 .first_key_value()
-                .expect("eligible buffer")
+                .context("eligible buffer")?
                 .0;
             let input = self.remove(key)?;
             self.state.logical_sequence = self
@@ -644,12 +647,12 @@ impl SourceTimeMergeTransformer {
             .emission_sequence
             .checked_add(1)
             .ok_or_else(|| anyhow::anyhow!("merge transport sequence overflow"))?;
-        let pending = self.state.pending.as_ref().expect("pending emission");
+        let pending = self.state.pending.as_ref().context("pending emission")?;
         let identity = if pending.late {
             self.state
                 .late_identity
                 .as_ref()
-                .expect("configured late output")
+                .context("configured late output")?
         } else {
             &self.state.identity
         };
@@ -657,7 +660,12 @@ impl SourceTimeMergeTransformer {
         let mut metadata =
             SystemMetadata::new(identity.stream().clone(), self.state.emission_sequence)
                 .with_ordering(input.system().ordering())
-                .with_timestamp(input.system().timestamp().expect("validated source time"));
+                .with_timestamp(
+                    input
+                        .system()
+                        .timestamp()
+                        .context("validated source time")?,
+                );
         if let Some(control) = input.system().control() {
             metadata = metadata.with_control(control.clone());
         }
@@ -672,7 +680,10 @@ impl SourceTimeMergeTransformer {
                 self.definition.id.clone(),
                 "drasi.time-merge.late-after",
                 ContextValue::String(Arc::from(
-                    self.state.last_emitted.expect("late frontier").to_rfc3339(),
+                    self.state
+                        .last_emitted
+                        .context("late frontier")?
+                        .to_rfc3339(),
                 )),
             )?)?;
         }
@@ -700,6 +711,8 @@ impl Drop for MutationGuard {
     }
 }
 
+// INVARIANT: fixed merge port
+#[allow(clippy::expect_used)]
 fn port(name: &str) -> PortId {
     PortId::try_new(name).expect("fixed merge port")
 }
@@ -715,6 +728,9 @@ impl Component for SourceTimeMergeTransformer {
         &self.descriptor
     }
 
+    // INVARIANT: the durable pipe checked at open that its transaction has the resources
+    // it uses.
+    #[allow(clippy::expect_used)]
     fn recovery_contract(&self) -> ComponentRecovery {
         self.transaction
             .as_ref()
@@ -989,7 +1005,11 @@ impl Transformer for SourceTimeMergeTransformer {
             "merge delivery confirmation does not match pending output"
         );
         let mut guard = self.guard();
-        let pending = self.state.pending.take().expect("in-flight pending output");
+        let pending = self
+            .state
+            .pending
+            .take()
+            .context("in-flight pending output")?;
         self.state.bytes -= pending.input.bytes;
         self.save().await?;
         self.in_flight = None;

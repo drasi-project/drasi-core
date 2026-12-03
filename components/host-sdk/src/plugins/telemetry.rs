@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use anyhow::Context as _;
 use drasi_contracts::sync::{MutexExt, RwLockExt};
 use drasi_lib::observability::*;
 use drasi_plugin_abi::telemetry::{METRICS, SPANS};
@@ -326,6 +327,8 @@ impl PluginTelemetryBinding {
             state: *mut c_void,
         ) -> abi::Status {
             transport::status_boundary(|| {
+                // SAFETY: the pointer is the state this side handed out with its table; the ABI
+                // keeps it alive until the release callback, and null is refused.
                 let state = unsafe { &mut *state.cast::<Call<F, T>>() };
                 let work = state.work.take().ok_or_else(|| {
                     Failure::protocol("telemetry construction callback invoked twice")
@@ -351,10 +354,14 @@ impl PluginTelemetryBinding {
             MAX_TELEMETRY_RECORD_BYTES,
         )?;
         let table = self.table();
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         let outcome = unsafe {
             let state = (&mut call as *mut Call<F, T>).cast();
             if let Some(query) = self.query {
-                transport::take_status(query.with_query_scope.expect("validated")(
+                transport::take_status(query
+                    .with_query_scope
+                    .context("plugin callback table lacks an entry it was validated to have")?(
                     &table,
                     &self.query_table(),
                     abi::BorrowedBytes::new(&frame),
@@ -362,7 +369,10 @@ impl PluginTelemetryBinding {
                     state,
                 ))
             } else {
-                transport::take_status(self.extension.with_scope.expect("validated")(
+                transport::take_status(self
+                    .extension
+                    .with_scope
+                    .context("plugin callback table lacks an entry it was validated to have")?(
                     &table,
                     abi::BorrowedBytes::new(&frame),
                     invoke::<F, T>,
@@ -408,6 +418,8 @@ fn query_record<T: TelemetryRecord + serde::de::DeserializeOwned>(
     bytes: abi::BorrowedBytes,
 ) -> drasi_lib::observability::Result<T> {
     let bytes =
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         unsafe { transport::borrowed_bytes(bytes, state.backend.config().limits.record_bytes) }
             .map_err(|error| TelemetryError::Invalid(error.to_string()))?;
     decode_telemetry(bytes, state.backend.config().limits.record_bytes)
@@ -433,6 +445,8 @@ fn query_entry(
 
 unsafe extern "C" fn begin_query(context: *mut c_void, bytes: abi::BorrowedBytes) -> abi::Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state(context)? };
         let result = state.traced(|| {
             state.lifetime.with_active(|| {
@@ -517,6 +531,8 @@ unsafe extern "C" fn query_scope(
     callback_state: *mut c_void,
 ) -> abi::Status {
     transport::status_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state(context)? };
         let entry = state
             .lifetime
@@ -547,6 +563,9 @@ unsafe extern "C" fn query_scope(
                         return;
                     }
                     called = true;
+                    // SAFETY: the callback table was validated when it was bound and its
+                    // context stays retained until release; the call follows the callback's ABI
+                    // contract.
                     result = tracing::dispatcher::with_default(&caller, || unsafe {
                         transport::take_status(call(callback_state))
                     })
@@ -569,6 +588,8 @@ unsafe extern "C" fn finish_query(
     bytes: abi::BorrowedBytes,
 ) -> abi::Status {
     transport::status_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state(context)? };
         state
             .traced(|| {
@@ -602,6 +623,8 @@ unsafe extern "C" fn finish_query(
 
 unsafe extern "C" fn query_event(context: *mut c_void, bytes: abi::BorrowedBytes) -> abi::Status {
     transport::status_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state(context)? };
         state
             .traced(|| {
@@ -619,6 +642,8 @@ unsafe fn state<'a>(context: *mut c_void) -> std::result::Result<&'a BindingStat
     if context.is_null() {
         return Err(Failure::protocol("null telemetry binding"));
     }
+    // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps it
+    // alive until the release callback, and null is refused.
     Ok(unsafe { &*context.cast::<BindingState>() })
 }
 unsafe extern "C" fn retain(context: *mut c_void) {
@@ -626,6 +651,8 @@ unsafe extern "C" fn retain(context: *mut c_void) {
         if context.is_null() {
             log::error!("Retaining null telemetry binding");
         } else {
+            // SAFETY: the context is an `Arc` this side leaked when it handed out the table;
+            // the ABI pairs every retain with one release.
             unsafe { Arc::increment_strong_count(context.cast::<BindingState>()) };
         }
     });
@@ -635,6 +662,8 @@ unsafe extern "C" fn release(context: *mut c_void) {
         if context.is_null() {
             log::error!("Releasing null telemetry binding");
         } else {
+            // SAFETY: the context is an `Arc` this side leaked when it handed out the table;
+            // the ABI pairs every retain with one release.
             unsafe { Arc::decrement_strong_count(context.cast::<BindingState>()) };
         }
     });
@@ -642,9 +671,13 @@ unsafe extern "C" fn release(context: *mut c_void) {
 
 fn submission(context: *mut c_void, bytes: abi::BorrowedBytes, span: bool) -> u32 {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state(context)? };
         let value = state.traced(|| {
             state.lifetime.with_active(|| {
+                // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this
+                // call; `borrowed_bytes` enforces the size bound.
                 let bytes = unsafe {
                     transport::borrowed_bytes(bytes, state.backend.config().limits.record_bytes)
                 }
@@ -672,6 +705,8 @@ fn submission(context: *mut c_void, bytes: abi::BorrowedBytes, span: bool) -> u3
             TelemetrySubmission::Invalid as u32
         }
         Err(_) => {
+            // SAFETY: the pointer is the state this side handed out with its table; the ABI
+            // keeps it alive until the release callback, and null is refused.
             if let Ok(state) = unsafe { state(context) } {
                 state.backend.diagnostics().record(TelemetryLoss::Invalid);
             }
@@ -692,8 +727,12 @@ unsafe extern "C" fn register_metric(
     bytes: abi::BorrowedBytes,
 ) -> abi::Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state(context)? };
         let result = state.lifetime.with_active(|| {
+            // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+            // `borrowed_bytes` enforces the size bound.
             let bytes = unsafe {
                 transport::borrowed_bytes(bytes, state.backend.config().limits.record_bytes)
             }
@@ -712,8 +751,12 @@ unsafe extern "C" fn register_metric(
 }
 unsafe extern "C" fn update_metric(context: *mut c_void, bytes: abi::BorrowedBytes) -> abi::Status {
     transport::status_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state(context)? };
         let result = state.lifetime.with_active(|| {
+            // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+            // `borrowed_bytes` enforces the size bound.
             let bytes = unsafe {
                 transport::borrowed_bytes(bytes, state.backend.config().limits.record_bytes)
             }
@@ -732,8 +775,12 @@ unsafe extern "C" fn update_metric(context: *mut c_void, bytes: abi::BorrowedByt
 }
 unsafe extern "C" fn sample_root(context: *mut c_void, bytes: abi::BorrowedBytes) -> abi::Reply {
     transport::reply_boundary(|| {
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { state(context)? };
         let result = state.lifetime.with_active(|| {
+            // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+            // `borrowed_bytes` enforces the size bound.
             let bytes = unsafe {
                 transport::borrowed_bytes(bytes, state.backend.config().limits.record_bytes)
             }

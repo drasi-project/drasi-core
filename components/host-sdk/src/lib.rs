@@ -21,6 +21,18 @@
 //! - [`PluginLifecycleManager`] — runtime loading with plugin events
 //! - Host management resources, OCI registry resolution, fetching and lockfiles
 
+// No panics in library code (see the root AGENTS.md); test code is exempt.
+#![cfg_attr(
+    not(test),
+    warn(
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::undocumented_unsafe_blocks
+    )
+)]
 mod error;
 #[cfg(feature = "fetcher")]
 pub mod fetcher;

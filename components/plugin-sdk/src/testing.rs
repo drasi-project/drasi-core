@@ -1197,6 +1197,8 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
 /// error as the Host reports it.
 pub fn exported_metadata(metadata: crate::abi::MetadataFn) -> anyhow::Result<()> {
     let mut out = std::ptr::null();
+    // SAFETY: `metadata` is a plugin's exported metadata symbol, called as the ABI
+    // specifies with a writable output slot.
     unsafe { crate::transport::take_status(metadata(&mut out)) }?;
     anyhow::ensure!(!out.is_null(), "the plugin exported no metadata");
     Ok(())

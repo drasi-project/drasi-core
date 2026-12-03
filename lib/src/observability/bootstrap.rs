@@ -57,6 +57,8 @@ impl BootstrapTrace {
         CURRENT.with(|current| current.borrow().clone())
     }
 
+    // INVARIANT: started bootstrap
+    #[allow(clippy::expect_used)]
     /// Call immediately before confirmed snapshot initialization, not replay.
     pub fn start(&self) -> Result<ExecutionContext, TelemetryError> {
         let mut state = self.state.lock_checked("telemetry bootstrap")?;

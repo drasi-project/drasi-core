@@ -35,7 +35,7 @@ fn record(size: usize) {
     }
 }
 
-// The instrumentation preserves System's allocation/deallocation contract.
+// SAFETY: the instrumentation preserves System's allocation/deallocation contract.
 unsafe impl GlobalAlloc for MeasuredSystem {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let ptr = unsafe { System.alloc(layout) };

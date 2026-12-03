@@ -83,6 +83,8 @@ pub struct TransactionalTransformerRegistry {
 }
 
 impl TransactionalTransformerRegistry {
+    // INVARIANT: unique built-in transactional transformer
+    #[allow(clippy::expect_used)]
     pub fn standard(middleware: Arc<MiddlewareTypeRegistry>) -> Self {
         let mut registry = Self::default();
         registry
@@ -288,7 +290,7 @@ impl Prepared {
                     PortDirection::Output,
                     steps
                         .last()
-                        .expect("nonempty sequence")
+                        .context("nonempty sequence")?
                         .output
                         .descriptor()
                         .clone(),
@@ -302,7 +304,8 @@ impl Prepared {
                 ),
             ],
         )?;
-        let mut codec = EnvelopeCodec::new(NonZeroUsize::new(MAX_BATCH_BYTES).expect("limit"));
+        let mut codec =
+            EnvelopeCodec::new(const { NonZeroUsize::new(MAX_BATCH_BYTES).expect("limit") });
         let schemas: Vec<_> = schemas.into_values().collect();
         for schema in &schemas {
             codec.register_schema(schema.clone())?;
@@ -429,7 +432,7 @@ impl LinearTransaction {
             prepared
                 .steps
                 .last()
-                .expect("nonempty sequence")
+                .context("nonempty sequence")?
                 .output
                 .clone(),
             prepared.schemas.clone(),
@@ -497,6 +500,8 @@ impl LinearTransaction {
         Ok(())
     }
 
+    // INVARIANT: port
+    #[allow(clippy::expect_used)]
     fn outputs(envelope: ChangeEnvelope, context: super::ExecutionContext) -> Vec<OutputEnvelope> {
         vec![OutputEnvelope {
             execution_context: context,
@@ -626,6 +631,8 @@ impl Component for LinearTransaction {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
+    // INVARIANT: transaction store validates atomic resource participation
+    #[allow(clippy::expect_used)]
     fn recovery_contract(&self) -> super::ComponentRecovery {
         let contract = super::ComponentRecovery::transactional(self.store.transaction.resources())
             .expect("transaction store validates atomic resource participation")
@@ -881,6 +888,8 @@ pub struct TransactionTransformerFactory {
 }
 
 impl Default for TransactionTransformerFactory {
+    // INVARIANT: a constant implementation identity is valid.
+    #[allow(clippy::expect_used)]
     fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {
@@ -1058,6 +1067,8 @@ impl ComponentFactory for TransactionTransformerFactory {
 struct TransactionalMiddlewareFactory(Arc<MiddlewareTypeRegistry>);
 
 impl TransactionalTransformerFactory for TransactionalMiddlewareFactory {
+    // INVARIANT: a constant implementation identity is valid.
+    #[allow(clippy::expect_used)]
     fn implementation(&self) -> ImplementationIdentity {
         ImplementationIdentity::try_new("drasi.lib/middleware-transformer", "1")
             .expect("implementation")

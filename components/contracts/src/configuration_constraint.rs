@@ -92,6 +92,8 @@ impl ConfigurationConstraint {
         &self.schema
     }
 
+    // INVARIANT: constant output alias schema
+    #[allow(clippy::expect_used)]
     /// A reaction's alias map. Aliases are presentation labels, not component names.
     pub fn output_aliases() -> Self {
         Self::try_new(json!({
@@ -102,6 +104,8 @@ impl ConfigurationConstraint {
         .expect("constant output alias schema")
     }
 
+    // INVARIANT: constant object; constant query input schema
+    #[allow(clippy::expect_used)]
     /// Ordered, ID-only query execution inputs; no authoring-name shorthand.
     pub fn query_inputs() -> Self {
         let mut endpoint = Self::endpoint(false);
@@ -140,12 +144,16 @@ impl ConfigurationConstraint {
         Self::try_new(json!({"type": "array", "items": Self::middleware_declaration(kinds)}))
     }
 
+    // INVARIANT: constant snapshot input schema
+    #[allow(clippy::expect_used)]
     /// Snapshot opening requires the exact component UUID and output port.
     pub fn snapshot_inputs() -> Self {
         Self::try_new(json!({"type": "array", "items": Self::endpoint(true)}))
             .expect("constant snapshot input schema")
     }
 
+    // INVARIANT: constant query execution identity schema
+    #[allow(clippy::expect_used)]
     /// Identity constraints inside the shared execution settings object.
     pub fn query_execution() -> Self {
         Self::try_new(json!({
@@ -155,6 +163,8 @@ impl ConfigurationConstraint {
         .expect("constant query execution identity schema")
     }
 
+    // INVARIANT: constant assigned query identity schema
+    #[allow(clippy::expect_used)]
     /// Assigned ordinary query metadata retains authoring name/ID references.
     pub fn assigned_query_identity() -> Self {
         let name = json!({

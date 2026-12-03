@@ -80,9 +80,13 @@ impl Drop for ComponentStateBinding {
 }
 
 unsafe extern "C" fn retain(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe { Arc::increment_strong_count(context.cast::<State>()) });
 }
 unsafe extern "C" fn release(context: *mut c_void) {
+    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
+    // pairs every retain with one release.
     transport::drop_boundary(|| unsafe { Arc::decrement_strong_count(context.cast::<State>()) });
 }
 
@@ -162,6 +166,8 @@ unsafe extern "C" fn request(
         if context.is_null() || out.is_null() {
             return Err(Failure::protocol("null component state handle or output"));
         }
+        // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
+        // it alive until the release callback, and null is refused.
         let state = unsafe { &*context.cast::<State>() };
         if !state.active.load(Ordering::Acquire) {
             return Err(Failure::closed());
@@ -174,8 +180,14 @@ unsafe extern "C" fn request(
             .map_err(|_| {
                 Failure::new(abi::status::BUSY, "component state request limit reached")
             })?;
+        // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the
+        // ABI pairs every retain with one release.
         unsafe { Arc::increment_strong_count(context.cast::<State>()) };
+        // SAFETY: the pointer came from `Arc::into_raw` on this side, and the ABI releases it
+        // exactly once.
         let guard = RequestGuard(unsafe { Arc::from_raw(context.cast::<State>()) });
+        // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
+        // `borrowed_bytes` enforces the size bound.
         let input = unsafe { transport::borrowed_bytes(input, abi::MAX_MESSAGE_BYTES)? }.to_vec();
         // A started commit finishes on the Host runtime even if the caller
         // stops waiting; the caller then reports an unknown outcome.
@@ -191,6 +203,8 @@ unsafe extern "C" fn request(
             },
             None,
         );
+        // SAFETY: `out` is the output slot passed for this call; the ABI requires it to be
+        // writable and unowned, and `write_out` refuses null.
         unsafe { transport::write_out(out, operation) }
     })
 }

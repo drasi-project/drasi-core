@@ -73,6 +73,8 @@ impl RejectedAddition {
         self.complete.load(std::sync::atomic::Ordering::Acquire)
     }
 
+    // INVARIANT: owned rejected addition
+    #[allow(clippy::expect_used)]
     pub(super) async fn dispose(
         &self,
         existing: &BTreeMap<ResourceId, ResourceHandle>,
@@ -288,6 +290,8 @@ impl ComponentAddition {
         }
     }
 
+    // INVARIANT: a new registry has no duplicate factory
+    #[allow(clippy::expect_used)]
     pub fn from_specification(
         name: ComponentName,
         specification: ComponentSpecification,
@@ -761,6 +765,8 @@ impl GraphControl {
         self.add_component_with_authority(addition, false).await
     }
 
+    // INVARIANT: only an addition was sent
+    #[allow(clippy::unreachable)]
     async fn add_component_with_authority(
         &self,
         addition: ComponentAddition,
@@ -912,6 +918,9 @@ impl GraphControl {
     }
 }
 
+// INVARIANT: unprocessed addition; validated addition; observed component; declared borrowed
+// resource
+#[allow(clippy::expect_used)]
 pub(super) fn insert(
     graph: &mut Graph,
     pending: &mut Option<ComponentAddition>,

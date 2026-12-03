@@ -65,12 +65,25 @@ pub trait PluginControlHandler: Send + Sync {
     ) -> anyhow::Result<()>;
 }
 
-struct RetainedControl(abi::Control);
+checked_table! {
+    struct CheckedControl(abi::Control) {
+        retain: unsafe extern "C" fn(*mut std::ffi::c_void),
+        release: unsafe extern "C" fn(*mut std::ffi::c_void),
+        send: unsafe extern "C" fn(*mut std::ffi::c_void, abi::BorrowedBytes) -> abi::Status,
+    }
+}
+
+struct RetainedControl(CheckedControl);
+// SAFETY: the pointers in this type are only passed back to the producer's callbacks, which the
+// ABI requires to be callable from any thread.
 unsafe impl Send for RetainedControl {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for RetainedControl {}
 impl Drop for RetainedControl {
     fn drop(&mut self) {
-        unsafe { self.0.release.expect("validated")(self.0.context) };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (self.0.release)(self.0.context) };
     }
 }
 
@@ -83,15 +96,14 @@ impl ControlSender {
     /// `control` is a valid borrowed callback table. Its retain/release functions
     /// keep the producing-side context callable even after component cancellation.
     pub(crate) unsafe fn bind(&self, control: *const abi::Control) -> Result<(), Failure> {
-        let table = *unsafe { checked_table(control)? };
-        if table.context.is_null()
-            || table.retain.is_none()
-            || table.release.is_none()
-            || table.send.is_none()
-        {
-            return Err(Failure::protocol("incomplete control callback table"));
-        }
-        unsafe { table.retain.expect("validated")(table.context) };
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
+        let table = CheckedControl::check(*unsafe { checked_table(control)? })
+            .filter(|table| !table.context.is_null())
+            .ok_or_else(|| Failure::protocol("incomplete control callback table"))?;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (table.retain)(table.context) };
         let next = Arc::new(RetainedControl(table));
         let old = self
             .0
@@ -120,8 +132,10 @@ impl ControlSender {
             bytes.len() <= abi::MAX_METADATA_BYTES,
             "control message too large"
         );
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe {
-            take_status(binding.0.send.expect("validated")(
+            take_status((binding.0.send)(
                 binding.0.context,
                 abi::BorrowedBytes::new(&bytes),
             ))?

@@ -3,6 +3,7 @@
 
 use crate::PluginComponent;
 use crate::{abi, transport::Failure, wire, Component, HostTransactionContext};
+use anyhow::Context as _;
 use async_trait::async_trait;
 use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{
@@ -120,7 +121,7 @@ impl DeliveryReactionState {
             request.id.clone(),
         )?;
         let mut codec =
-            EnvelopeCodec::new(NonZeroUsize::new(abi::MAX_MESSAGE_BYTES).expect("wire bound"));
+            EnvelopeCodec::new(NonZeroUsize::new(abi::MAX_MESSAGE_BYTES).context("wire bound")?);
         for schema in schemas {
             codec.register_schema(schema.clone())?;
         }

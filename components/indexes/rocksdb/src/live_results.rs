@@ -107,9 +107,7 @@ impl LiveResultsWriter for RocksDbLiveResultsWriter {
         let require_session = session_state.has_active_session()?;
 
         task::spawn_blocking(move || {
-            let cf = db
-                .cf_handle(LIVE_RESULTS_CF)
-                .expect("live_results cf not found");
+            let cf = crate::column_family(&db, LIVE_RESULTS_CF)?;
 
             if require_session {
                 session_state.with_txn(|txn| {
@@ -146,9 +144,7 @@ impl LiveResultsWriter for RocksDbLiveResultsWriter {
         let prefix = make_prefix(query_id);
 
         task::spawn_blocking(move || {
-            let cf = db
-                .cf_handle(LIVE_RESULTS_CF)
-                .expect("live_results cf not found");
+            let cf = crate::column_family(&db, LIVE_RESULTS_CF)?;
             let iter = db.iterator_cf(
                 &cf,
                 IteratorMode::From(&prefix, rocksdb::Direction::Forward),
@@ -202,9 +198,7 @@ impl LiveResultsWriter for RocksDbLiveResultsWriter {
         let require_session = session_state.has_active_session()?;
 
         task::spawn_blocking(move || {
-            let cf = db
-                .cf_handle(LIVE_RESULTS_CF)
-                .expect("live_results cf not found");
+            let cf = crate::column_family(&db, LIVE_RESULTS_CF)?;
             if require_session {
                 return session_state.with_txn(|txn| {
                     crate::session_state::delete_transaction_prefix(txn, &cf, &prefix)
@@ -238,9 +232,7 @@ impl LiveResultsWriter for RocksDbLiveResultsWriter {
         let prefix = make_prefix(query_id);
 
         task::spawn_blocking(move || {
-            let cf = db
-                .cf_handle(LIVE_RESULTS_CF)
-                .expect("live_results cf not found");
+            let cf = crate::column_family(&db, LIVE_RESULTS_CF)?;
             let iter = db.iterator_cf(
                 &cf,
                 IteratorMode::From(&prefix, rocksdb::Direction::Forward),

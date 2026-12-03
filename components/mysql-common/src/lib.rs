@@ -18,7 +18,18 @@
 //! validation, and value-formatting helpers used by both
 //! `drasi-source-mysql` and `drasi-bootstrap-mysql`.
 #![warn(unreachable_pub)]
-
+// No panics in library code (see the root AGENTS.md); test code is exempt.
+#![cfg_attr(
+    not(test),
+    warn(
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::undocumented_unsafe_blocks
+    )
+)]
 pub mod decoder;
 pub mod identifiers;
 pub mod keys;

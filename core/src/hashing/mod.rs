@@ -10,18 +10,13 @@
 //! FNV-1a produce the same output as the `hashers`/`fxhash` and `fnv` crates
 //! they replace.
 
+/// Reads a native-endian integer at `$i` and converts it from little endian,
+/// as the imported implementation did; out-of-range reads panic.
 macro_rules! load_int_le {
     ($buf:expr, $i:expr, $int_ty:ident) => {{
-        unsafe {
-            debug_assert!($i + mem::size_of::<$int_ty>() <= $buf.len());
-            let mut data = 0 as $int_ty;
-            ptr::copy_nonoverlapping(
-                $buf.get_unchecked($i),
-                &mut data as *mut _ as *mut u8,
-                mem::size_of::<$int_ty>(),
-            );
-            data.to_le()
-        }
+        let mut bytes = [0u8; mem::size_of::<$int_ty>()];
+        bytes.copy_from_slice(&$buf[$i..$i + mem::size_of::<$int_ty>()]);
+        $int_ty::from_ne_bytes(bytes).to_le()
     }};
 }
 

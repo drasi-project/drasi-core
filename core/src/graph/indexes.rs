@@ -109,6 +109,8 @@ impl IndexBundle {
         self.durability
     }
 
+    // INVARIANT: atomic checkpoint; atomic outbox; atomic projection
+    #[allow(clippy::expect_used)]
     pub(super) fn for_group_member(
         &self,
         session: Arc<super::transaction_group::GroupSession>,

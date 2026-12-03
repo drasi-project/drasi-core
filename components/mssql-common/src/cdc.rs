@@ -15,6 +15,7 @@ pub mod error;
 pub mod identifiers;
 pub mod markers;
 #[cfg(any(test, feature = "test-support"))]
+#[allow(clippy::expect_used)] // Test support: a broken fixture should fail the test loudly.
 pub mod memory;
 pub mod paging;
 pub mod provider;

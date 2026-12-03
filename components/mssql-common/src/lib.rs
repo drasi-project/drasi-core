@@ -20,7 +20,18 @@
 //! binding. These use shared value types and contracts, not a query engine or
 //! component runtime. Select `native-tls` (default) or `rustls` for connections.
 #![warn(unreachable_pub)]
-
+// No panics in library code (see the root AGENTS.md); test code is exempt.
+#![cfg_attr(
+    not(test),
+    warn(
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::undocumented_unsafe_blocks
+    )
+)]
 pub mod decoder;
 pub mod lsn;
 pub mod types;

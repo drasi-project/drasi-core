@@ -34,7 +34,6 @@ impl TrueNowOrLater {
     }
 }
 
-#[allow(clippy::print_stdout, clippy::unwrap_used)]
 #[async_trait]
 impl ScalarFunction for TrueNowOrLater {
     async fn call(

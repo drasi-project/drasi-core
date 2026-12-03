@@ -309,6 +309,8 @@ pin_project! {
 impl<F: Future> Future for ScopedExecution<F> {
     type Output = F::Output;
 
+    // INVARIANT: scoped future
+    #[allow(clippy::expect_used)]
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = self.project();
         let _entered = this.scope.enter();

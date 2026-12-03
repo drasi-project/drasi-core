@@ -28,7 +28,7 @@ pub struct ProviderUnderTest {
     metadata: ProviderFactoryMetadata,
 }
 
-// The exported tables are thread-safe and pinned by `_export`.
+// SAFETY: The exported tables are thread-safe and pinned by `_export`.
 unsafe impl Send for ProviderUnderTest {}
 
 impl ProviderUnderTest {
@@ -37,8 +37,13 @@ impl ProviderUnderTest {
     pub fn create(definition: PluginDefinition, kind: &str, configuration: Value) -> Result<Self> {
         let export = ExportedPlugin::new(definition)?;
         let mut plugin = PluginHandle::null();
+        // SAFETY: `plugin` is a writable, empty handle slot owned by this function.
         unsafe { export.entry(&mut plugin)? };
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
         let table = *unsafe { checked_table(export.providers())? };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         let metadata = crate::providers::decode_metadata(&unsafe {
             take_reply(table.factories.context("providers table")?(plugin.state))?
         })?;
@@ -58,6 +63,8 @@ impl ProviderUnderTest {
             },
         })?;
         let index = u32::try_from(index)?;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe {
             take_status(table.validate.context("validate")?(
                 plugin.state,
@@ -66,6 +73,8 @@ impl ProviderUnderTest {
             ))?
         };
         let mut handle = ProviderHandle::null();
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe {
             take_status(table.create.context("create")?(
                 plugin.state,
@@ -88,11 +97,14 @@ impl ProviderUnderTest {
 
     /// Begin one operation without awaiting it.
     pub fn begin(&self, code: u32, payload: &[u8]) -> Result<OperationFuture, Failure> {
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
         let vtable = unsafe { checked_table(self.handle.vtable)? };
         let mut operation = OperationHandle {
             state: std::ptr::null_mut(),
             vtable: std::ptr::null(),
         };
+        // SAFETY: a successful request returned this operation handle, and this side owns it.
         unsafe {
             take_status(vtable.begin.expect("provider begin")(
                 self.handle.state,
@@ -131,13 +143,21 @@ impl ProviderUnderTest {
 
 impl Drop for ProviderUnderTest {
     fn drop(&mut self) {
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
         if let Ok(vtable) = unsafe { checked_table(self.handle.vtable) } {
             if let Some(release) = vtable.release {
+                // SAFETY: the callback table was validated when it was bound and its context
+                // stays retained until release; the call follows the callback's ABI contract.
                 unsafe { release(self.handle.state) };
             }
         }
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
         if let Ok(vtable) = unsafe { checked_table(self.plugin.vtable) } {
             if let Some(release) = vtable.release {
+                // SAFETY: the callback table was validated when it was bound and its context
+                // stays retained until release; the call follows the callback's ABI contract.
                 unsafe { release(self.plugin.state) };
             }
         }

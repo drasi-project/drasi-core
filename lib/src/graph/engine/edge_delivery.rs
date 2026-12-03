@@ -21,6 +21,7 @@
 //! into the relay already delivered what it missed: they pass that range of
 //! the re-read on once more, and the relay's other output edges drop it.
 
+use anyhow::Context as _;
 use drasi_contracts::sync::MutexExt;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -462,7 +463,7 @@ impl EdgeDelivery {
         let (first, through) = state
             .skipped
             .as_ref()
-            .expect("a resumed edge has skipped changes");
+            .context("a resumed edge has skipped changes")?;
         // A producer that re-reads from the first skipped change, or
         // earlier, delivers everything it skipped.
         let mut marker = policy.is_after(position, first)?.then(|| through.clone());

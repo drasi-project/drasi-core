@@ -228,17 +228,30 @@ pub fn decode_snapshot(bytes: &[u8]) -> anyhow::Result<Arc<SourceProgressSnapsho
     }))
 }
 
+checked_table! {
+    struct CheckedProgress(SourceProgress) {
+        retain: unsafe extern "C" fn(*mut std::ffi::c_void),
+        release: unsafe extern "C" fn(*mut std::ffi::c_void),
+        describe: unsafe extern "C" fn(*mut std::ffi::c_void) -> abi::Reply,
+        snapshot: unsafe extern "C" fn(*mut std::ffi::c_void) -> abi::Reply,
+        subscribe: unsafe extern "C" fn(*mut std::ffi::c_void, *mut abi::recovery::ProgressSubscription) -> abi::Status,
+    }
+}
+
 struct Provider {
-    raw: SourceProgress,
+    raw: CheckedProgress,
     identity: ProgressIdentity,
 }
-// Only producer callbacks dereference opaque host state; the contract permits
+// SAFETY: Only producer callbacks dereference opaque host state; the contract permits
 // independent reads/subscriptions and cross-thread release.
 unsafe impl Send for Provider {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for Provider {}
 impl Drop for Provider {
     fn drop(&mut self) {
-        unsafe { self.raw.release.expect("validated")(self.raw.context) };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (self.raw.release)(self.raw.context) };
     }
 }
 
@@ -249,20 +262,19 @@ impl HostSourceProgress {
     /// # Safety
     /// The producer must obey recovery-v1 and remain callable until release.
     pub unsafe fn from_borrowed(raw: *const SourceProgress) -> anyhow::Result<Self> {
-        let raw = *unsafe { checked_table(raw)? };
-        anyhow::ensure!(
-            !raw.context.is_null()
-                && raw.retain.is_some()
-                && raw.release.is_some()
-                && raw.describe.is_some()
-                && raw.snapshot.is_some()
-                && raw.subscribe.is_some(),
-            "incomplete source progress capability"
-        );
-        let description = unsafe { take_reply(raw.describe.expect("validated")(raw.context))? };
+        // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
+        // unaligned pointers and reads only the header until it matches.
+        let raw = CheckedProgress::check(*unsafe { checked_table(raw)? })
+            .filter(|raw| !raw.context.is_null())
+            .ok_or_else(|| anyhow::anyhow!("incomplete source progress capability"))?;
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        let description = unsafe { take_reply((raw.describe)(raw.context))? };
         let identity: ProgressIdentity = decode(&description)?;
         identity.validate()?;
-        unsafe { raw.retain.expect("validated")(raw.context) };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (raw.retain)(raw.context) };
         Ok(Self(Arc::new(Provider { raw, identity })))
     }
 
@@ -279,57 +291,75 @@ impl SourceProgressProvider for Provider {
         &self.identity.component_id
     }
     fn snapshot(&self) -> anyhow::Result<Arc<SourceProgressSnapshot>> {
-        let bytes = unsafe { take_reply(self.raw.snapshot.expect("validated")(self.raw.context))? };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        let bytes = unsafe { take_reply((self.raw.snapshot)(self.raw.context))? };
         decode_snapshot(&bytes)
     }
     fn subscribe(&self) -> anyhow::Result<Box<dyn SourceProgressUpdates>> {
         let mut raw = ProgressSubscription::null();
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
         unsafe {
-            take_status(self.raw.subscribe.expect("validated")(
-                self.raw.context,
-                &mut raw,
-            ))?;
+            take_status((self.raw.subscribe)(self.raw.context, &mut raw))?;
         }
         raw.header.validate::<ProgressSubscription>()?;
         anyhow::ensure!(
             !raw.context.is_null() && raw.release.is_some(),
             "invalid progress subscription ownership"
         );
-        let subscription = Subscription(raw);
-        anyhow::ensure!(
-            raw.snapshot.is_some() && raw.wait.is_some(),
-            "incomplete progress subscription"
-        );
-        Ok(Box::new(subscription))
+        match CheckedSubscription::check(raw) {
+            Some(raw) => Ok(Box::new(Subscription(raw))),
+            None => {
+                if let Some(release) = raw.release {
+                    // SAFETY: the subscription was handed to this side with its
+                    // release callback; it is released exactly once, here.
+                    unsafe { release(raw.context) };
+                }
+                anyhow::bail!("incomplete progress subscription")
+            }
+        }
     }
 }
 
-struct Subscription(ProgressSubscription);
+checked_table! {
+    struct CheckedSubscription(ProgressSubscription) {
+        release: unsafe extern "C" fn(*mut std::ffi::c_void),
+        snapshot: unsafe extern "C" fn(*mut std::ffi::c_void) -> abi::Reply,
+        wait: unsafe extern "C" fn(*mut std::ffi::c_void, *mut abi::OperationHandle) -> abi::Status,
+    }
+}
+
+struct Subscription(CheckedSubscription);
+// SAFETY: the pointers in this type are only passed back to the producer's callbacks, which the
+// ABI requires to be callable from any thread.
 unsafe impl Send for Subscription {}
+// SAFETY: as for `Send` above.
 unsafe impl Sync for Subscription {}
 impl Drop for Subscription {
     fn drop(&mut self) {
-        if let Some(release) = self.0.release {
-            unsafe { release(self.0.context) };
-        }
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        unsafe { (self.0.release)(self.0.context) };
     }
 }
 
 #[async_trait]
 impl SourceProgressUpdates for Subscription {
     fn snapshot(&mut self) -> anyhow::Result<Arc<SourceProgressSnapshot>> {
-        let bytes = unsafe { take_reply(self.0.snapshot.expect("validated")(self.0.context))? };
+        // SAFETY: the callback table was validated when it was bound and its context stays
+        // retained until release; the call follows the callback's ABI contract.
+        let bytes = unsafe { take_reply((self.0.snapshot)(self.0.context))? };
         decode_snapshot(&bytes)
     }
 
     async fn changed(&mut self) -> anyhow::Result<()> {
         let operation = {
             let mut operation = abi::OperationHandle::null();
+            // SAFETY: a successful request returned this operation handle, and this side owns
+            // it.
             unsafe {
-                take_status(self.0.wait.expect("validated")(
-                    self.0.context,
-                    &mut operation,
-                ))?;
+                take_status((self.0.wait)(self.0.context, &mut operation))?;
                 OperationFuture::new(operation)?
             }
         };

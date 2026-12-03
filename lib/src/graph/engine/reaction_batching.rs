@@ -59,6 +59,8 @@ impl ReactionBatchState {
         self.inputs.is_empty()
     }
 
+    // INVARIANT: ready input; retained input
+    #[allow(clippy::expect_used)]
     fn push(&mut self, incoming: &mut Incoming, node: &NodeSnapshot) -> GraphResult<()> {
         let PendingInput { delivery, work } = incoming.pending.take().expect("ready input");
         let (envelope, execution_context, acknowledgement) = delivery.into_parts();
@@ -154,6 +156,8 @@ impl ReactionBatchState {
                 > policy.max_operations)
     }
 
+    // INVARIANT: completed input
+    #[allow(clippy::expect_used)]
     async fn acknowledge(&mut self) -> GraphResult<()> {
         if self.acknowledgement_failed {
             return Err(topology(
@@ -212,6 +216,8 @@ impl ReactionBatchState {
         Ok(())
     }
 
+    // INVARIANT: nonempty batch; batch policy
+    #[allow(clippy::expect_used)]
     #[allow(clippy::too_many_arguments)]
     async fn flush(
         &mut self,
@@ -474,6 +480,8 @@ impl ReactionBatchState {
     }
 }
 
+// INVARIANT: the input was selected because it holds a pending delivery.
+#[allow(clippy::expect_used)]
 async fn next_input(
     inputs: &mut [Incoming],
     merge: InputMergePolicy,
@@ -545,6 +553,8 @@ async fn next_input(
     Ok(Some(positions[&ready[chosen]]))
 }
 
+// INVARIANT: feedback enabled; ready input
+#[allow(clippy::expect_used)]
 pub(super) async fn run(
     component: &mut NodeObject,
     node: &NodeSnapshot,

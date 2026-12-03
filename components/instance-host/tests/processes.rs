@@ -195,7 +195,7 @@ impl Drop for HostProcess {
         if matches!(self.child.try_wait(), Ok(Some(_))) {
             return;
         }
-        // Scoped to this test's process group; descendants have their own
+        // SAFETY: scoped to this test's process group; descendants have their own
         // inherited ownership pipe and independent watchdog.
         unsafe {
             libc::kill(-(self.child.id() as i32), libc::SIGKILL);
