@@ -81,17 +81,30 @@ impl crate::graph::runtime::Runtime {
 // Error mapping functions
 // ============================================================================
 
-/// Converts a runtime result into a public one, classifying a failure as
-/// [`DrasiError::OperationFailed`] for this component and operation.
-///
-/// The original error is kept as the cause.
+/// Converts a runtime result into a public one (see [`component_error`]).
 pub(crate) fn map_component_error<T>(
     result: AnyhowResult<T>,
     component_type: &str,
     component_id: &ComponentId,
     operation: &str,
 ) -> crate::error::Result<T> {
-    result.map_err(|e| {
+    result.map_err(|e| component_error(e, component_type, component_id, operation))
+}
+
+/// Classifies a runtime failure of one component operation: a wrapped
+/// [`ComponentNotFoundError`](crate::error::ComponentNotFoundError) becomes
+/// [`DrasiError::ComponentNotFound`]; anything else is
+/// [`DrasiError::OperationFailed`] for this component and operation, keeping
+/// the original error as the cause.
+pub(crate) fn component_error(
+    e: anyhow::Error,
+    component_type: &str,
+    component_id: &ComponentId,
+    operation: &str,
+) -> DrasiError {
+    if let Some(not_found) = e.downcast_ref::<crate::error::ComponentNotFoundError>() {
+        DrasiError::component_not_found_by_id(not_found.component_type, &not_found.component_id)
+    } else {
         DrasiError::operation_failed(
             component_type,
             crate::error::OperationSubject::Id(component_id.clone()),
@@ -99,7 +112,7 @@ pub(crate) fn map_component_error<T>(
             e.to_string(),
         )
         .with_cause(e)
-    })
+    }
 }
 
 // ============================================================================
@@ -155,6 +168,21 @@ mod tests {
             }
             _ => panic!("Expected OperationFailed variant"),
         }
+    }
+
+    #[test]
+    fn a_missing_component_is_not_found_from_every_operation() {
+        let id = drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000072")
+            .expect("fixture UUID");
+        let result: AnyhowResult<()> = Err(anyhow::Error::new(
+            crate::error::ComponentNotFoundError::new("source", id.clone()),
+        )
+        .context("starting"));
+        let error = map_component_error(result, "source", &id, "start").unwrap_err();
+        assert!(matches!(
+            error.classification(),
+            DrasiError::ComponentNotFound { .. }
+        ));
     }
 
     #[test]

@@ -20,30 +20,9 @@ use crate::component_events::ComponentEvent;
 use crate::config::{DrasiLibConfig, RuntimeConfig};
 use crate::error::{DrasiError, OperationSubject};
 use crate::graph::runtime::Runtime;
+use crate::lib_core::component_ops::component_error;
 use crate::lib_core::state_guard::StateGuard;
 use crate::ComponentId;
-
-/// Classify an `anyhow::Error` from a manager call: if it wraps a
-/// `ComponentNotFoundError`, return `ComponentNotFound`; otherwise preserve
-/// the real failure as `OperationFailed`.
-fn classify_component_error(
-    e: anyhow::Error,
-    component_type: &str,
-    component_id: &ComponentId,
-    operation: &str,
-) -> DrasiError {
-    if let Some(not_found) = e.downcast_ref::<crate::error::ComponentNotFoundError>() {
-        DrasiError::component_not_found_by_id(not_found.component_type, &not_found.component_id)
-    } else {
-        DrasiError::operation_failed(
-            component_type,
-            OperationSubject::Id(component_id.clone()),
-            operation,
-            e.to_string(),
-        )
-        .with_cause(e)
-    }
-}
 
 /// Inspection API for querying server state and component information
 ///
@@ -113,7 +92,7 @@ impl InspectionApi {
         self.runtime
             .source_info(id)
             .await
-            .map_err(|e| classify_component_error(e, "source", id, "get_info"))
+            .map_err(|e| component_error(e, "source", id, "get_info"))
     }
 
     /// Get the current status of a specific source
@@ -135,7 +114,7 @@ impl InspectionApi {
         self.runtime
             .component_status(id, "source")
             .await
-            .map_err(|e| classify_component_error(e, "source", id, "get_status"))
+            .map_err(|e| component_error(e, "source", id, "get_status"))
     }
 
     /// Get best-effort schema information for a specific source.
@@ -147,7 +126,7 @@ impl InspectionApi {
         self.runtime
             .source_schema(id)
             .await
-            .map_err(|e| classify_component_error(e, "source", id, "get_schema"))
+            .map_err(|e| component_error(e, "source", id, "get_schema"))
     }
 
     /// Get the merged graph schema across all registered sources and queries.
@@ -201,7 +180,7 @@ impl InspectionApi {
         self.runtime
             .query_info(id)
             .await
-            .map_err(|e| classify_component_error(e, "query", id, "get_info"))
+            .map_err(|e| component_error(e, "query", id, "get_info"))
     }
 
     /// Get the current status of a specific query
@@ -223,7 +202,7 @@ impl InspectionApi {
         self.runtime
             .component_status(id, "query")
             .await
-            .map_err(|e| classify_component_error(e, "query", id, "get_status"))
+            .map_err(|e| component_error(e, "query", id, "get_status"))
     }
 
     /// Get the current result set for a running query
@@ -257,7 +236,7 @@ impl InspectionApi {
             .runtime
             .query_instance(id)
             .await
-            .map_err(|error| classify_component_error(error, "query", id, "get_results"))?;
+            .map_err(|error| component_error(error, "query", id, "get_results"))?;
         crate::queries::Query::fetch_snapshot(query.as_ref())
             .await
             .map(|snapshot| snapshot.to_vec())
@@ -294,7 +273,7 @@ impl InspectionApi {
         self.runtime
             .query_configuration(id)
             .await
-            .map_err(|error| classify_component_error(error, "query", id, "config"))
+            .map_err(|error| component_error(error, "query", id, "config"))
     }
 
     // ============================================================================
@@ -342,7 +321,7 @@ impl InspectionApi {
         self.runtime
             .reaction_info(id)
             .await
-            .map_err(|e| classify_component_error(e, "reaction", id, "get_info"))
+            .map_err(|e| component_error(e, "reaction", id, "get_info"))
     }
 
     /// Get the current status of a specific reaction
@@ -364,7 +343,7 @@ impl InspectionApi {
         self.runtime
             .component_status(id, "reaction")
             .await
-            .map_err(|e| classify_component_error(e, "reaction", id, "get_status"))
+            .map_err(|e| component_error(e, "reaction", id, "get_status"))
     }
 
     // ============================================================================
@@ -627,7 +606,7 @@ impl InspectionApi {
         self.runtime
             .subscribe_logs(id, "source")
             .await
-            .map_err(|error| classify_component_error(error, "source", id, "subscribe_logs"))
+            .map_err(|error| component_error(error, "source", id, "subscribe_logs"))
     }
 
     /// Subscribe to live logs for a query.
@@ -645,7 +624,7 @@ impl InspectionApi {
         self.runtime
             .subscribe_logs(id, "query")
             .await
-            .map_err(|error| classify_component_error(error, "query", id, "subscribe_logs"))
+            .map_err(|error| component_error(error, "query", id, "subscribe_logs"))
     }
 
     /// Subscribe to live logs for a reaction.
@@ -663,7 +642,7 @@ impl InspectionApi {
         self.runtime
             .subscribe_logs(id, "reaction")
             .await
-            .map_err(|error| classify_component_error(error, "reaction", id, "subscribe_logs"))
+            .map_err(|error| component_error(error, "reaction", id, "subscribe_logs"))
     }
 
     /// Subscribe to live events for a source.
@@ -701,7 +680,7 @@ impl InspectionApi {
         self.runtime
             .subscribe_events(id, "source")
             .await
-            .map_err(|error| classify_component_error(error, "source", id, "subscribe_events"))
+            .map_err(|error| component_error(error, "source", id, "subscribe_events"))
     }
 
     /// Subscribe to live events for a query.
@@ -719,7 +698,7 @@ impl InspectionApi {
         self.runtime
             .subscribe_events(id, "query")
             .await
-            .map_err(|error| classify_component_error(error, "query", id, "subscribe_events"))
+            .map_err(|error| component_error(error, "query", id, "subscribe_events"))
     }
 
     /// Subscribe to live events for a reaction.
@@ -737,7 +716,7 @@ impl InspectionApi {
         self.runtime
             .subscribe_events(id, "reaction")
             .await
-            .map_err(|error| classify_component_error(error, "reaction", id, "subscribe_events"))
+            .map_err(|error| component_error(error, "reaction", id, "subscribe_events"))
     }
 
     // ============================================================================
@@ -766,7 +745,7 @@ impl InspectionApi {
                         anyhow::anyhow!("Query '{query_id}' does not expose output metrics")
                     })
             })
-            .map_err(|error| classify_component_error(error, "query", query_id, "get_metrics"))
+            .map_err(|error| component_error(error, "query", query_id, "get_metrics"))
     }
 }
 

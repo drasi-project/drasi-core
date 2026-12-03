@@ -511,8 +511,8 @@ mod tests {
         let err = core.remove_source_by_id(&missing, false).await.unwrap_err();
 
         assert!(
-            matches!(err.classification(), DrasiError::OperationFailed { .. }),
-            "Removing a missing source UUID should preserve the identity operation failure, got: {err:?}"
+            matches!(err.classification(), DrasiError::ComponentNotFound { .. }),
+            "Removing a missing source UUID should fail lookup like inspection, got: {err:?}"
         );
         core.shutdown().await.unwrap();
     }
