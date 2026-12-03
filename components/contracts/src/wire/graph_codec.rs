@@ -165,6 +165,28 @@ impl GraphChangeCodec {
         ))
     }
 
+    /// Test support: a futures-due frame annotated with `metadata`, the
+    /// source change metadata a ranked input orders a scheduled frame by.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GraphCodecError`] when the frame cannot be encoded.
+    #[cfg(feature = "test-support")]
+    pub fn encode_futures_due_with_metadata(
+        metadata: &SourceChangeMetadata,
+        component: &ComponentId,
+        stream: StreamId,
+        sequence: u64,
+    ) -> Result<ChangeEnvelope, GraphCodecError> {
+        let mut envelope = Self::encode_futures_due(stream, sequence, metadata.timestamp)?;
+        envelope.append_annotation(ContextEntry::try_new(
+            component.clone(),
+            SOURCE_METADATA,
+            ContextValue::Bytes(Arc::from(serde_json::to_vec(metadata)?)),
+        )?)?;
+        Ok(envelope)
+    }
+
     pub fn is_futures_due(envelope: &ChangeEnvelope) -> bool {
         envelope.changes().schema() == Self::schema().descriptor()
             && envelope.changes().operations().is_empty()
@@ -244,20 +266,6 @@ impl GraphChangeCodec {
             profiling: event.profiling.clone(),
             schema: source_schema,
         };
-        if matches!(
-            &event.event,
-            crate::graph::exchange::SourceEvent::Control(
-                crate::graph::exchange::SourceControl::FuturesDue
-            )
-        ) {
-            let mut envelope = Self::encode_futures_due(stream, sequence, metadata.timestamp)?;
-            envelope.append_annotation(ContextEntry::try_new(
-                component.clone(),
-                SOURCE_METADATA,
-                ContextValue::Bytes(Arc::from(serde_json::to_vec(&metadata)?)),
-            )?)?;
-            return Ok(envelope);
-        }
         let typed = match Arc::try_unwrap(event) {
             Ok(event) => {
                 typed_change::source_event_parts_to_envelope(event.into_parts(), Default::default())

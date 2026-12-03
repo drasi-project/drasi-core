@@ -26,8 +26,6 @@ pub enum SourceControl {
         /// Whether the subscription is added, changed or removed.
         operation: ControlOperation,
     },
-    /// One or more scheduled future evaluations are due.
-    FuturesDue,
 }
 
 /// How a query subscription changed.

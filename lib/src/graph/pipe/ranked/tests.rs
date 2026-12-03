@@ -14,9 +14,10 @@
 
 use super::*;
 use crate::{
-    channels::{SourceControl, SourceEvent, SourceEventWrapper},
+    channels::{SourceEvent, SourceEventWrapper},
     profiling::ProfilingMetadata,
 };
+use drasi_contracts::SourceChangeMetadata;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
@@ -64,14 +65,52 @@ fn event(source: &str, sequence: u64, time: i64) -> Arc<SourceEventWrapper> {
     Arc::new(event)
 }
 
-fn scheduled_event(sequence: u64, time: i64) -> Arc<SourceEventWrapper> {
-    Arc::new(SourceEventWrapper::with_sequence(
-        source_id("scheduled"),
-        SourceEvent::Control(SourceControl::FuturesDue),
-        chrono::DateTime::from_timestamp_millis(time).unwrap(),
+/// A source change, or a scheduled futures-due frame with its source metadata.
+enum Frame {
+    Change(Arc<SourceEventWrapper>),
+    Scheduled(SourceChangeMetadata),
+}
+
+impl Frame {
+    fn metadata(&self) -> (ComponentId, u64, chrono::DateTime<chrono::Utc>) {
+        match self {
+            Frame::Change(event) => (event.source_id.clone(), event.sequence, event.timestamp),
+            Frame::Scheduled(metadata) => (
+                metadata.source_id.clone(),
+                metadata.sequence.unwrap(),
+                metadata.timestamp,
+            ),
+        }
+    }
+
+    fn encode(&self, sequence: u64) -> ChangeEnvelope {
+        match self {
+            Frame::Change(event) => encode(event.clone(), sequence),
+            Frame::Scheduled(metadata) => encode_scheduled(metadata, sequence),
+        }
+    }
+}
+
+fn scheduled_event(source: ComponentId, sequence: u64, time: i64) -> SourceChangeMetadata {
+    SourceChangeMetadata {
+        version: 1,
+        source_id: source,
+        sequence: Some(sequence),
+        source_position: None,
+        timestamp: chrono::DateTime::from_timestamp_millis(time).unwrap(),
+        profiling: None,
+        schema: None,
+    }
+}
+
+fn encode_scheduled(metadata: &SourceChangeMetadata, sequence: u64) -> ChangeEnvelope {
+    GraphChangeCodec::encode_futures_due_with_metadata(
+        metadata,
+        &crate::test_helpers::component_id(721),
+        StreamId::try_new(format!("plugin/{}", metadata.source_id)).unwrap(),
         sequence,
-        None,
-    ))
+    )
+    .unwrap()
 }
 
 fn config(queue: &ResourceId, rank: usize, source: &str, capacity: usize) -> RankedInputPipeConfig {
@@ -282,22 +321,22 @@ async fn ranked_queues_match_time_declaration_rank_and_raw_sequence_with_all_met
             })
             .collect();
         let frames = [
-            event("z-source", 2, 2_000),
-            event("a-source", 2, 2_000),
-            event("z-source", 1, 2_000),
-            event("a-source", 1, 2_000),
-            event("earlier", 1, 1_000),
-            scheduled_event(1, 2_000),
+            Frame::Change(event("z-source", 2, 2_000)),
+            Frame::Change(event("a-source", 2, 2_000)),
+            Frame::Change(event("z-source", 1, 2_000)),
+            Frame::Change(event("a-source", 1, 2_000)),
+            Frame::Change(event("earlier", 1, 1_000)),
+            Frame::Scheduled(scheduled_event(source_id("scheduled"), 1, 2_000)),
         ];
         for (ordinal, frame) in frames.iter().enumerate() {
             let rank = names
                 .iter()
-                .position(|source| source_id(source) == frame.source_id)
+                .position(|source| source_id(source) == frame.metadata().0)
                 .unwrap();
             pipes[rank]
                 .pipe
                 .sender()
-                .send(encode(frame.clone(), ordinal as u64 + 100))
+                .send(frame.encode(ordinal as u64 + 100))
                 .await
                 .unwrap();
         }
@@ -316,8 +355,12 @@ async fn ranked_queues_match_time_declaration_rank_and_raw_sequence_with_all_met
         for (id, sequence) in &order {
             let expected = frames
                 .iter()
-                .find(|frame| &frame.source_id == id && frame.sequence == *sequence)
+                .find(|frame| {
+                    let (source, frame_sequence, _) = frame.metadata();
+                    &source == id && frame_sequence == *sequence
+                })
                 .unwrap();
+            let (expected_source, expected_sequence, expected_timestamp) = expected.metadata();
             let (receiver, delivered) =
                 tokio::time::timeout(Duration::from_secs(2), pending.next())
                     .await
@@ -326,27 +369,31 @@ async fn ranked_queues_match_time_declaration_rank_and_raw_sequence_with_all_met
             let metadata = GraphChangeCodec::source_metadata(delivered.envelope())
                 .unwrap()
                 .unwrap();
-            assert_eq!(metadata.source_id, expected.source_id);
-            assert_eq!(metadata.sequence, Some(expected.sequence));
-            assert_eq!(metadata.timestamp, expected.timestamp);
-            assert_eq!(metadata.profiling, expected.profiling);
-            assert_eq!(
-                metadata.source_position.as_deref(),
-                expected.source_position.as_deref()
-            );
+            assert_eq!(metadata.source_id, expected_source);
+            assert_eq!(metadata.sequence, Some(expected_sequence));
+            assert_eq!(metadata.timestamp, expected_timestamp);
             assert_ne!(
                 delivered.envelope().system().sequence(),
                 metadata.sequence.unwrap()
             );
-            match &expected.event {
-                SourceEvent::Change(change) => assert_eq!(
-                    GraphChangeCodec::decode_changes(delivered.envelope()).unwrap(),
-                    vec![change.clone()]
-                ),
-                SourceEvent::Control(SourceControl::FuturesDue) => {
+            match expected {
+                Frame::Change(event) => {
+                    assert_eq!(metadata.profiling, event.profiling);
+                    assert_eq!(
+                        metadata.source_position.as_deref(),
+                        event.source_position.as_deref()
+                    );
+                    let SourceEvent::Change(change) = &event.event else {
+                        unreachable!("fixture frames are changes")
+                    };
+                    assert_eq!(
+                        GraphChangeCodec::decode_changes(delivered.envelope()).unwrap(),
+                        vec![change.clone()]
+                    );
+                }
+                Frame::Scheduled(_) => {
                     assert!(GraphChangeCodec::is_futures_due(delivered.envelope()))
                 }
-                _ => unreachable!(),
             }
             trace.push((metadata.source_id, metadata.sequence.unwrap()));
             pending.push(receive(receiver));
@@ -465,7 +512,6 @@ async fn ranked_queues_distinguish_colliding_source_from_scheduled_work() {
     .query("MATCH (n) RETURN n")
     .from_input_by_id(data_source_id.clone())
     .build()
-    .unwrap()
     .with_assigned_id(ComponentId::generate());
     let settings = QueryExecutionSettings::from_configuration(&config).expect("fixture settings");
     settings.validate(None).unwrap();
@@ -487,13 +533,15 @@ async fn ranked_queues_distinguish_colliding_source_from_scheduled_work() {
         129,
         None,
     ));
-    let scheduled = Arc::new(SourceEventWrapper::with_sequence(
-        scheduled_source_id,
-        SourceEvent::Control(SourceControl::FuturesDue),
+    let scheduled = SourceChangeMetadata {
+        version: 1,
+        source_id: scheduled_source_id,
+        sequence: Some(1),
+        source_position: None,
         timestamp,
-        1,
-        None,
-    ));
+        profiling: None,
+        schema: None,
+    };
     let queue_id = ResourceId::try_new("colliding-inputs").unwrap();
     let queue = RankedInputQueue::new(2).unwrap();
     let bindings = BTreeMap::from([(queue_id.clone(), queue.resource())]);
@@ -518,7 +566,7 @@ async fn ranked_queues_distinguish_colliding_source_from_scheduled_work() {
     scheduled_pipe
         .pipe
         .sender()
-        .send(encode(scheduled, 1))
+        .send(encode_scheduled(&scheduled, 1))
         .await
         .unwrap();
     data_pipe

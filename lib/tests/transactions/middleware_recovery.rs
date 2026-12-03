@@ -2159,18 +2159,19 @@ async fn durable_control_notifications_checkpoint_logical_progress_before_later_
     let registry = registry(Arc::new(ProbeState::default()));
     let mut middleware = open(provider.clone(), registry, definition(), 4).await;
     let mut query = query(provider).await;
-    let signal = GraphChangeCodec::encode_source_event(
-        Arc::new(SourceEventWrapper::with_sequence(
-            id("source"),
-            SourceEvent::Control(drasi_lib::channels::SourceControl::FuturesDue),
-            chrono::DateTime::from_timestamp_millis(1).unwrap(),
-            0,
-            None,
-        )),
+    let signal = GraphChangeCodec::encode_futures_due_with_metadata(
+        &drasi_contracts::SourceChangeMetadata {
+            version: 1,
+            source_id: id("source"),
+            sequence: Some(0),
+            source_position: None,
+            timestamp: chrono::DateTime::from_timestamp_millis(1).unwrap(),
+            profiling: None,
+            schema: None,
+        },
         &id("source"),
         stream("source"),
         1,
-        None,
     )
     .unwrap();
     let output = middleware.transform(input(signal.clone())).await.unwrap();
@@ -2218,18 +2219,19 @@ async fn replayed_middleware_control_does_not_evaluate_not_yet_due_query_futures
         .unwrap();
     assert_eq!(apply(&mut query, &output).await, 0);
     middleware.delivery_completed(&output).await.unwrap();
-    let signal = GraphChangeCodec::encode_source_event(
-        Arc::new(SourceEventWrapper::with_sequence(
-            id("source"),
-            SourceEvent::Control(drasi_lib::channels::SourceControl::FuturesDue),
-            chrono::Utc::now(),
-            2,
-            None,
-        )),
+    let signal = GraphChangeCodec::encode_futures_due_with_metadata(
+        &drasi_contracts::SourceChangeMetadata {
+            version: 1,
+            source_id: id("source"),
+            sequence: Some(2),
+            source_position: None,
+            timestamp: chrono::Utc::now(),
+            profiling: None,
+            schema: None,
+        },
         &id("source"),
         stream("source"),
         2,
-        None,
     )
     .unwrap();
     for _ in 0..2 {

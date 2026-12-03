@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use super::*;
-use crate::channels::{ResultDiff, SourceControl, SourceEvent, SourceEventWrapper};
+use crate::channels::{ResultDiff, SourceEvent, SourceEventWrapper};
 use crate::test_helpers::lifecycle_contexts;
 use drasi_core::{
     evaluation::{context::QueryPartEvaluationContext, functions::FunctionRegistry},
@@ -267,49 +267,45 @@ async fn queued_source_updates_and_scheduled_batches_share_the_same_order_in_bot
     .create_with_resources(&resources)
     .unwrap();
     let scheduled_source_id = crate::test_helpers::component_id(722);
-    for (ordinal, event) in [
-        SourceEventWrapper::with_sequence(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                .expect("fixture UUID"),
-            SourceEvent::Change(change("two", false, false)),
-            chrono::DateTime::from_timestamp_millis(7_000).unwrap(),
-            5,
-            None,
-        ),
-        SourceEventWrapper::with_sequence(
-            scheduled_source_id.clone(),
-            SourceEvent::Control(SourceControl::FuturesDue),
-            chrono::DateTime::from_timestamp_millis(6_000).unwrap(),
-            1,
-            None,
-        ),
-        SourceEventWrapper::with_sequence(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
-                .expect("fixture UUID"),
-            SourceEvent::Change(change("one", false, false)),
-            chrono::DateTime::from_timestamp_millis(5_000).unwrap(),
-            4,
-            None,
-        ),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let event = Arc::new(event);
-        let envelope = GraphChangeCodec::encode_source_event(
-            event.clone(),
+    let input_id = drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
+        .expect("fixture UUID");
+    let encode_change = |name: &str, time: i64, sequence: u64, envelope_sequence: u64| {
+        GraphChangeCodec::encode_source_event(
+            Arc::new(SourceEventWrapper::with_sequence(
+                input_id.clone(),
+                SourceEvent::Change(change(name, false, false)),
+                chrono::DateTime::from_timestamp_millis(time).unwrap(),
+                sequence,
+                None,
+            )),
             &crate::test_helpers::component_id(721),
-            StreamId::try_new(if event.source_id == scheduled_source_id {
-                "future/input"
-            } else {
-                "input"
-            })
-            .unwrap(),
-            ordinal as u64 + 20,
+            StreamId::try_new("input").unwrap(),
+            envelope_sequence,
             None,
         )
-        .unwrap();
-        if event.source_id == scheduled_source_id {
+        .unwrap()
+    };
+    let due = GraphChangeCodec::encode_futures_due_with_metadata(
+        &drasi_contracts::SourceChangeMetadata {
+            version: 1,
+            source_id: scheduled_source_id.clone(),
+            sequence: Some(1),
+            source_position: None,
+            timestamp: chrono::DateTime::from_timestamp_millis(6_000).unwrap(),
+            profiling: None,
+            schema: None,
+        },
+        &crate::test_helpers::component_id(721),
+        StreamId::try_new("future/input").unwrap(),
+        21,
+    )
+    .unwrap();
+    for (is_scheduled, envelope) in [
+        (false, encode_change("two", 7_000, 5, 20)),
+        (true, due),
+        (false, encode_change("one", 5_000, 4, 22)),
+    ] {
+        if is_scheduled {
             scheduled.pipe.sender().send(envelope).await.unwrap();
         } else {
             inputs.pipe.sender().send(envelope).await.unwrap();

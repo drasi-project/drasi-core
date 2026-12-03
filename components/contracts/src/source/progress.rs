@@ -28,8 +28,6 @@ pub enum SourceProgressKey {
     },
 }
 
-impl SourceProgressKey {}
-
 /// A read-only view of an owning query or durable middleware's committed input
 /// progress. Persistence comes from that component's actual checkpoint provider,
 /// not from this watch channel. A non-immediate owner requires an asserted,
