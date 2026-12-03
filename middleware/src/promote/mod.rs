@@ -332,13 +332,6 @@ impl PromoteMiddlewareFactory {
             match serde_json::from_value(serde_json::Value::Object(config.config.clone())) {
                 Ok(cfg) => cfg,
                 Err(e) => {
-                    // Check if the error message is the one we set for empty paths
-                    if e.to_string().contains("Empty JSONPath") {
-                        return Err(MiddlewareSetupError::InvalidConfiguration(
-                            format!("[{}] {}", config.name, e), // Use the custom message
-                        ));
-                    }
-                    // Otherwise, wrap the generic serde error
                     return Err(MiddlewareSetupError::InvalidConfiguration(format!(
                         "[{}] Invalid configuration: {}",
                         config.name, e
