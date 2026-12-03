@@ -127,13 +127,15 @@ const CHAIN_LIMIT: usize = 64;
 /// transient after its deadline); a worker still owned after its stop timed
 /// out (transient); a [`SourceFailure`](crate::SourceFailure); a
 /// [`DeliveryFailure`](crate::DeliveryFailure); a query recovery refusal
-/// that needs a reset. Without one, a transport failure
-/// ([`crate::is_transport_failure`]) is transient.
+/// that needs a reset. Next comes a [`SourceFailure`](crate::SourceFailure)
+/// attached as context ([`crate::source_failure`]). Without one, a transport
+/// failure ([`crate::is_transport_failure`]) is transient.
 pub fn failure_kind(error: &anyhow::Error) -> Option<FailureKind> {
     error
         .chain()
         .take(CHAIN_LIMIT)
         .find_map(cause_kind)
+        .or_else(|| crate::source_failure(error).map(crate::SourceFailure::kind))
         .or_else(|| crate::is_transport_failure(error).then_some(FailureKind::Transient))
 }
 

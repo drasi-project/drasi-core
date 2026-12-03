@@ -62,9 +62,9 @@ impl SourceFailure {
     }
 }
 
-/// Returns whether `error`'s chain contains a [`SourceFailure`].
+/// Returns whether `error` carries a [`SourceFailure`] (see [`source_failure`]).
 pub fn is_permanent_source_failure(error: &anyhow::Error) -> bool {
-    error.chain().any(|cause| cause.is::<SourceFailure>())
+    source_failure(error).is_some()
 }
 
 /// Bounds chain walks so a pathological error cannot loop forever.
@@ -104,11 +104,14 @@ pub fn is_transport_io_kind(kind: std::io::ErrorKind) -> bool {
     )
 }
 
-/// Returns the first [`SourceFailure`] in `error`'s chain.
+/// Returns the [`SourceFailure`] `error` carries: one attached as context
+/// (which keeps the original error as the cause), else the first in its chain.
 pub fn source_failure(error: &anyhow::Error) -> Option<&SourceFailure> {
-    error
-        .chain()
-        .find_map(|cause| cause.downcast_ref::<SourceFailure>())
+    error.downcast_ref::<SourceFailure>().or_else(|| {
+        error
+            .chain()
+            .find_map(|cause| cause.downcast_ref::<SourceFailure>())
+    })
 }
 
 #[cfg(test)]
@@ -125,6 +128,24 @@ mod tests {
             Some(&SourceFailure::StateInUse("slot".into()))
         );
         assert!(!is_permanent_source_failure(&anyhow::anyhow!("io")));
+    }
+
+    #[test]
+    fn a_failure_attached_as_context_keeps_the_original_cause() {
+        let error = anyhow::Error::new(std::io::Error::other("server refused"))
+            .context(SourceFailure::PositionUnavailable("purged".into()))
+            .context("streaming");
+        assert_eq!(
+            source_failure(&error),
+            Some(&SourceFailure::PositionUnavailable("purged".into()))
+        );
+        assert!(is_permanent_source_failure(&error));
+        assert!(!is_transport_failure(&error));
+        assert_eq!(
+            crate::failure_kind(&error),
+            Some(crate::FailureKind::ResetRequired)
+        );
+        assert!(error.downcast_ref::<std::io::Error>().is_some());
     }
 
     #[tokio::test]

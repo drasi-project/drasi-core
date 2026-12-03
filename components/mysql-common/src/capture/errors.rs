@@ -110,7 +110,7 @@ pub fn classify_dump_error(error: anyhow::Error) -> anyhow::Error {
          replica uses the same serverId",
         server.message
     );
-    anyhow::Error::new(SourceFailure::PositionUnavailable(detail)).context(error.to_string())
+    error.context(SourceFailure::PositionUnavailable(detail))
 }
 
 #[cfg(test)]
@@ -162,6 +162,13 @@ mod tests {
             drasi_contracts::source_failure(&classified),
             Some(SourceFailure::PositionUnavailable(_))
         ));
+        assert_eq!(
+            classified
+                .downcast_ref::<MySqlServerError>()
+                .map(|server| server.code),
+            Some(1236),
+            "the server's error stays the cause"
+        );
         assert!(!is_permanent_source_failure(&classify_dump_error(server(
             1053
         ))));
