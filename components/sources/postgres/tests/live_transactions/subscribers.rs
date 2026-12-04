@@ -19,7 +19,7 @@ use drasi_core::{
 };
 use drasi_host_sdk::plugins::PluginBootstrapNodeFactory;
 use drasi_lib::DrasiLib;
-use drasi_postgres_common::capture::rows::RowPosition;
+use drasi_postgres_common::capture::changes::ChangePosition;
 use serde_json::json;
 use std::{
     path::PathBuf,
@@ -47,20 +47,20 @@ fn source_id() -> ComponentId {
 /// The source's output: one envelope per row change, or whole commits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Output {
-    Rows,
+    Changes,
     Transactions,
 }
 
 impl Output {
     fn source(self) -> &'static str {
         match self {
-            Self::Rows => drasi_source_postgres::POSTGRES_CHANGES,
+            Self::Changes => drasi_source_postgres::POSTGRES_CHANGES,
             Self::Transactions => drasi_source_postgres::POSTGRES_TRANSACTIONS,
         }
     }
     fn bootstrap(self) -> &'static str {
         match self {
-            Self::Rows => drasi_bootstrap_postgres::POSTGRES_COORDINATED_ROW_BOOTSTRAP,
+            Self::Changes => drasi_bootstrap_postgres::POSTGRES_COORDINATED_CHANGES_BOOTSTRAP,
             Self::Transactions => drasi_bootstrap_postgres::POSTGRES_COORDINATED_BOOTSTRAP,
         }
     }
@@ -102,7 +102,7 @@ impl Spec {
     /// there.
     pub fn memory_of(output: Output, label: &'static str) -> Self {
         match output {
-            Output::Rows => Self::memory(label),
+            Output::Changes => Self::memory(label),
             Output::Transactions => Self::durable(label),
         }
     }
@@ -180,7 +180,7 @@ impl Subscriber {
 
     /// The subscriber's committed position for the source, as a row
     /// position. A whole commit is a complete position at its commit.
-    pub fn position(&self) -> Result<Option<RowPosition>> {
+    pub fn position(&self) -> Result<Option<ChangePosition>> {
         self.progress
             .snapshot()
             .checkpoints
@@ -190,12 +190,12 @@ impl Subscriber {
                     .source_position
                     .as_deref()
                     .context("subscriber checkpoint without a position")?;
-                Ok(match serde_json::from_slice::<RowPosition>(bytes) {
+                Ok(match serde_json::from_slice::<ChangePosition>(bytes) {
                     Ok(position) => position,
                     Err(_) => {
                         let whole: drasi_postgres_common::capture::Position =
                             serde_json::from_slice(bytes)?;
-                        RowPosition::progress(
+                        ChangePosition::progress(
                             whole.binding,
                             whole.commit_lsn,
                             whole.commit_lsn,
@@ -351,7 +351,7 @@ impl EnvelopeReaction for Capture {
     }
 }
 
-/// The query plugin's `QueryConfig` authoring factory, defined once so that
+/// The query plugin's query factory, defined once so that
 /// every batch and the instance use the same actual factory.
 fn query_factory() -> Result<Arc<dyn ComponentFactory>> {
     static FACTORY: OnceLock<Arc<dyn ComponentFactory>> = OnceLock::new();
@@ -551,7 +551,7 @@ fn source_specification(
         ("stream", json!("changes")),
         ("coordinatedSnapshot", json!(coordinated)),
     ];
-    if output == Output::Rows {
+    if output == Output::Changes {
         fields.push(("persistent", json!(true)));
     }
     let configuration = fields
@@ -582,7 +582,7 @@ impl Graph {
         directory: &Path,
         subscribers: Vec<Subscriber>,
     ) -> Result<Self> {
-        Self::open_output(Output::Rows, database, directory, subscribers).await
+        Self::open_output(Output::Changes, database, directory, subscribers).await
     }
 
     pub async fn open_output(
@@ -1051,7 +1051,7 @@ async fn seeded() -> Result<Database> {
 
 /// Waits until a held subscriber stopped taking input: its committed
 /// position stays the same for a while.
-async fn stalled(subscriber: &Subscriber) -> Result<Option<RowPosition>> {
+async fn stalled(subscriber: &Subscriber) -> Result<Option<ChangePosition>> {
     let mut last = subscriber.position()?;
     let mut quiet = 0;
     tokio::time::timeout(DEADLINE, async {
@@ -1083,7 +1083,7 @@ async fn stalled(subscriber: &Subscriber) -> Result<Option<RowPosition>> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
 async fn late_subscriber_receives_its_own_snapshot_while_live_changes_continue() -> Result<()> {
-    for output in [Output::Rows, Output::Transactions] {
+    for output in [Output::Changes, Output::Transactions] {
         late_subscriber(output)
             .await
             .with_context(|| format!("{output:?}"))?;
@@ -1239,7 +1239,7 @@ async fn late_subscriber(output: Output) -> Result<()> {
 #[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
 async fn a_returning_subscriber_catches_up_while_history_is_retained_and_resets_once_released(
 ) -> Result<()> {
-    for output in [Output::Rows, Output::Transactions] {
+    for output in [Output::Changes, Output::Transactions] {
         catch_up(output)
             .await
             .with_context(|| format!("{output:?}"))?;
@@ -1473,7 +1473,7 @@ async fn postmaster(database: &Database) -> Result<String> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
 async fn a_live_start_subscriber_catches_up_without_a_coordinated_snapshot() -> Result<()> {
-    for output in [Output::Rows, Output::Transactions] {
+    for output in [Output::Changes, Output::Transactions] {
         live_start_catch_up(output)
             .await
             .with_context(|| format!("{output:?}"))?;
@@ -1571,7 +1571,7 @@ async fn stopped_subscribers_keep_history_only_up_to_the_limit() -> Result<()> {
     write(&database, "CREATE TABLE filler (id INTEGER NOT NULL)").await?;
     let directory = tempfile::tempdir()?;
     let graph = Graph::open_tuned(
-        Output::Rows,
+        Output::Changes,
         &database,
         directory.path(),
         vec![
@@ -2328,7 +2328,7 @@ async fn interrupted_late_snapshot(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
 async fn a_failed_late_snapshot_never_completes_or_confirms_its_partial_rows() -> Result<()> {
-    for output in [Output::Rows, Output::Transactions] {
+    for output in [Output::Changes, Output::Transactions] {
         interrupted_late_snapshot(output, Storage::Durable, Interrupt::Fail)
             .await
             .with_context(|| format!("{output:?}"))?;
@@ -2341,7 +2341,7 @@ async fn a_failed_late_snapshot_never_completes_or_confirms_its_partial_rows() -
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
 async fn a_cancelled_memory_snapshot_publishes_no_position_or_slot_feedback() -> Result<()> {
-    interrupted_late_snapshot(Output::Rows, Storage::Memory, Interrupt::Cancel).await
+    interrupted_late_snapshot(Output::Changes, Storage::Memory, Interrupt::Cancel).await
 }
 
 async fn interrupted_late_snapshots() -> Result<()> {

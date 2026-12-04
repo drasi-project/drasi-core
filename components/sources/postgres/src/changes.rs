@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Row outputs: one envelope per change, each carrying a [`RowPosition`].
+//! Row outputs: one envelope per change, each carrying a [`ChangePosition`].
 //!
 //! A transaction is buffered until its commit while it fits within
 //! `maxTransactionChanges` and `maxTransactionBytes`, so each row knows the
@@ -22,7 +22,7 @@ use drasi_plugin_sdk::contracts::{
 use drasi_plugin_sdk::types::models::SourceChange;
 use drasi_postgres_common::{
     capture::{
-        rows::{compare_row_positions, row_checkpoint, RowPosition},
+        changes::{change_checkpoint, compare_change_positions, ChangePosition},
         Changes, Transactions,
     },
     types::TransactionInfo,
@@ -39,13 +39,13 @@ use tokio::time::Instant;
 /// Orders row positions by the WAL coverage they validate, never by a
 /// subscriber's logical counters. Positions from another source binding
 /// cannot be ordered.
-pub(crate) struct RowPositionComparator;
+pub(crate) struct ChangePositionComparator;
 
-impl drasi_plugin_sdk::contracts::InputPositionComparator for RowPositionComparator {
+impl drasi_plugin_sdk::contracts::InputPositionComparator for ChangePositionComparator {
     fn is_after(&self, event: &[u8], handled: &[u8]) -> Result<bool> {
-        let event: RowPosition = serde_json::from_slice(event)?;
-        let handled: RowPosition = serde_json::from_slice(handled)?;
-        Ok(compare_row_positions(&event, &handled)? == std::cmp::Ordering::Greater)
+        let event: ChangePosition = serde_json::from_slice(event)?;
+        let handled: ChangePosition = serde_json::from_slice(handled)?;
+        Ok(compare_change_positions(&event, &handled)? == std::cmp::Ordering::Greater)
     }
 }
 
@@ -57,7 +57,7 @@ pub(crate) fn position_policy(
     Ok(Arc::new(
         drasi_plugin_sdk::contracts::InputPositionPolicy::new(
             drasi_plugin_sdk::contracts::SourceProgressKey::Source(source.clone()),
-            Arc::new(RowPositionComparator),
+            Arc::new(ChangePositionComparator),
         ),
     ))
 }
@@ -85,13 +85,13 @@ struct Open {
 /// Where a catch-up read stops: the live source's furthest emission and
 /// the number it carries.
 pub(crate) struct Bound {
-    position: RowPosition,
+    position: ChangePosition,
     sequence: u64,
     reached: bool,
 }
 
 impl Bound {
-    pub(crate) fn new(position: RowPosition, sequence: u64) -> Self {
+    pub(crate) fn new(position: ChangePosition, sequence: u64) -> Self {
         Self {
             position,
             sequence,
@@ -113,9 +113,9 @@ enum Place {
 const NUMBERING: &str =
     "PostgreSQL catch-up needs more change numbers than the live source left below its position";
 
-pub(crate) struct RowEmission {
+pub(crate) struct ChangeEmission {
     stream: StreamId,
-    resume: Option<RowPosition>,
+    resume: Option<ChangePosition>,
     sequence: u64,
     previous_lsn: u64,
     transport: Arc<AtomicU64>,
@@ -127,15 +127,15 @@ pub(crate) struct RowEmission {
     /// A catch-up read's bound; `None` for the live stream.
     bound: Option<Bound>,
     /// A catch-up read's last emitted position.
-    last: Option<RowPosition>,
+    last: Option<ChangePosition>,
 }
 
-impl RowEmission {
+impl ChangeEmission {
     /// `reserved` is the floor of the source's logical numbering: rows are
     /// numbered above every number it sent before, also after a crash.
     pub(crate) fn new(
         stream: StreamId,
-        resume: Option<RowPosition>,
+        resume: Option<ChangePosition>,
         reserved: u64,
         previous_lsn: u64,
         transport: Arc<AtomicU64>,
@@ -182,7 +182,7 @@ impl RowEmission {
     }
 
     /// Returns the last position a catch-up read emitted.
-    pub(crate) fn last(&self) -> Option<&RowPosition> {
+    pub(crate) fn last(&self) -> Option<&ChangePosition> {
         self.last.as_ref()
     }
 
@@ -200,7 +200,7 @@ impl RowEmission {
         progress: &SourceProgressSnapshot,
         transaction: &Transactions,
     ) -> Result<Option<u64>> {
-        row_checkpoint(progress, &transaction.source, transaction.binding)?
+        change_checkpoint(progress, &transaction.source, transaction.binding)?
             .map(|position| {
                 anyhow::ensure!(
                     position.sequence <= self.sequence,
@@ -379,7 +379,7 @@ impl RowEmission {
         anyhow::ensure!(bound.sequence > self.sequence, NUMBERING);
         let (lsn, sequence) = (bound.position.commit_lsn, bound.sequence);
         self.sequence = sequence;
-        let position = RowPosition::progress(
+        let position = ChangePosition::progress(
             transaction.binding,
             lsn,
             sequence,
@@ -390,14 +390,14 @@ impl RowEmission {
     }
 
     /// Places `position` (numbered provisionally) against a catch-up bound.
-    fn place(&mut self, position: &RowPosition) -> Result<Place> {
+    fn place(&mut self, position: &ChangePosition) -> Result<Place> {
         let Some(bound) = self.bound.as_mut() else {
             return Ok(Place::Below);
         };
         if bound.reached {
             return Ok(Place::Beyond);
         }
-        Ok(match compare_row_positions(position, &bound.position)? {
+        Ok(match compare_change_positions(position, &bound.position)? {
             std::cmp::Ordering::Less => Place::Below,
             std::cmp::Ordering::Equal => {
                 bound.reached = true;
@@ -465,7 +465,7 @@ impl RowEmission {
         timestamp: DateTime<Utc>,
         transaction: &Transactions,
     ) -> Result<Option<OutputEnvelope>> {
-        let mut position = RowPosition::progress(
+        let mut position = ChangePosition::progress(
             transaction.binding,
             lsn,
             self.provisional()?,
@@ -507,7 +507,7 @@ impl RowEmission {
         }
         open.open_rows |= count.is_none();
         let (commit_lsn, timestamp) = (open.commit_lsn, open.timestamp);
-        let mut position = RowPosition {
+        let mut position = ChangePosition {
             version: 1,
             binding: transaction.binding,
             commit_lsn,
@@ -536,7 +536,7 @@ impl RowEmission {
 
     fn encode(
         &mut self,
-        position: RowPosition,
+        position: ChangePosition,
         change: Option<SourceChange>,
         timestamp: DateTime<Utc>,
         transaction: &Transactions,
@@ -596,7 +596,7 @@ impl RowEmission {
     /// again is numbered above everything sent before, so a subscriber that
     /// already handled it drops it by position and a faster one never sees a
     /// number go backward.
-    pub(crate) fn rewind(&mut self, position: Option<RowPosition>, previous_lsn: u64) {
+    pub(crate) fn rewind(&mut self, position: Option<ChangePosition>, previous_lsn: u64) {
         self.sequence = self
             .sequence
             .max(position.as_ref().map_or(0, |position| position.sequence));

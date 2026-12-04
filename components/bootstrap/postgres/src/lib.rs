@@ -10,7 +10,7 @@
 //!   completion.
 //! - The coordinated providers (`drasi.postgres/coordinated-bootstrap`,
 //!   [`coordinated_factory`], for whole commits;
-//!   `drasi.postgres/coordinated-row-bootstrap`, [`coordinated_row_factory`],
+//!   `drasi.postgres/coordinated-changes-bootstrap`, [`coordinated_changes_factory`],
 //!   for row changes) pair with the PostgreSQL source through its declared
 //!   coordination protocol. The source's
 //!   coordinator creates their providers from the source's own identity,
@@ -47,7 +47,7 @@ use drasi_postgres_common::capture::coordination;
 use std::sync::Arc;
 
 pub use config::{definition, PostgresBootstrapConfig};
-pub use snapshot::PostgresBootstrapProvider;
+pub use snapshot::PostgresSnapshot;
 
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
@@ -56,7 +56,8 @@ pub const POSTGRES_COORDINATED_BOOTSTRAP: &str = "drasi.postgres/coordinated-boo
 /// Factory kind of the standalone read-only snapshot.
 pub const POSTGRES_SNAPSHOT: &str = "drasi.postgres/snapshot";
 /// Factory kind of the provider paired with a row-change source.
-pub const POSTGRES_COORDINATED_ROW_BOOTSTRAP: &str = "drasi.postgres/coordinated-row-bootstrap";
+pub const POSTGRES_COORDINATED_CHANGES_BOOTSTRAP: &str =
+    "drasi.postgres/coordinated-changes-bootstrap";
 
 /// Creates [`POSTGRES_SNAPSHOT`] providers.
 pub struct PostgresSnapshotFactory;
@@ -70,16 +71,16 @@ fn paired(name: &str, protocol: &str) -> PairedBootstrapFactory {
 pub fn coordinated_factory() -> PairedBootstrapFactory {
     paired(
         POSTGRES_COORDINATED_BOOTSTRAP,
-        coordination::COORDINATED_TRANSACTIONS,
+        coordination::PROTOCOL_POSTGRES_COORDINATED_TRANSACTIONS,
     )
 }
 
-/// Returns the [`POSTGRES_COORDINATED_ROW_BOOTSTRAP`] factory, paired with
+/// Returns the [`POSTGRES_COORDINATED_CHANGES_BOOTSTRAP`] factory, paired with
 /// `drasi.postgres/changes` configured with `coordinatedSnapshot: true`.
-pub fn coordinated_row_factory() -> PairedBootstrapFactory {
+pub fn coordinated_changes_factory() -> PairedBootstrapFactory {
     paired(
-        POSTGRES_COORDINATED_ROW_BOOTSTRAP,
-        coordination::COORDINATED_ROWS,
+        POSTGRES_COORDINATED_CHANGES_BOOTSTRAP,
+        coordination::PROTOCOL_POSTGRES_COORDINATED_CHANGES,
     )
 }
 
@@ -97,7 +98,7 @@ pub fn plugin() -> Result<PluginDefinition> {
         vec![
             Arc::new(coordinated_factory()),
             Arc::new(PostgresSnapshotFactory),
-            Arc::new(coordinated_row_factory()),
+            Arc::new(coordinated_changes_factory()),
         ],
         vec![GraphChangeCodec::schema()],
     )
@@ -140,7 +141,7 @@ impl BootstrapFactory for PostgresSnapshotFactory {
         let scope = SubscriberScope::of_request(request, "PostgreSQL snapshot")?;
         let served = session.served()?;
         let mut provider =
-            PostgresBootstrapProvider::new(served.source.clone(), served.stream.clone(), config)?
+            PostgresSnapshot::new(served.source.clone(), served.stream.clone(), config)?
                 .with_labels(session.labels.clone());
         provider.subscriber_scope = Some(scope);
         Ok(PluginBootstrapProvider::Quiescent(Arc::new(provider)))
@@ -164,9 +165,12 @@ mod tests {
         for (factory, protocol) in [
             (
                 coordinated_factory(),
-                coordination::COORDINATED_TRANSACTIONS,
+                coordination::PROTOCOL_POSTGRES_COORDINATED_TRANSACTIONS,
             ),
-            (coordinated_row_factory(), coordination::COORDINATED_ROWS),
+            (
+                coordinated_changes_factory(),
+                coordination::PROTOCOL_POSTGRES_COORDINATED_CHANGES,
+            ),
         ] {
             let metadata = factory.metadata();
             assert!(metadata.source_progress);

@@ -98,9 +98,9 @@ fn paired(
     config: PostgresTransactionConfig,
     owner: Arc<QuerySourceProgress>,
     initialize: bool,
-) -> Result<(PostgresTransactionSource, Option<Arc<PostgresSnapshot>>)> {
+) -> Result<(DirectSource, Option<Arc<PostgresSnapshot>>)> {
     if initialize {
-        let (source, snapshot) = PostgresTransactionSource::coordinated(
+        let (source, snapshot) = DirectSource::coordinated(
             ComponentId::try_new("9822e285-3fa0-54e3-82b5-58fa220b5f79")?,
             StreamId::try_new("changes")?,
             super::coordinated_config(&config),

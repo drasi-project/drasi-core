@@ -409,7 +409,7 @@ fn libraries(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
     .collect()
 }
 
-/// The query plugin's `QueryConfig` authoring factory, defined once so that
+/// The query plugin's query factory, defined once so that
 /// the graph and the instance use the same factory.
 fn query_factory() -> Result<Arc<dyn ComponentFactory>> {
     static FACTORY: std::sync::OnceLock<Arc<dyn ComponentFactory>> = std::sync::OnceLock::new();
@@ -654,7 +654,7 @@ async fn composition(dynamic: bool) -> Result<()> {
             drasi_source_postgres::PROGRESS_DEPENDENCY.into(),
             vec![resource("view")],
         );
-        let paired = bootstrap_factory(&libraries[1], drasi_bootstrap_postgres::POSTGRES_COORDINATED_ROW_BOOTSTRAP)?;
+        let paired = bootstrap_factory(&libraries[1], drasi_bootstrap_postgres::POSTGRES_COORDINATED_CHANGES_BOOTSTRAP)?;
         let price_port = drasi_plugin_sdk::testing::network::free_port();
         let prices = factory(&libraries[2], drasi_source_http::NETWORK_HTTP_SOURCE)?.clone();
         let price_snapshot = bootstrap_factory(&libraries[3], drasi_bootstrap_http::NETWORK_HTTP_BOOTSTRAP)?;

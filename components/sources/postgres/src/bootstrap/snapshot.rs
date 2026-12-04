@@ -24,7 +24,7 @@ use drasi_plugin_sdk::contracts::{
 };
 use drasi_plugin_sdk::types::{interface::FailureMode, models::SourceChange};
 use drasi_plugin_sdk::{DurableBootstrapProvider, SubscriberScope};
-use drasi_postgres_common::capture::rows::{row_checkpoint, row_position, RowPosition};
+use drasi_postgres_common::capture::changes::{change_checkpoint, change_position, ChangePosition};
 use drasi_postgres_common::capture::schema::table_label;
 use drasi_postgres_common::{
     capture::{
@@ -89,7 +89,7 @@ fn is_false(value: &bool) -> bool {
 /// subscriber's snapshot is exported from a temporary slot, while the source
 /// keeps streaming, and hands over the main slot at the temporary slot's
 /// consistent point: positions of every subscriber then name the one slot.
-pub struct PostgresSnapshot {
+pub struct PostgresCoordinatedBootstrap {
     source: ComponentId,
     stream: StreamId,
     config: PostgresTransactionConfig,
@@ -108,7 +108,7 @@ pub struct PostgresSnapshot {
     scope: Option<SubscriberScope>,
 }
 
-impl PostgresSnapshot {
+impl PostgresCoordinatedBootstrap {
     /// Creates the coordinated whole-commit snapshot of `source`, whose slots
     /// are authorized by `progress`.
     ///
@@ -157,7 +157,7 @@ impl PostgresSnapshot {
         };
         let progress = view.snapshot()?;
         Ok(if self.rows {
-            row_position(&progress, &self.source)?.and_then(|position| position.managed_slot)
+            change_position(&progress, &self.source)?.and_then(|position| position.managed_slot)
         } else {
             read_position(&progress, &self.source)?.and_then(|position| position.managed_slot)
         })
@@ -185,12 +185,12 @@ impl PostgresSnapshot {
         with_activation(&self.config, self.activation.as_ref())
     }
 
-    /// Creates the coordinated row snapshot of `source`; see [`Self::new`].
+    /// Creates the coordinated snapshot of a `drasi.postgres/changes` `source`; see [`Self::new`].
     ///
     /// # Errors
     ///
     /// Returns an error as [`Self::new`] does.
-    pub fn rows(
+    pub fn changes(
         source: ComponentId,
         stream: StreamId,
         config: PostgresTransactionConfig,
@@ -383,7 +383,7 @@ impl PostgresSnapshot {
 }
 
 #[async_trait]
-impl DurableBootstrapProvider for PostgresSnapshot {
+impl DurableBootstrapProvider for PostgresCoordinatedBootstrap {
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         Some(self.progress.clone())
     }
@@ -442,13 +442,13 @@ impl DurableBootstrapProvider for PostgresSnapshot {
             .transpose()?;
         if let Some(handover) = &handover {
             self.config_for(&self.config, handover)?;
-            let row_position = if self.rows {
-                row_checkpoint(&progress, &self.source, handover.binding)?
+            let change_position = if self.rows {
+                change_checkpoint(&progress, &self.source, handover.binding)?
             } else {
                 None
             };
             let position = if self.rows {
-                row_position.as_ref().map(|position| position.commit_lsn)
+                change_position.as_ref().map(|position| position.commit_lsn)
             } else {
                 checkpoint(&progress, &self.source, handover.binding)?
             };
@@ -460,7 +460,7 @@ impl DurableBootstrapProvider for PostgresSnapshot {
                 anyhow::ensure!(
                     position >= handover.boundary.context("missing snapshot boundary")?
                         && if self.rows {
-                            row_position.and_then(|position| position.managed_slot)
+                            change_position.and_then(|position| position.managed_slot)
                         } else {
                             read_position(&progress, &self.source)?
                                 .and_then(|position| position.managed_slot)
@@ -509,7 +509,7 @@ impl DurableBootstrapProvider for PostgresSnapshot {
         let (sequence, position) = if self.rows {
             (
                 0,
-                serde_json::to_vec(&RowPosition::snapshot(
+                serde_json::to_vec(&ChangePosition::snapshot(
                     handover.binding,
                     handover.slot,
                     boundary,

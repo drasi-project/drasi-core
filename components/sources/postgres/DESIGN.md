@@ -17,8 +17,8 @@ Field reference, prerequisites and runbook: [CONFIGURATION.md](CONFIGURATION.md)
 | `drasi.postgres/transactions` | One `SourceTransactionCodec` envelope per committed transaction | Any number of subscribers; its port view (`source_progress`) | Whole commits; a rejected or incomplete commit never publishes a prefix |
 | `drasi.postgres/changes` | One `GraphChangeCodec` envelope per row change | Any number of subscribers, memory or persistent; its port view (`source_progress`) | Intermediate changes visible; partial transactions resume at the unhandled suffix; transactions of any size |
 
-Factory identity selects the output and cursor format; `persistent` (row
-factories) and `coordinatedSnapshot` select whether cursors must survive a
+Factory identity selects the output and cursor format; `persistent` (`drasi.postgres/changes`
+only) and `coordinatedSnapshot` select whether cursors must survive a
 process restart, and the description declares it.
 
 ### Declared description
@@ -26,11 +26,11 @@ process restart, and the description declares it.
 Outputs carry only source replay progress (`untracked` identity, no
 replay of their own). The source's progress is its own port view, which the
 graph keeps from its subscribers' saved progress; the declared dependency
-`source_progress` names the storage that keeps it. The transactions mode and
-persistent or coordinated rows declare durable progress and require that
+`source_progress` names the storage that keeps it. The transactions source and
+persistent or coordinated change sources declare durable progress and require that
 storage to declare durability, so the graph refuses wiring them to volatile (or
 undeclared) storage as an `Incompatible` binding before the source exists.
-Volatile row modes declare volatile progress and accept any resource. The
+Volatile change sources declare volatile progress and accept any resource. The
 source does not check durability itself at start or feedback. The in-process
 wrapper in `drasi-source-postgres` declares the same description.
 
@@ -126,8 +126,8 @@ kinds.
 ### Progress records
 
 A progress record is an output without changes that consumers commit as this
-source's cursor: a `RowPosition` without an offset and with a logical
-sequence for row outputs (`GraphChangeCodec::encode_source_progress`), an
+source's cursor: a `ChangePosition` without an offset and with a logical
+sequence for change outputs (`GraphChangeCodec::encode_source_progress`), an
 empty committed transaction for whole-transaction outputs. The source emits
 one at a position proven to hold no unhandled change:
 
@@ -142,7 +142,7 @@ one at a position proven to hold no unhandled change:
   skipped. Other empty commits are dropped. Consumers commit the record and
   feedback, and the slot, follow.
 - **Streamed transactions.** The commit of a transaction that outgrew the
-  buffering limits (rows outputs).
+  buffering limits (change outputs).
 
 A fresh start needs no record of its origin: the slot's confirmed position
 (or `startLsn`) is server-side state, and feedback never passes the
@@ -200,10 +200,10 @@ derive the same names.
 
 One owned worker per activation reads CopyData and decodes each pgoutput
 message once into the changes of unhandled transactions. Whole-transaction
-outputs assemble a bounded `SourceTransactionBuilder`; row outputs encode
+outputs assemble a bounded `SourceTransactionBuilder`; change outputs encode
 rows directly, so no transaction is encoded twice. Envelopes go into a
 capacity-one channel that `next` drains. Under backpressure it keeps sending
-feedback and enforces the transaction deadline (row outputs apply it only
+feedback and enforces the transaction deadline (change outputs apply it only
 while buffering a commit).
 
 ### Transaction size
@@ -214,7 +214,7 @@ while buffering a commit).
   `SourceTransactionError::Limit` (or `Deadline`) before any of it is
   published or acknowledged, so the slot retains its WAL from that commit.
   Raising the limit and restarting replays it whole.
-- **Row outputs** stream a commit beyond the size limits (see Cursors); size
+- **Change outputs** stream a commit beyond the size limits (see Cursors); size
   never stops them, as the legacy source streamed transactions of any
   size.
 
@@ -293,7 +293,7 @@ timestamps; dates, times, JSON, UUID and bytea as strings; arrays untyped).
 - Tables without a usable key (decision D-10).
 - PostgreSQL 12 and older; coordinated snapshots need 15.
 - Two-phase transactions and pgoutput protocol 2 streaming of in-progress
-  transactions (rows outputs stream committed transactions themselves),
+  transactions (change outputs stream committed transactions themselves),
   failover slots and timeline changes.
 - Automatic recovery from a lost slot or a schema change: both need removal
   with erase and re-addition.
@@ -306,7 +306,7 @@ timestamps; dates, times, JSON, UUID and bytea as strings; arrays untyped).
 | Create-or-reuse slot by name, default `drasi_slot` | Explicit managed or external ownership; managed names are derived |
 | Reconnect on any error, fixed delay | Transport failures only, jittered backoff within a budget, every mode |
 | TRUNCATE logged and ignored | Refused at start; a runtime TRUNCATE of a selected table fails typed |
-| Transactions of any size | Rows outputs stream any size; whole-transaction outputs are bounded and fail typed |
+| Transactions of any size | Change outputs stream any size; whole-transaction outputs are bounded and fail typed |
 | Label `table` in every schema | `schema.table` outside `public` |
 | DDL tolerated | Non-key changes tolerated; key, identity and publication changes fail typed |
 | Keyless tables got random IDs | Rejected |

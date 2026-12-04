@@ -12,7 +12,7 @@
 pub(crate) mod catch_up;
 pub(crate) mod snapshot;
 
-pub use snapshot::PostgresSnapshot;
+pub use snapshot::PostgresCoordinatedBootstrap;
 
 use crate::config::Mode;
 use drasi_plugin_sdk::contracts::{BootstrapCoordination, BootstrapProtocol};
@@ -21,8 +21,8 @@ use drasi_postgres_common::capture::coordination;
 /// Returns the coordination protocol of a source in `mode`.
 pub fn protocol(mode: Mode) -> BootstrapProtocol {
     coordination::protocol(match mode {
-        Mode::Transactions => coordination::COORDINATED_TRANSACTIONS,
-        Mode::Rows => coordination::COORDINATED_ROWS,
+        Mode::Transactions => coordination::PROTOCOL_POSTGRES_COORDINATED_TRANSACTIONS,
+        Mode::Changes => coordination::PROTOCOL_POSTGRES_COORDINATED_CHANGES,
     })
 }
 
@@ -45,7 +45,7 @@ mod tests {
 
     #[test]
     fn sources_offer_catch_up_and_require_their_provider_only_when_coordinated() {
-        for mode in [Mode::Transactions, Mode::Rows] {
+        for mode in [Mode::Transactions, Mode::Changes] {
             let live = offer(mode, false).expect("offered");
             assert!(!live.required && live.catch_up, "a live start catches up");
             let offered = offer(mode, true).expect("offered");
@@ -58,7 +58,7 @@ mod tests {
         }
         assert_ne!(
             protocol(Mode::Transactions),
-            protocol(Mode::Rows),
+            protocol(Mode::Changes),
             "each mode pairs with its own provider"
         );
     }

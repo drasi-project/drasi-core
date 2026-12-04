@@ -6,7 +6,7 @@ use std::cmp::Ordering;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct RowPosition {
+pub struct ChangePosition {
     pub version: u32,
     pub binding: [u8; 32],
     pub commit_lsn: u64,
@@ -22,7 +22,7 @@ pub struct RowPosition {
 /// commit; the last row of that
 /// commit has equal coverage. A snapshot's zero count does not describe the
 /// transaction's row count.
-pub fn compare_row_positions(left: &RowPosition, right: &RowPosition) -> Result<Ordering> {
+pub fn compare_change_positions(left: &ChangePosition, right: &ChangePosition) -> Result<Ordering> {
     left.validate()?;
     right.validate()?;
     anyhow::ensure!(
@@ -47,7 +47,7 @@ pub fn compare_row_positions(left: &RowPosition, right: &RowPosition) -> Result<
     }
 }
 
-impl RowPosition {
+impl ChangePosition {
     pub fn snapshot(binding: [u8; 32], slot: String, boundary: u64) -> Self {
         Self {
             version: 1,
@@ -164,17 +164,17 @@ impl RowPosition {
     }
 }
 
-pub fn row_position(
+pub fn change_position(
     snapshot: &SourceProgressSnapshot,
     source: &ComponentId,
-) -> Result<Option<RowPosition>> {
+) -> Result<Option<ChangePosition>> {
     let Some(checkpoint) = snapshot
         .checkpoints
         .get(&SourceProgressKey::Source(source.clone()))
     else {
         return Ok(None);
     };
-    let position: RowPosition = serde_json::from_slice(
+    let position: ChangePosition = serde_json::from_slice(
         checkpoint
             .source_position
             .as_deref()
@@ -188,19 +188,19 @@ pub fn row_position(
     Ok(Some(position))
 }
 
-pub fn row_checkpoint(
+pub fn change_checkpoint(
     snapshot: &SourceProgressSnapshot,
     source: &ComponentId,
     binding: [u8; 32],
-) -> Result<Option<RowPosition>> {
-    let position = row_position(snapshot, source)?;
+) -> Result<Option<ChangePosition>> {
+    let position = change_position(snapshot, source)?;
     if let Some(position) = &position {
         super::ensure_binding(position.binding, binding)?;
     }
     Ok(position)
 }
 
-pub fn row_live_config(
+pub fn change_live_config(
     config: &PostgresTransactionConfig,
     progress: &SourceProgressSnapshot,
     source: &ComponentId,
@@ -210,7 +210,7 @@ pub fn row_live_config(
         progress.bootstrap_complete,
         "PostgreSQL row snapshot is incomplete"
     );
-    let position = row_position(progress, source)?
+    let position = change_position(progress, source)?
         .context("PostgreSQL row snapshot has no committed position")?;
     let slot = position
         .managed_slot

@@ -81,7 +81,7 @@ pub(super) fn plugins(dynamic: bool) -> Result<Plugins> {
         [
             "drasi.postgres/coordinated-bootstrap",
             "drasi.postgres/snapshot",
-            "drasi.postgres/coordinated-row-bootstrap"
+            "drasi.postgres/coordinated-changes-bootstrap"
         ],
     );
     assert_eq!(plugins.reaction.factories().len(), 1);
@@ -449,7 +449,7 @@ async fn end_to_end() -> Result<()> {
         if tls {
             let encrypted: bool = database.client().query_one(
                 "SELECT bool_and(s.ssl) FROM pg_stat_ssl s JOIN pg_stat_activity a USING(pid)
-                 WHERE a.backend_type='walsender' OR a.application_name='drasi-plugin-storedproc-postgres'",
+                 WHERE a.backend_type='walsender' OR a.application_name='drasi-reaction-storedproc-postgres'",
                 &[],
             ).await?.get(0);
             assert!(encrypted, "source and reaction must verify and use TLS");
@@ -783,7 +783,7 @@ async fn storedproc_cancellation_rolls_back_and_requires_joined_cleanup() -> Res
                 loop {
                     let sleeping: bool = database.client().query_one(
                         "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
-                         WHERE application_name='drasi-plugin-storedproc-postgres'
+                         WHERE application_name='drasi-reaction-storedproc-postgres'
                          AND wait_event='PgSleep')", &[],
                     ).await?.get(0);
                     if sleeping { return Result::<()>::Ok(()); }
@@ -1051,7 +1051,7 @@ async fn bootstrap_commits_exact_snapshot_before_concurrent_wal() -> Result<()> 
             json!({"id":2,"name":"deleted"})
         ]
     );
-    let (mut source, _) = PostgresTransactionSource::coordinated(
+    let (mut source, _) = DirectSource::coordinated(
         component_id(77),
         StreamId::try_new("changes")?,
         coordinated_config(&database.config),

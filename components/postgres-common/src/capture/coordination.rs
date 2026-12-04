@@ -10,10 +10,12 @@ use drasi_contracts::BootstrapProtocol;
 
 /// `drasi.postgres/transactions` with `coordinatedSnapshot: true` and
 /// `drasi.postgres/coordinated-bootstrap`.
-pub const COORDINATED_TRANSACTIONS: &str = "drasi.protocol.postgres.coordinated-transactions";
+pub const PROTOCOL_POSTGRES_COORDINATED_TRANSACTIONS: &str =
+    "drasi.protocol.postgres.coordinated-transactions";
 /// `drasi.postgres/changes` with `coordinatedSnapshot: true` and
-/// `drasi.postgres/coordinated-row-bootstrap`.
-pub const COORDINATED_ROWS: &str = "drasi.protocol.postgres.coordinated-rows";
+/// `drasi.postgres/coordinated-changes-bootstrap`.
+pub const PROTOCOL_POSTGRES_COORDINATED_CHANGES: &str =
+    "drasi.protocol.postgres.coordinated-changes";
 /// Version of every PostgreSQL coordination protocol.
 pub const VERSION: u32 = 1;
 

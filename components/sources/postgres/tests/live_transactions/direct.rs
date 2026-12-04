@@ -21,13 +21,11 @@ use drasi_lib::graph::{
 use drasi_plugin_sdk::{
     lifecycle as plugin_lifecycle, DurableBootstrapProvider, PluginComponent, PluginSource,
 };
-use drasi_source_postgres::{
-    PostgresTransactionConfig, PostgresTransactionSource as PluginPostgresTransactionSource,
-};
+use drasi_source_postgres::{PostgresTransactionConfig, PostgresTransactionsSource};
 use std::sync::Arc;
 
-pub struct PostgresTransactionSource {
-    inner: PluginPostgresTransactionSource,
+pub struct DirectSource {
+    inner: PostgresTransactionsSource,
     stream: StreamId,
     config: PostgresTransactionConfig,
     /// The query's progress, which the snapshot reads; outside a graph the
@@ -38,7 +36,7 @@ pub struct PostgresTransactionSource {
     snapshot: Option<Arc<PostgresSnapshot>>,
 }
 
-impl PostgresTransactionSource {
+impl DirectSource {
     pub fn new(
         id: ComponentId,
         stream: StreamId,
@@ -47,7 +45,7 @@ impl PostgresTransactionSource {
     ) -> Result<Self> {
         let progress = progress.into();
         Ok(Self {
-            inner: PluginPostgresTransactionSource::new(
+            inner: PostgresTransactionsSource::new(
                 id,
                 stream.clone(),
                 config.clone(),
@@ -71,7 +69,7 @@ impl PostgresTransactionSource {
             id.clone(),
             None,
         )?);
-        self.inner = PluginPostgresTransactionSource::new(
+        self.inner = PostgresTransactionsSource::new(
             id,
             self.stream.clone(),
             self.config.clone(),
@@ -91,7 +89,7 @@ impl PostgresTransactionSource {
     ) -> Result<(Self, Arc<PostgresSnapshot>)> {
         let progress = progress.into();
         let snapshot = Arc::new(PostgresSnapshot {
-            inner: drasi_source_postgres::bootstrap::PostgresSnapshot::new(
+            inner: drasi_source_postgres::bootstrap::PostgresCoordinatedBootstrap::new(
                 id.clone(),
                 stream.clone(),
                 config.clone(),
@@ -104,7 +102,7 @@ impl PostgresTransactionSource {
         });
         let mut source = Self::new(id, stream, config, progress)?;
         snapshot.validate_source(&source)?;
-        source.inner = PluginPostgresTransactionSource::new(
+        source.inner = PostgresTransactionsSource::new(
             source.inner.descriptor().id().clone(),
             source.stream.clone(),
             source.config.clone(),
@@ -117,7 +115,7 @@ impl PostgresTransactionSource {
 }
 
 #[async_trait]
-impl Component for PostgresTransactionSource {
+impl Component for DirectSource {
     /// The loaded plugin's declaration for the same mode: whole commits
     /// whose cursors require durable query progress.
     fn description(&self) -> ComponentDescription {
@@ -174,7 +172,7 @@ impl Component for PostgresTransactionSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for PostgresTransactionSource {
+impl EnvelopeSource for DirectSource {
     fn recovery_reader(&self) -> Option<SourceProgressReader> {
         Some(
             self.view
@@ -192,7 +190,7 @@ impl EnvelopeSource for PostgresTransactionSource {
 
 /// The plugin's coordinated snapshot as a query bootstrap provider.
 pub struct PostgresSnapshot {
-    inner: drasi_source_postgres::bootstrap::PostgresSnapshot,
+    inner: drasi_source_postgres::bootstrap::PostgresCoordinatedBootstrap,
     source: ComponentId,
     stream: StreamId,
     config: PostgresTransactionConfig,
@@ -200,7 +198,7 @@ pub struct PostgresSnapshot {
 }
 
 impl PostgresSnapshot {
-    fn validate_source(&self, source: &PostgresTransactionSource) -> Result<()> {
+    fn validate_source(&self, source: &DirectSource) -> Result<()> {
         anyhow::ensure!(
             self.source == *source.descriptor().id()
                 && self.stream == source.stream

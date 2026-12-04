@@ -21,18 +21,18 @@ pub enum Mode {
     /// `drasi.postgres/transactions`: whole commits, query-owned progress.
     Transactions,
     /// `drasi.postgres/changes`: one envelope per row change.
-    Rows,
+    Changes,
 }
 
 impl Mode {
     fn has_persistent(self) -> bool {
-        self == Self::Rows
+        self == Self::Changes
     }
 }
 
 /// A parsed factory configuration.
 #[derive(Clone, Debug, PartialEq)]
-pub struct SourceConfig {
+pub struct PostgresSourceConfig {
     /// The factory the configuration belongs to.
     pub mode: Mode,
     /// The output stream.
@@ -51,7 +51,7 @@ const STREAM: &str = "stream";
 const COORDINATED: &str = "coordinatedSnapshot";
 const PERSISTENT: &str = "persistent";
 
-impl SourceConfig {
+impl PostgresSourceConfig {
     /// Parses and statically validates `value` for `mode`. Unknown fields,
     /// including another mode's fields, are rejected.
     pub fn from_value(mode: Mode, value: &Value) -> Result<Self> {
@@ -105,7 +105,7 @@ impl SourceConfig {
                 "coordinatedSnapshot starts at its snapshot boundary; remove startLsn"
             );
             anyhow::ensure!(
-                self.mode != Mode::Rows || self.persistent,
+                self.mode != Mode::Changes || self.persistent,
                 "coordinated PostgreSQL row bootstrap requires persistent query storage"
             );
         }
@@ -134,7 +134,7 @@ impl SourceConfig {
     pub fn recoverable(&self) -> bool {
         match self.mode {
             Mode::Transactions => true,
-            Mode::Rows => self.persistent || self.coordinated_snapshot,
+            Mode::Changes => self.persistent || self.coordinated_snapshot,
         }
     }
 }
@@ -187,38 +187,41 @@ mod tests {
 
     #[test]
     fn round_trips_with_defaults_and_rejects_foreign_fields() {
-        for mode in [Mode::Transactions, Mode::Rows] {
-            let config = SourceConfig::from_value(mode, &base()).unwrap();
+        for mode in [Mode::Transactions, Mode::Changes] {
+            let config = PostgresSourceConfig::from_value(mode, &base()).unwrap();
             let value = config.to_value().unwrap();
             definition(mode).published().validate(&value).unwrap();
-            assert_eq!(SourceConfig::from_value(mode, &value).unwrap(), config);
+            assert_eq!(
+                PostgresSourceConfig::from_value(mode, &value).unwrap(),
+                config
+            );
             let mut unknown = base();
             unknown["autoCreateSlot"] = json!(true);
-            assert!(SourceConfig::from_value(mode, &unknown).is_err());
+            assert!(PostgresSourceConfig::from_value(mode, &unknown).is_err());
         }
         let mut persistent = base();
         persistent["persistent"] = json!(true);
-        assert!(SourceConfig::from_value(Mode::Transactions, &persistent).is_err());
+        assert!(PostgresSourceConfig::from_value(Mode::Transactions, &persistent).is_err());
     }
 
     #[test]
     fn coordinated_snapshot_requires_managed_slots_and_no_start_lsn() {
         let mut value = base();
         value["coordinatedSnapshot"] = json!(true);
-        SourceConfig::from_value(Mode::Transactions, &value).unwrap();
+        PostgresSourceConfig::from_value(Mode::Transactions, &value).unwrap();
         let mut external = value.clone();
         external["slotOwnership"] = json!("external");
         external["slotName"] = json!("ops");
-        assert!(SourceConfig::from_value(Mode::Transactions, &external).is_err());
+        assert!(PostgresSourceConfig::from_value(Mode::Transactions, &external).is_err());
         let mut start = value.clone();
         start["startLsn"] = json!("0/16B3748");
-        assert!(SourceConfig::from_value(Mode::Transactions, &start).is_err());
+        assert!(PostgresSourceConfig::from_value(Mode::Transactions, &start).is_err());
         assert!(
-            SourceConfig::from_value(Mode::Rows, &value).is_err(),
+            PostgresSourceConfig::from_value(Mode::Changes, &value).is_err(),
             "coordinated rows need persistent storage"
         );
         value["persistent"] = json!(true);
-        SourceConfig::from_value(Mode::Rows, &value).unwrap();
+        PostgresSourceConfig::from_value(Mode::Changes, &value).unwrap();
     }
 
     #[test]

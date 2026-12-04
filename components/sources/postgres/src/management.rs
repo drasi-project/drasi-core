@@ -22,7 +22,7 @@
 //! - **`startLsn`:** Restart while no checkpoint exists (the live object
 //!   checks), otherwise unsupported.
 
-use crate::config::{Mode, SourceConfig};
+use crate::config::{Mode, PostgresSourceConfig};
 use anyhow::{Context, Result};
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
@@ -37,12 +37,12 @@ pub(crate) const NO_CHECKPOINT: &str = "postgres:no-committed-cursor";
 pub(crate) fn configurations(
     mode: Mode,
     request: &UpdateRequest,
-) -> Result<(SourceConfig, SourceConfig)> {
+) -> Result<(PostgresSourceConfig, PostgresSourceConfig)> {
     ensure_same_component(request)?;
     Ok((
-        SourceConfig::from_value(mode, &request.current.configuration)
+        PostgresSourceConfig::from_value(mode, &request.current.configuration)
             .context("current configuration")?,
-        SourceConfig::from_value(mode, &request.proposed.configuration)
+        PostgresSourceConfig::from_value(mode, &request.proposed.configuration)
             .context("proposed configuration")?,
     ))
 }
@@ -50,8 +50,8 @@ pub(crate) fn configurations(
 /// Plans an update without side effects. `uncommitted` is true only when the live object has
 /// observed that no cursor has been committed yet.
 pub(crate) fn plan(
-    current: &SourceConfig,
-    proposed: &SourceConfig,
+    current: &PostgresSourceConfig,
+    proposed: &PostgresSourceConfig,
     uncommitted: bool,
 ) -> Assessment {
     use UpdateBoundary::{Pause, Stop};
@@ -176,10 +176,10 @@ mod tests {
     }
 
     fn assess_change(mode: Mode, field: &str, value: Value, uncommitted: bool) -> Assessment {
-        let current = SourceConfig::from_value(mode, &base()).unwrap();
+        let current = PostgresSourceConfig::from_value(mode, &base()).unwrap();
         let mut proposed_value = base();
         proposed_value[field] = value;
-        let proposed = SourceConfig::from_value(mode, &proposed_value).unwrap();
+        let proposed = PostgresSourceConfig::from_value(mode, &proposed_value).unwrap();
         plan(&current, &proposed, uncommitted)
     }
 
@@ -196,7 +196,7 @@ mod tests {
     #[test]
     fn every_field_has_a_tested_boundary() {
         use UpdateBoundary::{Pause, Stop};
-        let mode = Mode::Rows;
+        let mode = Mode::Changes;
         let cases: Vec<(&str, Value, Option<UpdateBoundary>)> = vec![
             ("reconnectBudgetMs", json!(1000), Some(Pause)),
             ("host", json!("db2"), Some(Stop)),
@@ -238,7 +238,7 @@ mod tests {
         }
         // The client identity fields restart too (checked through the
         // planner, since a valid identity needs real key material).
-        let current = SourceConfig::from_value(mode, &base()).unwrap();
+        let current = PostgresSourceConfig::from_value(mode, &base()).unwrap();
         for identity in [true, false] {
             let mut proposed = current.clone();
             if identity {
@@ -251,8 +251,8 @@ mod tests {
         let mut external = base();
         external["slotOwnership"] = json!("external");
         external["slotName"] = json!("ops");
-        let current = SourceConfig::from_value(mode, &base()).unwrap();
-        let proposed = SourceConfig::from_value(mode, &external).unwrap();
+        let current = PostgresSourceConfig::from_value(mode, &base()).unwrap();
+        let proposed = PostgresSourceConfig::from_value(mode, &external).unwrap();
         assert_eq!(boundary(&plan(&current, &proposed, false)), None);
         assert_eq!(
             boundary(&plan(&current, &current, false)),

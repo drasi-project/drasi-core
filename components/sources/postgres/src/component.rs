@@ -4,10 +4,10 @@
 //! The PostgreSQL source component: construction, lifecycle and
 //! management. Replication itself runs in [`crate::worker`].
 
-use crate::config::{Mode, SourceConfig};
+use crate::changes::ChangeEmission;
+use crate::config::{Mode, PostgresSourceConfig};
 use crate::management;
-use crate::rows::RowEmission;
-use crate::whole::WholeEmission;
+use crate::transactions::TransactionEmission;
 use crate::worker::{decoder_resume, Emission, Worker, WorkerProgress};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -31,7 +31,9 @@ use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::UpdateRequest, Credentials, PluginComponent, PluginManagement,
     PluginSource,
 };
-use drasi_postgres_common::capture::rows::{row_checkpoint, row_live_config, row_position};
+use drasi_postgres_common::capture::changes::{
+    change_checkpoint, change_live_config, change_position,
+};
 use drasi_postgres_common::{
     capture::{
         checkpoint, connect, drop_owned_slots, ensure_retained, ensure_slot, live_config,
@@ -42,6 +44,7 @@ use drasi_postgres_common::{
 };
 use std::{
     collections::VecDeque,
+    marker::PhantomData,
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc,
@@ -55,7 +58,7 @@ enum SourceMode {
     /// Whole commits, ordered by the commit stream itself.
     Transactions,
     /// One envelope per row change, ordered by this source's positions.
-    Rows {
+    Changes {
         positions: Arc<drasi_plugin_sdk::contracts::InputPositionPolicy>,
     },
 }
@@ -64,14 +67,48 @@ impl SourceMode {
     fn mode(&self) -> Mode {
         match self {
             Self::Transactions => Mode::Transactions,
-            Self::Rows { .. } => Mode::Rows,
+            Self::Changes { .. } => Mode::Changes,
         }
     }
 }
 
-/// Owns replication for one of the two modes. Upstream feedback follows the
-/// bound progress owner's actual handled progress.
-pub struct PostgresTransactionSource {
+/// The kind a [`PostgresSource`] implements.
+pub trait PostgresKind: sealed::Sealed + Send + Sync + 'static {
+    /// The factory mode of this kind.
+    const MODE: Mode;
+}
+
+mod sealed {
+    pub trait Sealed {}
+    impl Sealed for super::kinds::Transactions {}
+    impl Sealed for super::kinds::Changes {}
+}
+
+/// The two kinds, as type parameters of [`PostgresSource`].
+pub mod kinds {
+    /// `drasi.postgres/transactions`: whole commits.
+    pub enum Transactions {}
+    /// `drasi.postgres/changes`: one envelope per row change.
+    pub enum Changes {}
+}
+
+impl PostgresKind for kinds::Transactions {
+    const MODE: Mode = Mode::Transactions;
+}
+
+impl PostgresKind for kinds::Changes {
+    const MODE: Mode = Mode::Changes;
+}
+
+/// The `drasi.postgres/transactions` source: whole commits.
+pub type PostgresTransactionsSource = PostgresSource<kinds::Transactions>;
+/// The `drasi.postgres/changes` source: one envelope per row change.
+pub type PostgresChangesSource = PostgresSource<kinds::Changes>;
+
+/// Owns replication for one kind ([`PostgresTransactionsSource`] or
+/// [`PostgresChangesSource`]). Upstream feedback follows the bound progress
+/// owner's actual handled progress.
+pub struct PostgresSource<K: PostgresKind> {
     descriptor: ComponentDescriptor,
     mode: SourceMode,
     stream: StreamId,
@@ -99,12 +136,66 @@ pub struct PostgresTransactionSource {
     /// What the running worker emitted and the main slot, shared with the
     /// paired providers of the coordinator that constructed this source.
     shared: Arc<crate::live::Shared>,
+    kind: PhantomData<K>,
 }
 
-impl PostgresTransactionSource {
+impl PostgresTransactionsSource {
+    /// Creates a whole-commit source (`drasi.postgres/transactions`) with
+    /// query-owned progress.
+    pub fn new(
+        id: ComponentId,
+        stream: StreamId,
+        config: PostgresTransactionConfig,
+        progress: SourceProgressView,
+        coordinated_snapshot: bool,
+    ) -> Result<Self> {
+        Self::build(id, stream, config, progress, coordinated_snapshot, true)
+    }
+
+    pub(crate) fn ports() -> Vec<PortDescriptor> {
+        vec![PortDescriptor::new(
+            PortId::output(),
+            PortDirection::Output,
+            SourceTransactionCodec::schema().descriptor().clone(),
+            PipeRequirements::default(),
+        )]
+    }
+}
+
+impl PostgresChangesSource {
+    /// Creates a change source (`drasi.postgres/changes`): one envelope per
+    /// row change.
+    pub fn new(
+        id: ComponentId,
+        stream: StreamId,
+        config: PostgresTransactionConfig,
+        progress: SourceProgressView,
+        coordinated_snapshot: bool,
+        persistent: bool,
+    ) -> Result<Self> {
+        Self::build(
+            id,
+            stream,
+            config,
+            progress,
+            coordinated_snapshot,
+            persistent,
+        )
+    }
+
+    pub(crate) fn ports() -> Vec<PortDescriptor> {
+        vec![PortDescriptor::new(
+            PortId::output(),
+            PortDirection::Output,
+            GraphChangeCodec::schema().descriptor().clone(),
+            PipeRequirements::default(),
+        )]
+    }
+}
+
+impl<K: PostgresKind> PostgresSource<K> {
     fn build(
         id: ComponentId,
-        mode: Mode,
         stream: StreamId,
         mut config: PostgresTransactionConfig,
         progress: SourceProgressView,
@@ -112,8 +203,8 @@ impl PostgresTransactionSource {
         persistent: bool,
     ) -> Result<Self> {
         config.resolve(progress.graph_id(), &id)?;
-        let source = SourceConfig {
-            mode,
+        let source = PostgresSourceConfig {
+            mode: K::MODE,
             stream: stream.as_str().to_owned(),
             coordinated_snapshot,
             persistent,
@@ -125,17 +216,14 @@ impl PostgresTransactionSource {
         } else {
             config.validate()?;
         }
-        let (mode, descriptor) = match mode {
-            Mode::Transactions => (SourceMode::Transactions, Self::describe(id)?),
-            Mode::Rows => (
-                SourceMode::Rows {
-                    positions: crate::rows::position_policy(&id)?,
-                },
-                Self::describe_rows(id)?,
-            ),
+        let mode = match K::MODE {
+            Mode::Transactions => SourceMode::Transactions,
+            Mode::Changes => SourceMode::Changes {
+                positions: crate::changes::position_policy(&id)?,
+            },
         };
         Ok(Self {
-            descriptor,
+            descriptor: Self::describe(id)?,
             mode,
             stream,
             activation: Arc::new(std::sync::RwLock::new(config.clone())),
@@ -152,6 +240,7 @@ impl PostgresTransactionSource {
             idle_progress: crate::worker::IDLE_PROGRESS,
             config,
             shared: Arc::default(),
+            kind: PhantomData,
         })
     }
 
@@ -161,91 +250,27 @@ impl PostgresTransactionSource {
         self
     }
 
-    /// Creates a whole-commit source (`drasi.postgres/transactions`) with
-    /// query-owned progress.
-    pub fn new(
-        id: ComponentId,
-        stream: StreamId,
-        config: PostgresTransactionConfig,
-        progress: SourceProgressView,
-        coordinated_snapshot: bool,
-    ) -> Result<Self> {
-        Self::build(
-            id,
-            Mode::Transactions,
-            stream,
-            config,
-            progress,
-            coordinated_snapshot,
-            true,
-        )
-    }
-
-    /// Creates a row-change source (`drasi.postgres/changes`): one envelope per
-    /// row change.
-    pub fn rows(
-        id: ComponentId,
-        stream: StreamId,
-        config: PostgresTransactionConfig,
-        progress: SourceProgressView,
-        coordinated_snapshot: bool,
-        persistent: bool,
-    ) -> Result<Self> {
-        Self::build(
-            id,
-            Mode::Rows,
-            stream,
-            config,
-            progress,
-            coordinated_snapshot,
-            persistent,
-        )
-    }
-
     /// The source's activation settings, shared with its paired bootstrap
     /// providers so they connect with the same activation credentials.
     pub(crate) fn activation_handle(&self) -> Arc<std::sync::RwLock<PostgresTransactionConfig>> {
         self.activation.clone()
     }
 
-    pub(crate) fn row_ports() -> Vec<PortDescriptor> {
-        vec![PortDescriptor::new(
-            PortId::output(),
-            PortDirection::Output,
-            GraphChangeCodec::schema().descriptor().clone(),
-            PipeRequirements::default(),
-        )]
-    }
-
-    /// Returns the descriptor of a row-change source with `id`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the descriptor is invalid.
-    pub fn describe_rows(id: ComponentId) -> Result<ComponentDescriptor> {
-        Ok(ComponentDescriptor::try_new(id, Self::row_ports())?)
-    }
-
-    pub(crate) fn transaction_ports() -> Vec<PortDescriptor> {
-        vec![PortDescriptor::new(
-            PortId::output(),
-            PortDirection::Output,
-            SourceTransactionCodec::schema().descriptor().clone(),
-            PipeRequirements::default(),
-        )]
-    }
-
-    /// Returns the descriptor of a whole-commit source with `id`.
+    /// Returns the descriptor of this kind's source with `id`.
     ///
     /// # Errors
     ///
     /// Returns an error if the descriptor is invalid.
     pub fn describe(id: ComponentId) -> Result<ComponentDescriptor> {
-        Ok(ComponentDescriptor::try_new(id, Self::transaction_ports())?)
+        let ports = match K::MODE {
+            Mode::Transactions => PostgresTransactionsSource::ports(),
+            Mode::Changes => PostgresChangesSource::ports(),
+        };
+        Ok(ComponentDescriptor::try_new(id, ports)?)
     }
 
-    fn is_rows(&self) -> bool {
-        matches!(self.mode, SourceMode::Rows { .. })
+    fn is_changes(&self) -> bool {
+        matches!(self.mode, SourceMode::Changes { .. })
     }
 
     /// Returns the configuration this activation connects with.
@@ -273,8 +298,8 @@ impl PostgresTransactionSource {
         self.idle_progress = interval;
     }
 
-    fn source_config(&self) -> SourceConfig {
-        SourceConfig {
+    fn source_config(&self) -> PostgresSourceConfig {
+        PostgresSourceConfig {
             mode: self.mode.mode(),
             stream: self.stream.as_str().to_owned(),
             coordinated_snapshot: self.coordinated_snapshot,
@@ -336,14 +361,14 @@ impl PostgresTransactionSource {
 
     async fn prepare(&self, snapshot: Arc<SourceProgressSnapshot>) -> Result<Worker> {
         let base = self.activation_config();
-        let committed = if self.is_rows() {
-            row_position(&snapshot, self.descriptor.id())?.map(|position| position.managed_slot)
+        let committed = if self.is_changes() {
+            change_position(&snapshot, self.descriptor.id())?.map(|position| position.managed_slot)
         } else {
             read_position(&snapshot, self.descriptor.id())?.map(|position| position.managed_slot)
         };
         let config = if self.coordinated_snapshot {
-            if self.is_rows() {
-                row_live_config(&base, &snapshot, self.descriptor.id())?
+            if self.is_changes() {
+                change_live_config(&base, &snapshot, self.descriptor.id())?
             } else {
                 live_config(&base, &snapshot, self.descriptor.id())?
             }
@@ -360,8 +385,8 @@ impl PostgresTransactionSource {
         validate_retention(&mut connection, &config).await?;
         let (keys, binding) =
             source_binding(&mut connection, &config, self.descriptor.id(), &self.stream).await?;
-        let row_resume = if self.is_rows() {
-            row_checkpoint(&snapshot, self.descriptor.id(), binding)?
+        let change_resume = if self.is_changes() {
+            change_checkpoint(&snapshot, self.descriptor.id(), binding)?
         } else {
             None
         };
@@ -377,13 +402,13 @@ impl PostgresTransactionSource {
         // The slot's confirmed position (or startLsn) is server-side state,
         // so a fresh single owner's origin is durable without a record.
         let initial = config.start_lsn()?.unwrap_or(confirmed);
-        let viewed = if self.is_rows() {
-            row_resume.as_ref().map(|position| position.commit_lsn)
+        let viewed = if self.is_changes() {
+            change_resume.as_ref().map(|position| position.commit_lsn)
         } else {
             checkpoint(&snapshot, self.descriptor.id(), binding)?
         };
         let resume = viewed.unwrap_or(initial);
-        let floor = row_resume
+        let floor = change_resume
             .as_ref()
             .map_or(resume, |position| position.resume_floor());
         // A slot confirmed beyond the port view released that history while
@@ -391,7 +416,7 @@ impl PostgresTransactionSource {
         // source resumes there, and each subscriber that returns behind it
         // learns its history is gone when its catch-up opens a copy of the
         // slot, so only that subscriber takes a new snapshot or fails.
-        let (row_resume, resume, floor) =
+        let (change_resume, resume, floor) =
             if viewed.is_some() && confirmed > floor && retained <= confirmed {
                 log::warn!(
                     "PostgreSQL source {}: the slot confirmed {} beyond the port view's {}; \
@@ -403,17 +428,17 @@ impl PostgresTransactionSource {
                 );
                 (None, confirmed, confirmed)
             } else {
-                (row_resume, resume, floor)
+                (change_resume, resume, floor)
             };
         ensure_retained(retained, confirmed, resume, floor)?;
         // Partial rows replayed from here report at least what the slot
         // already confirmed, below their commit.
-        let feedback = row_resume
+        let feedback = change_resume
             .as_ref()
             .map_or(resume, |position| position.feedback_lsn())
             .max(confirmed.min(floor));
         start_streaming(&mut connection, &config, resume).await?;
-        let partial = row_resume
+        let partial = change_resume
             .as_ref()
             .is_some_and(|position| !position.complete());
         let managed_slot = self
@@ -432,12 +457,12 @@ impl PostgresTransactionSource {
                 *main = Some(config.slot_name().to_owned());
             }
         }
-        let resumed = row_resume.clone();
-        let emission = if self.is_rows() {
-            Emission::Rows(
-                RowEmission::new(
+        let resumed = change_resume.clone();
+        let emission = if self.is_changes() {
+            Emission::Changes(
+                ChangeEmission::new(
                     self.stream.clone(),
-                    row_resume,
+                    change_resume,
                     snapshot
                         .checkpoints
                         .get(&drasi_plugin_sdk::contracts::SourceProgressKey::Stream(
@@ -458,8 +483,8 @@ impl PostgresTransactionSource {
                 .with_live(self.shared.clone()),
             )
         } else {
-            Emission::Whole(
-                WholeEmission::new(
+            Emission::Transactions(
+                TransactionEmission::new(
                     self.descriptor.id().clone(),
                     self.stream.clone(),
                     config.transactions(),
@@ -469,8 +494,8 @@ impl PostgresTransactionSource {
             )
         };
         match &emission {
-            Emission::Rows(rows) => self.shared.start(resumed, resume, rows.sequence()),
-            Emission::Whole(_) => self.shared.start(None, resume, resume),
+            Emission::Changes(rows) => self.shared.start(resumed, resume, rows.sequence()),
+            Emission::Transactions(_) => self.shared.start(None, resume, resume),
         }
         let progress = WorkerProgress {
             updates: progress,
@@ -601,8 +626,8 @@ impl PostgresTransactionSource {
     /// Returns whether the host's progress shows no committed cursor for this source.
     fn uncommitted(&self) -> bool {
         self.progress.snapshot().is_ok_and(|snapshot| {
-            if self.is_rows() {
-                row_position(&snapshot, self.descriptor.id()).is_ok_and(|p| p.is_none())
+            if self.is_changes() {
+                change_position(&snapshot, self.descriptor.id()).is_ok_and(|p| p.is_none())
             } else {
                 read_position(&snapshot, self.descriptor.id()).is_ok_and(|p| p.is_none())
             }
@@ -633,7 +658,7 @@ fn refused(reason: impl std::fmt::Display) -> ApplyError {
 }
 
 #[async_trait]
-impl PluginComponent for PostgresTransactionSource {
+impl<K: PostgresKind> PluginComponent for PostgresSource<K> {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -649,7 +674,7 @@ impl PluginComponent for PostgresTransactionSource {
     ) -> Option<Arc<drasi_plugin_sdk::contracts::InputPositionPolicy>> {
         match &self.mode {
             SourceMode::Transactions => None,
-            SourceMode::Rows { positions } => Some(positions.clone()),
+            SourceMode::Changes { positions } => Some(positions.clone()),
         }
     }
     /// Does nothing: construction validated the configuration, and no
@@ -708,7 +733,7 @@ impl PluginComponent for PostgresTransactionSource {
 }
 
 #[async_trait]
-impl PluginManagement for PostgresTransactionSource {
+impl<K: PostgresKind> PluginManagement for PostgresSource<K> {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         self.live_assessment(request)
     }
@@ -771,7 +796,7 @@ impl PluginManagement for PostgresTransactionSource {
 }
 
 #[async_trait]
-impl PluginSource for PostgresTransactionSource {
+impl<K: PostgresKind> PluginSource for PostgresSource<K> {
     fn source_schema_reader(&self) -> Option<Arc<dyn SourceSchemaReader>> {
         Some(Arc::new(SchemaReader(self.activation.clone())))
     }
@@ -779,7 +804,7 @@ impl PluginSource for PostgresTransactionSource {
         Some(self.progress.clone())
     }
     fn replay_retention(&self) -> Option<(StorageDurability, ComponentId)> {
-        if self.is_rows() && !self.persistent {
+        if self.is_changes() && !self.persistent {
             return None;
         }
         Some((
@@ -828,7 +853,7 @@ impl SourceSchemaReader for SchemaReader {
     }
 }
 
-impl Drop for PostgresTransactionSource {
+impl<K: PostgresKind> Drop for PostgresSource<K> {
     fn drop(&mut self) {
         self.shutdown.stop(Shutdown::Abort);
         if let Some(worker) = &self.worker {

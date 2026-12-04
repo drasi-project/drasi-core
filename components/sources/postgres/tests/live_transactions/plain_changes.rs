@@ -8,7 +8,7 @@ use drasi_core::graph::InMemoryIndexProvider;
 use drasi_core::models::{Element, ElementValue, SourceChange};
 use drasi_lib::DrasiLib;
 use drasi_plugin_sdk::{PluginComponent, PluginSource};
-use drasi_postgres_common::capture::rows::RowPosition;
+use drasi_postgres_common::capture::changes::ChangePosition;
 use futures::{StreamExt, TryStreamExt};
 use serde_json::{json, Value};
 
@@ -38,7 +38,7 @@ impl EnvelopeSource for Ingress {
     }
 }
 
-async fn row_graph(
+async fn changes_graph(
     plugins: &libraries::Plugins,
     database: &Database,
     persistent: Option<&Path>,
@@ -49,7 +49,7 @@ async fn row_graph(
     QueryResults,
     tokio::sync::mpsc::Receiver<InputEnvelope>,
 )> {
-    let row_settings = if coordinated {
+    let changes_settings = if coordinated {
         coordinated_config(&database.config)
     } else {
         database.config.clone()
@@ -117,7 +117,7 @@ async fn row_graph(
         ])
         .into_iter()
         .chain(
-            settings_fields(&row_settings, &settings)
+            settings_fields(&changes_settings, &settings)
                 .into_iter()
                 .map(|(key, value)| (key.into(), value)),
         )
@@ -128,7 +128,7 @@ async fn row_graph(
     let mut builder = ComponentBatch::builder();
     if coordinated {
         let (provider, node, pairing) = paired_node(
-            drasi_bootstrap_postgres::POSTGRES_COORDINATED_ROW_BOOTSTRAP,
+            drasi_bootstrap_postgres::POSTGRES_COORDINATED_CHANGES_BOOTSTRAP,
             &component_id(77),
         )?;
         builder = builder
@@ -286,7 +286,7 @@ async fn receive(receiver: &mut tokio::sync::mpsc::Receiver<InputEnvelope>) -> R
 
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
-async fn plain_rows_support_memory_queries_without_transaction_settings() -> Result<()> {
+async fn plain_changes_support_memory_queries_without_transaction_settings() -> Result<()> {
     for dynamic in [false, true] {
         let plugins = libraries::plugins(dynamic)?;
         let mut database = Database::new().await?;
@@ -295,7 +295,7 @@ async fn plain_rows_support_memory_queries_without_transaction_settings() -> Res
         database.config.slot_name = None;
         database.config.start_lsn = None;
         let (core, progress, results, mut received) =
-            row_graph(&plugins, &database, None, false).await?;
+            changes_graph(&plugins, &database, None, false).await?;
         database
             .client()
             .batch_execute(
@@ -310,7 +310,7 @@ async fn plain_rows_support_memory_queries_without_transaction_settings() -> Res
         let state = progress.snapshot();
         assert!(!state.persistent);
         assert_eq!(state.transport_sequences[&StreamId::try_new("changes")?], 3);
-        let position: RowPosition = serde_json::from_slice(
+        let position: ChangePosition = serde_json::from_slice(
             state.checkpoints[&SourceProgressKey::Source(component_id(77).clone())]
                 .source_position
                 .as_ref()
@@ -351,7 +351,7 @@ async fn plain_rows_support_memory_queries_without_transaction_settings() -> Res
 
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
-async fn plain_rows_bootstrap_and_resume_persistent_queries() -> Result<()> {
+async fn plain_changes_bootstrap_and_resume_persistent_queries() -> Result<()> {
     let plugins = libraries::plugins(true)?;
     let database = Database::new().await?;
     database
@@ -360,7 +360,7 @@ async fn plain_rows_bootstrap_and_resume_persistent_queries() -> Result<()> {
         .await?;
     let path = tempfile::tempdir()?;
     let (core, progress, results, mut received) =
-        row_graph(&plugins, &database, Some(path.path()), true).await?;
+        changes_graph(&plugins, &database, Some(path.path()), true).await?;
     assert_eq!(results.snapshot()?.rows.len(), 1);
     let slot = snapshot::managed_slot(&database).await?;
     database
@@ -376,7 +376,7 @@ async fn plain_rows_bootstrap_and_resume_persistent_queries() -> Result<()> {
         .batch_execute("UPDATE person SET name='offline'")
         .await?;
     let (core, _progress, results, mut received) =
-        row_graph(&plugins, &database, Some(path.path()), true).await?;
+        changes_graph(&plugins, &database, Some(path.path()), true).await?;
     assert_eq!(snapshot::managed_slot(&database).await?, slot);
     assert_eq!(
         receive(&mut received).await?,
@@ -390,7 +390,8 @@ async fn plain_rows_bootstrap_and_resume_persistent_queries() -> Result<()> {
 
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
-async fn plain_row_restart_replays_only_the_unhandled_postgres_transaction_suffix() -> Result<()> {
+async fn plain_change_restart_replays_only_the_unhandled_postgres_transaction_suffix() -> Result<()>
+{
     let database = Database::new().await?;
     let path = tempfile::tempdir()?;
     for restart in [false, true] {
@@ -407,7 +408,7 @@ async fn plain_row_restart_replays_only_the_unhandled_postgres_transaction_suffi
         }
         .create(libraries::indexes(path.path())?)?;
         query.start(&lifecycle_ctx::start()).await?;
-        let mut source = drasi_source_postgres::PostgresTransactionSource::rows(
+        let mut source = drasi_source_postgres::PostgresChangesSource::new(
             component_id(77),
             StreamId::try_new("changes")?,
             database.config.clone(),
@@ -438,7 +439,7 @@ async fn plain_row_restart_replays_only_the_unhandled_postgres_transaction_suffi
         query.delivery_completed(&outputs).await?;
         assert_eq!(rows(&query).len(), expected as usize);
         let state = progress.snapshot();
-        let position: RowPosition = serde_json::from_slice(
+        let position: ChangePosition = serde_json::from_slice(
             state.checkpoints[&SourceProgressKey::Source(component_id(77).clone())]
                 .source_position
                 .as_ref()
@@ -459,7 +460,7 @@ async fn plain_row_restart_replays_only_the_unhandled_postgres_transaction_suffi
 
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
-async fn plain_row_reconnect_keeps_queued_work_and_replays_from_the_actual_partial_cursor(
+async fn plain_change_reconnect_keeps_queued_work_and_replays_from_the_actual_partial_cursor(
 ) -> Result<()> {
     let database = Database::new().await?;
     let path = tempfile::tempdir()?;
@@ -476,7 +477,7 @@ async fn plain_row_reconnect_keeps_queued_work_and_replays_from_the_actual_parti
     }
     .create(libraries::indexes(path.path())?)?;
     query.start(&lifecycle_ctx::start()).await?;
-    let mut source = drasi_source_postgres::PostgresTransactionSource::rows(
+    let mut source = drasi_source_postgres::PostgresChangesSource::new(
         component_id(77),
         StreamId::try_new("changes")?,
         database.config.clone(),
@@ -554,7 +555,7 @@ async fn plain_row_reconnect_keeps_queued_work_and_replays_from_the_actual_parti
         let metadata =
             GraphChangeCodec::source_metadata(&next.envelope)?.context("row metadata")?;
         let logical = metadata.sequence.context("logical sequence")?;
-        let replayed: RowPosition = serde_json::from_slice(
+        let replayed: ChangePosition = serde_json::from_slice(
             metadata
                 .source_position
                 .as_deref()
@@ -578,7 +579,7 @@ async fn plain_row_reconnect_keeps_queued_work_and_replays_from_the_actual_parti
             );
         }
         query.delivery_completed(&output).await?;
-        let committed: RowPosition = serde_json::from_slice(
+        let committed: ChangePosition = serde_json::from_slice(
             progress.snapshot().checkpoints[&SourceProgressKey::Source(component_id(77).clone())]
                 .source_position
                 .as_deref()
@@ -590,7 +591,7 @@ async fn plain_row_reconnect_keeps_queued_work_and_replays_from_the_actual_parti
     }
     assert!(replayed_second);
     assert_eq!(rows(&query).len(), 3);
-    let position: RowPosition = serde_json::from_slice(
+    let position: ChangePosition = serde_json::from_slice(
         progress.snapshot().checkpoints[&SourceProgressKey::Source(component_id(77).clone())]
             .source_position
             .as_ref()

@@ -61,8 +61,8 @@ impl SubscriberBootstrapProvider for PausedSnapshot {
 fn coordinated(
     config: PostgresTransactionConfig,
     progress: Arc<QuerySourceProgress>,
-) -> Result<(PostgresTransactionSource, Arc<PostgresSnapshot>)> {
-    PostgresTransactionSource::coordinated(
+) -> Result<(DirectSource, Arc<PostgresSnapshot>)> {
+    DirectSource::coordinated(
         ComponentId::try_new("2158a414-62d4-50b8-88a2-49b63b00f3fd")?,
         StreamId::try_new("changes")?,
         super::coordinated_config(&config),

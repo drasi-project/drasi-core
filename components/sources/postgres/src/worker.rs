@@ -28,8 +28,8 @@
 //! subscriber behind it is told its history is gone and takes a new
 //! snapshot or fails, and the source itself resumes there.
 
-use crate::rows::RowEmission;
-use crate::whole::WholeEmission;
+use crate::changes::ChangeEmission;
+use crate::transactions::TransactionEmission;
 use anyhow::{Context, Result};
 use drasi_plugin_sdk::contracts::runtime::pause::{PauseGate, PauseState};
 use drasi_plugin_sdk::contracts::runtime::reconnect::{
@@ -40,9 +40,9 @@ use drasi_plugin_sdk::contracts::{
 };
 use drasi_postgres_common::{
     capture::{
-        checkpoint, connect, ensure_binding, ensure_retained, is_transient, rows::row_checkpoint,
-        slot_positions, source_binding, start_streaming, validate_retention, Connection, Decoded,
-        PostgresTransactionConfig, Transactions,
+        changes::change_checkpoint, checkpoint, connect, ensure_binding, ensure_retained,
+        is_transient, slot_positions, source_binding, start_streaming, validate_retention,
+        Connection, Decoded, PostgresTransactionConfig, Transactions,
     },
     pgoutput::PgOutputDecoder,
     protocol::BackendMessage,
@@ -85,8 +85,8 @@ impl WorkerProgress {
 
 /// The output a worker produces.
 pub(crate) enum Emission {
-    Rows(RowEmission),
-    Whole(WholeEmission),
+    Changes(ChangeEmission),
+    Transactions(TransactionEmission),
 }
 
 pub(crate) struct Worker {
@@ -121,13 +121,13 @@ impl Worker {
     /// transaction streams.
     fn at_boundary(&self) -> bool {
         !self.transactions.in_transaction()
-            || matches!(&self.emission, Emission::Rows(rows) if rows.at_boundary())
+            || matches!(&self.emission, Emission::Changes(rows) if rows.at_boundary())
     }
 
     fn assembly_deadline(&self) -> Option<Instant> {
         match &self.emission {
-            Emission::Rows(rows) => rows.deadline(),
-            Emission::Whole(whole) => whole.deadline(),
+            Emission::Changes(rows) => rows.deadline(),
+            Emission::Transactions(whole) => whole.deadline(),
         }
     }
 
@@ -149,8 +149,8 @@ impl Worker {
         );
         let next = if snapshot.ready {
             match &self.emission {
-                Emission::Rows(rows) => rows.confirmed(&snapshot, &self.transactions)?,
-                Emission::Whole(_) => checkpoint(
+                Emission::Changes(rows) => rows.confirmed(&snapshot, &self.transactions)?,
+                Emission::Transactions(_) => checkpoint(
                     &snapshot,
                     &self.transactions.source,
                     self.transactions.binding,
@@ -247,7 +247,7 @@ impl Worker {
     /// their committed positions, as after a restart. Queued output is
     /// dropped.
     async fn reopen(&mut self) -> Result<()> {
-        use drasi_postgres_common::capture::rows::RowPosition;
+        use drasi_postgres_common::capture::changes::ChangePosition;
         let progress = self.progress.updates.snapshot()?;
         anyhow::ensure!(
             progress.ready
@@ -255,15 +255,15 @@ impl Worker {
                 && progress.reset_generation == self.progress.generation,
             "PostgreSQL progress owner is not ready for safe reconnection"
         );
-        let (resume, floor, position) = if matches!(self.emission, Emission::Rows(_)) {
-            let position = row_checkpoint(
+        let (resume, floor, position) = if matches!(self.emission, Emission::Changes(_)) {
+            let position = change_checkpoint(
                 &progress,
                 &self.transactions.source,
                 self.transactions.binding,
             )?;
             let floor = position
                 .as_ref()
-                .map_or(self.confirmed, RowPosition::resume_floor);
+                .map_or(self.confirmed, ChangePosition::resume_floor);
             let resume = position
                 .as_ref()
                 .map_or(floor, |position| position.commit_lsn);
@@ -305,7 +305,7 @@ impl Worker {
         let decoder = PgOutputDecoder::strict(self.config.max_protocol_bytes);
         self.queue.clear();
         match &mut self.emission {
-            Emission::Rows(rows) => {
+            Emission::Changes(rows) => {
                 let partial = position
                     .as_ref()
                     .is_some_and(|position| !position.complete());
@@ -315,12 +315,12 @@ impl Worker {
                 // already confirmed, below their commit.
                 let previous = position
                     .as_ref()
-                    .map_or(floor, RowPosition::feedback_lsn)
+                    .map_or(floor, ChangePosition::feedback_lsn)
                     .max(slot_confirmed.min(floor))
                     .max(self.confirmed.min(floor));
                 rows.rewind(position, previous);
             }
-            Emission::Whole(whole) => {
+            Emission::Transactions(whole) => {
                 self.transactions.restart(decoder, keys, resume);
                 whole.rewind();
             }
@@ -357,16 +357,16 @@ impl Worker {
         let idle = self.idle_due();
         let transactions = &self.transactions;
         match (decoded, &mut self.emission) {
-            (Decoded::Begin(info), Emission::Rows(rows)) => rows.begin(&info)?,
-            (Decoded::Begin(_), Emission::Whole(whole)) => whole.begin()?,
-            (Decoded::Changes(changes), Emission::Rows(rows)) => {
+            (Decoded::Begin(info), Emission::Changes(rows)) => rows.begin(&info)?,
+            (Decoded::Begin(_), Emission::Transactions(whole)) => whole.begin()?,
+            (Decoded::Changes(changes), Emission::Changes(rows)) => {
                 rows.push(changes, transactions, &mut self.queue)?
             }
-            (Decoded::Changes(changes), Emission::Whole(whole)) => whole.push(changes)?,
-            (Decoded::Commit(info), Emission::Rows(rows)) => {
+            (Decoded::Changes(changes), Emission::Transactions(whole)) => whole.push(changes)?,
+            (Decoded::Commit(info), Emission::Changes(rows)) => {
                 rows.commit(&info, idle, transactions, &mut self.queue)?
             }
-            (Decoded::Commit(info), Emission::Whole(whole)) => {
+            (Decoded::Commit(info), Emission::Transactions(whole)) => {
                 if let Some(envelope) = whole.commit(
                     info.commit_lsn,
                     info.commit_timestamp,
@@ -393,8 +393,8 @@ impl Worker {
         }
         let timestamp = chrono::Utc::now();
         let envelope = match &mut self.emission {
-            Emission::Rows(rows) => rows.progress(lsn, timestamp, &self.transactions)?,
-            Emission::Whole(whole) => whole.progress(
+            Emission::Changes(rows) => rows.progress(lsn, timestamp, &self.transactions)?,
+            Emission::Transactions(whole) => whole.progress(
                 lsn,
                 timestamp,
                 self.transactions.binding,
@@ -408,7 +408,7 @@ impl Worker {
 
     async fn run_connected(&mut self, sender: mpsc::Sender<OutputEnvelope>) -> Result<()> {
         loop {
-            if let Emission::Whole(whole) = &mut self.emission {
+            if let Emission::Transactions(whole) = &mut self.emission {
                 whole.check_deadline()?;
             }
             if self

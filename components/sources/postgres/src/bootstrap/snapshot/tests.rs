@@ -269,7 +269,7 @@ async fn snapshot_rows_use_database_clock_before_boundary_not_host_wall_clock() 
         "maxTransactionChanges": 16, "maxTransactionBytes": 65536, "maxTransactionDurationMs": 5000,
         "maxProtocolBytes": 65536, "ioTimeoutMs": 5000, "feedbackIntervalMs": 100
     }))?;
-    let provider = PostgresSnapshot::new(
+    let provider = PostgresCoordinatedBootstrap::new(
         ComponentId::try_new("084744af-5fa3-5cfc-beef-e8d2e5f2ce54")?,
         StreamId::try_new("source/out")?,
         config,

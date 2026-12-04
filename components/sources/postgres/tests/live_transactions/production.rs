@@ -52,7 +52,7 @@ async fn walsender_pid(database: &Database, slot: &str) -> Result<Option<i32>> {
 /// Streams one committed row through `source` into `query`.
 async fn deliver(
     database: &Database,
-    source: &mut PostgresTransactionSource,
+    source: &mut DirectSource,
     query: &mut Query,
     progress: &QuerySourceProgress,
     sql: &str,
@@ -382,7 +382,7 @@ async fn postgres_schema_reader_describes_emitted_labels_and_types() -> Result<(
     use drasi_plugin_sdk::PluginSource;
     let database = Database::new().await?;
     let progress = progress();
-    let source = drasi_source_postgres::PostgresTransactionSource::new(
+    let source = drasi_source_postgres::PostgresTransactionsSource::new(
         component_id(77),
         StreamId::try_new("changes")?,
         database.config.clone(),

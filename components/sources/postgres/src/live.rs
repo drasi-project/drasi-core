@@ -13,7 +13,7 @@
 //!   snapshot exports from a temporary slot and hands over the main one.
 
 use drasi_plugin_sdk::contracts::sync::MutexExt;
-use drasi_postgres_common::capture::rows::{compare_row_positions, RowPosition};
+use drasi_postgres_common::capture::changes::{compare_change_positions, ChangePosition};
 use std::sync::Mutex;
 
 /// The furthest position the running source has emitted and the last
@@ -21,7 +21,7 @@ use std::sync::Mutex;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Emitted {
     /// The furthest row position (row outputs only).
-    pub row: Option<RowPosition>,
+    pub row: Option<ChangePosition>,
     /// The furthest commit LSN covered (both outputs).
     pub lsn: u64,
     /// The last change number used. Every later emission is numbered above.
@@ -39,7 +39,7 @@ pub(crate) struct Shared {
 impl Shared {
     /// A started worker: it emits after `row` (or `lsn`) and numbers above
     /// `sequence`.
-    pub(crate) fn start(&self, row: Option<RowPosition>, lsn: u64, sequence: u64) {
+    pub(crate) fn start(&self, row: Option<ChangePosition>, lsn: u64, sequence: u64) {
         *self.lock() = Some(Emitted { row, lsn, sequence });
     }
 
@@ -53,11 +53,11 @@ impl Shared {
     }
 
     /// A row output emitted `position`.
-    pub(crate) fn row(&self, position: &RowPosition) {
+    pub(crate) fn row(&self, position: &ChangePosition) {
         if let Some(emitted) = self.lock().as_mut() {
             emitted.sequence = emitted.sequence.max(position.sequence);
             let further = emitted.row.as_ref().is_none_or(|row| {
-                compare_row_positions(position, row)
+                compare_change_positions(position, row)
                     .map_or(true, |order| order == std::cmp::Ordering::Greater)
             });
             if further {
@@ -85,8 +85,8 @@ impl Shared {
 mod tests {
     use super::*;
 
-    fn row(commit: u64, offset: Option<usize>, count: usize, sequence: u64) -> RowPosition {
-        RowPosition {
+    fn row(commit: u64, offset: Option<usize>, count: usize, sequence: u64) -> ChangePosition {
+        ChangePosition {
             version: 1,
             binding: [3; 32],
             commit_lsn: commit,

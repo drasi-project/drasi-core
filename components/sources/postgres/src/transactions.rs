@@ -23,7 +23,7 @@ use std::sync::{
 };
 use tokio::time::Instant;
 
-pub(crate) struct WholeEmission {
+pub(crate) struct TransactionEmission {
     source: ComponentId,
     stream: StreamId,
     limits: SourceTransactionLimits,
@@ -35,7 +35,7 @@ pub(crate) struct WholeEmission {
     live: Option<Arc<crate::live::Shared>>,
 }
 
-impl WholeEmission {
+impl TransactionEmission {
     pub(crate) fn new(
         source: ComponentId,
         stream: StreamId,

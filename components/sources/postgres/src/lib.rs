@@ -28,17 +28,17 @@
     )
 )]
 pub mod bootstrap;
+mod changes;
 mod component;
 pub mod config;
 mod coordinator;
 mod live;
 mod management;
-mod rows;
-mod whole;
+mod transactions;
 mod worker;
 
 use anyhow::{Context, Result};
-use config::{Mode, SourceConfig};
+use config::{Mode, PostgresSourceConfig};
 use drasi_plugin_sdk::contracts::{ComponentUpdateMode, StreamId};
 use drasi_plugin_sdk::{
     contracts::ComponentDescription, lifecycle::Assessment, wire::CreateRequest,
@@ -49,7 +49,9 @@ use drasi_plugin_sdk::{
 };
 use std::sync::Arc;
 
-pub use component::PostgresTransactionSource;
+pub use component::{
+    kinds, PostgresChangesSource, PostgresKind, PostgresSource, PostgresTransactionsSource,
+};
 pub use drasi_postgres_common::{
     capture::{PostgresTransactionConfig, SlotIdentity, SlotOwnership},
     config::TlsMode,
@@ -90,11 +92,8 @@ drasi_plugin_sdk::export_plugin!(plugin());
 
 fn metadata(mode: Mode) -> FactoryMetadata {
     let (implementation, ports) = match mode {
-        Mode::Transactions => (
-            POSTGRES_TRANSACTIONS,
-            PostgresTransactionSource::transaction_ports(),
-        ),
-        Mode::Rows => (POSTGRES_CHANGES, PostgresTransactionSource::row_ports()),
+        Mode::Transactions => (POSTGRES_TRANSACTIONS, PostgresTransactionsSource::ports()),
+        Mode::Changes => (POSTGRES_CHANGES, PostgresChangesSource::ports()),
     };
     FactoryMetadata::source(implementation, &config::definition(mode))
         .with_ports(ports)
@@ -115,11 +114,11 @@ fn metadata(mode: Mode) -> FactoryMetadata {
 }
 
 /// Parses and validates a factory request for `mode`.
-fn parse(mode: Mode, request: &CreateRequest) -> Result<(SourceConfig, String)> {
+fn parse(mode: Mode, request: &CreateRequest) -> Result<(PostgresSourceConfig, String)> {
     metadata(mode)
         .configuration
         .validate(&request.configuration)?;
-    let config = SourceConfig::from_value(mode, &request.configuration)?;
+    let config = PostgresSourceConfig::from_value(mode, &request.configuration)?;
     let scope = request
         .scope
         .as_ref()
@@ -128,7 +127,7 @@ fn parse(mode: Mode, request: &CreateRequest) -> Result<(SourceConfig, String)> 
 }
 
 fn credential_context(mode: Mode, request: &CreateRequest) -> Result<ActivationCredentialContext> {
-    let config = SourceConfig::from_value(mode, &request.configuration)?;
+    let config = PostgresSourceConfig::from_value(mode, &request.configuration)?;
     let context = ActivationCredentialContext {
         hostname: config.settings.host,
         port: config.settings.port,
@@ -142,7 +141,7 @@ fn credential_context(mode: Mode, request: &CreateRequest) -> Result<ActivationC
 /// survive a process restart requires that progress to be durable, so the
 /// graph refuses wiring it to volatile progress before anything starts.
 fn describe(mode: Mode, request: &DescribeRequest) -> Result<ComponentDescription> {
-    let config = SourceConfig::from_value(mode, &request.request.configuration)?;
+    let config = PostgresSourceConfig::from_value(mode, &request.request.configuration)?;
     let description = description(config.recoverable(), &request.descriptor);
     // The source owns its paired providers' settings: it declares the
     // protocol they must use instead of their configuration repeating its own.
@@ -228,7 +227,7 @@ macro_rules! postgres_factory {
 }
 
 postgres_factory!(PostgresTransactionsFactory, Mode::Transactions);
-postgres_factory!(PostgresChangesFactory, Mode::Rows);
+postgres_factory!(PostgresChangesFactory, Mode::Changes);
 
 /// Constructs a `mode` source from its bound single-owner progress.
 fn create(
@@ -246,24 +245,24 @@ fn create(
         reader.graph_id() == graph,
         "PostgreSQL progress belongs to another graph"
     );
-    let source = match mode {
-        Mode::Transactions => PostgresTransactionSource::new(
+    let source: Box<dyn drasi_plugin_sdk::PluginSource> = match mode {
+        Mode::Transactions => Box::new(PostgresTransactionsSource::new(
             request.id.clone(),
             stream,
             config.settings,
             reader,
             config.coordinated_snapshot,
-        )?,
-        Mode::Rows => PostgresTransactionSource::rows(
+        )?),
+        Mode::Changes => Box::new(PostgresChangesSource::new(
             request.id.clone(),
             stream,
             config.settings,
             reader,
             config.coordinated_snapshot,
             config.persistent,
-        )?,
+        )?),
     };
-    Ok(Component::Source(Box::new(source)).into())
+    Ok(Component::Source(source).into())
 }
 
 #[cfg(test)]
@@ -281,12 +280,12 @@ mod tests {
             (
                 POSTGRES_TRANSACTIONS,
                 PostgresTransactionsFactory.metadata(),
-                PostgresTransactionSource::transaction_ports(),
+                PostgresTransactionsSource::ports(),
             ),
             (
                 POSTGRES_CHANGES,
                 PostgresChangesFactory.metadata(),
-                PostgresTransactionSource::row_ports(),
+                PostgresChangesSource::ports(),
             ),
         ] {
             assert_eq!(
@@ -311,17 +310,17 @@ mod tests {
             assert!(metadata.capabilities.services.source_progress, "{name}");
         }
         let transaction_id = drasi_plugin_sdk::contracts::ComponentId::generate();
-        let transaction = PostgresTransactionSource::describe(transaction_id.clone())?;
+        let transaction = PostgresTransactionsSource::describe(transaction_id.clone())?;
         assert_eq!(transaction.id(), &transaction_id);
         assert_eq!(
             transaction.ports(),
             PostgresTransactionsFactory.metadata().ports.as_slice()
         );
-        let row_id = drasi_plugin_sdk::contracts::ComponentId::generate();
-        let row = PostgresTransactionSource::describe_rows(row_id.clone())?;
-        assert_eq!(row.id(), &row_id);
+        let changes_id = drasi_plugin_sdk::contracts::ComponentId::generate();
+        let changes = PostgresChangesSource::describe(changes_id.clone())?;
+        assert_eq!(changes.id(), &changes_id);
         assert_eq!(
-            row.ports(),
+            changes.ports(),
             PostgresChangesFactory.metadata().ports.as_slice()
         );
         Ok(())

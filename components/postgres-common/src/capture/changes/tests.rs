@@ -12,8 +12,8 @@ fn id(value: &str) -> ComponentId {
     ComponentId::derive_owned(&ComponentId::try_new(COMPONENT_NAMESPACE).unwrap(), value).unwrap()
 }
 
-fn row(commit: u64, previous: u64, offset: usize, count: usize, sequence: u64) -> RowPosition {
-    RowPosition {
+fn row(commit: u64, previous: u64, offset: usize, count: usize, sequence: u64) -> ChangePosition {
+    ChangePosition {
         version: 1,
         binding: BINDING,
         commit_lsn: commit,
@@ -25,11 +25,11 @@ fn row(commit: u64, previous: u64, offset: usize, count: usize, sequence: u64) -
     }
 }
 
-fn boundary(commit: u64) -> RowPosition {
-    RowPosition::snapshot(BINDING, format!("owned_{}", "a".repeat(32)), commit)
+fn boundary(commit: u64) -> ChangePosition {
+    ChangePosition::snapshot(BINDING, format!("owned_{}", "a".repeat(32)), commit)
 }
 
-fn state(position: &RowPosition) -> Arc<SourceProgressSnapshot> {
+fn state(position: &ChangePosition) -> Arc<SourceProgressSnapshot> {
     Arc::new(SourceProgressSnapshot {
         ready: true,
         admitting: true,
@@ -48,16 +48,16 @@ fn state(position: &RowPosition) -> Arc<SourceProgressSnapshot> {
 
 #[test]
 fn configured_snapshot_has_an_explicit_format_without_managed_slot_ownership() -> Result<()> {
-    let configured = RowPosition::configured_snapshot(BINDING, 100);
+    let configured = ChangePosition::configured_snapshot(BINDING, 100);
     configured.validate()?;
     assert!(configured.is_configured_snapshot());
     assert_eq!(configured.feedback_lsn(), 100);
     assert_eq!(
-        compare_row_positions(&configured, &row(100, 80, 2, 3, 9))?,
+        compare_change_positions(&configured, &row(100, 80, 2, 3, 9))?,
         Ordering::Equal
     );
     assert_eq!(
-        compare_row_positions(&configured, &row(100, 80, 1, 3, 10))?,
+        compare_change_positions(&configured, &row(100, 80, 1, 3, 10))?,
         Ordering::Greater
     );
     let mut invalid = configured.clone();
@@ -85,19 +85,22 @@ fn configured_snapshot_has_an_explicit_format_without_managed_slot_ownership() -
 fn wal_order_does_not_compare_independent_logical_or_transport_sequences() -> Result<()> {
     let earlier = row(100, 50, 0, 3, 9000);
     let later = row(101, 80, 0, 2, 1);
-    assert_eq!(compare_row_positions(&earlier, &later)?, Ordering::Less);
-    assert_eq!(compare_row_positions(&later, &earlier)?, Ordering::Greater);
+    assert_eq!(compare_change_positions(&earlier, &later)?, Ordering::Less);
     assert_eq!(
-        compare_row_positions(&earlier, &row(100, 50, 1, 3, 4))?,
+        compare_change_positions(&later, &earlier)?,
+        Ordering::Greater
+    );
+    assert_eq!(
+        compare_change_positions(&earlier, &row(100, 50, 1, 3, 4))?,
         Ordering::Less
     );
     assert_eq!(
-        compare_row_positions(&earlier, &row(100, 70, 0, 3, 1))?,
+        compare_change_positions(&earlier, &row(100, 70, 0, 3, 1))?,
         Ordering::Equal,
         "different initial feedback floors do not change the WAL row position"
     );
     assert_eq!(
-        compare_row_positions(&later, &boundary(200))?,
+        compare_change_positions(&later, &boundary(200))?,
         Ordering::Less
     );
     Ok(())
@@ -108,25 +111,28 @@ fn bootstrap_boundaries_are_after_commit_not_row_zero() -> Result<()> {
     let snapshot = boundary(100);
     let partial = row(100, 80, 1, 3, 42);
     let completed = row(100, 80, 2, 3, 43);
-    assert_eq!(compare_row_positions(&partial, &snapshot)?, Ordering::Less);
     assert_eq!(
-        compare_row_positions(&snapshot, &partial)?,
-        Ordering::Greater
-    );
-    assert_eq!(
-        compare_row_positions(&completed, &snapshot)?,
-        Ordering::Equal
-    );
-    assert_eq!(
-        compare_row_positions(&snapshot, &completed)?,
-        Ordering::Equal
-    );
-    assert_eq!(
-        compare_row_positions(&row(99, 80, 0, 1, 9000), &snapshot)?,
+        compare_change_positions(&partial, &snapshot)?,
         Ordering::Less
     );
     assert_eq!(
-        compare_row_positions(&snapshot, &row(101, 100, 0, 2, 1))?,
+        compare_change_positions(&snapshot, &partial)?,
+        Ordering::Greater
+    );
+    assert_eq!(
+        compare_change_positions(&completed, &snapshot)?,
+        Ordering::Equal
+    );
+    assert_eq!(
+        compare_change_positions(&snapshot, &completed)?,
+        Ordering::Equal
+    );
+    assert_eq!(
+        compare_change_positions(&row(99, 80, 0, 1, 9000), &snapshot)?,
+        Ordering::Less
+    );
+    assert_eq!(
+        compare_change_positions(&snapshot, &row(101, 100, 0, 2, 1))?,
         Ordering::Less
     );
     Ok(())
@@ -137,13 +143,13 @@ fn comparisons_reject_different_bindings_invalid_positions_and_inconsistent_coun
     let valid = row(100, 80, 2, 3, 43);
     let mut other_binding = boundary(200);
     other_binding.binding = [8; 32];
-    assert!(compare_row_positions(&valid, &other_binding).is_err());
-    assert!(compare_row_positions(&valid, &row(100, 80, 3, 4, 44)).is_err());
-    assert!(compare_row_positions(&valid, &row(100, 80, 3, 3, 44)).is_err());
-    assert!(compare_row_positions(&valid, &row(100, 100, 0, 1, 1)).is_err());
+    assert!(compare_change_positions(&valid, &other_binding).is_err());
+    assert!(compare_change_positions(&valid, &row(100, 80, 3, 4, 44)).is_err());
+    assert!(compare_change_positions(&valid, &row(100, 80, 3, 3, 44)).is_err());
+    assert!(compare_change_positions(&valid, &row(100, 100, 0, 1, 1)).is_err());
     let mut invalid_snapshot = boundary(100);
     invalid_snapshot.count = 3;
-    assert!(compare_row_positions(&valid, &invalid_snapshot).is_err());
+    assert!(compare_change_positions(&valid, &invalid_snapshot).is_err());
 }
 
 #[test]
@@ -151,26 +157,29 @@ fn full_width_positions_order_without_incrementing_the_lsn_or_overflowing_offset
     let partial = row(u64::MAX, u64::MAX - 1, usize::MAX - 2, usize::MAX, u64::MAX);
     let complete = row(u64::MAX, u64::MAX - 1, usize::MAX - 1, usize::MAX, 1);
     let snapshot = boundary(u64::MAX);
-    assert_eq!(compare_row_positions(&partial, &complete)?, Ordering::Less);
     assert_eq!(
-        compare_row_positions(&complete, &snapshot)?,
+        compare_change_positions(&partial, &complete)?,
+        Ordering::Less
+    );
+    assert_eq!(
+        compare_change_positions(&complete, &snapshot)?,
         Ordering::Equal
     );
     assert_eq!(partial.feedback_lsn(), u64::MAX - 1);
     assert_eq!(snapshot.feedback_lsn(), u64::MAX);
     assert!(
-        compare_row_positions(&row(u64::MAX, 0, usize::MAX, usize::MAX, 1), &snapshot).is_err()
+        compare_change_positions(&row(u64::MAX, 0, usize::MAX, usize::MAX, 1), &snapshot).is_err()
     );
     Ok(())
 }
 
 #[test]
 fn progress_records_and_streamed_rows_order_with_commits_and_rows() -> Result<()> {
-    let progress = RowPosition::progress(BINDING, 100, 7, None);
+    let progress = ChangePosition::progress(BINDING, 100, 7, None);
     progress.validate()?;
     assert!(progress.complete() && !progress.is_open());
     assert_eq!(progress.feedback_lsn(), 100);
-    let open = RowPosition {
+    let open = ChangePosition {
         count: 0,
         ..row(100, 80, 5, 3, 6)
     };
@@ -184,12 +193,12 @@ fn progress_records_and_streamed_rows_order_with_commits_and_rows() -> Result<()
     // A streamed row orders by offset against a known-count row of the same
     // commit and before the commit's completion record.
     assert_eq!(
-        compare_row_positions(&open, &row(100, 80, 6, 9, 8))?,
+        compare_change_positions(&open, &row(100, 80, 6, 9, 8))?,
         Ordering::Less
     );
-    assert_eq!(compare_row_positions(&open, &progress)?, Ordering::Less);
+    assert_eq!(compare_change_positions(&open, &progress)?, Ordering::Less);
     assert_eq!(
-        compare_row_positions(&progress, &boundary(100))?,
+        compare_change_positions(&progress, &boundary(100))?,
         Ordering::Equal,
         "a progress record covers its LSN like a snapshot boundary"
     );
@@ -205,7 +214,7 @@ fn progress_records_and_streamed_rows_order_with_commits_and_rows() -> Result<()
 #[test]
 fn rebound_and_corrupt_row_checkpoints_are_errors() -> Result<()> {
     let valid = row(100, 80, 0, 1, 1);
-    assert!(row_checkpoint(&state(&valid), &id("source"), BINDING)?.is_some());
+    assert!(change_checkpoint(&state(&valid), &id("source"), BINDING)?.is_some());
     for condition in ["binding", "sequence", "position"] {
         let mut snapshot = state(&valid);
         let checkpoint = Arc::make_mut(&mut snapshot)
@@ -223,7 +232,7 @@ fn rebound_and_corrupt_row_checkpoints_are_errors() -> Result<()> {
             _ => unreachable!(),
         }
         assert!(
-            row_checkpoint(&snapshot, &id("source"), BINDING).is_err(),
+            change_checkpoint(&snapshot, &id("source"), BINDING).is_err(),
             "{condition}"
         );
     }

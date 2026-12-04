@@ -9,7 +9,7 @@ not register a dummy processing component or start a separate graph or service.
 |---|---|---|
 | `drasi.postgres/snapshot` | Standalone read-only table snapshot, including for another live source or a memory query | No replication role, publication, slot, source-progress binding or CDC watermark |
 | `drasi.postgres/coordinated-bootstrap` | Each subscriber's initial state, or its catch-up, plus gap-free complete-transaction CDC | The requesting subscriber's progress, supplied by the source's coordinator, and atomic handover state |
-| `drasi.postgres/coordinated-row-bootstrap` | Each subscriber's initial state, or its catch-up, plus gap-free per-row CDC | The same, with row-position watermarks |
+| `drasi.postgres/coordinated-changes-bootstrap` | Each subscriber's initial state, or its catch-up, plus gap-free per-row CDC | The same, with change-position watermarks |
 
 Every factory declares its bootstrap output, which the graph checks when the
 provider's edge binds; see the
@@ -174,10 +174,10 @@ the first completed snapshot's position; later starts resume at once from its
 port view. It verifies the position's binding against PostgreSQL before
 starting replication or sending feedback.
 
-For ordinary row queries, select `drasi.postgres/coordinated-row-bootstrap`
+For queries of `drasi.postgres/changes`, select `drasi.postgres/coordinated-changes-bootstrap`
 with `drasi.postgres/changes` and `persistent=true`. The initial row-sequence
 watermark is zero with the **real exported snapshot LSN in its position**;
-subsequent row positions preserve that slot and carry their offset/count.
+subsequent change positions preserve that slot and carry their offset/count.
 This is cursor-bearing initialization, not a sequence-zero checkpoint fabricated
 for a cursorless snapshot. Row and transaction handover state reject each other's
 formats rather than reinterpreting retained data.

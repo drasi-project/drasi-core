@@ -26,9 +26,9 @@
 
 use super::snapshot::{with_activation, Activation};
 use crate::{
+    changes::{Bound, ChangeEmission},
     live::{Emitted, Shared},
-    rows::{Bound, RowEmission},
-    whole::WholeEmission,
+    transactions::TransactionEmission,
     worker::decoder_resume,
 };
 use anyhow::{Context, Result};
@@ -41,8 +41,8 @@ use drasi_plugin_sdk::contracts::{
 use drasi_plugin_sdk::{DurableBootstrapProvider, SubscriberScope};
 use drasi_postgres_common::{
     capture::{
+        changes::{change_position, compare_change_positions, ChangePosition},
         connect, ensure_binding, ensure_retained, field, quote_literal, read_position,
-        rows::{compare_row_positions, row_position, RowPosition},
         source_binding, start_streaming, validate_managed_slot, Connection, Decoded, Position,
         PostgresTransactionConfig, Transactions,
     },
@@ -64,8 +64,8 @@ const KEEPALIVE_LEN: usize = 18;
 /// The subscriber's saved position, in the source's format.
 #[derive(Clone)]
 enum After {
-    Rows(RowPosition),
-    Whole(Position),
+    Changes(ChangePosition),
+    Transactions(Position),
 }
 
 impl After {
@@ -75,65 +75,67 @@ impl After {
             .as_deref()
             .context("PostgreSQL catch-up requires the subscriber's saved position")?;
         if rows {
-            let position: RowPosition = serde_json::from_slice(bytes)?;
+            let position: ChangePosition = serde_json::from_slice(bytes)?;
             position.validate()?;
             anyhow::ensure!(
                 position.sequence == after.sequence,
                 "PostgreSQL catch-up position does not match its number"
             );
-            Ok(Self::Rows(position))
+            Ok(Self::Changes(position))
         } else {
             let position: Position = serde_json::from_slice(bytes)?;
             anyhow::ensure!(
                 position.version == 1 && position.commit_lsn == after.sequence,
                 "PostgreSQL catch-up position does not match its number"
             );
-            Ok(Self::Whole(position))
+            Ok(Self::Transactions(position))
         }
     }
 
     fn binding(&self) -> [u8; 32] {
         match self {
-            Self::Rows(position) => position.binding,
-            Self::Whole(position) => position.binding,
+            Self::Changes(position) => position.binding,
+            Self::Transactions(position) => position.binding,
         }
     }
 
     fn slot(&self) -> Option<&str> {
         match self {
-            Self::Rows(position) => position.managed_slot.as_deref(),
-            Self::Whole(position) => position.managed_slot.as_deref(),
+            Self::Changes(position) => position.managed_slot.as_deref(),
+            Self::Transactions(position) => position.managed_slot.as_deref(),
         }
     }
 
     /// The commit decoding resumes at.
     fn resume(&self) -> u64 {
         match self {
-            Self::Rows(position) => position.commit_lsn,
-            Self::Whole(position) => position.commit_lsn,
+            Self::Changes(position) => position.commit_lsn,
+            Self::Transactions(position) => position.commit_lsn,
         }
     }
 
     /// The position the slot may have confirmed at most.
     fn feedback(&self) -> u64 {
         match self {
-            Self::Rows(position) => position.resume_floor(),
-            Self::Whole(position) => position.commit_lsn,
+            Self::Changes(position) => position.resume_floor(),
+            Self::Transactions(position) => position.commit_lsn,
         }
     }
 
     fn partial(&self) -> bool {
-        matches!(self, Self::Rows(position) if !position.complete())
+        matches!(self, Self::Changes(position) if !position.complete())
     }
 
     /// Whether the live source emitted anything after this position.
     fn behind(&self, emitted: &Emitted) -> Result<bool> {
         Ok(match self {
-            Self::Rows(position) => match &emitted.row {
-                Some(row) => compare_row_positions(row, position)? == std::cmp::Ordering::Greater,
+            Self::Changes(position) => match &emitted.row {
+                Some(row) => {
+                    compare_change_positions(row, position)? == std::cmp::Ordering::Greater
+                }
                 None => false,
             },
-            Self::Whole(position) => emitted.lsn > position.commit_lsn,
+            Self::Transactions(position) => emitted.lsn > position.commit_lsn,
         })
     }
 }
@@ -235,7 +237,7 @@ impl PostgresCatchUp {
                     .unwrap_or(0),
             );
         Ok(if self.rows {
-            row_position(&progress, &self.source)?.map(|row| Emitted {
+            change_position(&progress, &self.source)?.map(|row| Emitted {
                 lsn: row.commit_lsn,
                 sequence: row.sequence.max(floor),
                 row: Some(row),
@@ -346,13 +348,13 @@ impl PostgresCatchUp {
             !config.tables.is_empty(),
         );
         let output = match after {
-            After::Rows(position) => {
+            After::Changes(position) => {
                 let bound = emitted
                     .row
                     .clone()
                     .context("the live PostgreSQL source recorded no row position")?;
-                Output::Rows(
-                    RowEmission::new(
+                Output::Changes(
+                    ChangeEmission::new(
                         self.stream.clone(),
                         Some(position.clone()),
                         position.sequence,
@@ -363,8 +365,8 @@ impl PostgresCatchUp {
                     .catching_up(Bound::new(bound, emitted.sequence)),
                 )
             }
-            After::Whole(_) => Output::Whole {
-                emission: WholeEmission::new(
+            After::Transactions(_) => Output::Transactions {
+                emission: TransactionEmission::new(
                     self.source.clone(),
                     self.stream.clone(),
                     config.transactions(),
@@ -502,9 +504,9 @@ impl DurableBootstrapProvider for PostgresCatchUp {
 }
 
 enum Output {
-    Rows(RowEmission),
-    Whole {
-        emission: WholeEmission,
+    Changes(ChangeEmission),
+    Transactions {
+        emission: TransactionEmission,
         /// The last commit emitted.
         last: Option<u64>,
         reached: bool,
@@ -616,20 +618,20 @@ impl Reader {
                 self.finish()?;
                 return Ok(());
             }
-            (Decoded::Begin(info), Output::Rows(rows)) => rows.begin(&info)?,
-            (Decoded::Begin(_), Output::Whole { emission, .. }) => emission.begin()?,
-            (Decoded::Changes(changes), Output::Rows(rows)) => {
+            (Decoded::Begin(info), Output::Changes(rows)) => rows.begin(&info)?,
+            (Decoded::Begin(_), Output::Transactions { emission, .. }) => emission.begin()?,
+            (Decoded::Changes(changes), Output::Changes(rows)) => {
                 rows.push(changes, transactions, &mut self.queue)?
             }
-            (Decoded::Changes(changes), Output::Whole { emission, .. }) => {
+            (Decoded::Changes(changes), Output::Transactions { emission, .. }) => {
                 emission.push(changes)?
             }
-            (Decoded::Commit(info), Output::Rows(rows)) => {
+            (Decoded::Commit(info), Output::Changes(rows)) => {
                 rows.commit(&info, false, transactions, &mut self.queue)?
             }
             (
                 Decoded::Commit(info),
-                Output::Whole {
+                Output::Transactions {
                     emission,
                     last,
                     reached,
@@ -661,8 +663,8 @@ impl Reader {
             }
         }
         self.done |= match &self.output {
-            Output::Rows(rows) => rows.reached(),
-            Output::Whole { reached, .. } => *reached,
+            Output::Changes(rows) => rows.reached(),
+            Output::Transactions { reached, .. } => *reached,
         };
         Ok(())
     }
@@ -672,12 +674,12 @@ impl Reader {
         self.done = true;
         let timestamp = chrono::Utc::now();
         match &mut self.output {
-            Output::Rows(rows) => {
+            Output::Changes(rows) => {
                 if let Some(record) = rows.finish(timestamp, &self.transactions)? {
                     self.queue.push_back(record);
                 }
             }
-            Output::Whole {
+            Output::Transactions {
                 emission,
                 last,
                 reached,
@@ -700,11 +702,11 @@ impl Reader {
     /// The last position emitted, or the subscriber's own when nothing was.
     fn watermark(&self) -> Result<BootstrapWatermark> {
         let (sequence, position) = match &self.output {
-            Output::Rows(rows) => match rows.last() {
+            Output::Changes(rows) => match rows.last() {
                 Some(last) => (last.sequence, serde_json::to_vec(last)?),
                 None => return Ok(self.unchanged.clone()),
             },
-            Output::Whole { last, .. } => match last {
+            Output::Transactions { last, .. } => match last {
                 Some(lsn) => (
                     *lsn,
                     serde_json::to_vec(&Position {

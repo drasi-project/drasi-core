@@ -32,7 +32,7 @@ struct Shared {
 }
 
 /// A query-scoped, read-only PostgreSQL snapshot over the configured tables.
-pub struct PostgresBootstrapProvider {
+pub struct PostgresSnapshot {
     source: ComponentId,
     stream: StreamId,
     config: Arc<PostgresBootstrapConfig>,
@@ -41,7 +41,7 @@ pub struct PostgresBootstrapProvider {
     pub(crate) subscriber_scope: Option<SubscriberScope>,
 }
 
-impl PostgresBootstrapProvider {
+impl PostgresSnapshot {
     /// Creates a provider emitting in `source`'s namespace and `stream`.
     ///
     /// # Errors
@@ -167,7 +167,7 @@ impl PostgresBootstrapProvider {
 }
 
 #[async_trait]
-impl QuiescentBootstrapProvider for PostgresBootstrapProvider {
+impl QuiescentBootstrapProvider for PostgresSnapshot {
     fn validate_subscriber_scope(
         &self,
         instance: &str,

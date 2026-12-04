@@ -7,10 +7,12 @@
 //! publication, table selection and managed-slot prefix; nothing is copied
 //! into the provider's configuration.
 
-use crate::bootstrap::{catch_up::PostgresCatchUp, snapshot::Activation, PostgresSnapshot};
+use crate::bootstrap::{
+    catch_up::PostgresCatchUp, snapshot::Activation, PostgresCoordinatedBootstrap,
+};
 use crate::{
-    component::PostgresTransactionSource,
-    config::{Mode, SourceConfig},
+    component::{PostgresChangesSource, PostgresTransactionsSource},
+    config::{Mode, PostgresSourceConfig},
     live::Shared,
 };
 use anyhow::{Context, Result};
@@ -29,7 +31,7 @@ use std::sync::{Arc, Mutex};
 pub(crate) struct Coordinator {
     request: CreateRequest,
     mode: Mode,
-    config: SourceConfig,
+    config: PostgresSourceConfig,
     /// The single query progress owner the coordinator was created for.
     owner: SourceProgressView,
     /// The constructed source's activation settings, once constructed.
@@ -45,7 +47,7 @@ impl Coordinator {
     pub(crate) fn new(
         request: &CreateRequest,
         mode: Mode,
-        config: SourceConfig,
+        config: PostgresSourceConfig,
         progress: SourceBootstrapProgress,
     ) -> Result<Self> {
         let scope = request
@@ -104,27 +106,25 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         self.validate_request(request)?;
         let id = request.id.clone();
         let settings = self.config.settings.clone();
-        let source = match (self.mode, live) {
-            (Mode::Transactions, SourceBootstrapLiveProgress::Single(reader)) => {
-                anyhow::ensure!(
-                    self.owner.component_id() == reader.component_id(),
-                    "PostgreSQL live progress does not match the coordinator owner"
-                );
-                PostgresTransactionSource::new(
+        let SourceBootstrapLiveProgress::Single(reader) = live;
+        anyhow::ensure!(
+            self.owner.component_id() == reader.component_id(),
+            "PostgreSQL live progress does not match the coordinator owner"
+        );
+        let (activation, source): (_, Box<dyn drasi_plugin_sdk::PluginSource>) = match self.mode {
+            Mode::Transactions => {
+                let source = PostgresTransactionsSource::new(
                     id,
                     self.stream()?,
                     settings,
                     reader,
                     self.config.coordinated_snapshot,
                 )?
-                .with_shared(self.shared.clone())
+                .with_shared(self.shared.clone());
+                (source.activation_handle(), Box::new(source))
             }
-            (Mode::Rows, SourceBootstrapLiveProgress::Single(reader)) => {
-                anyhow::ensure!(
-                    self.owner.component_id() == reader.component_id(),
-                    "PostgreSQL live progress does not match the coordinator owner"
-                );
-                PostgresTransactionSource::rows(
+            Mode::Changes => {
+                let source = PostgresChangesSource::new(
                     id,
                     self.stream()?,
                     settings,
@@ -132,13 +132,14 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
                     self.config.coordinated_snapshot,
                     self.config.persistent,
                 )?
-                .with_shared(self.shared.clone())
+                .with_shared(self.shared.clone());
+                (source.activation_handle(), Box::new(source))
             }
         };
         *self
             .activation
-            .lock_checked("PostgreSQL coordinator activation")? = Some(source.activation_handle());
-        Ok(Component::Source(Box::new(source)).into())
+            .lock_checked("PostgreSQL coordinator activation")? = Some(activation);
+        Ok(Component::Source(source).into())
     }
 
     fn open(
@@ -169,8 +170,12 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         let labels = labels.cloned();
         let scope = SubscriberScope::of_subscriber(&self.request, &progress)?;
         let snapshot = match self.mode {
-            Mode::Transactions => PostgresSnapshot::new(source, stream, settings, progress)?,
-            Mode::Rows => PostgresSnapshot::rows(source, stream, settings, progress)?,
+            Mode::Transactions => {
+                PostgresCoordinatedBootstrap::new(source, stream, settings, progress)?
+            }
+            Mode::Changes => {
+                PostgresCoordinatedBootstrap::changes(source, stream, settings, progress)?
+            }
         };
         Ok(Arc::new(
             snapshot
@@ -208,7 +213,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             self.activation()?,
             self.shared.clone(),
             self.source_view(),
-            self.mode == Mode::Rows,
+            self.mode == Mode::Changes,
             self.config.coordinated_snapshot,
             after.clone(),
             scope,

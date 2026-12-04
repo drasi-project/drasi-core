@@ -10,16 +10,16 @@ use crate::lifecycle_ctx;
 use drasi_plugin_sdk::contracts::SourceFailure;
 use drasi_plugin_sdk::{
     lifecycle::{DisposeContext, DisposeReason, StartContext, StateIntent},
-    Credentials, PluginComponent as _, PluginSource as _,
+    Credentials, PluginComponent as _, PluginSource,
 };
-use drasi_postgres_common::capture::rows::RowPosition;
-use drasi_source_postgres::PostgresTransactionSource as PluginSource;
+use drasi_postgres_common::capture::changes::ChangePosition;
+use drasi_source_postgres::{PostgresChangesSource, PostgresTransactionsSource};
 
 fn plugin_transactions(
     config: PostgresTransactionConfig,
     progress: &Arc<QuerySourceProgress>,
-) -> Result<PluginSource> {
-    PluginSource::new(
+) -> Result<PostgresTransactionsSource> {
+    PostgresTransactionsSource::new(
         component_id(77),
         StreamId::try_new("changes")?,
         config,
@@ -28,11 +28,11 @@ fn plugin_transactions(
     )
 }
 
-fn plugin_rows(
+fn plugin_changes(
     config: PostgresTransactionConfig,
     progress: &Arc<QuerySourceProgress>,
-) -> Result<PluginSource> {
-    PluginSource::rows(
+) -> Result<PostgresChangesSource> {
+    PostgresChangesSource::new(
         component_id(77),
         StreamId::try_new("changes")?,
         config,
@@ -43,7 +43,7 @@ fn plugin_rows(
 }
 
 /// An ordinary (row-consuming) persistent query.
-async fn row_query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<Query> {
+async fn changes_query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<Query> {
     PluginQuery {
         progress: Some(progress.clone()),
         ..PluginQuery::new(
@@ -57,7 +57,7 @@ async fn row_query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<Qu
     .create(rocksdb(path)?)
 }
 
-async fn plugin_next(source: &mut PluginSource) -> Result<OutputEnvelope> {
+async fn plugin_next(source: &mut dyn PluginSource) -> Result<OutputEnvelope> {
     tokio::time::timeout(Duration::from_secs(10), source.next())
         .await??
         .context("source exhausted")
@@ -69,7 +69,7 @@ fn is_progress_record(output: &OutputEnvelope) -> bool {
 
 /// Applies outputs until one satisfies `wanted`, which is returned (applied).
 async fn apply_until(
-    source: &mut PluginSource,
+    source: &mut dyn PluginSource,
     query: &mut Query,
     mut wanted: impl FnMut(&OutputEnvelope) -> bool,
 ) -> Result<OutputEnvelope> {
@@ -84,11 +84,11 @@ async fn apply_until(
 }
 
 /// The LSN a query's committed cursor for the source covers.
-fn covered(progress: &QuerySourceProgress, rows: bool) -> Result<u64> {
+fn covered(progress: &QuerySourceProgress, changes: bool) -> Result<u64> {
     let snapshot = progress.snapshot();
     let checkpoint = &snapshot.checkpoints[&SourceProgressKey::Source(component_id(77))];
-    Ok(if rows {
-        let position: RowPosition =
+    Ok(if changes {
+        let position: ChangePosition =
             serde_json::from_slice(checkpoint.source_position.as_deref().context("cursor")?)?;
         position.feedback_lsn()
     } else {
@@ -121,7 +121,7 @@ impl Database {
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
 async fn postgres_quiet_selected_tables_advance_the_slot_through_progress_records() -> Result<()> {
-    for rows_mode in [false, true] {
+    for changes_mode in [false, true] {
         let database = Database::new().await?;
         database
             .client()
@@ -133,19 +133,22 @@ async fn postgres_quiet_selected_tables_advance_the_slot_through_progress_record
             .await?;
         let path = tempfile::tempdir()?;
         let progress = progress();
-        let mut query = if rows_mode {
-            row_query(path.path(), progress.clone()).await?
+        let mut query = if changes_mode {
+            changes_query(path.path(), progress.clone()).await?
         } else {
             super::query(path.path(), progress.clone()).await?
         };
         query.start(&lifecycle_ctx::start()).await?;
         let make = |progress: &Arc<QuerySourceProgress>| {
-            let mut source = if rows_mode {
-                plugin_rows(database.config.clone(), progress)?
+            let source: Box<dyn PluginSource> = if changes_mode {
+                let mut source = plugin_changes(database.config.clone(), progress)?;
+                source.set_idle_progress(Duration::ZERO);
+                Box::new(source)
             } else {
-                plugin_transactions(database.config.clone(), progress)?
+                let mut source = plugin_transactions(database.config.clone(), progress)?;
+                source.set_idle_progress(Duration::ZERO);
+                Box::new(source)
             };
-            source.set_idle_progress(Duration::ZERO);
             Result::<_>::Ok(source)
         };
         let mut source = make(&progress)?;
@@ -154,11 +157,11 @@ async fn postgres_quiet_selected_tables_advance_the_slot_through_progress_record
             .client()
             .batch_execute("INSERT INTO person VALUES (1, 'first')")
             .await?;
-        apply_until(&mut source, &mut query, |output| {
+        apply_until(source.as_mut(), &mut query, |output| {
             !is_progress_record(output)
         })
         .await?;
-        let selected = covered(&progress, rows_mode)?;
+        let selected = covered(&progress, changes_mode)?;
         database.wait_feedback_at_least(selected).await?;
 
         // Only unselected tables change now.
@@ -171,15 +174,15 @@ async fn postgres_quiet_selected_tables_advance_the_slot_through_progress_record
                 ))
                 .await?;
         }
-        let record = apply_until(&mut source, &mut query, is_progress_record).await?;
+        let record = apply_until(source.as_mut(), &mut query, is_progress_record).await?;
         assert!(is_progress_record(&record));
         let beyond = tokio::time::timeout(Duration::from_secs(10), async {
             loop {
-                let covered = covered(&progress, rows_mode)?;
+                let covered = covered(&progress, changes_mode)?;
                 if covered > selected {
                     return Result::<u64>::Ok(covered);
                 }
-                apply(&mut query, plugin_next(&mut source).await?).await?;
+                apply(&mut query, plugin_next(source.as_mut()).await?).await?;
             }
         })
         .await??;
@@ -198,7 +201,7 @@ async fn postgres_quiet_selected_tables_advance_the_slot_through_progress_record
             .await?;
         let mut source = make(&progress)?;
         source.start(&mut lifecycle_ctx::plugin_start()).await?;
-        apply_until(&mut source, &mut query, |output| {
+        apply_until(source.as_mut(), &mut query, |output| {
             !is_progress_record(output)
         })
         .await?;
@@ -279,9 +282,9 @@ async fn postgres_oversized_row_transaction_streams_and_resumes_mid_transaction(
     let progress = progress();
     let mut config = database.config.clone();
     config.max_transaction_changes = size(2);
-    let mut query = row_query(path.path(), progress.clone()).await?;
+    let mut query = changes_query(path.path(), progress.clone()).await?;
     query.start(&lifecycle_ctx::start()).await?;
-    let mut source = plugin_rows(config.clone(), &progress)?;
+    let mut source = plugin_changes(config.clone(), &progress)?;
     source.start(&mut lifecycle_ctx::plugin_start()).await?;
     database
         .client()
@@ -295,7 +298,7 @@ async fn postgres_oversized_row_transaction_streams_and_resumes_mid_transaction(
             !is_progress_record(output)
         })
         .await?;
-        let position: RowPosition = serde_json::from_slice(
+        let position: ChangePosition = serde_json::from_slice(
             &GraphChangeCodec::source_metadata(&row.envelope)?
                 .context("row metadata")?
                 .source_position
@@ -312,7 +315,7 @@ async fn postgres_oversized_row_transaction_streams_and_resumes_mid_transaction(
         "a streamed row never confirms its commit"
     );
 
-    let mut source = plugin_rows(config, &progress)?;
+    let mut source = plugin_changes(config, &progress)?;
     source.start(&mut lifecycle_ctx::plugin_start()).await?;
     let completion = loop {
         let output = plugin_next(&mut source).await?;

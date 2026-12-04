@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use super::*;
-use crate::rows::RowEmission;
+use crate::changes::ChangeEmission;
 use bytes::Bytes;
 use drasi_plugin_sdk::contracts::{
     SourceProgressKey, SourceTransactionError, SourceTransactionLimits,
@@ -111,8 +111,8 @@ fn limits(changes: usize) -> SourceTransactionLimits {
     }
 }
 
-fn whole(limits: SourceTransactionLimits) -> WholeEmission {
-    WholeEmission::new(
+fn whole(limits: SourceTransactionLimits) -> TransactionEmission {
+    TransactionEmission::new(
         ComponentId::try_new(SOURCE_ID).unwrap(),
         stream(),
         limits,
@@ -121,9 +121,9 @@ fn whole(limits: SourceTransactionLimits) -> WholeEmission {
 }
 
 /// Feeds pgoutput frames to row emission, as the worker does.
-fn feed_rows(
+fn feed_changes(
     transactions: &mut Transactions,
-    rows: &mut RowEmission,
+    rows: &mut ChangeEmission,
     frames: &[Vec<u8>],
     idle: bool,
 ) -> Result<VecDeque<OutputEnvelope>> {
@@ -142,7 +142,7 @@ fn feed_rows(
 /// Feeds pgoutput frames to whole-transaction emission, as the worker does.
 fn feed_whole(
     transactions: &mut Transactions,
-    whole: &mut WholeEmission,
+    whole: &mut TransactionEmission,
     frames: &[Vec<u8>],
     idle: bool,
 ) -> Result<Option<OutputEnvelope>> {
@@ -320,24 +320,24 @@ async fn empty_commits_are_progress_records_only_when_idle() -> Result<()> {
     assert!(transaction.into_changes().is_empty());
 
     let mut transactions = self::transactions();
-    let mut rows = RowEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
-    assert!(feed_rows(&mut transactions, &mut rows, &empty, false)?.is_empty());
+    let mut rows = ChangeEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
+    assert!(feed_changes(&mut transactions, &mut rows, &empty, false)?.is_empty());
     let mut transactions = self::transactions();
-    let output = feed_rows(&mut transactions, &mut rows, &empty, true)?;
+    let output = feed_changes(&mut transactions, &mut rows, &empty, true)?;
     assert_eq!(output.len(), 1);
     assert!(output[0].envelope.changes().operations().is_empty());
-    let position = row_cursor(&output[0])?;
+    let position = change_cursor(&output[0])?;
     assert!(position.complete() && position.offset.is_none());
     assert_eq!((position.commit_lsn, position.sequence), (100, 1));
     Ok(())
 }
 
 /// The row cursor an output carries.
-fn row_cursor(
+fn change_cursor(
     output: &OutputEnvelope,
-) -> Result<drasi_postgres_common::capture::rows::RowPosition> {
+) -> Result<drasi_postgres_common::capture::changes::ChangePosition> {
     let metadata = GraphChangeCodec::source_metadata(&output.envelope)?.context("row metadata")?;
-    let position: drasi_postgres_common::capture::rows::RowPosition =
+    let position: drasi_postgres_common::capture::changes::ChangePosition =
         serde_json::from_slice(&metadata.source_position.context("row position")?)?;
     assert_eq!(metadata.sequence, Some(position.sequence));
     Ok(position)
@@ -356,14 +356,14 @@ async fn an_oversized_row_transaction_streams_and_its_commit_completes_it() -> R
         commit(),
     ];
     let mut transactions = transactions();
-    let mut rows = RowEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
+    let mut rows = ChangeEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
     // The first two rows buffer; the third exceeds the limit and streams all.
-    let streamed = feed_rows(&mut transactions, &mut rows, &frames[..5], false)?;
+    let streamed = feed_changes(&mut transactions, &mut rows, &frames[..5], false)?;
     assert_eq!(streamed.len(), 3, "rows stream before the commit");
     assert!(rows.at_boundary() && rows.deadline().is_none());
     let cursors = streamed
         .iter()
-        .map(row_cursor)
+        .map(change_cursor)
         .collect::<Result<Vec<_>>>()?;
     assert!(cursors
         .iter()
@@ -378,10 +378,10 @@ async fn an_oversized_row_transaction_streams_and_its_commit_completes_it() -> R
         ),
     );
     assert_eq!(rows.confirmed(&streamed, &transactions)?, Some(0));
-    let completion = feed_rows(&mut transactions, &mut rows, &frames[5..], false)?;
+    let completion = feed_changes(&mut transactions, &mut rows, &frames[5..], false)?;
     assert_eq!(completion.len(), 1);
     assert!(completion[0].envelope.changes().operations().is_empty());
-    let complete = row_cursor(&completion[0])?;
+    let complete = change_cursor(&completion[0])?;
     assert!(complete.complete());
     assert_eq!((complete.commit_lsn, complete.sequence), (100, 4));
 
@@ -396,7 +396,7 @@ async fn an_oversized_row_transaction_streams_and_its_commit_completes_it() -> R
         ),
     );
     assert_eq!(rows.confirmed(&progress, &transactions)?, Some(0));
-    let mut replay = RowEmission::new(
+    let mut replay = ChangeEmission::new(
         stream(),
         Some(cursors[1].clone()),
         0,
@@ -406,11 +406,11 @@ async fn an_oversized_row_transaction_streams_and_its_commit_completes_it() -> R
     );
     let mut transactions = self::transactions();
     transactions.resume = 99;
-    let output = feed_rows(&mut transactions, &mut replay, &frames, false)?;
+    let output = feed_changes(&mut transactions, &mut replay, &frames, false)?;
     assert_eq!(output.len(), 2);
-    let third = row_cursor(&output[0])?;
+    let third = change_cursor(&output[0])?;
     assert_eq!((third.offset, third.count, third.sequence), (Some(2), 3, 3));
-    assert!(row_cursor(&output[1])?.complete());
+    assert!(change_cursor(&output[1])?.complete());
     Ok(())
 }
 
@@ -679,13 +679,14 @@ fn managed_handover_requires_a_completed_owner_cursor_and_exact_slot_prefix() ->
 }
 
 #[tokio::test]
-async fn plain_rows_preserve_partial_replay_and_confirm_only_complete_transactions() -> Result<()> {
+async fn plain_changes_preserve_partial_replay_and_confirm_only_complete_transactions() -> Result<()>
+{
     use drasi_plugin_sdk::types::interface::SourceCheckpoint;
-    use drasi_postgres_common::capture::rows::RowPosition;
+    use drasi_postgres_common::capture::changes::ChangePosition;
     let limits = limits(16);
     let mut transaction = transactions();
-    let mut rows = RowEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
-    let output = feed_rows(&mut transaction, &mut rows, &self::transaction(), false)?;
+    let mut rows = ChangeEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
+    let output = feed_changes(&mut transaction, &mut rows, &self::transaction(), false)?;
     assert_eq!(output.len(), 2);
     let mut progress = SourceProgressSnapshot::default();
     let first = GraphChangeCodec::source_metadata(&output[0].envelope)?.context("row metadata")?;
@@ -702,8 +703,8 @@ async fn plain_rows_preserve_partial_replay_and_confirm_only_complete_transactio
         Some(0),
         "a handled prefix cannot confirm the commit"
     );
-    let resume: RowPosition = serde_json::from_slice(&first_position)?;
-    let mut replacement = RowEmission::new(
+    let resume: ChangePosition = serde_json::from_slice(&first_position)?;
+    let mut replacement = ChangeEmission::new(
         stream(),
         Some(resume),
         0,
@@ -712,7 +713,7 @@ async fn plain_rows_preserve_partial_replay_and_confirm_only_complete_transactio
         limits,
     );
     let mut transaction = transactions();
-    let replay = feed_rows(
+    let replay = feed_changes(
         &mut transaction,
         &mut replacement,
         &self::transaction(),
@@ -743,11 +744,11 @@ async fn plain_rows_preserve_partial_replay_and_confirm_only_complete_transactio
 #[tokio::test]
 async fn rows_resume_from_the_port_views_oldest_position_above_its_reserved_floor() -> Result<()> {
     use drasi_plugin_sdk::types::interface::SourceCheckpoint;
-    use drasi_postgres_common::capture::rows::RowPosition;
+    use drasi_postgres_common::capture::changes::ChangePosition;
     let limits = limits(16);
     let mut transaction = transactions();
-    let mut rows = RowEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
-    let output = feed_rows(&mut transaction, &mut rows, &self::transaction(), false)?;
+    let mut rows = ChangeEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
+    let output = feed_changes(&mut transaction, &mut rows, &self::transaction(), false)?;
     let saved: Vec<SourceCheckpoint> = output
         .iter()
         .map(|output| {
@@ -760,7 +761,7 @@ async fn rows_resume_from_the_port_views_oldest_position_above_its_reserved_floo
         })
         .collect::<Result<_>>()?;
     // The oldest of the two subscribers' positions, by the rule.
-    let rule = crate::rows::RowPositionComparator;
+    let rule = crate::changes::ChangePositionComparator;
     let position = |checkpoint: &SourceCheckpoint| -> Result<Vec<u8>> {
         Ok(checkpoint
             .source_position
@@ -793,17 +794,17 @@ async fn rows_resume_from_the_port_views_oldest_position_above_its_reserved_floo
         SourceCheckpoint::new(floor, None),
     );
     view.transport_sequences.insert(stream(), floor);
-    let resume: RowPosition = serde_json::from_slice(&position(&oldest)?)?;
+    let resume: ChangePosition = serde_json::from_slice(&position(&oldest)?)?;
     let transport = Arc::new(AtomicU64::new(floor));
-    let mut resumed = RowEmission::new(stream(), Some(resume), floor, 0, transport, limits);
+    let mut resumed = ChangeEmission::new(stream(), Some(resume), floor, 0, transport, limits);
     let mut transaction = transactions();
-    let replay = feed_rows(&mut transaction, &mut resumed, &self::transaction(), false)?;
+    let replay = feed_changes(&mut transaction, &mut resumed, &self::transaction(), false)?;
     assert_eq!(replay.len(), 1, "only the row after the oldest position");
     let replayed =
         GraphChangeCodec::source_metadata(&replay[0].envelope)?.context("replayed metadata")?;
-    let again: RowPosition =
+    let again: ChangePosition =
         serde_json::from_slice(&replayed.source_position.context("replayed position")?)?;
-    let newer: RowPosition = serde_json::from_slice(&position(&saved[1])?)?;
+    let newer: ChangePosition = serde_json::from_slice(&position(&saved[1])?)?;
     assert_eq!(
         (again.commit_lsn, again.offset, again.count),
         (newer.commit_lsn, newer.offset, newer.count),
@@ -932,7 +933,7 @@ async fn worker_enforces_idle_transaction_deadline_without_publishing() -> Resul
     };
     let (_progress, watch) = ready_progress();
     let (mut worker, mut server) =
-        scripted_worker(limits, Emission::Whole(whole(limits)), watch).await?;
+        scripted_worker(limits, Emission::Transactions(whole(limits)), watch).await?;
     server.write_all(&xlog(&begin())).await?;
     let (sender, mut receiver) = mpsc::channel(1);
     let error = tokio::time::timeout(Duration::from_secs(1), worker.run(sender))
@@ -957,7 +958,7 @@ async fn quiet_keepalives_emit_progress_records_that_advance_feedback() -> Resul
     let limits = limits(16);
     for rows in [false, true] {
         let emission = if rows {
-            Emission::Rows(RowEmission::new(
+            Emission::Changes(ChangeEmission::new(
                 stream(),
                 None,
                 0,
@@ -966,7 +967,7 @@ async fn quiet_keepalives_emit_progress_records_that_advance_feedback() -> Resul
                 limits,
             ))
         } else {
-            Emission::Whole(whole(limits))
+            Emission::Transactions(whole(limits))
         };
         let (progress, watch) = ready_progress();
         let (mut worker, mut server) = scripted_worker(limits, emission, watch).await?;
@@ -981,7 +982,7 @@ async fn quiet_keepalives_emit_progress_records_that_advance_feedback() -> Resul
             .context("a progress record")?;
         assert!(record.envelope.changes().operations().is_empty());
         let (sequence, position) = if rows {
-            let cursor = row_cursor(&record)?;
+            let cursor = change_cursor(&record)?;
             assert_eq!(cursor.commit_lsn, 0x4FF);
             (cursor.sequence, serde_json::to_vec(&cursor)?)
         } else {
@@ -1032,7 +1033,7 @@ async fn quiet_keepalives_emit_progress_records_that_advance_feedback() -> Resul
     Ok(())
 }
 
-use drasi_postgres_common::capture::rows::RowPosition;
+use drasi_postgres_common::capture::changes::ChangePosition;
 
 struct NoProgress(ComponentId);
 impl drasi_plugin_sdk::contracts::SourceProgressProvider for NoProgress {
@@ -1050,8 +1051,8 @@ impl drasi_plugin_sdk::contracts::SourceProgressProvider for NoProgress {
     }
 }
 
-fn row_position(commit_lsn: u64, count: usize, sequence: u64) -> RowPosition {
-    RowPosition {
+fn change_position(commit_lsn: u64, count: usize, sequence: u64) -> ChangePosition {
+    ChangePosition {
         version: 1,
         binding: [1; 32],
         commit_lsn,
@@ -1078,37 +1079,41 @@ fn constructor_retains_capability_without_reading_and_policy_identity_is_stable(
             ComponentId::try_new("3f79afd1-493c-5244-9192-130ea10d824f").expect("owner"),
         )))
     };
-    let rows =
-        PostgresTransactionSource::rows(id.clone(), stream(), config.clone(), view(), false, true)?;
-    let policy = rows.input_position_policy().context("row ordering rule")?;
+    let changes =
+        PostgresChangesSource::new(id.clone(), stream(), config.clone(), view(), false, true)?;
+    let policy = changes
+        .input_position_policy()
+        .context("change ordering rule")?;
     assert!(Arc::ptr_eq(
         &policy,
-        &rows.input_position_policy().context("row ordering rule")?
+        &changes
+            .input_position_policy()
+            .context("change ordering rule")?
     ));
     assert_eq!(policy.key(), &SourceProgressKey::Source(id.clone()));
-    let transactions = PostgresTransactionSource::new(id, stream(), config, view(), false)?;
+    let transactions = PostgresTransactionsSource::new(id, stream(), config, view(), false)?;
     assert!(transactions.input_position_policy().is_none());
     Ok(())
 }
 
 #[test]
 fn policy_orders_validated_wal_positions_not_logical_counters() -> Result<()> {
-    let compare = |event: &RowPosition, handled: &RowPosition| {
+    let compare = |event: &ChangePosition, handled: &ChangePosition| {
         drasi_plugin_sdk::contracts::InputPositionComparator::is_after(
-            &crate::rows::RowPositionComparator,
+            &crate::changes::ChangePositionComparator,
             &serde_json::to_vec(event)?,
             &serde_json::to_vec(handled)?,
         )
     };
-    let old = row_position(100, 1, 9_000);
-    let new = row_position(101, 2, 2);
+    let old = change_position(100, 1, 9_000);
+    let new = change_position(101, 2, 2);
     assert!(compare(&new, &old)?);
     assert!(!compare(&old, &new)?);
     assert!(!compare(&old, &old)?, "equal is not after");
-    let boundary = RowPosition::snapshot([1; 32], "managed".into(), 101);
+    let boundary = ChangePosition::snapshot([1; 32], "managed".into(), 101);
     assert!(!compare(&new, &boundary)?);
     assert!(!compare(&boundary, &new)?);
-    assert!(compare(&row_position(102, 1, 1), &boundary)?);
+    assert!(compare(&change_position(102, 1, 1), &boundary)?);
     let mut invalid = old.clone();
     invalid.binding = [2; 32];
     assert!(compare(&invalid, &old).is_err());
@@ -1117,7 +1122,7 @@ fn policy_orders_validated_wal_positions_not_logical_counters() -> Result<()> {
     assert!(compare(&invalid, &old).is_err());
     assert!(
         drasi_plugin_sdk::contracts::InputPositionComparator::is_after(
-            &crate::rows::RowPositionComparator,
+            &crate::changes::ChangePositionComparator,
             b"invalid",
             b"invalid"
         )
@@ -1129,7 +1134,7 @@ fn policy_orders_validated_wal_positions_not_logical_counters() -> Result<()> {
 fn checkpoint_of(
     output: &OutputEnvelope,
 ) -> Result<drasi_plugin_sdk::types::interface::SourceCheckpoint> {
-    let position = row_cursor(output)?;
+    let position = change_cursor(output)?;
     Ok(drasi_plugin_sdk::types::interface::SourceCheckpoint::new(
         position.sequence,
         Some(serde_json::to_vec(&position)?.into()),
@@ -1163,11 +1168,11 @@ fn viewing(
 async fn the_views_confirmation_beyond_what_this_run_emitted_is_feedback() -> Result<()> {
     let limits = limits(16);
     let mut transaction = transactions();
-    let mut before = RowEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
-    let saved = feed_rows(&mut transaction, &mut before, &self::transaction(), false)?;
-    let (oldest, sibling) = (row_cursor(&saved[0])?, checkpoint_of(&saved[1])?);
+    let mut before = ChangeEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
+    let saved = feed_changes(&mut transaction, &mut before, &self::transaction(), false)?;
+    let (oldest, sibling) = (change_cursor(&saved[0])?, checkpoint_of(&saved[1])?);
     let floor = sibling.sequence + (1 << 20);
-    let resumed = RowEmission::new(
+    let resumed = ChangeEmission::new(
         stream(),
         Some(oldest),
         floor,
@@ -1181,7 +1186,7 @@ async fn the_views_confirmation_beyond_what_this_run_emitted_is_feedback() -> Re
         Some(100),
         "the sibling's complete commit, although this run emitted nothing yet"
     );
-    let mut foreign: RowPosition =
+    let mut foreign: ChangePosition =
         serde_json::from_slice(sibling.source_position.as_deref().context("position")?)?;
     foreign.binding = [9; 32];
     let rebound = drasi_plugin_sdk::types::interface::SourceCheckpoint::new(
@@ -1189,7 +1194,7 @@ async fn the_views_confirmation_beyond_what_this_run_emitted_is_feedback() -> Re
         Some(serde_json::to_vec(&foreign)?.into()),
     );
     assert!(resumed.confirmed(&viewing(rebound), &transaction).is_err());
-    let mut unsent: RowPosition =
+    let mut unsent: ChangePosition =
         serde_json::from_slice(sibling.source_position.as_deref().context("position")?)?;
     unsent.sequence = floor + 1;
     let unsent = drasi_plugin_sdk::types::interface::SourceCheckpoint::new(
@@ -1199,7 +1204,7 @@ async fn the_views_confirmation_beyond_what_this_run_emitted_is_feedback() -> Re
     assert!(resumed.confirmed(&viewing(unsent), &transaction).is_err());
 
     // The worker sends it as standby feedback and keeps running.
-    let emission = Emission::Rows(RowEmission::new(
+    let emission = Emission::Changes(ChangeEmission::new(
         stream(),
         None,
         floor,
@@ -1247,19 +1252,19 @@ async fn the_views_confirmation_beyond_what_this_run_emitted_is_feedback() -> Re
 async fn a_rewound_stream_keeps_every_number_it_sent() -> Result<()> {
     let limits = limits(16);
     let mut transaction = transactions();
-    let mut rows = RowEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
-    let first = feed_rows(&mut transaction, &mut rows, &self::transaction(), false)?;
+    let mut rows = ChangeEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
+    let first = feed_changes(&mut transaction, &mut rows, &self::transaction(), false)?;
     let numbers = first
         .iter()
-        .map(|output| Ok(row_cursor(output)?.sequence))
+        .map(|output| Ok(change_cursor(output)?.sequence))
         .collect::<Result<Vec<_>>>()?;
     assert_eq!(numbers, [1, 2]);
-    rows.rewind(Some(row_cursor(&first[0])?), 0);
+    rows.rewind(Some(change_cursor(&first[0])?), 0);
     let mut transaction = transactions();
     transaction.resume = 99;
-    let again = feed_rows(&mut transaction, &mut rows, &self::transaction(), false)?;
+    let again = feed_changes(&mut transaction, &mut rows, &self::transaction(), false)?;
     assert_eq!(again.len(), 1, "only the row after the rewound position");
-    let replayed = row_cursor(&again[0])?;
+    let replayed = change_cursor(&again[0])?;
     assert_eq!((replayed.offset, replayed.count), (Some(1), 2));
     assert_eq!(replayed.sequence, 3, "above every number sent before");
     Ok(())
@@ -1272,15 +1277,15 @@ async fn a_rewound_stream_keeps_every_number_it_sent() -> Result<()> {
 /// there ends with a progress record carrying the live number.
 #[tokio::test]
 async fn a_catch_up_ends_at_the_live_sources_position_and_number() -> Result<()> {
-    use crate::rows::Bound;
+    use crate::changes::Bound;
     let limits = limits(16);
     let mut live = transactions();
-    let mut rows = RowEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
-    let sent = feed_rows(&mut live, &mut rows, &self::transaction(), false)?;
-    let (first, second) = (row_cursor(&sent[0])?, row_cursor(&sent[1])?);
-    let after = RowPosition::progress([1; 32], 90, 7, None);
+    let mut rows = ChangeEmission::new(stream(), None, 0, 0, Arc::new(AtomicU64::new(0)), limits);
+    let sent = feed_changes(&mut live, &mut rows, &self::transaction(), false)?;
+    let (first, second) = (change_cursor(&sent[0])?, change_cursor(&sent[1])?);
+    let after = ChangePosition::progress([1; 32], 90, 7, None);
     let catch_up = |bound: Bound| {
-        RowEmission::new(
+        ChangeEmission::new(
             stream(),
             Some(after.clone()),
             after.sequence,
@@ -1290,18 +1295,18 @@ async fn a_catch_up_ends_at_the_live_sources_position_and_number() -> Result<()>
         )
         .catching_up(bound)
     };
-    let read = |rows: &mut RowEmission| -> Result<Vec<RowPosition>> {
+    let read = |rows: &mut ChangeEmission| -> Result<Vec<ChangePosition>> {
         let mut transaction = transactions();
         transaction.resume = 90;
-        feed_rows(&mut transaction, rows, &self::transaction(), false)?
+        feed_changes(&mut transaction, rows, &self::transaction(), false)?
             .iter()
-            .map(row_cursor)
+            .map(change_cursor)
             .collect()
     };
 
     // The live source's furthest emission is the second row, numbered 50.
     let mut at = catch_up(Bound::new(
-        RowPosition {
+        ChangePosition {
             sequence: 50,
             ..second.clone()
         },
@@ -1318,7 +1323,7 @@ async fn a_catch_up_ends_at_the_live_sources_position_and_number() -> Result<()>
 
     // It is the first row: the second is the live stream's.
     let mut before = catch_up(Bound::new(
-        RowPosition {
+        ChangePosition {
             sequence: 40,
             ..first.clone()
         },
@@ -1330,7 +1335,7 @@ async fn a_catch_up_ends_at_the_live_sources_position_and_number() -> Result<()>
 
     // It is a later progress record: the read ends there.
     let mut beyond = catch_up(Bound::new(
-        RowPosition::progress([1; 32], 0x200, 60, None),
+        ChangePosition::progress([1; 32], 0x200, 60, None),
         60,
     ));
     assert_eq!(read(&mut beyond)?.len(), 2);
@@ -1338,7 +1343,7 @@ async fn a_catch_up_ends_at_the_live_sources_position_and_number() -> Result<()>
     let record = beyond
         .finish(chrono::Utc::now(), &transactions())?
         .context("a final progress record")?;
-    let record = row_cursor(&record)?;
+    let record = change_cursor(&record)?;
     assert_eq!(
         (record.commit_lsn, record.offset, record.sequence),
         (0x200, None, 60)
@@ -1347,7 +1352,7 @@ async fn a_catch_up_ends_at_the_live_sources_position_and_number() -> Result<()>
 
     // The live source left too few numbers below its position.
     let mut short = catch_up(Bound::new(
-        RowPosition {
+        ChangePosition {
             sequence: 8,
             ..second
         },
@@ -1363,7 +1368,7 @@ async fn a_catch_up_ends_at_the_live_sources_position_and_number() -> Result<()>
 #[tokio::test]
 async fn stopped_subscribers_release_wal_beyond_the_limit() -> Result<()> {
     let limits = limits(16);
-    let emission = Emission::Rows(RowEmission::new(
+    let emission = Emission::Changes(ChangeEmission::new(
         stream(),
         None,
         0,
@@ -1419,7 +1424,7 @@ async fn a_stop_past_its_deadline_keeps_the_worker_and_is_retryable() -> Result<
         "database": "database", "user": "user", "publication": "publication",
         "ioTimeoutMs": 1000
     }))?;
-    let mut source = PostgresTransactionSource::new(
+    let mut source = PostgresTransactionsSource::new(
         ComponentId::try_new("6f2b9c0e-2c1a-5d7e-9a3b-1f4e8d6c2a10")?,
         stream(),
         config,

@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use anyhow::{Context, Result};
-use direct::PostgresTransactionSource;
+use direct::DirectSource;
 use drasi_core::graph::IndexProvider;
 use drasi_host_sdk::plugins::PluginLibrary;
 use drasi_index_rocksdb::{
@@ -42,7 +42,7 @@ const FIXTURE_SOURCE: &str = "components/sources/postgres/tests/live_transaction
 
 mod direct;
 mod libraries;
-mod plain_rows;
+mod plain_changes;
 mod production;
 mod recovery;
 mod snapshot;
@@ -296,7 +296,7 @@ fn paired_provider(
             "drasi.postgres/transactions",
             serde_json::json!({"coordinatedSnapshot": true}),
         ),
-        bootstrap_plugin::POSTGRES_COORDINATED_ROW_BOOTSTRAP => (
+        bootstrap_plugin::POSTGRES_COORDINATED_CHANGES_BOOTSTRAP => (
             "drasi.postgres/changes",
             serde_json::json!({"coordinatedSnapshot": true, "persistent": true}),
         ),
@@ -358,7 +358,7 @@ fn lsn(value: &str) -> u64 {
 fn progress() -> Arc<QuerySourceProgress> {
     Arc::new(QuerySourceProgress::new("plugin-postgres", component_id(46)).expect("progress"))
 }
-/// The query plugin's `QueryConfig` authoring factory.
+/// The query plugin's query factory.
 pub(crate) fn plugin_query_factory() -> Result<Arc<dyn ComponentFactory>> {
     PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?.query_factory()
 }
@@ -430,7 +430,8 @@ impl PluginQuery {
             .factories()
             .iter()
             .find(|factory| {
-                factory.metadata().implementation.name.as_ref() == "drasi.query/indexed"
+                factory.metadata().implementation.name.as_ref()
+                    == drasi_transformer_query::QUERY_INDEXED
             })
             .context("indexed query factory")?;
         let mut configuration = serde_json::json!({
@@ -666,15 +667,15 @@ async fn query_with_recovery(
 fn source(
     config: PostgresTransactionConfig,
     progress: Arc<QuerySourceProgress>,
-) -> Result<PostgresTransactionSource> {
-    PostgresTransactionSource::new(
+) -> Result<DirectSource> {
+    DirectSource::new(
         component_id(77),
         StreamId::try_new("changes")?,
         config,
         progress,
     )
 }
-async fn next(source: &mut PostgresTransactionSource) -> Result<OutputEnvelope> {
+async fn next(source: &mut DirectSource) -> Result<OutputEnvelope> {
     tokio::time::timeout(Duration::from_secs(8), source.next())
         .await??
         .context("source exhausted")
@@ -1061,7 +1062,7 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
             query = query.with_lane()?;
             None
         } else if coordinated_snapshot {
-            let (source, bootstrap) = PostgresTransactionSource::coordinated(
+            let (source, bootstrap) = DirectSource::coordinated(
                 component_id(77),
                 StreamId::try_new("changes")?,
                 settings_value.clone(),
