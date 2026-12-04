@@ -10,8 +10,8 @@
 //! The query can also subscribe late to an admission journal that already
 //! holds input for another subscriber: it reads that journal from its own new
 //! position, and input admitted while it is down is replayed when it returns,
-//! without bootstrapping again. This rebuilds the retired HTTP, gRPC and OTel
-//! `durable_ingress_recovery` cases, whose sources now share this journal.
+//! without bootstrapping again. The HTTP, gRPC and OTel sources share this
+//! journal.
 
 use anyhow::{Context, Result};
 use drasi_core::{

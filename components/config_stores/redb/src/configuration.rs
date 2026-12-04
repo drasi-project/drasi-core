@@ -32,8 +32,8 @@ const SNAPSHOTS: TableDefinition<&str, &[u8]> =
     TableDefinition::new("drasi.configuration.snapshots");
 const METADATA: TableDefinition<&str, &[u8]> = TableDefinition::new("drasi.configuration.metadata");
 const MAX_RECORD_BYTES: usize = 64 * 1024 * 1024;
-// Formats 9 and 10 store desired instances without legacy source and reaction
-// records; databases in formats 7 and 8 or earlier are refused, not migrated.
+// Formats 9 and 10 store desired instances; databases in other formats are
+// refused.
 const UUID_CONFIGURATION_FORMAT: u32 = 9;
 const UUID_EXPIRING_CONFIGURATION_FORMAT: u32 = 10;
 

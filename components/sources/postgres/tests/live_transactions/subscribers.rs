@@ -1342,7 +1342,6 @@ async fn catch_up(output: Output) -> Result<()> {
     database.shutdown().await
 }
 
-/// Ports `actual_postgres_crash_keeps_offline_query_changes_and_recovers_exact_rows`.
 /// With every subscriber stopped, changes are made, and the database server
 /// is killed and started again on the same data. The stopped durable
 /// subscriber's history is kept (nobody running holds it, and it is under

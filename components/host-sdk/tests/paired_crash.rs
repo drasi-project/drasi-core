@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! RCA-4 and RCA-6: a process dies around the paired source/provider
+//! A process dies around the paired source/provider
 //! handover, or inside one upstream transaction, with the native database
 //! libraries loaded through the Host SDK.
 //!
@@ -23,7 +23,7 @@
 //! - `AfterCompletion`: the child exits right after the query's completion
 //!   commit (the session commit that stages its bootstrap-completed marker,
 //!   watermarks and handover state), before any change-stream commit.
-//! - `MidTransaction` (RCA-6): after initialization, one upstream
+//! - `MidTransaction`: after initialization, one upstream
 //!   multi-statement transaction of `TRANSACTION` changes is written; the
 //!   child exits after the query applied `ADMITTED` of them to its element
 //!   index, before the query commits the transaction.
@@ -97,7 +97,7 @@ const CASE: &str = "DRASI_PAIRED_CRASH_CASE";
 const EVIDENCE: &str = "PAIRED-CRASH-LSN:";
 const DEADLINE: Duration = Duration::from_secs(60);
 const STREAM: &str = "crash/out";
-/// Changes in the RCA-6 upstream transaction, and how many of them the
+/// Changes in the `MidTransaction` upstream transaction, and how many of them the
 /// query applies before the process exits.
 const TRANSACTION: usize = 4;
 const ADMITTED: usize = 2;
@@ -336,7 +336,7 @@ const DURING: &str = "UPDATE items SET value='during' WHERE id=1; \
      DELETE FROM items WHERE id=2; INSERT INTO items VALUES(4,'during');";
 /// The change made while no process runs (or, for SQLite, after restart).
 const AFTER: &str = "UPDATE items SET value='after' WHERE id=3;";
-/// The RCA-6 upstream transaction: `TRANSACTION` changes.
+/// The `MidTransaction` upstream transaction: `TRANSACTION` changes.
 const UPSTREAM: &str = "BEGIN; UPDATE items SET value='tx' WHERE id=1; \
      UPDATE items SET value='tx' WHERE id=3; INSERT INTO items VALUES(5,'tx'); \
      DELETE FROM items WHERE id=2; COMMIT;";

@@ -390,7 +390,7 @@ impl EnvelopeSource for HandedSource {
     }
 }
 
-/// RCA-7: the delivery-progress storage of a loaded delivery reaction starts
+/// The delivery-progress storage of a loaded delivery reaction starts
 /// failing at a completion commit during live processing (the failed commit
 /// applied or not) and stays down. The node reports a retryable `Processing`
 /// failure without acknowledging its input upstream. Once storage recovers,

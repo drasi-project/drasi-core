@@ -145,7 +145,7 @@ polling task or a Host-side row mirror.
 
 Use `cargo test --locked -p drasi-host-sdk --test query_plugin retained_recovery::`
 for these boundaries, and
-`cargo test --locked -p drasi-lib --test computation_consumer_recovery` for the
+`cargo test --locked -p drasi-lib --test recovery consumer_recovery::` for the
 consumer-policy preservation baseline.
 
 ## Evaluator lifetime
@@ -379,7 +379,7 @@ arrives, confirms it, and continues from the retained aggregate state. Host
 boundary cases separately prove that indexes, checkpoints, live rows,
 result-sequence and outbox changes roll back together.
 
-The [snapshot cases](../../host-sdk/tests/query_plugin/durable_snapshots.rs)
+The [snapshot cases](../../host-sdk/tests/query_plugin/durable/snapshots.rs)
 create 260 rows, update and delete rows, then exit without cleanup or confirming
 the last output. Both runtimes restore the complete multi-page projection even
 though only the last output remains in the outbox. They also cover clean reopen,
@@ -462,10 +462,10 @@ group membership, not matching database paths. Separate persistent journals use
 retained output and replay receipts instead. Both paths preserve pending fanout
 across process exit; neither promises exactly-once external effects.
 
-Explicit `delete_owned_resources` after stop removes owned indexes, results, checkpoints,
-outbox and provider handover state. Durable destinations must first be drained
+An erasing disposal (`StateIntent::Erase`) after stop removes owned indexes,
+results, checkpoints, outbox and provider handover state. Durable destinations must first be drained
 and unbound. Failed deletion retains cleanup and can be retried; a deleted
-instance cannot reactivate. Disposal alone does not delete persistent state.
+instance cannot reactivate. A preserving disposal does not delete persistent state.
 A recreated instance receives a new producer epoch.
 Scheduled-work processing remains separate work.
 
@@ -536,7 +536,7 @@ Factory-created indexed components prepare actual resources before the graph
 captures recovery evidence. Direct constructors can call `prepare_processing()`
 before adding a component to a graph with asserted recovery requirements;
 preparation does not admit processing or publish recovered data.
-The [loaded progress cases](../../host-sdk/tests/query_plugin/durable_progress.rs)
+The [loaded progress cases](../../host-sdk/tests/query_plugin/durable/progress.rs)
 and Host storage-boundary cases cover publication after commit, pre-ready
 recovery, independent streams, real zero positions, rollback/cancellation,
 readiness changes during work, and reader revocation on both runtimes.
@@ -557,8 +557,8 @@ Incomplete initialization is rejected under Strict recovery. AutoReset clears
 partial rows/indexes atomically while retaining real provider intent; neither
 partial rows nor snapshot item ordinals become published progress.
 
-The loaded [file bootstrap](../../host-sdk/tests/query_plugin/durable_bootstrap.rs)
-and [coordinated SQLite](../../host-sdk/tests/query_plugin/durable_sqlite.rs)
+The loaded [file bootstrap](../../host-sdk/tests/query_plugin/durable/bootstrap.rs)
+and [coordinated SQLite](../../host-sdk/tests/query_plugin/durable/bootstrap/coordinated.rs)
 cases use the existing provider libraries. The coordinated case binds
 `drasi.sqlite/replay-transactions` and `drasi.sqlite/coordinated-bootstrap` to the
 indexed query's actual local progress owner. It proves source watermark zero

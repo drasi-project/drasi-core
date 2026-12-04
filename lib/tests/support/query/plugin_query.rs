@@ -1,8 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! A query run by the query plugin in a graph, with the optional resources
-//! the in-process evaluator used to receive directly.
+//! A query run by the query plugin in a graph, with its optional resources
+//! bound directly.
 
 use std::sync::Arc;
 
