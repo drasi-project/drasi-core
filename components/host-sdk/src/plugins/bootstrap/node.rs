@@ -40,7 +40,7 @@ use drasi_lib::graph::{
 use drasi_plugin_sdk::{BootstrapSession, ElementNamespace, ServedSource};
 use std::{any::TypeId, collections::BTreeMap, sync::Arc};
 
-pub const SOURCE_PROGRESS: &str = "source_progress";
+pub(crate) const SOURCE_PROGRESS: &str = "source_progress";
 
 /// A graph component factory for one bootstrap factory.
 pub struct PluginBootstrapNodeFactory {
