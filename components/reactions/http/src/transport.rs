@@ -226,7 +226,7 @@ mod tests {
             Some(DeliveryFailureClass::Permanent)
         );
         assert_eq!(
-            class(HttpDeliveryError::ConfirmationMismatch.into()),
+            class(HttpDeliveryError::ConfirmationMismatch { cause: None }.into()),
             Some(DeliveryFailureClass::Permanent)
         );
         assert_eq!(

@@ -39,6 +39,11 @@ fn mismatch(request: &Captured) -> Reply {
     }
 }
 
+/// Answers 200 with a body that is not a batch identity.
+fn unreadable(_: &Captured) -> Reply {
+    Reply::status(200).body("not a confirmation")
+}
+
 fn delivery_reaction(configuration: Value) -> Result<Box<dyn PluginDeliveryReaction>> {
     let factory = HttpDeliveryReactionFactory;
     let request = create_request(
@@ -154,8 +159,25 @@ async fn a_mismatched_confirmation_is_a_permanent_failure() -> Result<()> {
         error
             .chain()
             .find_map(|cause| cause.downcast_ref::<HttpDeliveryError>()),
-        Some(HttpDeliveryError::ConfirmationMismatch)
+        Some(HttpDeliveryError::ConfirmationMismatch { .. })
     ));
+    assert!(permanent(&error));
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn an_unreadable_confirmation_keeps_its_parse_error() -> Result<()> {
+    let server = Server::start_with(None, Some(unreadable)).await?;
+    let mut delivery_reaction = started(json!({"url": url(&server)})).await?;
+    let batch = batch(1)?;
+    let error = delivery_reaction
+        .handle(batch.item(0)?)
+        .await
+        .err()
+        .context("an unreadable confirmation fails")?;
+    assert!(error
+        .chain()
+        .any(|cause| cause.downcast_ref::<serde_json::Error>().is_some()));
     assert!(permanent(&error));
     Ok(())
 }

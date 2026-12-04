@@ -58,7 +58,12 @@ pub enum HttpDeliveryError {
     },
     /// The endpoint answered `200` without confirming exactly this batch.
     #[error("delivery endpoint did not confirm the exact completed batch")]
-    ConfirmationMismatch,
+    ConfirmationMismatch {
+        /// Why the confirmation could not be read, when it was not a batch
+        /// identity at all.
+        #[source]
+        cause: Option<serde_json::Error>,
+    },
 }
 
 impl HttpDeliveryError {
@@ -68,7 +73,7 @@ impl HttpDeliveryError {
     pub fn retryable(&self) -> bool {
         match self {
             Self::Rejected { status, .. } => crate::transport::transient_status(*status),
-            Self::ConfirmationMismatch => false,
+            Self::ConfirmationMismatch { .. } => false,
         }
     }
 }
@@ -260,12 +265,15 @@ impl HttpDeliveryHandler {
             );
             bytes.extend_from_slice(&chunk);
         }
-        let confirmed: DeliveryBatchIdentity = serde_json::from_slice(&bytes).map_err(|_| {
-            crate::transport::classify(HttpDeliveryError::ConfirmationMismatch.into(), None)
+        let confirmed: DeliveryBatchIdentity = serde_json::from_slice(&bytes).map_err(|cause| {
+            crate::transport::classify(
+                HttpDeliveryError::ConfirmationMismatch { cause: Some(cause) }.into(),
+                None,
+            )
         })?;
         if confirmed != identity {
             return Err(crate::transport::classify(
-                HttpDeliveryError::ConfirmationMismatch.into(),
+                HttpDeliveryError::ConfirmationMismatch { cause: None }.into(),
                 None,
             ));
         }
