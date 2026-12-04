@@ -521,9 +521,10 @@ impl DrasiLibBuilder {
     ///
     /// * [`DrasiError::InvalidConfig`] if a persistent configuration store is
     ///   combined with builder queries or components, queries are declared
-    ///   without a query factory, the telemetry settings are invalid, or a
-    ///   test control names an unknown query.
-    /// * [`DrasiError::Validation`] if a timeout is zero or unrepresentable.
+    ///   without a query factory, the configuration or the telemetry settings
+    ///   are invalid, or a test control names an unknown query.
+    /// * [`DrasiError::Validation`] if a timeout is zero or unrepresentable,
+    ///   or the default index backend names no registered provider.
     /// * [`DrasiError::InvalidState`] if the component logging runtime is
     ///   closed or the default logging service cannot be installed.
     /// * An error if opening the configuration store or accepting the initial
@@ -601,14 +602,12 @@ impl DrasiLibBuilder {
         // Query validation belongs to graph realization, after node declaration.
         let mut validation_config = config.clone();
         validation_config.queries.clear();
-        validation_config
-            .validate()
-            .map_err(|e| DrasiError::validation(e.to_string()))?;
+        validation_config.validate()?;
 
         // A default must name a registered provider.
         let index_providers =
             crate::indexes::IndexProviders::new(self.index_providers, self.default_index_backend)
-                .map_err(|error| DrasiError::validation(error.to_string()))?;
+                .map_err(|error| DrasiError::validation(error.to_string()).with_cause(error))?;
 
         let runtime_config = Arc::new(crate::config::RuntimeConfig::new(
             config,
