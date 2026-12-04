@@ -85,7 +85,8 @@
         clippy::unreachable,
         clippy::todo,
         clippy::unimplemented,
-        clippy::undocumented_unsafe_blocks
+        clippy::undocumented_unsafe_blocks,
+        clippy::print_stderr
     )
 )]
 /// The shared contracts every plugin uses: envelopes, codecs, identities,

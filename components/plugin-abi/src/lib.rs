@@ -57,7 +57,8 @@
         clippy::unreachable,
         clippy::todo,
         clippy::unimplemented,
-        clippy::undocumented_unsafe_blocks
+        clippy::undocumented_unsafe_blocks,
+        clippy::print_stderr
     )
 )]
 use std::{ffi::c_void, fmt, mem::size_of, ptr};

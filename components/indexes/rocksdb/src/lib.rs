@@ -66,7 +66,8 @@
         clippy::unreachable,
         clippy::todo,
         clippy::unimplemented,
-        clippy::undocumented_unsafe_blocks
+        clippy::undocumented_unsafe_blocks,
+        clippy::print_stderr
     )
 )]
 /// The transactional RocksDB database type used for all query indexes.

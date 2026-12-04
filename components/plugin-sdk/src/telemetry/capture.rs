@@ -773,6 +773,9 @@ impl log::Log for PluginLogger {
         }
     }
 
+    // A telemetry-loss report with no host logger and no binding falls back to
+    // standard error, the only channel left.
+    #[allow(clippy::print_stderr)]
     fn log(&self, record: &log::Record<'_>) {
         let Some(binding) = ExecutionScope::current_plugin_telemetry() else {
             if let Some(host) = crate::diagnostics::host_logger() {

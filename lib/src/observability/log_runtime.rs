@@ -199,6 +199,8 @@ impl RuntimeInner {
 }
 
 impl Drop for RuntimeInner {
+    // The documented logger fallback: standard error is the only channel left.
+    #[allow(clippy::print_stderr)]
     fn drop(&mut self) {
         self.close();
         // The component log runtime is the logger, so it cannot report its own
@@ -211,6 +213,8 @@ impl Drop for RuntimeInner {
     }
 }
 
+// The documented logger fallback: standard error is the only channel left.
+#[allow(clippy::print_stderr)]
 fn loss(counter: &AtomicU64, reason: &str) {
     let count = counter.fetch_add(1, Ordering::Relaxed).saturating_add(1);
     if count.is_power_of_two() {
