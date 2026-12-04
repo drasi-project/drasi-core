@@ -18,6 +18,8 @@ workspace = true
 [features]
 default = []
 parallel_solver = []
+# The standalone future-queue consumer loop for tests (shared-tests).
+test-support = []
 
 [dependencies]
 drasi-core-types = { workspace = true }

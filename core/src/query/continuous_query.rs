@@ -18,19 +18,19 @@ use crate::{
         context::QueryPartEvaluationContext, EvaluationError, ExpressionEvaluator,
         QueryPartEvaluator,
     },
-    interface::{
-        ElementIndex, FutureQueue, FutureQueueConsumer, IndexError, SessionControl, SessionGuard,
-    },
+    interface::{ElementIndex, FutureQueue, IndexError, SessionControl, SessionGuard},
     middleware::SourceMiddlewarePipelineCollection,
     models::SourceChange,
     path_solver::{match_path::MatchPath, MatchPathSolver},
 };
 use drasi_query_ast::ast::Query;
-use std::{fmt::Debug, future::Future, sync::Arc, time::Duration};
-use tokio::{
-    select,
-    sync::{Mutex, Notify},
-    task::JoinHandle,
+use std::{fmt::Debug, future::Future, sync::Arc};
+use tokio::sync::Mutex;
+#[cfg(any(test, feature = "test-support"))]
+use {
+    crate::interface::FutureQueueConsumer,
+    std::time::Duration,
+    tokio::{select, sync::Notify, task::JoinHandle},
 };
 
 pub struct DueFutureResult {
@@ -41,7 +41,9 @@ pub struct DueFutureResult {
 /// Standalone execution and scheduling around the shared evaluator.
 pub struct ContinuousQuery {
     evaluator: QueryEvaluator,
+    #[cfg(any(test, feature = "test-support"))]
     future_consumer_shutdown_request: Arc<Notify>,
+    #[cfg(any(test, feature = "test-support"))]
     future_queue_task: Mutex<Option<JoinHandle<()>>>,
     change_lock: Mutex<()>,
     session_control: Arc<dyn SessionControl>,
@@ -82,7 +84,9 @@ impl ContinuousQuery {
         Self {
             evaluator,
             session_control,
+            #[cfg(any(test, feature = "test-support"))]
             future_consumer_shutdown_request: Arc::new(Notify::new()),
+            #[cfg(any(test, feature = "test-support"))]
             future_queue_task: Mutex::new(None),
             change_lock: Mutex::new(()),
         }
@@ -181,6 +185,10 @@ impl ContinuousQuery {
         self.evaluator.future_queue()
     }
 
+    /// Test support: polls the future queue on a task this query owns and
+    /// hands due items to `consumer`. Production queries schedule due work
+    /// through the graph (`drasi-lib`'s query scheduling), not this loop.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn set_future_consumer(&self, consumer: Arc<dyn FutureQueueConsumer>) {
         let mut future_queue_task = self.future_queue_task.lock().await;
         if let Some(c) = future_queue_task.take() {
@@ -212,7 +220,7 @@ impl ContinuousQuery {
                                 continue;
                             }
                             Err(e) => {
-                                log::error!("Future queue consumer error: {e:?}");
+                                log::error!("Future queue consumer error: {e:#}");
                                 tokio::time::sleep(error_interval).await;
                                 continue;
                             }
@@ -222,7 +230,7 @@ impl ContinuousQuery {
                         match consumer.on_items_due().await {
                             Ok(_) => {}
                             Err(e) => {
-                                log::error!("Future queue consumer error: {e:?}");
+                                log::error!("Future queue consumer error: {e:#}");
                                 consumer.on_error(e).await;
                                 tokio::time::sleep(error_interval).await;
                             }
@@ -235,6 +243,9 @@ impl ContinuousQuery {
         _ = future_queue_task.insert(task);
     }
 
+    /// Test support: stops the consumer that [`Self::set_future_consumer`]
+    /// started.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn terminate_future_consumer(&self) {
         let mut future_queue_task = self.future_queue_task.lock().await;
         if let Some(task) = future_queue_task.take() {
@@ -255,6 +266,7 @@ impl ContinuousQuery {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
 impl Drop for ContinuousQuery {
     fn drop(&mut self) {
         self.future_consumer_shutdown_request.notify_one();

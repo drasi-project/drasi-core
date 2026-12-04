@@ -75,7 +75,7 @@ impl FutureQueueConsumer for AutoFutureQueueConsumer {
     }
 
     async fn on_error(&self, error: Box<dyn std::error::Error + Send + Sync>) {
-        log::error!("Error processing future queue item: {error:?}");
+        log::error!("Error processing future queue item: {error:#}");
     }
 
     fn now(&self) -> u64 {

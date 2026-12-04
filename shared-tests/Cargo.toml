@@ -11,7 +11,7 @@ workspace = true
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-drasi-core.workspace = true
+drasi-core = { workspace = true, features = ["test-support"] }
 drasi-query-cypher.workspace = true
 drasi-functions-cypher.workspace = true
 drasi-middleware = { workspace = true, features = ["decoder", "map", "parse_json", "promote", "relabel", "unwind"] }
