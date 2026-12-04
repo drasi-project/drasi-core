@@ -197,10 +197,10 @@ Failures are classified by `tonic::Code`, never by message text
 |---|---|
 | `initialize` | Nothing to contact. Templates, routes, metadata and TLS material are compiled and validated at construction, so an invalid configuration fails creation. |
 | `start` | A pre-cancelled Start returns a `Cancelled` lifecycle error and leaves the reaction startable. A second Start while running is refused. By default (`requireConnectedAtStart: false`) Start builds a lazy channel and returns without contacting the receiver: a receiver that is down is a delivery failure, not a Start failure. With `requireConnectedAtStart: true`, Start makes one connection attempt (bounded by `connectTimeoutMs`) and returns `Cancelled` when its cancellation is requested or a retryable error when its deadline passes or the attempt fails; the reaction then stays stopped and startable. |
-| `pause` | Succeeds (host-driven, D-6). The reaction owns no worker; the host calls no `handle` while paused and settles the in-flight one first. That in-flight attempt is bounded by `timeoutMs`. |
+| `pause` | Succeeds (host-driven). The reaction owns no worker; the host calls no `handle` while paused and settles the in-flight one first. That in-flight attempt is bounded by `timeoutMs`. |
 | `resume` | Clears the pause flag. |
 | `stop` | Closes the channel. `Drain` and `Abort` both complete at once, because no delivery runs concurrently with Stop: the host awaits (Drain) or drops (Abort) the in-flight `handle` first. Stop before Start succeeds. A later `handle` is refused until Start. |
-| `dispose` | The reaction owns no destination-side state. `Preserve` and `Erase` are idempotent no-ops; `erases_owned_state` is declared (D-1). |
+| `dispose` | The reaction owns no destination-side state. `Preserve` and `Erase` are idempotent no-ops; `erases_owned_state` is declared, so the host may request `Erase`, which has nothing to remove. |
 | `handle` / `handle_batch` | As above. A failure leaves the reaction able to retry the same input without Stop/Start: nothing is latched, and a broken channel was already rebuilt when its failure was classified. |
 
 Readiness is not reported through a status channel: the SDK offers reactions no
@@ -268,7 +268,7 @@ metrics yet (X-11).
 
 - **No delivery-reaction mode.** The `ChangeService` acknowledgement does not echo a
   delivery identity, so the host `DeliveryRunner` profile with
-  `DeliveryBatchIdentity` (D-4 (b)) is not offered. It needs a protocol change
+  `DeliveryBatchIdentity` is not offered. It needs a protocol change
   in `drasi-grpc-common` (an identity field in `ProcessResultsResponse`).
   Until then the profile is `Handled` with receiver-side deduplication by
   `x-drasi-delivery-id`.

@@ -112,7 +112,7 @@ template engine (`drasi-template-common`) and checked
 statically in every branch. A template that fails to render (strict: a field
 the change does not carry) is a permanent failure of the input, so
 `onPermanentFailure` applies; no frame of that input is sent and nothing falls
-back to the default frame or to the unrendered path (D-5). A rendered path that is invalid (relative after resolution, contains `?`,
+back to the default frame or to the unrendered path. A rendered path that is invalid (relative after resolution, contains `?`,
 `#` or control characters, or is under `/snapshot`) fails the input.
 
 ## Snapshot handover

@@ -127,7 +127,7 @@ objects, and denies:
 ### Capture identity and schema evolution
 
 The source binds only what element identity needs, as PostgreSQL's binding
-covers only key columns (decision D-7): for each captured table, the columns
+covers only key columns: for each captured table, the columns
 its element IDs are derived from (configured keys, the primary key, or the
 rowid). Every commit that changed the schema is checked against it:
 

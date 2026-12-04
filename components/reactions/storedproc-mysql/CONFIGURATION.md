@@ -126,7 +126,7 @@ Per-output routes and a conditional command:
   `{{x}}`, raw `{{{x}}}`, `{{json x}}`, partials and decorators are rejected at
   construction. `if`, `unless`, `each`, `with` are allowed.
 - Render failure (a path the change does not carry, strict mode) is a
-  permanent, non-retryable failure of that change (D-5); the input fails and
+  permanent, non-retryable failure of that change; the input fails and
   the host does not skip it.
 
 ## Destination prerequisites

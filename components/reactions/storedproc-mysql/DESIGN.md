@@ -171,7 +171,7 @@ Classification is by MySQL error code and typed error, never by message text
 | Retired session not yet proven gone | transient | the next attempt retries the cleanup first |
 | Connection refused, overload (1040, 1053, 1203) | transient | |
 | Authentication or authorization at connect | permanent | |
-| Procedure error (`SIGNAL`, constraint, missing procedure, privilege), template render failure (D-5) | permanent | rolled back; settled as skipped under `onPermanentFailure: skip` |
+| Procedure error (`SIGNAL`, constraint, missing procedure, privilege), template render failure | permanent | rolled back; settled as skipped under `onPermanentFailure: skip` |
 | The procedure ended the transaction | permanent | settled as skipped under `skip` |
 | Receipt expired / conflict / gap / superseded generation, stream capacity | permanent | never skipped |
 
@@ -222,7 +222,7 @@ absent, never dropped).
 |---|---|
 | `initialize` | Nothing: configuration, templates and routes were validated and compiled at construction. |
 | `start` | Requires completed cleanup. Opens the session (one attempt) and creates/verifies the cursor and dead-letter tables, within `ctx.deadline()` and `ctx.cancellation()`. A failed or cancelled start leaves nothing open and the object startable. Activation credentials, when bound, are used instead of literals. |
-| `pause` / `resume` | Host-driven (D-6): the runner calls no `handle` while paused and settles the in-flight one first. Marks the in-place update boundary. |
+| `pause` / `resume` | Host-driven: the runner calls no `handle` while paused and settles the in-flight one first. Marks the in-place update boundary. |
 | `stop` | `Drain`: the host awaited the in-flight operation; the idle session closes. `Abort`: the host dropped the in-flight `handle`; the session left mid-command is KILLed (rolling its transaction back). Bounded by `ctx.deadline()` (or `shutdownTimeoutMs`); on expiry Stop returns a retryable error and keeps the session owned. An earlier delivery failure is never a Stop failure. |
 | `dispose` | The SDK disposes only a stopped reaction, whose Stop retired its sessions. `Preserve` does nothing. `Erase`: delete only this owner's cursor and dead-letter rows (idempotent; absent tables are fine). |
 | `handle` | One operation per call, as above. |

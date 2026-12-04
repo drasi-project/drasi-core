@@ -92,14 +92,14 @@ its remaining images (a key change emits a delete at ordinal 0 and an insert
 at ordinal 1, which may land on different pages) without counting toward the
 page window, so paging always progresses.
 
-### Binding (MS-14, decision D-7)
+### Binding
 
 The binding is SHA-256 over: a version tag, the database's
 `service_broker_guid` and name, and for each selected table its schema,
 name, object ID, capture instance and change-table object, key columns and
-key column base types. **Host and port are not bound** (MS-14): a DNS or
+key column base types. **Host and port are not bound**: a DNS or
 availability-group listener rename keeps every cursor. **Non-key columns
-are not bound** (D-7): adding a column to a table does not change its
+are not bound**: adding a column to a table does not change its
 capture instance, and a capture instance's columns never change. Bound
 facts that change fail with a typed `SchemaChanged`:
 
@@ -120,7 +120,7 @@ fails with a typed `Unsupported` error rather than being guessed at. Whether
 SQL Server emits split updates or several `__$command_id` rows for one
 `(lsn, seqval)` in practice needs a live server and remains open.
 
-### Commit times (MS-10, decision D-7)
+### Commit times
 
 `effective_from` is the commit time in UTC. The range query converts with
 `sys.fn_cdc_map_lsn_to_time(__$start_lsn) AT TIME ZONE @zone`, which yields
@@ -269,7 +269,7 @@ claim true: the cleanup job purges change rows by age (three days by
 default), so recovery after an outage longer than retention (while the
 process is down, no record advances the cursor) is conditional on it.
 
-## Snapshot handover and markers (decision D-1, MS-03)
+## Snapshot handover and markers
 
 The coordinated provider briefly takes shared table locks, fixes a
 SNAPSHOT-isolation view while no selected-table write can commit, commits a

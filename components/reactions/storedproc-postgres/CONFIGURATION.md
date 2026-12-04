@@ -122,7 +122,7 @@ configured spec wins, so an explicit empty `template` means "no command" and
 stops the fallback. A template whose condition renders only whitespace runs no
 command. Operations without a command still advance the cursor.
 
-Render-failure policy (D-5): a template that fails to render fails the input
+Render-failure policy: a template that fails to render fails the input
 permanently. It is not retried by the reaction or the host runner and never
 skipped. Fix the template with an in-place update; the host's replay then
 delivers.

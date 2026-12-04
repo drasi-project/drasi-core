@@ -65,7 +65,7 @@ stored-procedure reactions. The following are rejected:
 `{{param path}}` binds the value as `@P1`, `@P2`, … and `{{param (json
 path)}}` binds a JSON document. Procedure names and other structure are
 literal text. Rendering is strict: a field missing from the change fails the
-render. A render failure is a permanent failure of that operation (D-5).
+render. A render failure is a permanent failure of that operation.
 
 One rendered command may bind at most **2 098** values. SQL Server accepts
 2 100 parameters per request and `sp_executesql` uses two. A command over
@@ -220,7 +220,7 @@ counts as success, and a second Erase deletes nothing. The factory declares `era
 | `create` | Parses and validates the configuration, compiles templates, resolves routes against the bound inputs, derives `owner` from the graph scope. No I/O. |
 | `initialize` | Nothing (construction did the checks). |
 | `start` | Resolves authentication (activation credentials, never falling back to literals when an identity is bound), connects (one attempt bounded by `connectTimeoutMs`), creates or checks the progress and dead-letter tables, and keeps the connection. Bounded by `ctx.cancellation()` and `ctx.deadline()`. A cancelled or failed start leaves nothing open; transient failures are reported as retryable. |
-| `pause` / `resume` | Host-driven (D-6): the runner calls no `handle` while paused and settles the in-flight one. The idle connection stays open. |
+| `pause` / `resume` | Host-driven: the runner calls no `handle` while paused and settles the in-flight one. The idle connection stays open. |
 | `handle` | One operation, as described above. |
 | `stop` | `Drain` closes the idle connection gracefully within the deadline (at most `shutdownTimeoutMs`); `Abort` drops it. The host never runs `handle` during Stop, so there is no in-flight statement and nothing is retained. An earlier delivery failure is never reported here. |
 | `dispose` | The SDK disposes only a stopped reaction, whose Stop closed the connection. `Erase` deletes this owner's rows on a short-lived connection, using the last activation's credentials (kept in memory only) or the literal credentials. |

@@ -199,7 +199,7 @@ of `if`, `unless`, `each`, `with`, `lookup`, `raw`, `log`, `eq`, `ne`, `gt`,
 `gte`, `lt`, `lte`, `and`, `or`, `not`, `len` or `json`; partials and decorators
 are rejected. Template headers may not name the reserved headers (HS-07).
 
-Rendering a change never falls back (D-5): a failing body, URL or header
+Rendering a change never falls back: a failing body, URL or header
 template, a rendered URL off the base origin, an invalid rendered header value,
 a batch item that does not render JSON, or an oversized body is a per-change
 error for the failure policy. Rendering is strict, as in every reaction: a
@@ -218,10 +218,12 @@ batch; later operations of the same batch then complete without another
 request. Anything else (202, another identity, a malformed or oversized reply)
 is a failure.
 
-`retryable` tells the runner which failures to retry under its own bounded
-policy: transport failures (connect, timeout, in flight) and 408, 425, 429 and
-5xx rejections. A confirmation mismatch and other rejections (400, 409, 422, …)
-are permanent. The delivery reaction runs no retry loop of its own.
+The delivery reaction makes at most one request per operation and runs no retry
+loop of its own; the graph retries a transient failure with backoff, as for the HTTP
+reaction. Transport failures (connect, timeout, in flight) and 408, 409, 425,
+429 and 5xx rejections are transient, with a 429 or 503 `Retry-After` as the
+minimum delay. A confirmation mismatch and other rejections (400, 422, …) are
+permanent.
 
 Profile: only the operation in flight can repeat (a lost confirmation resends
 the batch with the same identity, which a confirming receiver recognizes). The
@@ -232,7 +234,7 @@ again from its configured consumer scope, is described in
 ## Owned and borrowed state
 
 Neither component owns destination state. Delivery progress for the delivery reaction
-belongs to the host runner. Both declare `erases_owned_state` (D-1): erasing
+belongs to the host runner. Both declare `erases_owned_state`: erasing
 disposal has nothing to remove and is idempotent.
 
 ## Lifecycle
@@ -241,7 +243,7 @@ disposal has nothing to remove and is idempotent.
 |---|---|---|
 | `initialize` | Nothing to bind: templates, headers, secrets and TLS material were validated at construction. | Same. |
 | `start` | Builds the client (rustls, private CA, client identity, connect timeout, pool, no redirects). A pre-cancelled Start returns `Cancelled`, builds nothing and leaves the reaction startable. A second Start is refused. | Builds the client and handler; same cancellation rule. |
-| `pause` | Succeeds (D-6): the reaction has no worker, the host calls no `handle` while paused and waits for the in-flight one. Marks the in-place update boundary. | Same; the runner calls no handler while paused. |
+| `pause` | Succeeds: the reaction has no worker, the host calls no `handle` while paused and waits for the in-flight one. Marks the in-place update boundary. | Same; the runner calls no handler while paused. |
 | `resume` | Clears the pause mark. | Same. |
 | `stop` | Drops the client and its pooled connections. The in-flight delivery belongs to the host's `handle` future: Drain lets it finish (bounded by `timeoutMs`), Abort drops it. `handle` fails while stopped. | Drops the handler and its cached confirmation. |
 | `dispose` | Drops any client; `Preserve` and `Erase` are idempotent no-ops. | Same. |
@@ -311,7 +313,7 @@ sanitized error.
 ## Known limitations
 
 - No metrics yet (deliveries, retries, skips, latency); only logs.
-- Pause relies on the host not calling `handle` while paused (D-6); the reaction
+- Pause relies on the host not calling `handle` while paused; the reaction
   does not refuse a call made during pause.
 - Batch delivery IDs name runs whose boundaries can differ after a replay;
   per-item deduplication needs the item's `sequence` and position.

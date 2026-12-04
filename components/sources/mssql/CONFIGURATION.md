@@ -141,7 +141,7 @@ dropped by the source.
 
 | Error | Meaning | Action |
 |---|---|---|
-| `SchemaChanged` | A selected table's capture instance, key columns or key types changed; a second capture instance appeared on a selected table; with empty `tables`, a new captured table appeared; or a committed cursor belongs to another database or definition. Non-key column changes are tolerated (decision D-7). | Remove the source with erase and add it again. |
+| `SchemaChanged` | A selected table's capture instance, key columns or key types changed; a second capture instance appeared on a selected table; with empty `tables`, a new captured table appeared; or a committed cursor belongs to another database or definition. Non-key column changes are tolerated. | Remove the source with erase and add it again. |
 | `PositionUnavailable` | CDC cleanup removed changes after a committed cursor, a capture instance disappeared, or a cursor is ahead of the CDC maximum (restore, CDC re-enabled). | Remove with erase and re-add, or restore retention. |
 | `Unsupported` | Missing SELECT on a change table, a table without a usable key, an undecodable change group (MS-15), an unknown `serverTimeZone`, or a server that cannot report its time zone. | Fix the grant, keys or configuration. |
 

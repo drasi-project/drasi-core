@@ -126,7 +126,7 @@ needs INSERT/DELETE on it plus appropriate selected/CDC-table SELECT.
 
 There is no public DrasiLib SQL API or general SQL service.
 
-### Marker ownership (decision D-1)
+### Marker ownership
 
 Each marker's `token` starts with 64 bits derived from the graph and the
 paired **source** (`SHA-256("drasi.mssql/marker/v1", graph, source)`),

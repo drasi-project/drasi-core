@@ -225,7 +225,7 @@ refuses a stale plan or the wrong boundary and leaves the object unchanged.
 
 - **Start** builds the client; a cancelled Start leaves the component startable.
 - **Pause** succeeds without gating anything: the host stops calling `handle`
-  and waits for the in-flight call (D-6).
+  and waits for the in-flight call.
 - **Stop Drain** waits for the in-flight attempt, at most about
   `timeoutMs`. **Stop Abort** drops it at once; the input is replayed later.
 - **Removal with erase** succeeds and is idempotent: the components own no

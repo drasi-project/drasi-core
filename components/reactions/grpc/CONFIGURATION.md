@@ -174,7 +174,7 @@ Each template set has optional `added` (`ADD`), `updated` (`REPLACE` and
   metadata differs.
 - **Render failure** (missing field, invalid JSON, invalid metadata value) is a
   per-change failure: under `strict` the input fails before anything is sent;
-  under `skip` that change is logged and skipped (D-5).
+  under `skip` that change is logged and skipped.
 
 ## Update matrix
 
