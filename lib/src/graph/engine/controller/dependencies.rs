@@ -239,8 +239,6 @@ pub(super) async fn bind_dirty_dependencies(
     Ok(())
 }
 
-// INVARIANT: declared relationship
-#[allow(clippy::expect_used)]
 pub(super) async fn bind_ready_dependencies(
     graph: &mut Graph,
     operations: &mut Operations,
@@ -315,6 +313,8 @@ pub(super) async fn bind_ready_dependencies(
                     Err(error) => {
                         let failed = failure(error, FailurePhase::Binding);
                         update(graph, |state| {
+                            // INVARIANT: declared relationship
+                            #[allow(clippy::expect_used)]
                             let binding = state
                                 .relationships
                                 .get_mut(definition)

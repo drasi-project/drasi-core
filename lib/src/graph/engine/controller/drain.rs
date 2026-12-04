@@ -17,8 +17,6 @@
 use super::*;
 
 impl Operations {
-    // INVARIANT: the observed state has an entry for every node of this graph.
-    #[allow(clippy::expect_used)]
     pub(super) fn begin_drain(
         &mut self,
         graph: &Graph,
@@ -74,6 +72,8 @@ impl Operations {
                     if let Some(admission) = admission {
                         admission.wake_feedback();
                         update(graph, |state| {
+                            // INVARIANT: the observed state has an entry for every node of this graph.
+                            #[allow(clippy::expect_used)]
                             let node = state
                                 .components
                                 .get_mut(graph.nodes[index].descriptor.id())
@@ -266,8 +266,6 @@ impl Operations {
         }
     }
 
-    // INVARIANT: feedback enabled
-    #[allow(clippy::expect_used)]
     pub(super) fn advance_drains(
         &mut self,
         graph: &Graph,
@@ -315,6 +313,8 @@ impl Operations {
                                 .is_some_and(|active| active.operation == Operation::Process)
                         })
                     {
+                        // INVARIANT: feedback enabled
+                        #[allow(clippy::expect_used)]
                         let activity = graph.feedback.as_ref().expect("feedback enabled").clone();
                         let pipes = controls
                             .0

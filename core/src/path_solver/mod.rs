@@ -136,9 +136,6 @@ enum SolutionStreamCommand {
     Unsolvable,
 }
 
-// INVARIANT: the solver's own receiver, forwarder and semaphore outlive every send and
-// acquire here; a panicking solution task is re-raised on the consumer.
-#[allow(clippy::expect_used, clippy::panic)]
 async fn create_solution_stream(
     initial_sol: MatchPathSolution,
     path: Arc<match_path::MatchPath>,
@@ -150,6 +147,9 @@ async fn create_solution_stream(
 
     stream! {
         let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::unbounded_channel::<SolutionStreamCommand>();
+        // INVARIANT: the solver's own receiver, forwarder and semaphore outlive every send and
+        // acquire here; a panicking solution task is re-raised on the consumer.
+        #[allow(clippy::expect_used)]
         cmd_tx
             .send(SolutionStreamCommand::Partial(initial_sol))
             .expect("the solver holds its own receiver");
@@ -187,9 +187,15 @@ async fn create_solution_stream(
                     {
                         let permits = permits.clone();
                         let task = tokio::spawn(async move {
+                            // INVARIANT: the solver's own receiver, forwarder and semaphore outlive every send and
+                            // acquire here; a panicking solution task is re-raised on the consumer.
+                            #[allow(clippy::expect_used)]
                             let _permit = permits.acquire().await.expect("the solver never closes its semaphore");
                             try_complete_solution(solution, path, element_index, cmd_tx, excluded).await;
                         });
+                        // INVARIANT: the solver's own receiver, forwarder and semaphore outlive every send and
+                        // acquire here; a panicking solution task is re-raised on the consumer.
+                        #[allow(clippy::expect_used)]
                         task_tx.send(task).expect("the task forwarder runs until its senders drop");
                     }
                 },
@@ -201,7 +207,9 @@ async fn create_solution_stream(
                     yield Err(e);
                     break;
                 },
+                // INVARIANT: a panicking solution task is re-raised on the consumer.
                 #[cfg(feature = "parallel_solver")]
+                #[allow(clippy::panic)]
                 SolutionStreamCommand::Panic(e) => {
                     panic!("Error in solution task: {e:?}");
                 },

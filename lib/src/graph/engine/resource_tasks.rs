@@ -469,8 +469,6 @@ pub(super) fn shutdown(graph: &mut Graph, id: &ResourceId) -> GraphResult<Arc<Re
         .start_shutdown(identity, handle, timeout, false))
 }
 
-// INVARIANT: successful resource construction; resource generation checked
-#[allow(clippy::expect_used)]
 /// Apply only an actually joined callback. A timed-out waiter leaves this record
 /// and its handle untouched; a later controller turn or shutdown can join it.
 pub(super) fn complete(graph: &mut Graph, job: &Arc<ResourceJob>) -> GraphResult<()> {
@@ -535,6 +533,8 @@ pub(super) fn complete(graph: &mut Graph, job: &Arc<ResourceJob>) -> GraphResult
     });
     match (job.operation, &outcome) {
         (ResourceOperation::Construct, Ok(())) => {
+            // INVARIANT: successful resource construction; resource generation checked
+            #[allow(clippy::expect_used)]
             let handle = value
                 .handle
                 .take()
@@ -552,6 +552,8 @@ pub(super) fn complete(graph: &mut Graph, job: &Arc<ResourceJob>) -> GraphResult
     let destroyed_with_failure =
         job.operation == ResourceOperation::Shutdown && outcome.is_err() && !retained;
     update(graph, |observed| {
+        // INVARIANT: successful resource construction; resource generation checked
+        #[allow(clippy::expect_used)]
         let resource = observed
             .resources
             .get_mut(id)

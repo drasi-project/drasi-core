@@ -113,8 +113,6 @@ pub(super) async fn date_str_formatter(input: &str) -> Result<String, FunctionEv
     Ok(date_str.to_string())
 }
 
-// INVARIANT: the quarter is parsed from a single digit checked to be 1 to 4.
-#[allow(clippy::unreachable)]
 pub(super) async fn parse_quarter_date(date_str: &str) -> Result<String, FunctionEvaluationError> {
     let parts: Vec<&str> = date_str.split('-').collect();
     if parts.len() < 2 {
@@ -178,6 +176,8 @@ pub(super) async fn parse_quarter_date(date_str: &str) -> Result<String, Functio
         2 => 4,
         3 => 7,
         4 => 10,
+        // INVARIANT: the quarter is parsed from a single digit checked to be 1 to 4.
+        #[allow(clippy::unreachable)]
         _ => unreachable!(),
     };
 

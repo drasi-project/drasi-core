@@ -166,9 +166,6 @@ pub struct Between {}
 
 #[async_trait]
 impl ScalarFunction for Between {
-    // INVARIANT: midnight and 2020-01-01 are always valid, and the unmatched
-    // arm is excluded by the checks above it.
-    #[allow(clippy::unreachable)]
     async fn call(
         &self,
         _context: &ExpressionEvaluationContext,
@@ -199,6 +196,9 @@ impl ScalarFunction for Between {
             (VariableValue::Date(start), VariableValue::LocalDateTime(end)) => {
                 let start_datetime = match start.and_hms_opt(0, 0, 0) {
                     Some(start_time) => start_time,
+                    // INVARIANT: midnight and 2020-01-01 are always valid, and the unmatched
+                    // arm is excluded by the checks above it.
+                    #[allow(clippy::unreachable)]
                     None => unreachable!(),
                 };
                 let duration = end.signed_duration_since(start_datetime);
@@ -221,6 +221,9 @@ impl ScalarFunction for Between {
             (VariableValue::Date(start), VariableValue::ZonedDateTime(end)) => {
                 let start_time = match start.and_hms_opt(0, 0, 0) {
                     Some(start_time) => start_time,
+                    // INVARIANT: midnight and 2020-01-01 are always valid, and the unmatched
+                    // arm is excluded by the checks above it.
+                    #[allow(clippy::unreachable)]
                     None => unreachable!(),
                 };
                 let start_datetime = match start_time.and_local_timezone(*end.datetime().offset()) {
@@ -301,6 +304,9 @@ impl ScalarFunction for Between {
             (VariableValue::ZonedTime(start), VariableValue::ZonedTime(end)) => {
                 let dummy_date = match NaiveDate::from_ymd_opt(2020, 1, 1) {
                     Some(date) => date,
+                    // INVARIANT: midnight and 2020-01-01 are always valid, and the unmatched
+                    // arm is excluded by the checks above it.
+                    #[allow(clippy::unreachable)]
                     None => unreachable!(),
                 };
                 let start_datetime = match dummy_date
@@ -420,6 +426,9 @@ impl ScalarFunction for Between {
             (VariableValue::LocalDateTime(start), VariableValue::Date(end)) => {
                 let end_datetime = match end.and_hms_opt(0, 0, 0) {
                     Some(end_time) => end_time,
+                    // INVARIANT: midnight and 2020-01-01 are always valid, and the unmatched
+                    // arm is excluded by the checks above it.
+                    #[allow(clippy::unreachable)]
                     None => unreachable!(),
                 };
                 let duration = end_datetime.signed_duration_since(*start);
@@ -513,9 +522,10 @@ impl ScalarFunction for Between {
                             }
                         }
                     }
-                    None => {
-                        unreachable!()
-                    }
+                    // INVARIANT: midnight and 2020-01-01 are always valid, and the unmatched
+                    // arm is excluded by the checks above it.
+                    #[allow(clippy::unreachable)]
+                    None => unreachable!(),
                 };
                 let duration = end_datetime.signed_duration_since(start_datetime);
                 Ok(VariableValue::Duration(Duration::new(

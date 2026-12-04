@@ -470,8 +470,6 @@ impl HandledBranchTracker {
         Ok(())
     }
 
-    // INVARIANT: live origin
-    #[allow(clippy::expect_used)]
     /// Reserves a branch before the reaction does its work.
     ///
     /// The required non-Noop row set must remain unchanged across splitting,
@@ -500,6 +498,8 @@ impl HandledBranchTracker {
                 "invalid handled-branch identity or rows",
             ));
         }
+        // INVARIANT: live origin
+        #[allow(clippy::expect_used)]
         let entry = state.origins.get(&origin).expect("live origin");
         if let Some(branch) = entry.branches.get(key) {
             return if branch.required == required_rows {
@@ -528,9 +528,14 @@ impl HandledBranchTracker {
             }
         };
         if let Err(error) = admission {
-            state.origins.get_mut(&origin).expect("live origin").sealed = true;
+            // INVARIANT: live origin
+            #[allow(clippy::expect_used)]
+            let live = state.origins.get_mut(&origin).expect("live origin");
+            live.sealed = true;
             return Err(error);
         }
+        // INVARIANT: live origin
+        #[allow(clippy::expect_used)]
         state
             .origins
             .get_mut(&origin)

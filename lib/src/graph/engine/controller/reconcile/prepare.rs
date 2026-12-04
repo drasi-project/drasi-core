@@ -68,8 +68,6 @@ impl PreparationSnapshot {
     }
 }
 
-// INVARIANT: one retirement failure
-#[allow(clippy::expect_used)]
 pub(super) async fn prepare_owned(
     graph: &mut Graph,
     operations: &mut Operations,
@@ -92,6 +90,8 @@ pub(super) async fn prepare_owned(
         .collect();
     match failures.len() {
         0 => {}
+        // INVARIANT: one retirement failure
+        #[allow(clippy::expect_used)]
         1 => return Err(failures.pop().expect("one retirement failure")),
         _ => {
             return Err(GraphError::Cleanup {

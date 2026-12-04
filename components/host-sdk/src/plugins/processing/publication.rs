@@ -128,8 +128,6 @@ pub(super) async fn drive(
     .await
 }
 
-// INVARIANT: the request service never completes successfully.
-#[allow(clippy::unreachable)]
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn drive_inner(
     owner: &Transaction,
@@ -177,6 +175,8 @@ pub(super) async fn drive_inner(
             result = &mut operation => result.map(|bytes| bytes.to_vec()).map_err(operation_error),
             result = scope.serve(&handler) => {
                 match result {
+                    // INVARIANT: the request service never completes successfully.
+                    #[allow(clippy::unreachable)]
                     Ok(()) => unreachable!("request service never completes successfully"),
                     Err(error) => Err(operation_error(error)),
                 }

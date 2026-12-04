@@ -211,9 +211,6 @@ impl QosChannel {
         }
     }
 
-    // INVARIANT: the durable pipe checked at open that its transaction has the resources
-    // it uses.
-    #[allow(clippy::expect_used)]
     pub(super) async fn load_persistent(
         definition: QosChannelDefinition,
         store: Arc<Persistent>,
@@ -452,6 +449,9 @@ impl QosChannel {
             );
             transaction
                 .run(async {
+                    // INVARIANT: the durable pipe checked at open that its transaction has the resources
+                    // it uses.
+                    #[allow(clippy::expect_used)]
                     resources
                         .outbox_writer()
                         .expect("validated transaction")

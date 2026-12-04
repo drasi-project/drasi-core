@@ -204,9 +204,6 @@ impl QosChannel {
         self.persist_with_state(metadata, append, &[]).await
     }
 
-    // INVARIANT: the durable pipe checked at open that its transaction has the resources
-    // it uses.
-    #[allow(clippy::expect_used)]
     /// Commits metadata, an optional appended record and component state
     /// mutations in one transaction.
     pub(super) async fn persist_with_state(
@@ -257,6 +254,9 @@ impl QosChannel {
                     return Ok(Err(error));
                 }
                 if let Some((position, bytes, floor)) = &record {
+                    // INVARIANT: the durable pipe checked at open that its transaction has the resources
+                    // it uses.
+                    #[allow(clippy::expect_used)]
                     store
                         .transaction
                         .resources()
@@ -265,6 +265,9 @@ impl QosChannel {
                         .append_and_trim(&store.key, *position, bytes, *floor)
                         .await?;
                 }
+                // INVARIANT: the durable pipe checked at open that its transaction has the resources
+                // it uses.
+                #[allow(clippy::expect_used)]
                 store
                     .transaction
                     .resources()

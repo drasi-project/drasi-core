@@ -402,8 +402,6 @@ impl Draft {
     }
 }
 
-// INVARIANT: validated observation
-#[allow(clippy::unreachable)]
 pub(super) unsafe extern "C" fn observe(
     context: *mut c_void,
     code: u32,
@@ -454,6 +452,8 @@ pub(super) unsafe extern "C" fn observe(
                         schedule_observation::NEXT_DEADLINE => {
                             wire::encode(&scheduling.schedule.next_due()?)
                         }
+                        // INVARIANT: validated observation
+                        #[allow(clippy::unreachable)]
                         _ => unreachable!("validated observation"),
                     }
                 };

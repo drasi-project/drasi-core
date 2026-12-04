@@ -21,8 +21,6 @@ pub struct Truncate {}
 
 #[async_trait]
 impl ScalarFunction for Truncate {
-    // INVARIANT: the unmatched arm is excluded by the checks above it.
-    #[allow(clippy::unreachable)]
     async fn call(
         &self,
         _context: &ExpressionEvaluationContext,
@@ -205,6 +203,8 @@ impl ScalarFunction for Truncate {
                                 }
                             }
                         }
+                        // INVARIANT: the unmatched arm is excluded by the checks above it.
+                        #[allow(clippy::unreachable)]
                         None => unreachable!(),
                     };
                     let datetime_tz = match timezone.from_local_datetime(&truncated_naive_date_time)

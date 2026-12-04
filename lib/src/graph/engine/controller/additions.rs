@@ -63,8 +63,6 @@ impl Operations {
         outcome
     }
 
-    // INVARIANT: declared component; ready component
-    #[allow(clippy::expect_used)]
     pub(super) fn advance_additions(&mut self, graph: &Graph) -> GraphResult<()> {
         for (index, driver) in std::mem::take(&mut self.parked_controls) {
             self.control_quiescing.remove(&index);
@@ -124,6 +122,8 @@ impl Operations {
             {
                 let failure = failure(error, FailurePhase::Creation);
                 update(graph, |state| {
+                    // INVARIANT: declared component; ready component
+                    #[allow(clippy::expect_used)]
                     let node = state.components.get_mut(id).expect("declared component");
                     node.realization = RealizationState::CreationFailed;
                     node.failure = Some(failure);
@@ -159,6 +159,8 @@ impl Operations {
         if !newly_ready.is_empty() {
             update(graph, |state| {
                 for id in &newly_ready {
+                    // INVARIANT: declared component; ready component
+                    #[allow(clippy::expect_used)]
                     let node = state.components.get_mut(id).expect("ready component");
                     node.started = true;
                     node.lifecycle = ComponentLifecycle::Running;
@@ -281,8 +283,6 @@ impl Operations {
     }
 }
 
-// INVARIANT: pending addition; added component; rejected addition retains ownership
-#[allow(clippy::expect_used)]
 pub(super) fn accept_addition(
     graph: &mut Graph,
     operations: &mut Operations,
@@ -296,9 +296,13 @@ pub(super) fn accept_addition(
     let activate = addition.definition.lifecycle.auto_start && !deferred;
     let mut pending = Some(addition);
     let permission = configuration_access(graph, management_access).and_then(|_| {
+        // INVARIANT: pending addition; added component; rejected addition retains ownership
+        #[allow(clippy::expect_used)]
         let definition = &pending.as_ref().expect("pending addition").definition;
         graph.check_component_identity(definition.descriptor.id(), &definition.name)?;
         graph.check_identity_admission(definition.descriptor.id(), created)?;
+        // INVARIANT: pending addition; added component; rejected addition retains ownership
+        #[allow(clippy::expect_used)]
         if !management_access
             && (graph.protected_components.contains(addition_id(&pending))
                 || pending
@@ -347,6 +351,8 @@ pub(super) fn accept_addition(
                 let phase = super::super::addition::creation_phase(&error);
                 let failure = failure(error, phase);
                 update(graph, |state| {
+                    // INVARIANT: pending addition; added component; rejected addition retains ownership
+                    #[allow(clippy::expect_used)]
                     let node = state.components.get_mut(&id).expect("added component");
                     node.realization = RealizationState::CreationFailed;
                     node.failure = Some(failure);
@@ -355,6 +361,8 @@ pub(super) fn accept_addition(
             let _ = reply.send(Ok((id, generation)));
         }
         Err(error) => {
+            // INVARIANT: pending addition; added component; rejected addition retains ownership
+            #[allow(clippy::expect_used)]
             let addition = super::super::addition::RejectedAddition::new(
                 pending.take().expect("rejected addition retains ownership"),
             );

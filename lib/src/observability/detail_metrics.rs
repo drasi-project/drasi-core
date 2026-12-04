@@ -43,9 +43,9 @@ pub(crate) struct QueryMetrics {
 }
 
 impl QueryMetrics {
-    // INVARIANT: query component
-    #[allow(clippy::expect_used)]
     pub(crate) fn new(config: &GraphTelemetry) -> Result<Self, TelemetryError> {
+        // INVARIANT: query component
+        #[allow(clippy::expect_used)]
         config
             .scope()
             .and_then(super::TelemetryScope::component_id)

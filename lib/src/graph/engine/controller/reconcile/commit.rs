@@ -16,10 +16,6 @@
 
 use super::*;
 
-// INVARIANT: edge; prepared edge lease; prepared source lease; prepared receiver lease; removed
-// component; prepared removal lease; prepared replacement lease; prepared retained update
-// lease; observed component
-#[allow(clippy::expect_used)]
 pub(super) fn commit_desired(
     graph: &mut Graph,
     operations: &mut Operations,
@@ -184,6 +180,10 @@ pub(super) fn commit_desired(
     let mut unsubscribed = Vec::new();
     for index in old_edges {
         operations.invalidated_bindings.remove(&index);
+        // INVARIANT: edge; prepared edge lease; prepared source lease; prepared receiver lease; removed
+        // component; prepared removal lease; prepared replacement lease; prepared retained update
+        // lease; observed component
+        #[allow(clippy::expect_used)]
         let edge = graph.edges.remove(&index).expect("edge");
         if let DesiredPipe::Qos(config) = &edge.pipe {
             let subscriber = &edge.definition.to.component;
@@ -206,12 +206,20 @@ pub(super) fn commit_desired(
         let from = graph.ids[&edge.definition.from.component];
         let to = graph.ids[&edge.definition.to.component];
         for lease in [from, to] {
+            // INVARIANT: edge; prepared edge lease; prepared source lease; prepared receiver lease; removed
+            // component; prepared removal lease; prepared replacement lease; prepared retained update
+            // lease; observed component
+            #[allow(clippy::expect_used)]
             leases
                 .get(&lease)
                 .expect("prepared edge lease")
                 .bootstrap
                 .remove_edge(index);
         }
+        // INVARIANT: edge; prepared edge lease; prepared source lease; prepared receiver lease; removed
+        // component; prepared removal lease; prepared replacement lease; prepared retained update
+        // lease; observed component
+        #[allow(clippy::expect_used)]
         let outputs = &mut leases
             .get_mut(&from)
             .expect("prepared source lease")
@@ -223,6 +231,10 @@ pub(super) fn commit_desired(
                 outputs.push(output);
             }
         }
+        // INVARIANT: edge; prepared edge lease; prepared source lease; prepared receiver lease; removed
+        // component; prepared removal lease; prepared replacement lease; prepared retained update
+        // lease; observed component
+        #[allow(clippy::expect_used)]
         let inputs = &mut leases.get_mut(&to).expect("prepared receiver lease").inputs;
         for input in std::mem::take(inputs) {
             if input.edge == index {
@@ -233,11 +245,19 @@ pub(super) fn commit_desired(
         }
     }
     for id in &plan.remove {
+        // INVARIANT: edge; prepared edge lease; prepared source lease; prepared receiver lease; removed
+        // component; prepared removal lease; prepared replacement lease; prepared retained update
+        // lease; observed component
+        #[allow(clippy::expect_used)]
         let index = graph.ids.remove(id).expect("removed component");
         graph.deferred_activation.remove(id);
         graph.forget_subscriber(id);
         graph.reported_resources.remove(id);
         retired_handlers.push(index);
+        // INVARIANT: edge; prepared edge lease; prepared source lease; prepared receiver lease; removed
+        // component; prepared removal lease; prepared replacement lease; prepared retained update
+        // lease; observed component
+        #[allow(clippy::expect_used)]
         let lease = leases.get_mut(&index).expect("prepared removal lease");
         if let Some(instance) = lease.value.take() {
             retired_instances.push((
@@ -255,6 +275,10 @@ pub(super) fn commit_desired(
             if let Some(&index) = graph.ids.get(&id) {
                 graph.reported_resources.remove(&id);
                 retired_handlers.push(index);
+                // INVARIANT: edge; prepared edge lease; prepared source lease; prepared receiver lease; removed
+                // component; prepared removal lease; prepared replacement lease; prepared retained update
+                // lease; observed component
+                #[allow(clippy::expect_used)]
                 let old = leases.get_mut(&index).expect("prepared replacement lease");
                 new.replacement = true;
                 new.inputs = std::mem::take(&mut old.inputs);
@@ -291,6 +315,10 @@ pub(super) fn commit_desired(
         } else if let Some(&index) = graph.ids.get(&id) {
             graph.nodes[index] = node.clone();
             if let Some(update) = plan.updates.get(&id) {
+                // INVARIANT: edge; prepared edge lease; prepared source lease; prepared receiver lease; removed
+                // component; prepared removal lease; prepared replacement lease; prepared retained update
+                // lease; observed component
+                #[allow(clippy::expect_used)]
                 let lease = leases
                     .get_mut(&index)
                     .expect("prepared retained update lease");
@@ -471,6 +499,10 @@ pub(super) fn commit_desired(
             );
         }
         for id in state.components.keys().cloned().collect::<Vec<_>>() {
+            // INVARIANT: edge; prepared edge lease; prepared source lease; prepared receiver lease; removed
+            // component; prepared removal lease; prepared replacement lease; prepared retained update
+            // lease; observed component
+            #[allow(clippy::expect_used)]
             let component = state.components.get_mut(&id).expect("observed component");
             component.revision = state.revision;
         }

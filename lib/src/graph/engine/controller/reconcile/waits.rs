@@ -365,8 +365,6 @@ pub(super) async fn pause(
     Ok(())
 }
 
-// INVARIANT: the observed state has an entry for every node of this graph.
-#[allow(clippy::expect_used)]
 pub(in crate::graph::engine::controller) fn resume(
     graph: &Graph,
     operations: &mut Operations,
@@ -395,6 +393,8 @@ pub(in crate::graph::engine::controller) fn resume(
         {
             operations.paused.remove(&index);
             update(graph, |state| {
+                // INVARIANT: the observed state has an entry for every node of this graph.
+                #[allow(clippy::expect_used)]
                 let node = state.components.get_mut(id).expect("component");
                 if !graph.components[index]
                     .processing_ready
@@ -419,6 +419,8 @@ pub(in crate::graph::engine::controller) fn resume(
                     FailurePhase::Activation,
                 );
                 update(graph, |state| {
+                    // INVARIANT: the observed state has an entry for every node of this graph.
+                    #[allow(clippy::expect_used)]
                     let node = state.components.get_mut(id).expect("component");
                     node.lifecycle = ComponentLifecycle::Quiesced;
                     node.health = ComponentHealth::Unavailable;

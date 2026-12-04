@@ -193,8 +193,6 @@ pub(super) fn construct_pipe(
     Ok(async move { joined.await? }.boxed())
 }
 
-// INVARIANT: owned pipe control; owned pipe output; owned pipe input
-#[allow(clippy::expect_used)]
 pub(super) fn install_pipe(
     graph: &Graph,
     controls: &mut PipeGuard,
@@ -241,8 +239,14 @@ pub(super) fn install_pipe(
     };
     let mut from = from.take()?;
     let mut to = to.take()?;
+    // INVARIANT: owned pipe control; owned pipe output; owned pipe input
+    #[allow(clippy::expect_used)]
     let mut control = provided.control.take().expect("owned pipe control");
+    // INVARIANT: owned pipe control; owned pipe output; owned pipe input
+    #[allow(clippy::expect_used)]
     let mut outgoing = provided.outgoing.take().expect("owned pipe output");
+    // INVARIANT: owned pipe control; owned pipe output; owned pipe input
+    #[allow(clippy::expect_used)]
     let mut incoming = provided.incoming.take().expect("owned pipe input");
     if capture_live
         && outgoing.destination.is_none()

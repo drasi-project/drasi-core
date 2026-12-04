@@ -28,8 +28,6 @@ pub struct Round {}
 
 #[async_trait]
 impl ScalarFunction for Round {
-    // INVARIANT: the argument count is checked to be 1 to 3 above.
-    #[allow(clippy::unreachable)]
     async fn call(
         &self,
         _context: &ExpressionEvaluationContext,
@@ -397,6 +395,8 @@ impl ScalarFunction for Round {
                     _ => Err(FunctionError::invalid_argument(&expression.name, 2)),
                 }
             }
+            // INVARIANT: the argument count is checked to be 1 to 3 above.
+            #[allow(clippy::unreachable)]
             _ => unreachable!(),
         }
     }

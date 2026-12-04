@@ -96,8 +96,6 @@ impl Operations {
         Ok(())
     }
 
-    // INVARIANT: the observed state has an entry for every node of this graph.
-    #[allow(clippy::expect_used)]
     pub(super) fn complete_control(&mut self, graph: &Graph, completed: ControlCompletion) {
         let Some(&index) = graph.ids.get(&completed.component) else {
             return;
@@ -147,6 +145,8 @@ impl Operations {
             }
             let failure = failure(error, FailurePhase::Control);
             update(graph, |state| {
+                // INVARIANT: the observed state has an entry for every node of this graph.
+                #[allow(clippy::expect_used)]
                 let node = state
                     .components
                     .get_mut(&completed.component)

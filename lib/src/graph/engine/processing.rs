@@ -138,9 +138,6 @@ pub(super) async fn run_admitted_source(
     }
 }
 
-// INVARIANT: a chosen input holds a pending delivery, only queries and
-// transformers receive input, and a source run emits at least one output.
-#[allow(clippy::expect_used, clippy::unreachable)]
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run_node(
     component: &mut NodeObject,
@@ -343,6 +340,9 @@ pub(super) async fn run_node(
                 }
                 let chosen = if node.input_merge == InputMergePolicy::EventTimeAcrossStreams {
                     event_time_selection(ready.iter().map(|incoming| {
+                        // INVARIANT: a chosen input holds a pending delivery, only queries and
+                        // transformers receive input, and a source run emits at least one output.
+                        #[allow(clippy::expect_used)]
                         incoming
                             .pending
                             .as_ref()
@@ -356,6 +356,9 @@ pub(super) async fn run_node(
                     0
                 };
                 let incoming = ready.remove(chosen);
+                // INVARIANT: a chosen input holds a pending delivery, only queries and
+                // transformers receive input, and a source run emits at least one output.
+                #[allow(clippy::expect_used)]
                 let PendingInput { delivery, work } =
                     incoming.pending.take().expect("ready delivery");
                 let (envelope, execution_context, completion) = delivery.into_parts();
@@ -459,6 +462,9 @@ pub(super) async fn run_node(
                                 .map_err(|source| component_error(node, "transform", source))?
                         }
                     }
+                    // INVARIANT: a chosen input holds a pending delivery, only queries and
+                    // transformers receive input, and a source run emits at least one output.
+                    #[allow(clippy::unreachable)]
                     NodeObject::Source(_)
                     | NodeObject::Reaction(_)
                     | NodeObject::Service(_)
@@ -475,6 +481,9 @@ pub(super) async fn run_node(
             }
             check_descriptor(component, node)?;
             if matches!(component, NodeObject::Source(_)) {
+                // INVARIANT: a chosen input holds a pending delivery, only queries and
+                // transformers receive input, and a source run emits at least one output.
+                #[allow(clippy::expect_used)]
                 let emission = emissions.first().expect("source output");
                 let parent = crate::observability::ComponentObservations::current_or_disabled()
                     .telemetry()

@@ -913,13 +913,13 @@ impl GraphControl {
     }
 }
 
-// INVARIANT: unprocessed addition; validated addition; observed component; declared borrowed
-// resource
-#[allow(clippy::expect_used)]
 pub(super) fn insert(
     graph: &mut Graph,
     pending: &mut Option<ComponentAddition>,
 ) -> GraphResult<(usize, ComponentId, ComponentGeneration)> {
+    // INVARIANT: unprocessed addition; validated addition; observed component; declared borrowed
+    // resource
+    #[allow(clippy::expect_used)]
     let addition = pending.as_ref().expect("unprocessed addition");
     let id = addition.definition.descriptor.id().clone();
     graph.check_component_identity(&id, &addition.definition.name)?;
@@ -1078,6 +1078,9 @@ pub(super) fn insert(
                 .map_err(|error| GraphError::topology_cause("invalid output readers", error))?;
         }
     }
+    // INVARIANT: unprocessed addition; validated addition; observed component; declared borrowed
+    // resource
+    #[allow(clippy::expect_used)]
     let mut addition = pending.take().expect("validated addition");
     graph
         .factories
@@ -1179,6 +1182,9 @@ pub(super) fn insert(
             },
         );
         for id in state.components.keys().cloned().collect::<Vec<_>>() {
+            // INVARIANT: unprocessed addition; validated addition; observed component; declared borrowed
+            // resource
+            #[allow(clippy::expect_used)]
             let node = state.components.get_mut(&id).expect("observed component");
             node.revision = revision;
         }
@@ -1199,6 +1205,9 @@ pub(super) fn insert(
             );
         }
         for resource in newly_bound {
+            // INVARIANT: unprocessed addition; validated addition; observed component; declared borrowed
+            // resource
+            #[allow(clippy::expect_used)]
             let observed = state
                 .resources
                 .get_mut(&resource)

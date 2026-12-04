@@ -738,8 +738,6 @@ impl GraphChange {
     }
 }
 
-// INVARIANT: deletion with a before record
-#[allow(clippy::expect_used)]
 fn change(operation: &ChangeOperation) -> Result<GraphChange, GraphViewError> {
     let ordinal = operation.ordinal();
     let before_of =
@@ -832,6 +830,8 @@ fn change(operation: &ChangeOperation) -> Result<GraphChange, GraphViewError> {
             removed_properties: BTreeSet::new(),
         },
         ChangeOperation::Deleted { before, .. } => {
+            // INVARIANT: deletion with a before record
+            #[allow(clippy::expect_used)]
             let before = before_of(before)?.expect("deletion with a before record");
             let (element, labels, effective_from, reference) = match &before {
                 ElementBeforeImage::Element(image) => {
