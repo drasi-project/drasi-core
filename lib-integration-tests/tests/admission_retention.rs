@@ -303,6 +303,13 @@ async fn scenario(policy: &str) -> Result<()> {
                     &["committed", "pruned", "retained", "latest", "after-reset"],
                 )
                 .await?;
+                // The query acknowledges its input after the commit that
+                // publishes the rows, so wait for the acknowledgement.
+                let accepted = journal.progress().await?.accepted;
+                assert_eq!(accepted, 5);
+                while journal.progress().await?.processed["query"] < accepted {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
                 assert_eq!(journal.progress().await?.processed["query"], 5);
             }
             Ok::<_, anyhow::Error>(())
