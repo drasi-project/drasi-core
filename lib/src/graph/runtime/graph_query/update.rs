@@ -51,7 +51,7 @@ impl Runtime {
             factory.query_authoring().is_some(),
             "query '{id}' does not support QueryConfig replacement"
         );
-        let original_config: QueryConfig = match original.configuration.get("query_config") {
+        let original_config: QueryConfig = match original.configuration.get(crate::graph::QUERY_DECLARATION_FIELD) {
             Some(ConfigurationValue::Literal(value)) => serde_json::from_value(value.clone())?,
             _ => {
                 return Err(crate::DrasiError::invalid_state(format!(

@@ -338,7 +338,7 @@ async fn run(
                     "MATCH (n:trace_items) RETURN n.id AS id, n.name AS name, n.value AS value"
                 },
                 "stream": stream(&query_id)?.as_str(),
-                "outbox_capacity": 32,
+                "outboxCapacity": 32,
             }),
         )?;
         let indexes = resource(&format!("{query_id}-indexes"))?;

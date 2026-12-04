@@ -311,6 +311,7 @@ pub(crate) use query::configuration::QueryDeclaration;
 pub use query::configuration::{QueryExecutionSettings, QueryMiddlewareResource};
 pub use query::construction::{
     QueryAuthoring, QueryConstruction, QueryConstructor, QueryFactoryNotRegistered,
+    QUERY_DECLARATION_FIELD,
 };
 #[cfg(test)]
 pub(crate) use query::fixture::{test_query_factory, ContinuousQueryTransformer, TEST_QUERY};

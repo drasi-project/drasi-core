@@ -161,10 +161,7 @@ impl EnvelopeSource for GatedFeed {
 fn bindings(path: &Path, execution: &QueryExecutionSettings) -> plugin_query::Bindings {
     plugin_query::Bindings::default()
         .provider(provider(path))
-        .set(
-            "execution",
-            serde_json::to_value(execution).expect("execution settings"),
-        )
+        .execution(execution)
 }
 
 /// What one graph run of the plugin query observed.

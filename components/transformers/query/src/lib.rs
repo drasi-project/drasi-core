@@ -49,7 +49,9 @@ use drasi_plugin_sdk::{
     Capabilities, Component, ControlSender, CreatedComponent, Factory, FactoryMetadata,
     HostProcessing, PluginDefinition, ServiceBindings,
 };
-use drasi_query_common::{query_builder, ContinuousQueryDefinition, QueryExecutionSettingsExt};
+use drasi_query_common::{
+    query_builder, query_execution_settings, ContinuousQueryDefinition, QueryExecutionSettingsExt,
+};
 
 /// The query factory's kind. Declared queries (`QueryConfig`) and their graph
 /// resources, including the result catalog, are created under this kind.
@@ -190,26 +192,6 @@ fn query_configuration_schema(middleware: &MiddlewareTypeRegistry) -> Schema {
     ])
 }
 
-/// `sourceTransactions`: the camelCase form of the shared
-/// [`drasi_plugin_sdk::contracts::SourceTransactionLimits`].
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SourceTransactionSettings {
-    max_changes: NonZeroUsize,
-    max_bytes: NonZeroUsize,
-    max_duration_ms: std::num::NonZeroU64,
-}
-
-impl From<SourceTransactionSettings> for drasi_plugin_sdk::contracts::SourceTransactionLimits {
-    fn from(settings: SourceTransactionSettings) -> Self {
-        Self {
-            max_changes: settings.max_changes,
-            max_bytes: settings.max_bytes,
-            max_duration_ms: settings.max_duration_ms,
-        }
-    }
-}
-
 /// Creates `drasi.query/indexed` continuous queries.
 pub struct IndexedQueryFactory {
     middleware: Arc<MiddlewareTypeRegistry>,
@@ -294,26 +276,7 @@ fn query_configuration(
         Some(serde_json::Value::String(language)) if language == "gql" => QueryLanguage::Gql,
         Some(_) => anyhow::bail!("query language must be 'cypher' or 'gql'"),
     };
-    let mut execution: QueryExecutionSettings = serde_json::from_value(serde_json::Value::Object(
-        ["joins", "result", "inputs", "middleware"]
-            .into_iter()
-            .filter_map(|name| {
-                request
-                    .configuration
-                    .get(name)
-                    .cloned()
-                    .map(|value| (name.into(), value))
-            })
-            .collect(),
-    ))
-    .context("invalid query execution settings")?;
-    execution.source_transactions = request
-        .configuration
-        .get("sourceTransactions")
-        .map(|value| serde_json::from_value::<SourceTransactionSettings>(value.clone()))
-        .transpose()
-        .context("invalid sourceTransactions")?
-        .map(Into::into);
+    let execution = query_execution_settings(|name| request.configuration.get(name))?;
     execution.validate(Some(middleware))?;
     let id = request.id.clone();
     let stream = match request.configuration.get("stream") {

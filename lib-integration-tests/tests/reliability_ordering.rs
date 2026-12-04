@@ -107,7 +107,7 @@ async fn backwards_timestamps_do_not_skip_unprocessed_source_changes() -> Result
     let query_factory = lib_integration_tests::query_factory();
     let mut query = query_factory.specification_from_config(
         query_id.clone(),
-        serde_json::json!({"query": "MATCH (n:Item) RETURN n", "stream": "query/out", "outbox_capacity": 8}),
+        serde_json::json!({"query": "MATCH (n:Item) RETURN n", "stream": "query/out", "outboxCapacity": 8}),
     )?;
     let indexes = ResourceId::try_new("query-indexes")?;
     let catalog_id = ResourceId::try_new("query-catalog")?;

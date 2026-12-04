@@ -1,7 +1,10 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use std::sync::{Arc, Weak};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Weak},
+};
 
 use async_trait::async_trait;
 use drasi_lib::graph::*;
@@ -54,49 +57,28 @@ impl PluginQueryConstructor {
     }
 }
 
-fn add_execution(
-    configuration: &mut serde_json::Value,
-    execution: &QueryExecutionSettings,
-) -> anyhow::Result<()> {
-    let settings = serde_json::to_value(execution)?;
-    let settings = settings
-        .as_object()
-        .ok_or_else(|| anyhow::anyhow!("query execution settings are not an object"))?;
-    for (key, value) in settings.iter().filter(|(_, value)| !value.is_null()) {
-        // The native query plugin's keys are camelCase at every level; only
-        // the source-transaction limits have multi-word names.
-        if key == "source_transactions" {
-            configuration["sourceTransactions"] = serde_json::json!({
-                "maxChanges": value["max_changes"],
-                "maxBytes": value["max_bytes"],
-                "maxDurationMs": value["max_duration_ms"],
-            });
-        } else {
-            configuration[key] = value.clone();
-        }
-    }
-    Ok(())
-}
+/// The DrasiLib declaration (`QueryConfig`) a declared query's
+/// specification carries beside the plugin's configuration. It stays with
+/// the host; the plugin never receives it.
+const DECLARATION_FIELD: &str = "queryConfig";
 
 pub(crate) fn configuration_for_update(
     specification: &ComponentSpecification,
     volatile: Option<bool>,
     bound_edge_bootstrap: Option<bool>,
 ) -> anyhow::Result<serde_json::Value> {
-    let configuration = super::literal_configuration(specification)?;
+    let mut configuration = super::literal_configuration(specification)?;
     let values = configuration
-        .as_object()
+        .as_object_mut()
         .ok_or_else(|| anyhow::anyhow!("query configuration must be an object"))?;
-    // The factory planner can run without a live instance. An authored query's
+    let declaration = values.remove(DECLARATION_FIELD);
+    // The factory planner can run without a live instance. A declared query's
     // named seed or state-loading input still requires rebootstrap on replacement.
     // Construction independently checks that the actual bindings support the plan.
     let edge_bootstrap = match bound_edge_bootstrap {
         Some(bound) => bound,
-        None => values
-            .get("query_config")
-            .map(|value| {
-                serde_json::from_value::<drasi_lib::config::AssignedQueryConfig>(value.clone())
-            })
+        None => declaration
+            .map(serde_json::from_value::<drasi_lib::config::AssignedQueryConfig>)
             .transpose()?
             .is_some_and(|query| {
                 query.enable_bootstrap
@@ -107,30 +89,38 @@ pub(crate) fn configuration_for_update(
                             .any(|input| input.loads_initial_state(query.enable_bootstrap)))
             }),
     };
-    let mut configuration = serde_json::json!({
-        "query": values.get("query").ok_or_else(|| anyhow::anyhow!("query text is missing"))?,
-        "stream": values.get("stream").ok_or_else(|| anyhow::anyhow!("query stream is missing"))?,
-        "language": values.get("language").cloned().unwrap_or_else(|| serde_json::json!("cypher")),
-        "outboxCapacity": values.get("outbox_capacity").cloned().unwrap_or_else(|| serde_json::json!(1000)),
-        "recovery": values.get("recovery").cloned().unwrap_or_else(|| serde_json::json!("strict")),
-        "publication": values.get("publication").cloned().unwrap_or_else(|| serde_json::json!("atomic")),
-        "resetConfiguration": values.get("reset_configuration").cloned().unwrap_or(serde_json::json!(false)),
-        "bootstrap": edge_bootstrap
-            || specification.dependencies.get("bootstrap").is_some_and(|ids| !ids.is_empty()),
-    });
-    if let Some(volatile) = volatile {
-        configuration["volatile"] = serde_json::json!(volatile);
+    anyhow::ensure!(values.contains_key("query"), "query text is missing");
+    anyhow::ensure!(values.contains_key("stream"), "query stream is missing");
+    for (name, default) in [
+        ("language", serde_json::json!("cypher")),
+        ("outboxCapacity", serde_json::json!(1000)),
+        ("recovery", serde_json::json!("strict")),
+        ("publication", serde_json::json!("atomic")),
+        ("resetConfiguration", serde_json::json!(false)),
+    ] {
+        values.entry(name).or_insert(default);
     }
-    let execution = values
-        .get("execution")
-        .map(|value| serde_json::from_value::<QueryExecutionSettings>(value.clone()))
-        .transpose()?
-        .unwrap_or_default();
-    add_execution(&mut configuration, &execution)?;
+    values.insert(
+        "bootstrap".into(),
+        serde_json::json!(
+            edge_bootstrap
+                || specification
+                    .dependencies
+                    .get("bootstrap")
+                    .is_some_and(|ids| !ids.is_empty())
+        ),
+    );
+    if let Some(volatile) = volatile {
+        values.insert("volatile".into(), serde_json::json!(volatile));
+    }
     Ok(configuration)
 }
 
+/// Whether the two specifications keep the same host settings: the
+/// resource bindings and every field outside the plugin's own
+/// configuration (the declaration).
 fn retained_host_configuration_matches(
+    plugin_fields: &BTreeMap<Arc<str>, ConfigurationField>,
     current: &ComponentSpecification,
     proposed: &ComponentSpecification,
 ) -> bool {
@@ -138,19 +128,7 @@ fn retained_host_configuration_matches(
         specification
             .configuration
             .iter()
-            .filter(|(name, _)| {
-                !matches!(
-                    name.as_ref(),
-                    "query"
-                        | "stream"
-                        | "language"
-                        | "outbox_capacity"
-                        | "execution"
-                        | "recovery"
-                        | "publication"
-                        | "reset_configuration"
-                )
-            })
+            .filter(|(name, _)| !plugin_fields.contains_key(*name))
             .map(|(name, value)| (name.clone(), value.clone()))
             .collect::<std::collections::BTreeMap<_, _>>()
     };
@@ -294,7 +272,11 @@ impl QueryConstructor for PluginQueryConstructor {
         })?;
         anyhow::ensure!(
             plan.mode == ComponentUpdateMode::Recreate
-                || retained_host_configuration_matches(current, proposed),
+                || retained_host_configuration_matches(
+                    &factory.descriptor.configuration.fields,
+                    current,
+                    proposed
+                ),
             "retained query updates cannot change host resources, declaration or dispatch settings"
         );
         Ok(plan)
@@ -350,7 +332,11 @@ impl QueryConstructor for PluginQueryConstructor {
                     QueryRecoveryPolicy::AutoReset => "autoReset",
                 },
             });
-            add_execution(&mut configuration, &construction.execution)?;
+            if let Some(fields) = configuration.as_object_mut() {
+                fields.extend(drasi_query_common::query_execution_fields(
+                    &construction.execution,
+                )?);
+            }
             let resource =
                 crate::plugins::PluginProcessingResource::new(construction.provider.clone())
                     .with_publication(construction.options.publication);
@@ -400,11 +386,11 @@ mod tests {
         let factory = plugin.query_factory()?;
         let current = factory.specification_from_config(
             ComponentId::try_new("a6e2d3f0-21c4-4322-a751-9b76a553d83a")?,
-            serde_json::json!({"query": "MATCH (n) RETURN n", "outbox_capacity": 2}),
+            serde_json::json!({"query": "MATCH (n) RETURN n", "outboxCapacity": 2}),
         )?;
         let mut proposed = current.clone();
         proposed.configuration.insert(
-            "outbox_capacity".into(),
+            "outboxCapacity".into(),
             ConfigurationValue::Literal(serde_json::json!(4)),
         );
         assert_eq!(
@@ -414,11 +400,53 @@ mod tests {
                 data: ComponentUpdateData::Preserve,
             }
         );
+        // The declaration's snake_case form is not a query setting.
         proposed.configuration.insert(
-            "default_dispatch_capacity".into(),
-            ConfigurationValue::Literal(serde_json::json!(32)),
+            "outbox_capacity".into(),
+            ConfigurationValue::Literal(serde_json::json!(4)),
         );
         assert!(factory.plan_update(&current, &proposed).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn declared_and_direct_queries_take_the_plugins_one_configuration() -> anyhow::Result<()> {
+        let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
+        let factory = plugin.query_factory()?;
+        let id = ComponentId::try_new("0f5b1c4e-8a7d-4b0e-9f3a-2c6d1e7b9a40")?;
+        let declared = factory.specification_from_config(
+            id.clone(),
+            serde_json::json!({
+                "query": "MATCH (n:Item) RETURN n.value AS value",
+                "outboxCapacity": 4,
+                "resetConfiguration": true,
+                "inputs": [{"component": "ad36f7ff-c730-5bd6-b6ac-c37c06772842"}],
+                "sourceTransactions": {"maxChanges": 8, "maxBytes": 4096, "maxDurationMs": 1000},
+            }),
+        )?;
+        factory.validate(&declared)?;
+        let mut direct = declared.clone();
+        direct.dependencies.insert(
+            "processing".into(),
+            vec![ResourceId::try_new("processing")?],
+        );
+        factory.validate(&direct)?;
+
+        for (name, value) in [
+            ("outbox_capacity", serde_json::json!(4)),
+            ("reset_configuration", serde_json::json!(true)),
+            ("execution", serde_json::json!({"inputs": []})),
+            ("defer_build", serde_json::json!(true)),
+            ("query_config", serde_json::json!({})),
+        ] {
+            for specification in [&declared, &direct] {
+                let mut refused = specification.clone();
+                refused
+                    .configuration
+                    .insert(name.into(), ConfigurationValue::Literal(value.clone()));
+                assert!(factory.validate(&refused).is_err(), "{name} is refused");
+            }
+        }
         Ok(())
     }
 
@@ -486,9 +514,7 @@ mod tests {
             ComponentId::try_new("585170f0-3260-46db-afcd-fc33b43573b6")?,
             serde_json::json!({
                 "query": "MATCH (n:Item) RETURN n.value AS value",
-                "execution": {
-                    "inputs": [{"component": "ad36f7ff-c730-5bd6-b6ac-c37c06772842"}]
-                }
+                "inputs": [{"component": "ad36f7ff-c730-5bd6-b6ac-c37c06772842"}]
             }),
         )?;
         let mut plugins = crate::PluginRegistry::new();

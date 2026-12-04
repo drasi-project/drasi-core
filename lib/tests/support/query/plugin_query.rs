@@ -69,6 +69,14 @@ impl Bindings {
         self.configuration.insert(key.to_owned(), value);
         self
     }
+    /// Set the query's execution settings (its `joins`, `middleware`,
+    /// `inputs`, `result` and `sourceTransactions` fields).
+    pub fn execution(mut self, execution: &QueryExecutionSettings) -> Self {
+        self.configuration.extend(
+            drasi_query_common::query_execution_fields(execution).expect("execution settings"),
+        );
+        self
+    }
 }
 
 pub fn specification(
@@ -82,7 +90,7 @@ pub fn specification(
             GraphQueryLanguage::Cypher => "cypher",
             GraphQueryLanguage::Gql => "gql",
         },
-        "outbox_capacity": definition.outbox_capacity.get(),
+        "outboxCapacity": definition.outbox_capacity.get(),
         "publication": match bindings.publication {
             QueryPublicationMode::Atomic => "atomic",
             QueryPublicationMode::NonAtomic => "nonAtomic",

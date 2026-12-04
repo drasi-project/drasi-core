@@ -178,7 +178,7 @@ pub(crate) async fn graph(
             json!({
                 "query": subscriber.query,
                 "stream": stream(subscriber.name),
-                "outbox_capacity": 32,
+                "outboxCapacity": 32,
                 "recovery": subscriber.recovery,
             }),
         )?;

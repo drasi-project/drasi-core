@@ -113,7 +113,7 @@ async fn open(directory: &Path, policy: &str) -> Result<Run> {
         serde_json::json!({
             "query": "MATCH (n:Item) RETURN n.name AS name",
             "stream": "query/out",
-            "outbox_capacity": 16,
+            "outboxCapacity": 16,
             "recovery": policy,
         }),
     )?;

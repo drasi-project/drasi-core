@@ -255,8 +255,10 @@ impl Runtime {
             .desired
             .specifications
             .get(component)
-            .and_then(|spec| spec.configuration.get("query_config"))
-        {
+            .and_then(|spec| {
+                spec.configuration
+                    .get(crate::graph::QUERY_DECLARATION_FIELD)
+            }) {
             serde_json::from_value(value.clone())?
         } else if let Some(config) = publication
             .desired

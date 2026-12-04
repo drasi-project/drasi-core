@@ -179,13 +179,20 @@ fn factory_descriptor(implementation: ImplementationIdentity) -> FactoryDescript
             ("query", ConfigurationType::String, true),
             ("stream", ConfigurationType::String, true),
             ("language", ConfigurationType::String, false),
-            ("outbox_capacity", ConfigurationType::Integer, false),
+            ("outboxCapacity", ConfigurationType::Integer, false),
             ("recovery", ConfigurationType::String, false),
             ("publication", ConfigurationType::String, false),
-            ("execution", ConfigurationType::Object, false),
-            ("query_config", ConfigurationType::Object, false),
-            ("defer_build", ConfigurationType::Boolean, false),
-            ("reset_configuration", ConfigurationType::Boolean, false),
+            ("resetConfiguration", ConfigurationType::Boolean, false),
+            ("joins", ConfigurationType::Array, false),
+            ("middleware", ConfigurationType::Array, false),
+            ("inputs", ConfigurationType::Array, false),
+            ("result", ConfigurationType::Object, false),
+            ("sourceTransactions", ConfigurationType::Object, false),
+            (
+                construction::QUERY_DECLARATION_FIELD,
+                ConfigurationType::Object,
+                false,
+            ),
         ]
         .into_iter()
         .map(|(name, value_type, required)| {
@@ -193,10 +200,8 @@ fn factory_descriptor(implementation: ImplementationIdentity) -> FactoryDescript
                 Arc::from(name),
                 ConfigurationField {
                     constraint: match name {
-                        "execution" => {
-                            Some(drasi_contracts::ConfigurationConstraint::query_execution())
-                        }
-                        "query_config" => Some(
+                        "inputs" => Some(drasi_contracts::ConfigurationConstraint::query_inputs()),
+                        construction::QUERY_DECLARATION_FIELD => Some(
                             drasi_contracts::ConfigurationConstraint::assigned_query_identity(),
                         ),
                         _ => None,
@@ -371,7 +376,7 @@ impl ContinuousQueryFactory {
                     "query output stream is unavailable before configuration resolution"
                 )
             })?;
-        let outbox = match values.get("outbox_capacity") {
+        let outbox = match values.get("outboxCapacity") {
             Some(value) => value
                 .as_u64()
                 .and_then(|value| usize::try_from(value).ok())
@@ -379,11 +384,7 @@ impl ContinuousQueryFactory {
                 .ok_or_else(|| anyhow::anyhow!("invalid query output retention capacity"))?,
             None => const { NonZeroUsize::new(1000).expect("default capacity") },
         };
-        let execution: QueryExecutionSettings = values
-            .get("execution")
-            .map(|value| serde_json::from_value(value.clone()))
-            .transpose()?
-            .unwrap_or_default();
+        let execution = drasi_query_common::query_execution_settings(|name| values.get(name))?;
         let definition = ContinuousQueryDefinition {
             graph_id: graph_id.into(),
             id: spec.descriptor.id().clone(),
@@ -471,11 +472,7 @@ impl ComponentFactory for ContinuousQueryFactory {
         configuration
             .entry(Arc::from("stream"))
             .or_insert_with(|| serde_json::json!(format!("{id}/out")));
-        let _execution: QueryExecutionSettings = configuration
-            .get("execution")
-            .map(|value| serde_json::from_value(value.clone()))
-            .transpose()?
-            .unwrap_or_default();
+        drasi_query_common::query_execution_settings(|name| configuration.get(name))?;
         Ok(ComponentSpecification {
             descriptor: super::QueryAuthoring::query_descriptor(self, id)?,
             role: self.descriptor.role,
@@ -526,8 +523,8 @@ impl ComponentFactory for ContinuousQueryFactory {
             "query construction requires one index provider"
         );
         self.validate_resources(spec, declarations, resources)?;
-        if let Some(ConfigurationValue::Literal(value)) = spec.configuration.get("execution") {
-            let execution: QueryExecutionSettings = serde_json::from_value(value.clone())?;
+        {
+            let execution = literal_execution(spec)?;
             let registry = spec
                 .dependencies
                 .get("middleware")
@@ -560,10 +557,8 @@ impl ComponentFactory for ContinuousQueryFactory {
         Ok(())
     }
     fn validate(&self, spec: &ComponentSpecification) -> anyhow::Result<()> {
-        if let Some(ConfigurationValue::Literal(value)) = spec.configuration.get("execution") {
-            let execution: QueryExecutionSettings = serde_json::from_value(value.clone())?;
-            execution.validate(None)?;
-        }
+        let execution = literal_execution(spec)?;
+        execution.validate(None)?;
         let literals = spec
             .configuration
             .iter()
@@ -578,11 +573,6 @@ impl ComponentFactory for ContinuousQueryFactory {
         // `autoReset` needs a bootstrap provider: a `bootstrap` resource or a
         // connected bootstrap input, which only the graph knows; `start` checks it.
         options(&literals)?;
-        let execution: QueryExecutionSettings = literals
-            .get("execution")
-            .map(|value| serde_json::from_value(value.clone()))
-            .transpose()?
-            .unwrap_or_default();
         if execution.source_transactions.is_some()
             && options(&literals)?.publication != QueryPublicationMode::Atomic
         {
@@ -620,8 +610,7 @@ impl ComponentFactory for ContinuousQueryFactory {
                     .ok_or_else(|| anyhow::anyhow!("invalid stream"))?,
             )?;
         }
-        if let Some(ConfigurationValue::Literal(value)) = spec.configuration.get("outbox_capacity")
-        {
+        if let Some(ConfigurationValue::Literal(value)) = spec.configuration.get("outboxCapacity") {
             if value
                 .as_u64()
                 .and_then(|value| usize::try_from(value).ok())
@@ -640,6 +629,14 @@ impl ComponentFactory for ContinuousQueryFactory {
         let construction = super::QueryConstruction::prepare(context)?;
         self.constructor.create_query(construction).await
     }
+}
+
+/// The execution settings in a query specification's literal configuration.
+fn literal_execution(spec: &ComponentSpecification) -> anyhow::Result<QueryExecutionSettings> {
+    drasi_query_common::query_execution_settings(|name| match spec.configuration.get(name) {
+        Some(ConfigurationValue::Literal(value)) => Some(value),
+        _ => None,
+    })
 }
 
 /// Check that a declared service dependency binds the same instance its host holds.

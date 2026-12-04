@@ -508,7 +508,10 @@ impl Driver {
             if !publication.has_query_authoring(spec) {
                 continue;
             }
-            if !spec.configuration.contains_key("query_config") {
+            if !spec
+                .configuration
+                .contains_key(crate::graph::QUERY_DECLARATION_FIELD)
+            {
                 continue;
             }
             let Some(Ok(config)) = publication.authored_query_configuration(spec) else {

@@ -687,7 +687,9 @@ that build them from registered plugins (`query_factory`, `factory_registry`,
 A query factory is registered once, under its own kind (`drasi.query/indexed`),
 and accepts declared queries and their graph resources, including the result
 catalog, so exported query specifications reconstruct through the same factory
-registry. Registration does not choose a query default. For builder/API queries,
+registry. Declared and directly bound queries take the plugin's one camelCase
+configuration; a declared query adds its `QueryConfig` declaration
+(`queryConfig`), which the host keeps. Registration does not choose a query default. For builder/API queries,
 explicitly pass `plugin.query_factory()?` to `with_query_factory`, or register
 that selection with `register_query_factory`. Missing or ambiguous selection is
 an error, never a fallback. See the

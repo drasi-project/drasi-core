@@ -59,7 +59,7 @@ async fn main() -> anyhow::Result<()> {
             serde_json::json!({
                 "query": "MATCH (o:Order) RETURN o.name AS name",
                 "stream": query_stream.as_str(),
-                "outbox_capacity": capacity.get(),
+                "outboxCapacity": capacity.get(),
             }),
         )?;
         let indexes = ResourceId::try_new("orders-query-indexes")?;

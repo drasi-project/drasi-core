@@ -88,7 +88,9 @@ impl Runtime {
                             .get(query)
                             .is_some_and(|declaration| declaration.managed.is_some())
                         || !publication.has_query_authoring(specification)
-                        || !specification.configuration.contains_key("query_config")
+                        || !specification
+                            .configuration
+                            .contains_key(crate::graph::QUERY_DECLARATION_FIELD)
                         || publication
                             .observed
                             .components

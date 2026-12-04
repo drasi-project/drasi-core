@@ -377,7 +377,10 @@ impl Runtime {
             if factory.is_none_or(|factory| factory.query_authoring().is_none()) {
                 continue;
             }
-            let config = match spec.configuration.get("query_config") {
+            let config = match spec
+                .configuration
+                .get(crate::graph::QUERY_DECLARATION_FIELD)
+            {
                 Some(ConfigurationValue::Literal(value)) => {
                     match serde_json::from_value::<QueryConfig>(value.clone()) {
                         Ok(config) => config,

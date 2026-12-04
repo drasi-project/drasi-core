@@ -190,18 +190,20 @@ impl Runtime {
                         crate::config::QueryLanguage::Gql => "gql",
                     },
                     "stream": format!("{}/out", config.id),
-                    "outbox_capacity": config.outbox_capacity.clamp(1, 1_000_000),
-                    "query_config": config,
-                    "defer_build": true
+                    "outboxCapacity": config.outbox_capacity.clamp(1, 1_000_000),
                 });
+                deferred[crate::graph::QUERY_DECLARATION_FIELD] = serde_json::to_value(config)?;
                 // Unresolved authoring references are not execution inputs.
                 if config
                     .inputs
                     .iter()
                     .all(|input| input.component.as_id().is_some())
                 {
-                    deferred["execution"] =
-                        serde_json::to_value(QueryExecutionSettings::from_configuration(config)?)?;
+                    if let Some(fields) = deferred.as_object_mut() {
+                        fields.extend(drasi_query_common::query_execution_fields(
+                            &QueryExecutionSettings::from_configuration(config)?,
+                        )?);
+                    }
                 }
                 let specification = factory.specification_from_config(id.clone(), deferred)?;
                 anyhow::ensure!(

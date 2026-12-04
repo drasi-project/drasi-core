@@ -278,7 +278,7 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
         serde_json::json!({
             "query": "MATCH (p:Product) WHERE p.quantity < p.minimum RETURN p.sku AS sku, p.quantity AS quantity",
             "stream": "low-stock/out",
-            "outbox_capacity": 32,
+            "outboxCapacity": 32,
         }),
     )?;
     query

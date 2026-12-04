@@ -500,8 +500,8 @@ fn query(
     let mut specification = query_factory()?.specification_from_config(
         id(label),
         json!({
-            "query": text, "stream": stream(label), "outbox_capacity": 8,
-            "execution": {"joins": joins},
+            "query": text, "stream": stream(label), "outboxCapacity": 8,
+            "joins": joins,
         }),
     )?;
     specification.dependencies = BTreeMap::from([

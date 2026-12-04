@@ -809,73 +809,51 @@ impl PipelineBuilder {
                             .implementation
                             .clone(),
                         configuration_version: 1,
-                        configuration: BTreeMap::from([
+                        configuration: [
+                            ("query", config.query.clone().into()),
+                            ("stream", stream.as_str().into()),
                             (
-                                Arc::from("defer_build"),
-                                ConfigurationValue::Literal(true.into()),
+                                "language",
+                                if definition.language == GraphQueryLanguage::Gql {
+                                    "gql"
+                                } else {
+                                    "cypher"
+                                }
+                                .into(),
+                            ),
+                            ("outboxCapacity", definition.outbox_capacity.get().into()),
+                            (
+                                "recovery",
+                                if recovery == RecoveryPolicy::AutoReset {
+                                    "autoReset"
+                                } else {
+                                    "strict"
+                                }
+                                .into(),
                             ),
                             (
-                                Arc::from("query"),
-                                ConfigurationValue::Literal(config.query.clone().into()),
+                                "publication",
+                                if publication == QueryPublicationMode::Atomic {
+                                    "atomic"
+                                } else {
+                                    "nonAtomic"
+                                }
+                                .into(),
                             ),
                             (
-                                Arc::from("stream"),
-                                ConfigurationValue::Literal(stream.as_str().into()),
+                                super::construction::QUERY_DECLARATION_FIELD,
+                                serde_json::to_value(config)
+                                    .map_err(|error| invalid(error.to_string()))?,
                             ),
-                            (
-                                Arc::from("language"),
-                                ConfigurationValue::Literal(
-                                    if definition.language == GraphQueryLanguage::Gql {
-                                        "gql"
-                                    } else {
-                                        "cypher"
-                                    }
-                                    .into(),
-                                ),
-                            ),
-                            (
-                                Arc::from("outbox_capacity"),
-                                ConfigurationValue::Literal(
-                                    definition.outbox_capacity.get().into(),
-                                ),
-                            ),
-                            (
-                                Arc::from("recovery"),
-                                ConfigurationValue::Literal(
-                                    if recovery == RecoveryPolicy::AutoReset {
-                                        "autoReset"
-                                    } else {
-                                        "strict"
-                                    }
-                                    .into(),
-                                ),
-                            ),
-                            (
-                                Arc::from("publication"),
-                                ConfigurationValue::Literal(
-                                    if publication == QueryPublicationMode::Atomic {
-                                        "atomic"
-                                    } else {
-                                        "nonAtomic"
-                                    }
-                                    .into(),
-                                ),
-                            ),
-                            (
-                                Arc::from("execution"),
-                                ConfigurationValue::Literal(
-                                    serde_json::to_value(execution)
-                                        .map_err(|error| invalid(error.to_string()))?,
-                                ),
-                            ),
-                            (
-                                Arc::from("query_config"),
-                                ConfigurationValue::Literal(
-                                    serde_json::to_value(config)
-                                        .map_err(|error| invalid(error.to_string()))?,
-                                ),
-                            ),
-                        ]),
+                        ]
+                        .into_iter()
+                        .map(|(name, value)| (name.to_owned(), value))
+                        .chain(
+                            drasi_query_common::query_execution_fields(&execution)
+                                .map_err(|error| invalid(error.to_string()))?,
+                        )
+                        .map(|(name, value)| (Arc::from(name), ConfigurationValue::Literal(value)))
+                        .collect(),
                         dependencies: [
                             (Arc::from("indexes"), vec![indexes_id]),
                             (Arc::from("scheduling"), vec![scheduling_id]),

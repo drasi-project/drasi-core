@@ -218,10 +218,7 @@ fn bindings(
     plugin_query::Bindings::default()
         .factory(factory)
         .provider(provider)
-        .set(
-            "execution",
-            serde_json::to_value(settings).expect("execution settings"),
-        )
+        .execution(settings)
 }
 
 struct Feed {

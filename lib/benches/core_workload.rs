@@ -587,19 +587,15 @@ async fn run_plugins(options: &Options) -> Result<Value> {
         let id = format!("query-{index}");
         let reaction = format!("reaction-{index}");
         let stream = StreamId::try_new(format!("{id}/out"))?;
-        // The graph connects the query's input itself, so only the joins are
-        // execution settings here.
-        let execution = QueryExecutionSettings {
-            joins: options.joins(),
-            ..Default::default()
-        };
         let mut query = factory.specification_from_config(
             query_component_id(index),
             json!({
                 "query": options.query(),
                 "stream": stream.as_str(),
-                "outbox_capacity": options.window,
-                "execution": execution,
+                "outboxCapacity": options.window,
+                // The graph connects the query's input itself, so only the
+                // joins are execution settings here.
+                "joins": options.joins(),
             }),
         )?;
         let indexes = ResourceId::try_new(format!("{id}-indexes"))?;

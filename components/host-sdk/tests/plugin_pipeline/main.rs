@@ -496,7 +496,7 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
         id("query"),
         json!({
             "query": "MATCH (n:Counter) RETURN n.value AS value",
-            "language": "cypher", "stream": "query/out", "outbox_capacity": 16,
+            "language": "cypher", "stream": "query/out", "outboxCapacity": 16,
         }),
     )?;
     query_spec

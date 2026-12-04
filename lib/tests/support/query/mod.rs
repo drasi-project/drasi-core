@@ -71,7 +71,7 @@ pub fn query_specification(
                     drasi_lib::graph::GraphQueryLanguage::Cypher => "cypher",
                     drasi_lib::graph::GraphQueryLanguage::Gql => "gql",
                 },
-                "outbox_capacity": definition.outbox_capacity.get(),
+                "outboxCapacity": definition.outbox_capacity.get(),
                 "publication": match publication {
                     QueryPublicationMode::Atomic => "atomic",
                     QueryPublicationMode::NonAtomic => "nonAtomic",

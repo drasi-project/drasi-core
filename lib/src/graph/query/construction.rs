@@ -8,6 +8,12 @@ use crate::graph::*;
 use drasi_core::{graph::IndexProvider, middleware::MiddlewareTypeRegistry};
 use drasi_query_common::QueryExecutionSettingsExt;
 
+/// The field of a declared query's specification that holds its DrasiLib
+/// declaration (`QueryConfig`), beside the query plugin's configuration. The
+/// host keeps it for inspection, updates and recovery; the plugin never
+/// receives it.
+pub const QUERY_DECLARATION_FIELD: &str = "queryConfig";
+
 #[derive(Debug, thiserror::Error)]
 #[error("Query creation requires an explicitly registered query factory; use with_query_factory on DrasiLibBuilder or query_factory on PipelineBuilder")]
 pub struct QueryFactoryNotRegistered;
@@ -51,6 +57,8 @@ pub struct QueryConstruction {
     pub configuration: Option<QueryConfig>,
     pub default_dispatch_capacity: usize,
     pub reset_configuration: bool,
+    /// Whether the query builds when it starts rather than when it is
+    /// constructed: a declared query (one that carries its declaration) does.
     pub defer_build: bool,
     /// Whether the query bootstraps over graph edges instead of a resource:
     /// an edge connects a bootstrap producer to it, or a graph-authored query
@@ -137,7 +145,7 @@ impl QueryConstruction {
             .get("stream")
             .and_then(serde_json::Value::as_str)
             .ok_or_else(|| ComponentCreationError::terminal(anyhow::anyhow!("missing stream")))?;
-        let capacity = match config.get("outbox_capacity") {
+        let capacity = match config.get("outboxCapacity") {
             None => 1000,
             Some(value) => value.as_u64().ok_or_else(|| {
                 ComponentCreationError::terminal(anyhow::anyhow!("invalid outbox capacity"))
@@ -158,12 +166,8 @@ impl QueryConstruction {
             output_stream: StreamId::try_new(stream).map_err(ComponentCreationError::terminal)?,
             outbox_capacity: capacity,
         };
-        let execution = config
-            .get("execution")
-            .map(|value| serde_json::from_value(value.clone()))
-            .transpose()
-            .map_err(ComponentCreationError::terminal)?
-            .unwrap_or_default();
+        let execution = drasi_query_common::query_execution_settings(|name| config.get(name))
+            .map_err(ComponentCreationError::terminal)?;
         let middleware = optional::<QueryMiddlewareResource>(&context, "middleware")?
             .map(|resource| resource.0.clone());
         let declaration = optional::<crate::graph::query::configuration::QueryDeclaration>(
@@ -180,10 +184,15 @@ impl QueryConstruction {
             .map(|catalog| catalog.transport_sequence(&definition.output_stream))
             .transpose()
             .map_err(ComponentCreationError::terminal)?;
+        let configuration: Option<QueryConfig> = config
+            .get(QUERY_DECLARATION_FIELD)
+            .map(|config| serde_json::from_value(config.clone()))
+            .transpose()
+            .map_err(ComponentCreationError::terminal)?;
         Ok(Self {
             description,
             edge_bootstrap: !context.bootstrap_producers().is_empty()
-                || (!config.contains_key("query_config") && !context.has_data_inputs()),
+                || (configuration.is_none() && !context.has_data_inputs()),
             instance_id: context.instance_id.clone(),
             generation: context.generation,
             replacement: context.is_replacement(),
@@ -201,18 +210,12 @@ impl QueryConstruction {
             catalog,
             transport_sequence,
             scheduling: optional::<QuerySchedulingResource>(&context, "scheduling")?,
-            configuration: config
-                .get("query_config")
-                .map(|config| serde_json::from_value(config.clone()))
-                .transpose()
-                .map_err(ComponentCreationError::terminal)?,
+            // A declared query builds when it starts, once its inputs are wired.
+            defer_build: configuration.is_some(),
+            configuration,
             default_dispatch_capacity,
             reset_configuration: config
-                .get("reset_configuration")
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(false),
-            defer_build: config
-                .get("defer_build")
+                .get("resetConfiguration")
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false),
             declaration,

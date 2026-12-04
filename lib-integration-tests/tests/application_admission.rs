@@ -562,7 +562,7 @@ async fn query_contract() -> Result<()> {
         serde_json::json!({
             "query": "MATCH (n:Item) RETURN count(n) AS count",
             "stream": "query/out",
-            "outbox_capacity": 16,
+            "outboxCapacity": 16,
         }),
     )?;
     let indexes = ResourceId::try_new("query-indexes")?;
@@ -888,7 +888,7 @@ fn reaction_graph(
         serde_json::json!({
             "query": "MATCH (n:Item) RETURN count(n) AS count",
             "stream": "query/out",
-            "outbox_capacity": 16,
+            "outboxCapacity": 16,
         }),
     )?;
     let indexes = ResourceId::try_new("query-indexes")?;

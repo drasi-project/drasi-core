@@ -435,18 +435,19 @@ fn subscribe(
     let mut configuration = json!({
         "query": "MATCH (n:person) RETURN n.id AS id, n.name AS name",
         "stream": format!("{label}/out"),
-        "outbox_capacity": 1,
+        "outboxCapacity": 1,
         "recovery": match spec.recovery {
             QueryRecoveryPolicy::Strict => "strict",
             QueryRecoveryPolicy::AutoReset => "autoReset",
         },
     });
     if output == Output::Transactions {
-        configuration["execution"] =
-            serde_json::to_value(drasi_plugin_sdk::contracts::QueryExecutionSettings {
-                source_transactions: Some(limits(64)),
-                ..Default::default()
-            })?;
+        let limits = limits(64);
+        configuration["sourceTransactions"] = json!({
+            "maxChanges": limits.max_changes,
+            "maxBytes": limits.max_bytes,
+            "maxDurationMs": limits.max_duration_ms,
+        });
     }
     let mut query = query_factory()?.specification_from_config(spec.query(), configuration)?;
     query.dependencies = BTreeMap::from([

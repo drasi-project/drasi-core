@@ -372,10 +372,10 @@ impl ContinuousQueryTransformer {
         }
         let configuration = self.api_configuration()?;
         let hash = self.definition.configuration_hash(&self.execution)?;
-        catalog.configure_delivery(
-            &configuration,
+        catalog.configure_delivery(&configuration, self.default_dispatch_capacity)?;
+        catalog.configure_metrics(
+            &configuration.id,
             self.metrics.clone().expect("query metrics"),
-            self.default_dispatch_capacity,
         )?;
         self.delivery_sequence = catalog.transport_sequence(&self.definition.output_stream)?;
         if let Some(metrics) = catalog.configured_metrics(&self.definition.id)? {
@@ -1420,8 +1420,7 @@ impl Component for ContinuousQueryTransformer {
                 GraphQueryLanguage::Gql => "gql",
             },
             "stream": self.definition.output_stream,
-            "outbox_capacity": self.definition.outbox_capacity,
-            "execution": self.execution,
+            "outboxCapacity": self.definition.outbox_capacity,
             "recovery": match self.options.recovery {
                 QueryRecoveryPolicy::Strict => "strict",
                 QueryRecoveryPolicy::AutoReset => "autoReset",
@@ -1431,8 +1430,12 @@ impl Component for ContinuousQueryTransformer {
                 QueryPublicationMode::NonAtomic => "nonAtomic",
             },
         });
+        if let Some(fields) = configuration.as_object_mut() {
+            fields.extend(drasi_query_common::query_execution_fields(&self.execution)?);
+        }
         if let Some(config) = &self.api_configuration {
-            configuration["query_config"] = serde_json::to_value(config)?;
+            configuration[super::construction::QUERY_DECLARATION_FIELD] =
+                serde_json::to_value(config)?;
         }
         Ok(configuration)
     }

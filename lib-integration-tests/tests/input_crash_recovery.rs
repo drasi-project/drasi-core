@@ -518,7 +518,7 @@ async fn fixture(
         json!({
             "query": "MATCH (n:Item) RETURN n.id AS id, n.value AS value",
             "stream": "query/out",
-            "outbox_capacity": TOTAL + 4,
+            "outboxCapacity": TOTAL + 4,
         }),
     )?;
     let query_indexes = ResourceId::try_new("query-indexes")?;

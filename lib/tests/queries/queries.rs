@@ -522,7 +522,7 @@ async fn an_exhausted_plugin_query_is_updated_in_place() {
             panic!("factory query");
         };
         specification.configuration.insert(
-            Arc::from("outbox_capacity"),
+            Arc::from("outboxCapacity"),
             ConfigurationValue::Literal(serde_json::json!(16)),
         );
         let generation = control.observed().components[&id("query")].generation;
@@ -1383,10 +1383,7 @@ fn labelled_room_total(label: Option<&str>) -> (ContinuousQueryDefinition, plugi
     };
     (
         definition,
-        plugin_query::Bindings::default().set(
-            "execution",
-            serde_json::to_value(execution).expect("execution settings"),
-        ),
+        plugin_query::Bindings::default().execution(&execution),
     )
 }
 

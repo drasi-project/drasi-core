@@ -609,14 +609,16 @@ fn branch(
     let mut configuration = json!({
         "query": QUERY,
         "stream": format!("{label}/out"),
-        "outbox_capacity": 32,
+        "outboxCapacity": 32,
         "recovery": subscriber.recovery,
     });
     if subscriber.kind == Kind::Durable {
-        configuration["execution"] = serde_json::to_value(QueryExecutionSettings {
-            source_transactions: Some(settings(&layout.database()).transactions),
-            ..Default::default()
-        })?;
+        let limits = settings(&layout.database()).transactions;
+        configuration["sourceTransactions"] = json!({
+            "maxChanges": limits.max_changes,
+            "maxBytes": limits.max_bytes,
+            "maxDurationMs": limits.max_duration_ms,
+        });
     }
     let mut query = factory.specification_from_config(label_id(label), configuration)?;
     query.dependencies = BTreeMap::from([

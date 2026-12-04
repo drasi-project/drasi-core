@@ -1252,13 +1252,8 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
         id("query"),
         json!({
             "query":"MATCH (n:items) RETURN n.id AS id, n.value AS value",
-            "stream":"query/out","outbox_capacity":32,
-            "execution":QueryExecutionSettings {
-                source_transactions: Some(serde_json::from_value(json!({
-                    "max_changes":64,"max_bytes":1048576,"max_duration_ms":10000
-                }))?),
-                ..Default::default()
-            },
+            "stream":"query/out","outboxCapacity":32,
+            "sourceTransactions":{"maxChanges":64,"maxBytes":1048576,"maxDurationMs":10000},
             // A partial initialization needs a reset; `strict` reports it
             // to the operator, `autoReset` re-initializes by itself.
             "recovery":"autoReset",

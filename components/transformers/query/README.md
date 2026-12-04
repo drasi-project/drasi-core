@@ -68,11 +68,12 @@ one returns `QueryFactoryNotRegistered`. An existing instance can register its
 factory once with `register_query_factory`. Explicit computation pipelines use
 `query_factory`; `DrasiLib::pipeline()` inherits the instance's choice.
 A declared query's specification names `drasi.query/indexed` and carries the
-declaration (`query`, `stream`, `outbox_capacity`, `execution`, ...); the
-Host SDK side of the factory translates it into the plugin configuration
-below and binds the query's graph resources. A component created directly with
-host-owned processing (`create_component_with_processing`) uses the plugin
-configuration itself.
+plugin configuration below, which DrasiLib produces from the `QueryConfig`
+declaration, plus the declaration itself (`queryConfig`), which stays with the
+host. Its bound graph resources decide `bootstrap` and `volatile`; the Host
+SDK side of the factory binds those resources. A component created directly
+with host-owned processing (`create_component_with_processing`) uses the same
+configuration, without `queryConfig`.
 
 `PluginLibrary::register_factories` and
 `PluginRegistry::factory_registry` register the factory once, under that

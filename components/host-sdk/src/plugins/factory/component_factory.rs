@@ -3,12 +3,15 @@
 
 //! The graph ComponentFactory implementation of a plugin factory.
 //!
-//! A query factory accepts two specifications under its one kind: a
-//! transformer bound to host-owned processing (`processing`), which the
-//! plugin's own configuration describes, and a declared query (`QueryConfig`)
-//! with its graph resources, including the result catalog, which its
-//! declared-query face ([`PluginComponentFactory::bind_query_authoring`])
-//! translates. A specification's `processing` binding selects the form.
+//! A query factory's one kind takes the plugin's one configuration, bound in
+//! one of two ways: to host-owned processing (`processing`), or as a declared
+//! query (`QueryConfig`) to its graph resources, including the result
+//! catalog, through its declared-query face
+//! ([`PluginComponentFactory::bind_query_authoring`]). A declared query's
+//! bound resources decide its `bootstrap` and `volatile` settings, and its
+//! specification also carries its declaration
+//! ([`drasi_lib::graph::QUERY_DECLARATION_FIELD`]), which the plugin never
+//! receives. A specification's `processing` binding selects the binding.
 
 use super::*;
 
@@ -131,8 +134,14 @@ impl ComponentFactory for PluginComponentFactory {
             for name in specification.configuration.keys() {
                 anyhow::ensure!(
                     fields.contains_key(name),
-                    "unknown declared-query field '{name}'; a query bound to host processing \
-                     ('processing') uses the plugin's own fields"
+                    "{}",
+                    if self.descriptor.configuration.fields.contains_key(name) {
+                        format!(
+                            "a declared query does not set '{name}'; its bound resources decide it"
+                        )
+                    } else {
+                        format!("unknown query configuration field '{name}'")
+                    }
                 );
             }
             for (name, field) in fields {

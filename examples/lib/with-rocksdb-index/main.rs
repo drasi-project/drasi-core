@@ -244,7 +244,7 @@ fn components(
                       RETURN sp.symbol AS symbol, sp.price AS price, \
                              sp.previous_close AS previous_close, sp.volume AS volume",
             "stream": QUERY_STREAM,
-            "outbox_capacity": 1000,
+            "outboxCapacity": 1000,
         }),
     )?;
 

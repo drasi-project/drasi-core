@@ -31,7 +31,7 @@ fn output_alias_schema_matches_typed_bindings() {
 
 #[test]
 fn execution_inputs_have_no_name_selection_path() {
-    let constraint = ConfigurationConstraint::query_execution();
+    let constraint = ConfigurationConstraint::query_inputs();
     for inputs in [
         json!([]),
         json!([{"component": COMPONENT}]),
@@ -45,7 +45,7 @@ fn execution_inputs_have_no_name_selection_path() {
     ] {
         let value = json!({"inputs": inputs});
         assert_eq!(
-            constraint.accepts(&value),
+            constraint.accepts(&inputs),
             serde_json::from_value::<QueryExecutionSettings>(value.clone()).is_ok(),
             "{value}"
         );

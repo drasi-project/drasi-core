@@ -1306,7 +1306,7 @@ async fn invalid_query_addition_retains_the_original_declared_configuration() {
     assert_eq!(
         snapshot.desired.specifications[handle.id()]
             .configuration
-            .get("query_config"),
+            .get(crate::graph::QUERY_DECLARATION_FIELD),
         Some(&ConfigurationValue::Literal(
             serde_json::to_value(invalid.with_assigned_id(handle.id().clone())).unwrap()
         )),

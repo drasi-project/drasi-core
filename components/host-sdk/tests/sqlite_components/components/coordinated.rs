@@ -410,8 +410,8 @@ async fn graph_with_options(
         )?;
         let mut query = query_factory.specification_from_config(id(name), json!({
             "query":"MATCH (n:items) RETURN n.id AS id,n.value AS value",
-            "stream":format!("{name}/out"), "outbox_capacity":32,
-            "execution":QueryExecutionSettings { source_transactions: Some(settings.transactions), ..Default::default() },
+            "stream":format!("{name}/out"), "outboxCapacity":32,
+            "sourceTransactions":{"maxChanges":settings.transactions.max_changes,"maxBytes":settings.transactions.max_bytes,"maxDurationMs":settings.transactions.max_duration_ms},
             "recovery":match options.recovery { QueryRecoveryPolicy::Strict => "strict", QueryRecoveryPolicy::AutoReset => "autoReset" },
         }))?;
         query.dependencies = BTreeMap::from([

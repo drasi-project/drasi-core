@@ -158,17 +158,6 @@ impl ConfigurationConstraint {
             .expect("constant snapshot input schema")
     }
 
-    // INVARIANT: constant query execution identity schema
-    #[allow(clippy::expect_used)]
-    /// Returns the identity constraints inside the shared execution settings object.
-    pub fn query_execution() -> Self {
-        Self::try_new(json!({
-            "type": "object",
-            "properties": {"inputs": Self::query_inputs().schema()},
-        }))
-        .expect("constant query execution identity schema")
-    }
-
     // INVARIANT: constant assigned query identity schema
     #[allow(clippy::expect_used)]
     /// Returns the constraint of assigned query identity: ordinary query metadata

@@ -1242,8 +1242,8 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
             ComponentId::try_new(RESULT_QUERY_ID)?,
             json!({
                 "query": "MATCH (r:Room) RETURN r.value AS value", "stream": "q/out",
-                "outbox_capacity": 32,
-                "execution": {"inputs": [{"component": NETWORK_SOURCE_ID, "port": "out"}]},
+                "outboxCapacity": 32,
+                "inputs": [{"component": NETWORK_SOURCE_ID, "port": "out"}],
             }),
         )?;
         spec.dependencies

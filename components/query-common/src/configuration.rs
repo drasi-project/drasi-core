@@ -39,6 +39,85 @@ pub fn validate_middleware_configs<'a>(
     Ok(names)
 }
 
+/// The query configuration fields that hold its execution settings: the
+/// camelCase form of [`QueryExecutionSettings`], at the top level of the
+/// query's configuration.
+pub const QUERY_EXECUTION_FIELDS: [&str; 5] = [
+    "joins",
+    "middleware",
+    "inputs",
+    "result",
+    "sourceTransactions",
+];
+
+/// `sourceTransactions`: the camelCase form of
+/// [`drasi_contracts::SourceTransactionLimits`].
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SourceTransactionFields {
+    max_changes: std::num::NonZeroUsize,
+    max_bytes: std::num::NonZeroUsize,
+    max_duration_ms: std::num::NonZeroU64,
+}
+
+/// Reads a query configuration's execution settings
+/// ([`QUERY_EXECUTION_FIELDS`]); `field` returns a configuration field.
+pub fn query_execution_settings<'a>(
+    field: impl Fn(&str) -> Option<&'a serde_json::Value>,
+) -> anyhow::Result<QueryExecutionSettings> {
+    let mut execution: QueryExecutionSettings = serde_json::from_value(serde_json::Value::Object(
+        ["joins", "middleware", "inputs", "result"]
+            .into_iter()
+            .filter_map(|name| field(name).map(|value| (name.to_owned(), value.clone())))
+            .collect(),
+    ))
+    .map_err(|error| anyhow::anyhow!("invalid query execution settings: {error}"))?;
+    execution.source_transactions = field("sourceTransactions")
+        .map(|value| serde_json::from_value::<SourceTransactionFields>(value.clone()))
+        .transpose()
+        .map_err(|error| anyhow::anyhow!("invalid sourceTransactions: {error}"))?
+        .map(|limits| drasi_contracts::SourceTransactionLimits {
+            max_changes: limits.max_changes,
+            max_bytes: limits.max_bytes,
+            max_duration_ms: limits.max_duration_ms,
+        });
+    Ok(execution)
+}
+
+/// Writes `execution` as query configuration fields
+/// ([`QUERY_EXECUTION_FIELDS`]), omitting empty and unset ones.
+pub fn query_execution_fields(
+    execution: &QueryExecutionSettings,
+) -> anyhow::Result<serde_json::Map<String, serde_json::Value>> {
+    let mut fields = serde_json::Map::new();
+    if !execution.joins.is_empty() {
+        fields.insert("joins".into(), serde_json::to_value(&execution.joins)?);
+    }
+    if !execution.middleware.is_empty() {
+        fields.insert(
+            "middleware".into(),
+            serde_json::to_value(&execution.middleware)?,
+        );
+    }
+    if !execution.inputs.is_empty() {
+        fields.insert("inputs".into(), serde_json::to_value(&execution.inputs)?);
+    }
+    if !execution.result.is_default() {
+        fields.insert("result".into(), serde_json::to_value(&execution.result)?);
+    }
+    if let Some(limits) = execution.source_transactions {
+        fields.insert(
+            "sourceTransactions".into(),
+            serde_json::to_value(SourceTransactionFields {
+                max_changes: limits.max_changes,
+                max_bytes: limits.max_bytes,
+                max_duration_ms: limits.max_duration_ms,
+            })?,
+        );
+    }
+    Ok(fields)
+}
+
 pub trait QueryExecutionSettingsExt {
     fn validate(&self, registry: Option<&MiddlewareTypeRegistry>) -> anyhow::Result<()>;
     fn configure(

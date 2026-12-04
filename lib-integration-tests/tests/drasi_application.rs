@@ -86,7 +86,7 @@ async fn scenario() -> Result<()> {
         json!({
             "query": "MATCH (n:Person) RETURN n.name AS name",
             "stream": query_stream.as_str(),
-            "outbox_capacity": 16,
+            "outboxCapacity": 16,
         }),
     )?;
     let indexes = ResourceId::try_new("query-indexes")?;

@@ -432,7 +432,7 @@ async fn graph() -> anyhow::Result<()> {
     let query_factory = query_factory()?;
     let mut query = query_factory.specification_from_config(
         named_component_id("low-stock"),
-        serde_json::json!({"query": LOW_STOCK, "stream": "low-stock/out", "outbox_capacity": 128}),
+        serde_json::json!({"query": LOW_STOCK, "stream": "low-stock/out", "outboxCapacity": 128}),
     )?;
     let indexes = ResourceId::try_new("low-stock-indexes")?;
     query
