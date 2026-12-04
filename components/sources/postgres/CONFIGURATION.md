@@ -35,14 +35,14 @@ credentials (username and password or token), which then replace `user` and
 |---|---|---|---|---|
 | `stream` | string | required | Output stream identifier on every change. | unsupported |
 | `coordinatedSnapshot` | boolean | `false` | Start from a snapshot taken by the paired coordinated provider: the first one creates and hands over the managed main slot, later subscribers' snapshots use temporary slots while the source streams. The source then declares and requires its coordination protocol, and its coordinator opens the provider (which takes no configuration) from this source's settings; the provider also catches a returning subscriber up from a temporary copy of the main slot. A persistent subscriber must bootstrap through the source (the provider on the source's `bootstrap` input), or the graph refuses it at binding. Requires managed slot ownership and no `startLsn`; `drasi.postgres/changes` also requires `persistent`. Without it the source starts on its own slot and still declares catch-up, without requiring its provider: a persistent subscriber bootstraps through the same provider node, which starts it with the live stream (no snapshot) and catches it up from a temporary copy of the source's slot when it returns. | unsupported |
-| `persistent` | boolean | `false` | Rows only. Committed rows survive a process restart: the source declares that its progress resource must be durable, and the graph refuses a volatile binding. | unsupported |
+| `persistent` | boolean | `false` | `drasi.postgres/changes` only. Committed changes survive a process restart: the source declares that its progress resource must be durable, and the graph refuses a volatile binding. | unsupported |
 
 The source's progress is its own port view, which the graph keeps from the
 progress its subscribers save: it resumes after the oldest position its running
 subscribers saved, numbers its changes above the view's reserved floor, and
 serves any number of subscribers. The optional `source_progress` binding names the
 IndexBackend resource that keeps the view across a crash. The transactions
-factory and persistent or coordinated rows declare a durable requirement on
+factory and persistent or coordinated `drasi.postgres/changes` sources declare a durable requirement on
 it: bind storage that declares durability (persistent indexes); volatile or
 undeclared storage is refused at binding, before the source starts, as an
 `Incompatible` failure on the source node. Without the binding the view lasts
@@ -129,9 +129,9 @@ SELECT pg_create_logical_replication_slot('drasi_orders', 'pgoutput');
 | PostgreSQL 13 or later (15 or later for coordinated snapshots) | `wal_status`, `max_slot_wal_keep_size`; snapshot export rules. Older servers are refused with an `Unsupported` error. |
 | `wal_level = logical` | Logical decoding. |
 | `max_replication_slots` and `max_wal_senders` with headroom | One slot and one sender per source, plus one slot and session per running snapshot. |
-| A publication: `CREATE PUBLICATION drasi_orders FOR TABLE orders, order_lines WITH (publish = 'insert, update, delete');` | TRUNCATE is refused (decision D-9): it cannot be represented as row changes. A TRUNCATE of a selected table after `ALTER PUBLICATION` adds it fails the source with `Unsupported`. |
-| A primary key, or a `tableKeys` entry whose columns the replica identity carries (`REPLICA IDENTITY FULL` or a `USING INDEX` identity) | Stable element identity. Tables without a usable key are rejected (decision D-10). |
-| `max_slot_wal_keep_size = -1` (recommended) | A finite value is allowed (decision D-8); the source logs a warning, and if the slot falls behind and is invalidated (`wal_status = lost`) it fails with `PositionUnavailable`. |
+| A publication: `CREATE PUBLICATION drasi_orders FOR TABLE orders, order_lines WITH (publish = 'insert, update, delete');` | TRUNCATE is refused: it cannot be represented as row changes. A TRUNCATE of a selected table after `ALTER PUBLICATION` adds it fails the source with `Unsupported`. |
+| A primary key, or a `tableKeys` entry whose columns the replica identity carries (`REPLICA IDENTITY FULL` or a `USING INDEX` identity) | Stable element identity. Tables without a usable key are rejected. |
+| `max_slot_wal_keep_size = -1` (recommended) | A finite value is allowed; the source logs a warning, and if the slot falls behind and is invalidated (`wal_status = lost`) it fails with `PositionUnavailable`. |
 | `wal_sender_timeout` above `feedbackIntervalMs` | Keeps idle and paused sessions alive. |
 
 Monitor `pg_replication_slots` (`active`, `wal_status`, `safe_wal_size`, and
@@ -159,7 +159,7 @@ Removal without erase keeps every slot. Removal with erase (dispose with
 `StateIntent::Erase`) drops all managed slots of this source and is safe to
 repeat. It authenticates with the activation credentials the host supplies to
 the erasing dispose (or the configured `user` and `password`), so a source
-removed after a process restart without starting can still drop its slots; it fails with `SlotActive` while another session uses one of them, so
+removed after a process restart without starting can still drop its slots; it fails with `SourceFailure::StateInUse` while another session uses one of them, so
 stop every user first. External slots are never dropped; remove them yourself
 when no longer needed, or they retain WAL indefinitely.
 
@@ -167,11 +167,11 @@ when no longer needed, or they retain WAL indefinitely.
 
 | Error | Meaning | Action |
 |---|---|---|
-| `SchemaChanged` | A selected table's key columns, key column types or replica identity, the publication's operations or row filters, the slot, or the table set (for an all-tables publication) changed. Adding, dropping or retyping a **non-key** column is not a schema change (decision D-7). | Remove the source with erase and add it again. |
+| `SchemaChanged` | A selected table's key columns, key column types or replica identity, the publication's operations or row filters, the slot, or the table set (for an all-tables publication) changed. Adding, dropping or retyping a **non-key** column is not a schema change. | Remove the source with erase and add it again. |
 | `PositionUnavailable` | The slot is missing, invalidated, or no longer retains the committed cursor. | Remove with erase and re-add (a new snapshot), or restore the slot. |
 | `Unsupported` | Server older than 13, publication missing or publishing TRUNCATE, a slot that is not a persistent `pgoutput` slot, or a runtime TRUNCATE of a selected table. | Fix the server or publication; after a TRUNCATE, remove with erase and re-add. |
 | `SourceTransactionError::Limit` | Whole-transaction outputs: a commit exceeds `maxTransactionChanges` or `maxTransactionBytes`. | Raise the limit and restart; the commit replays whole. |
-| `SlotActive` | Erase found an owned slot in use. | Stop the other session; retry. |
+| `SourceFailure::StateInUse` | Erase found an owned slot in use. | Stop the other session; retry. |
 
 Transport failures (connection reset, timeouts, server shutdown and
 connection SQLSTATEs, and a host name that does not resolve) reconnect within

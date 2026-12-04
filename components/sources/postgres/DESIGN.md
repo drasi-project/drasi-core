@@ -41,7 +41,7 @@ oldest position the source's running subscribers committed, never plugin-queue
 acceptance or the read position. A stopped subscriber does not hold it. The
 worker sends standby status every `feedbackIntervalMs`, on server request, and
 whenever the view changes; a view below the feedback already sent keeps it
-there. At start the transport and row logical numbering begin above the view's
+there. At start the transport and change logical numbering begin above the view's
 reserved floor, and a coordinated source waits for the first completed
 snapshot.
 
@@ -66,7 +66,7 @@ The slot's confirmed position records the release:
 
 - **Transactions:** the cursor is the commit LSN plus the source binding.
   Logical sequence is the commit LSN.
-- **Rows:** each row carries its commit LSN, offset and count within the
+- **Changes:** each change carries its commit LSN, offset and count within the
   commit, the previous complete commit and a stable logical sequence. Replay
   after a partial transaction emits only the unhandled suffix; feedback never
   crosses a transaction until all its rows are handled. A commit is buffered
@@ -74,10 +74,10 @@ The slot's confirmed position records the release:
   one streams its rows as they decode, with an unknown count (`count` 0),
   and its commit emits a progress record that completes it. A crash in the
   middle resumes after the last committed row, whatever the limits are then.
-  Rows declare an ordering rule (`position_policy`) over these positions:
+  Change outputs declare an ordering rule (`position_policy`) over these positions:
   WAL coverage, never logical counters, and only within one source binding.
   DrasiLib gives it to each subscriber when its edge is installed, and each
-  edge drops rows at or before the last position it delivered, so a re-read
+  edge drops changes at or before the last position it delivered, so a re-read
   reaches no subscriber twice.
 
 ### Several subscribers
@@ -118,7 +118,7 @@ kinds.
   handled it, so it is sent; only its binding, and a number no higher than
   any the source sent, are checked.
 - **Re-reads.** A reconnect resumes from the view's oldest position and keeps
-  the logical numbering: a row sent again is numbered above everything sent
+  the logical numbering: a change sent again is numbered above everything sent
   before, and every edge drops what it already delivered. A slot that
   already confirmed beyond a partial position's previous commit can still
   resume it, as long as it has not passed that position's own commit.
@@ -157,8 +157,8 @@ identity, row filters, the source and the stream (format version 2). Every
 committed cursor carries it; a cursor whose binding no longer matches is a
 `SchemaChanged` failure.
 
-Decision D-7 narrowed the binding to key columns: adding, dropping or retyping
-a non-key column does not invalidate cursors, and the decoder follows
+Of a table's columns, the binding covers only the key columns: adding,
+dropping or retyping a non-key column does not invalidate cursors, and the decoder follows
 pgoutput's relation messages. Key, replica-identity, publication and slot
 changes do invalidate them. A table joining an all-tables publication
 (`tables` empty) is a `SchemaChanged` failure at runtime; with explicit
@@ -190,10 +190,9 @@ derive the same names.
   checkpoint is `PositionUnavailable`.
 - A coordinated provider records its slot in the committed cursor; the source
   streams only from a slot whose name it owns.
-- External slots are never created or dropped (decision PG-02 replaced
-  text-matched adoption).
+- External slots are never created or dropped.
 - Erasing disposal lists slots with the prefix, refuses if any is active
-  (`SlotActive`), and drops each with `DROP_REPLICATION_SLOT`, treating
+  (`SourceFailure::StateInUse`), and drops each with `DROP_REPLICATION_SLOT`, treating
   SQLSTATE 42704 (already gone) as success. It is idempotent and safe to retry.
 
 ## Worker
@@ -228,7 +227,7 @@ reopening nothing while paused. A reconnect revalidates
 retention and the binding, then resumes at the committed cursor:
 
 - transactions resume at the committed commit LSN;
-- rows rewind to the port view's confirmed row cursor.
+- changes rewind to the port view's confirmed change cursor.
 
 Output after the cursor is replayed, exactly as after a restart; each edge
 drops what it already delivered. Permanent failures (`SourceFailure`,
@@ -242,7 +241,7 @@ headless Kubernetes Service returns NXDOMAIN for a while.
 |---|---|
 | `initialize` | Nothing: construction validated the resolved configuration. No I/O. |
 | `start` | Takes activation credentials if supplied, connects, ensures the slot, validates retention and the binding, checks the cursor is still retained, and starts streaming, all within the smaller of `ioTimeoutMs` and the host deadline, and abandoned on cancellation. After a failed start the source requires a stop before it starts again. |
-| `pause` | Asks the worker to stop at the next transaction boundary: an open commit is assembled first and held (a streaming row transaction stops at once, its rows carry partial cursors), nothing more is read or emitted, and feedback continues so `wal_sender_timeout` does not disconnect. Returns once the worker acknowledges, within the deadline; on timeout or cancellation the pause is withdrawn. A reconnecting worker acknowledges the pause and reopens nothing until Resume. |
+| `pause` | Asks the worker to stop at the next transaction boundary: an open commit is assembled first and held (a streaming transaction of change outputs stops at once, its changes carry partial cursors), nothing more is read or emitted, and feedback continues so `wal_sender_timeout` does not disconnect. Returns once the worker acknowledges, within the deadline; on timeout or cancellation the pause is withdrawn. A reconnecting worker acknowledges the pause and reopens nothing until Resume. |
 | `resume` | Lifts the gate; held output is emitted. |
 | `stop` | `Drain`: final feedback at the committed cursor, then CopyDone and Terminate. `Abort`: the worker is cancelled. Both honour the host deadline and keep the worker owned on timeout, so a later stop can finish cleanup. A replication failure already reported through `next` does not make stop fail. The activation's credentials end with it. |
 | `dispose` | The SDK disposes only a stopped source. `Preserve` does nothing. `Erase` drops this source's managed slots (see above), connecting with the dispose's activation credentials when the host supplies them, so a source reconstructed after a restart and removed without starting can still log in. |
@@ -283,13 +282,13 @@ timestamps; dates, times, JSON, UUID and bytea as strings; arrays untyped).
 
 ## Unsupported
 
-- TRUNCATE (decision D-9). A publication that publishes it is refused at
+- TRUNCATE. A publication that publishes it is refused at
   start. A TRUNCATE of a selected table published later (after `ALTER
   PUBLICATION`) fails the source with a typed `Unsupported` before anything
   of its transaction is published; a TRUNCATE of only unselected tables is
   ignored. The graph has no typed source reset to express a TRUNCATE, so
   removal with erase and re-addition rebuilds the queries.
-- Tables without a usable key (decision D-10).
+- Tables without a usable key.
 - PostgreSQL 12 and older; coordinated snapshots need 15.
 - Two-phase transactions and pgoutput protocol 2 streaming of in-progress
   transactions (change outputs stream committed transactions themselves),
