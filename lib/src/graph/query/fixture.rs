@@ -328,7 +328,10 @@ impl ContinuousQueryTransformer {
     /// Bind identity to an enclosing instance/storage scope before registration
     /// or activation. Factories supply their construction scope automatically;
     /// standalone queries otherwise use their definition's graph scope.
-    pub(crate) fn with_recovery_scope(mut self, scope: impl Into<Arc<str>>) -> anyhow::Result<Self> {
+    pub(crate) fn with_recovery_scope(
+        mut self,
+        scope: impl Into<Arc<str>>,
+    ) -> anyhow::Result<Self> {
         let scope = scope.into();
         crate::graph::validate_identifier("query construction scope", &scope)?;
         {
