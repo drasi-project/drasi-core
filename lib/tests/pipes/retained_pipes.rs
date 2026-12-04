@@ -714,9 +714,6 @@ mod durable {
         graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
         interface::{CheckpointKey, IndexError, IndexSet, OutputPartition, SessionControl},
     };
-    use drasi_index_rocksdb::{
-        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-    };
     use std::result::Result;
 
     async fn open(path: &std::path::Path) -> Arc<IndexedEnvelopeStore> {
@@ -735,14 +732,7 @@ mod durable {
     }
 
     async fn resources(path: &std::path::Path) -> IndexBundle {
-        let provider = RocksDbGraphIndexProvider::new(
-            path,
-            RocksIndexOptions::new(
-                false,
-                false,
-                RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("budget"),
-            ),
-        );
+        let provider = drasi_index_rocksdb::testing::provider(path);
         provider
             .create_indexes("retained-pipe", &fixture_support::component_id(751))
             .await

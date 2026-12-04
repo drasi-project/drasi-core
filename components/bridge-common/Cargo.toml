@@ -33,7 +33,7 @@ chrono = "0.4"
 drasi-contracts = { workspace = true }
 drasi-core = { workspace = true }
 drasi-host-sdk = { workspace = true }
-drasi-index-rocksdb = { workspace = true }
+drasi-index-rocksdb = { workspace = true, features = ["test-support"] }
 drasi-lib = { workspace = true }
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
 

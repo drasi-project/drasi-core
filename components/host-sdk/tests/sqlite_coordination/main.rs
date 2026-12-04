@@ -14,9 +14,6 @@ use drasi_host_sdk::plugins::{
     PluginBootstrapFactory, PluginComponentFactory, PluginComponentProxy, PluginLibrary,
     PluginServices,
 };
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use drasi_lib::graph::*;
 use drasi_plugin_sdk::testing::network::free_port;
 use serde_json::{json, Value};
@@ -201,14 +198,8 @@ impl Query {
     }
 
     fn create(&self) -> Result<PluginComponentProxy> {
-        let provider: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
-            &self.path,
-            RocksIndexOptions::new(
-                false,
-                false,
-                RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-            ),
-        ));
+        let provider: Arc<dyn IndexProvider> =
+            Arc::new(drasi_index_rocksdb::testing::provider(&self.path));
         query_factory()?.create_component_with_processing_resource(
             self.owner.component_id().clone(),
             self.configuration.clone(),

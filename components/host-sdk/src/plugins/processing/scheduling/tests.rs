@@ -15,9 +15,7 @@ use drasi_core::{
     graph::InMemoryIndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference},
 };
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
+use drasi_index_rocksdb::provider::RocksDbGraphIndexProvider;
 use drasi_plugin_sdk as sdk;
 use futures::FutureExt;
 use tokio::sync::oneshot;
@@ -35,11 +33,7 @@ fn binding(path: &Path, clock: Arc<Clock>) -> anyhow::Result<ProcessingBinding> 
     ProcessingBinding::new(
         Arc::new(RocksDbGraphIndexProvider::new(
             path,
-            RocksIndexOptions::new(
-                false,
-                false,
-                RocksDbMemoryBudget::from_total_budget_bytes(16 << 20)?,
-            ),
+            drasi_index_rocksdb::testing::options_with_budget(16 << 20),
         )),
         "scheduled-contract".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
@@ -290,11 +284,7 @@ async fn scheduled_service_rejects_unnegotiated_requests_and_volatile_storage() 
     let mut binding = ProcessingBinding::new(
         Arc::new(RocksDbGraphIndexProvider::new(
             directory.path(),
-            RocksIndexOptions::new(
-                false,
-                false,
-                RocksDbMemoryBudget::from_total_budget_bytes(16 << 20)?,
-            ),
+            drasi_index_rocksdb::testing::options_with_budget(16 << 20),
         )),
         "unnegotiated".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")

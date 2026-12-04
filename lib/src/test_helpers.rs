@@ -67,17 +67,7 @@ pub(crate) async fn eventually(what: &str, mut condition: impl FnMut() -> bool) 
 pub(crate) fn rocks_provider(
     path: impl Into<std::path::PathBuf>,
 ) -> std::sync::Arc<drasi_index_rocksdb::provider::RocksDbGraphIndexProvider> {
-    std::sync::Arc::new(
-        drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
-            path,
-            drasi_index_rocksdb::RocksIndexOptions::new(
-                false,
-                false,
-                drasi_index_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)
-                    .expect("bounded test storage"),
-            ),
-        ),
-    )
+    std::sync::Arc::new(drasi_index_rocksdb::testing::provider(path))
 }
 
 /// Stable fixture UUID selected independently of the component's name.
@@ -134,7 +124,7 @@ pub(crate) fn query_result_value(
 /// # Panics
 ///
 /// Panics if the timeout expires before a matching event is received (test failure).
-pub async fn wait_for_component_status_by_id(
+pub(crate) async fn wait_for_component_status_by_id(
     event_rx: &mut broadcast::Receiver<ComponentEvent>,
     component_id: &crate::ComponentId,
     expected_status: ComponentStatus,
@@ -150,7 +140,7 @@ pub async fn wait_for_component_status_by_id(
 }
 
 /// Resolve the declared name once, then wait on that component's actual UUID.
-pub async fn wait_for_component_status_by_name(
+pub(crate) async fn wait_for_component_status_by_name(
     event_rx: &mut broadcast::Receiver<ComponentEvent>,
     graph: &crate::component_graph::ComponentGraphView,
     name: &crate::ComponentName,
@@ -170,7 +160,7 @@ pub async fn wait_for_component_status_by_name(
 /// # Panics
 ///
 /// Panics with `description` if the timeout expires.
-pub async fn wait_for_event(
+pub(crate) async fn wait_for_event(
     event_rx: &mut broadcast::Receiver<ComponentEvent>,
     predicate: impl Fn(&ComponentEvent) -> bool,
     timeout: Duration,
@@ -206,7 +196,7 @@ pub async fn wait_for_event(
 /// # Panics
 ///
 /// Panics if the timeout expires before all targets are satisfied.
-pub async fn wait_for_all_statuses(
+pub(crate) async fn wait_for_all_statuses(
     event_rx: &mut broadcast::Receiver<ComponentEvent>,
     targets: &[(&crate::ComponentId, ComponentStatus)],
     timeout: Duration,

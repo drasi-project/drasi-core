@@ -13,14 +13,10 @@
 // limitations under the License.
 
 use drasi_core_types::{ComponentId, StorageScope};
-use drasi_index_rocksdb::{open_unified_db, RocksDbMemoryBudget, RocksIndexOptions};
+use drasi_index_rocksdb::{open_unified_db, RocksIndexOptions};
 
 fn options() -> RocksIndexOptions {
-    RocksIndexOptions::new(
-        false,
-        false,
-        RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("memory budget"),
-    )
+    drasi_index_rocksdb::testing::options()
 }
 
 #[test]

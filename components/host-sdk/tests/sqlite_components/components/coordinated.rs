@@ -390,14 +390,8 @@ async fn graph_with_options(
         .clone();
     for name in &names {
         let indexes_id = format!("{name}-indexes");
-        let indexes: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
-            indexes.join(name),
-            RocksIndexOptions::new(
-                false,
-                false,
-                RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-            ),
-        ));
+        let indexes: Arc<dyn IndexProvider> =
+            Arc::new(drasi_index_rocksdb::testing::provider(indexes.join(name)));
         builder = provide(
             builder,
             &indexes_id,

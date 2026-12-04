@@ -328,9 +328,6 @@ mod durable {
         graph::{IndexProvider, QueryExecution},
         query::QueryBuilder,
     };
-    use drasi_index_rocksdb::{
-        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-    };
     use drasi_query_cypher::CypherParser;
 
     struct Continuation {
@@ -416,14 +413,7 @@ mod durable {
     #[tokio::test]
     async fn stop_cannot_cancel_a_durable_continuation_between_output_and_its_checkpoint_commit() {
         let temp = tempfile::tempdir().unwrap();
-        let provider = Arc::new(RocksDbGraphIndexProvider::new(
-            temp.path(),
-            RocksIndexOptions::new(
-                false,
-                false,
-                RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).unwrap(),
-            ),
-        ));
+        let provider = Arc::new(drasi_index_rocksdb::testing::provider(temp.path()));
         let functions = Arc::new(FunctionRegistry::new());
         let query = QueryExecution::try_build(
             QueryBuilder::new(

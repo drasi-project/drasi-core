@@ -25,14 +25,7 @@ pub(crate) fn delivery_options() -> DeliveryOptions {
 }
 
 fn rocks(path: &Path) -> Result<Arc<dyn IndexProvider>> {
-    Ok(Arc::new(RocksDbGraphIndexProvider::new(
-        path,
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-        ),
-    )))
+    Ok(Arc::new(drasi_index_rocksdb::testing::provider(path)))
 }
 
 /// Declares the graph-owned delivery resource every consumer reaction needs.

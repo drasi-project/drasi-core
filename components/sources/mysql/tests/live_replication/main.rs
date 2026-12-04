@@ -962,9 +962,6 @@ async fn query_with_recovery(
     progress: std::sync::Arc<drasi_lib::graph::QuerySourceProgress>,
     recovery: drasi_lib::graph::QueryRecoveryPolicy,
 ) -> Result<LiveQuery> {
-    use drasi_index_rocksdb::{
-        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-    };
     use drasi_lib::graph::*;
     LiveQuery::new(
         ContinuousQueryDefinition {
@@ -975,14 +972,7 @@ async fn query_with_recovery(
             output_stream: StreamId::try_new("results")?,
             outbox_capacity: NonZeroUsize::new(20).unwrap(),
         },
-        std::sync::Arc::new(RocksDbGraphIndexProvider::new(
-            path,
-            RocksIndexOptions::new(
-                false,
-                false,
-                RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-            ),
-        )),
+        std::sync::Arc::new(drasi_index_rocksdb::testing::provider(path)),
     )?
     .configured(
         recovery,

@@ -1015,21 +1015,9 @@ async fn cancelled_bootstrap_closes_its_root_without_publishing_success() {
 
 #[tokio::test]
 async fn output_replay_after_reconstruction_has_new_context_but_no_evaluation() {
-    use drasi_index_rocksdb::{
-        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-    };
     let directory = tempfile::tempdir().unwrap();
     let spans = record(async {
-        let make = || {
-            Arc::new(RocksDbGraphIndexProvider::new(
-                directory.path(),
-                RocksIndexOptions::new(
-                    false,
-                    false,
-                    RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).unwrap(),
-                ),
-            ))
-        };
+        let make = || Arc::new(drasi_index_rocksdb::testing::provider(directory.path()));
         let mut first = ContinuousQueryTransformer::new(
             definition("MATCH (n:Item) RETURN n.name AS name"),
             make(),

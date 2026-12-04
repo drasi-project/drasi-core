@@ -84,16 +84,7 @@ async fn shared_recipes_require_actual_group_and_preserve_isolated_journal_ident
     )?
     .with_index_provider(
         "disk",
-        Arc::new(
-            drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
-                directory.path(),
-                drasi_index_rocksdb::RocksIndexOptions::new(
-                    false,
-                    false,
-                    drasi_index_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-                ),
-            ),
-        ),
+        Arc::new(drasi_index_rocksdb::testing::provider(directory.path())),
     )?;
     let group = ResourceSpecification {
         id: ResourceId::try_new("group")?,
@@ -250,16 +241,7 @@ async fn managed_admission_recipes_restore_receipts_and_isolate_instance_identit
     )?
     .with_index_provider(
         "disk",
-        Arc::new(
-            drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
-                directory.path(),
-                drasi_index_rocksdb::RocksIndexOptions::new(
-                    false,
-                    false,
-                    drasi_index_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-                ),
-            ),
-        ),
+        Arc::new(drasi_index_rocksdb::testing::provider(directory.path())),
     )?;
     let specification = ResourceSpecification {
         id: ResourceId::try_new("channel")?,

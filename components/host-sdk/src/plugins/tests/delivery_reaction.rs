@@ -7,9 +7,7 @@ use drasi_core::{
     interface::FailureMode,
     models::ElementValue,
 };
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
+use drasi_index_rocksdb::provider::RocksDbGraphIndexProvider;
 use std::path::Path;
 
 const GRAPH: &str = "plugin-delivery-reaction";
@@ -124,11 +122,7 @@ pub(in crate::plugins) fn options() -> DeliveryOptions {
 pub(in crate::plugins) fn provider(path: &Path) -> anyhow::Result<Arc<dyn IndexProvider>> {
     Ok(Arc::new(RocksDbGraphIndexProvider::new(
         path,
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(16 << 20)?,
-        ),
+        drasi_index_rocksdb::testing::options_with_budget(16 << 20),
     )))
 }
 pub(in crate::plugins) fn factory(

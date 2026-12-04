@@ -37,7 +37,7 @@ drasi-bootstrap-mysql.workspace = true
 drasi-transformer-query = { path = "../../transformers/query" }
 drasi-core.workspace = true
 drasi-host-sdk.workspace = true
-drasi-index-rocksdb = { workspace = true }
+drasi-index-rocksdb = { workspace = true, features = ["test-support"] }
 drasi-lib = { workspace = true, features = ["test-support"] }
 drasi-mysql-common = { workspace = true, features = ["storedproc"] }
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }

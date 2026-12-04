@@ -6,9 +6,6 @@ use drasi_core::{
     graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
     interface::{IndexError, IndexSet, SessionControl},
 };
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use std::{
     path::Path,
     sync::{
@@ -18,14 +15,7 @@ use std::{
 };
 
 pub fn provider(path: &Path) -> Arc<dyn IndexProvider> {
-    Arc::new(RocksDbGraphIndexProvider::new(
-        path,
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("RocksDB budget"),
-        ),
-    ))
+    Arc::new(drasi_index_rocksdb::testing::provider(path))
 }
 
 #[derive(Default)]

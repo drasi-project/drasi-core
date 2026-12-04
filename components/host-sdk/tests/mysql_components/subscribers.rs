@@ -415,14 +415,7 @@ fn source_settings(port: u16) -> Value {
 }
 
 fn rocks(path: PathBuf) -> Result<Arc<dyn IndexProvider>> {
-    Ok(Arc::new(RocksDbGraphIndexProvider::new(
-        path,
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-        ),
-    )))
+    Ok(Arc::new(drasi_index_rocksdb::testing::provider(path)))
 }
 
 fn provide(

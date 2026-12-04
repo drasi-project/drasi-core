@@ -166,9 +166,6 @@ pub(crate) async fn run(
     path: &std::path::Path,
     owner: Arc<QuerySourceProgress>,
 ) -> anyhow::Result<usize> {
-    use drasi_index_rocksdb::{
-        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-    };
     let query_id = owner.query_id().to_string();
     let query_id = query_id.as_str();
     let mut provider =
@@ -193,14 +190,7 @@ pub(crate) async fn run(
     query
         .dependencies
         .insert("source_progress".into(), vec![progress_id.clone()]);
-    let indexes = Arc::new(RocksDbGraphIndexProvider::new(
-        path,
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-        ),
-    ));
+    let indexes = Arc::new(drasi_index_rocksdb::testing::provider(path));
     let batch = ComponentBatch::builder()
         .declare_resource(ResourceSpecification {
             id: progress_id.clone(),

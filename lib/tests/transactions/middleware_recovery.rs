@@ -47,9 +47,6 @@ use drasi_core::{
         SourceMiddlewareConfig,
     },
 };
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use drasi_lib::{
     channels::{SourceEvent, SourceEventWrapper},
     graph::*,
@@ -103,14 +100,7 @@ fn scratch() -> tempfile::TempDir {
 }
 
 fn provider(path: &Path) -> Arc<dyn IndexProvider> {
-    Arc::new(RocksDbGraphIndexProvider::new(
-        path,
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("memory budget"),
-        ),
-    ))
+    Arc::new(drasi_index_rocksdb::testing::provider(path))
 }
 
 #[derive(Default)]

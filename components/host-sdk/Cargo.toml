@@ -94,7 +94,7 @@ drasi-reaction-http = { workspace = true }
 drasi-reaction-grpc = { workspace = true }
 drasi-reaction-sse = { workspace = true }
 drasi-reaction-storedproc-mysql = { workspace = true }
-drasi-index-rocksdb = { workspace = true }
+drasi-index-rocksdb = { workspace = true, features = ["test-support"] }
 drasi-grpc-common = { workspace = true }
 drasi-config-store-redb = { workspace = true }
 tempfile = "3"

@@ -8,9 +8,6 @@ use crate::lifecycle_ctx;
 use super::*;
 use anyhow::Result;
 use drasi_core::graph::IndexProvider;
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use drasi_lib::graph::*;
 use std::{path::Path, sync::Arc};
 
@@ -42,14 +39,7 @@ fn resource(
 }
 
 fn indexes(path: &Path) -> Result<Arc<dyn IndexProvider>> {
-    Ok(Arc::new(RocksDbGraphIndexProvider::new(
-        path,
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-        ),
-    )))
+    Ok(Arc::new(drasi_index_rocksdb::testing::provider(path)))
 }
 
 /// Replay requires durable progress, declared in the source's description:

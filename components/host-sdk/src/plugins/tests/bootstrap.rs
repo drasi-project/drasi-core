@@ -590,21 +590,13 @@ async fn persisted_query(
     owner: Arc<QuerySourceProgress>,
     bootstrap: Arc<dyn SubscriberBootstrapProvider>,
 ) -> anyhow::Result<PluginComponentProxy> {
-    use drasi_index_rocksdb::{
-        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-    };
     let mut query = indexed_query_factory().create_component_with_processing_resource(
         ComponentId::try_new(QUERY_ID)?,
         configuration("autoReset", false),
         scope(),
-        &crate::plugins::PluginProcessingResource::new(Arc::new(RocksDbGraphIndexProvider::new(
-            path,
-            RocksIndexOptions::new(
-                false,
-                false,
-                RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-            ),
-        ))),
+        &crate::plugins::PluginProcessingResource::new(Arc::new(
+            drasi_index_rocksdb::testing::provider(path),
+        )),
         Some(owner),
     )?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(bootstrap)))?;

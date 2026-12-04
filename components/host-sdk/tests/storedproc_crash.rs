@@ -57,9 +57,6 @@ use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_host_sdk::plugins::{self, PluginComponentFactory, PluginDeliveryReactionProxy};
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use drasi_lib::graph::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -198,14 +195,7 @@ fn scope() -> drasi_plugin_sdk::wire::Scope {
 }
 
 fn rocks(path: &Path) -> Result<Arc<dyn IndexProvider>> {
-    Ok(Arc::new(RocksDbGraphIndexProvider::new(
-        path,
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-        ),
-    )))
+    Ok(Arc::new(drasi_index_rocksdb::testing::provider(path)))
 }
 
 fn factory(kind: Kind) -> Result<Arc<PluginComponentFactory>> {

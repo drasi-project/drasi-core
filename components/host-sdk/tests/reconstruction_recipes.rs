@@ -22,9 +22,6 @@ use drasi_host_sdk::{
     management::{HostManagementResources, SourceTimeMergeStorageConfig},
     PluginRegistry,
 };
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use drasi_lib::{
     graph::*,
     management::{DesiredInstance, ManagementResourceResolver},
@@ -388,14 +385,7 @@ impl IndexProvider for CountedProvider {
 
 fn provider(path: &std::path::Path, open: Arc<AtomicUsize>) -> Arc<dyn IndexProvider> {
     Arc::new(CountedProvider {
-        inner: Arc::new(RocksDbGraphIndexProvider::new(
-            path,
-            RocksIndexOptions::new(
-                false,
-                false,
-                RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("memory budget"),
-            ),
-        )),
+        inner: Arc::new(drasi_index_rocksdb::testing::provider(path)),
         open,
     })
 }

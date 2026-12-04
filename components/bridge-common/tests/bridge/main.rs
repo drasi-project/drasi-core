@@ -23,9 +23,6 @@ use drasi_core::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
 };
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use drasi_lib::graph::*;
 
 use drasi_bridge_common::*;
@@ -407,14 +404,7 @@ fn transaction_input(sequence: u64) -> Result<ChangeEnvelope> {
 }
 
 fn provider(path: &Path) -> Arc<dyn IndexProvider> {
-    Arc::new(RocksDbGraphIndexProvider::new(
-        path,
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("memory budget"),
-        ),
-    ))
+    Arc::new(drasi_index_rocksdb::testing::provider(path))
 }
 
 fn envelope_codec() -> Result<EnvelopeCodec> {

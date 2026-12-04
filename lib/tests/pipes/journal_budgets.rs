@@ -371,20 +371,10 @@ mod durable {
     use super::*;
     use drasi_core::graph::{IndexBundle, IndexProvider};
     use drasi_core::interface::{OutboxPageLimits, OutputPartition};
-    use drasi_index_rocksdb::{
-        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-    };
     use std::path::Path;
 
     async fn indexes(path: &Path) -> Result<IndexBundle> {
-        let provider = RocksDbGraphIndexProvider::new(
-            path,
-            RocksIndexOptions::new(
-                false,
-                false,
-                RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-            ),
-        );
+        let provider = drasi_index_rocksdb::testing::provider(path);
         Ok(provider
             .create_indexes("byte-budgets", &component(750))
             .await?)

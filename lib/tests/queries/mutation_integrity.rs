@@ -28,9 +28,6 @@ use drasi_core::{
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
     query::QueryBuilder,
 };
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use drasi_lib::graph::*;
 use drasi_query_cypher::CypherParser;
 use serde_json::json;
@@ -40,14 +37,7 @@ const QUERY: &str = "00000000-0000-4000-8000-000000000001";
 const TEXT: &str = "MATCH (n:Item) RETURN n.key AS key, n.value AS value";
 
 fn provider(path: &std::path::Path) -> Arc<dyn IndexProvider> {
-    Arc::new(RocksDbGraphIndexProvider::new(
-        path,
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).unwrap(),
-        ),
-    ))
+    Arc::new(drasi_index_rocksdb::testing::provider(path))
 }
 
 fn metadata(source: &str, id: &str, time: u64) -> ElementMetadata {

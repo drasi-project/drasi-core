@@ -30,9 +30,6 @@ use drasi_core::{
     },
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use drasi_lib::graph::*;
 use std::{
     collections::{HashMap, VecDeque},
@@ -378,14 +375,7 @@ impl IndexProvider for Provider {
     }
 }
 fn provider(path: &std::path::Path) -> Arc<dyn IndexProvider> {
-    Arc::new(RocksDbGraphIndexProvider::new(
-        path,
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("budget"),
-        ),
-    ))
+    Arc::new(drasi_index_rocksdb::testing::provider(path))
 }
 fn definition(temporal: bool) -> ContinuousQueryDefinition {
     ContinuousQueryDefinition {

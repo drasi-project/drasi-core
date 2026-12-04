@@ -27,6 +27,10 @@ readme = "../../../readme.md"
 [lints]
 workspace = true
 
+[features]
+# Index setup shared by tests: `testing`.
+test-support = []
+
 [dependencies]
 drasi-core.workspace = true
 drasi-index-common = { version = "0.1.0", path = "../common" }
@@ -49,6 +53,7 @@ drasi-plugin-sdk = { workspace = true, features = ["indexes"] }
 drasi-contracts = { workspace = true }
 
 [dev-dependencies]
+drasi-index-rocksdb = { path = ".", features = ["test-support"] }
 drasi-query-cypher.workspace = true
 shared-tests = { path = "../../../shared-tests" }
 uuid = { version = "1", features = ["serde", "v4"] }

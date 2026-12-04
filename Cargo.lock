@@ -1748,6 +1748,7 @@ dependencies = [
  "drasi-core",
  "drasi-core-types",
  "drasi-index-common",
+ "drasi-index-rocksdb",
  "drasi-plugin-sdk",
  "drasi-query-cypher",
  "fastmurmur3",

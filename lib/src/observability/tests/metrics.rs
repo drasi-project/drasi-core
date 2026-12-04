@@ -790,19 +790,9 @@ async fn prepared_input_replay_evaluates_only_fresh_inputs() {
 #[tokio::test]
 async fn durable_output_replay_only_observes_real_bookkeeping_commits() {
     use crate::graph::*;
-    use drasi_index_rocksdb::{
-        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-    };
     let directory = tempfile::tempdir().unwrap();
     let provider = || -> Arc<dyn drasi_core::graph::IndexProvider> {
-        Arc::new(RocksDbGraphIndexProvider::new(
-            directory.path(),
-            RocksIndexOptions::new(
-                false,
-                false,
-                RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).unwrap(),
-            ),
-        ))
+        Arc::new(drasi_index_rocksdb::testing::provider(directory.path()))
     };
     let metrics = RecordingMetrics::default();
     let owner = owner(

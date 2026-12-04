@@ -2,9 +2,6 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use std::{collections::BTreeSet, path::PathBuf};
 
 struct OwnedState {
@@ -56,14 +53,7 @@ impl OwnedState {
         })
     }
     fn provider(&self) -> Result<Arc<dyn IndexProvider>> {
-        Ok(Arc::new(RocksDbGraphIndexProvider::new(
-            &self.path,
-            RocksIndexOptions::new(
-                false,
-                false,
-                RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-            ),
-        )))
+        Ok(Arc::new(drasi_index_rocksdb::testing::provider(&self.path)))
     }
     fn remove(&mut self) -> Result<()> {
         if !self.removed {

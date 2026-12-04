@@ -183,11 +183,7 @@ async fn separately_loaded_query_supports_gql() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = Arc::new(RocksDbGraphIndexProvider::new(
         directory.path(),
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(16 << 20)?,
-        ),
+        drasi_index_rocksdb::testing::options_with_budget(16 << 20),
     ));
     let scope = drasi_plugin_sdk::wire::Scope {
         instance_id: "query-test".into(),
@@ -244,11 +240,7 @@ async fn separately_loaded_query_reuses_host_indexes_after_recreation() -> Resul
     let directory = tempfile::tempdir()?;
     let provider = Arc::new(RocksDbGraphIndexProvider::new(
         directory.path(),
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(16 << 20)?,
-        ),
+        drasi_index_rocksdb::testing::options_with_budget(16 << 20),
     ));
     let scope = drasi_plugin_sdk::wire::Scope {
         instance_id: "query-test".into(),
@@ -335,11 +327,7 @@ async fn separately_loaded_aggregate_reuses_host_result_index() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = Arc::new(RocksDbGraphIndexProvider::new(
         directory.path(),
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(16 << 20)?,
-        ),
+        drasi_index_rocksdb::testing::options_with_budget(16 << 20),
     ));
     let scope = drasi_plugin_sdk::wire::Scope {
         instance_id: "query-test".into(),
@@ -411,11 +399,7 @@ async fn separately_loaded_grouped_query_reuses_host_result_index() -> Result<()
     let directory = tempfile::tempdir()?;
     let provider = Arc::new(RocksDbGraphIndexProvider::new(
         directory.path(),
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(16 << 20)?,
-        ),
+        drasi_index_rocksdb::testing::options_with_budget(16 << 20),
     ));
     let scope = drasi_plugin_sdk::wire::Scope {
         instance_id: "query-test".into(),
@@ -488,11 +472,7 @@ async fn separately_loaded_min_query_reuses_sorted_index() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = Arc::new(RocksDbGraphIndexProvider::new(
         directory.path(),
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(16 << 20)?,
-        ),
+        drasi_index_rocksdb::testing::options_with_budget(16 << 20),
     ));
     let scope = drasi_plugin_sdk::wire::Scope {
         instance_id: "query-test".into(),
@@ -572,11 +552,7 @@ async fn separately_loaded_indexed_query_matches_relationships() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = Arc::new(RocksDbGraphIndexProvider::new(
         directory.path(),
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(16 << 20)?,
-        ),
+        drasi_index_rocksdb::testing::options_with_budget(16 << 20),
     ));
     let mut query = factory.create_component_with_processing(
         ComponentId::try_new("f115fec1-9a5a-5abd-bedf-3617fffbe14f")?,
@@ -798,11 +774,7 @@ async fn graph_query(
     let provider: Arc<dyn drasi_core::graph::IndexProvider> = if persistent {
         Arc::new(RocksDbGraphIndexProvider::new(
             directory.path(),
-            RocksIndexOptions::new(
-                false,
-                false,
-                RocksDbMemoryBudget::from_total_budget_bytes(16 << 20)?,
-            ),
+            drasi_index_rocksdb::testing::options_with_budget(16 << 20),
         ))
     } else {
         Arc::new(drasi_core::graph::InMemoryIndexProvider)

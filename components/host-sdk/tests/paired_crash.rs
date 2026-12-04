@@ -84,9 +84,6 @@ use drasi_host_sdk::plugins::{
     self, PluginBootstrapFactory, PluginBootstrapNodeFactory, PluginLibrary,
     PluginSourceBootstrapResource,
 };
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use drasi_lib::{graph::*, DrasiLib};
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
@@ -1206,14 +1203,8 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
     });
     let provider_specification = provider.specification_from_config(id("provider"), json!({}))?;
 
-    let rocks: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
-        &case.indexes,
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-        ),
-    ));
+    let rocks: Arc<dyn IndexProvider> =
+        Arc::new(drasi_index_rocksdb::testing::provider(&case.indexes));
     let indexes: Arc<dyn IndexProvider> = match &faults {
         Some(faults) => Arc::new(FaultIndexes {
             inner: rocks,

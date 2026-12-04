@@ -11,9 +11,6 @@ use drasi_core::graph::IndexProvider;
 use drasi_host_sdk::plugins::{
     PluginComponentFactory, PluginComponentProxy, PluginLibrary, PluginServices,
 };
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use drasi_lib::graph::*;
 use drasi_plugin_sdk::testing::network::free_port;
 use drasi_plugin_sdk::wire::Scope;
@@ -104,14 +101,8 @@ fn query_factory() -> Result<Arc<PluginComponentFactory>> {
 }
 /// An initialized plugin query whose committed input progress is `progress`.
 async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<PluginComponentProxy> {
-    let provider: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
-        path.join("query"),
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-        ),
-    ));
+    let provider: Arc<dyn IndexProvider> =
+        Arc::new(drasi_index_rocksdb::testing::provider(path.join("query")));
     let limits = limits();
     let mut query = query_factory()?.create_component_with_processing_resource(
         id(QUERY_ID),

@@ -34,10 +34,7 @@ use drasi_core::{
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
     query::QueryBuilder,
 };
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbIndexProvider, RocksDbMemoryBudget,
-    RocksIndexOptions,
-};
+use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksDbIndexProvider};
 use drasi_query_cypher::CypherParser;
 use serde_json::json;
 
@@ -63,14 +60,7 @@ struct Fixture {
 }
 
 fn provider(path: &Path) -> RocksDbGraphIndexProvider {
-    RocksDbGraphIndexProvider::new(
-        path,
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("memory budget"),
-        ),
-    )
+    drasi_index_rocksdb::testing::provider(path)
 }
 
 async fn resources(path: &Path, graph: &str) -> IndexBundle {

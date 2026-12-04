@@ -47,11 +47,7 @@ async fn semantics() -> Result<()> {
                 let provider: Arc<dyn drasi_core::graph::IndexProvider> = if persistent {
                     Arc::new(RocksDbGraphIndexProvider::new(
                         directory.path(),
-                        RocksIndexOptions::new(
-                            false,
-                            false,
-                            RocksDbMemoryBudget::from_total_budget_bytes(16 << 20)?,
-                        ),
+                        drasi_index_rocksdb::testing::options_with_budget(16 << 20),
                     ))
                 } else {
                     Arc::new(drasi_core::graph::InMemoryIndexProvider)

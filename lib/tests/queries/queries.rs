@@ -1042,18 +1042,9 @@ async fn scheduled_results_keep_production_and_logical_event_times_separate() {
 
 #[tokio::test]
 async fn graph_query_atomically_persists_and_recovers_typed_output_without_component_managers() {
-    use drasi_index_rocksdb::{
-        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-    };
     let temp = tempfile::tempdir().expect("temp");
-    let provider: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
-        temp.path(),
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("budget"),
-        ),
-    ));
+    let provider: Arc<dyn IndexProvider> =
+        Arc::new(drasi_index_rocksdb::testing::provider(temp.path()));
     let definition = definition("MATCH (n:Person) RETURN n.name AS name");
     let first = run_query(
         definition.clone(),
@@ -1107,9 +1098,6 @@ mod atomic_failure {
     use drasi_core::{
         graph::{BundleResource, IndexBundle, TransactionDomain},
         interface::{IndexError, IndexSet, OutboxWriter, OutputPartition},
-    };
-    use drasi_index_rocksdb::{
-        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     use std::result::Result;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -1294,14 +1282,8 @@ mod atomic_failure {
     async fn query_output_failure_rolls_back_and_fences_before_any_later_input_can_mutate_indexes()
     {
         let temp = tempfile::tempdir().expect("temp");
-        let base: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
-            temp.path(),
-            RocksIndexOptions::new(
-                false,
-                false,
-                RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("budget"),
-            ),
-        ));
+        let base: Arc<dyn IndexProvider> =
+            Arc::new(drasi_index_rocksdb::testing::provider(temp.path()));
         let calls = Arc::new(AtomicUsize::new(0));
         let provider = Arc::new(Provider {
             inner: base.clone(),
@@ -1335,14 +1317,8 @@ mod atomic_failure {
     #[tokio::test]
     async fn non_atomic_publication_failure_keeps_a_visible_durable_pending_fence() {
         let temp = tempfile::tempdir().expect("temp");
-        let base: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
-            temp.path(),
-            RocksIndexOptions::new(
-                false,
-                false,
-                RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("budget"),
-            ),
-        ));
+        let base: Arc<dyn IndexProvider> =
+            Arc::new(drasi_index_rocksdb::testing::provider(temp.path()));
         let provider = Arc::new(Provider {
             inner: base.clone(),
             fail: Arc::new(AtomicBool::new(true)),

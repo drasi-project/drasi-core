@@ -9,9 +9,6 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::graph::{InMemoryIndexProvider, IndexProvider};
 use drasi_host_sdk::plugins::{self, PluginLibrary};
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use drasi_lib::{graph::*, DrasiLib};
 use serde_json::{json, Value};
 use std::{
@@ -550,14 +547,7 @@ async fn tracked_graph(
             ),
             Box::new(BoundedPipeConfig { capacity: 8 }),
         );
-    let indexes: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
-        path,
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-        ),
-    ));
+    let indexes: Arc<dyn IndexProvider> = Arc::new(drasi_index_rocksdb::testing::provider(path));
     let mut results = Vec::new();
     let mut outputs = Vec::new();
     for (label, owner) in names.into_iter().zip(&owners) {
@@ -915,13 +905,8 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
             .component(name("procedures"), reaction, reaction_factory.clone())
             .bind_stream(endpoint("source", "out"), stream("changes"));
     // The consumer reaction requires persistent producer identities.
-    let indexes: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
+    let indexes: Arc<dyn IndexProvider> = Arc::new(drasi_index_rocksdb::testing::provider(
         path.path().join("queries"),
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-        ),
     ));
     let mut results = Vec::new();
     let mut outputs = Vec::new();

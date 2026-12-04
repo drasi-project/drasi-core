@@ -4,9 +4,6 @@
 use super::*;
 use anyhow::{Context, Result};
 use drasi_core::interface::{FailureMode, StorageDurability};
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use drasi_plugin_sdk::{self as sdk, Factory};
 use futures::poll;
 use std::{
@@ -176,14 +173,7 @@ async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<Plugin
                 generation: 1,
             },
             &crate::plugins::PluginProcessingResource::new(Arc::new(
-                RocksDbGraphIndexProvider::new(
-                    path.join("query"),
-                    RocksIndexOptions::new(
-                        false,
-                        false,
-                        RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-                    ),
-                ),
+                drasi_index_rocksdb::testing::provider(path.join("query")),
             )),
             Some(progress),
         )

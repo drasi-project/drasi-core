@@ -16,9 +16,6 @@ use drasi_core::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
 };
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use drasi_lib::DrasiLib;
 use sha2::{Digest, Sha256};
 
@@ -623,14 +620,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         .build()?;
     runtime.block_on(async {
         let provider: Arc<dyn IndexProvider> =
-            Arc::new(RocksDbGraphIndexProvider::new(
-                directory.join("sender"),
-                RocksIndexOptions::new(
-                    false,
-                    false,
-                    RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-                ),
-            ));
+            Arc::new(drasi_index_rocksdb::testing::provider(directory.join("sender")));
         let indexes = provider.create_indexes("upstream", &drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000071").expect("fixture UUID")).await?;
         let codec =
             FactoryRegistry::standard().envelope_codec(NonZeroUsize::new(32 * 1024).unwrap())?;

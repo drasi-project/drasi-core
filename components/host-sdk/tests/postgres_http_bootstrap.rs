@@ -10,9 +10,6 @@ use async_trait::async_trait;
 use axum::{routing::get, Json, Router};
 use drasi_core::graph::{InMemoryIndexProvider, IndexProvider};
 use drasi_host_sdk::plugins::{self, PluginBootstrapNodeFactory, PluginLibrary};
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use drasi_lib::{graph::*, DrasiLib};
 use serde_json::{json, Value};
 use shared_tests::databases::{postgres, DatabaseContainer, ImageExt, Mount, POSTGRES_PASSWORD};
@@ -422,14 +419,7 @@ fn query_factory() -> Result<Arc<dyn ComponentFactory>> {
 }
 
 fn rocksdb(path: &Path) -> Result<Arc<dyn IndexProvider>> {
-    Ok(Arc::new(RocksDbGraphIndexProvider::new(
-        path,
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-        ),
-    )))
+    Ok(Arc::new(drasi_index_rocksdb::testing::provider(path)))
 }
 
 fn factory<'a>(

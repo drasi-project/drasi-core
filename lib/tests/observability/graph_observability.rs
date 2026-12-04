@@ -562,9 +562,6 @@ async fn supported_acknowledgements_record_physical_queue_and_input_identity() {
 #[tokio::test]
 async fn admitted_publication_attempts_and_retries_do_not_duplicate_physical_output() {
     use drasi_core::{graph::IndexProvider, interface::FailureMode};
-    use drasi_index_rocksdb::{
-        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-    };
     use std::num::NonZeroUsize;
     struct Admitted {
         descriptor: ComponentDescriptor,
@@ -590,14 +587,7 @@ async fn admitted_publication_attempts_and_retries_do_not_duplicate_physical_out
         }
     }
     let directory = tempfile::TempDir::new().unwrap();
-    let provider = RocksDbGraphIndexProvider::new(
-        directory.path(),
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).unwrap(),
-        ),
-    );
+    let provider = drasi_index_rocksdb::testing::provider(directory.path());
     let mut codec = EnvelopeCodec::new(NonZeroUsize::new(1 << 20).unwrap());
     codec
         .register_schema(Arc::new(Schema::new(

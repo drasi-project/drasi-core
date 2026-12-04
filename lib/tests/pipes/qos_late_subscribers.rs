@@ -15,9 +15,6 @@ use drasi_core::{
     interface::FailureMode,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
 use drasi_lib::graph::*;
 
 const SOURCE: &str = "f3d5c0a2-71f6-5a49-8d5e-5c2b0e4f7a10";
@@ -49,14 +46,7 @@ fn event(sequence: u64) -> Result<ChangeEnvelope> {
 }
 
 async fn journal(path: &Path) -> Result<Arc<QosChannel>> {
-    let provider = RocksDbGraphIndexProvider::new(
-        path,
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("bounded storage"),
-        ),
-    );
+    let provider = drasi_index_rocksdb::testing::provider(path);
     Ok(QosChannel::persistent_with_recovery(
         QosChannelDefinition {
             stream: StreamId::try_new("ingress/out")?,

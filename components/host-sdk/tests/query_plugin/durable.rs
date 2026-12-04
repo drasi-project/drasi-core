@@ -62,11 +62,7 @@ fn factory() -> Result<Arc<PluginComponentFactory>> {
 fn provider(path: &Path) -> Result<Arc<RocksDbGraphIndexProvider>> {
     Ok(Arc::new(RocksDbGraphIndexProvider::new(
         path,
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(16 << 20)?,
-        ),
+        drasi_index_rocksdb::testing::options_with_budget(16 << 20),
     )))
 }
 

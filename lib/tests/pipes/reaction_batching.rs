@@ -701,22 +701,12 @@ async fn graceful_stop_flushes_a_partial_batch_waits_for_effects_and_restarts() 
 mod persistent {
     use super::*;
     use drasi_core::graph::{IndexBundle, IndexProvider};
-    use drasi_index_rocksdb::{
-        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-    };
     use std::path::Path;
 
     async fn indexes(path: &Path) -> Result<IndexBundle> {
-        Ok(RocksDbGraphIndexProvider::new(
-            path,
-            RocksIndexOptions::new(
-                false,
-                false,
-                RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-            ),
-        )
-        .create_indexes("reaction-batches", &fixture_support::component_id(201))
-        .await?)
+        Ok(drasi_index_rocksdb::testing::provider(path)
+            .create_indexes("reaction-batches", &fixture_support::component_id(201))
+            .await?)
     }
     fn codec() -> Result<EnvelopeCodec> {
         let mut codec = EnvelopeCodec::new(NonZeroUsize::new(1 << 20).unwrap());

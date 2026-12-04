@@ -10,9 +10,7 @@ use drasi_core::{
     interface::FailureMode,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_index_rocksdb::{
-    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
-};
+use drasi_index_rocksdb::provider::RocksDbGraphIndexProvider;
 use drasi_lib::{graph::*, DrasiLib};
 use tokio::sync::{mpsc, Semaphore};
 
@@ -20,14 +18,7 @@ const GRAPH: &str = "__drasi_lib_runtime__";
 const INSTANCE: &str = "admission-activation";
 
 fn rocks_provider(path: &std::path::Path) -> Arc<RocksDbGraphIndexProvider> {
-    Arc::new(RocksDbGraphIndexProvider::new(
-        path,
-        RocksIndexOptions::new(
-            false,
-            false,
-            RocksDbMemoryBudget::from_total_budget_bytes(32 << 20).expect("bounded storage"),
-        ),
-    ))
+    Arc::new(drasi_index_rocksdb::testing::provider(path))
 }
 const DEADLINE: Duration = Duration::from_secs(10);
 
