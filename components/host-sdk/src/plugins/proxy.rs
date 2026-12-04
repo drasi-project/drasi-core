@@ -74,7 +74,7 @@ pub struct PluginComponentProxy {
     batching: Option<abi::batching::PluginBatching>,
     output_snapshots: Option<super::output::snapshots::OutputSnapshotsBinding>,
     processing: Option<super::processing::ProcessingBinding>,
-    bootstrap: Option<Box<super::bootstrap::consumer::BootstrapBinding>>,
+    bootstrap: Option<Box<super::bootstrap::subscriber::BootstrapBinding>>,
     graph_bootstrap: Option<BootstrapPorts>,
     graph_bootstrap_bound: bool,
     /// An ordinary query's source-input bootstrap, bound at start together

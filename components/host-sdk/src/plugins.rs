@@ -19,9 +19,9 @@ mod proxy;
 mod services;
 mod telemetry;
 
-pub use bootstrap::consumer::PluginBootstrapResource;
 pub use bootstrap::coordination::{PluginSourceBootstrapProgress, PluginSourceBootstrapResource};
 pub use bootstrap::node::PluginBootstrapNodeFactory;
+pub use bootstrap::subscriber::PluginBootstrapResource;
 pub use bootstrap::{PluginBootstrapFactories, PluginBootstrapFactory, PluginBootstrapProxy};
 /// Plugin ABI version this host loads.
 pub use drasi_plugin_abi::ABI_VERSION;

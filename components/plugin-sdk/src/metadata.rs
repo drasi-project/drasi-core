@@ -167,8 +167,8 @@ pub struct Capabilities {
     /// output cuts. Rebuilds on start; provides no recoverable input progress.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bounded_bootstrap: Option<PortId>,
-    /// The non-indexed consumer reports whether its configuration requests a
-    /// provider; ordinary instances can start without allocating bootstrap state.
+    /// The non-indexed reaction reports whether its configuration requests a
+    /// provider; reactions without one start without allocating bootstrap state.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bootstrap_optional: bool,
     /// Optional provider-driven initialization with atomic completion and the
@@ -195,7 +195,7 @@ pub struct Capabilities {
 /// one construction and the factory's `create` receives them all together
 /// (`ServiceBindings`). Optional services (`source_progress`,
 /// `source_admission`, `output_snapshot_reads`) may be left unbound by the
-/// graph; `consumer` and indexed processing
+/// graph; `delivery_reaction` and indexed processing
 /// (`Capabilities::indexed_processing`) are required whenever declared.
 /// Factory-level implementations (`activation_credentials`,
 /// `bootstrap_coordination`, and update planning through `update_modes`) must
@@ -215,7 +215,7 @@ pub struct HostServices {
     /// A handled reaction whose deliveries the Host owns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivery_reaction: Option<crate::DeliveryReactionMode>,
-    /// An ordinary reaction whose input batches the Host collects.
+    /// A batched reaction whose input batches the Host collects.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reaction_batching: bool,
     /// A source coordinates paired bootstrap providers from its progress owners.

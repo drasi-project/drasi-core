@@ -16,8 +16,8 @@ pub(super) async fn execute_payload(
     let code = call.code;
     if acknowledged {
         if code == STOP {
-            if let Some(consumer) = &instance.delivery_reaction {
-                consumer.clear()?;
+            if let Some(delivery) = &instance.delivery_reaction {
+                delivery.clear()?;
             }
         }
         return Ok(Vec::new());
@@ -109,8 +109,8 @@ pub(super) async fn execute_payload(
             instance.administration.activate_independent()?;
         }
         START => {
-            if let Some(consumer) = &instance.delivery_reaction {
-                consumer.check_ready()?;
+            if let Some(delivery) = &instance.delivery_reaction {
+                delivery.check_ready()?;
             }
             instance.administration.activate_independent()?;
             if let Some(progress) = &instance.progress {
@@ -218,8 +218,8 @@ pub(super) async fn execute_payload(
                 run_hook(&scope, component.base_mut().stop(&context)).await?;
                 instance.administration.state()?.stop_hook_complete = true;
             }
-            if let Some(consumer) = &instance.delivery_reaction {
-                consumer.clear()?;
+            if let Some(delivery) = &instance.delivery_reaction {
+                delivery.clear()?;
             }
             if let Some(coordinator) = &instance.coordinator {
                 coordinator.stopped();
@@ -232,8 +232,8 @@ pub(super) async fn execute_payload(
             state.processing = Processing::Running;
         }
         DISPOSE => {
-            if let Some(consumer) = &instance.delivery_reaction {
-                consumer.clear()?;
+            if let Some(delivery) = &instance.delivery_reaction {
+                delivery.clear()?;
             }
             let scope = call.scope();
             let request = call

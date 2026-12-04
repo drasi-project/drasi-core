@@ -110,7 +110,7 @@ pub(super) struct PreparedRecoveryTransition {
     groups: Vec<drasi_core::graph::TransactionGroupRetirement>,
     journals: Vec<crate::graph::QosRetirement>,
     standalone: Vec<drasi_core::graph::TransactionRetirement>,
-    consumers: Vec<crate::graph::DeliveryRetirement>,
+    delivery_reactions: Vec<crate::graph::DeliveryRetirement>,
     bootstraps: Vec<Box<dyn crate::graph::BootstrapRetirement>>,
 }
 
@@ -119,8 +119,8 @@ impl PreparedRecoveryTransition {
         for bootstrap in self.bootstraps {
             bootstrap.retire();
         }
-        for consumer in self.consumers {
-            consumer.retire();
+        for delivery_reaction in self.delivery_reactions {
+            delivery_reaction.retire();
         }
         for owner in self.standalone {
             owner.retire();
@@ -138,8 +138,8 @@ impl PreparedRecoveryTransition {
         for bootstrap in self.bootstraps {
             bootstrap.resume();
         }
-        for consumer in self.consumers {
-            consumer.resume();
+        for delivery_reaction in self.delivery_reactions {
+            delivery_reaction.resume();
         }
         for owner in self.standalone {
             owner.resume();
@@ -187,7 +187,7 @@ impl RecoveryTransitionRequired {
             groups: Vec::new(),
             journals: Vec::new(),
             standalone: Vec::new(),
-            consumers: Vec::new(),
+            delivery_reactions: Vec::new(),
             bootstraps: Vec::new(),
         };
         let result: anyhow::Result<()> = async {
@@ -211,10 +211,10 @@ impl RecoveryTransitionRequired {
                 match resource.role() {
                     ResourceRole::IndexBackend => {
                         let provider = if resource.is::<DeliveryReactionResource>() {
-                            let consumer = resource.get::<DeliveryReactionResource>()?;
-                            anyhow::ensure!(consumer.provider.transaction_group().is_none(),
-                                "consumer retirement requires a standalone delivery owner");
-                            consumer.provider.clone()
+                            let delivery_reaction = resource.get::<DeliveryReactionResource>()?;
+                            anyhow::ensure!(delivery_reaction.provider.transaction_group().is_none(),
+                                "delivery reaction retirement requires a standalone delivery owner");
+                            delivery_reaction.provider.clone()
                         } else {
                             resource.get::<QueryIndexProviderResource>()?.0.clone()
                         };
@@ -285,11 +285,11 @@ impl RecoveryTransitionRequired {
             for contract in &prepared.graph.contracts {
                 if let Some(delivery) = &contract.delivery {
                     anyhow::ensure!(contract.output_bindings.is_none() && contract.publication.is_none(),
-                        "consumer retirement cannot replace producer output proof");
+                        "delivery reaction retirement cannot replace producer output proof");
                     let mut matched = None;
                     for (index, (provider, initialized)) in providers.iter_mut().enumerate() {
-                        if let Some(consumer) = delivery.freeze(provider, allow_pending)? {
-                            prepared.consumers.push(consumer);
+                        if let Some(delivery_reaction) = delivery.freeze(provider, allow_pending)? {
+                            prepared.delivery_reactions.push(delivery_reaction);
                             *initialized = true;
                             matched = Some(index);
                             break;

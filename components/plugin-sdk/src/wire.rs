@@ -638,7 +638,7 @@ pub struct LifecycleRequest {
     /// know yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fresh_start: Option<bool>,
-    /// START of a graph-owned bootstrap consumer with no configured inputs and
+    /// START of a graph-owned bootstrap subscriber with no configured inputs and
     /// no local seed. Not a completed snapshot of an unavailable producer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unconnected_inputs: bool,

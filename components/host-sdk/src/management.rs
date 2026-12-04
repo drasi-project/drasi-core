@@ -229,7 +229,7 @@ pub struct HostManagementResources {
     storage_root: Option<std::path::PathBuf>,
 }
 
-/// Durable consumer settings; the actual provider is a declared graph dependency.
+/// Delivery reaction settings; the actual provider is a declared graph dependency.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DeliveryReactionConfig {
@@ -761,7 +761,7 @@ impl ManagementResourceResolver for HostManagementResources {
     }
 
     // INVARIANT: graph-owned indexes resolved separately; provider recipes resolved separately;
-    // shared QoS resolved with dependencies; consumer resolved with dependencies; time merge
+    // shared QoS resolved with dependencies; delivery reaction resolved with dependencies; time merge
     // storage resolved with dependencies; output snapshots resolved separately; source progress
     // resolved with dependencies
     #[allow(clippy::unreachable)]
