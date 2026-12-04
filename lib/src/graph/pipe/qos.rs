@@ -401,7 +401,7 @@ fn initial(definition: &QosChannelDefinition) -> Metadata {
 
 /// The resource capabilities a storage durability declaration implies:
 /// durable exactly when the storage survives a process restart.
-pub fn storage_capabilities(
+pub(crate) fn storage_capabilities(
     durability: drasi_core::interface::StorageDurability,
 ) -> drasi_contracts::ResourceCapabilities {
     use drasi_core::interface::FailureSurvival;

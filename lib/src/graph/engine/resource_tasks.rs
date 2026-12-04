@@ -82,11 +82,11 @@ impl ResourceJob {
         )
     }
 
-    pub async fn wait(&self) -> GraphResult<()> {
+    pub(super) async fn wait(&self) -> GraphResult<()> {
         futures::future::poll_fn(|cx| self.poll(cx)).await
     }
 
-    pub fn joined(&self) -> bool {
+    pub(super) fn joined(&self) -> bool {
         self.join.lock_recover().is_none()
     }
 }
@@ -102,11 +102,11 @@ pub(super) struct ResourceTasks {
 }
 
 impl ResourceTasks {
-    pub fn contains(&self, id: &ResourceId) -> bool {
+    pub(super) fn contains(&self, id: &ResourceId) -> bool {
         self.jobs.lock_recover().contains_key(id)
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(super) fn is_empty(&self) -> bool {
         self.jobs.lock_recover().is_empty()
     }
 
@@ -171,7 +171,7 @@ impl ResourceTasks {
         job
     }
 
-    pub fn cancel_construction(&self) {
+    pub(super) fn cancel_construction(&self) {
         for job in self.jobs.lock_recover().values() {
             if job.operation == ResourceOperation::Construct {
                 job.abort.abort();
@@ -179,7 +179,7 @@ impl ResourceTasks {
         }
     }
 
-    pub async fn next(&self) -> Arc<ResourceJob> {
+    pub(super) async fn next(&self) -> Arc<ResourceJob> {
         futures::future::poll_fn(|cx| {
             self.changed.register(cx.waker());
             for job in self.jobs.lock_recover().values() {
@@ -192,7 +192,10 @@ impl ResourceTasks {
         .await
     }
 
-    pub async fn settle(&self, timeout: Duration) -> Vec<(Arc<ResourceJob>, GraphResult<()>)> {
+    pub(super) async fn settle(
+        &self,
+        timeout: Duration,
+    ) -> Vec<(Arc<ResourceJob>, GraphResult<()>)> {
         let jobs: Vec<_> = self.jobs.lock_recover().values().cloned().collect();
         let mut pending: FuturesUnordered<_> = jobs
             .into_iter()
@@ -213,7 +216,7 @@ impl ResourceTasks {
         results
     }
 
-    pub fn shutdown_rejected(
+    pub(super) fn shutdown_rejected(
         &self,
         id: &ResourceId,
         handle: Option<ResourceHandle>,
@@ -234,7 +237,7 @@ impl ResourceTasks {
         Ok(self.start_shutdown(identity, handle, timeout, release_only))
     }
 
-    pub fn complete_rejected(
+    pub(super) fn complete_rejected(
         &self,
         job: &Arc<ResourceJob>,
     ) -> (Option<ResourceHandle>, GraphResult<()>) {

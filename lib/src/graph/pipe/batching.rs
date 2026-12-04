@@ -21,7 +21,7 @@ pub(crate) struct BatchBuffer {
 }
 
 impl BatchBuffer {
-    pub fn new(limits: ReactionBatching, port: PortId) -> Result<Self, PipeError> {
+    pub(crate) fn new(limits: ReactionBatching, port: PortId) -> Result<Self, PipeError> {
         limits.validate().map_err(PipeError::Backend)?;
         Ok(Self {
             deliveries: VecDeque::new(),
@@ -36,7 +36,7 @@ impl BatchBuffer {
         })
     }
 
-    pub fn size(
+    pub(crate) fn size(
         &self,
         envelope: &ChangeEnvelope,
         context: &ExecutionContext,
@@ -49,7 +49,7 @@ impl BatchBuffer {
         .map_err(PipeError::Backend)
     }
 
-    pub fn can_push(&self, envelope: &ChangeEnvelope, bytes: usize) -> bool {
+    pub(crate) fn can_push(&self, envelope: &ChangeEnvelope, bytes: usize) -> bool {
         if self.deliveries.is_empty() {
             return true;
         }
@@ -70,7 +70,7 @@ impl BatchBuffer {
         })
     }
 
-    pub fn push(&mut self, position: u64, delivery: Delivery, bytes: usize) {
+    pub(crate) fn push(&mut self, position: u64, delivery: Delivery, bytes: usize) {
         self.after = position;
         self.barrier |= self.is_barrier(delivery.envelope());
         self.bytes = self.bytes.saturating_add(bytes);
@@ -80,7 +80,7 @@ impl BatchBuffer {
         self.deliveries.push_back(delivery);
     }
 
-    pub fn full(&self) -> bool {
+    pub(crate) fn full(&self) -> bool {
         self.finished
             || self.barrier
             || self.deliveries.len() >= self.limits.max_inputs

@@ -21,6 +21,8 @@ use std::{
 };
 use tokio::sync::watch;
 
+/// The output of the unit-test query evaluator.
+#[cfg(test)]
 #[derive(Clone)]
 pub(in crate::graph) struct LocalQueryOutput {
     pub config_hash: u64,
@@ -60,13 +62,13 @@ struct CatalogState {
     subscribers: BTreeMap<(ComponentId, u64), Subscriber>,
     next_subscriber: u64,
     transport: BTreeMap<StreamId, Arc<std::sync::atomic::AtomicU64>>,
+    /// Output metrics of each query, for the unit-test query evaluator.
+    #[cfg(test)]
+    metrics: BTreeMap<ComponentId, Arc<crate::metrics::QueryOutputMetrics>>,
 }
 struct DeliveryConfiguration {
     mode: crate::DispatchMode,
     capacity: usize,
-    // Only the unit-test query evaluator uses this.
-    #[cfg_attr(not(test), allow(dead_code))]
-    metrics: Arc<crate::metrics::QueryOutputMetrics>,
 }
 #[derive(Clone)]
 enum Subscriber {
@@ -287,6 +289,8 @@ impl QueryResultsCatalog {
                 subscribers: BTreeMap::new(),
                 next_subscriber: 1,
                 transport: BTreeMap::new(),
+                #[cfg(test)]
+                metrics: BTreeMap::new(),
             }),
             changed: watch::channel(0).0,
             events: tokio::sync::broadcast::channel(256).0,
@@ -419,7 +423,6 @@ impl QueryResultsCatalog {
     pub(in crate::graph) fn configure_delivery(
         &self,
         config: &crate::config::ResolvedQueryConfig,
-        metrics: Arc<crate::metrics::QueryOutputMetrics>,
         default_capacity: usize,
     ) -> anyhow::Result<()> {
         let capacity = config.dispatch_buffer_capacity.unwrap_or(default_capacity);
@@ -431,7 +434,6 @@ impl QueryResultsCatalog {
             DeliveryConfiguration {
                 mode: config.dispatch_mode.unwrap_or_default(),
                 capacity,
-                metrics,
             },
         );
         Ok(())
@@ -557,6 +559,19 @@ impl QueryResultsCatalog {
         })
     }
     #[cfg(test)]
+    pub(in crate::graph) fn configure_metrics(
+        &self,
+        id: &ComponentId,
+        metrics: Arc<crate::metrics::QueryOutputMetrics>,
+    ) -> anyhow::Result<()> {
+        self.0
+            .state
+            .lock_checked("query catalogue ownership")?
+            .metrics
+            .insert(id.clone(), metrics);
+        Ok(())
+    }
+    #[cfg(test)]
     pub(in crate::graph) fn configured_metrics(
         &self,
         id: &ComponentId,
@@ -565,9 +580,9 @@ impl QueryResultsCatalog {
             .0
             .state
             .lock_checked("query catalogue ownership")?
-            .delivery
+            .metrics
             .get(id)
-            .map(|config| config.metrics.clone()))
+            .cloned())
     }
 }
 

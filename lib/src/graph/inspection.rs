@@ -189,7 +189,7 @@ impl GraphInspector {
 }
 
 /// A resource that gives components read access to the graph's inspector.
-pub struct GraphInspectionResource(pub GraphInspector);
+pub(super) struct GraphInspectionResource(pub GraphInspector);
 
 /// A state's name in the topology projection: the type's own serialized form,
 /// never its `Debug` text.

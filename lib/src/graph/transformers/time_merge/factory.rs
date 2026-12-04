@@ -52,7 +52,7 @@ impl SourceTimeMergeDefinition {
 /// Reconstructible graph-change source-time merging, including routed late
 /// output and independent persistent storage. Registered by
 /// [`FactoryRegistry::standard`].
-pub struct SourceTimeMergeFactory {
+pub(crate) struct SourceTimeMergeFactory {
     descriptor: FactoryDescriptor,
 }
 

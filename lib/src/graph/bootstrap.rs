@@ -40,12 +40,12 @@ pub use component::{BootstrapProviderComponent, BootstrapProviderFactory};
 use handover::*;
 pub use provider::PipeBootstrapProvider;
 pub use relay::BootstrapRelay;
-pub use reply::BootstrapReply;
+pub(crate) use reply::BootstrapReply;
 use reply::*;
 pub(in crate::graph) use serve::materialized_session;
 #[cfg(test)]
 pub(crate) use serve::serve_bootstrap_session;
-pub use serve::serve_output_snapshot;
+pub(crate) use serve::serve_output_snapshot;
 use serve::*;
 pub use session::{BootstrapSessionItem, BootstrapSessionReader, BootstrapStateIntent};
 pub use snapshot_server::BootstrapSnapshotServer;
@@ -69,10 +69,10 @@ use std::{
 };
 
 pub use drasi_contracts::{
-    BootstrapLabels, BootstrapMarker, BootstrapReplayError, BootstrapRequest,
-    BootstrapSessionEvent, BootstrapSessionId, CatchUpFailure, SourceCatchUp, BOOTSTRAP_COMPLETE,
-    MAX_BOOTSTRAP_FAILURE_REASON_BYTES,
+    BootstrapLabels, BootstrapMarker, BootstrapRequest, BootstrapSessionEvent, BootstrapSessionId,
+    CatchUpFailure, SourceCatchUp, BOOTSTRAP_COMPLETE,
 };
+use drasi_contracts::{BootstrapReplayError, MAX_BOOTSTRAP_FAILURE_REASON_BYTES};
 
 /// A source's answer to a catch-up request its paired provider cannot serve:
 /// `Ok(true)` when it can re-read its live stream from after the subscriber's
@@ -80,7 +80,7 @@ pub use drasi_contracts::{
 /// when that position is no longer retained. It may ask the source's
 /// datastore, so it is asynchronous; it must not wait on the source's own
 /// processing.
-pub type RereadCheck = Arc<
+pub(super) type RereadCheck = Arc<
     dyn Fn(SourceCatchUp) -> futures::future::BoxFuture<'static, anyhow::Result<bool>>
         + Send
         + Sync,

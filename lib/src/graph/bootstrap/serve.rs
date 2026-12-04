@@ -224,7 +224,7 @@ pub(super) async fn read_when_ready<
 
 /// An initial read serves rows and their cut. A persistent restart reads
 /// only the retained suffix; its head is not a new bootstrap watermark.
-pub async fn serve_output_snapshot(
+pub(crate) async fn serve_output_snapshot(
     reply: &mut BootstrapReply,
     request: &BootstrapRequest,
     provider: &dyn SnapshotProvider,

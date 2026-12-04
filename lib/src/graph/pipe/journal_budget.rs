@@ -18,7 +18,7 @@ pub(in crate::graph) struct JournalAppend {
 }
 
 impl JournalBudget {
-    pub fn new(maximum: NonZeroUsize) -> Self {
+    pub(crate) fn new(maximum: NonZeroUsize) -> Self {
         Self {
             maximum,
             sizes: VecDeque::new(),
@@ -26,7 +26,7 @@ impl JournalBudget {
         }
     }
 
-    pub fn restore(&mut self, envelope: &ChangeEnvelope) -> Result<(), PipeError> {
+    pub(crate) fn restore(&mut self, envelope: &ChangeEnvelope) -> Result<(), PipeError> {
         let size = BinaryEnvelopeCodec::encoded_size(envelope)
             .map_err(|error| PipeError::Backend(error.into()))?;
         self.used = self.used.checked_add(size).ok_or_else(|| {
@@ -38,7 +38,7 @@ impl JournalBudget {
 
     /// Plan without discarding anything; the caller must first prove that every
     /// removed position is acknowledged, or explicitly authorize lossy pruning.
-    pub fn prepare(
+    pub(crate) fn prepare(
         &self,
         envelope: &ChangeEnvelope,
         minimum_remove: usize,
@@ -66,7 +66,7 @@ impl JournalBudget {
 
     // INVARIANT: nonempty journal accounting
     #[allow(clippy::expect_used)]
-    pub fn retain_last(&mut self, count: usize) {
+    pub(crate) fn retain_last(&mut self, count: usize) {
         while self.sizes.len() > count {
             self.used -= self.sizes.pop_front().expect("nonempty journal accounting");
         }
@@ -74,7 +74,7 @@ impl JournalBudget {
 
     /// Apply only after acceptance/commit, under the same journal-state lock
     /// used to prepare the append.
-    pub fn apply(&mut self, append: JournalAppend) {
+    pub(crate) fn apply(&mut self, append: JournalAppend) {
         for _ in 0..append.remove {
             self.sizes.pop_front();
         }

@@ -42,7 +42,7 @@ pub struct LifecycleTimeoutError {
 
 #[derive(Debug, Clone, thiserror::Error)]
 #[error("instance '{owner}' startup superseded by stop or shutdown")]
-pub struct StartupSupersededError {
+pub(crate) struct StartupSupersededError {
     pub owner: Arc<str>,
 }
 
@@ -224,7 +224,7 @@ pub struct ComponentInterrupted {
 /// Bounded diagnostics for a graph-owned resource callback's unwind.
 #[derive(Debug, thiserror::Error)]
 #[error("resource {resource} generation {generation} operation {operation:?} panicked during {phase:?}: {message}")]
-pub struct ResourceUnwind {
+pub(crate) struct ResourceUnwind {
     pub resource: ResourceId,
     pub generation: u64,
     pub operation: OperationEpoch,
@@ -754,7 +754,7 @@ pub struct ForceCancellationScopeError {
 
 #[derive(Debug, thiserror::Error)]
 #[error("force cancellation cannot prove resource {resource} is safe while construction or cleanup is incomplete")]
-pub struct ForceCancellationResourceUnavailable {
+pub(crate) struct ForceCancellationResourceUnavailable {
     pub resource: ResourceId,
 }
 

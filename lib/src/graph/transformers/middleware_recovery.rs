@@ -184,11 +184,11 @@ fn index_error(error: anyhow::Error) -> IndexError {
 }
 
 impl TransformStore {
-    pub fn options(&self) -> &DurableMiddlewareOptions {
+    pub(crate) fn options(&self) -> &DurableMiddlewareOptions {
         &self.options
     }
 
-    pub fn new(
+    pub(crate) fn new(
         indexes: IndexBundle,
         definition: &MiddlewareTransformerDefinition,
         options: DurableMiddlewareOptions,
@@ -231,7 +231,7 @@ impl TransformStore {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn configured(
+    pub(crate) fn configured(
         indexes: IndexBundle,
         id: ComponentId,
         output_stream: StreamId,
@@ -275,11 +275,11 @@ impl TransformStore {
         })
     }
 
-    pub fn graph_id(&self) -> &str {
+    pub(crate) fn graph_id(&self) -> &str {
         &self.options.graph_id
     }
 
-    pub fn elements(&self) -> Arc<dyn ElementIndex> {
+    pub(crate) fn elements(&self) -> Arc<dyn ElementIndex> {
         self.transaction.resources().indexes().element_index.clone()
     }
 
@@ -289,7 +289,7 @@ impl TransformStore {
             .ok_or_else(|| anyhow::anyhow!("middleware recovery has not completed"))
     }
 
-    pub fn pending(&self) -> anyhow::Result<VecDeque<u64>> {
+    pub(crate) fn pending(&self) -> anyhow::Result<VecDeque<u64>> {
         let state = self.state()?;
         Ok(state
             .retained
@@ -299,7 +299,7 @@ impl TransformStore {
             .collect())
     }
 
-    pub fn progress(&self) -> anyhow::Result<SourceProgressSnapshot> {
+    pub(crate) fn progress(&self) -> anyhow::Result<SourceProgressSnapshot> {
         Ok(SourceProgressSnapshot {
             ready: true,
             admitting: true,
@@ -311,7 +311,7 @@ impl TransformStore {
         })
     }
 
-    pub async fn recover(&mut self) -> anyhow::Result<()> {
+    pub(crate) async fn recover(&mut self) -> anyhow::Result<()> {
         self.transaction.quiesce().await?;
         let recovered = self
             .transaction
@@ -593,7 +593,7 @@ impl TransformStore {
         })
     }
 
-    pub async fn bind_output_destinations(
+    pub(crate) async fn bind_output_destinations(
         &mut self,
         bindings: &crate::graph::OutputBindings,
     ) -> anyhow::Result<()> {
@@ -638,7 +638,7 @@ impl TransformStore {
         Ok(())
     }
 
-    pub async fn replay(&mut self, logical_sequence: u64) -> anyhow::Result<ChangeEnvelope> {
+    pub(crate) async fn replay(&mut self, logical_sequence: u64) -> anyhow::Result<ChangeEnvelope> {
         let state = self.state()?;
         let entry = state
             .retained
@@ -671,7 +671,7 @@ impl TransformStore {
         Ok(envelope)
     }
 
-    pub async fn process(
+    pub(crate) async fn process(
         &mut self,
         input: &ChangeEnvelope,
         changes: Vec<SourceChange>,
@@ -706,7 +706,7 @@ impl TransformStore {
         .await
     }
 
-    pub async fn process_envelope<F, Fut>(
+    pub(crate) async fn process_envelope<F, Fut>(
         &mut self,
         input: &ChangeEnvelope,
         progress_owner: Option<&crate::graph::QuerySourceProgress>,
@@ -957,7 +957,7 @@ impl TransformStore {
         Ok(Some(envelope))
     }
 
-    pub async fn confirm(&mut self, outputs: &[OutputEnvelope]) -> anyhow::Result<()> {
+    pub(crate) async fn confirm(&mut self, outputs: &[OutputEnvelope]) -> anyhow::Result<()> {
         let state = self.state()?;
         let mut confirmed = state.confirmed;
         for output in outputs {

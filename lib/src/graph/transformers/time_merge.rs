@@ -28,7 +28,7 @@ use crate::graph::{
 mod factory;
 mod recovery;
 mod storage;
-pub use factory::SourceTimeMergeFactory;
+pub(crate) use factory::SourceTimeMergeFactory;
 pub use storage::SourceTimeMergeStorage;
 
 /// A late event is strictly older than the last event emitted on `out`.

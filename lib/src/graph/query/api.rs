@@ -1,7 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use drasi_contracts::sync::{MutexExt, RwLockExt};
+use drasi_contracts::sync::MutexExt;
+#[cfg(test)]
+use drasi_contracts::sync::RwLockExt;
 use std::{sync::Arc, time::Duration};
 
 use crate::{
@@ -11,19 +13,23 @@ use crate::{
     ComponentStatus,
 };
 
-use crate::graph::{query::catalog::LocalQueryOutput, QueryChangeCodec, QueryResultsCatalog};
+#[cfg(test)]
+use crate::graph::query::catalog::LocalQueryOutput;
+use crate::graph::{QueryChangeCodec, QueryResultsCatalog};
+#[cfg(test)]
+use drasi_contracts::QueryOutputView;
 use drasi_contracts::{
     graph::exchange::ResultDiff, ChangeEnvelope, ComponentId, OutputCursor, OutputReadError,
-    QueryOutputObservation, QueryOutputView, QueryResultSnapshot, QueryViewProvider,
-    ResultNodeProjector, StreamId, SystemMetadata,
+    QueryOutputObservation, QueryResultSnapshot, QueryViewProvider, ResultNodeProjector, StreamId,
+    SystemMetadata,
 };
 use drasi_query_common::QueryExecutionSettingsExt;
 #[cfg(test)]
 mod tests;
 
 pub(in crate::graph) enum QueryApiOutput {
-    // Only the unit-test query evaluator uses this.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// The output of the unit-test query evaluator.
+    #[cfg(test)]
     Local(LocalQueryOutput),
     Graph {
         reader: Arc<dyn QueryViewProvider>,
@@ -56,6 +62,7 @@ impl QueryApi {
 
     pub fn recovery_reader(&self) -> Option<Arc<dyn drasi_contracts::QueryRecoveryReader>> {
         match self.output.as_ref() {
+            #[cfg(test)]
             QueryApiOutput::Local(output) => Some(Arc::new(output.results.clone())),
             QueryApiOutput::Graph { reader, .. } => reader.clone().recovery_reader(),
         }
@@ -77,8 +84,10 @@ impl QueryApi {
     }
 
     fn record_graph_observation(&self, observation: &QueryOutputObservation) -> anyhow::Result<()> {
-        let QueryApiOutput::Graph { reader, .. } = self.output.as_ref() else {
-            anyhow::bail!("observation requires a query");
+        let reader = match self.output.as_ref() {
+            QueryApiOutput::Graph { reader, .. } => reader,
+            #[cfg(test)]
+            QueryApiOutput::Local(_) => anyhow::bail!("observation requires a query"),
         };
         observation.validate(&self.config.id, &reader.description())?;
         self.metrics.update_outbox(
@@ -94,11 +103,12 @@ impl QueryApi {
     /// Capture the actual initial frontier before the host admits query input.
     /// This retains progress metadata only, never another result projection.
     pub async fn initialize_progress(&self) -> anyhow::Result<()> {
-        let QueryApiOutput::Graph {
-            reader, progress, ..
-        } = self.output.as_ref()
-        else {
-            return Ok(());
+        let (reader, progress) = match self.output.as_ref() {
+            QueryApiOutput::Graph {
+                reader, progress, ..
+            } => (reader, progress),
+            #[cfg(test)]
+            QueryApiOutput::Local(_) => return Ok(()),
         };
         let (head, generation) = if reader.supports_observations() {
             let observation = reader.query_observation().await?;
@@ -121,11 +131,12 @@ impl QueryApi {
         outputs: &[crate::graph::OutputEnvelope],
         observation: Option<&QueryOutputObservation>,
     ) -> anyhow::Result<()> {
-        let QueryApiOutput::Graph {
-            progress, reader, ..
-        } = self.output.as_ref()
-        else {
-            return Ok(());
+        let (progress, reader) = match self.output.as_ref() {
+            QueryApiOutput::Graph {
+                progress, reader, ..
+            } => (progress, reader),
+            #[cfg(test)]
+            QueryApiOutput::Local(_) => return Ok(()),
         };
         let description = reader.description();
         let mut stored = self.graph_progress.lock_checked("query metrics")?;
@@ -304,8 +315,12 @@ impl QueryApi {
         catalog: Option<QueryResultsCatalog>,
         default_dispatch_capacity: usize,
     ) -> anyhow::Result<Arc<Self>> {
-        let QueryApiOutput::Graph { reader, .. } = self.output.as_ref() else {
-            anyhow::bail!("linked queries bind their catalogue on the executing transformer");
+        let reader = match self.output.as_ref() {
+            QueryApiOutput::Graph { reader, .. } => reader,
+            #[cfg(test)]
+            QueryApiOutput::Local(_) => {
+                anyhow::bail!("linked queries bind their catalogue on the executing transformer")
+            }
         };
         let description = reader.description();
         anyhow::ensure!(
@@ -340,11 +355,9 @@ impl QueryApi {
                     catalog.graph_id() == description.graph_id,
                     "query result catalogue belongs to another graph"
                 );
-                catalog.configure_delivery(
-                    &config,
-                    self.metrics.clone(),
-                    default_dispatch_capacity,
-                )?;
+                catalog.configure_delivery(&config, default_dispatch_capacity)?;
+                #[cfg(test)]
+                catalog.configure_metrics(&config.id, self.metrics.clone())?;
                 catalog.register_output(config.id.clone(), self.output.clone())
             })
             .transpose()?;
@@ -358,55 +371,61 @@ impl QueryApi {
         }))
     }
 
-    // INVARIANT: a `Graph` output returns above, so only `Local` remains.
-    #[allow(clippy::unreachable)]
     pub(crate) fn progress_metrics(
         &self,
         component: &crate::graph::ObservedComponent,
     ) -> anyhow::Result<Option<crate::metrics::QueryProgressMetricsSnapshot>> {
-        if let QueryApiOutput::Graph {
-            reader, progress, ..
-        } = self.output.as_ref()
-        {
-            let description = reader.description();
-            let Some(progress) = progress else {
-                return Ok(None);
-            };
-            let current = progress.snapshot();
-            if !current.ready || current.failure.is_some() {
-                return Ok(None);
+        match self.output.as_ref() {
+            QueryApiOutput::Graph {
+                reader, progress, ..
+            } => {
+                let description = reader.description();
+                let Some(progress) = progress else {
+                    return Ok(None);
+                };
+                let current = progress.snapshot();
+                if !current.ready || current.failure.is_some() {
+                    return Ok(None);
+                }
+                let cached = self.graph_progress.lock_checked("query metrics")?.clone();
+                let Some(cached) = cached else {
+                    return Ok(None);
+                };
+                let Some(input) = &cached.input else {
+                    return Ok(None);
+                };
+                if input.reset_generation != current.reset_generation
+                    || !input.ready
+                    || input.failure.is_some()
+                {
+                    return Ok(None);
+                }
+                Ok(Some(crate::metrics::QueryProgressMetricsSnapshot {
+                    query_id: self.config.id.clone(),
+                    component_generation: component.generation.0,
+                    component_operation: component.operation.0,
+                    output_generation: cached.generation,
+                    config_hash: description.configuration_hash,
+                    persistent: cached.cursor.producer().persistent() && input.persistent,
+                    input_sequences: input
+                        .checkpoints
+                        .iter()
+                        .map(|(key, checkpoint)| (key.clone(), checkpoint.sequence))
+                        .collect(),
+                    output_sequence: cached.cursor.sequence(),
+                }))
             }
-            let cached = self.graph_progress.lock_checked("query metrics")?.clone();
-            let Some(cached) = cached else {
-                return Ok(None);
-            };
-            let Some(input) = &cached.input else {
-                return Ok(None);
-            };
-            if input.reset_generation != current.reset_generation
-                || !input.ready
-                || input.failure.is_some()
-            {
-                return Ok(None);
-            }
-            return Ok(Some(crate::metrics::QueryProgressMetricsSnapshot {
-                query_id: self.config.id.clone(),
-                component_generation: component.generation.0,
-                component_operation: component.operation.0,
-                output_generation: cached.generation,
-                config_hash: description.configuration_hash,
-                persistent: cached.cursor.producer().persistent() && input.persistent,
-                input_sequences: input
-                    .checkpoints
-                    .iter()
-                    .map(|(key, checkpoint)| (key.clone(), checkpoint.sequence))
-                    .collect(),
-                output_sequence: cached.cursor.sequence(),
-            }));
+            #[cfg(test)]
+            QueryApiOutput::Local(output) => self.local_progress_metrics(output, component),
         }
-        let QueryApiOutput::Local(output) = self.output.as_ref() else {
-            unreachable!()
-        };
+    }
+
+    #[cfg(test)]
+    fn local_progress_metrics(
+        &self,
+        output: &LocalQueryOutput,
+        component: &crate::graph::ObservedComponent,
+    ) -> anyhow::Result<Option<crate::metrics::QueryProgressMetricsSnapshot>> {
         let Some(progress) = &output.progress else {
             return Ok(None);
         };
@@ -445,8 +464,9 @@ impl QueryApi {
         after: u64,
         timeout: Duration,
     ) -> Result<OutboxResponse, FetchError> {
-        let output = match self.output.as_ref() {
-            QueryApiOutput::Local(output) => output,
+        match self.output.as_ref() {
+            #[cfg(test)]
+            QueryApiOutput::Local(output) => Self::local_outbox(output, after, timeout).await,
             QueryApiOutput::Graph { reader, .. } => {
                 let description = reader.description();
                 let read = async {
@@ -483,15 +503,23 @@ impl QueryApi {
                             }
                         }
                     })?;
-                return outbox_response_parts(
+                outbox_response_parts(
                     &retained,
                     head,
                     generation,
                     description.configuration_hash,
                     after,
-                );
+                )
             }
-        };
+        }
+    }
+
+    #[cfg(test)]
+    async fn local_outbox(
+        output: &LocalQueryOutput,
+        after: u64,
+        timeout: Duration,
+    ) -> Result<OutboxResponse, FetchError> {
         tokio::time::timeout(timeout, output.results.wait_ready())
             .await
             .map_err(|_| FetchError::TimedOut)?
@@ -516,6 +544,7 @@ impl QueryApi {
 
     pub(crate) async fn generation(&self) -> anyhow::Result<u64> {
         match self.output.as_ref() {
+            #[cfg(test)]
             QueryApiOutput::Local(output) => Ok(output.results.snapshot()?.generation),
             QueryApiOutput::Graph { reader, .. } => {
                 let observed = self
@@ -553,16 +582,19 @@ impl QueryApi {
 impl QueryApiOutput {
     pub(in crate::graph) fn same_owner(&self, other: &Self) -> bool {
         match (self, other) {
+            #[cfg(test)]
             (Self::Local(left), Self::Local(right)) => left.results.same_owner(&right.results),
             (Self::Graph { reader: left, .. }, Self::Graph { reader: right, .. }) => {
                 Arc::ptr_eq(left, right)
             }
+            #[cfg(test)]
             _ => false,
         }
     }
 
     pub(in crate::graph) fn configuration_hash(&self) -> u64 {
         match self {
+            #[cfg(test)]
             Self::Local(output) => output.config_hash,
             Self::Graph { reader, .. } => reader.description().configuration_hash,
         }
@@ -570,6 +602,7 @@ impl QueryApiOutput {
 
     pub(in crate::graph) async fn wait_ready(&self) -> anyhow::Result<()> {
         match self {
+            #[cfg(test)]
             Self::Local(output) => {
                 if let Some(progress) = &output.progress {
                     progress.wait_ready().await?;
@@ -590,6 +623,7 @@ impl QueryApiOutput {
 
     pub(in crate::graph) async fn head(&self) -> anyhow::Result<(u64, u64, Option<uuid::Uuid>)> {
         match self {
+            #[cfg(test)]
             Self::Local(output) => {
                 let head = output.results.head()?;
                 anyhow::ensure!(head.ready, "query output is not ready for subscriptions");
@@ -620,6 +654,7 @@ impl QueryApiOutput {
 
     pub(in crate::graph) async fn snapshot(&self) -> anyhow::Result<QueryResultSnapshot> {
         match self {
+            #[cfg(test)]
             Self::Local(output) => {
                 output.results.wait_ready().await?;
                 Ok(output.reader.query_view()?.snapshot)
@@ -642,6 +677,7 @@ impl QueryApiOutput {
 
     pub(in crate::graph) async fn replay(&self, after: u64) -> anyhow::Result<Vec<ChangeEnvelope>> {
         let replay = match self {
+            #[cfg(test)]
             Self::Local(output) => {
                 let (head, _) = output.reader.query_head()?;
                 output.reader.query_replay(&head.at_sequence(after))?.0
@@ -655,14 +691,14 @@ impl QueryApiOutput {
     }
 
     pub(in crate::graph) fn is_persistent(&self) -> anyhow::Result<bool> {
-        let output = match self {
-            QueryApiOutput::Local(output) => output,
-            QueryApiOutput::Graph { reader, .. } => return Ok(!reader.description().volatile),
-        };
-        output
-            .output_persistence
-            .read_checked("query persistence observation")?
-            .ok_or_else(|| anyhow::anyhow!("query output persistence is not yet known"))
+        match self {
+            #[cfg(test)]
+            QueryApiOutput::Local(output) => output
+                .output_persistence
+                .read_checked("query persistence observation")?
+                .ok_or_else(|| anyhow::anyhow!("query output persistence is not yet known")),
+            QueryApiOutput::Graph { reader, .. } => Ok(!reader.description().volatile),
+        }
     }
 }
 
@@ -706,6 +742,7 @@ pub(in crate::graph) fn snapshot_response_parts(
     )
 }
 
+#[cfg(test)]
 pub(in crate::graph) fn outbox_response(
     view: &QueryOutputView,
     after: u64,

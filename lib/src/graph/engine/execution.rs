@@ -38,7 +38,7 @@ pub(super) struct Identity {
 }
 
 impl Identity {
-    pub fn panic(&self, payload: Box<dyn std::any::Any + Send>) -> GraphError {
+    pub(super) fn panic(&self, payload: Box<dyn std::any::Any + Send>) -> GraphError {
         let source = ComponentPanic::new(ComponentUnwind {
             component: self.slot.id.clone(),
             generation: self.slot.generation,
@@ -49,7 +49,7 @@ impl Identity {
         self.error(source.into())
     }
 
-    pub fn error(&self, source: anyhow::Error) -> GraphError {
+    pub(super) fn error(&self, source: anyhow::Error) -> GraphError {
         GraphError::Component {
             component: self.slot.id.clone(),
             operation: self.action,
@@ -57,7 +57,7 @@ impl Identity {
         }
     }
 
-    pub fn interrupted(&self, reason: &'static str) -> GraphError {
+    pub(super) fn interrupted(&self, reason: &'static str) -> GraphError {
         self.retain(
             self.error(
                 ComponentInterrupted {
@@ -72,7 +72,7 @@ impl Identity {
         )
     }
 
-    pub fn retain(&self, error: GraphError) -> GraphError {
+    pub(super) fn retain(&self, error: GraphError) -> GraphError {
         if error.damages_generation() {
             self.slot.preserve_failure(error)
         } else {
@@ -82,11 +82,14 @@ impl Identity {
 
     /// Covers construction/polling and, separately, destruction of the work
     /// future. The instance lease is returned by RAII before the task is joined.
-    pub async fn run<T>(&self, work: impl Future<Output = GraphResult<T>>) -> GraphResult<T> {
+    pub(super) async fn run<T>(
+        &self,
+        work: impl Future<Output = GraphResult<T>>,
+    ) -> GraphResult<T> {
         TaskIdentity::Component(self.clone()).run(work).await
     }
 
-    pub fn call<T>(&self, call: impl FnOnce() -> GraphResult<T>) -> GraphResult<T> {
+    pub(super) fn call<T>(&self, call: impl FnOnce() -> GraphResult<T>) -> GraphResult<T> {
         catch_unwind(AssertUnwindSafe(call))
             .unwrap_or_else(|payload| Err(self.panic(payload)))
             .map_err(|error| self.retain(error))
@@ -103,7 +106,7 @@ pub(super) struct ResourceIdentity {
 }
 
 impl ResourceIdentity {
-    pub fn error(&self, source: anyhow::Error) -> GraphError {
+    pub(super) fn error(&self, source: anyhow::Error) -> GraphError {
         if self.phase == FailurePhase::Creation {
             GraphError::ResourceCreation {
                 resource: self.resource.clone(),
@@ -148,7 +151,10 @@ impl ResourceIdentity {
         }
     }
 
-    pub async fn run<T>(&self, work: impl Future<Output = GraphResult<T>>) -> GraphResult<T> {
+    pub(super) async fn run<T>(
+        &self,
+        work: impl Future<Output = GraphResult<T>>,
+    ) -> GraphResult<T> {
         TaskIdentity::Resource(self.clone()).run(work).await
     }
 }
@@ -185,10 +191,13 @@ impl GraphIdentity {
             .into(),
         )
     }
-    pub fn call<T>(&self, call: impl FnOnce() -> GraphResult<T>) -> GraphResult<T> {
+    pub(super) fn call<T>(&self, call: impl FnOnce() -> GraphResult<T>) -> GraphResult<T> {
         catch_unwind(AssertUnwindSafe(call)).unwrap_or_else(|payload| Err(self.panic(payload)))
     }
-    pub async fn run<T>(&self, work: impl Future<Output = GraphResult<T>>) -> GraphResult<T> {
+    pub(super) async fn run<T>(
+        &self,
+        work: impl Future<Output = GraphResult<T>>,
+    ) -> GraphResult<T> {
         TaskIdentity::Graph(self.clone()).run(work).await
     }
 }
@@ -295,7 +304,7 @@ impl<T> Default for Tasks<T> {
 }
 
 impl<T: Send + 'static> Tasks<T> {
-    pub fn spawn(
+    pub(super) fn spawn(
         self: &Arc<Self>,
         identity: impl Into<TaskIdentity>,
         abort: AbortHandle,
@@ -342,17 +351,17 @@ impl<T: Send + 'static> Tasks<T> {
         .boxed()
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(super) fn is_empty(&self) -> bool {
         self.entries.lock_recover().is_empty()
     }
 
-    pub fn cancel(&self) {
+    pub(super) fn cancel(&self) {
         for task in self.entries.lock_recover().values() {
             task.abort.abort();
         }
     }
 
-    pub fn cancel_processing(&self) {
+    pub(super) fn cancel_processing(&self) {
         for task in self.entries.lock_recover().values() {
             if !matches!(
                 task.identity.phase(),
@@ -363,7 +372,7 @@ impl<T: Send + 'static> Tasks<T> {
         }
     }
 
-    pub async fn settle(self: &Arc<Self>, timeout: Duration) -> Vec<GraphResult<T>> {
+    pub(super) async fn settle(self: &Arc<Self>, timeout: Duration) -> Vec<GraphResult<T>> {
         let pending: Vec<_> = self
             .entries
             .lock_recover()

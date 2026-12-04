@@ -29,9 +29,9 @@ const MAX_METADATA_BYTES: usize = 4 * 1024 * 1024;
 
 use drasi_contracts::delivery::{batch_identity, bounded_identifier, delivery_item, operation_id};
 pub use drasi_contracts::{
-    DeliveryBatch, DeliveryBatchIdentity, DeliveryHandler, DeliveryId, DeliveryItem, DeliveryScope,
+    DeliveryBatch, DeliveryBatchIdentity, DeliveryHandler, DeliveryItem, DeliveryScope,
 };
-use drasi_contracts::{DeliveryFailure, DeliveryFailureClass};
+use drasi_contracts::{DeliveryFailure, DeliveryFailureClass, DeliveryId};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

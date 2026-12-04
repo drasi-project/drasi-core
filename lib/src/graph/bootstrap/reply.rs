@@ -7,7 +7,7 @@ use super::*;
 
 /// The producer side of one session: replies travel only on the bootstrap
 /// edge to the requesting consumer.
-pub struct BootstrapReply {
+pub(crate) struct BootstrapReply {
     pub(super) session: BootstrapSessionId,
     pub(super) sender: Arc<dyn EnvelopeSender>,
     pub(super) lifetime: crate::graph::bootstrap::ports::ReadLifetime,
@@ -46,7 +46,7 @@ impl ReplyStateSink {
 
 impl BootstrapReply {
     /// Bind the reply to the edge named by `request`.
-    pub fn open(ports: &BootstrapPorts, request: &BootstrapRequest) -> anyhow::Result<Self> {
+    pub(crate) fn open(ports: &BootstrapPorts, request: &BootstrapRequest) -> anyhow::Result<Self> {
         let edge = BootstrapOutputEdge {
             output_port: request.output_port.clone(),
             consumer: request.consumer.clone(),
@@ -103,11 +103,11 @@ impl BootstrapReply {
         self.send(envelope).await
     }
 
-    pub async fn begin(&mut self) -> anyhow::Result<()> {
+    pub(crate) async fn begin(&mut self) -> anyhow::Result<()> {
         self.marker(BootstrapSessionEvent::Begin).await
     }
 
-    pub async fn record(&mut self, record: &ChangeEnvelope) -> anyhow::Result<()> {
+    pub(crate) async fn record(&mut self, record: &ChangeEnvelope) -> anyhow::Result<()> {
         anyhow::ensure!(
             !self.finished,
             "bootstrap session {} already finished",
@@ -119,7 +119,7 @@ impl BootstrapReply {
 
     /// Send one of the source's own changes as input replay, for a
     /// catch-up request.
-    pub async fn replay(&mut self, record: &ChangeEnvelope) -> anyhow::Result<()> {
+    pub(crate) async fn replay(&mut self, record: &ChangeEnvelope) -> anyhow::Result<()> {
         anyhow::ensure!(
             !self.finished,
             "bootstrap session {} already finished",
@@ -140,12 +140,12 @@ impl BootstrapReply {
     }
 
     /// Ask the consumer to retain `state` durably before the session goes on.
-    pub async fn state(&mut self, state: Bytes) -> anyhow::Result<()> {
+    pub(crate) async fn state(&mut self, state: Bytes) -> anyhow::Result<()> {
         anyhow::ensure!(!self.finished, "bootstrap session already finished");
         self.state_sink().send(state).await
     }
 
-    pub async fn complete(
+    pub(crate) async fn complete(
         &mut self,
         watermarks: Vec<BootstrapWatermark>,
         state: Option<Bytes>,
@@ -156,7 +156,7 @@ impl BootstrapReply {
         Ok(())
     }
 
-    pub async fn fail(&mut self, reason: impl std::fmt::Display) -> anyhow::Result<()> {
+    pub(crate) async fn fail(&mut self, reason: impl std::fmt::Display) -> anyhow::Result<()> {
         let result = self
             .marker(BootstrapSessionEvent::Failed {
                 reason: failure_reason(reason),
@@ -168,7 +168,7 @@ impl BootstrapReply {
 
     /// Finish with `outcome`, reporting an error as the session failure. The
     /// returned error is the session's failure, after it was reported.
-    pub async fn finish(
+    pub(crate) async fn finish(
         &mut self,
         outcome: anyhow::Result<(Vec<BootstrapWatermark>, Option<Bytes>)>,
     ) -> anyhow::Result<()> {

@@ -513,25 +513,25 @@ pub(crate) struct GraphHandle {
 }
 
 impl GraphHandle {
-    pub fn id(&self) -> &str {
+    pub(crate) fn id(&self) -> &str {
         &self.entry.id
     }
     // INVARIANT: published graph control
     #[allow(clippy::expect_used)]
-    pub fn control(&self) -> GraphControl {
+    pub(crate) fn control(&self) -> GraphControl {
         self.entry
             .control
             .get()
             .expect("published graph control")
             .clone()
     }
-    pub fn observed(&self) -> Arc<ObservedGraph> {
+    pub(crate) fn observed(&self) -> Arc<ObservedGraph> {
         self.control().observed()
     }
-    pub fn inspector(&self) -> super::GraphInspector {
+    pub(crate) fn inspector(&self) -> super::GraphInspector {
         self.control().inspector()
     }
-    pub fn info(&self) -> GraphInfo {
+    pub(crate) fn info(&self) -> GraphInfo {
         let control = self.control();
         let driver_error = match &*self.entry.driver.borrow() {
             DriverState::Finished(error) => {
@@ -546,13 +546,13 @@ impl GraphHandle {
             driver_error,
         }
     }
-    pub async fn deployment(&self) -> Result<DeploymentReport> {
+    pub(crate) async fn deployment(&self) -> Result<DeploymentReport> {
         self.control()
             .deployment_report()
             .await
             .map_err(|error| operation_cause(self.id(), "deploy", error))
     }
-    pub async fn start(&self) -> Result<StartReport> {
+    pub(crate) async fn start(&self) -> Result<StartReport> {
         if *self.entry.cancel.borrow() {
             return Err(DrasiError::invalid_state("graph driver has been shut down"));
         }

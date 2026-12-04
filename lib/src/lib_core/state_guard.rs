@@ -33,13 +33,13 @@ use std::sync::Arc;
 /// share the same underlying state. Uses `AtomicBool` for lock-free reads
 /// after initialization (which is a one-time operation).
 #[derive(Clone)]
-pub struct StateGuard {
+pub(crate) struct StateGuard {
     initialized: Arc<AtomicBool>,
 }
 
 impl StateGuard {
     /// Create a new state guard with initial state (not initialized)
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             initialized: Arc::new(AtomicBool::new(false)),
         }
@@ -50,7 +50,7 @@ impl StateGuard {
     /// This should be called once during server initialization.
     /// Uses Release ordering to ensure all prior writes are visible
     /// to threads that subsequently observe the initialized state.
-    pub fn mark_initialized(&self) {
+    pub(crate) fn mark_initialized(&self) {
         self.initialized.store(true, Ordering::Release);
     }
 
@@ -60,7 +60,7 @@ impl StateGuard {
     ///
     /// Returns `true` if the server has been initialized, `false` otherwise.
     /// Uses Acquire ordering to synchronize with the Release in mark_initialized.
-    pub fn is_initialized(&self) -> bool {
+    pub(crate) fn is_initialized(&self) -> bool {
         self.initialized.load(Ordering::Acquire)
     }
 
@@ -72,7 +72,7 @@ impl StateGuard {
     /// # Errors
     ///
     /// Returns `DrasiError::InvalidState` if the server has not been initialized.
-    pub fn require_initialized(&self) -> crate::error::Result<()> {
+    pub(crate) fn require_initialized(&self) -> crate::error::Result<()> {
         if !self.initialized.load(Ordering::Acquire) {
             return Err(DrasiError::invalid_state(
                 "Server must be initialized before this operation",

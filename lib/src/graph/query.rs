@@ -109,7 +109,7 @@ impl QueryIndexProviderResource {
 /// The description of a component whose progress and outputs follow the
 /// durability its index provider declares: a durable provider gives durable,
 /// replayable outputs, a volatile one volatile outputs.
-pub fn indexed_description(
+pub(super) fn indexed_description(
     descriptor: &ComponentDescriptor,
     durability: drasi_contracts::ResourceDurability,
 ) -> drasi_contracts::ComponentDescription {
@@ -152,7 +152,7 @@ pub(crate) fn query_description(
 
 /// The declared durability of the single resource bound to `dependency`
 /// (`Undeclared` when none is bound or it declares nothing).
-pub fn bound_durability(
+pub(super) fn bound_durability(
     context: &super::ConstructionContext,
     dependency: &str,
 ) -> drasi_contracts::ResourceDurability {

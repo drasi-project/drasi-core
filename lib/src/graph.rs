@@ -278,6 +278,7 @@ pub use drasi_contracts::{
 };
 pub use drasi_contracts::{InputPositionComparator, InputPositionPolicy};
 pub use drasi_contracts::{QueryIdentityError, QueryRecoveryIdentity};
+#[cfg(test)]
 use drasi_query_common::query_output;
 pub use inspection::entities::{
     ComponentEntity, ComponentEntityConstruction, ComponentSemanticKind, GraphEntity,

@@ -66,8 +66,9 @@ pub struct QueryConstruction {
     pub edge_bootstrap: bool,
     /// The factory's declaration for this instance; the constructed query must report it.
     pub description: drasi_contracts::ComponentDescription,
-    // Only the unit-test query evaluator uses this.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// The declared query's DrasiLib declaration, for the unit-test query
+    /// evaluator.
+    #[cfg(test)]
     pub(in crate::graph) declaration:
         Option<Arc<crate::graph::query::configuration::QueryDeclaration>>,
 }
@@ -218,6 +219,7 @@ impl QueryConstruction {
                 .get("resetConfiguration")
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false),
+            #[cfg(test)]
             declaration,
         })
     }

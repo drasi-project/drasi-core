@@ -43,7 +43,7 @@ pub use progress::{
     IndexDeliveryProgress, MemoryDeliveryProgress,
 };
 pub use replay::{QueryReplayFactory, QueryReplayTransformer};
-pub struct QueryResultsResource(pub Arc<dyn QueryRecoveryReader>);
+pub(crate) struct QueryResultsResource(pub Arc<dyn QueryRecoveryReader>);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConsumerRecoveryPolicy {

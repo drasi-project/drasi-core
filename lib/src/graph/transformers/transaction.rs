@@ -398,7 +398,7 @@ struct LinearTransaction {
 }
 
 impl LinearTransaction {
-    pub async fn new(
+    pub(crate) async fn new(
         definition: TransactionTransformerDefinition,
         registry: Arc<TransactionalTransformerRegistry>,
         provider: Arc<dyn IndexProvider>,
@@ -473,11 +473,11 @@ impl LinearTransaction {
         })
     }
 
-    pub fn step_descriptors(&self) -> impl Iterator<Item = &ComponentDescriptor> {
+    pub(crate) fn step_descriptors(&self) -> impl Iterator<Item = &ComponentDescriptor> {
         self.prepared.steps.iter().map(|step| &step.descriptor)
     }
 
-    pub fn with_source_progress(
+    pub(crate) fn with_source_progress(
         mut self,
         progress: Arc<QuerySourceProgress>,
     ) -> anyhow::Result<Self> {

@@ -8,7 +8,7 @@ use super::*;
 /// Registers the live boundary for a seed that supplies no position of its
 /// own. A paired reader's watermarks take precedence. Never sample the live
 /// head after the provider has scanned the datastore.
-pub type BootstrapHandover =
+pub(super) type BootstrapHandover =
     Arc<dyn Fn(&BootstrapRequest) -> anyhow::Result<Vec<BootstrapWatermark>> + Send + Sync>;
 
 /// A source's bootstrap relay. It serves each downstream session from the

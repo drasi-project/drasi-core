@@ -29,7 +29,7 @@ use crate::ComponentId;
 /// This module provides all inspection/listing methods for sources, queries, and reactions,
 /// separated from the main server core lifecycle management.
 #[derive(Clone)]
-pub struct InspectionApi {
+pub(crate) struct InspectionApi {
     state_guard: StateGuard,
     config: Arc<RuntimeConfig>,
     runtime: Arc<Runtime>,
@@ -65,7 +65,7 @@ impl InspectionApi {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn list_sources(
+    pub(crate) async fn list_sources(
         &self,
     ) -> crate::error::Result<Vec<crate::config::ComponentListEntry>> {
         self.state_guard.require_initialized()?;
@@ -84,7 +84,7 @@ impl InspectionApi {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_source_info_by_id(
+    pub(crate) async fn get_source_info_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<crate::config::SourceRuntime> {
@@ -106,7 +106,7 @@ impl InspectionApi {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_source_status_by_id(
+    pub(crate) async fn get_source_status_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<crate::component_events::ComponentStatus> {
@@ -118,7 +118,7 @@ impl InspectionApi {
     }
 
     /// Get best-effort schema information for a specific source.
-    pub async fn get_source_schema_by_id(
+    pub(crate) async fn get_source_schema_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<Option<crate::schema::SourceSchema>> {
@@ -130,7 +130,7 @@ impl InspectionApi {
     }
 
     /// Get the merged graph schema across all registered sources and queries.
-    pub async fn graph_schema(&self) -> crate::error::Result<crate::schema::GraphSchema> {
+    pub(crate) async fn graph_schema(&self) -> crate::error::Result<crate::schema::GraphSchema> {
         self.state_guard.require_initialized()?;
         Ok(self.runtime.graph_schema().await?)
     }
@@ -152,7 +152,7 @@ impl InspectionApi {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn list_queries(
+    pub(crate) async fn list_queries(
         &self,
     ) -> crate::error::Result<Vec<crate::config::ComponentListEntry>> {
         self.state_guard.require_initialized()?;
@@ -172,7 +172,7 @@ impl InspectionApi {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_query_info_by_id(
+    pub(crate) async fn get_query_info_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<crate::config::QueryRuntime> {
@@ -194,7 +194,7 @@ impl InspectionApi {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_query_status_by_id(
+    pub(crate) async fn get_query_status_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<crate::component_events::ComponentStatus> {
@@ -216,7 +216,7 @@ impl InspectionApi {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_query_results_by_id(
+    pub(crate) async fn get_query_results_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<Vec<serde_json::Value>> {
@@ -265,7 +265,7 @@ impl InspectionApi {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_query_config_by_id(
+    pub(crate) async fn get_query_config_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<crate::config::AssignedQueryConfig> {
@@ -293,7 +293,7 @@ impl InspectionApi {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn list_reactions(
+    pub(crate) async fn list_reactions(
         &self,
     ) -> crate::error::Result<Vec<crate::config::ComponentListEntry>> {
         self.state_guard.require_initialized()?;
@@ -313,7 +313,7 @@ impl InspectionApi {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_reaction_info_by_id(
+    pub(crate) async fn get_reaction_info_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<crate::config::ReactionRuntime> {
@@ -335,7 +335,7 @@ impl InspectionApi {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_reaction_status_by_id(
+    pub(crate) async fn get_reaction_status_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<crate::component_events::ComponentStatus> {
@@ -365,7 +365,7 @@ impl InspectionApi {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn current_config(&self) -> crate::error::Result<DrasiLibConfig> {
+    pub(crate) async fn current_config(&self) -> crate::error::Result<DrasiLibConfig> {
         self.state_guard.require_initialized()?;
 
         Ok(DrasiLibConfig {
@@ -410,7 +410,7 @@ impl InspectionApi {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_source_events_by_id(
+    pub(crate) async fn get_source_events_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
@@ -434,7 +434,7 @@ impl InspectionApi {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_query_events_by_id(
+    pub(crate) async fn get_query_events_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
@@ -458,7 +458,7 @@ impl InspectionApi {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_reaction_events_by_id(
+    pub(crate) async fn get_reaction_events_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
@@ -482,7 +482,7 @@ impl InspectionApi {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn all_source_events(
+    pub(crate) async fn all_source_events(
         &self,
     ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
         self.state_guard.require_initialized()?;
@@ -509,7 +509,7 @@ impl InspectionApi {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn all_query_events(
+    pub(crate) async fn all_query_events(
         &self,
     ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
         self.state_guard.require_initialized()?;
@@ -536,7 +536,7 @@ impl InspectionApi {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn all_reaction_events(
+    pub(crate) async fn all_reaction_events(
         &self,
     ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
         self.state_guard.require_initialized()?;
@@ -563,7 +563,9 @@ impl InspectionApi {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn all_events(&self) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
+    pub(crate) async fn all_events(
+        &self,
+    ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
         self.state_guard.require_initialized()?;
         Ok(stream::iter(self.runtime.events(None).await))
     }
@@ -595,7 +597,7 @@ impl InspectionApi {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn subscribe_source_logs_by_id(
+    pub(crate) async fn subscribe_source_logs_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<(
@@ -613,7 +615,7 @@ impl InspectionApi {
     ///
     /// Returns the log history and a broadcast receiver for new logs.
     /// The receiver will receive new log messages as they are emitted by the query.
-    pub async fn subscribe_query_logs_by_id(
+    pub(crate) async fn subscribe_query_logs_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<(
@@ -631,7 +633,7 @@ impl InspectionApi {
     ///
     /// Returns the log history and a broadcast receiver for new logs.
     /// The receiver will receive new log messages as they are emitted by the reaction.
-    pub async fn subscribe_reaction_logs_by_id(
+    pub(crate) async fn subscribe_reaction_logs_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<(
@@ -669,7 +671,7 @@ impl InspectionApi {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn subscribe_source_events_by_id(
+    pub(crate) async fn subscribe_source_events_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<(
@@ -687,7 +689,7 @@ impl InspectionApi {
     ///
     /// Returns the event history and a broadcast receiver for new events.
     /// The receiver will receive new lifecycle events as they occur (e.g., status changes).
-    pub async fn subscribe_query_events_by_id(
+    pub(crate) async fn subscribe_query_events_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<(
@@ -705,7 +707,7 @@ impl InspectionApi {
     ///
     /// Returns the event history and a broadcast receiver for new events.
     /// The receiver will receive new lifecycle events as they occur (e.g., status changes).
-    pub async fn subscribe_reaction_events_by_id(
+    pub(crate) async fn subscribe_reaction_events_by_id(
         &self,
         id: &ComponentId,
     ) -> crate::error::Result<(
@@ -729,7 +731,7 @@ impl InspectionApi {
     /// Returns `DrasiError::ComponentNotFound` if the query does not exist or
     /// has no metrics attached.
     /// Returns `DrasiError::InvalidState` if the system is not initialized.
-    pub async fn get_query_output_metrics_by_id(
+    pub(crate) async fn get_query_output_metrics_by_id(
         &self,
         query_id: &ComponentId,
     ) -> crate::error::Result<crate::metrics::QueryOutputMetricsSnapshot> {
