@@ -122,8 +122,6 @@ where
             SourceChange::Insert { element } | SourceChange::Replace { element } => {
                 retain(element).then(|| element.clone())
             }
-            // INVARIANT: rejected above
-            #[allow(clippy::unreachable)]
             SourceChange::Update {
                 element,
                 removed_properties,
@@ -141,6 +139,8 @@ where
                 None => None,
             },
             SourceChange::Delete { .. } => None,
+            // INVARIANT: rejected above
+            #[allow(clippy::unreachable)]
             SourceChange::Future { .. } => unreachable!("rejected above"),
         };
     }
