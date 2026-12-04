@@ -46,22 +46,18 @@ CI and the Dev Container install the version pinned in
 - Test groups limit how many tests of a set run at once; each group in the
   file states its reason. Use one for tests that share something outside their
   process, such as a fixed port, a fixed path or the container engine
-  (`redis-containers`, for the Garnet tests that start Redis), or that load
-  the machine and assert wall-clock bounds (`wall-clock-bounds`). Because
+  (`redis-containers`, for the Garnet tests that start Redis). Because
   each test has its own process, process-wide state such as environment
   variables, the logger, loaded plugin libraries and global callbacks does not
   need a group.
-- The `ci` profile, used by CI through `NEXTEST_PROFILE=ci`, retries only the
-  listed timing-sensitive tests. A test that fails and then passes on retry is
-  reported as `FLAKY` in the run and in its summary; it is not hidden. Treat a
-  flaky report as a bug to fix, not as a pass.
+- The `ci` profile, used by CI through `NEXTEST_PROFILE=ci`, retries no
+  tests. A test that fails intermittently is a bug to fix: wait on a progress
+  or completion signal rather than a wall-clock deadline or a fixed sleep.
 
 When a test needs isolation, add it to a group (or create one, with its reason)
 rather than serializing a whole suite. A test must also pass on its own: under
 nextest it cannot rely on an earlier test having set up its process (such as an
-installed logger). The few tests that still do are excluded by the profile's
-`default-filter`, and `make test-libtest` runs their binaries serially with
-libtest until they are fixed. If a test fails only under `make test`,
+installed logger). If a test fails only under `make test`,
 `make test-serial` runs the previous serial libtest invocation
 (`--test-threads=1`, one test binary at a time) to rule out parallelism; it
 takes far longer.

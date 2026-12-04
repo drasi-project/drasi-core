@@ -26,24 +26,8 @@ slow-timeout = { period = "60s", terminate-after = 5 }
 # Crash and recovery tests reap their child processes before returning; allow
 # a short grace period before reporting a leaked handle.
 leak-timeout = "500ms"
-# Tests that depend on another test having run earlier in the same process
-# cannot pass under nextest. `make test` runs their binary with libtest instead
-# (see the Makefile's `test-libtest` target); remove an entry once its test is
-# self-contained.
-#
-# - drasi-reaction-log `tests::handle_while_paused_is_refused` reads the capture
-#   logger without installing it, so it only passes after another test in the
-#   same process has installed the logger.
-default-filter = """
-not (package(drasi-reaction-log) & test(=tests::handle_while_paused_is_refused))
-"""
 
 [test-groups]
-# Tests that generate heavy load themselves and assert wall-clock bounds. Two
-# of them running at once can push each other past their bounds, so they run
-# one at a time (other tests still run beside them).
-wall-clock-bounds = { max-threads = 1 }
-
 # Garnet tests that are not `#[ignore]`d start a Podman/Docker Redis container
 # through testcontainers. Under libtest a binary shares one container; under
 # nextest each test process starts its own, and concurrent starts have collided
@@ -51,59 +35,16 @@ wall-clock-bounds = { max-threads = 1 }
 # package's tests run one at a time, beside the rest of the suite.
 redis-containers = { max-threads = 1 }
 
-# Responsiveness under 4096 scheduled timers: each flavor takes about 20 s of
-# full CPU and bounds `stop` at 5 s wall-clock (STOP_GUARD).
-[[profile.default.overrides]]
-filter = "package(drasi-lib) & binary(queries) & test(/^query_responsiveness::/)"
-test-group = "wall-clock-bounds"
-
 [[profile.default.overrides]]
 filter = "package(drasi-index-garnet)"
 test-group = "redis-containers"
 
 [profile.ci]
-# CI retries only the timing-sensitive tests listed in the overrides below. A
-# test that fails and then passes on retry is reported as FLAKY in the output
-# and the summary; it is not hidden.
+# CI does not retry tests: a test that fails intermittently is a bug to fix,
+# not a pass. Add a retry override only with its symptom and a backlog entry.
 retries = 0
 failure-output = "immediate-final"
 final-status-level = "flaky"
 
 [profile.ci.junit]
 path = "junit.xml"
-
-# Timing-sensitive under a loaded machine: each scenario runs inside a fixed
-# 15-second `tokio::time::timeout`. Alone the churn takes about 0.4 s; with
-# every core busy the multi-thread flavor has exceeded the timeout.
-[[profile.ci.overrides]]
-filter = "package(drasi-lib) & binary(reconciliation) & test(/^reconciliation::sustained_multihop/)"
-retries = { backoff = "fixed", count = 2, delay = "1s" }
-
-# Timing-sensitive under load: after the query's output rows appear, the test
-# immediately asserts the journal's processed position, which the query
-# acknowledges asynchronously (observed 4 instead of 5 at load ~35).
-[[profile.ci.overrides]]
-filter = "package(lib-integration-tests) & binary(admission_retention) & test(=lost_admission_input_fails_strict_and_resets_under_auto_reset)"
-retries = { backoff = "fixed", count = 2, delay = "1s" }
-
-# Fails under load, and possibly a real recovery bug: the crash child exits as
-# soon as the `control` query's rows converge, and after the restart `control`
-# has received the last transaction twice (7 envelopes, expected 6) or lost
-# one or two (5 or 4) - in 5 of 8 full parallel runs at load 30-45, never when
-# run alone (10/10). Retried so CI reports it as FLAKY; tracked as a later fix.
-[[profile.ci.overrides]]
-filter = "package(drasi-host-sdk) & binary(sqlite_components) & test(=components::coordinated::subscribers::sqlite_subscribers_recover_at_their_own_positions_after_a_crash_static_and_dynamic)"
-retries = { backoff = "fixed", count = 2, delay = "1s" }
-
-# Timing-sensitive under load: `add_subscriber` retries `connect` on
-# StaleGeneration but not on OperationInProgress, which the multi-thread flavor
-# has returned while the previous erase was still settling.
-[[profile.ci.overrides]]
-filter = "package(drasi-lib) & kind(lib) & test(/^graph::engine::tests::subscribing_and_erasing_a_subscriber_leaves_others_untouched_/)"
-retries = { backoff = "fixed", count = 2, delay = "1s" }
-
-# Timing-sensitive under load: the 4096-timer responsiveness scenario bounds
-# `stop` at 5 s wall-clock and has exceeded it with every core busy.
-[[profile.ci.overrides]]
-filter = "package(drasi-lib) & binary(queries) & test(/^query_responsiveness::/)"
-retries = { backoff = "fixed", count = 2, delay = "1s" }

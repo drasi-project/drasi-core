@@ -5,7 +5,7 @@
 # RUSTFLAGS just ensures warnings are errors.
 RUSTFLAGS := -Dwarnings
 
-.PHONY: test test-doc test-libtest test-serial clippy clippy-fix help build-test-plugins test-host-sdk test-dynamic-plugins check-plugin-dependencies \
+.PHONY: test test-doc test-serial clippy clippy-fix help build-test-plugins test-host-sdk test-dynamic-plugins check-plugin-dependencies \
        build-context-fixtures test-plugin-context observability-demo observability-demo-smoke observability-demo-suite-smoke \
        observability-demo-controls observability-demo-latency observability-demo-postgres observability-demo-postgres-smoke \
        observability-demo-incoming-trace \
@@ -22,7 +22,6 @@ help:
 	@echo "Available targets:"
 	@echo "  test                      - Run foundation, workspace and Host SDK tests in parallel with cargo-nextest, then doctests (same as CI)"
 	@echo "  test-doc                  - Run the workspace and Host SDK doctests (cargo test --doc)"
-	@echo "  test-libtest              - Run binaries whose tests still need one shared process (libtest)"
 	@echo "  test-serial               - Previous serial libtest run of the same tests (--test-threads=1, one binary at a time)"
 	@echo "  clippy                    - Run cargo clippy with same configuration as CI"
 	@echo "  build-test-plugins        - Build cdylib plugins needed for host-sdk integration tests"
@@ -107,14 +106,7 @@ test:
 	$(NEXTEST) $(HOST_SDK)
 	$(NEXTEST) $(HOST_SDK_OTEL) $(HOST_OTEL_TESTS)
 	$(NEXTEST) $(HOST_SDK_BASE) --no-default-features $(HOST_NO_DEFAULT_TESTS)
-	$(MAKE) test-libtest
 	$(MAKE) test-doc
-
-# Binaries with a test that still depends on an earlier test in the same
-# process. The nextest default profile excludes that test (see
-# .config/nextest.toml); this runs the whole binary serially under libtest.
-test-libtest:
-	cargo test --locked -p drasi-reaction-log --lib -- --test-threads=1
 
 # Doctests for the same crates and features as `test`.
 test-doc:
