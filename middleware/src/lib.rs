@@ -16,7 +16,8 @@
 //! before the query evaluates them.
 //!
 //! Each middleware kind is behind a Cargo feature of the same name (`decoder`,
-//! `jq`, `map`, `parse_json`, `promote`, `relabel`, `unwind`);
+//! `jq`, `map`, `parseJson` (feature `parse_json`), `promote`, `relabel`,
+//! `unwind`);
 //! [`source_middleware_factories`] returns the factories this build enables.
 //! The query plugin registers them; DrasiLib itself has none.
 

@@ -23,7 +23,7 @@ drasi-middleware = { version = "0.3", features = ["jq", "decoder", "map"] }
 - **`bundled-jq`** - JQ transformations with bundled jq compiled from source (requires build tools)
 - **`decoder`** - Decode encoded strings (base64, hex, URL encoding)
 - **`map`** - JSONPath-based property mapping
-- **`parse_json`** - Parse JSON strings into structured objects
+- **`parse_json`** - Parse JSON strings into structured objects (kind `parseJson`)
 - **`promote`** - Promote nested properties to top level
 - **`relabel`** - Transform element labels
 - **`unwind`** - Unwind arrays into multiple elements
@@ -35,7 +35,7 @@ A `SourceChange::Update` sets the properties of its element (`null` is a value) 
 deletes only the names in `removed_properties`; omitted properties stay unchanged. A
 `SourceChange::Replace` carries a complete element and drops omitted properties.
 
-- `relabel`, `decoder`, `parse_json` and `promote` forward removals and replacements
+- `relabel`, `decoder`, `parseJson` and `promote` forward removals and replacements
   unchanged (derived properties follow the removal of their source).
 - `map` and `jq` accept `"op": "Replace"` and map a replacement to a replacement by
   default. They remain **stateless event mappers**, using their `update` rules for
@@ -199,6 +199,7 @@ Create a configuration structure for your middleware:
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MyMiddlewareConfig {
     // Configuration fields with appropriate types
     pub field_one: String,
@@ -226,7 +227,7 @@ impl Default for MyMiddlewareFactory {
 
 impl SourceMiddlewareFactory for MyMiddlewareFactory {
     fn name(&self) -> String {
-        "my_middleware".to_string()
+        "myMiddleware".to_string()
     }
 
     fn create(
@@ -248,7 +249,7 @@ impl SourceMiddlewareFactory for MyMiddlewareFactory {
         // Validate configuration
         if my_config.field_one.is_empty() {
             return Err(MiddlewareSetupError::InvalidConfiguration(
-                "field_one cannot be empty".to_string(),
+                "fieldOne cannot be empty".to_string(),
             ));
         }
 
@@ -282,14 +283,14 @@ mod tests {
     async fn test_my_middleware_basic() {
         let factory = MyMiddlewareFactory::new();
         let config = json!({
-            "field_one": "test_value",
-            "optional_field": true
+            "fieldOne": "test_value",
+            "optionalField": true
         });
 
         let element_index = Arc::new(InMemoryElementIndex::new());
         let mw_config = SourceMiddlewareConfig {
             name: "test".into(),
-            kind: "my_middleware".into(),
+            kind: "myMiddleware".into(),
             config: config.as_object().unwrap().clone(),
         };
 
@@ -324,7 +325,7 @@ mod tests {
         
         let mw_config = SourceMiddlewareConfig {
             name: "test".into(),
-            kind: "my_middleware".into(),
+            kind: "myMiddleware".into(),
             config: config.as_object().unwrap().clone(),
         };
         

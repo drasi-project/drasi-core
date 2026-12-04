@@ -1277,7 +1277,7 @@ let config = Query::cypher(ComponentName::try_new("my-query")?)
         name: "extract-location".into(),
         config: serde_json::from_value(json!({
             "mappings": [
-                {"path": "$.metadata.location", "target_name": "location"}
+                {"path": "$.metadata.location", "targetName": "location"}
             ]
         }))?,
     })
