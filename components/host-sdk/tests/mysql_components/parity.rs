@@ -840,6 +840,28 @@ async fn readonly_view(dynamic: bool) -> Result<()> {
     finish(graph, &mut database, proof).await
 }
 
+/// Waits until the server has no session but the checking one. The bound
+/// only guards against a hang.
+async fn retired(database: &Database) -> Result<()> {
+    let mut sessions = String::new();
+    let retired = tokio::time::timeout(Duration::from_secs(120), async {
+        loop {
+            sessions = database
+                .sql("SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER='root' AND ID<>CONNECTION_ID()")
+                .await?;
+            if sessions == "0" {
+                return Result::<()>::Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    match retired {
+        Ok(retired) => retired,
+        Err(_) => anyhow::bail!("the snapshot's {sessions} sessions were not retired"),
+    }
+}
+
 async fn snapshot_cleanup(dynamic: bool) -> Result<()> {
     let mut database = Database::new().await?;
     database.initialize().await?;
@@ -850,7 +872,9 @@ async fn snapshot_cleanup(dynamic: bool) -> Result<()> {
     let mut settings = database.source_settings();
     untracked(&mut settings);
     settings["startFrom"] = json!("end");
-    settings["ioTimeoutMs"] = json!(500);
+    // The fixture's I/O timeout applies: nothing below waits for it to
+    // expire, and a short one fails the snapshot's own queries when the
+    // machine is loaded.
     let factory = plugins[1]
         .bootstrap_factories()
         .iter()
@@ -904,7 +928,12 @@ async fn snapshot_cleanup(dynamic: bool) -> Result<()> {
             result.status.success(),
             "failed to unpause owned snapshot fixture"
         );
-        Ok(())
+        // The worker retries its cleanup until the server answers again,
+        // then retires its sessions and closes its control connection; the
+        // stop below only joins it. A stop's own wait is bounded by twice
+        // the I/O timeout, which a server just resumed on a loaded machine
+        // can exceed.
+        retired(&database).await
     } else {
         Ok(())
     };
