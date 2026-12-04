@@ -114,7 +114,7 @@ impl PluginComponentFactory {
             shared_telemetry: None,
             timing_telemetry: None,
             query_telemetry: None,
-            query_authoring: std::sync::Mutex::new(None),
+            query_authoring: std::sync::OnceLock::new(),
             descriptor,
             port_formats,
             metadata,

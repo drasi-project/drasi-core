@@ -50,7 +50,9 @@ use drasi_plugin_sdk::{
 };
 use drasi_query_common::{query_builder, ContinuousQueryDefinition, QueryExecutionSettingsExt};
 
-const QUERY_INDEXED: &str = "drasi.query/indexed";
+/// The query factory's kind. Declared queries (`QueryConfig`) and their graph
+/// resources, including the result catalog, are created under this kind.
+pub const QUERY_INDEXED: &str = "drasi.query/indexed";
 
 /// Returns the plugin definition with the default middleware registry,
 /// linked statically or exported by the dynamic library.
@@ -170,7 +172,7 @@ fn query_configuration_schema(middleware: &MiddlewareTypeRegistry) -> Schema {
             "recovery",
             String,
             false,
-            "Recovery policy: strict (default) or auto_reset.",
+            "Recovery policy: strict (default) or autoReset.",
         ),
         Field::new(
             "resetConfiguration",

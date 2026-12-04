@@ -22,8 +22,9 @@ existing provider as `bootstrap`; initialization is durable and remains hidden
 until the provider finishes and its completion state and watermarks commit.
 Simple, grouped, minimum-aggregate, GQL and relationship queries run through
 the loaded library. Archive queries use the actual provider's archive index.
-The Host SDK registers this factory for configured queries as
-`drasi.query/continuous`.
+`drasi.query/indexed` is the plugin's only kind: through the Host SDK, the
+same factory also accepts declared queries (`QueryConfig`) and their graph
+resources, including the result catalog.
 
 A query is a stateful transformer. The component is the SDK's
 [stateful transformer runtime](../TRANSFORMER-GUIDE.md#stateful-transformers)
@@ -66,14 +67,17 @@ source-only instance needs no query factory; creating a configured query without
 one returns `QueryFactoryNotRegistered`. An existing instance can register its
 factory once with `register_query_factory`. Explicit computation pipelines use
 `query_factory`; `DrasiLib::pipeline()` inherits the instance's choice.
-The continuous-query wrapper has the distinct implementation name
-`drasi.query/continuous`, because its authoring schema differs
-from the raw plugin factory's schema.
+A declared query's specification names `drasi.query/indexed` and carries the
+declaration (`query`, `stream`, `outbox_capacity`, `execution`, ...); the
+Host SDK side of the factory translates it into the plugin configuration
+below and binds the query's graph resources. A component created directly with
+host-owned processing (`create_component_with_processing`) uses the plugin
+configuration itself.
 
 `PluginLibrary::register_factories` and
-`PluginRegistry::factory_registry` include that supported authoring
-identity as well as the raw factories. Saved specifications can therefore
-be reconstructed and inspected through the same registry. Registration alone
+`PluginRegistry::factory_registry` register the factory once, under that
+kind. Saved specifications can therefore be reconstructed and inspected
+through the same registry. Registration alone
 does not select an query default; the explicit instance/pipeline
 selection above is still required.
 

@@ -69,16 +69,6 @@ macro_rules! unchanged {
 }
 
 impl PluginComponentProxy {
-    fn update_implementation(&self) -> anyhow::Result<ImplementationIdentity> {
-        Ok(if self.query_construction.is_some() {
-            crate::plugins::factory::query::continuous_query_implementation(
-                &self.metadata.implementation,
-            )?
-        } else {
-            self.metadata.implementation.clone()
-        })
-    }
-
     fn update_configuration(
         &self,
         specification: &ComponentSpecification,
@@ -109,10 +99,10 @@ impl PluginComponentProxy {
                 && current.dependencies == proposed.dependencies,
             "retained-object update cannot change identity, ports or resource bindings"
         );
-        let implementation = self.update_implementation()?;
+        let implementation = &self.metadata.implementation;
         anyhow::ensure!(
-            current.implementation == implementation
-                && proposed.implementation == implementation
+            &current.implementation == implementation
+                && &proposed.implementation == implementation
                 && current.configuration_version == proposed.configuration_version
                 && (self.query_construction.is_some()
                     || current.configuration_version == self.metadata.configuration_version),

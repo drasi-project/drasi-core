@@ -683,9 +683,10 @@ that build them from registered plugins (`query_factory`, `factory_registry`,
 `bootstrap_factories`, `provider_registry`, `provider_configuration_schema`,
 `transactional_transformer_registry`).
 
-Registration also includes supported query-authoring recipe identities,
-so exported query specifications reconstruct through the same factory registry.
-It does not choose an query default. For builder/API queries,
+A query factory is registered once, under its own kind (`drasi.query/indexed`),
+and accepts declared queries and their graph resources, including the result
+catalog, so exported query specifications reconstruct through the same factory
+registry. Registration does not choose a query default. For builder/API queries,
 explicitly pass `plugin.query_factory()?` to `with_query_factory`, or register
 that selection with `register_query_factory`. Missing or ambiguous selection is
 an error, never a fallback. See the

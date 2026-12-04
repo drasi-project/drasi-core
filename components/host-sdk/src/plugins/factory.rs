@@ -90,7 +90,9 @@ pub struct PluginComponentFactory {
     /// The table when it advertises query observations and this factory
     /// supports query instrumentation.
     query_telemetry: Option<abi::telemetry::PluginTelemetry>,
-    pub(super) query_authoring: std::sync::Mutex<Option<std::sync::Weak<dyn ComponentFactory>>>,
+    /// A query factory's declared-query face, set once after the factory is
+    /// shared ([`PluginComponentFactory::bind_query_authoring`]).
+    pub(super) query_authoring: std::sync::OnceLock<query::DeclaredQueries>,
     metadata: FactoryMetadata,
     configuration_details: Option<drasi_plugin_sdk::config::PublishedDetails>,
     descriptor: FactoryDescriptor,

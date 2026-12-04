@@ -150,9 +150,9 @@ impl PluginLibrary {
             .collect()
     }
 
-    /// Register factories and their supported query-authoring recipe identities.
-    /// This does not select an instance's default query factory. Registration is
-    /// atomic: failures leave the registry unchanged.
+    /// Register factories under their own kinds. This does not select an
+    /// instance's default query factory. Registration is atomic: failures
+    /// leave the registry unchanged.
     pub fn register_factories(
         &self,
         registry: &mut FactoryRegistry,
@@ -161,9 +161,6 @@ impl PluginLibrary {
             let mut next = registry.clone();
             for factory in &self.factories {
                 next.register(factory.clone())?;
-                if factory.supports_query_authoring() {
-                    next.register(factory.query_authoring_factory()?)?;
-                }
             }
             for factory in &self.bootstrap_factories {
                 next.register(Arc::new(super::PluginBootstrapNodeFactory::new(
@@ -298,6 +295,9 @@ impl PluginLibrary {
                 .with_telemetry(telemetry)?
                 .with_configuration_details(configurations.remove(&metadata.implementation))
             }));
+        }
+        for factory in &factories {
+            factory.bind_query_authoring();
         }
         let mut bootstrap_factories = Vec::new();
         {

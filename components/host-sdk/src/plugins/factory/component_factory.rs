@@ -2,13 +2,28 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The graph ComponentFactory implementation of a plugin factory.
+//!
+//! A query factory accepts two specifications under its one kind: a
+//! transformer bound to host-owned processing (`processing`), which the
+//! plugin's own configuration describes, and a declared query (`QueryConfig`)
+//! with its graph resources, including the result catalog, which its
+//! declared-query face ([`PluginComponentFactory::bind_query_authoring`])
+//! translates. A specification's `processing` binding selects the form.
 
 use super::*;
 
 #[async_trait]
 impl ComponentFactory for PluginComponentFactory {
     fn descriptor(&self) -> &FactoryDescriptor {
-        &self.descriptor
+        match self.query_authoring.get() {
+            Some(query) => &query.descriptor,
+            None => &self.descriptor,
+        }
+    }
+    fn query_authoring(&self) -> Option<&dyn drasi_lib::graph::QueryAuthoring> {
+        self.query_authoring
+            .get()
+            .and_then(|query| query.face.query_authoring())
     }
     /// The plugin's own declaration, from its pure describer, for the
     /// resolved configuration and the declared capabilities of the bound
@@ -17,6 +32,9 @@ impl ComponentFactory for PluginComponentFactory {
         &self,
         context: &ConstructionContext,
     ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        if let Some(query) = self.declared_query(&context.specification) {
+            return query.describe(context);
+        }
         let request = self.context_request(context, None);
         self.describe_request(
             &request,
@@ -33,12 +51,18 @@ impl ComponentFactory for PluginComponentFactory {
     fn binds_inputs(&self) -> bool {
         self.metadata.capabilities.binds_inputs
     }
+    /// A query factory describes a declared query (its stream defaults to
+    /// `<component>/out`); bind `processing` to the specification to run
+    /// the plugin configuration directly.
     fn specification_from_config(
         &self,
         id: ComponentId,
         configuration: serde_json::Value,
     ) -> anyhow::Result<ComponentSpecification> {
-        self.specification(id, configuration)
+        match self.query_authoring.get() {
+            Some(query) => query.face.specification_from_config(id, configuration),
+            None => self.specification(id, configuration),
+        }
     }
     fn record_schemas(&self) -> Vec<Arc<Schema>> {
         self.schemas.clone()
@@ -46,6 +70,13 @@ impl ComponentFactory for PluginComponentFactory {
     /// A stateful transformer rebuilds its own state from its inputs or
     /// provider when an update directive resets it.
     fn supports_state_reconstruction(&self) -> bool {
+        if self
+            .query_authoring
+            .get()
+            .is_some_and(|query| query.face.supports_state_reconstruction())
+        {
+            return true;
+        }
         let capabilities = &self.metadata.capabilities;
         self.metadata.role == ComponentRole::Transformer
             && capabilities.indexed_processing
@@ -58,6 +89,13 @@ impl ComponentFactory for PluginComponentFactory {
         current: &ComponentSpecification,
         proposed: &ComponentSpecification,
     ) -> anyhow::Result<ComponentUpdatePlan> {
+        if let Some(query) = self.declared_query(current) {
+            anyhow::ensure!(
+                self.declared_query(proposed).is_some(),
+                "a query update cannot add a 'processing' binding"
+            );
+            return query.plan_update(current, proposed);
+        }
         self.validate(proposed)?;
         anyhow::ensure!(
             !self.metadata.capabilities.binds_inputs,
@@ -88,6 +126,23 @@ impl ComponentFactory for PluginComponentFactory {
         })
     }
     fn validate(&self, specification: &ComponentSpecification) -> anyhow::Result<()> {
+        if let Some(query) = self.declared_query(specification) {
+            let fields = &query.descriptor().configuration.fields;
+            for name in specification.configuration.keys() {
+                anyhow::ensure!(
+                    fields.contains_key(name),
+                    "unknown declared-query field '{name}'; a query bound to host processing \
+                     ('processing') uses the plugin's own fields"
+                );
+            }
+            for (name, field) in fields {
+                anyhow::ensure!(
+                    !field.required || specification.configuration.contains_key(name),
+                    "a declared query requires '{name}'"
+                );
+            }
+            return query.validate(specification);
+        }
         anyhow::ensure!(
             specification.implementation == self.metadata.implementation
                 && specification.configuration_version == self.metadata.configuration_version
@@ -96,17 +151,12 @@ impl ComponentFactory for PluginComponentFactory {
             "factory implementation, version, role or completion mismatch"
         );
         if specification.dependencies.contains_key("catalog") {
-            if self.supports_query_authoring() {
-                anyhow::bail!(
-                    "query implementation '{}' does not bind a query result catalog; \
-                     declare the query with implementation '{}' to use a 'catalog' dependency",
-                    self.metadata.implementation.name,
-                    crate::plugins::factory::query::continuous_query_implementation(
-                        &self.metadata.implementation
-                    )?
-                    .name
-                );
-            }
+            anyhow::ensure!(
+                !self.supports_query_authoring(),
+                "query '{}' is bound to host processing and has no result catalog; \
+                 a declared query (QueryConfig) binds its catalog",
+                specification.descriptor.id()
+            );
             anyhow::bail!(
                 "implementation '{}' does not accept a query result catalog",
                 self.metadata.implementation.name
@@ -164,10 +214,25 @@ impl ComponentFactory for PluginComponentFactory {
         }
         Ok(())
     }
+    fn validate_scope(
+        &self,
+        graph_id: &str,
+        specification: &ComponentSpecification,
+        declarations: &BTreeMap<ResourceId, ResourceSpecification>,
+        resources: &BTreeMap<ResourceId, ResourceHandle>,
+    ) -> anyhow::Result<()> {
+        match self.declared_query(specification) {
+            Some(query) => query.validate_scope(graph_id, specification, declarations, resources),
+            None => self.validate_resources(specification, declarations, resources),
+        }
+    }
     async fn create(
         &self,
         context: ConstructionContext,
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
+        if let Some(query) = self.declared_query(&context.specification) {
+            return query.create(context).await;
+        }
         if context.telemetry().policy().distributed_tracing_required() && self.telemetry.is_none() {
             return Err(ComponentCreationError::terminal(
                 drasi_lib::observability::TelemetryError::Unsupported(
@@ -400,7 +465,7 @@ impl ComponentFactory for PluginComponentFactory {
                 .pop()
                 .ok_or_else(|| {
                     ComponentCreationError::terminal(anyhow::anyhow!(
-                        "missing consumer delivery resource"
+                        "missing delivery reaction delivery resource"
                     ))
                 })?;
             let proxy = self

@@ -13,15 +13,7 @@ pub fn query_factory() -> Arc<dyn ComponentFactory> {
                 drasi_transformer_query::plugin().expect("query definition"),
             )
             .expect("query ABI");
-            plugin
-                .factories()
-                .iter()
-                .find(|factory| {
-                    factory.metadata().implementation.name.as_ref() == "drasi.query/indexed"
-                })
-                .expect("indexed query factory")
-                .query_authoring_factory()
-                .expect("query authoring")
+            plugin.query_factory().expect("query factory")
         })
         .clone()
 }

@@ -113,7 +113,7 @@ impl PluginRegistry {
         self.plugins.values()
     }
 
-    /// Returns the query authoring factory of the registered plugins, if one
+    /// Returns the query factory of the registered plugins, if one
     /// provides it.
     ///
     /// Pass it to [`drasi_lib::DrasiLibBuilder::with_query_factory`]; DrasiLib

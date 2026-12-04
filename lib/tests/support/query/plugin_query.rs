@@ -60,7 +60,7 @@ impl Bindings {
         self.scheduling = Some(scheduling);
         self
     }
-    /// Use another query plugin's authoring factory.
+    /// Use another query plugin's query factory.
     pub fn factory(mut self, factory: Arc<dyn ComponentFactory>) -> Self {
         self.factory = Some(factory);
         self

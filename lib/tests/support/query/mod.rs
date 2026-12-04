@@ -28,16 +28,16 @@ fn plugin() -> &'static Arc<PluginLibrary> {
     })
 }
 
-/// The `QueryConfig` authoring factory (`drasi.query/continuous`) around the
-/// plugin's indexed query factory.
+/// The query plugin's factory (`drasi.query/indexed`), which accepts
+/// `QueryConfig` declarations.
 pub fn query_factory() -> Arc<dyn ComponentFactory> {
     static FACTORY: OnceLock<Arc<dyn ComponentFactory>> = OnceLock::new();
     FACTORY
-        .get_or_init(|| plugin().query_factory().expect("query authoring factory"))
+        .get_or_init(|| plugin().query_factory().expect("query factory"))
         .clone()
 }
 
-/// The authoring factory's implementation identity.
+/// The query factory's implementation identity.
 pub fn query_implementation() -> ImplementationIdentity {
     query_factory().descriptor().implementation.clone()
 }

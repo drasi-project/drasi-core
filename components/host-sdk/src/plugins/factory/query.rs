@@ -1,30 +1,13 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use drasi_contracts::sync::MutexExt;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
 use drasi_lib::graph::*;
 use drasi_plugin_sdk::{wire::CreateRequest, wire::Scope, wire::UpdateRequest};
 
 use crate::plugins::{PluginComponentFactory, PluginLibrary};
-
-/// The implementation identity of the continuous-query wrapper around a native
-/// query factory: the factory name's final segment becomes `continuous`, so
-/// `drasi.query/indexed` is wrapped as `drasi.query/continuous`.
-pub(crate) fn continuous_query_implementation(
-    factory: &ImplementationIdentity,
-) -> anyhow::Result<ImplementationIdentity> {
-    let family = factory
-        .name
-        .rsplit_once('/')
-        .map_or(&*factory.name, |(family, _)| family);
-    Ok(ImplementationIdentity::try_new(
-        format!("{family}/continuous"),
-        factory.version.clone(),
-    )?)
-}
 
 pub(crate) fn select_query_factory<'a>(
     factories: impl IntoIterator<Item = &'a Arc<PluginComponentFactory>>,
@@ -41,25 +24,34 @@ pub(crate) fn select_query_factory<'a>(
             factory.metadata().implementation.name, other.metadata().implementation.name,
         );
     }
-    factory.query_authoring_factory().map(Some)
+    Ok(Some(factory.clone()))
 }
 
 impl PluginLibrary {
-    /// Returns this plugin's query authoring factory, for
+    /// Returns this plugin's query factory, for
     /// [`drasi_lib::DrasiLibBuilder::with_query_factory`].
     ///
     /// # Errors
     ///
-    /// Returns an error if the plugin has no query authoring factory or more
-    /// than one.
+    /// Returns an error if the plugin has no query factory or more than one.
     pub fn query_factory(&self) -> anyhow::Result<Arc<dyn ComponentFactory>> {
         select_query_factory(self.factories())?
-            .ok_or_else(|| anyhow::anyhow!("plugin has no query authoring factory"))
+            .ok_or_else(|| anyhow::anyhow!("plugin has no query factory"))
     }
 }
 
+/// Builds a declared query's component through the plugin factory it
+/// belongs to. It holds the factory weakly: the factory owns it.
 struct PluginQueryConstructor {
-    factory: Arc<PluginComponentFactory>,
+    factory: Weak<PluginComponentFactory>,
+}
+
+impl PluginQueryConstructor {
+    fn factory(&self) -> anyhow::Result<Arc<PluginComponentFactory>> {
+        self.factory
+            .upgrade()
+            .ok_or_else(|| anyhow::anyhow!("the query factory was released"))
+    }
 }
 
 fn add_execution(
@@ -185,48 +177,97 @@ impl PluginComponentFactory {
             && self.metadata().capabilities.durable_output
     }
 
-    /// Use this plugin for `QueryConfig` declarations and their actual graph
-    /// resources. Middleware implementations belong to the selected plugin;
-    /// host-process Rust factories are not transferred through the plugin ABI.
-    pub fn query_authoring_factory(self: &Arc<Self>) -> anyhow::Result<Arc<dyn ComponentFactory>> {
-        anyhow::ensure!(
-            self.supports_query_authoring(),
-            "query authoring requires indexed query processing and output capabilities"
-        );
-        let mut cached = self
-            .query_authoring
-            .lock_checked("query authoring factory cache")?;
-        if let Some(factory) = cached.as_ref().and_then(std::sync::Weak::upgrade) {
-            return Ok(factory);
+    /// Makes a query factory also accept declared queries (`QueryConfig`)
+    /// and their graph resources, including the result catalog, under its
+    /// own kind: the graph creates, updates and recovers them through this
+    /// factory, which translates each declaration into the plugin's
+    /// configuration. Middleware implementations belong to the plugin;
+    /// host-process Rust factories are not transferred through the plugin
+    /// ABI. Does nothing for other factories.
+    pub(crate) fn bind_query_authoring(self: &Arc<Self>) {
+        if !self.supports_query_authoring() {
+            return;
         }
-        let implementation = continuous_query_implementation(&self.metadata().implementation)?;
-        let factory: Arc<dyn ComponentFactory> =
-            Arc::new(ContinuousQueryFactory::with_constructor(
-                implementation,
-                Arc::new(PluginQueryConstructor {
-                    factory: self.clone(),
-                }),
-            ));
-        *cached = Some(Arc::downgrade(&factory));
-        Ok(factory)
+        let face = ContinuousQueryFactory::with_constructor(
+            self.metadata().implementation.clone(),
+            Arc::new(PluginQueryConstructor {
+                factory: Arc::downgrade(self),
+            }),
+        );
+        // One kind describes both forms: the plugin's own fields and
+        // `processing` binding, and the declaration's fields and resources.
+        // Each form checks its own fields; the kind requires only the fields
+        // both forms require.
+        let mut descriptor = face.descriptor().clone();
+        for (name, field) in descriptor.configuration.fields.iter_mut() {
+            field.required &= self
+                .descriptor
+                .configuration
+                .fields
+                .get(name)
+                .is_some_and(|own| own.required);
+        }
+        for (name, field) in &self.descriptor.configuration.fields {
+            descriptor
+                .configuration
+                .fields
+                .entry(name.clone())
+                .or_insert_with(|| ConfigurationField {
+                    required: false,
+                    ..field.clone()
+                });
+        }
+        for (name, requirement) in &self.descriptor.dependencies {
+            let mut requirement = requirement.clone();
+            requirement.minimum = 0;
+            descriptor
+                .dependencies
+                .entry(name.clone())
+                .or_insert(requirement);
+        }
+        let _ = self
+            .query_authoring
+            .set(DeclaredQueries { face, descriptor });
     }
+
+    /// The declared-query face for `specification`: present for a query
+    /// factory's specification that does not bind host processing
+    /// (`processing`).
+    pub(crate) fn declared_query(
+        &self,
+        specification: &ComponentSpecification,
+    ) -> Option<&ContinuousQueryFactory> {
+        self.query_authoring
+            .get()
+            .filter(|_| !specification.dependencies.contains_key("processing"))
+            .map(|query| &query.face)
+    }
+}
+
+/// A query factory's declared-query face and the descriptor of its one kind.
+pub(crate) struct DeclaredQueries {
+    pub(crate) face: ContinuousQueryFactory,
+    pub(crate) descriptor: FactoryDescriptor,
 }
 
 #[async_trait]
 impl QueryConstructor for PluginQueryConstructor {
     fn supports_state_reconstruction(&self) -> bool {
-        self.factory.supports_query_authoring()
+        self.factory
+            .upgrade()
+            .is_some_and(|factory| factory.supports_query_authoring())
     }
     fn plan_update(
         &self,
         current: &ComponentSpecification,
         proposed: &ComponentSpecification,
     ) -> anyhow::Result<ComponentUpdatePlan> {
-        let metadata = self.factory.metadata();
-        let implementation = continuous_query_implementation(&metadata.implementation)?;
+        let factory = self.factory()?;
+        let metadata = factory.metadata();
+        let implementation = &metadata.implementation;
         anyhow::ensure!(
-            current.implementation == implementation
-                && proposed.implementation == implementation
+            &current.implementation == implementation
+                && &proposed.implementation == implementation
                 && current.configuration_version == proposed.configuration_version
                 && current.descriptor == proposed.descriptor
                 && current.role == ComponentRole::Transformer
@@ -247,7 +288,7 @@ impl QueryConstructor for PluginQueryConstructor {
                 update_directive: None,
             })
         };
-        let plan = self.factory.plan_update_request(&UpdateRequest {
+        let plan = factory.plan_update_request(&UpdateRequest {
             current: request(current)?,
             proposed: request(proposed)?,
         })?;
@@ -260,7 +301,7 @@ impl QueryConstructor for PluginQueryConstructor {
     }
 
     fn query_descriptor(&self, id: ComponentId) -> anyhow::Result<ComponentDescriptor> {
-        self.factory.metadata().descriptor(id)
+        self.factory()?.metadata().descriptor(id)
     }
 
     fn validate_execution(
@@ -276,15 +317,16 @@ impl QueryConstructor for PluginQueryConstructor {
         construction: QueryConstruction,
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
         let create = async {
+            let factory = self.factory()?;
             anyhow::ensure!(
                 construction.provider.is_volatile()
                     || construction.options.publication == QueryPublicationMode::Atomic
-                    || self.factory.metadata().capabilities.non_atomic_publication,
+                    || factory.metadata().capabilities.non_atomic_publication,
                 "selected query factory does not support persistent non-atomic publication"
             );
             anyhow::ensure!(
                 !construction.provider.is_volatile()
-                    || self.factory.metadata().capabilities.volatile_processing,
+                    || factory.metadata().capabilities.volatile_processing,
                 "selected query factory does not support volatile indexed processing"
             );
             let mut configuration = serde_json::json!({
@@ -319,7 +361,7 @@ impl QueryConstructor for PluginQueryConstructor {
                 .as_ref()
                 .filter(|directive| directive.plan.data != ComponentUpdateData::Preserve);
             let replacement = construction.replacement && directive.is_none();
-            let mut component = self.factory.create_processing_component(
+            let mut component = factory.create_processing_component(
                 construction.definition.id.clone(),
                 configuration,
                 Scope {
@@ -418,31 +460,26 @@ mod tests {
     }
 
     #[test]
-    fn raw_query_factory_directs_catalog_bindings_to_the_authoring_factory() -> anyhow::Result<()> {
+    fn the_query_factory_accepts_a_catalog_binding_under_its_own_kind() -> anyhow::Result<()> {
         let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
-        let raw = plugin
-            .factories()
-            .iter()
-            .find(|factory| factory.supports_query_authoring())
-            .ok_or_else(|| anyhow::anyhow!("indexed query factory"))?;
-        let mut specification = raw.specification(
+        let factory = plugin.query_factory()?;
+        let mut specification = factory.specification_from_config(
             ComponentId::try_new("6b0e3c2d-5f0a-4a8e-9a43-0b3f53d9f1a2")?,
-            serde_json::json!({"query": "MATCH (n) RETURN n", "stream": "query/out"}),
+            serde_json::json!({"query": "MATCH (n) RETURN n"}),
         )?;
+        assert_eq!(
+            specification.implementation.name.as_ref(),
+            drasi_transformer_query::QUERY_INDEXED
+        );
         specification
             .dependencies
             .insert("catalog".into(), vec![ResourceId::try_new("results")?]);
-        let error = ComponentFactory::validate(raw.as_ref(), &specification)
-            .expect_err("raw query factory accepted a catalog");
-        assert!(
-            error.to_string().contains("'drasi.query/continuous'"),
-            "{error:#}"
-        );
+        factory.validate(&specification)?;
         Ok(())
     }
 
     #[test]
-    fn registered_plugins_restore_query_authoring_recipes() -> anyhow::Result<()> {
+    fn registered_plugins_restore_declared_queries() -> anyhow::Result<()> {
         let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
         let authoring = plugin.query_factory()?;
         let specification = authoring.specification_from_config(
@@ -459,7 +496,7 @@ mod tests {
         let registry = plugins.factory_registry()?;
         let registered = registry
             .get(&specification.implementation)
-            .ok_or_else(|| anyhow::anyhow!("query recipe factory is not registered"))?;
+            .ok_or_else(|| anyhow::anyhow!("query factory is not registered"))?;
         assert!(Arc::ptr_eq(registered, &authoring));
         drop(authoring);
         drop(plugins);
@@ -469,9 +506,7 @@ mod tests {
             serde_json::from_value(serde_json::to_value(specification)?)?;
         let configuration = registered
             .query_authoring()
-            .ok_or_else(|| {
-                anyhow::anyhow!("registered query recipe lost its authoring capability")
-            })?
+            .ok_or_else(|| anyhow::anyhow!("the registered query factory lost its declarations"))?
             .query_configuration(&restored, "restored-graph")?;
         assert_eq!(
             configuration.id.as_str(),
@@ -495,7 +530,7 @@ mod tests {
         let first = plugin.query_factory()?;
         assert_eq!(
             first.descriptor().implementation.name.as_ref(),
-            "drasi.query/continuous"
+            drasi_transformer_query::QUERY_INDEXED
         );
         assert!(Arc::ptr_eq(&first, &plugin.query_factory()?));
         let mut registry = crate::PluginRegistry::new();
