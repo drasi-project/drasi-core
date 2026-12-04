@@ -15,10 +15,8 @@
 mod stored_future;
 
 #[cfg(test)]
-mod format_pin_tests;
+mod tests;
 
-#[cfg(test)]
-pub(crate) use drasi_index_common::storage_models::StoredValueMap;
 pub(crate) use drasi_index_common::storage_models::{
     StoredElement, StoredElementContainer, StoredElementReference, StoredValue,
     StoredValueAccumulator, StoredValueAccumulatorContainer,

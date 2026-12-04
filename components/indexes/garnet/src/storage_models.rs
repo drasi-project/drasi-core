@@ -17,15 +17,11 @@ mod stored_future;
 mod redis_args;
 
 #[cfg(test)]
-mod format_pin_tests;
+mod tests;
 
 //TODO: make more efficient by serializing elements to and from redis values directly, avoiding the intermediate StoredElement type
 pub(crate) use drasi_index_common::storage_models::{
     StoredElement, StoredElementContainer, StoredElementMetadata, StoredElementReference,
     StoredValue, StoredValueAccumulator,
-};
-#[cfg(test)]
-pub(crate) use drasi_index_common::storage_models::{
-    StoredValueAccumulatorContainer, StoredValueMap,
 };
 pub(crate) use stored_future::{StoredFutureElementRef, StoredFutureElementRefWithContext};

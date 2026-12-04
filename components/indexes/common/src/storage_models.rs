@@ -20,6 +20,8 @@ mod redis_args;
 pub mod stored_accumulator;
 pub mod stored_element;
 pub mod stored_value;
+#[cfg(test)]
+mod tests;
 
 pub use stored_accumulator::{StoredValueAccumulator, StoredValueAccumulatorContainer};
 pub use stored_element::{

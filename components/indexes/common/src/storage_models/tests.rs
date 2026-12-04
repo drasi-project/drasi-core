@@ -12,23 +12,23 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Pins the exact bytes this index stores for each storage model. A change
-//! here breaks existing databases and needs a new storage format version.
+//! Pins the exact bytes both index backends store for the shared storage
+//! models. A change here breaks existing databases and needs a new storage
+//! format version. Each backend pins its own future-reference model.
 
 use std::sync::Arc;
 
 use chrono::{Duration as ChronoDuration, FixedOffset, NaiveDate, NaiveDateTime, TimeZone};
 use drasi_core::evaluation::functions::aggregation::ValueAccumulator;
 use drasi_core::evaluation::variable_value::{duration::Duration, VariableValue};
-use drasi_core::interface::FutureElementRef;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue,
 };
 use prost::Message;
 
 use super::{
-    StoredElement, StoredElementContainer, StoredFutureElementRef, StoredValueAccumulator,
-    StoredValueAccumulatorContainer, StoredValueMap,
+    StoredElement, StoredElementContainer, StoredValueAccumulator, StoredValueAccumulatorContainer,
+    StoredValueMap,
 };
 
 fn hex(bytes: &[u8]) -> String {
@@ -293,33 +293,4 @@ fn stored_accumulator_bytes_are_pinned() {
         assert_eq!(format!("{read:?}"), format!("{accumulator:?}"), "{name}");
     }
     assert!(mismatches.is_empty(), "{mismatches:#?}");
-}
-
-fn future_ref() -> FutureElementRef {
-    FutureElementRef {
-        element_ref: reference("n1"),
-        original_time: 1_000,
-        due_time: 61_000,
-        group_signature: 0xfeed_beef,
-    }
-}
-
-#[test]
-fn stored_future_bytes_are_pinned() {
-    let future = future_ref();
-    let stored = StoredFutureElementRef {
-        element_ref: (&future.element_ref).into(),
-        original_time: future.original_time,
-        due_time: future.due_time,
-        group_signature: future.group_signature,
-        position_in_query: 3,
-    };
-    assert_eq!(
-        hex(&stored.encode_to_vec()),
-        "0a0c0a06736f7572636512026e3110e80718c8dc0320effdb6f70f2803"
-    );
-    let decoded =
-        StoredFutureElementRef::decode(stored.encode_to_vec().as_slice()).expect("decode");
-    assert_eq!(decoded.position_in_query, 3);
-    assert_eq!(FutureElementRef::from(decoded), future);
 }
