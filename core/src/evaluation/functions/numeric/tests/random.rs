@@ -66,7 +66,7 @@ async fn rand_is_f64() {
     };
 
     let result = rand.call(&context, &func_expr, args.clone()).await.unwrap();
-    assert!(result.is_f64());
+    assert!(matches!(&result, VariableValue::Float(value) if value.is_finite()));
 }
 
 #[tokio::test]

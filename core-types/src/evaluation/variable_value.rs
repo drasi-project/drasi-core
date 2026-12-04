@@ -225,14 +225,6 @@ impl VariableValue {
         }
     }
 
-    /// Returns whether the value is a float that fits in an `f64`.
-    pub fn is_f64(&self) -> bool {
-        match self {
-            VariableValue::Float(n) => n.is_finite(),
-            _ => false,
-        }
-    }
-
     /// Returns whether the value is an integer that fits in a `u64`.
     pub fn is_u64(&self) -> bool {
         match self {
@@ -313,32 +305,6 @@ impl VariableValue {
         }
     }
 
-    /// Returns the time of a [`ZonedTime`](VariableValue::ZonedTime).
-    pub fn as_time(&self) -> Option<ZonedTime> {
-        match self {
-            VariableValue::ZonedTime(t) => Some(*t),
-            _ => None,
-        }
-    }
-
-    /// Returns the date and time of a
-    /// [`LocalDateTime`](VariableValue::LocalDateTime).
-    pub fn as_local_date_time(&self) -> Option<NaiveDateTime> {
-        match *self {
-            VariableValue::LocalDateTime(t) => Some(t),
-            _ => None,
-        }
-    }
-
-    /// Returns the date and time of a
-    /// [`ZonedDateTime`](VariableValue::ZonedDateTime).
-    pub fn as_zoned_date_time(&self) -> Option<ZonedDateTime> {
-        match self {
-            VariableValue::ZonedDateTime(t) => Some(t.clone()),
-            _ => None,
-        }
-    }
-
     /// Returns the `year`, `month` or `day` of a [`Date`](VariableValue::Date) as
     /// text; `None` for another property or value.
     pub fn get_date_property(&self, property: String) -> Option<String> {
@@ -367,22 +333,6 @@ impl VariableValue {
     pub fn as_duration(&self) -> Option<Duration> {
         match self {
             VariableValue::Duration(d) => Some(d.clone()),
-            _ => None,
-        }
-    }
-
-    /// Returns the expression of an [`Expression`](VariableValue::Expression).
-    pub fn as_expression(&self) -> Option<AstExpression> {
-        match self {
-            VariableValue::Expression(e) => Some(e.clone()),
-            _ => None,
-        }
-    }
-
-    /// Returns the range of a [`ListRange`](VariableValue::ListRange).
-    pub fn as_list_range(&self) -> Option<ListRange> {
-        match self {
-            VariableValue::ListRange(r) => Some(r.clone()),
             _ => None,
         }
     }

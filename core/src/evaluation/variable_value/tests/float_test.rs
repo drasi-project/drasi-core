@@ -25,13 +25,6 @@ fn test_from_float_f64() {
 }
 
 #[test]
-fn test_float_is_f64() {
-    let num: f64 = 1234.0;
-    let value = VariableValue::from(num);
-    assert!(value.is_f64());
-}
-
-#[test]
 fn test_float_input_integer() {
     let num: i64 = 1234;
     let value = VariableValue::Float(Float::from(num));

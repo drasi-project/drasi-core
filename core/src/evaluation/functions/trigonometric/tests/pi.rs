@@ -66,6 +66,6 @@ async fn pi_returns_correct_value() {
     };
 
     let result = pi.call(&context, &func_expr, args.clone()).await.unwrap();
-    assert!(result.is_f64());
+    assert!(matches!(&result, VariableValue::Float(value) if value.is_finite()));
     assert_eq!(result.as_f64().unwrap(), std::f64::consts::PI);
 }
