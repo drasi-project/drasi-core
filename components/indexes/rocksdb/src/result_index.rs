@@ -77,7 +77,7 @@ impl RocksDbResultIndex {
 
 #[async_trait]
 impl AccumulatorIndex for RocksDbResultIndex {
-    #[tracing::instrument(name = "ari::get", skip_all, err)]
+    #[tracing::instrument(name = "ari::get", skip_all)]
     async fn get(
         &self,
         key: &ResultKey,
@@ -116,7 +116,7 @@ impl AccumulatorIndex for RocksDbResultIndex {
         }
     }
 
-    #[tracing::instrument(name = "ari::set", skip_all, err)]
+    #[tracing::instrument(name = "ari::set", skip_all)]
     async fn set(
         &self,
         key: ResultKey,
@@ -165,7 +165,7 @@ impl AccumulatorIndex for RocksDbResultIndex {
 
 #[async_trait]
 impl LazySortedSetStore for RocksDbResultIndex {
-    #[tracing::instrument(name = "lss::get_next", skip_all, err)]
+    #[tracing::instrument(name = "lss::get_next", skip_all)]
     async fn get_next(
         &self,
         set_id: u64,
@@ -232,7 +232,7 @@ impl LazySortedSetStore for RocksDbResultIndex {
         }
     }
 
-    #[tracing::instrument(name = "lss::get_value_count", skip_all, err)]
+    #[tracing::instrument(name = "lss::get_value_count", skip_all)]
     async fn get_value_count(
         &self,
         set_id: u64,
@@ -260,7 +260,7 @@ impl LazySortedSetStore for RocksDbResultIndex {
         }
     }
 
-    #[tracing::instrument(name = "lss::increment_value_count", skip_all, err)]
+    #[tracing::instrument(name = "lss::increment_value_count", skip_all)]
     async fn increment_value_count(
         &self,
         set_id: u64,

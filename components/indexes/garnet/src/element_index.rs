@@ -858,7 +858,7 @@ impl ElementIndex for GarnetElementIndex {
         Ok(Box::pin(futures::stream::iter(rows.into_iter().map(Ok))))
     }
 
-    #[tracing::instrument(skip_all, err)]
+    #[tracing::instrument(skip_all)]
     async fn get_element(
         &self,
         element_ref: &ElementReference,
@@ -873,7 +873,7 @@ impl ElementIndex for GarnetElementIndex {
         Ok(Some(Arc::new(element)))
     }
 
-    #[tracing::instrument(skip_all, err)]
+    #[tracing::instrument(skip_all)]
     async fn set_element(
         &self,
         element: &Element,
@@ -886,7 +886,7 @@ impl ElementIndex for GarnetElementIndex {
         Ok(())
     }
 
-    #[tracing::instrument(skip_all, err)]
+    #[tracing::instrument(skip_all)]
     async fn delete_element(&self, element_ref: &ElementReference) -> Result<(), IndexError> {
         let stored_element_ref: StoredElementReference = element_ref.into();
 
@@ -896,7 +896,7 @@ impl ElementIndex for GarnetElementIndex {
         Ok(())
     }
 
-    #[tracing::instrument(skip_all, err)]
+    #[tracing::instrument(skip_all)]
     async fn get_slot_element_by_ref(
         &self,
         slot: usize,
@@ -922,7 +922,7 @@ impl ElementIndex for GarnetElementIndex {
         }
     }
 
-    #[tracing::instrument(skip_all, err)]
+    #[tracing::instrument(skip_all)]
     async fn get_slot_elements_by_inbound(
         &self,
         slot: usize,
@@ -933,7 +933,7 @@ impl ElementIndex for GarnetElementIndex {
         Ok(Box::pin(futures::stream::iter(results.into_iter().map(Ok))))
     }
 
-    #[tracing::instrument(skip_all, err)]
+    #[tracing::instrument(skip_all)]
     async fn get_slot_elements_by_outbound(
         &self,
         slot: usize,

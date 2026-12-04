@@ -64,7 +64,7 @@ impl MatchPathSolver {
         MatchPathSolver { element_index }
     }
 
-    #[tracing::instrument(skip_all, err, level = "debug")]
+    #[tracing::instrument(skip_all, level = "debug")]
     pub async fn solve(
         &self,
         path: Arc<match_path::MatchPath>,
@@ -486,7 +486,7 @@ fn excluded_element(element: &Element, excluded: Option<&ElementReference>) -> b
         || matches!(element, Element::Relation { in_node, out_node, .. } if in_node == excluded || out_node == excluded)
 }
 
-#[tracing::instrument(skip_all, err, level = "debug")]
+#[tracing::instrument(skip_all, level = "debug")]
 async fn get_adjacent_elements(
     element_index: Arc<dyn ElementIndex>,
     element: Arc<Element>,

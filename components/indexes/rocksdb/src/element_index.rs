@@ -119,7 +119,7 @@ impl ElementIndex for RocksDbElementIndex {
         Ok(Box::pin(futures::stream::iter(rows.into_iter().map(Ok))))
     }
 
-    #[tracing::instrument(skip_all, err)]
+    #[tracing::instrument(skip_all)]
     async fn get_element(
         &self,
         element_ref: &ElementReference,
@@ -145,7 +145,7 @@ impl ElementIndex for RocksDbElementIndex {
         }
     }
 
-    #[tracing::instrument(skip_all, err)]
+    #[tracing::instrument(skip_all)]
     async fn set_element(
         &self,
         element: &Element,
@@ -166,7 +166,7 @@ impl ElementIndex for RocksDbElementIndex {
         }
     }
 
-    #[tracing::instrument(skip_all, err)]
+    #[tracing::instrument(skip_all)]
     async fn delete_element(&self, element_ref: &ElementReference) -> Result<(), IndexError> {
         let element_key = hash_element_ref(element_ref);
         let context = self.context.clone();
@@ -182,7 +182,7 @@ impl ElementIndex for RocksDbElementIndex {
         }
     }
 
-    #[tracing::instrument(skip_all, err)]
+    #[tracing::instrument(skip_all)]
     async fn get_slot_element_by_ref(
         &self,
         slot: usize,
@@ -221,7 +221,7 @@ impl ElementIndex for RocksDbElementIndex {
         }
     }
 
-    #[tracing::instrument(skip_all, err)]
+    #[tracing::instrument(skip_all)]
     async fn get_slot_elements_by_inbound(
         &self,
         slot: usize,
@@ -276,7 +276,7 @@ impl ElementIndex for RocksDbElementIndex {
         Ok(Box::pin(futures::stream::iter(results)))
     }
 
-    #[tracing::instrument(skip_all, err)]
+    #[tracing::instrument(skip_all)]
     async fn get_slot_elements_by_outbound(
         &self,
         slot: usize,
@@ -567,19 +567,11 @@ fn set_element_internal(
                     let inbound_key = encode_inout_key(&in_node, slot, &key_hash);
                     let outbound_key = encode_inout_key(&out_node, slot, &key_hash);
 
-                    if let Err(err) = txn.delete_cf(&inbound_cf, inbound_key) {
-                        log::error!(
-                            "Failed to delete inbound index {inbound_key:?} for element {key_hash:?}: {err:?}"
-                        );
-                        return Err(IndexError::other(err));
-                    }
+                    txn.delete_cf(&inbound_cf, inbound_key)
+                        .map_err(IndexError::other)?;
 
-                    if let Err(err) = txn.delete_cf(&outbound_cf, outbound_key) {
-                        log::error!(
-                            "Failed to delete outbound index {outbound_key:?} for element {key_hash:?}: {err:?}"
-                        );
-                        return Err(IndexError::other(err));
-                    }
+                    txn.delete_cf(&outbound_cf, outbound_key)
+                        .map_err(IndexError::other)?;
                 }
             }
         }
@@ -589,19 +581,11 @@ fn set_element_internal(
                 let inbound_key = encode_inout_key(&in_node, *slot, &key_hash);
                 let outbound_key = encode_inout_key(&out_node, *slot, &key_hash);
 
-                if let Err(err) = txn.put_cf(&inbound_cf, inbound_key, []) {
-                    log::error!(
-                        "Failed to store inbound index {inbound_key:?} for element {key_hash:?}: {err:?}"
-                    );
-                    return Err(IndexError::other(err));
-                }
+                txn.put_cf(&inbound_cf, inbound_key, [])
+                    .map_err(IndexError::other)?;
 
-                if let Err(err) = txn.put_cf(&outbound_cf, outbound_key, []) {
-                    log::error!(
-                        "Failed to store outbound index {outbound_key:?} for element {key_hash:?}: {err:?}"
-                    );
-                    return Err(IndexError::other(err));
-                }
+                txn.put_cf(&outbound_cf, outbound_key, [])
+                    .map_err(IndexError::other)?;
             }
         }
     }
@@ -688,10 +672,8 @@ fn update_source_joins(
                                 let did_insert = match txn.get_cf(&partial_cf, &pj_key) {
                                     Ok(Some(_)) => false,
                                     Ok(None) => {
-                                        if let Err(err) = txn.put_cf(&partial_cf, &pj_key, []) {
-                                            log::error!("Failed to store partial join {:?} for element {:?}: {:?}", pj_key, &n.metadata.reference, err);
-                                            return Err(IndexError::other(err));
-                                        }
+                                        txn.put_cf(&partial_cf, &pj_key, [])
+                                            .map_err(IndexError::other)?;
                                         true
                                     }
                                     Err(e) => return Err(IndexError::other(e)),

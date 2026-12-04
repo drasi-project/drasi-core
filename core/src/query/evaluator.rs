@@ -264,7 +264,7 @@ impl QueryEvaluator {
         Ok(())
     }
 
-    #[tracing::instrument(skip_all, err, level = "debug")]
+    #[tracing::instrument(skip_all, level = "debug")]
     async fn process_changes_inner(
         &self,
         changes: Vec<SourceChange>,
@@ -353,7 +353,7 @@ impl QueryEvaluator {
         Ok(result)
     }
 
-    #[tracing::instrument(skip_all, err, level = "debug")]
+    #[tracing::instrument(skip_all, level = "debug")]
     async fn build_solution_changes(
         &self,
         base_variables: &QueryVariables,
@@ -745,7 +745,7 @@ impl QueryEvaluator {
         Ok(true)
     }
 
-    #[tracing::instrument(skip_all, err, level = "debug")]
+    #[tracing::instrument(skip_all, level = "debug")]
     async fn project_solution(
         &self,
         part_context: QueryPartEvaluationContext,
@@ -827,7 +827,7 @@ impl QueryEvaluator {
             .collect())
     }
 
-    #[tracing::instrument(skip_all, err, level = "debug")]
+    #[tracing::instrument(skip_all, level = "debug")]
     async fn execute_source_middleware(
         &self,
         change: SourceChange,

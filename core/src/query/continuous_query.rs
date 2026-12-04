@@ -92,7 +92,7 @@ impl ContinuousQuery {
         }
     }
 
-    #[tracing::instrument(skip_all, err, level = "debug")]
+    #[tracing::instrument(skip_all, level = "debug")]
     pub async fn process_source_change(
         &self,
         change: SourceChange,
@@ -113,7 +113,7 @@ impl ContinuousQuery {
     /// live results, result sequence) into the same atomic transaction. The hook
     /// receives the evaluation results so output can be staged before commit.
     /// The change_lock is held for the entire duration, preserving serialization.
-    #[tracing::instrument(skip_all, err, level = "debug")]
+    #[tracing::instrument(skip_all, level = "debug")]
     pub async fn process_source_change_with_hook<F, Fut>(
         &self,
         change: SourceChange,
@@ -140,7 +140,7 @@ impl ContinuousQuery {
     ///
     /// Pop happens inside the session → atomic with all downstream index writes.
     /// If a crash occurs before commit, the pop rolls back and the item stays in the queue.
-    #[tracing::instrument(skip_all, err, level = "debug")]
+    #[tracing::instrument(skip_all, level = "debug")]
     pub async fn process_due_futures(&self) -> Result<Option<DueFutureResult>, EvaluationError> {
         self.process_due_futures_with_hook(|_results, _source_id| async { Ok(()) })
             .await
@@ -151,7 +151,7 @@ impl ContinuousQuery {
     /// Same atomic pop-and-process semantics as [`Self::process_due_futures`], but the
     /// hook can stage output (result sequence, outbox, live results) before commit.
     /// There is no source checkpoint — futures are not source events.
-    #[tracing::instrument(skip_all, err, level = "debug")]
+    #[tracing::instrument(skip_all, level = "debug")]
     pub async fn process_due_futures_with_hook<F, Fut>(
         &self,
         pre_commit_hook: F,

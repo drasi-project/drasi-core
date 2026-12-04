@@ -149,7 +149,7 @@ pub fn timestamp_ns() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos() as u64)
         .unwrap_or_else(|e| {
-            log::warn!("System time before UNIX epoch in profiling: {e:?}, using 0");
+            log::warn!("System time before UNIX epoch in profiling: {e}, using 0");
             0 // Use 0 for profiling when system time is invalid
         })
 }
