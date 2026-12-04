@@ -45,7 +45,7 @@ The source is verified by unit tests against an in-memory implementation of
 its database seam (paging, cursors, grouping, retention, binding, pause,
 stop, reconnect, erase and update planning) and by database-free Host checks
 of the static and dynamic libraries. The live suite in
-`components/host-sdk/tests/mssql_components.rs` compiles and is kept
+`components/host-sdk/tests/mssql_components/` compiles and is kept
 current for a future authorized run; see
 `components/host-sdk/tests/fixtures/mssql/README.md`.
 

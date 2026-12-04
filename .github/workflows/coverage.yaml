@@ -242,7 +242,7 @@ jobs:
             --features test-support,registry,fetcher,watcher
           cargo llvm-cov report --lcov --output-path plugins-lcov.info
           test -s plugins-lcov.info
-          grep -Eq '^SF:.*components/(sources|bootstrappers|reactions|transformers)/' plugins-lcov.info
+          grep -Eq '^SF:.*components/(sources|bootstrap|reactions|transformers)/' plugins-lcov.info
           grep -Eq '^SF:.*components/host-sdk/src/plugins/' plugins-lcov.info
 
       - name: Upload plugin coverage to Coveralls

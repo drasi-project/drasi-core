@@ -53,7 +53,7 @@ same flat settings. MariaDB is not supported.
 
 `make test-mysql-plugins` builds the three MySQL libraries and runs the Host
 suite (`mysql_components`) with Podman, static and dynamic, on both Tokio
-flavours. The crate's own live suite (`tests/live_replication.rs`, Podman, ignored by
+flavours. The crate's own live suite (`tests/live_replication/main.rs`, Podman, ignored by
 default) drives the shared engine directly through test-only adapters (erase,
 pause across server timeouts, reconnect after a killed session, DDL policy,
 large transactions, extended types, process exits, coordinated snapshots,

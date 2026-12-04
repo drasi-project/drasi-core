@@ -57,7 +57,7 @@ If anything is missing, request clarification.
 
 Implement the plugins **exactly as specified** in the plan:
 
-- Follow `components/sources/SOURCE-GUIDE.md` and `components/bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md`; they are the standard every source and bootstrap provider must meet
+- Follow `components/sources/SOURCE-GUIDE.md` and `components/bootstrap/BOOTSTRAP-PROVIDER-GUIDE.md`; they are the standard every source and bootstrap provider must meet
 - Refer to the **PostgreSQL source** (`components/sources/postgres/`) and its paired bootstrap provider for committed progress, coordinated bootstrap and erase of owned state; to the **HTTP and gRPC sources** for durable admission; to the **mock source** for a worker-driven source
 - Package names follow the folders: `drasi-source-<name>`, `drasi-bootstrap-<name>`, `drasi-<name>-common`. Plugin code depends on `drasi-plugin-sdk`, `drasi-contracts` and `drasi-core-types`, never on `drasi-lib` or anything under `components/legacy/` (`make check-plugin-dependencies`)
 - **Error handling:** return typed, classified failures (`LifecycleError` kinds, `SourceFailure`, `IngressErrorKind`) with their causes; never `unwrap`/`expect` on a path reachable from the plugin interface
@@ -73,7 +73,7 @@ Implement the plugins **exactly as specified** in the plan:
 
 #### Factory and configuration
 - A configuration-only `Factory` with `describe` (the component description: output identity and replay, inputs, dependencies), `configuration_details` for every field, and `update_planner`
-- lowerCamelCase keys, `#[serde(deny_unknown_fields)]` on every configuration struct, defaults equal to the serde defaults, secrets marked `ConfigOption::secret()` and redacted in `Debug`
+- lowerCamelCase keys, `#[serde(deny_unknown_fields)]` on every configuration struct, defaults equal to the serde defaults, secrets marked `Field::secret()` and redacted in `Debug`
 - Declare every Host service once in `Capabilities::services`; read the bound services from `ServiceBindings` in `Factory::create`
 
 #### Lifecycle

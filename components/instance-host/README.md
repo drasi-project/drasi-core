@@ -392,9 +392,8 @@ The adjacent query/merger recovery gate uses normal DrasiLib children and real
 RocksDB, not an alternate child evaluator:
 
 ```sh
-cargo test --locked --offline -p drasi-lib \
-  --test computation_query_recovery --test computation_time_merge \
-  -- --test-threads=1
+cargo test --locked --offline -p drasi-lib --test queries query_recovery:: -- --test-threads=1
+cargo test --locked --offline -p drasi-lib --test transactions time_merge:: -- --test-threads=1
 ```
 
 Both Unix platforms passed the 51 selected cases. Their parent drivers externally

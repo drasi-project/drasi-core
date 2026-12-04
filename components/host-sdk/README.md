@@ -32,9 +32,10 @@ constructed object. That object may then go through repeated `start`/`stop`
 cycles before final `dispose`. A replacement object has a new lifetime even
 when its logical component UUID is retained. Failed initialization still needs
 disposal; interrupted cleanup remains owned until it actually finishes.
-`pause_processing` and `resume_processing` are temporary processing boundaries,
-not destruction. `delete_owned_resources` is separate, explicit permanent
-cleanup: neither an ordinary stop nor disposal implies deleting persisted data.
+`pause` and `resume` are temporary processing boundaries, not destruction.
+Deleting owned resources is separate and explicit (`dispose` with
+`StateIntent::Erase`): neither a stop nor a preserving disposal deletes
+persisted data.
 
 Managed updates require a registered factory recipe whose author implements
 update planning. The host asks that factory whether to retain the object,

@@ -68,7 +68,7 @@ Implement the plugin **exactly as specified** in the plan:
 
 #### Factory and configuration
 - A configuration-only `Factory` with `describe` (inputs, delivery profile and `onPermanentFailure` through `DescribeRequest::unkeyed_reaction(policy)`), `configuration_details` for every field and `update_planner`
-- lowerCamelCase keys, `#[serde(deny_unknown_fields)]` on every configuration struct, defaults equal to the serde defaults, secrets marked `ConfigOption::secret()` and redacted in `Debug`
+- lowerCamelCase keys, `#[serde(deny_unknown_fields)]` on every configuration struct, defaults equal to the serde defaults, secrets marked `Field::secret()` and redacted in `Debug`
 - Declare every Host service once in `Capabilities::services`; read the bound services from `ServiceBindings` in `Factory::create`
 
 #### Data mapping and templates

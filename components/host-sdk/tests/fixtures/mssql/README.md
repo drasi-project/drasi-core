@@ -26,8 +26,8 @@ All of these inputs must be supplied explicitly:
 | `DRASI_MSSQL_TEST_ALLOW_EXTERNAL` | Exact consent string `isolated-database` |
 | `DRASI_MSSQL_TEST_HOST` | Approved SQL Server DNS name/IP, without an inferred default |
 | `DRASI_MSSQL_TEST_PORT` | Explicit positive TCP port, commonly `1433` |
-| `DRASI_MSSQL_TEST_DATABASE` | Pre-provisioned isolated database; identifier must start `drasi_native_` |
-| `DRASI_MSSQL_TEST_SCHEMA_PREFIX` | Lowercase identifier starting `drasi_native_`, at most 28 characters |
+| `DRASI_MSSQL_TEST_DATABASE` | Pre-provisioned isolated database; identifier must start `drasi_test_` |
+| `DRASI_MSSQL_TEST_SCHEMA_PREFIX` | Lowercase identifier starting `drasi_test_`, at most 28 characters |
 | `DRASI_MSSQL_TEST_OWNERSHIP_TOKEN` | 32–256 ASCII letters/digits, underscore or hyphen; must exactly match the database extended property described below |
 | `DRASI_MSSQL_TEST_SQLCMD` | Explicit path/name of an installed ODBC `sqlcmd` supporting `-f 65001`, `-y 0`, `-t`, and `SQLCMDPASSWORD` |
 | `DRASI_MSSQL_TEST_TRUST_CERTIFICATE` | Explicit `true` or `false`; use `false` with a certificate trusted by both ODBC and the Rust TLS backend |
@@ -49,7 +49,7 @@ is not saved in the Server's generated configuration.
 
 ### Administrator provisioning (outside the fixture)
 
-1. Create an isolated empty database with the exact approved `drasi_native_...`
+1. Create an isolated empty database with the exact approved `drasi_test_...`
    name. Do not reuse a user/demo/application database.
 2. Enable `ALLOW_SNAPSHOT_ISOLATION` on that database.
 3. Enable database CDC using `sys.sp_cdc_enable_db`, with the DBA privileges

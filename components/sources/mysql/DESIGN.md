@@ -253,7 +253,7 @@ settings and never purges logs.
 
 ## DDL policy
 
-Schema statements are `QUERY_EVENT`s. The policy (`native::ddl`):
+Schema statements are `QUERY_EVENT`s. The policy (`drasi_mysql_common::capture::ddl`):
 
 | Statement | Effect |
 |---|---|

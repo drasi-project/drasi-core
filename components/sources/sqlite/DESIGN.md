@@ -196,7 +196,7 @@ envelopes with a transport sequence starting after the owner's last observed
 sequence. Journal modes identify each transaction by `(epoch, sequence)`
 (JSON, version 1); each subscriber's committed checkpoint carries that
 position.
-The journal mode declares an ordering rule (`position_policy_v1`) over these
+The journal mode declares an ordering rule (`position_policy`) over these
 positions, within one journal epoch, which DrasiLib gives to each subscriber
 when its edge is installed.
 On start the worker validates the binding, the recorded capture identity, the journal

@@ -3,7 +3,7 @@
 **Live SQL Server qualification is deferred by the user (CW-78).** The reaction is
 verified by unit tests, construction tests and an in-memory model of its
 cursor protocol only. The live scenarios in
-`components/host-sdk/tests/mssql_components.rs` compile and stay
+`components/host-sdk/tests/mssql_components/` compile and stay
 ignored; do not seek or run a database without renewed approval.
 
 `drasi.mssql/storedproc` is a ComputationGraph reaction for the
