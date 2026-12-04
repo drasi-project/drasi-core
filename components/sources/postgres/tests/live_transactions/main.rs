@@ -404,9 +404,8 @@ impl PluginQuery {
         }
     }
 
-    /// The query component. As with the former in-process query, the
-    /// settings are checked together when the query starts, so a recovery
-    /// policy may wait for its bootstrap provider.
+    /// The query component. The settings are checked together when the query
+    /// starts, so a recovery policy may wait for its bootstrap provider.
     pub(crate) fn create(self, provider: Arc<dyn IndexProvider>) -> Result<Query> {
         let (proxy, rejected) = match self.construct(&provider) {
             Ok(proxy) => (Some(proxy), None),
@@ -472,9 +471,8 @@ impl PluginQuery {
     }
 }
 
-/// A query plugin component configured like the former in-process query:
-/// its bootstrap provider and recovery scope are set before first use, and
-/// starting it directly initializes it first. Other component operations
+/// A query plugin component whose bootstrap provider and recovery scope are
+/// set before first use; starting it directly initializes it first. Other component operations
 /// reach the plugin component itself.
 pub(crate) struct Query {
     spec: PluginQuery,
@@ -503,8 +501,8 @@ impl Query {
         Ok(self)
     }
 
-    /// Bind the query's bootstrap provider. As with the former in-process
-    /// query, a provider the query rejects fails its start.
+    /// Bind the query's bootstrap provider. A provider the query rejects fails
+    /// its start.
     pub(crate) fn with_bootstrap(
         mut self,
         bootstrap: Arc<dyn SubscriberBootstrapProvider>,

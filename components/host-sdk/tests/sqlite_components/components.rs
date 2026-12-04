@@ -1137,7 +1137,7 @@ fn journal_tables(path: &Path) -> Result<usize> {
     )?)
 }
 
-/// SQ-03. Removing a journal source with erase drops exactly its journal
+/// Removing a journal source with erase drops exactly its journal
 /// tables, a second erase succeeds, and a source without a journal can then
 /// start on the same file.
 async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<()> {
@@ -1219,7 +1219,7 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
     Ok(())
 }
 
-/// SQ-02, SQ-05 and SQ-08 through the static and loaded library: in-memory
+/// Through the static and loaded library: in-memory
 /// refusal and initSql, bearer authentication, body limits, /api/sql and
 /// pause gating with Retry-After.
 async fn loaded_security_pause_and_memory() -> Result<()> {
