@@ -13,6 +13,7 @@ use drasi_plugin_sdk::contracts::{
     OutputReaders, PortId, WakeupSource,
 };
 use drasi_plugin_sdk::types::models::{Element, ElementReference, SourceChange};
+use drasi_plugin_sdk::update_planning;
 use drasi_plugin_sdk::{
     lifecycle::{
         ApplyContext, ApplyError, Assessment, DisposeContext, LifecycleError, LifecycleResult,
@@ -61,13 +62,6 @@ pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
     let proposed = OptimizationConfig::parse(request.proposed.configuration.clone())
         .context("proposed configuration")?;
     Ok(plan(&current, &proposed))
-}
-
-fn refused(reason: impl std::fmt::Display) -> ApplyError {
-    ApplyError::Refused {
-        now_requires: None,
-        reason: reason.to_string(),
-    }
 }
 
 fn record(element: &Element) -> Record {
@@ -504,36 +498,18 @@ impl PluginManagement for OptimizationTransformer {
         update: &ApplyUpdateRequest,
     ) -> Result<(), ApplyError> {
         let current = OptimizationConfig::parse(update.request.current.configuration.clone())
-            .map_err(refused)?;
+            .map_err(ApplyError::refused)?;
         let proposed = OptimizationConfig::parse(update.request.proposed.configuration.clone())
-            .map_err(refused)?;
-        if current != *self.config {
-            return Err(refused(
-                "the optimization configuration changed after the update was assessed",
-            ));
-        }
-        let Some(plan) = plan(&current, &proposed).plan() else {
-            return Err(refused("the update is not supported"));
-        };
-        if plan != update.plan {
-            return Err(ApplyError::Refused {
-                now_requires: Some(plan.mode.into()),
-                reason: "the update now requires a different boundary".into(),
-            });
-        }
-        match ctx.boundary() {
-            UpdateBoundary::Pause => {
-                if self.started && !self.paused {
-                    return Err(refused("in-place updates require a completed pause"));
-                }
-            }
-            UpdateBoundary::Stop => {
-                if self.started {
-                    return Err(refused("restart updates require a stopped optimization"));
-                }
-            }
-            UpdateBoundary::Replace => return Err(refused("Replace is not an instance update")),
-        }
+            .map_err(ApplyError::refused)?;
+        update_planning::confirm_update(update, "optimization", current == *self.config, || {
+            Ok(plan(&current, &proposed))
+        })?;
+        update_planning::instance_boundary(
+            ctx.boundary(),
+            "optimization",
+            self.started,
+            self.paused,
+        )?;
         self.config = Arc::new(proposed);
         self.abandon_job();
         self.last_signature = None;

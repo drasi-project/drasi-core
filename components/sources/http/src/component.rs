@@ -33,7 +33,9 @@ use drasi_plugin_sdk::lifecycle::{
     PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::types::schema::SourceSchema;
-use drasi_plugin_sdk::update_planning::{ensure_same_component, BoundaryPlanner};
+use drasi_plugin_sdk::update_planning::{
+    self, ensure_same_component, BoundaryPlanner, InstanceBoundary,
+};
 use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::Scope, wire::UpdateRequest, HostAdmission, PluginComponent,
     PluginManagement, PluginSource,
@@ -142,13 +144,6 @@ pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
     Ok(plan(&current, &proposed))
 }
 
-fn refused(reason: impl std::fmt::Display) -> ApplyError {
-    ApplyError::Refused {
-        now_requires: None,
-        reason: reason.to_string(),
-    }
-}
-
 #[async_trait]
 impl PluginComponent for HttpSource {
     fn descriptor(&self) -> &ComponentDescriptor {
@@ -237,44 +232,32 @@ impl PluginManagement for HttpSource {
         update: &ApplyUpdateRequest,
     ) -> Result<(), ApplyError> {
         let current = HttpSourceConfig::from_value(update.request.current.configuration.clone())
-            .map_err(refused)?;
+            .map_err(ApplyError::refused)?;
         let proposed = HttpSourceConfig::from_value(update.request.proposed.configuration.clone())
-            .map_err(refused)?;
-        if current != self.config {
-            return Err(refused(
-                "the source configuration changed after the update was assessed",
-            ));
-        }
-        let assessment = plan(&current, &proposed);
-        let Some(plan) = assessment.plan() else {
-            return Err(refused("the update is not supported"));
-        };
-        if plan != update.plan {
-            return Err(ApplyError::Refused {
-                now_requires: Some(plan.mode.into()),
-                reason: "the update now requires a different boundary".into(),
-            });
-        }
+            .map_err(ApplyError::refused)?;
+        update_planning::confirm_update(update, "source", current == self.config, || {
+            Ok(plan(&current, &proposed))
+        })?;
         proposed
             .validate_exposure(self.runtime.is_durable())
-            .map_err(refused)?;
-        let ingress = proposed.ingress().map_err(refused)?;
-        let http = HttpLive::resolve(&proposed).map_err(refused)?;
-        match ctx.boundary() {
-            UpdateBoundary::Pause => {
-                if self.runtime.is_running() && !self.runtime.is_paused() {
-                    return Err(refused("in-place updates require a completed pause"));
-                }
+            .map_err(ApplyError::refused)?;
+        let ingress = proposed.ingress().map_err(ApplyError::refused)?;
+        let http = HttpLive::resolve(&proposed).map_err(ApplyError::refused)?;
+        match update_planning::instance_boundary(
+            ctx.boundary(),
+            "source",
+            self.runtime.is_running(),
+            self.runtime.is_paused(),
+        )? {
+            InstanceBoundary::Pause => {
                 self.runtime.update_live(ingress)?;
             }
-            UpdateBoundary::Stop => {
-                if self.runtime.is_running() {
-                    return Err(refused("restart updates require a stopped source"));
-                }
-                self.runtime
-                    .reconfigure(ingress, proposed.adaptive_settings().map_err(refused)?)?;
+            InstanceBoundary::Stop => {
+                self.runtime.reconfigure(
+                    ingress,
+                    proposed.adaptive_settings().map_err(ApplyError::refused)?,
+                )?;
             }
-            UpdateBoundary::Replace => return Err(refused("Replace is not an instance update")),
         }
         self.http.store(http);
         self.schema

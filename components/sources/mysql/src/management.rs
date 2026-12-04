@@ -25,11 +25,11 @@
 //!   `snapshot` is always unsupported for tracked factories.
 
 use crate::config::{Mode, MySqlSourceConfig};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use drasi_mysql_common::capture::StartFrom;
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
-    update_planning::{ensure_same_component, BoundaryPlanner},
+    update_planning::{self, BoundaryPlanner},
     wire::UpdateRequest,
 };
 
@@ -41,13 +41,7 @@ pub(crate) fn configurations(
     mode: Mode,
     request: &UpdateRequest,
 ) -> Result<(MySqlSourceConfig, MySqlSourceConfig)> {
-    ensure_same_component(request)?;
-    Ok((
-        MySqlSourceConfig::from_value(mode, &request.current.configuration)
-            .context("current configuration")?,
-        MySqlSourceConfig::from_value(mode, &request.proposed.configuration)
-            .context("proposed configuration")?,
-    ))
+    update_planning::configurations(request, |value| MySqlSourceConfig::from_value(mode, value))
 }
 
 /// Plans an update without side effects. `uncommitted` is true only when the live object has

@@ -17,7 +17,9 @@ use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleResult,
     PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
-use drasi_plugin_sdk::update_planning::{ensure_same_component, BoundaryPlanner};
+use drasi_plugin_sdk::update_planning::{
+    self, ensure_same_component, BoundaryPlanner, InstanceBoundary,
+};
 use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::Scope, wire::UpdateRequest, ComponentStateService,
     HostAdmission, PluginComponent, PluginManagement, PluginSource,
@@ -121,13 +123,6 @@ pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
         .context("proposed configuration")?;
     proposed.validate_exposure()?;
     Ok(plan(&current, &proposed))
-}
-
-fn refused(reason: impl std::fmt::Display) -> ApplyError {
-    ApplyError::Refused {
-        now_requires: None,
-        reason: reason.to_string(),
-    }
 }
 
 /// Everything the serving future needs, captured at Start.
@@ -272,39 +267,26 @@ impl PluginManagement for OtelSource {
         update: &ApplyUpdateRequest,
     ) -> Result<(), ApplyError> {
         let current = OtelSourceConfig::from_value(update.request.current.configuration.clone())
-            .map_err(refused)?;
+            .map_err(ApplyError::refused)?;
         let proposed = OtelSourceConfig::from_value(update.request.proposed.configuration.clone())
-            .map_err(refused)?;
-        if current != self.config {
-            return Err(refused(
-                "the source configuration changed after the update was assessed",
-            ));
-        }
-        let Some(plan) = plan(&current, &proposed).plan() else {
-            return Err(refused("the update is not supported"));
-        };
-        if plan != update.plan {
-            return Err(ApplyError::Refused {
-                now_requires: Some(plan.mode.into()),
-                reason: "the update now requires a different boundary".into(),
-            });
-        }
-        proposed.validate_exposure().map_err(refused)?;
-        let ingress = proposed.ingress().map_err(refused)?;
-        match ctx.boundary() {
-            UpdateBoundary::Pause => {
-                if self.runtime.is_running() && !self.runtime.is_paused() {
-                    return Err(refused("in-place updates require a completed pause"));
-                }
+            .map_err(ApplyError::refused)?;
+        update_planning::confirm_update(update, "source", current == self.config, || {
+            Ok(plan(&current, &proposed))
+        })?;
+        proposed.validate_exposure().map_err(ApplyError::refused)?;
+        let ingress = proposed.ingress().map_err(ApplyError::refused)?;
+        match update_planning::instance_boundary(
+            ctx.boundary(),
+            "source",
+            self.runtime.is_running(),
+            self.runtime.is_paused(),
+        )? {
+            InstanceBoundary::Pause => {
                 self.runtime.update_live(ingress)?;
             }
-            UpdateBoundary::Stop => {
-                if self.runtime.is_running() {
-                    return Err(refused("restart updates require a stopped source"));
-                }
+            InstanceBoundary::Stop => {
                 self.runtime.reconfigure(ingress, None)?;
             }
-            UpdateBoundary::Replace => return Err(refused("Replace is not an instance update")),
         }
         self.engine.update_settings(proposed.projection());
         self.config = proposed;

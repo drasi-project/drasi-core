@@ -17,7 +17,7 @@ use drasi_plugin_sdk::{
         ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleError,
         LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
     },
-    update_planning::{ensure_same_component, inputs_changed},
+    update_planning::{self, ensure_same_component, inputs_changed},
     wire::ApplyUpdateRequest,
     wire::Scope,
     wire::UpdateRequest,
@@ -87,13 +87,6 @@ pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
         .context("proposed configuration")?;
     Live::new(proposed.clone()).context("proposed configuration")?;
     Ok(current.plan(&proposed, inputs_changed(request)))
-}
-
-fn refused(reason: impl std::fmt::Display) -> ApplyError {
-    ApplyError::Refused {
-        now_requires: None,
-        reason: reason.to_string(),
-    }
 }
 
 pub(crate) struct PolicyTransformer {
@@ -415,43 +408,24 @@ impl PluginManagement for PolicyTransformer {
         update: &ApplyUpdateRequest,
     ) -> Result<(), ApplyError> {
         if self.retired {
-            return Err(refused("policy state has been deprovisioned"));
+            return Err(ApplyError::refused("policy state has been deprovisioned"));
         }
-        let current =
-            PolicyConfig::parse(update.request.current.configuration.clone()).map_err(refused)?;
-        let proposed =
-            PolicyConfig::parse(update.request.proposed.configuration.clone()).map_err(refused)?;
-        if current != self.live.config {
-            return Err(refused(
-                "the policy configuration changed after the update was assessed",
-            ));
-        }
-        let assessment = PluginManagement::assess(self, &update.request).map_err(refused)?;
-        let Some(plan) = assessment.plan() else {
-            return Err(refused("the update is not supported"));
-        };
-        if plan != update.plan {
-            return Err(ApplyError::Refused {
-                now_requires: Some(plan.mode.into()),
-                reason: "the update now requires a different boundary".into(),
-            });
-        }
-        match ctx.boundary() {
-            UpdateBoundary::Pause => {
-                if self.started && !self.paused {
-                    return Err(refused("in-place updates require a completed pause"));
-                }
-            }
-            UpdateBoundary::Stop => {
-                if self.started {
-                    return Err(refused("restart updates require a stopped transformer"));
-                }
-            }
-            UpdateBoundary::Replace => return Err(refused("Replace is not an instance update")),
-        }
+        let current = PolicyConfig::parse(update.request.current.configuration.clone())
+            .map_err(ApplyError::refused)?;
+        let proposed = PolicyConfig::parse(update.request.proposed.configuration.clone())
+            .map_err(ApplyError::refused)?;
+        update_planning::confirm_update(update, "policy", current == self.live.config, || {
+            PluginManagement::assess(self, &update.request).map_err(ApplyError::refused)
+        })?;
+        update_planning::instance_boundary(
+            ctx.boundary(),
+            "transformer",
+            self.started,
+            self.paused,
+        )?;
         // Built and evaluated completely before the swap, so a failure leaves
         // the transformer unchanged.
-        let live = Live::new(proposed).map_err(refused)?;
+        let live = Live::new(proposed).map_err(ApplyError::refused)?;
         let pending = self.reevaluate(&live, ctx).await?;
         self.live = live;
         self.pending = pending;

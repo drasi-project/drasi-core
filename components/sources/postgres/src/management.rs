@@ -23,10 +23,10 @@
 //!   checks), otherwise unsupported.
 
 use crate::config::{Mode, PostgresSourceConfig};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
-    update_planning::{ensure_same_component, BoundaryPlanner},
+    update_planning::{self, BoundaryPlanner},
     wire::UpdateRequest,
 };
 
@@ -38,13 +38,9 @@ pub(crate) fn configurations(
     mode: Mode,
     request: &UpdateRequest,
 ) -> Result<(PostgresSourceConfig, PostgresSourceConfig)> {
-    ensure_same_component(request)?;
-    Ok((
-        PostgresSourceConfig::from_value(mode, &request.current.configuration)
-            .context("current configuration")?,
-        PostgresSourceConfig::from_value(mode, &request.proposed.configuration)
-            .context("proposed configuration")?,
-    ))
+    update_planning::configurations(request, |value| {
+        PostgresSourceConfig::from_value(mode, value)
+    })
 }
 
 /// Plans an update without side effects. `uncommitted` is true only when the live object has

@@ -40,7 +40,7 @@ use drasi_plugin_sdk::{
         LifecycleError, LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext,
         StopMode, UpdateBoundary,
     },
-    update_planning::BoundaryPlanner,
+    update_planning::{self, BoundaryPlanner},
     wire::ApplyUpdateRequest,
     wire::CreateRequest,
     wire::UpdateRequest,
@@ -51,7 +51,7 @@ use drasi_reaction_common::OperationType;
 use drasi_template_common::{BoundCommand, Placeholder};
 use serde::Serialize;
 use serde_json::Value;
-use std::{fmt, marker::PhantomData, time::Duration};
+use std::{marker::PhantomData, time::Duration};
 use tokio::time::Instant;
 
 /// The command a backend's session runs.
@@ -545,13 +545,6 @@ fn lifecycle<B: StoredProcBackend>(error: anyhow::Error) -> LifecycleError {
     }
 }
 
-fn refused(reason: impl fmt::Display) -> ApplyError {
-    ApplyError::Refused {
-        now_requires: None,
-        reason: reason.to_string(),
-    }
-}
-
 #[async_trait]
 impl<B: StoredProcBackend> PluginComponent for StoredProcReaction<B> {
     fn descriptor(&self) -> &ComponentDescriptor {
@@ -671,52 +664,24 @@ impl<B: StoredProcBackend> PluginManagement for StoredProcReaction<B> {
             &update.request.current.configuration,
             self.credentials_bound,
         )
-        .map_err(refused)?;
+        .map_err(ApplyError::refused)?;
         let proposed = B::parse(
             &update.request.proposed.configuration,
             self.credentials_bound,
         )
-        .map_err(refused)?;
-        if current != self.config {
-            return Err(refused(
-                "the reaction configuration changed after the update was assessed",
-            ));
-        }
-        let assessment = update::assess::<B>(&update.request).map_err(refused)?;
-        let Some(plan) = assessment.plan() else {
-            return Err(refused("the update is not supported"));
-        };
-        if plan != update.plan {
-            return Err(ApplyError::Refused {
-                now_requires: Some(plan.mode.into()),
-                reason: "the update now requires a different boundary".into(),
-            });
-        }
-        let required = UpdateBoundary::from(plan.mode);
-        let boundary = ctx.boundary();
-        if boundary < required {
-            return Err(ApplyError::Refused {
-                now_requires: Some(plan.mode.into()),
-                reason: format!("the update requires the {required:?} boundary"),
-            });
-        }
-        match boundary {
-            UpdateBoundary::Pause if self.started && !self.paused => {
-                return Err(refused("in-place updates require a completed pause"));
-            }
-            UpdateBoundary::Stop if self.started => {
-                return Err(refused("restart updates require a stopped reaction"));
-            }
-            UpdateBoundary::Replace => return Err(refused("Replace is not an instance update")),
-            UpdateBoundary::Pause | UpdateBoundary::Stop => {}
-        }
+        .map_err(ApplyError::refused)?;
+        update_planning::confirm_update(update, "reaction", current == self.config, || {
+            update::assess::<B>(&update.request).map_err(ApplyError::refused)
+        })?;
+        update_planning::ensure_plan_boundary(&update.plan, ctx.boundary())?;
+        update_planning::instance_boundary(ctx.boundary(), "reaction", self.started, self.paused)?;
         let outputs = ReactionOutputs::from_inputs(
             &update.request.proposed.inputs,
             B::settings(&proposed).outputs,
         )
-        .map_err(refused)?;
-        B::validate_outputs(&proposed, &outputs).map_err(refused)?;
-        let commands = compile::<B>(&proposed).map_err(refused)?;
+        .map_err(ApplyError::refused)?;
+        B::validate_outputs(&proposed, &outputs).map_err(ApplyError::refused)?;
+        let commands = compile::<B>(&proposed).map_err(ApplyError::refused)?;
         if let Some(delivery) = self.delivery.as_mut() {
             delivery.set_max_streams(B::settings(&proposed).max_streams);
             if B::reconnects(&self.config, &proposed) {
@@ -728,7 +693,7 @@ impl<B: StoredProcBackend> PluginManagement for StoredProcReaction<B> {
             }
             if let Some(login) = &self.login {
                 B::reconfigure(delivery.connector_mut(), &proposed, login, &self.owner)
-                    .map_err(refused)?;
+                    .map_err(ApplyError::refused)?;
             }
         }
         self.config = proposed;

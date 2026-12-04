@@ -451,6 +451,14 @@ impl From<anyhow::Error> for ApplyError {
 }
 
 impl ApplyError {
+    /// Returns a refusal that names no boundary the change would need instead.
+    pub fn refused(reason: impl fmt::Display) -> Self {
+        Self::Refused {
+            now_requires: None,
+            reason: reason.to_string(),
+        }
+    }
+
     /// Returns whether the component cannot continue and must be disposed.
     pub fn damages_object(&self) -> bool {
         matches!(self, Self::Damaged(_))

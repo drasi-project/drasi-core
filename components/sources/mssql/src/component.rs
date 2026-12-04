@@ -35,6 +35,7 @@ use drasi_plugin_sdk::lifecycle::{
     LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::types::{interface::StorageDurability, schema::SourceSchema};
+use drasi_plugin_sdk::update_planning::{self, InstanceBoundary};
 use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::UpdateRequest, Credentials, PluginComponent, PluginManagement,
     PluginSource,
@@ -459,13 +460,6 @@ fn lifecycle_error(error: anyhow::Error) -> LifecycleError {
     }
 }
 
-fn refused(reason: impl std::fmt::Display) -> ApplyError {
-    ApplyError::Refused {
-        now_requires: None,
-        reason: reason.to_string(),
-    }
-}
-
 #[async_trait]
 impl PluginComponent for MsSqlSource {
     fn descriptor(&self) -> &ComponentDescriptor {
@@ -532,51 +526,43 @@ impl PluginManagement for MsSqlSource {
         ctx: &ApplyContext,
         update: &ApplyUpdateRequest,
     ) -> Result<(), ApplyError> {
-        let (current, proposed) = management::configurations(&update.request).map_err(refused)?;
-        if current != self.source_config().map_err(refused)? {
-            return Err(refused(
-                "the source configuration changed after the update was assessed",
-            ));
-        }
-        let assessment = self.live_assessment(&update.request).map_err(refused)?;
-        let Some(plan) = assessment.plan() else {
-            return Err(refused("the update is not supported"));
-        };
-        if plan != update.plan {
-            return Err(ApplyError::Refused {
-                now_requires: Some(plan.mode.into()),
-                reason: "the update now requires a different boundary".into(),
-            });
-        }
-        proposed.validate().map_err(refused)?;
+        let (current, proposed) =
+            management::configurations(&update.request).map_err(ApplyError::refused)?;
+        let assessment = update_planning::confirm_update(
+            update,
+            "source",
+            current == self.source_config().map_err(ApplyError::refused)?,
+            || {
+                self.live_assessment(&update.request)
+                    .map_err(ApplyError::refused)
+            },
+        )?;
+        proposed.validate().map_err(ApplyError::refused)?;
         proposed
             .settings
             .validate_credentials(self.state.identity_bound)
-            .map_err(refused)?;
-        match ctx.boundary() {
-            UpdateBoundary::Pause => {
-                if self.worker.is_some() && !self.pause.is_paused() {
-                    return Err(refused("in-place updates require a completed pause"));
-                }
+            .map_err(ApplyError::refused)?;
+        match update_planning::instance_boundary(
+            ctx.boundary(),
+            "source",
+            self.worker.is_some(),
+            self.pause.is_paused(),
+        )? {
+            InstanceBoundary::Pause => {
                 if !assessment.preserves_at(UpdateBoundary::Pause) {
-                    return Err(refused(
+                    return Err(ApplyError::refused(
                         "only pollIntervalMs, maxRows, maxBytes and reconnectBudgetMs change in place",
                     ));
                 }
             }
-            UpdateBoundary::Stop => {
-                if self.worker.is_some() {
-                    return Err(refused("restart updates require a stopped source"));
-                }
-            }
-            UpdateBoundary::Replace => return Err(refused("Replace is not an instance update")),
+            InstanceBoundary::Stop => {}
         }
         *self
             .state
             .shared
             .settings
             .write_checked("SQL Server settings")
-            .map_err(|poisoned| refused(poisoned.to_string()))? = proposed.settings;
+            .map_err(|poisoned| ApplyError::refused(poisoned.to_string()))? = proposed.settings;
         Ok(())
     }
 }

@@ -30,7 +30,9 @@ use drasi_plugin_sdk::lifecycle::{
     LifecycleError, LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext,
     UpdateBoundary,
 };
-use drasi_plugin_sdk::update_planning::{ensure_same_component, inputs_changed, BoundaryPlanner};
+use drasi_plugin_sdk::update_planning::{
+    self, ensure_same_component, inputs_changed, BoundaryPlanner,
+};
 use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::UpdateRequest, PluginComponent, PluginManagement,
     PluginReaction,
@@ -446,13 +448,6 @@ pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
     Ok(plan(&current, &proposed, inputs_changed(request)))
 }
 
-fn refused(reason: impl std::fmt::Display) -> ApplyError {
-    ApplyError::Refused {
-        now_requires: None,
-        reason: reason.to_string(),
-    }
-}
-
 #[async_trait]
 impl PluginComponent for HttpReaction {
     fn descriptor(&self) -> &ComponentDescriptor {
@@ -528,51 +523,26 @@ impl PluginManagement for HttpReaction {
         update: &ApplyUpdateRequest,
     ) -> Result<(), ApplyError> {
         let current = HttpReactionConfig::parse(update.request.current.configuration.clone())
-            .map_err(refused)?;
+            .map_err(ApplyError::refused)?;
         let proposed = HttpReactionConfig::parse(update.request.proposed.configuration.clone())
-            .map_err(refused)?;
-        if current != self.config {
-            return Err(refused(
-                "the reaction configuration changed after the update was assessed",
-            ));
-        }
-        let assessment = assess(&update.request).map_err(refused)?;
-        let Some(plan) = assessment.plan() else {
-            return Err(refused("the update is not supported"));
-        };
-        if plan != update.plan {
-            return Err(ApplyError::Refused {
-                now_requires: Some(plan.mode.into()),
-                reason: "the update now requires a different boundary".into(),
-            });
-        }
-        let required = UpdateBoundary::from(plan.mode);
-        let boundary = ctx.boundary();
-        if required == UpdateBoundary::Replace || boundary < required {
-            return Err(ApplyError::Refused {
-                now_requires: Some(plan.mode.into()),
-                reason: format!("the update requires the {required:?} boundary"),
-            });
-        }
-        match boundary {
-            UpdateBoundary::Pause if self.client.is_some() && !self.paused => {
-                return Err(refused("in-place updates require a completed pause"));
-            }
-            UpdateBoundary::Stop if self.client.is_some() => {
-                return Err(refused("restart updates require a stopped reaction"));
-            }
-            UpdateBoundary::Replace => {
-                return Err(refused("Replace is not an instance update"));
-            }
-            _ => {}
-        }
-        let live = Live::new(&proposed).map_err(refused)?;
+            .map_err(ApplyError::refused)?;
+        update_planning::confirm_update(update, "reaction", current == self.config, || {
+            assess(&update.request).map_err(ApplyError::refused)
+        })?;
+        update_planning::ensure_plan_boundary(&update.plan, ctx.boundary())?;
+        update_planning::instance_boundary(
+            ctx.boundary(),
+            "reaction",
+            self.client.is_some(),
+            self.paused,
+        )?;
+        let live = Live::new(&proposed).map_err(ApplyError::refused)?;
         // A changed policy starts from the idle tier; an unchanged one keeps
         // its throughput history.
         if self.config.adaptive != proposed.adaptive
             || self.config.max_batch_bytes != proposed.max_batch_bytes
         {
-            self.adaptive = adaptive_policy(&proposed).map_err(refused)?;
+            self.adaptive = adaptive_policy(&proposed).map_err(ApplyError::refused)?;
         }
         self.live = live;
         self.config = proposed;

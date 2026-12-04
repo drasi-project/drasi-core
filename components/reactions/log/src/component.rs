@@ -16,6 +16,7 @@ use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleError,
     LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
+use drasi_plugin_sdk::update_planning;
 use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::UpdateRequest, PluginComponent, PluginManagement,
     PluginReaction,
@@ -161,13 +162,6 @@ pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
     ))
 }
 
-fn refused(reason: impl std::fmt::Display) -> ApplyError {
-    ApplyError::Refused {
-        now_requires: None,
-        reason: reason.to_string(),
-    }
-}
-
 #[async_trait]
 impl PluginComponent for LogReaction {
     fn descriptor(&self) -> &ComponentDescriptor {
@@ -259,43 +253,19 @@ impl PluginManagement for LogReaction {
         update: &ApplyUpdateRequest,
     ) -> Result<(), ApplyError> {
         let current = LogReactionConfig::parse(update.request.current.configuration.clone())
-            .map_err(refused)?;
+            .map_err(ApplyError::refused)?;
         let proposed = LogReactionConfig::parse(update.request.proposed.configuration.clone())
-            .map_err(refused)?;
-        if current != self.live.config {
-            return Err(refused(
-                "the reaction configuration changed after the update was assessed",
-            ));
-        }
-        let assessment = plan(
-            &current,
-            &proposed,
-            update.request.current.inputs != update.request.proposed.inputs,
-        );
-        let Some(plan) = assessment.plan() else {
-            return Err(refused("the update is not supported"));
-        };
-        if plan != update.plan {
-            return Err(ApplyError::Refused {
-                now_requires: Some(plan.mode.into()),
-                reason: "the update now requires a different boundary".into(),
-            });
-        }
-        match ctx.boundary() {
-            UpdateBoundary::Pause => {
-                if self.started && !self.paused {
-                    return Err(refused("in-place updates require a completed pause"));
-                }
-            }
-            UpdateBoundary::Stop => {
-                if self.started {
-                    return Err(refused("restart updates require a stopped reaction"));
-                }
-            }
-            UpdateBoundary::Replace => return Err(refused("Replace is not an instance update")),
-        }
+            .map_err(ApplyError::refused)?;
+        update_planning::confirm_update(update, "reaction", current == self.live.config, || {
+            Ok(plan(
+                &current,
+                &proposed,
+                update.request.current.inputs != update.request.proposed.inputs,
+            ))
+        })?;
+        update_planning::instance_boundary(ctx.boundary(), "reaction", self.started, self.paused)?;
         // Built completely before the swap, so a failure leaves the reaction unchanged.
-        self.live = Live::new(proposed, &self.outputs).map_err(refused)?;
+        self.live = Live::new(proposed, &self.outputs).map_err(ApplyError::refused)?;
         Ok(())
     }
 }

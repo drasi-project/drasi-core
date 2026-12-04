@@ -27,6 +27,7 @@ use drasi_plugin_sdk::lifecycle::{
     LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::types::{interface::StorageDurability, schema::SourceSchema};
+use drasi_plugin_sdk::update_planning::{self, InstanceBoundary};
 use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::UpdateRequest, Credentials, PluginComponent, PluginManagement,
     PluginSource,
@@ -649,13 +650,6 @@ async fn within(
         .context("PostgreSQL connection setup exceeded ioTimeoutMs")?
 }
 
-fn refused(reason: impl std::fmt::Display) -> ApplyError {
-    ApplyError::Refused {
-        now_requires: None,
-        reason: reason.to_string(),
-    }
-}
-
 #[async_trait]
 impl<K: PostgresKind> PluginComponent for PostgresSource<K> {
     fn descriptor(&self) -> &ComponentDescriptor {
@@ -742,53 +736,45 @@ impl<K: PostgresKind> PluginManagement for PostgresSource<K> {
         ctx: &ApplyContext,
         update: &ApplyUpdateRequest,
     ) -> Result<(), ApplyError> {
-        let (current, proposed) =
-            management::configurations(self.mode.mode(), &update.request).map_err(refused)?;
-        if current.to_value().map_err(refused)?
-            != self.source_config().to_value().map_err(refused)?
-        {
-            return Err(refused(
-                "the source configuration changed after the update was assessed",
-            ));
-        }
-        let assessment = self.live_assessment(&update.request).map_err(refused)?;
-        let Some(plan) = assessment.plan() else {
-            return Err(refused("the update is not supported"));
-        };
-        if plan != update.plan {
-            return Err(ApplyError::Refused {
-                now_requires: Some(plan.mode.into()),
-                reason: "the update now requires a different boundary".into(),
-            });
-        }
+        let (current, proposed) = management::configurations(self.mode.mode(), &update.request)
+            .map_err(ApplyError::refused)?;
+        let unchanged = current.to_value().map_err(ApplyError::refused)?
+            == self
+                .source_config()
+                .to_value()
+                .map_err(ApplyError::refused)?;
+        let assessment = update_planning::confirm_update(update, "source", unchanged, || {
+            self.live_assessment(&update.request)
+                .map_err(ApplyError::refused)
+        })?;
         let mut settings = proposed.settings;
         settings
             .resolve(self.progress.graph_id(), self.descriptor.id())
-            .map_err(refused)?;
-        settings.validate().map_err(refused)?;
-        match ctx.boundary() {
-            UpdateBoundary::Pause => {
-                if self.worker.is_some() && !self.pause.is_paused() {
-                    return Err(refused("in-place updates require a completed pause"));
-                }
+            .map_err(ApplyError::refused)?;
+        settings.validate().map_err(ApplyError::refused)?;
+        match update_planning::instance_boundary(
+            ctx.boundary(),
+            "source",
+            self.worker.is_some(),
+            self.pause.is_paused(),
+        )? {
+            InstanceBoundary::Pause => {
                 if !assessment.preserves_at(UpdateBoundary::Pause) {
-                    return Err(refused("only reconnectBudgetMs can change in place"));
+                    return Err(ApplyError::refused(
+                        "only reconnectBudgetMs can change in place",
+                    ));
                 }
                 self.reconnect_budget_ms
                     .store(settings.reconnect_budget_ms, Ordering::Relaxed);
             }
-            UpdateBoundary::Stop => {
-                if self.worker.is_some() {
-                    return Err(refused("restart updates require a stopped source"));
-                }
+            InstanceBoundary::Stop => {
                 self.reconnect_budget_ms
                     .store(settings.reconnect_budget_ms, Ordering::Relaxed);
             }
-            UpdateBoundary::Replace => return Err(refused("Replace is not an instance update")),
         }
         self.config = settings;
         if self.worker.is_none() {
-            self.activate(None).map_err(refused)?;
+            self.activate(None).map_err(ApplyError::refused)?;
         }
         Ok(())
     }

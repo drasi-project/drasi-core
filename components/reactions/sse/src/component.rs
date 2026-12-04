@@ -30,8 +30,8 @@ use drasi_plugin_sdk::contracts::{
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleError,
     LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, StopMode,
-    UpdateBoundary,
 };
+use drasi_plugin_sdk::update_planning::{self, InstanceBoundary};
 use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::UpdateRequest, HostOutputSnapshot, HostOutputSnapshots,
     PluginComponent, PluginManagement, PluginReaction,
@@ -287,13 +287,6 @@ impl SseReaction {
     }
 }
 
-fn refused(reason: impl std::fmt::Display) -> ApplyError {
-    ApplyError::Refused {
-        now_requires: None,
-        reason: reason.to_string(),
-    }
-}
-
 #[async_trait]
 impl PluginComponent for SseReaction {
     fn descriptor(&self) -> &ComponentDescriptor {
@@ -470,32 +463,26 @@ impl PluginManagement for SseReaction {
         update: &ApplyUpdateRequest,
     ) -> Result<(), ApplyError> {
         let current = SseReactionConfig::parse(update.request.current.configuration.clone())
-            .map_err(refused)?;
-        if current != self.config {
-            return Err(refused(
-                "the reaction configuration changed after the update was assessed",
-            ));
-        }
-        let assessment = config::assess(&update.request).map_err(refused)?;
-        let Some(plan) = assessment.plan() else {
-            return Err(refused("the update is not supported"));
-        };
-        if plan != update.plan {
-            return Err(ApplyError::Refused {
-                now_requires: Some(plan.mode.into()),
-                reason: "the update now requires a different boundary".into(),
-            });
-        }
+            .map_err(ApplyError::refused)?;
+        update_planning::confirm_update(update, "reaction", current == self.config, || {
+            config::assess(&update.request).map_err(ApplyError::refused)
+        })?;
         let proposed = SseReactionConfig::parse(update.request.proposed.configuration.clone())
-            .map_err(refused)?;
-        let settings = Settings::from_config(&proposed).map_err(refused)?;
-        let renderer = proposed.renderer().map_err(refused)?;
-        match ctx.boundary() {
-            UpdateBoundary::Pause => {
+            .map_err(ApplyError::refused)?;
+        let settings = Settings::from_config(&proposed).map_err(ApplyError::refused)?;
+        let renderer = proposed.renderer().map_err(ApplyError::refused)?;
+        let paused = self
+            .running
+            .as_ref()
+            .is_some_and(|running| running.activation.is_paused());
+        match update_planning::instance_boundary(
+            ctx.boundary(),
+            "reaction",
+            self.running.is_some(),
+            paused,
+        )? {
+            InstanceBoundary::Pause => {
                 if let Some(running) = &self.running {
-                    if !running.activation.is_paused() {
-                        return Err(refused("in-place updates require a completed pause"));
-                    }
                     running
                         .activation
                         .paths
@@ -504,12 +491,7 @@ impl PluginManagement for SseReaction {
                         .set_statics(renderer.static_paths(), self.config.broadcast_capacity);
                 }
             }
-            UpdateBoundary::Stop => {
-                if self.running.is_some() {
-                    return Err(refused("restart updates require a stopped reaction"));
-                }
-            }
-            UpdateBoundary::Replace => return Err(refused("Replace is not an instance update")),
+            InstanceBoundary::Stop => {}
         }
         self.settings.store(settings);
         self.renderer = renderer;

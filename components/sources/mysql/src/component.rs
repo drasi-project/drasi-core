@@ -19,6 +19,7 @@ use drasi_plugin_sdk::lifecycle::{
     PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::types::interface::StorageDurability;
+use drasi_plugin_sdk::update_planning::{self, InstanceBoundary};
 use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::UpdateRequest, PluginComponent, PluginManagement, PluginSource,
 };
@@ -32,13 +33,6 @@ pub struct MySqlSource {
     /// The activation credentials shared with paired bootstrap providers,
     /// when the bootstrap coordinator constructed this source.
     pub(crate) activation: Option<drasi_mysql_common::capture::ActivationCredentials>,
-}
-
-fn refused(reason: impl std::fmt::Display) -> ApplyError {
-    ApplyError::Refused {
-        now_requires: None,
-        reason: reason.to_string(),
-    }
 }
 
 impl MySqlSource {
@@ -141,45 +135,38 @@ impl PluginManagement for MySqlSource {
         ctx: &ApplyContext,
         update: &ApplyUpdateRequest,
     ) -> Result<(), ApplyError> {
-        let (current, proposed) =
-            management::configurations(self.config.mode, &update.request).map_err(refused)?;
-        if current.to_value().map_err(refused)? != self.config.to_value().map_err(refused)? {
-            return Err(refused(
-                "the source configuration changed after the update was assessed",
-            ));
-        }
-        let assessment = self.live_assessment(&update.request).map_err(refused)?;
-        let Some(plan) = assessment.plan() else {
-            return Err(refused("the update is not supported"));
-        };
-        if plan != update.plan {
-            return Err(ApplyError::Refused {
-                now_requires: Some(plan.mode.into()),
-                reason: "the update now requires a different boundary".into(),
-            });
-        }
-        proposed.validate().map_err(refused)?;
+        let (current, proposed) = management::configurations(self.config.mode, &update.request)
+            .map_err(ApplyError::refused)?;
+        let unchanged = current.to_value().map_err(ApplyError::refused)?
+            == self.config.to_value().map_err(ApplyError::refused)?;
+        let assessment = update_planning::confirm_update(update, "source", unchanged, || {
+            self.live_assessment(&update.request)
+                .map_err(ApplyError::refused)
+        })?;
+        proposed.validate().map_err(ApplyError::refused)?;
         let engine = proposed
             .engine_config(self.descriptor().id())
-            .map_err(refused)?;
-        match ctx.boundary() {
-            UpdateBoundary::Pause => {
-                if self.source.is_running() && !self.source.is_paused() {
-                    return Err(refused("in-place updates require a completed pause"));
-                }
+            .map_err(ApplyError::refused)?;
+        match update_planning::instance_boundary(
+            ctx.boundary(),
+            "source",
+            self.source.is_running(),
+            self.source.is_paused(),
+        )? {
+            InstanceBoundary::Pause => {
                 if !assessment.preserves_at(UpdateBoundary::Pause) {
-                    return Err(refused("only reconnectBudgetMs can change in place"));
+                    return Err(ApplyError::refused(
+                        "only reconnectBudgetMs can change in place",
+                    ));
                 }
                 self.source
                     .set_reconnect_budget(proposed.settings.reconnect_budget_ms);
             }
-            UpdateBoundary::Stop => {
-                if self.source.is_running() {
-                    return Err(refused("restart updates require a stopped source"));
-                }
-                self.source.reconfigure(engine).map_err(refused)?;
+            InstanceBoundary::Stop => {
+                self.source
+                    .reconfigure(engine)
+                    .map_err(ApplyError::refused)?;
             }
-            UpdateBoundary::Replace => return Err(refused("Replace is not an instance update")),
         }
         self.config = proposed;
         Ok(())

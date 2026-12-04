@@ -22,7 +22,9 @@ use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, LifecycleError, LifecycleResult,
     PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
-use drasi_plugin_sdk::update_planning::{ensure_same_component, BoundaryPlanner};
+use drasi_plugin_sdk::update_planning::{
+    self, ensure_same_component, BoundaryPlanner, InstanceBoundary,
+};
 use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::UpdateRequest, PluginComponent, PluginManagement,
 };
@@ -184,13 +186,6 @@ pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
     Ok(plan(&current, &proposed))
 }
 
-fn refused(reason: impl std::fmt::Display) -> ApplyError {
-    ApplyError::Refused {
-        now_requires: None,
-        reason: reason.to_string(),
-    }
-}
-
 /// The delivery reaction object. It owns a client only while started.
 pub struct HttpDeliveryReaction {
     descriptor: ComponentDescriptor,
@@ -306,54 +301,34 @@ impl PluginManagement for HttpDeliveryReaction {
         update: &ApplyUpdateRequest,
     ) -> Result<(), ApplyError> {
         let current = HttpDeliveryConfig::parse(update.request.current.configuration.clone())
-            .map_err(refused)?;
+            .map_err(ApplyError::refused)?;
         let proposed = HttpDeliveryConfig::parse(update.request.proposed.configuration.clone())
-            .map_err(refused)?;
-        if current != self.config {
-            return Err(refused(
-                "the delivery reaction configuration changed after the update was assessed",
-            ));
-        }
-        let assessment = assess(&update.request).map_err(refused)?;
-        let Some(plan) = assessment.plan() else {
-            return Err(refused("the update is not supported"));
-        };
-        if plan != update.plan {
-            return Err(ApplyError::Refused {
-                now_requires: Some(plan.mode.into()),
-                reason: "the update now requires a different boundary".into(),
-            });
-        }
-        let required = UpdateBoundary::from(plan.mode);
-        let boundary = ctx.boundary();
-        if boundary < required {
-            return Err(ApplyError::Refused {
-                now_requires: Some(plan.mode.into()),
-                reason: format!("the update requires the {required:?} boundary"),
-            });
-        }
-        match boundary {
-            UpdateBoundary::Pause => {
-                if self.handler.is_some() && !self.paused {
-                    return Err(refused("in-place updates require a completed pause"));
-                }
+            .map_err(ApplyError::refused)?;
+        update_planning::confirm_update(
+            update,
+            "delivery reaction",
+            current == self.config,
+            || assess(&update.request).map_err(ApplyError::refused),
+        )?;
+        update_planning::ensure_plan_boundary(&update.plan, ctx.boundary())?;
+        match update_planning::instance_boundary(
+            ctx.boundary(),
+            "delivery reaction",
+            self.handler.is_some(),
+            self.paused,
+        )? {
+            InstanceBoundary::Pause => {
                 if let Some(handler) = &mut self.handler {
                     handler
                         .set_options(
-                            proposed.message_bytes().map_err(refused)?,
+                            proposed.message_bytes().map_err(ApplyError::refused)?,
                             Duration::from_millis(proposed.timeout_ms),
                             proposed.token.as_ref(),
                         )
-                        .map_err(refused)?;
+                        .map_err(ApplyError::refused)?;
                 }
             }
-            UpdateBoundary::Stop if self.handler.is_some() => {
-                return Err(refused(
-                    "restart updates require a stopped delivery reaction",
-                ));
-            }
-            UpdateBoundary::Stop => {}
-            UpdateBoundary::Replace => return Err(refused("Replace is not an instance update")),
+            InstanceBoundary::Stop => {}
         }
         self.config = proposed;
         Ok(())

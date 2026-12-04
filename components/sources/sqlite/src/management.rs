@@ -24,10 +24,10 @@
 //! The plan is pure: configuration only, with no I/O, clock or live state.
 
 use crate::config::{Mode, SqliteSourceConfig};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
-    update_planning::{ensure_same_component, BoundaryPlanner},
+    update_planning::{self, BoundaryPlanner},
     wire::UpdateRequest,
 };
 
@@ -36,13 +36,7 @@ pub(crate) fn configurations(
     mode: Mode,
     request: &UpdateRequest,
 ) -> Result<(SqliteSourceConfig, SqliteSourceConfig)> {
-    ensure_same_component(request)?;
-    Ok((
-        SqliteSourceConfig::from_value(mode, &request.current.configuration)
-            .context("current configuration")?,
-        SqliteSourceConfig::from_value(mode, &request.proposed.configuration)
-            .context("proposed configuration")?,
-    ))
+    update_planning::configurations(request, |value| SqliteSourceConfig::from_value(mode, value))
 }
 
 /// Plans an update from two validated configurations, without side effects.

@@ -22,10 +22,10 @@
 //! configuration.
 
 use crate::config::MsSqlSourceConfig;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
-    update_planning::{ensure_same_component, BoundaryPlanner},
+    update_planning::{self, BoundaryPlanner},
     wire::UpdateRequest,
 };
 
@@ -33,13 +33,7 @@ use drasi_plugin_sdk::{
 pub(crate) fn configurations(
     request: &UpdateRequest,
 ) -> Result<(MsSqlSourceConfig, MsSqlSourceConfig)> {
-    ensure_same_component(request)?;
-    Ok((
-        MsSqlSourceConfig::from_value(&request.current.configuration)
-            .context("current configuration")?,
-        MsSqlSourceConfig::from_value(&request.proposed.configuration)
-            .context("proposed configuration")?,
-    ))
+    update_planning::configurations(request, MsSqlSourceConfig::from_value)
 }
 
 /// Plans an update from configuration only: no I/O, clock or live state.
