@@ -49,14 +49,7 @@ fn specification(id: &str, role: ResourceRole) -> ResourceSpecification {
 }
 
 #[test]
-fn version_one_index_manifests_are_refused_with_a_clear_error() -> Result<()> {
-    let manifest = serde_json::json!({
-        "version": 1, "instance_id": "retired", "state_dir": "/private/retired",
-        "indexes": {"local": {"kind": "rocksdb"}}
-    });
-    let config: HostConfig = serde_json::from_value(manifest)?;
-    let error = config.validate().unwrap_err().to_string();
-    assert!(error.contains("providers"), "{error}");
+fn other_manifest_versions_and_reserved_provider_names_are_refused() -> Result<()> {
     let mut current = HostConfig::empty("current", "/private/current");
     current.validate()?;
     current.version = 1;
@@ -79,7 +72,7 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
     let secrets = directory.path().join("secrets.json");
     std::fs::write(&secrets, r#"{"token":"s3cret","user":"provider-user"}"#)?;
     let manifest = serde_json::json!({
-        "version": 2, "instance_id": "providers", "state_dir": directory.path().join("state"),
+        "version": 2, "instanceId": "providers", "stateDir": directory.path().join("state"),
         "providers": {
             "local": {"kind": drasi_index_rocksdb::provider::ROCKSDB_INDEXES, "configurationVersion": 1},
             "identity": {"kind": "drasi.test/identity", "configurationVersion": 1,

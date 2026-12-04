@@ -17,8 +17,8 @@ A minimal manifest is:
 ```json
 {
   "version": 2,
-  "instance_id": "orders",
-  "state_dir": "/absolute/private/orders",
+  "instanceId": "orders",
+  "stateDir": "/absolute/private/orders",
   "plugins": []
 }
 ```
@@ -31,13 +31,12 @@ drasi-instance-host --config /absolute/path/orders.json
 
 The application supplies absolute, normalized paths. The state directory must
 be owner-only (`0700`), must not traverse symlinks, and must be short enough for
-a Unix socket (`state_dir/c.sock`, at most 100 bytes). A process-exclusive file
+a Unix socket (`stateDir/c.sock`, at most 100 bytes). A process-exclusive file
 lock prevents overlapping instance owners. `identity.json` permanently binds
-the directory to `instance_id`; a new generation never deletes or resets it.
+the directory to `instanceId`; a new generation never deletes or resets it.
 
-The manifest version is `2`. A version 1 manifest, or one with the removed
-`indexes` map, is refused with an error naming its `providers` replacement;
-there is no migration.
+The manifest version is `2`; any other version is refused. Manifest keys and
+enum values are camelCase, and unknown keys are refused.
 
 Additional fields:
 
@@ -45,10 +44,10 @@ Additional fields:
 |---|---|
 | `desired` | Normal `drasi_lib::management::DesiredInstance`: topology, resource recipes, lifecycle policies and recovery assertions. |
 | `plugins` | Exact native-library allowlist: `{"path":"/absolute/plugin.so","sha256":null}`. An optional SHA-256 pin is checked before loading. No directory discovery. |
-| `configuration_store` | Optional `{"key_file":"/absolute/private/key"}`. Uses existing encrypted redb management, at `state_dir/configuration.redb`. Key file is owner-only, exactly 32 raw bytes, and must survive restart. |
-| `providers` | Named host provider instances (at most 32), each a `ProviderSelector` `{"kind", "version"?, "configurationVersion", "configuration"}`: secret stores and identity providers from the allowlisted `plugins`, and the statically linked RocksDB indexes `drasi.rocksdb/indexes` (sharing the `runtime` RocksDB budget, stored under `state_dir/indexes/<name>`). Secret stores are constructed first; other providers may reference them by name, and every provider may reference the reserved `environment` resolver (`env:NAME`). Recipes name instances, e.g. `{"kind":"indexes","provider":"local"}`. |
+| `configurationStore` | Optional `{"keyFile":"/absolute/private/key"}`. Uses existing encrypted redb management, at `stateDir/configuration.redb`. Key file is owner-only, exactly 32 raw bytes, and must survive restart. |
+| `providers` | Named host provider instances (at most 32), each a `ProviderSelector` `{"kind", "version"?, "configurationVersion", "configuration"}`: secret stores and identity providers from the allowlisted `plugins`, and the statically linked RocksDB indexes `drasi.rocksdb/indexes` (sharing the `runtime` RocksDB budget, stored under `stateDir/indexes/<name>`). Secret stores are constructed first; other providers may reference them by name, and every provider may reference the reserved `environment` resolver (`env:NAME`). Recipes name instances, e.g. `{"kind":"indexes","provider":"local"}`. |
 | `runtime` | Host executor, child count, control framing, diagnostics, deadline and shared RocksDB budgets described below. |
-| `stop_stages` | Explicit ordered composition cuts, described below. |
+| `stopStages` | Explicit ordered composition cuts, described below. |
 
 The normal Host SDK `PluginRegistry`, `HostManagementResources` recipes,
 standard factories and public DrasiLib management APIs remain the
@@ -210,9 +209,9 @@ For inter-instance data, ordered cuts can be described and validated:
 
 ```json
 {
-  "stop_stages": [
+  "stopStages": [
     {"kind":"quiesce","components":["external-input","outgoing-transform","to-child"]},
-    {"kind":"stop_child","component":"child-owner"},
+    {"kind":"stopChild","component":"child-owner"},
     {"kind":"quiesce","components":["from-child","result-consumer"]}
   ]
 }
@@ -282,7 +281,7 @@ plugins and a scheduling OS. Children in uninterruptible kernel work may take
 time to exit after `SIGKILL`; the owner retains unresolved cleanup rather than
 claiming reaping. Direct children are reaped by their supervisor. On abrupt
 owner death, the platform's orphan adopter is responsible for reaping them.
-`require_kernel_parent_death` explicitly rejects a requested hard kernel
+`requireKernelParentDeath` explicitly rejects a requested hard kernel
 guarantee rather than presenting this watchdog as one.
 
 Dropping an embedded hosting future requests emergency termination through the
@@ -304,7 +303,7 @@ graceful completion. Normal executable exit closes lifetime pipes too.
 Runtime worker budgets are enforced by the executable. Library `run` users
 must supply a runtime honoring them. Plugin-owned runtimes, native allocations,
 process RSS, CPU affinity and security containment are not hard-limited by
-these settings. A requested `require_hard_resource_isolation` is rejected,
+these settings. A requested `requireHardResourceIsolation` is rejected,
 never silently downgraded to scheduling budgets.
 
 Large hierarchical status responses explicitly set `observation_truncated`

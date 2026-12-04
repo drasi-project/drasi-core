@@ -7,6 +7,7 @@ use std::{
 };
 
 use anyhow::{ensure, Context, Result};
+use drasi_bridge_common::{BRIDGE_REACTION, BRIDGE_SOURCE};
 use drasi_lib::{
     graph::{ComponentConstruction, ComponentId, ConfigurationValue},
     management::DesiredInstance,
@@ -22,7 +23,7 @@ pub const MAX_PROVIDERS: usize = 32;
 pub const MAX_HIERARCHY_DEPTH: usize = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PluginLibrary {
     /// An exact library path, not a directory to discover or execute.
     pub path: PathBuf,
@@ -31,14 +32,14 @@ pub struct PluginLibrary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ConfigurationStorage {
     /// An external, owner-only file containing exactly 32 raw key bytes.
     pub key_file: PathBuf,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct RuntimeBudget {
     pub worker_threads: usize,
     pub blocking_threads: usize,
@@ -82,11 +83,11 @@ impl RuntimeBudget {
     pub fn validate(&self) -> Result<()> {
         ensure!(
             (1..=64).contains(&self.worker_threads),
-            "worker_threads must be 1..64"
+            "workerThreads must be 1..64"
         );
         ensure!(
             (1..=64).contains(&self.blocking_threads),
-            "blocking_threads must be 1..64"
+            "blockingThreads must be 1..64"
         );
         ensure!(
             self.max_owned_children <= 32,
@@ -140,14 +141,14 @@ impl RuntimeBudget {
 
 /// Host-level cuts, not a special DrasiLib shutdown mode.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum StopStage {
     Quiesce { components: Vec<ComponentId> },
     StopChild { component: ComponentId },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HostConfig {
     pub version: u32,
     pub instance_id: String,
@@ -164,13 +165,9 @@ pub struct HostConfig {
     /// Named host provider instances (secret stores, identity providers and
     /// index providers), constructed before the graph. Secret stores are
     /// constructed first; others may reference them by name. File-backed
-    /// index providers store data under `state_dir/indexes/<name>`.
+    /// index providers store data under `stateDir/indexes/<name>`.
     #[serde(default)]
     pub providers: BTreeMap<String, drasi_host_sdk::management::ProviderSelector>,
-    /// Version 1 named index storage. Refused with a clear error; use
-    /// `providers` in a version 2 manifest.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub indexes: Option<serde_json::Value>,
     /// Required for graphs containing inter-instance data endpoints.
     #[serde(default)]
     pub stop_stages: Vec<StopStage>,
@@ -187,7 +184,6 @@ impl HostConfig {
             runtime: RuntimeBudget::default(),
             configuration_store: None,
             providers: BTreeMap::new(),
-            indexes: None,
             stop_stages: Vec::new(),
         }
     }
@@ -213,12 +209,6 @@ impl HostConfig {
         ensure!(
             depth <= MAX_HIERARCHY_DEPTH,
             "instance hierarchy is too deep"
-        );
-        ensure!(
-            self.indexes.is_none(),
-            "version 1 `indexes` are no longer supported: declare index providers in a \
-             version 2 manifest's `providers`, for example \
-             {{\"local\": {{\"kind\": \"drasi.rocksdb/indexes\", \"configurationVersion\": 1}}}}"
         );
         ensure!(
             self.version == MANIFEST_VERSION,
@@ -318,7 +308,7 @@ impl HostConfig {
                 };
                 matches!(
                     spec.implementation.name.as_ref(),
-                    "drasi.bridge/source" | "drasi.bridge/reaction"
+                    BRIDGE_SOURCE | BRIDGE_REACTION
                 )
                 .then_some((component, spec))
             })
@@ -356,7 +346,7 @@ impl HostConfig {
             "stop plan does not cover every owned child"
         );
         for (component, spec) in bridge_components {
-            let source = spec.implementation.name.as_ref() == "drasi.bridge/source";
+            let source = spec.implementation.name.as_ref() == BRIDGE_SOURCE;
             let peer_key = if source {
                 "senderInstance"
             } else {
@@ -466,6 +456,30 @@ mod tests {
         assert!(HostConfig::empty("../escape", "/stable")
             .validate()
             .is_err());
+    }
+
+    #[test]
+    fn manifest_keys_and_stop_stage_kinds_are_camel_case() {
+        let config: HostConfig = serde_json::from_value(serde_json::json!({
+            "version": MANIFEST_VERSION,
+            "instanceId": "host",
+            "stateDir": "/stable",
+            "configurationStore": {"keyFile": "/stable/key"},
+            "runtime": {"workerThreads": 3, "maxOwnedChildren": 2},
+            "stopStages": [{"kind": "stopChild", "component": "831cb937-d2e7-4b9e-88fc-1b923bc77272"}]
+        }))
+        .unwrap();
+        assert_eq!(config.runtime.worker_threads, 3);
+        assert!(matches!(
+            config.stop_stages[..],
+            [StopStage::StopChild { .. }]
+        ));
+        assert!(serde_json::from_value::<HostConfig>(serde_json::json!({
+            "version": MANIFEST_VERSION,
+            "instance_id": "host",
+            "state_dir": "/stable"
+        }))
+        .is_err());
     }
 
     #[test]

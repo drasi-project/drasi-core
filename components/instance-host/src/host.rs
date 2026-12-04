@@ -1032,13 +1032,13 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
             let implementation = spec.implementation.name.as_ref();
             if !matches!(
                 implementation,
-                "drasi.bridge/source" | "drasi.bridge/reaction"
+                drasi_bridge_common::BRIDGE_SOURCE | drasi_bridge_common::BRIDGE_REACTION
             ) {
                 continue;
             }
             let config = bridge_config(spec)?;
             let id = component.descriptor.id().to_string();
-            if implementation == "drasi.bridge/source" {
+            if implementation == drasi_bridge_common::BRIDGE_SOURCE {
                 let journal = match spec.dependencies.get("admission") {
                     Some(journals) => {
                         ensure!(
