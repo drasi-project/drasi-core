@@ -89,8 +89,6 @@ impl PluginComponentFactory {
     /// Construct with any combination of the Host services this factory
     /// declares, delivered to the plugin together, and the component's
     /// declared incoming edges (`inputs`). Processing requires a `scope`.
-    /// Test support: hosts construct components through the graph's factories.
-    #[cfg(any(test, feature = "test-support"))]
     pub fn create_component_with_services(
         &self,
         id: ComponentId,

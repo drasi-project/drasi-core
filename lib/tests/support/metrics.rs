@@ -3,6 +3,9 @@
 
 #![cfg(test)]
 #![allow(dead_code)]
+// Public for the integration tests; drasi-lib's unit tests include this file
+// through `#[path]`, where nothing outside the module reaches it.
+#![allow(unreachable_pub)]
 
 use metrics::{
     Counter, CounterFn, Gauge, GaugeFn, Histogram, HistogramFn, Key, KeyName, Metadata, Recorder,
