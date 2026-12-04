@@ -1907,7 +1907,7 @@ async fn failed_commit_preflight_preserves_slots_bindings_counters_and_publicati
         )
         .unwrap_err();
         match fault {
-            0..=3 => assert!(matches!(error, GraphError::Topology { .. })),
+            0..=3 => assert!(matches!(error, GraphError::Internal { .. })),
             4 => assert!(matches!(error, GraphError::OperationInProgress)),
             5 => assert!(matches!(
                 error,

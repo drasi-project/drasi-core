@@ -294,15 +294,11 @@ impl GraphTelemetry {
                 gauge
             }
             Err(error) => {
-                let first = self
-                    .component_names
-                    .lock()
-                    .map(|mut names| {
-                        names
-                            .warned_edges
-                            .insert((queue_id.into(), from.into(), to.into()))
-                    })
-                    .unwrap_or(true);
+                let first = self.component_names.lock_recover().warned_edges.insert((
+                    queue_id.into(),
+                    from.into(),
+                    to.into(),
+                ));
                 if first {
                     log::warn!(
                         "Omitting drasi.queue.edge_info for queue {queue_id} ({from} -> {to}): {error}"
@@ -431,10 +427,7 @@ impl GraphTelemetry {
         observed: &crate::graph::ObservedGraph,
         readiness: Option<&crate::graph::ControlPlane>,
     ) {
-        let mut owners = self.owners.lock().unwrap_or_else(|error| {
-            log::error!("Publishing poisoned telemetry bindings: {error}");
-            error.into_inner()
-        });
+        let mut owners = self.owners.lock_recover();
         owners.retain(|id, owner| {
             let current = observed
                 .components

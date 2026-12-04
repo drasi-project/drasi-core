@@ -265,7 +265,7 @@ pub(super) fn handle_command<'a>(
                         }
                         if graph.snapshot.readiness_required.contains(&component) != required {
                             let revision = graph.snapshot.revision.0.checked_add(1)
-                                .ok_or_else(|| topology("graph revision exhausted"))?;
+                                .ok_or_else(|| GraphError::internal("graph revision exhausted"))?;
                             if required {
                                 graph.snapshot.readiness_required.insert(component.clone());
                             } else {
@@ -328,7 +328,7 @@ pub(super) fn handle_command<'a>(
                             return Err(topology("duplicate output stream identity"));
                         }
                         let revision = GraphRevision(graph.snapshot.revision.0.checked_add(1)
-                            .ok_or_else(|| topology("graph revision exhausted"))?);
+                            .ok_or_else(|| GraphError::internal("graph revision exhausted"))?);
                         graph.nodes[index].output_streams.insert(port.clone(), stream.clone());
                         let mut nodes = graph.snapshot.nodes.to_vec();
                         nodes.iter_mut().find(|node| node.descriptor.id() == &component)
@@ -394,9 +394,9 @@ pub(super) fn handle_command<'a>(
                         }
                         let current = graph.snapshot.select(GraphSelection::All)?;
                         let target = crate::management::compose_definition(current.clone(), &previous, &desired, &graph.observation_resources)
-                            .map_err(|error| topology(format!("{error:#}")))?;
+                            .map_err(|error| GraphError::topology_cause("cannot compose the desired definition", error))?;
                         let mut changes = Vec::new();
-                        if !crate::management::equivalent(&current, &target).map_err(|error| topology(error.to_string()))?
+                        if !crate::management::equivalent(&current, &target).map_err(|error| GraphError::internal_cause("cannot compare definitions", error))?
                             || !bindings.resource_constructors.is_empty()
                             || bindings.factories.factories.iter().any(|(id, factory)| {
                                 graph.factories.get(id).is_none_or(|current| !Arc::ptr_eq(current, factory))
@@ -641,7 +641,7 @@ pub(super) fn handle_command<'a>(
                                     Ok(())
                                 })
                             }
-                            None => Err(topology("graph revision exhausted")),
+                            None => Err(GraphError::internal("graph revision exhausted")),
                         }
                     };
                     let _ = reply.send(result);
@@ -843,7 +843,7 @@ pub(super) fn handle_command<'a>(
                         }
                         if graph.snapshot.lifecycle_policies.get(&component) != Some(&policy) {
                             graph.snapshot.revision = GraphRevision(graph.snapshot.revision.0.checked_add(1)
-                                .ok_or_else(|| topology("graph revision exhausted"))?);
+                                .ok_or_else(|| GraphError::internal("graph revision exhausted"))?);
                             graph.snapshot.lifecycle_policies.insert(component, policy);
                             graph.publish_desired();
                             update(graph, |state| state.revision = graph.snapshot.revision);

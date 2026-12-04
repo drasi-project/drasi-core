@@ -30,7 +30,52 @@ pub struct PipeDefinitionError {
     pub source: PipeError,
 }
 
+/// `": cause"` (with the cause's chain) when there is a cause.
+fn cause_suffix(source: Option<&anyhow::Error>) -> String {
+    source
+        .map(|source| format!(": {source:#}"))
+        .unwrap_or_default()
+}
+
 impl GraphError {
+    /// An invalid topology with no further cause.
+    pub(crate) fn topology(reason: impl Into<String>) -> Self {
+        Self::Topology {
+            reason: reason.into(),
+            source: None,
+        }
+    }
+
+    /// An invalid topology, keeping the error that found it as the cause.
+    pub(crate) fn topology_cause(
+        reason: impl Into<String>,
+        source: impl Into<anyhow::Error>,
+    ) -> Self {
+        Self::Topology {
+            reason: reason.into(),
+            source: Some(source.into()),
+        }
+    }
+
+    /// A broken graph invariant (see [`Self::Internal`]).
+    pub(crate) fn internal(context: impl Into<String>) -> Self {
+        Self::Internal {
+            context: context.into(),
+            source: None,
+        }
+    }
+
+    /// A broken graph invariant, keeping its cause.
+    pub(crate) fn internal_cause(
+        context: impl Into<String>,
+        source: impl Into<anyhow::Error>,
+    ) -> Self {
+        Self::Internal {
+            context: context.into(),
+            source: Some(source.into()),
+        }
+    }
+
     pub(crate) fn pipe_definition(
         pipe: String,
         operation: &'static str,
@@ -89,8 +134,22 @@ pub enum GraphError {
     ExternalComponentId { component: ComponentId },
     #[error("resolving graph-owned component references failed: {source}")]
     ReferenceResolution { source: anyhow::Error },
-    #[error("invalid graph topology: {reason}")]
-    Topology { reason: String },
+    #[error("invalid graph topology: {reason}{}", cause_suffix(.source.as_ref()))]
+    Topology {
+        reason: String,
+        #[source]
+        source: Option<anyhow::Error>,
+    },
+    /// An invariant of the graph itself broke, not a property of the
+    /// requested topology: an identity counter is exhausted, a binding or
+    /// owner the graph created is missing, or a framework service (telemetry,
+    /// logging) cannot be bound. Terminal.
+    #[error("internal graph failure: {context}{}", cause_suffix(.source.as_ref()))]
+    Internal {
+        context: String,
+        #[source]
+        source: Option<anyhow::Error>,
+    },
     #[error("cannot start graph in state {state:?}")]
     InvalidState { state: GraphState },
     #[error("graph revision changed: expected {expected:?}, actual {actual:?}")]

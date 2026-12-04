@@ -59,16 +59,12 @@ struct Reservation {
 
 impl Drop for Reservation {
     fn drop(&mut self) {
-        match self.state.queue.lock() {
-            Ok(mut queue) => {
-                queue.records -= 1;
-                queue.bytes -= self.bytes;
-                self.state.changed.notify_all();
-                if queue.records == 0 {
-                    self.state.drained.notify_waiters();
-                }
-            }
-            Err(error) => log::error!("Releasing poisoned telemetry reservation: {error}"),
+        let mut queue = self.state.queue.lock_recover();
+        queue.records -= 1;
+        queue.bytes -= self.bytes;
+        self.state.changed.notify_all();
+        if queue.records == 0 {
+            self.state.drained.notify_waiters();
         }
     }
 }
@@ -80,13 +76,8 @@ struct Pending {
 
 impl State {
     fn close(&self) {
-        match self.queue.lock() {
-            Ok(mut queue) => {
-                queue.open = false;
-                self.changed.notify_all();
-            }
-            Err(error) => log::error!("Closing poisoned span collection: {error}"),
-        }
+        self.queue.lock_recover().open = false;
+        self.changed.notify_all();
     }
 
     fn discard(&self, reason: TelemetryLoss) -> Result<()> {
@@ -112,7 +103,7 @@ struct Owner {
 impl Drop for Owner {
     fn drop(&mut self) {
         self.state.close();
-        if self.thread.get_mut().is_ok_and(|thread| thread.is_some()) {
+        if self.thread.get_mut_recover().is_some() {
             log::warn!("Span collector dropped without awaited shutdown; drain requested");
         }
     }
@@ -193,14 +184,7 @@ impl PluginSpanCollector {
             return TelemetrySubmission::Invalid;
         }
         let reservation = {
-            let mut queue = match state.queue.lock() {
-                Ok(queue) => queue,
-                Err(error) => {
-                    log::error!("Span admission poisoned: {error}");
-                    state.diagnostics.record(TelemetryLoss::Invalid);
-                    return TelemetrySubmission::Invalid;
-                }
-            };
+            let mut queue = state.queue.lock_recover();
             if !queue.open {
                 drop(queue);
                 state.diagnostics.record(TelemetryLoss::Closed);
@@ -236,14 +220,7 @@ impl PluginSpanCollector {
             },
             _reservation: reservation,
         };
-        let mut queue = match state.queue.lock() {
-            Ok(queue) => queue,
-            Err(error) => {
-                log::error!("Span publication poisoned: {error}");
-                state.diagnostics.record(TelemetryLoss::Invalid);
-                return TelemetrySubmission::Invalid;
-            }
-        };
+        let mut queue = state.queue.lock_recover();
         if !queue.open {
             drop(queue);
             state.diagnostics.record(TelemetryLoss::Closed);
@@ -394,7 +371,7 @@ mod tests {
     use super::*;
     use crate::observability::{
         encode_telemetry, PluginRootSampling, TelemetryAttribute, TelemetryScope,
-        TelemetrySpanStatus, TraceContextV1,
+        TelemetrySpanStatus, TraceContext,
     };
     use drasi_contracts::{ComponentRole, ComponentSemanticKind};
 
@@ -480,7 +457,7 @@ mod tests {
         let record = CompletedSpan {
             name: "plugin.work".into(),
             target: "test".into(),
-            context: TraceContextV1::new([1; 16], [2; 8], 1, None).unwrap(),
+            context: TraceContext::new([1; 16], [2; 8], 1, None).unwrap(),
             parent_span_id: Some([3; 8]),
             links: vec![],
             start_time_unix_ns: 10,

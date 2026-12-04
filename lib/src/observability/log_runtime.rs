@@ -203,14 +203,10 @@ impl Drop for RuntimeInner {
         self.close();
         // The component log runtime is the logger, so it cannot report its own
         // shutdown or losses through `log`.
-        match self.thread.get_mut() {
-            Ok(Some(_)) => eprintln!(
+        if self.thread.get_mut_recover().is_some() {
+            eprintln!(
                 "drasi-lib: component logging dropped without awaited shutdown; drain requested"
-            ),
-            Err(_) => {
-                eprintln!("drasi-lib: logging ownership poisoned during drop; drain requested")
-            }
-            Ok(None) => {}
+            );
         }
     }
 }

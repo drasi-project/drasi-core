@@ -235,7 +235,7 @@ impl FactoryRegistry {
         for schema in schemas.into_values() {
             codec
                 .register_schema(schema)
-                .map_err(|error| topology(error.to_string()))?;
+                .map_err(|error| GraphError::topology_cause("conflicting record schema", error))?;
         }
         Ok(codec)
     }
@@ -618,11 +618,11 @@ impl DesiredTopology {
 
     pub fn to_json(&self) -> GraphResult<String> {
         serde_json::to_string_pretty(self)
-            .map_err(|error| topology(format!("cannot export desired topology: {error}")))
+            .map_err(|error| GraphError::internal_cause("cannot export desired topology", error))
     }
     pub fn from_json(value: &str) -> GraphResult<Self> {
         let topology: Self = serde_json::from_str(value)
-            .map_err(|error| super::topology(format!("invalid desired topology: {error}")))?;
+            .map_err(|error| GraphError::topology_cause("invalid desired topology", error))?;
         topology.validate_structure()?;
         Ok(topology)
     }

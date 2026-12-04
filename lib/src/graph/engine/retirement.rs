@@ -55,7 +55,7 @@ impl RecoveryFreeze {
             let state = observed
                 .resources
                 .get(id)
-                .ok_or_else(|| topology("recovery resource is unavailable"))?;
+                .ok_or_else(|| GraphError::internal("recovery resource is unavailable"))?;
             if state.realization != ResourceRealization::Created || state.failure.is_some() {
                 return Err(topology(
                     "recovery resource requires successful reconstruction",
@@ -76,7 +76,7 @@ impl RecoveryFreeze {
             let state = observed
                 .components
                 .get(id)
-                .ok_or_else(|| topology("recovery component is unavailable"))?;
+                .ok_or_else(|| GraphError::internal("recovery component is unavailable"))?;
             if state.realization != RealizationState::Created
                 || state.lifecycle != ComponentLifecycle::Stopped
                 || state

@@ -314,12 +314,12 @@ pub(super) fn observe(
             .revision
             .0
             .checked_add(1)
-            .ok_or_else(|| topology("graph revision exhausted"))?,
+            .ok_or_else(|| GraphError::internal("graph revision exhausted"))?,
     );
     let next = graph
         .next_resource_generation
         .checked_add(bindings.len() as u64)
-        .ok_or_else(|| topology("resource generation exhausted"))?;
+        .ok_or_else(|| GraphError::internal("resource generation exhausted"))?;
     let previous = graph
         .reported_resources
         .get(&component)
@@ -466,7 +466,7 @@ pub(super) fn observe_plugin(
         .revision
         .0
         .checked_add(1)
-        .ok_or_else(|| topology("graph revision exhausted"))?;
+        .ok_or_else(|| GraphError::internal("graph revision exhausted"))?;
     graph.snapshot.revision = GraphRevision(revision);
     graph
         .snapshot

@@ -224,9 +224,7 @@ fn structural_failure_policy_precedes_nested_transient_causes() {
                 operation: "process",
                 source: IndexError::IoError.into(),
             })),
-            errors: vec![GraphError::Topology {
-                reason: "corrupt ownership".into(),
-            }],
+            errors: vec![GraphError::topology("corrupt ownership")],
         }),
     ];
     for error in errors {
@@ -236,6 +234,24 @@ fn structural_failure_policy_precedes_nested_transient_causes() {
             FailureDisposition::Terminal
         );
     }
+}
+
+#[test]
+fn a_broken_graph_invariant_is_internal_and_keeps_its_cause() {
+    let error = GraphError::internal_cause(
+        "cannot bind control telemetry",
+        anyhow::Error::new(std::io::Error::other("registry closed")).context("binding"),
+    );
+    assert_eq!(
+        error.to_string(),
+        "internal graph failure: cannot bind control telemetry: binding: registry closed"
+    );
+    assert!(std::error::Error::source(&error).is_some());
+    assert_eq!(error.failure_disposition(), FailureDisposition::Terminal);
+    assert_eq!(
+        GraphError::internal("graph revision exhausted").to_string(),
+        "internal graph failure: graph revision exhausted"
+    );
 }
 
 #[test]
@@ -271,9 +287,7 @@ fn uncertain_pipe_effects_and_mixed_cleanup_failures_are_terminal() {
     assert_eq!(
         GraphError::Cleanup {
             primary: Some(Box::new(transient())),
-            errors: vec![GraphError::Topology {
-                reason: "invalid binding".into()
-            }],
+            errors: vec![GraphError::topology("invalid binding")],
         }
         .failure_disposition(),
         FailureDisposition::Terminal

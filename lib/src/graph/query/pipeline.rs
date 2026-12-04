@@ -272,9 +272,7 @@ impl PipelineBuilder {
         output: Option<Endpoint>,
     ) -> GraphResult<Self> {
         if self.graph_sources.contains_key(&id) {
-            return Err(GraphError::Topology {
-                reason: "duplicate source".into(),
-            });
+            return Err(GraphError::topology("duplicate source"));
         }
         self.graph_sources.insert(id, output);
         Ok(self)
@@ -301,9 +299,7 @@ impl PipelineBuilder {
         bootstrap: Arc<dyn SubscriberBootstrapProvider>,
     ) -> GraphResult<Self> {
         if self.bootstraps.insert(query.clone(), bootstrap).is_some() {
-            return Err(GraphError::Topology {
-                reason: "duplicate query bootstrap".into(),
-            });
+            return Err(GraphError::topology("duplicate query bootstrap"));
         }
         Ok(self)
     }
@@ -333,9 +329,7 @@ impl PipelineBuilder {
             .insert(query.clone(), (provider, publication))
             .is_some()
         {
-            return Err(GraphError::Topology {
-                reason: "duplicate query provider override".into(),
-            });
+            return Err(GraphError::topology("duplicate query provider override"));
         }
         Ok(self)
     }
@@ -356,7 +350,7 @@ impl PipelineBuilder {
     // INVARIANT: query authoring was required; bounded capacity; query factory was required
     #[allow(clippy::expect_used)]
     fn build_inner(self, mut ids: Option<&mut ComponentIds>) -> GraphResult<ComponentBatch> {
-        let invalid = |reason: String| GraphError::Topology { reason };
+        let invalid = |reason: String| GraphError::topology(reason);
         let query_authoring = self
             .query_factory
             .as_ref()

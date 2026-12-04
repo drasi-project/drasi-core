@@ -180,25 +180,25 @@ pub(super) fn prepare(
     graph
         .next_generation
         .checked_add((plan.create.len() + plan.replace.len()) as u64)
-        .ok_or_else(|| topology("construction generation exhausted"))?;
+        .ok_or_else(|| GraphError::internal("construction generation exhausted"))?;
     graph
         .next_edge
         .checked_add(plan.rebind.len())
-        .ok_or_else(|| topology("relationship index exhausted"))?;
+        .ok_or_else(|| GraphError::internal("relationship index exhausted"))?;
     graph
         .next_binding_generation
         .checked_add(plan.rebind.len() as u64)
-        .ok_or_else(|| topology("binding generation exhausted"))?;
+        .ok_or_else(|| GraphError::internal("binding generation exhausted"))?;
     graph
         .next_resource_generation
         .checked_add(plan.resources.len() as u64)
-        .ok_or_else(|| topology("resource generation exhausted"))?;
+        .ok_or_else(|| GraphError::internal("resource generation exhausted"))?;
     for id in &plan.pause {
         graph.observed().components[id]
             .operation
             .0
             .checked_add(3)
-            .ok_or_else(|| topology("operation epoch exhausted"))?;
+            .ok_or_else(|| GraphError::internal("operation epoch exhausted"))?;
     }
     let (nodes, mut edges, order) = describe(&plan.desired)?;
     let mut factories = graph.factories.clone();
@@ -366,7 +366,7 @@ pub(super) fn prepare(
                     .0
                     .output_readers()
                     .validate(&node.descriptor)
-                    .map_err(|error| topology(error.to_string()))?;
+                    .map_err(|error| GraphError::topology_cause("invalid output readers", error))?;
                 components.insert(id.clone(), component.0);
             }
             ComponentConstruction::External { .. } => {}
@@ -386,7 +386,7 @@ pub(super) fn prepare(
                 .iter()
                 .find(|(_, old)| old.definition == edge.definition)
                 .map(|(index, _)| index)
-                .ok_or_else(|| topology("missing retained provider"))?;
+                .ok_or_else(|| GraphError::internal("missing retained provider"))?;
             graph.providers[index].as_ref()
         };
         let pipe = || format!("pipe for edge {}", edge.definition.label());

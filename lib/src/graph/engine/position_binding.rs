@@ -217,7 +217,10 @@ pub(super) fn bind_edge(graph: &Graph, edge: &EdgeDefinition) -> GraphResult<()>
             owner
                 .bind_input_boundary(&producer, boundary, policy.clone(), path)
                 .map_err(|error| {
-                    super::topology(format!("invalid input position binding: {error:#}"))
+                    crate::graph::GraphError::topology_cause(
+                        "invalid input position binding",
+                        error,
+                    )
                 })?;
         }
     }

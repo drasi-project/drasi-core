@@ -56,14 +56,16 @@ impl GraphControl {
         operation: &str,
     ) -> GraphResult<crate::observability::OperationObservation> {
         let owner = crate::observability::ComponentObservations::new(self.telemetry.clone(), 0)
-            .map_err(|error| topology(format!("cannot bind control telemetry: {error}")))?;
+            .map_err(|error| GraphError::internal_cause("cannot bind control telemetry", error))?;
         let observation = owner
             .begin(
                 crate::observability::ObservedOperation::Control,
                 &ExecutionContext::current(),
                 Default::default(),
             )
-            .map_err(|error| topology(format!("cannot observe control operation: {error}")))?;
+            .map_err(|error| {
+                GraphError::internal_cause("cannot observe control operation", error)
+            })?;
         observation.record("operation", operation);
         Ok(observation)
     }

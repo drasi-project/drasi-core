@@ -133,10 +133,9 @@ impl GraphInspector {
             .front()
             .is_some_and(|oldest| after.saturating_add(1) < oldest.sequence)
         {
-            return Err(GraphError::Topology {
-                reason: "requested inspection history has been evicted; read a fresh snapshot"
-                    .into(),
-            });
+            return Err(GraphError::topology(
+                "requested inspection history has been evicted; read a fresh snapshot",
+            ));
         }
         Ok(history
             .entries

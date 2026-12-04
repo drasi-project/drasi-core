@@ -249,7 +249,7 @@ pub(super) fn admission_channel(
     };
     let resource = resources
         .get(&config.resource)
-        .ok_or_else(|| topology("QoS admission resource is missing"))?;
+        .ok_or_else(|| GraphError::internal("QoS admission resource is missing"))?;
     resource
         .get::<super::super::QosChannel>()
         .map(Some)
@@ -296,7 +296,7 @@ impl DeliveryWork {
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
                 value.checked_add(1)
             })
-            .map_err(|_| topology("in-flight delivery counter exhausted"))?;
+            .map_err(|_| GraphError::internal("in-flight delivery counter exhausted"))?;
         progress.notify.notify_one();
         Ok(Self {
             progress,

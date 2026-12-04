@@ -79,7 +79,8 @@ pub fn query_specification(
             }),
         )
         .map_err(|source| drasi_lib::graph::GraphError::Topology {
-            reason: format!("{source:#}"),
+            reason: "invalid query specification".into(),
+            source: Some(source),
         })
 }
 

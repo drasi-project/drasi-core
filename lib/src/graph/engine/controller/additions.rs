@@ -358,10 +358,7 @@ pub(super) fn accept_addition(
             let addition = super::super::addition::RejectedAddition::new(
                 pending.take().expect("rejected addition retains ownership"),
             );
-            let mut rejected = graph.rejected_additions.lock().unwrap_or_else(|error| {
-                log::error!("Retaining rejected resources through poisoned registry: {error}");
-                error.into_inner()
-            });
+            let mut rejected = graph.rejected_additions.lock_recover();
             rejected.retain(|addition| !addition.complete());
             rejected.push(addition.clone());
             let _ = reply.send(Err(GraphError::AdditionRejected {

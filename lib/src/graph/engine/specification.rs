@@ -330,7 +330,7 @@ fn validate_value(
                 .0
                 .validate_reference(reference)
                 .map_err(|error| {
-                    super::topology(format!("invalid configuration reference: {error:#}"))
+                    GraphError::topology_cause("invalid configuration reference", error)
                 })?;
         }
         Ok(())
@@ -758,12 +758,9 @@ impl ResourceHandle {
     }
 
     pub fn get<T: Any + Send + Sync>(&self) -> GraphResult<Arc<T>> {
-        self.value
-            .clone()
-            .downcast()
-            .map_err(|_| GraphError::Topology {
-                reason: "constructed resource has an incompatible concrete interface".into(),
-            })
+        self.value.clone().downcast().map_err(|_| {
+            GraphError::topology("constructed resource has an incompatible concrete interface")
+        })
     }
 
     pub(crate) async fn shutdown(&self) -> anyhow::Result<()> {
@@ -1249,16 +1246,14 @@ impl ConstructionContext {
             .specification
             .dependencies
             .get(dependency)
-            .ok_or_else(|| GraphError::Topology {
-                reason: format!("undeclared construction dependency {dependency}"),
+            .ok_or_else(|| {
+                GraphError::topology(format!("undeclared construction dependency {dependency}"))
             })?;
         ids.iter()
             .map(|id| {
                 self.resources
                     .get(id)
-                    .ok_or_else(|| GraphError::Topology {
-                        reason: format!("resource {id} is not realized"),
-                    })?
+                    .ok_or_else(|| GraphError::topology(format!("resource {id} is not realized")))?
                     .get()
             })
             .collect()
@@ -1341,12 +1336,12 @@ pub(super) fn validate_specification(
         };
         catalogue
             .validate_ports(spec.descriptor.ports(), overrides)
-            .map_err(|error| super::topology(format!("invalid port formats: {error}")))?;
+            .map_err(|error| GraphError::topology_cause("invalid port formats", error))?;
     }
     factory
         .primary_ports()
         .validate(spec.descriptor.ports())
-        .map_err(|error| super::topology(format!("invalid primary port: {error}")))?;
+        .map_err(|error| GraphError::topology_cause("invalid primary port", error))?;
     for (slot, requirement) in &descriptor.dependencies {
         validate_identifier("dependency slot", slot)?;
         let dependencies = spec
@@ -1413,7 +1408,7 @@ pub(super) fn validate_specification(
                 cause: cause.clone(),
             };
         }
-        super::topology(format!("invalid component definition: {error:#}"))
+        GraphError::topology_cause("invalid component definition", error)
     })
 }
 

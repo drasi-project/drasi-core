@@ -286,17 +286,16 @@ impl GraphBuilder {
         validate_identifier("graph", &self.id)?;
         let telemetry = match self.resolved_telemetry.take() {
             Some(telemetry) => telemetry,
-            None => self
-                .telemetry
-                .resolve(&self.id, None)
-                .map_err(|error| topology(error.to_string()))?,
+            None => self.telemetry.resolve(&self.id, None).map_err(|error| {
+                GraphError::internal_cause("cannot resolve graph telemetry", error)
+            })?,
         };
         if self
             .logging
             .as_ref()
             .is_some_and(|logging| logging.is_closed())
         {
-            return Err(topology("component logging is closed"));
+            return Err(GraphError::internal("component logging is closed"));
         }
         let observability = crate::observability::RuntimeObservability {
             logging: self.logging.take(),
@@ -409,7 +408,7 @@ impl GraphBuilder {
             component
                 .output_readers()
                 .validate(descriptor)
-                .map_err(|error| topology(error.to_string()))?;
+                .map_err(|error| GraphError::topology_cause("invalid output readers", error))?;
             nodes.push(NodeSnapshot {
                 name: name.clone(),
                 descriptor: descriptor.clone(),
@@ -834,9 +833,7 @@ impl GraphBuilder {
 }
 
 pub(super) fn topology(reason: impl Into<String>) -> GraphError {
-    GraphError::Topology {
-        reason: reason.into(),
-    }
+    GraphError::topology(reason)
 }
 
 pub(super) fn validate_unbound_relationship(

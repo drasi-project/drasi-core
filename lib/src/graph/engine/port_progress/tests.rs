@@ -1007,7 +1007,7 @@ fn a_producers_progress_must_be_its_own_port_view() {
             .bind_stream(Endpoint::new(id(SOURCE), port("out")), stream("source/out"))
             .build();
         assert!(
-            matches!(&built, Err(GraphError::Topology { reason }) if reason.contains("own port view")),
+            matches!(&built, Err(GraphError::Topology { reason, .. }) if reason.contains("own port view")),
             "{reason} was accepted"
         );
     }

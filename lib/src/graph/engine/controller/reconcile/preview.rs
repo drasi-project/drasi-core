@@ -1250,7 +1250,7 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
             .revision
             .0
             .checked_add(1)
-            .ok_or_else(|| topology("graph revision exhausted"))?,
+            .ok_or_else(|| GraphError::internal("graph revision exhausted"))?,
     );
     let mut retired_reports = BTreeSet::new();
     for id in &replace {

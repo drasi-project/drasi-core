@@ -45,16 +45,13 @@ impl ComponentIds {
         }
         let id = match &self.replay {
             Some(replay) => {
-                let allocation =
-                    replay
-                        .get(self.allocations.len())
-                        .ok_or_else(|| GraphError::Topology {
-                            reason: "creation retry changed its allocation count".into(),
-                        })?;
+                let allocation = replay.get(self.allocations.len()).ok_or_else(|| {
+                    GraphError::topology("creation retry changed its allocation count")
+                })?;
                 if allocation.requested != requested {
-                    return Err(GraphError::Topology {
-                        reason: "creation retry changed a requested identity".into(),
-                    });
+                    return Err(GraphError::topology(
+                        "creation retry changed a requested identity",
+                    ));
                 }
                 allocation.assigned.clone()
             }
@@ -75,9 +72,7 @@ impl ComponentIds {
             .as_ref()
             .is_some_and(|prior| prior.len() != self.allocations.len())
         {
-            return Err(GraphError::Topology {
-                reason: "creation retry omitted an allocation".into(),
-            });
+            return Err(GraphError::topology("creation retry omitted an allocation"));
         }
         Ok(self.allocations.clone())
     }

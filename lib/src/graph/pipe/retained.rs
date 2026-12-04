@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use anyhow::Context as _;
+use drasi_contracts::sync::MutexExt;
 use std::{
     collections::BTreeMap,
     num::NonZeroUsize,
@@ -156,21 +157,13 @@ struct Shared {
 
 impl Shared {
     fn lock(&self) -> Result<MutexGuard<'_, State>, PipeError> {
-        self.state.lock().map_err(|error| {
-            PipeError::Backend(anyhow::anyhow!("retained pipe state poisoned: {error}"))
-        })
+        Ok(self.state.lock_checked("retained pipe state")?)
     }
     fn current(&self) -> bool {
         self.store.generation() == self.generation
     }
     fn close(&self, cancel: bool) {
-        let mut state = match self.state.lock() {
-            Ok(state) => state,
-            Err(error) => {
-                log::error!("Closing a poisoned retained pipe: {error}");
-                error.into_inner()
-            }
-        };
+        let mut state = self.state.lock_recover();
         state.closed = true;
         state.cancelled |= cancel;
         drop(state);
@@ -211,13 +204,7 @@ struct SendAdmission(Arc<Shared>);
 
 impl Drop for SendAdmission {
     fn drop(&mut self) {
-        let mut state = match self.0.state.lock() {
-            Ok(state) => state,
-            Err(error) => {
-                log::error!("Retaining interrupted send state: {error}");
-                error.into_inner()
-            }
-        };
+        let mut state = self.0.state.lock_recover();
         state.sends -= 1;
         drop(state);
         self.0.store.notify().notify_waiters();
@@ -325,13 +312,7 @@ impl Acknowledgement for Ack {
 
 impl Drop for Ack {
     fn drop(&mut self) {
-        let mut state = match self.shared.state.lock() {
-            Ok(state) => state,
-            Err(error) => {
-                log::error!("Releasing retained delivery in poisoned state: {error}");
-                error.into_inner()
-            }
-        };
+        let mut state = self.shared.state.lock_recover();
         state.delivery_pending = false;
         drop(state);
         self.shared.store.notify().notify_waiters();
@@ -359,10 +340,7 @@ struct BatchCursor {
 }
 impl Drop for BatchLease {
     fn drop(&mut self) {
-        let mut state = self.shared.state.lock().unwrap_or_else(|error| {
-            log::error!("Releasing retained batch in poisoned state: {error}");
-            error.into_inner()
-        });
+        let mut state = self.shared.state.lock_recover();
         state.delivery_pending = false;
         drop(state);
         self.shared.store.notify().notify_waiters();

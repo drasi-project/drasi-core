@@ -145,7 +145,8 @@ fn bound_batch(
     let spec = factory
         .specification_from_config(id, serde_json::json!({}))
         .map_err(|error| GraphError::Topology {
-            reason: error.to_string(),
+            reason: "invalid specification".into(),
+            source: Some(error),
         })?;
     ComponentBatch::builder()
         .component(ComponentName::try_new(name)?, spec, factory)
@@ -357,7 +358,8 @@ fn graph_batch(
         let specification = factory
             .specification_from_config(id, serde_json::json!({}))
             .map_err(|error| GraphError::Topology {
-                reason: error.to_string(),
+                reason: "invalid specification".into(),
+                source: Some(error),
             })?;
         topology.components.push(DesiredComponent {
             name: ComponentName::try_new(name)?,

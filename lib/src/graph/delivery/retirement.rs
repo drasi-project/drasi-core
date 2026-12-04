@@ -118,10 +118,7 @@ impl DeliveryRetirement {
 
 impl Drop for DeliveryRetirement {
     fn drop(&mut self) {
-        let mut state = self.state.state.lock().unwrap_or_else(|error| {
-            log::error!("Fencing poisoned delivery retirement state");
-            error.into_inner()
-        });
+        let mut state = self.state.state.lock_recover();
         state.held = false;
         if !self.resolved {
             state.retired = true;

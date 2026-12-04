@@ -235,15 +235,7 @@ impl CatalogSubscription {
 impl Drop for CatalogSubscription {
     fn drop(&mut self) {
         if let Some(catalog) = self.catalog.upgrade() {
-            catalog
-                .state
-                .lock()
-                .unwrap_or_else(|error| {
-                    log::error!("Removing subscription from poisoned query catalogue: {error}");
-                    error.into_inner()
-                })
-                .subscribers
-                .remove(&self.key);
+            catalog.state.lock_recover().subscribers.remove(&self.key);
         }
     }
 }
@@ -267,10 +259,7 @@ pub(in crate::graph) struct QueryRegistration {
 impl Drop for QueryRegistration {
     fn drop(&mut self) {
         if let Some(catalog) = self.catalog.upgrade() {
-            let mut state = catalog.state.lock().unwrap_or_else(|error| {
-                log::error!("Retiring query reader in a poisoned catalogue: {error}");
-                error.into_inner()
-            });
+            let mut state = catalog.state.lock_recover();
             if state
                 .entries
                 .get(&self.id)

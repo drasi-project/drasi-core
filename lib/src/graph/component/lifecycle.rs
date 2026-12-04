@@ -66,8 +66,10 @@ impl OperationDeadline {
         let expires = tokio::time::Instant::now()
             .checked_add(timeout)
             .filter(|_| !timeout.is_zero())
-            .ok_or_else(|| GraphError::Topology {
-                reason: format!("{operation} timeout must be positive and representable"),
+            .ok_or_else(|| {
+                GraphError::topology(format!(
+                    "{operation} timeout must be positive and representable"
+                ))
             })?;
         Ok(Self {
             owner: owner.into(),
@@ -460,6 +462,7 @@ impl GraphError {
             | Self::DuplicateComponentName { .. }
             | Self::ExternalComponentId { .. }
             | Self::Topology { .. }
+            | Self::Internal { .. }
             | Self::InvalidState { .. }
             | Self::StaleGeneration
             | Self::ControllerClosed

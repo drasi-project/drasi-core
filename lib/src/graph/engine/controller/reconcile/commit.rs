@@ -31,27 +31,27 @@ pub(super) fn commit_desired(
         .next_generation
         .checked_add(
             u64::try_from(prepared.components.len())
-                .map_err(|_| topology("too many component generations"))?,
+                .map_err(|_| GraphError::internal("too many component generations"))?,
         )
-        .ok_or_else(|| topology("construction generation exhausted"))?;
+        .ok_or_else(|| GraphError::internal("construction generation exhausted"))?;
     let next_edge = graph
         .next_edge
         .checked_add(prepared.pipes.len())
-        .ok_or_else(|| topology("relationship generation exhausted"))?;
+        .ok_or_else(|| GraphError::internal("relationship generation exhausted"))?;
     let next_binding = graph
         .next_binding_generation
         .checked_add(
             u64::try_from(plan.rebind.len())
-                .map_err(|_| topology("too many binding generations"))?,
+                .map_err(|_| GraphError::internal("too many binding generations"))?,
         )
-        .ok_or_else(|| topology("binding generation exhausted"))?;
+        .ok_or_else(|| GraphError::internal("binding generation exhausted"))?;
     let next_resource = graph
         .next_resource_generation
         .checked_add(
             u64::try_from(plan.resources.len())
-                .map_err(|_| topology("too many resource generations"))?,
+                .map_err(|_| GraphError::internal("too many resource generations"))?,
         )
-        .ok_or_else(|| topology("resource generation exhausted"))?;
+        .ok_or_else(|| GraphError::internal("resource generation exhausted"))?;
     let old_edges: Vec<_> = graph
         .edges
         .iter()
@@ -68,7 +68,7 @@ pub(super) fn commit_desired(
                 *graph
                     .ids
                     .get(&endpoint.component)
-                    .ok_or_else(|| topology("edge endpoint is missing"))?,
+                    .ok_or_else(|| GraphError::internal("edge endpoint is missing"))?,
             );
         }
     }
@@ -101,12 +101,14 @@ pub(super) fn commit_desired(
         let id = node.descriptor.id();
         if !future_ids.contains_key(id) {
             if !prepared.components.contains_key(id) {
-                return Err(topology("new component has no prepared instance"));
+                return Err(GraphError::internal(
+                    "new component has no prepared instance",
+                ));
             }
             future_ids.insert(id.clone(), next_index);
             next_index = next_index
                 .checked_add(1)
-                .ok_or_else(|| topology("component index exhausted"))?;
+                .ok_or_else(|| GraphError::internal("component index exhausted"))?;
         }
     }
     let order = prepared
@@ -118,7 +120,9 @@ pub(super) fn commit_desired(
                 .get(*index)
                 .and_then(|node| future_ids.get(node.descriptor.id()))
                 .copied()
-                .ok_or_else(|| topology("prepared ordering references a missing component"))
+                .ok_or_else(|| {
+                    GraphError::internal("prepared ordering references a missing component")
+                })
         })
         .collect::<GraphResult<Vec<_>>>()?;
     let pairs = prepared
@@ -631,9 +635,10 @@ pub(super) fn commit_desired(
                             if !matches!(error, crate::graph::PipeError::Closed) {
                                 errors.push(GraphError::Cleanup {
                                     primary: None,
-                                    errors: vec![topology(format!(
-                                        "QoS subscriber {subscriber} was not retired: {error}"
-                                    ))],
+                                    errors: vec![GraphError::internal_cause(
+                                        format!("QoS subscriber {subscriber} was not retired"),
+                                        error,
+                                    )],
                                 });
                             }
                         }

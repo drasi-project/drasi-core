@@ -21,7 +21,7 @@ use futures::{
 use tokio::{sync::RwLock, task::JoinHandle};
 
 use super::controller::InstanceSlot;
-use super::{topology, GraphError, GraphResult};
+use super::{GraphError, GraphResult};
 use crate::graph::{
     ComponentInterrupted, ComponentPanic, ComponentUnwind, FailurePhase, OperationEpoch,
     ResourceId, ResourceUnwind,
@@ -306,7 +306,7 @@ impl<T: Send + 'static> Tasks<T> {
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
                 value.checked_add(1)
             })
-            .map_err(|_| topology("task identity exhausted"))?;
+            .map_err(|_| GraphError::internal("task identity exhausted"))?;
         let task = Arc::new(Task {
             identity: identity.into(),
             abort,
@@ -325,7 +325,7 @@ impl<T: Send + 'static> Tasks<T> {
         async move {
             let mut join = task.join.write().await;
             let Some(handle) = join.as_mut() else {
-                return Err(topology("task completion was already joined"));
+                return Err(GraphError::internal("task completion was already joined"));
             };
             let result = handle.await;
             *join = None;

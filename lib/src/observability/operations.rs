@@ -615,14 +615,7 @@ impl ComponentObservations {
         &self,
         query: &str,
     ) -> Option<Arc<ReactionSubscriptionMetrics>> {
-        self.subscriptions
-            .lock()
-            .unwrap_or_else(|error| {
-                log::error!("Reading poisoned reaction metric bindings: {error}");
-                error.into_inner()
-            })
-            .get(query)
-            .cloned()
+        self.subscriptions.lock_recover().get(query).cloned()
     }
 
     pub(super) fn configured(&self) -> bool {
@@ -684,18 +677,12 @@ impl ComponentObservations {
     }
 
     pub(crate) fn update_up(&self, up: bool) {
-        self.update(|| match self.state.lock() {
-            Ok(state) => state.up.set(f64::from(up)),
-            Err(error) => log::error!("Component telemetry state poisoned: {error}"),
-        });
+        self.update(|| self.state.lock_recover().up.set(f64::from(up)));
     }
 
     pub(crate) fn revoke(&self) {
         if let Err(error) = self.lifetime.revoke(|| {
-            match self.state.lock() {
-                Ok(state) => state.up.set(0.0),
-                Err(error) => log::error!("Revoking poisoned component telemetry: {error}"),
-            }
+            self.state.lock_recover().up.set(0.0);
             if let Some(query) = self.query.get() {
                 query.retire();
             }

@@ -22,12 +22,6 @@ pub(super) struct MetadataChanges {
 }
 
 impl MetadataChanges {
-    pub(super) fn lock(
-        &self,
-    ) -> std::sync::LockResult<std::sync::MutexGuard<'_, BTreeSet<ComponentId>>> {
-        self.changes.lock()
-    }
-
     pub(super) fn lock_recover(&self) -> std::sync::MutexGuard<'_, BTreeSet<ComponentId>> {
         self.changes.lock_recover()
     }
@@ -242,10 +236,7 @@ impl GraphRegistrySnapshot {
 }
 
 pub(super) fn publish(graph: &Graph) {
-    let changed = std::mem::take(&mut *graph.metadata_changes.lock().unwrap_or_else(|error| {
-        log::error!("Publishing through poisoned component metadata ownership: {error}");
-        error.into_inner()
-    }));
+    let changed = std::mem::take(&mut *graph.metadata_changes.lock_recover());
     let desired = graph.desired.borrow().clone();
     let observed = graph.observed();
     graph

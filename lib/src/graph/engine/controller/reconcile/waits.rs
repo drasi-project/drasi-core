@@ -291,11 +291,10 @@ pub(in crate::graph::engine::controller) async fn quiesce(
                     .find(|output| output.edge == edge_index)
                     .map(|output| output.progress.clone());
                 if let Some(progress) = progress {
-                    let control = controls
-                        .0
-                        .get(&edge_index)
-                        .cloned()
-                        .ok_or_else(|| topology("bound edge has no drain control"))?;
+                    let control =
+                        controls.0.get(&edge_index).cloned().ok_or_else(|| {
+                            GraphError::internal("bound edge has no drain control")
+                        })?;
                     drive(graph, operations, controls, cancel, async {
                         progress.drained(edge_index, control.as_ref()).await
                     })

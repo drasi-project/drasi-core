@@ -128,7 +128,8 @@ async fn managed_update_case() -> Result<()> {
                     Ok(graph.snapshot().select(GraphSelection::All)?)
                 })()
                 .map_err(|error| GraphError::Topology {
-                    reason: error.to_string(),
+                    reason: "cannot build the initial topology".into(),
+                    source: Some(error),
                 })
             })
             .await?;

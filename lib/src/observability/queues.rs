@@ -95,10 +95,7 @@ impl QueueObservations {
     }
 
     fn update(&self, work: impl FnOnce(&mut State)) {
-        let mut state = self.state.lock().unwrap_or_else(|error| {
-            log::error!("Physical queue telemetry state poisoned: {error}");
-            error.into_inner()
-        });
+        let mut state = self.state.lock_recover();
         work(&mut state);
     }
 
@@ -160,10 +157,7 @@ impl QueueObservations {
 impl Drop for QueueBinding {
     fn drop(&mut self) {
         if let Some(owner) = self.owner.upgrade() {
-            let state = owner.state.lock().unwrap_or_else(|error| {
-                log::error!("Revoking poisoned queue telemetry: {error}");
-                error.into_inner()
-            });
+            let state = owner.state.lock_recover();
             if !std::ptr::eq(state.binding.as_ptr(), self) {
                 return;
             }

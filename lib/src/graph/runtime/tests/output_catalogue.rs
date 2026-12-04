@@ -972,7 +972,7 @@ async fn external_replacement_is_rejected_before_retiring_the_current_output() {
         .expect_err("opaque objects require explicit removal and admission");
     assert!(matches!(
         error,
-        GraphError::Topology { reason }
+        GraphError::Topology { reason, .. }
             if reason == "external components require explicit removal and addition"
     ));
     assert_eq!(current.snapshot().await.unwrap().records().len(), 1);

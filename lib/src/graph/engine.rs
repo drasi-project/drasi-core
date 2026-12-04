@@ -439,7 +439,7 @@ impl Graph {
         observed.run_epoch = observed
             .run_epoch
             .checked_add(1)
-            .ok_or_else(|| topology("graph run epoch exhausted"))?;
+            .ok_or_else(|| GraphError::internal("graph run epoch exhausted"))?;
         observed.startup = None;
         observed.deployment = None;
         self.observed = watch::channel(Arc::new(observed)).0;

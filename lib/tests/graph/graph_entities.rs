@@ -732,6 +732,7 @@ fn subscription_pipes_preserve_endpoint_observations_without_binding_claims() {
     ]);
     let cause = Arc::new(GraphError::Topology {
         reason: "private-endpoint-failure".into(),
+        source: None,
     });
     let observed = Arc::make_mut(&mut inspection.observed);
     let producer = observed
@@ -2362,6 +2363,7 @@ fn pipe_observations_preserve_generations_and_original_failure_references() {
     );
     let cause = Arc::new(GraphError::Topology {
         reason: "local failure only".into(),
+        source: None,
     });
     for (index, binding) in [
         BindingState::Declared,

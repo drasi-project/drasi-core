@@ -550,13 +550,9 @@ impl Stream for Cursor {
                     "composite bootstrap stream is stopped"
                 ))));
             }
-            let mut streams = match self.run.streams.lock() {
+            let mut streams = match self.run.streams.lock_checked("composite bootstrap streams") {
                 Ok(streams) => streams,
-                Err(_) => {
-                    return Poll::Ready(Some(Err(anyhow::anyhow!(
-                        "composite bootstrap streams poisoned"
-                    ))))
-                }
+                Err(poisoned) => return Poll::Ready(Some(Err(poisoned.into()))),
             };
             let Some(stream) = streams.front_mut() else {
                 self.run.phase.store(ENDED, Ordering::Release);
@@ -584,14 +580,8 @@ impl Drop for Cursor {
         if self.run.phase.load(Ordering::Acquire) == STREAMING {
             self.run.fail();
         }
-        let streams = self
-            .run
-            .streams
-            .lock()
-            .map(|mut streams| std::mem::take(&mut *streams));
-        if let Ok(streams) = streams {
-            drop(streams);
-        }
+        let streams = std::mem::take(&mut *self.run.streams.lock_recover());
+        drop(streams);
     }
 }
 
@@ -807,9 +797,7 @@ impl BootstrapRetirement for Retirement {
                 lease.resume();
             }
         }
-        if let Ok(mut state) = self.control.lifecycle.lock() {
-            state.held = false;
-        }
+        self.control.lifecycle.lock_recover().held = false;
     }
     fn retire(self: Box<Self>) {
         drop(self);
@@ -821,9 +809,7 @@ impl Drop for Retirement {
             for lease in leases {
                 lease.retire();
             }
-            if let Ok(mut state) = self.control.lifecycle.lock() {
-                state.retired = true;
-            }
+            self.control.lifecycle.lock_recover().retired = true;
         }
     }
 }
@@ -839,13 +825,8 @@ impl Drop for CompositeBootstrapProvider {
     fn drop(&mut self) {
         if let Ok(Some(run)) = self.current() {
             run.fail();
-            let streams = run
-                .streams
-                .lock()
-                .map(|mut streams| std::mem::take(&mut *streams));
-            if let Ok(streams) = streams {
-                drop(streams);
-            }
+            let streams = std::mem::take(&mut *run.streams.lock_recover());
+            drop(streams);
             log::warn!("Composite bootstrap dropped without awaited cleanup");
         }
     }

@@ -1794,7 +1794,7 @@ async fn stateful_intermediates_and_matching_progress_names_do_not_prove_recover
         match (builder.build(), expected) {
             (Ok(graph), None) => drop(graph),
             // A substituted progress is refused before any recovery report.
-            (Err(GraphError::Topology { reason }), _) if mismatch => {
+            (Err(GraphError::Topology { reason, .. }), _) if mismatch => {
                 assert!(reason.contains("own port view"), "{reason}");
             }
             (Err(GraphError::Recovery(error)), Some(expected)) if !mismatch => {

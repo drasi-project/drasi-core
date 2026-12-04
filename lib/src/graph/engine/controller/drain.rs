@@ -30,11 +30,13 @@ impl Operations {
             return;
         }
         let Some(next) = self.next_drain.checked_add(1) else {
-            reply.reject(topology("drain operation identity exhausted"));
+            reply.reject(GraphError::internal("drain operation identity exhausted"));
             return;
         };
         let Some(deadline) = tokio::time::Instant::now().checked_add(graph.cleanup_timeout) else {
-            reply.reject(topology("drain deadline is no longer representable"));
+            reply.reject(GraphError::internal(
+                "drain deadline is no longer representable",
+            ));
             return;
         };
         self.next_drain = next;
@@ -448,11 +450,10 @@ impl Operations {
                                 .map(|output| output.progress.clone())
                         };
                         if let Some(progress) = progress {
-                            let control = controls
-                                .0
-                                .get(&edge_index)
-                                .cloned()
-                                .ok_or_else(|| topology("bound edge has no drain control"))?;
+                            let control =
+                                controls.0.get(&edge_index).cloned().ok_or_else(|| {
+                                    GraphError::internal("bound edge has no drain control")
+                                })?;
                             drains.push((edge_index, progress, control));
                         }
                     }

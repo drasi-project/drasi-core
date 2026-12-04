@@ -15,6 +15,7 @@
 //! Component instance slots and the exclusive lease that lifecycle operations take on them.
 
 use super::*;
+use drasi_contracts::sync::MutexExt;
 
 pub(in crate::graph::engine) struct InstanceSlot {
     pub(in crate::graph::engine) id: ComponentId,
@@ -192,35 +193,21 @@ impl InstanceSlot {
     pub(in crate::graph::engine) fn configuration(
         &self,
     ) -> super::super::CapturedComponentConfiguration {
-        match self.configuration.lock() {
+        match self
+            .configuration
+            .lock_checked("component configuration publication")
+        {
             Ok(configuration) => configuration.clone(),
-            Err(error) => {
-                log::error!(
-                    "Component configuration publication is poisoned: {}",
-                    self.id
-                );
-                super::super::CapturedComponentConfiguration::Unavailable {
-                    reason: format!(
-                        "configuration publication for {} is poisoned: {error}",
-                        self.id
-                    ),
-                }
-            }
+            Err(poisoned) => super::super::CapturedComponentConfiguration::Unavailable {
+                reason: format!("{poisoned} for {}", self.id),
+            },
         }
     }
 
     pub(in crate::graph::engine) fn recovery_contract(
         &self,
     ) -> GraphResult<crate::graph::ComponentRecovery> {
-        self.recovery
-            .lock()
-            .map(|contract| contract.clone())
-            .map_err(|error| {
-                topology(format!(
-                    "recovery contract for {} is poisoned: {error}",
-                    self.id
-                ))
-            })
+        Ok(self.recovery.lock_checked("recovery contract")?.clone())
     }
 
     pub(in crate::graph::engine) fn has_volatile_input_progress(&self) -> bool {
@@ -231,14 +218,7 @@ impl InstanceSlot {
     pub(in crate::graph::engine) fn query_api(
         &self,
     ) -> Option<std::sync::Weak<crate::graph::QueryApi>> {
-        self.query_api
-            .lock()
-            .unwrap_or_else(|error| {
-                log::error!("Query API publication is poisoned: {}", self.id);
-                error.into_inner()
-            })
-            .as_ref()
-            .map(Arc::downgrade)
+        self.query_api.lock_recover().as_ref().map(Arc::downgrade)
     }
 
     /// The constructed instance's declared description; `None` before
@@ -276,21 +256,9 @@ impl InstanceSlot {
         bool,
         Option<std::sync::Weak<dyn crate::graph::SourceSchemaReader>>,
     ) {
-        let capture = self.source_schema_reader.lock().unwrap_or_else(|error| {
-            log::error!("Source schema publication is poisoned: {}", self.id);
-            error.into_inner()
-        });
+        let capture = self.source_schema_reader.lock_recover();
         (
-            *self
-                .construction_reservation
-                .lock()
-                .unwrap_or_else(|error| {
-                    log::error!(
-                        "Construction reservation publication is poisoned: {}",
-                        self.id
-                    );
-                    error.into_inner()
-                }),
+            *self.construction_reservation.lock_recover(),
             capture.0,
             capture.1.as_ref().map(Arc::downgrade),
         )
@@ -300,10 +268,7 @@ impl InstanceSlot {
     pub(in crate::graph::engine) fn output_readers(
         &self,
     ) -> Option<crate::graph::WeakOutputReaders> {
-        let readers = self.output_readers.lock().unwrap_or_else(|error| {
-            log::error!("Output reader publication is poisoned: {}", self.id);
-            error.into_inner()
-        });
+        let readers = self.output_readers.lock_recover();
         (!readers.is_empty()).then(|| readers.downgrade())
     }
 
@@ -354,8 +319,7 @@ impl InstanceSlot {
     pub(super) fn take(self: &Arc<Self>) -> GraphResult<InstanceLease> {
         let value = self
             .value
-            .lock()
-            .map_err(|error| topology(format!("instance {} ownership poisoned: {error}", self.id)))?
+            .lock_checked("component instance ownership")?
             .take()
             .ok_or(GraphError::OperationInProgress)?;
         Ok(InstanceLease {
@@ -376,14 +340,7 @@ impl Drop for MetadataChange<'_> {
     fn drop(&mut self) {
         self.0
             .metadata_changes
-            .lock()
-            .unwrap_or_else(|error| {
-                log::error!(
-                    "Component metadata change ownership is poisoned: {}",
-                    self.0.id
-                );
-                error.into_inner()
-            })
+            .lock_recover()
             .insert(self.0.id.clone());
         self.0.metadata_changes.notify();
     }
@@ -392,12 +349,7 @@ impl Drop for MetadataChange<'_> {
 impl InstanceLease {
     pub(super) fn refresh_recovery(&self) -> GraphResult<crate::graph::ComponentRecovery> {
         let contract = self.component.recovery_contract();
-        *self.slot.recovery.lock().map_err(|error| {
-            topology(format!(
-                "recovery contract for {} is poisoned: {error}",
-                self.slot.id
-            ))
-        })? = contract.clone();
+        *self.slot.recovery.lock_checked("recovery contract")? = contract.clone();
         self.slot.uses_replay_progress.store(
             contract.replay_progress.is_some(),
             std::sync::atomic::Ordering::Release,
@@ -412,18 +364,8 @@ impl InstanceLease {
     pub(super) fn refresh_configuration(&self) -> GraphResult<()> {
         let _changed = MetadataChange(&self.slot);
         self.refresh_recovery()?;
-        *self.slot.query_api.lock().unwrap_or_else(|error| {
-            log::error!("Query API publication is poisoned: {}", self.slot.id);
-            error.into_inner()
-        }) = self.component.query_api();
-        *self
-            .slot
-            .source_schema_reader
-            .lock()
-            .unwrap_or_else(|error| {
-                log::error!("Source schema publication is poisoned: {}", self.slot.id);
-                error.into_inner()
-            }) = (
+        *self.slot.query_api.lock_recover() = self.component.query_api();
+        *self.slot.source_schema_reader.lock_recover() = (
             self.component.is_constructed(),
             self.component.source_schema_reader(),
         );
@@ -454,10 +396,7 @@ impl InstanceLease {
             }
         }
         let readers_valid = readers.validate(descriptor);
-        *self.slot.output_readers.lock().unwrap_or_else(|error| {
-            log::error!("Output reader publication is poisoned: {}", self.slot.id);
-            error.into_inner()
-        }) = if readers_valid.is_ok() {
+        *self.slot.output_readers.lock_recover() = if readers_valid.is_ok() {
             readers
         } else {
             crate::graph::OutputReaders::default()
@@ -471,18 +410,9 @@ impl InstanceLease {
                     source,
                 })?;
         self.refresh_control();
-        match self.slot.configuration.lock() {
-            Ok(mut configuration) => *configuration = captured,
-            Err(error) => {
-                log::error!(
-                    "Component configuration publication is poisoned: {}",
-                    self.slot.id
-                );
-                *error.into_inner() = super::super::CapturedComponentConfiguration::Unavailable {
-                    reason: format!("configuration publication for {} is poisoned", self.slot.id),
-                };
-            }
-        }
+        // A poisoned publication stays poisoned and keeps reading as
+        // unavailable.
+        *self.slot.configuration.lock_recover() = captured;
         readers_valid.map_err(|source| GraphError::Component {
             component: self.slot.id.clone(),
             operation: "register output readers",
@@ -525,39 +455,16 @@ impl DerefMut for InstanceLease {
 impl Drop for InstanceLease {
     fn drop(&mut self) {
         if self.value.is_none() {
-            self.slot
-                .query_api
-                .lock()
-                .unwrap_or_else(|error| {
-                    log::error!("Retiring poisoned query API: {}", self.slot.id);
-                    error.into_inner()
-                })
-                .take();
+            self.slot.query_api.lock_recover().take();
             {
                 let _changed = MetadataChange(&self.slot);
-                let mut capture = self
-                    .slot
-                    .source_schema_reader
-                    .lock()
-                    .unwrap_or_else(|error| {
-                        log::error!("Retiring poisoned source schema reader: {}", self.slot.id);
-                        error.into_inner()
-                    });
+                let mut capture = self.slot.source_schema_reader.lock_recover();
                 capture.0 = false;
                 capture.1.take();
             }
-            *self.slot.output_readers.lock().unwrap_or_else(|error| {
-                log::error!("Retiring poisoned output readers: {}", self.slot.id);
-                error.into_inner()
-            }) = crate::graph::OutputReaders::default();
+            *self.slot.output_readers.lock_recover() = crate::graph::OutputReaders::default();
         }
-        let mut slot = match self.slot.value.lock() {
-            Ok(slot) => slot,
-            Err(error) => {
-                log::error!("Retaining instance in a poisoned ownership slot: {error}");
-                error.into_inner()
-            }
-        };
+        let mut slot = self.slot.value.lock_recover();
         *slot = self.value.take();
     }
 }

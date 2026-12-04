@@ -222,7 +222,7 @@ impl Graph {
                 .revision
                 .0
                 .checked_add(1)
-                .ok_or_else(|| topology("graph revision exhausted"))?,
+                .ok_or_else(|| GraphError::internal("graph revision exhausted"))?,
         );
         let mut nodes = self.snapshot.nodes.to_vec();
         let node = nodes

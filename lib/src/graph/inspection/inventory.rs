@@ -188,9 +188,9 @@ impl GraphInventory {
         topology: GraphTopology,
     ) -> GraphResult<()> {
         if self.scopes.contains_key(&scope) {
-            return Err(GraphError::Topology {
-                reason: "duplicate computation inventory scope".into(),
-            });
+            return Err(GraphError::topology(
+                "duplicate computation inventory scope",
+            ));
         }
         self.links
             .extend(topology.links.iter().map(|link| ScopedGraphEntityLink {

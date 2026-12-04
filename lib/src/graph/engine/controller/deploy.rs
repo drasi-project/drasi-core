@@ -168,7 +168,7 @@ pub(super) async fn deploy(
         let binding_generation = graph.next_binding_generation;
         graph.next_binding_generation = binding_generation
             .checked_add(1)
-            .ok_or_else(|| topology("binding generation exhausted"))?;
+            .ok_or_else(|| GraphError::internal("binding generation exhausted"))?;
         update(graph, |state| {
             let observed = state
                 .relationships

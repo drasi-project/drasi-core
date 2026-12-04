@@ -84,10 +84,7 @@ impl Events {
         previous: &GraphInspection,
         current: &GraphInspection,
     ) -> (Arc<ComponentKinds>, Arc<ComponentKinds>) {
-        let mut cached = self.kinds.lock().unwrap_or_else(|error| {
-            log::error!("Component event metadata cache is poisoned: {error}");
-            error.into_inner()
-        });
+        let mut cached = self.kinds.lock_recover();
         let previous = cached
             .as_ref()
             .filter(|cached| Arc::ptr_eq(&cached.desired, &previous.desired))

@@ -726,7 +726,7 @@ async fn invalid_reports_reject_ownership_transfer_roles_duplicates_and_obsolete
                 owned,
                 provider_handle(&provider).with_cleanup(Arc::new(CountCleanup(cleanup.clone()))),
             )]),
-            Err(GraphError::Topology { reason }) if reason.contains("cleanup ownership")
+            Err(GraphError::Topology { reason, .. }) if reason.contains("cleanup ownership")
         ));
         let wrong_role =
             specification("store", ResourceRole::Identity, ResourceOwnership::Borrowed);
@@ -1034,7 +1034,7 @@ fn standard_registry_keeps_every_built_in_factory_registered() {
     for factory in factories {
         assert!(matches!(
             registry.register(factory),
-            Err(GraphError::Topology { reason }) if reason == "duplicate component implementation"
+            Err(GraphError::Topology { reason, .. }) if reason == "duplicate component implementation"
         ));
     }
 }

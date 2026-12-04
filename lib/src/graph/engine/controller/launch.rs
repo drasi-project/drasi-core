@@ -191,20 +191,11 @@ impl Operations {
                 .operation
                 .0
                 .checked_add(1)
-                .ok_or_else(|| topology("component operation epoch exhausted"))?,
+                .ok_or_else(|| GraphError::internal("component operation epoch exhausted"))?,
         );
         if operation == Operation::Create {
             let _changed = MetadataChange(slot);
-            *slot
-                .construction_reservation
-                .lock()
-                .unwrap_or_else(|error| {
-                    log::error!(
-                        "Construction reservation publication is poisoned: {}",
-                        slot.id
-                    );
-                    error.into_inner()
-                }) = Some(epoch);
+            *slot.construction_reservation.lock_recover() = Some(epoch);
         }
         let timeout = graph.cleanup_timeout;
         let construction_timeout = graph.construction_timeout;
@@ -557,7 +548,7 @@ impl Operations {
                         }
                         return Err(super::super::addition::validation_failure(
                             node.descriptor.id(),
-                            topology("component instance binding is missing"),
+                            GraphError::internal("component instance binding is missing"),
                         ));
                     }
                     if lease.component.role() != node.role {
@@ -604,7 +595,7 @@ impl Operations {
                                         topology("restored update factory is not registered"))?;
                                     let bindings = if factory.binds_inputs() {
                                         super::super::specification::snapshot_input_bindings(&admission_snapshot, node.descriptor.id())
-                                            .map_err(|_| topology("restored update input binding is unavailable"))?
+                                            .map_err(|_| GraphError::internal("restored update input binding is unavailable"))?
                                     } else { Vec::new() };
                                     tokio::time::timeout_at(construction_deadline, async {
                                         let context = ConstructionContext::resolve(
@@ -617,7 +608,7 @@ impl Operations {
                                                 replacement: false,
                                                 update: None,
                                             },
-                                            observability.as_deref().cloned().ok_or_else(|| topology("restored update has no observability owner"))?,
+                                            observability.as_deref().cloned().ok_or_else(|| GraphError::internal("restored update has no observability owner"))?,
                                         ).await.map_err(|error| component_error(&node, "resolve update", error.source))?;
                                         apply_component_update(&mut lease, &node, &hooks, construction_deadline, update, context).await
                                     }).await.map_err(|_| work_identity.interrupted("restored update timeout"))??;
@@ -786,7 +777,7 @@ impl Operations {
                                 topology("restored update factory is not registered"))?;
                             let bindings = if factory.binds_inputs() {
                                 super::super::specification::snapshot_input_bindings(&admission_snapshot, node.descriptor.id())
-                                    .map_err(|_| topology("restored update input binding is unavailable"))?
+                                    .map_err(|_| GraphError::internal("restored update input binding is unavailable"))?
                             } else { Vec::new() };
                             let context = ConstructionContext::resolve(
                                 scope.clone(), graph_id.clone(), generation, update.proposed.clone(),
@@ -798,7 +789,7 @@ impl Operations {
                                     replacement: false,
                                     update: None,
                                 },
-                                *observability.ok_or_else(|| topology("restored update has no observability owner"))?,
+                                *observability.ok_or_else(|| GraphError::internal("restored update has no observability owner"))?,
                             ).await.map_err(|error| component_error(&node, "resolve update", error.source))?;
                             apply_component_update(&mut lease, &node, &hooks, HookScopes::after(activation_timeout), update, context).await?;
                         }

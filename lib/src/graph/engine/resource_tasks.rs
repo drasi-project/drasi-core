@@ -120,7 +120,7 @@ impl ResourceTasks {
                 epoch.checked_add(1)
             })
             .map(OperationEpoch)
-            .map_err(|_| topology("resource operation epoch exhausted"))
+            .map_err(|_| GraphError::internal("resource operation epoch exhausted"))
     }
 
     fn start<F, W>(
@@ -245,7 +245,7 @@ impl ResourceTasks {
         let result = value
             .outcome
             .clone()
-            .ok_or_else(|| topology("rejected resource cleanup has no joined result"))
+            .ok_or_else(|| GraphError::internal("rejected resource cleanup has no joined result"))
             .and_then(|outcome| outcome.map_err(|cause| GraphError::Reported { cause }));
         let handle = value.handle.take();
         if result.is_ok() || handle.is_some() {
@@ -605,9 +605,7 @@ mod tests {
                 value: Arc::new(Mutex::new(Value {
                     handle: Some(handle),
                     outcome: Some(if failed {
-                        Err(Arc::new(GraphError::Topology {
-                            reason: "original callback failure".into(),
-                        }))
+                        Err(Arc::new(GraphError::topology("original callback failure")))
                     } else {
                         Ok(())
                     }),

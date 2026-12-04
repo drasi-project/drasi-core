@@ -54,7 +54,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc, Mutex, PoisonError,
+        Arc, Mutex,
     },
     time::Duration,
 };
@@ -500,12 +500,7 @@ pub(super) struct PortView {
 impl Drop for PortView {
     fn drop(&mut self) {
         self.inner.shutdown.send_replace(true);
-        if let Some(task) = self
-            .task
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-        {
+        if let Some(task) = self.task.get_mut_recover().take() {
             task.abort();
         }
     }

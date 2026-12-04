@@ -123,12 +123,11 @@ impl SourceAdmission {
     /// Shared code reachable from both callbacks and external ingress uses this
     /// to choose a path; it grants no authority.
     pub fn in_feedback_context(&self) -> bool {
-        self.binding.lock().is_ok_and(|binding| {
-            binding
-                .activity
-                .as_ref()
-                .is_some_and(|activity| activity.is_current())
-        })
+        self.binding
+            .lock_recover()
+            .activity
+            .as_ref()
+            .is_some_and(|activity| activity.is_current())
     }
 
     pub(crate) fn bind_activity(
@@ -663,10 +662,7 @@ impl SourceAdmission {
     }
 
     pub(crate) fn activation_failed(&self, cause: Arc<GraphError>) {
-        let mut binding = self.binding.lock().unwrap_or_else(|error| {
-            log::error!("source admission binding poisoned while reporting failure");
-            error.into_inner()
-        });
+        let mut binding = self.binding.lock_recover();
         if binding.failure.is_none() {
             binding.failure = Some(ActivationFailure::Graph(cause));
         }
@@ -699,10 +695,7 @@ impl SourceAdmission {
     }
 
     fn end_activation(&self, generation: u64) {
-        let mut binding = self.binding.lock().unwrap_or_else(|error| {
-            log::error!("source admission binding poisoned during revocation");
-            error.into_inner()
-        });
+        let mut binding = self.binding.lock_recover();
         if binding.generation == generation {
             binding.requests.take();
             binding.telemetry.take();

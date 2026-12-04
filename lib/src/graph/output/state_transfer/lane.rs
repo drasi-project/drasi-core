@@ -325,7 +325,7 @@ struct Receiver {
 
 impl Receiver {
     async fn next(&mut self) -> PipeResult<Option<Delivery>> {
-        let importing = self.importing.get_mut().unwrap_or_else(|e| e.into_inner());
+        let importing = self.importing.get_mut_recover();
         loop {
             if let Some(import) = importing {
                 match import.stream.next().await {
@@ -376,10 +376,7 @@ impl EnvelopeReceiver for Receiver {
                 Status::Cancelled => {
                     self.rx.close();
                     while self.rx.try_recv().is_ok() {}
-                    self.importing
-                        .get_mut()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .take();
+                    self.importing.get_mut_recover().take();
                     return Ok(None);
                 }
             }

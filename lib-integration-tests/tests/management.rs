@@ -1579,7 +1579,7 @@ mod restore_errors {
                 if invalid_topology {
                     assert!(
                         matches!(error.downcast_ref::<GraphError>(),
-                            Some(GraphError::Topology { reason })
+                            Some(GraphError::Topology { reason, .. })
                                 if reason == "desired topology references undeclared nodes or resources"),
                         "original validation cause was lost: {error:#}"
                     );

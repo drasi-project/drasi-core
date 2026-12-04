@@ -129,10 +129,7 @@ impl QueryMetrics {
     }
 
     pub(crate) fn retire(&self) {
-        let gauges = self.gauges.lock().unwrap_or_else(|error| {
-            log::error!("Retiring poisoned query metric gauges: {error}");
-            error.into_inner()
-        });
+        let gauges = self.gauges.lock_recover();
         if let Some(gauges) = &*gauges {
             for gauge in gauges {
                 gauge.set(0.0);
@@ -190,10 +187,7 @@ impl QueryProgressObservations {
     }
 
     pub(crate) fn publish(&self, head: Option<QueryHead>) {
-        let mut state = self.0.lock().unwrap_or_else(|error| {
-            log::error!("Publishing poisoned query metric progress: {error}");
-            error.into_inner()
-        });
+        let mut state = self.0.lock_recover();
         state.head = head;
         state.subscribers.retain(|subscriber| {
             let Some(subscriber) = subscriber.upgrade() else {

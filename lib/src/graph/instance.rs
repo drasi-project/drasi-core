@@ -198,10 +198,7 @@ impl DerefMut for GraphLease {
 }
 impl Drop for GraphLease {
     fn drop(&mut self) {
-        let mut slot = self.slot.0.lock().unwrap_or_else(|error| {
-            log::error!("Returning graph to poisoned ownership slot: {error}");
-            error.into_inner()
-        });
+        let mut slot = self.slot.0.lock_recover();
         *slot = self.graph.take();
     }
 }
@@ -826,10 +823,7 @@ impl InstanceGraph {
     pub(crate) fn request_shutdown(&self) {
         self.interrupt_startup();
         self.closed.store(true, Ordering::Release);
-        let entry = self.entry.lock().unwrap_or_else(|error| {
-            log::error!("Cancelling computation through poisoned ownership: {error}");
-            error.into_inner()
-        });
+        let entry = self.entry.lock_recover();
         if let Some(entry) = entry.as_ref() {
             entry.request_shutdown();
         }
@@ -866,10 +860,7 @@ impl InstanceGraph {
         control: Option<GraphControl>,
     ) -> Arc<PendingComponents> {
         let batch = PendingComponents::new(batch, control);
-        let mut pending = self.pending.lock().unwrap_or_else(|error| {
-            log::error!("Retaining component ownership through poisoned cleanup state: {error}");
-            error.into_inner()
-        });
+        let mut pending = self.pending.lock_recover();
         pending.retain(|batch| !batch.complete());
         pending.push(batch.clone());
         batch
@@ -928,12 +919,7 @@ impl InstanceGraph {
 
 impl Drop for InstanceGraph {
     fn drop(&mut self) {
-        if let Some(entry) = self
-            .entry
-            .get_mut()
-            .unwrap_or_else(|error| error.into_inner())
-            .as_ref()
-        {
+        if let Some(entry) = self.entry.get_mut_recover().as_ref() {
             entry.request_shutdown();
         }
     }

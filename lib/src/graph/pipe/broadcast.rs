@@ -19,6 +19,7 @@ use std::{
 };
 
 use async_trait::async_trait;
+use drasi_contracts::sync::MutexExt;
 use tokio::sync::Notify;
 
 use crate::graph::{
@@ -83,18 +84,10 @@ struct Shared {
 
 impl Shared {
     fn lock(&self) -> Result<MutexGuard<'_, Queue>, PipeError> {
-        self.queue.lock().map_err(|error| {
-            PipeError::Backend(anyhow::anyhow!("broadcast queue poisoned: {error}"))
-        })
+        Ok(self.queue.lock_checked("broadcast queue")?)
     }
     fn close(&self, cancel: bool) {
-        let mut queue = match self.queue.lock() {
-            Ok(queue) => queue,
-            Err(error) => {
-                log::error!("Closing a poisoned broadcast queue: {error}");
-                error.into_inner()
-            }
-        };
+        let mut queue = self.queue.lock_recover();
         queue.closed = true;
         queue.cancelled |= cancel;
         if queue.cancelled {

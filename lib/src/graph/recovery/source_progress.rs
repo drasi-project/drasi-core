@@ -1012,21 +1012,16 @@ impl CommittedProgressPublication {
         generation: u64,
         additional_failure: Option<&std::sync::atomic::AtomicBool>,
     ) {
-        match self.owner.lock() {
-            Ok(state) if state.generation == generation => {
-                if let Some(failure) = additional_failure {
-                    failure.store(true, std::sync::atomic::Ordering::Release);
-                }
-                self.progress.fail();
+        // A poisoned owner cannot prove the failure is stale, so it fails too.
+        if self
+            .owner
+            .lock_checked("committed progress owner")
+            .map_or(true, |state| state.generation == generation)
+        {
+            if let Some(failure) = additional_failure {
+                failure.store(true, std::sync::atomic::Ordering::Release);
             }
-            Ok(_) => {}
-            Err(error) => {
-                if let Some(failure) = additional_failure {
-                    failure.store(true, std::sync::atomic::Ordering::Release);
-                }
-                self.progress.fail();
-                log::error!("committed progress failure publication poisoned: {error}");
-            }
+            self.progress.fail();
         }
     }
 

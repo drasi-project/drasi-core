@@ -799,12 +799,7 @@ impl GraphControl {
                         unreachable!("only an addition was sent");
                     };
                     let rejected = RejectedAddition::new(addition);
-                    let mut pending = self.rejected_additions.lock().unwrap_or_else(|error| {
-                        log::error!(
-                    "Retaining rejected resources through poisoned cleanup registry: {error}"
-                );
-                        error.into_inner()
-                    });
+                    let mut pending = self.rejected_additions.lock_recover();
                     pending.retain(|addition| !addition.complete());
                     pending.push(rejected.clone());
                     return Err(GraphError::AdditionRejected {
@@ -934,12 +929,12 @@ pub(super) fn insert(
             .revision
             .0
             .checked_add(1)
-            .ok_or_else(|| topology("graph revision exhausted"))?,
+            .ok_or_else(|| GraphError::internal("graph revision exhausted"))?,
     );
     let next_generation = graph
         .next_generation
         .checked_add(1)
-        .ok_or_else(|| topology("component generation exhausted"))?;
+        .ok_or_else(|| GraphError::internal("component generation exhausted"))?;
     let mut resource_ids = BTreeSet::new();
     for resource in &addition.resources {
         validate_identifier("resource binding", &resource.binding)?;
@@ -980,7 +975,7 @@ pub(super) fn insert(
     let next_resource_generation = graph
         .next_resource_generation
         .checked_add(resource_ids.len() as u64)
-        .ok_or_else(|| topology("resource generation exhausted"))?;
+        .ok_or_else(|| GraphError::internal("resource generation exhausted"))?;
     let resource_generations: BTreeMap<_, _> = resource_ids
         .iter()
         .enumerate()
@@ -1080,7 +1075,7 @@ pub(super) fn insert(
                 .0
                 .output_readers()
                 .validate(&addition.definition.descriptor)
-                .map_err(|error| topology(error.to_string()))?;
+                .map_err(|error| GraphError::topology_cause("invalid output readers", error))?;
         }
     }
     let mut addition = pending.take().expect("validated addition");

@@ -189,15 +189,10 @@ impl Drop for SubscriberWrite {
     fn drop(&mut self) {
         if let Some(channel) = self.channel.upgrade() {
             if let Some(shared) = &channel.shared {
-                match shared.subscriber_writes.lock() {
-                    Ok(mut pending) => {
-                        pending.remove(&self.subscriber);
-                    }
-                    Err(error) => {
-                        channel.closed.store(true, Ordering::Release);
-                        log::error!("Shared subscriber ownership cleanup failed: {error}");
-                    }
-                }
+                shared
+                    .subscriber_writes
+                    .lock_recover_marking(|| channel.closed.store(true, Ordering::Release))
+                    .remove(&self.subscriber);
                 channel.changed.notify_waiters();
             }
         }

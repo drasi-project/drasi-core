@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use anyhow::Context as _;
+use drasi_contracts::sync::MutexExt;
 use std::{
     collections::BTreeMap,
     num::NonZeroUsize,
@@ -168,9 +169,7 @@ impl MemoryEnvelopeStore {
     }
 
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, MemoryState>, PipeError> {
-        self.state.lock().map_err(|error| {
-            PipeError::Backend(anyhow::anyhow!("memory journal state poisoned: {error}"))
-        })
+        Ok(self.state.lock_checked("memory journal state")?)
     }
 }
 
