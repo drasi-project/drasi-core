@@ -45,8 +45,11 @@ There is **no source-SHA or FFI ABI annotation in these OCI artifacts**. Do not
 invent one or mistake the metadata's SDK **crate** version `0.11.3` for FFI ABI
 `0.14.0`. The authorization binding is the reviewed immutable digest plus the
 original official upload record, not an unsigned annotation or a mutable tag.
-The helper checks the original run/job records and the hash and ABI constant of
-`components/plugin-sdk/src/ffi/metadata.rs` at that source commit. It validates
+The helper checks the original run/job records and the hash and
+`FFI_SDK_VERSION` constant of `components/plugin-sdk/src/ffi/metadata.rs` as
+that file existed at that source commit. The file no longer exists on `main`;
+the current plugin ABI version is `ABI_VERSION` in
+`components/plugin-abi/src/lib.rs`. It validates
 the actual OCI metadata (including SDK/core/lib versions), every descriptor and
 blob checksum/size, and the binary's arm64 dylib header and macOS
 `LC_BUILD_VERSION` platform without loading it.

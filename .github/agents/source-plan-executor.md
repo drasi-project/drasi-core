@@ -127,7 +127,7 @@ Wire the plugins into a real graph and assert end-to-end results:
 5. Perform **INSERT**, **UPDATE** and **DELETE** (or the harness equivalents) and **ASSERT** each change in the query results
 6. If recovery is claimed, stop the instance, change data while it is stopped, restart over the same storage and assert nothing was lost or duplicated
 
-`examples/lib/builder/main.rs` shows the wiring; `components/sources/postgres/tests/live_transactions.rs` and `components/host-sdk/tests/{mysql,sqlite}_components.rs` are complete container-backed tests.
+`examples/lib/builder/main.rs` shows the wiring; `components/sources/postgres/tests/live_transactions/` and `components/host-sdk/tests/mysql_components/` are complete container-backed tests, and `components/host-sdk/tests/sqlite_components/` is a complete file-backed one.
 
 ### Option A: External System Sources (container)
 - Use **testcontainers** with the exact image from the plan

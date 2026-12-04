@@ -122,5 +122,5 @@ and [persisted outbox compatibility](../lib/README.md#persisted-outbox-compatibi
   every index backend.
 - [Retained multi-source transitions](../core/src/query/tests/retained_multi_source.rs)
   and [part reconciliation](../core/src/evaluation/parts/tests/multi_part.rs).
-- [Public snapshots/notifications](../lib/tests/aggregate_snapshot_e2e.rs) and
+- [Public snapshots/notifications](../lib/tests/queries/aggregate_snapshot_e2e.rs) and
   [persistent reopen through the query plugin](../components/host-sdk/tests/query_plugin/durable.rs).
