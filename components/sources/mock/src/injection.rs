@@ -10,6 +10,7 @@
 //! library. Injected changes are emitted before generated ones. The source
 //! accepts them only while it is started and not paused.
 
+use drasi_plugin_sdk::contracts::sync::MutexExt;
 use drasi_plugin_sdk::contracts::ComponentId;
 use drasi_plugin_sdk::types::models::SourceChange;
 use std::collections::HashMap;
@@ -67,10 +68,12 @@ pub(crate) fn channel(
 ) -> (MockInjector, Injected) {
     let (sender, receiver) = mpsc::channel(INJECTION_CAPACITY);
     let shared = Arc::new(Shared { activity, sender });
-    if let Ok(mut registry) = registry().lock() {
-        registry.retain(|_, entry| entry.strong_count() > 0);
-        registry.insert(id.clone(), Arc::downgrade(&shared));
-    }
+    // The registry holds only weak references, so it stays consistent after a
+    // panic elsewhere.
+    let mut registry = registry().lock_recover();
+    registry.retain(|_, entry| entry.strong_count() > 0);
+    registry.insert(id.clone(), Arc::downgrade(&shared));
+    drop(registry);
     (MockInjector(shared), Injected(receiver))
 }
 
@@ -78,8 +81,7 @@ pub(crate) fn channel(
 /// `id` in this library.
 pub(crate) fn injector(id: &ComponentId) -> Option<MockInjector> {
     registry()
-        .lock()
-        .ok()?
+        .lock_recover()
         .get(id)
         .and_then(Weak::upgrade)
         .map(MockInjector)
