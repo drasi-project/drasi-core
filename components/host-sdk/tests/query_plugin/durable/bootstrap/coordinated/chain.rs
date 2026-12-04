@@ -262,7 +262,7 @@ impl Middle {
             None,
             json!({"query":"MATCH (n:items) RETURN sum(n.amount) AS total, count(n) AS items",
                 "bootstrap":true, "sourceTransactions":crate::transaction_settings(limits()),
-                "recovery":"strict"}),
+                "recovery":"strict", "outboxCapacity":1}),
             vec!["items".into()],
         )
         .await
