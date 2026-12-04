@@ -114,13 +114,13 @@ and [persisted outbox compatibility](../lib/README.md#persisted-outbox-compatibi
 
 - [Grouping equality/hash contracts](../core/src/evaluation/variable_value/tests/grouping_test.rs):
   exact numeric boundaries, compound values, and element references.
-- [Engine identity and emission cases](../core/src/query/tests/aggregate_update_tests.rs):
+- [Engine identity and emission cases](../core/src/query/tests/aggregate_update.rs):
   materialized snapshots, key migration, chained aggregates, lazy extrema,
   terminal no-ops, and future reprocessing.
 - [Temporal retractions](../shared-tests/src/use_cases/temporal_retractions.rs):
   shared-context expiry, repeated due hints and exact contribution counts, on
   every index backend.
-- [Retained multi-source transitions](../core/src/query/tests/retained_multi_source_tests.rs)
+- [Retained multi-source transitions](../core/src/query/tests/retained_multi_source.rs)
   and [part reconciliation](../core/src/evaluation/parts/tests/multi_part.rs).
 - [Public snapshots/notifications](../lib/tests/aggregate_snapshot_e2e.rs) and
   [persistent reopen through the query plugin](../components/host-sdk/tests/query_plugin/durable.rs).
