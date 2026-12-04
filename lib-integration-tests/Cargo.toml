@@ -19,7 +19,7 @@ drasi-core.workspace = true
 drasi-core-types.workspace = true
 drasi-source-sqlite.workspace = true
 drasi-bootstrap-sqlite.workspace = true
-drasi-index-rocksdb.workspace = true
+drasi-index-rocksdb = { workspace = true, features = ["test-support"] }
 drasi-index-garnet.workspace = true
 drasi-config-store-redb.workspace = true
 
