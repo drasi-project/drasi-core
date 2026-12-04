@@ -326,10 +326,11 @@ async fn cancelled_start_reports_cancelled_and_stays_startable() -> Result<()> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn handle_while_paused_is_refused() -> Result<()> {
+    let probe = Probe::new("test.paused");
     let mut reaction = create_reaction(
         &LogReactionFactory,
         &ComponentId::try_new(ID)?,
-        json!({"target": "test.paused"}),
+        probe.config(),
         &inputs(),
     )?;
     reaction.initialize(&contexts::initialize()).await?;
