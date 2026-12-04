@@ -21,6 +21,7 @@ use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use shared_tests::databases::MYSQL_PASSWORD;
 use std::{collections::BTreeMap, io::Write};
+use tokio::sync::watch;
 
 const DEADLINE: Duration = Duration::from_secs(60);
 const CRASH_CASE: &str = "DRASI_MYSQL_SUBSCRIBERS_CASE";
@@ -242,6 +243,7 @@ struct Delivered {
 struct Recorder {
     descriptor: ComponentDescriptor,
     path: PathBuf,
+    recorded: watch::Sender<()>,
 }
 
 #[async_trait]
@@ -299,33 +301,43 @@ impl EnvelopeReaction for Recorder {
                 ops,
                 process: std::process::id(),
             },
+            &self.recorded,
         )
     }
 }
 
-fn record(path: &Path, delivered: &Delivered) -> Result<()> {
+/// Appends `delivered` as one line, in one write so that an exit never
+/// leaves part of it, then announces it on `recorded`.
+fn record(path: &Path, delivered: &Delivered, recorded: &watch::Sender<()>) -> Result<()> {
+    let mut line = serde_json::to_vec(delivered)?;
+    line.push(b'\n');
     let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(path)?;
-    writeln!(file, "{}", serde_json::to_string(delivered)?)?;
+    file.write_all(&line)?;
     file.sync_all()?;
+    recorded.send_replace(());
     Ok(())
 }
 
 /// A query's delivered envelopes, in delivery order. An envelope delivered
 /// again under the same generation and sequence (at-least-once after a
 /// crash) must be identical and counts once; otherwise they only increase.
+/// A last line still being written is not yet delivered.
 fn delivered(layout: &Layout, label: &str) -> Result<Vec<Vec<Op>>> {
     let path = layout.capture(label);
     if !path.exists() {
         return Ok(Vec::new());
     }
+    let text = std::fs::read_to_string(&path)?;
+    let complete = text.rfind('\n').map_or("", |end| &text[..end]);
     let mut seen = BTreeMap::<(u64, u64), Vec<Op>>::new();
     let mut ordered = Vec::new();
     let mut last = (0, 0);
-    for line in std::fs::read_to_string(&path)?.lines() {
-        let envelope: Delivered = serde_json::from_str(line)?;
+    for line in complete.lines() {
+        let envelope: Delivered = serde_json::from_str(line)
+            .with_context(|| format!("{label}: unreadable record {line:?}"))?;
         let at = (envelope.generation, envelope.sequence);
         if let Some(previous) = seen.get(&at) {
             anyhow::ensure!(
@@ -342,59 +354,85 @@ fn delivered(layout: &Layout, label: &str) -> Result<Vec<Vec<Op>>> {
     Ok(ordered)
 }
 
-/// Retries `check` until it passes: a reaction receives results after the
-/// query commits them, so the results can converge before the last delivery.
-async fn eventually<T>(mut check: impl FnMut() -> Result<T>) -> Result<T> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
-    loop {
-        match check() {
-            Ok(value) => return Ok(value),
-            Err(error) if tokio::time::Instant::now() >= deadline => return Err(error),
-            Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
+/// Waits until `label`'s recorder has recorded the envelope of `work`'s
+/// transaction `index`: a recorder receives a result after the query
+/// commits it, so the query's rows converge before its envelope is
+/// recorded.
+async fn recorded(
+    recorded: &watch::Sender<()>,
+    layout: &Layout,
+    label: &str,
+    work: &Workload,
+    index: usize,
+) -> Result<()> {
+    let transaction = &work.transactions[index];
+    let mut changed = recorded.subscribe();
+    let found = tokio::time::timeout(DEADLINE, async {
+        loop {
+            changed.borrow_and_update();
+            if delivered(layout, label)?.contains(transaction) {
+                return Result::<()>::Ok(());
+            }
+            changed.changed().await?;
         }
+    })
+    .await;
+    match found {
+        Ok(found) => found,
+        Err(_) => anyhow::bail!(
+            "{label} did not record transaction {index} {transaction:?}:\n{}",
+            std::fs::read_to_string(layout.capture(label)).unwrap_or_default()
+        ),
     }
 }
 
 /// The query received exactly the transactions in `windows`, in order.
 async fn expect_windows(
+    graph: &Graph,
     layout: &Layout,
     label: &str,
     work: &Workload,
     windows: &[std::ops::Range<usize>],
 ) -> Result<()> {
+    if let Some(last) = windows.iter().rev().find(|window| !window.is_empty()) {
+        recorded(&graph.recorded, layout, label, work, last.end - 1).await?;
+    }
     let expected: Vec<_> = windows
         .iter()
         .flat_map(|window| work.transactions[window.clone()].iter().cloned())
         .collect();
-    eventually(|| {
-        let found = delivered(layout, label)?;
-        anyhow::ensure!(
-            found == expected,
-            "{label} received {} envelopes, expected {} for {windows:?}:\nfound    {found:?}\nexpected {expected:?}\nrecorded {}",
-            found.len(),
-            expected.len(),
-            std::fs::read_to_string(layout.capture(label)).unwrap_or_default()
-        );
-        Ok(())
-    })
-    .await
+    let found = delivered(layout, label)?;
+    anyhow::ensure!(
+        found == expected,
+        "{label} received {} envelopes, expected {} for {windows:?}:\nfound    {found:?}\nexpected {expected:?}\nrecorded {}",
+        found.len(),
+        expected.len(),
+        std::fs::read_to_string(layout.capture(label)).unwrap_or_default()
+    );
+    Ok(())
 }
 
 /// The query received a contiguous run of transactions ending at `end`,
 /// starting where its snapshot handed over. Returns the start.
-async fn expect_suffix(layout: &Layout, label: &str, work: &Workload, end: usize) -> Result<usize> {
-    eventually(|| {
-        let found = delivered(layout, label)?;
-        let start = end
-            .checked_sub(found.len())
-            .with_context(|| format!("{label} received more envelopes than transactions"))?;
-        anyhow::ensure!(
-            !found.is_empty() && found == work.transactions[start..end],
-            "{label} did not receive one contiguous run of transactions ending at {end}:\n{found:?}"
-        );
-        Ok(start)
-    })
-    .await
+async fn expect_suffix(
+    graph: &Graph,
+    layout: &Layout,
+    label: &str,
+    work: &Workload,
+    end: usize,
+) -> Result<usize> {
+    if let Some(last) = end.checked_sub(1) {
+        recorded(&graph.recorded, layout, label, work, last).await?;
+    }
+    let found = delivered(layout, label)?;
+    let start = end
+        .checked_sub(found.len())
+        .with_context(|| format!("{label} received more envelopes than transactions"))?;
+    anyhow::ensure!(
+        !found.is_empty() && found == work.transactions[start..end],
+        "{label} did not receive one contiguous run of transactions ending at {end}:\n{found:?}"
+    );
+    Ok(start)
 }
 
 // ---------------------------------------------------------------------------
@@ -438,6 +476,8 @@ fn provide(
 struct Graph {
     core: DrasiLib,
     owners: BTreeMap<String, Arc<QuerySourceProgress>>,
+    /// Announces every envelope a recorder appended.
+    recorded: watch::Sender<()>,
 }
 
 impl Graph {
@@ -516,7 +556,13 @@ impl Graph {
         layout: &Layout,
         subscriber: &Subscriber,
     ) -> Result<tokio::task::JoinHandle<Result<()>>> {
-        let (builder, owner) = branch(ComponentBatch::builder(), layout, subscriber, false)?;
+        let (builder, owner) = branch(
+            ComponentBatch::builder(),
+            layout,
+            subscriber,
+            false,
+            &self.recorded,
+        )?;
         let mut batch = builder.build()?;
         batch
             .definition
@@ -538,6 +584,7 @@ impl Graph {
             .await?
             .stream;
         let path = layout.capture(&subscriber.label);
+        let recorded = self.recorded.clone();
         Ok(tokio::spawn(async move {
             while let Some(Ok(result)) = results.next().await {
                 let mut ops = Vec::new();
@@ -568,6 +615,7 @@ impl Graph {
                         ops,
                         process: std::process::id(),
                     },
+                    &recorded,
                 )?;
             }
             Ok(())
@@ -576,12 +624,13 @@ impl Graph {
 }
 
 /// Adds one query, its edge from the source and, with `recorded`, its
-/// recorder.
+/// recorder, which announces each envelope on `announce`.
 fn branch(
     builder: ComponentBatchBuilder,
     layout: &Layout,
     subscriber: &Subscriber,
     recorded: bool,
+    announce: &watch::Sender<()>,
 ) -> Result<(ComponentBatchBuilder, Arc<QuerySourceProgress>)> {
     let label = subscriber.label.as_str();
     let owner = Arc::new(QuerySourceProgress::new(
@@ -633,6 +682,7 @@ fn branch(
             )],
         )?,
         path: layout.capture(label),
+        recorded: announce.clone(),
     };
     let pipe = || Box::new(BoundedPipeConfig { capacity: 8 });
     let mut builder = builder
@@ -776,9 +826,10 @@ async fn build_at(
             ),
             Box::new(BoundedPipeConfig { capacity: 8 }),
         );
+    let recorded = watch::Sender::new(());
     let mut owners = BTreeMap::new();
     for subscriber in subscribers {
-        let (next, owner) = branch(builder, layout, subscriber, true)?;
+        let (next, owner) = branch(builder, layout, subscriber, true, &recorded)?;
         builder = next;
         owners.insert(subscriber.label.clone(), owner);
     }
@@ -789,7 +840,11 @@ async fn build_at(
         .with_components(builder.build()?)
         .build()
         .await?;
-    Ok(Graph { core, owners })
+    Ok(Graph {
+        core,
+        owners,
+        recorded,
+    })
 }
 
 async fn finish(graph: Graph, database: &mut Database, proof: Result<()>) -> Result<()> {
@@ -881,6 +936,7 @@ async fn independent(dynamic: bool) -> Result<()> {
             .converge(&["control", "memory", "late"], &work)
             .await?;
         expect_windows(
+            &graph,
             &layout,
             "left",
             &work,
@@ -925,16 +981,24 @@ async fn independent(dynamic: bool) -> Result<()> {
         same_dump_thread(&container, &source).await?;
 
         let all = 0..work.count();
-        expect_windows(&layout, "control", &work, std::slice::from_ref(&all)).await?;
-        expect_windows(&layout, "left", &work, std::slice::from_ref(&all)).await?;
         expect_windows(
+            &graph,
+            &layout,
+            "control",
+            &work,
+            std::slice::from_ref(&all),
+        )
+        .await?;
+        expect_windows(&graph, &layout, "left", &work, std::slice::from_ref(&all)).await?;
+        expect_windows(
+            &graph,
             &layout,
             "memory",
             &work,
             &[0..memory_stopped, memory_started..work.count()],
         )
         .await?;
-        let late_from = expect_suffix(&layout, "late", &work, late_ended).await?;
+        let late_from = expect_suffix(&graph, &layout, "late", &work, late_ended).await?;
         anyhow::ensure!(
             late_from >= late_started,
             "late received transactions committed before it subscribed"
@@ -966,8 +1030,20 @@ async fn crash_child(layout: Layout) -> Result<()> {
         work.commit(&layout.container, &format!("g{round}")).await?;
     }
     graph.converge(&["control"], &work).await?;
+    // Each query's last envelope is in its recorder's pipe until recorded,
+    // and an envelope in a pipe does not survive the exit.
+    for (label, last) in [("control", 3), ("left", 1)] {
+        recorded(&graph.recorded, &layout, label, &work, last).await?;
+    }
     // Exit without shutdown, with the queries at three positions.
-    std::process::exit(CRASH_EXIT)
+    crash_exit(CRASH_EXIT)
+}
+
+/// Ends the crash child at once, as a crash would: no exit handler or
+/// destructor runs, so none waits for the graph's running workers.
+fn crash_exit(code: i32) -> ! {
+    // SAFETY: `_exit` takes no pointers and does not return.
+    unsafe { libc::_exit(code) }
 }
 
 fn crash_subscribers() -> [Subscriber; 3] {
@@ -983,27 +1059,31 @@ async fn crash(dynamic: bool) -> Result<()> {
     database.initialize().await?;
     let directory = tempfile::tempdir()?;
     let layout = layout(&database, &directory, dynamic);
-    let child = tokio::time::timeout(
-        Duration::from_secs(240),
-        tokio::process::Command::new(std::env::current_exe()?)
-            .args([
-                "--exact",
-                "subscribers::mysql_subscribers_crash_child",
-                "--ignored",
-                "--nocapture",
-                "--test-threads=1",
-            ])
-            .env(CRASH_CASE, serde_json::to_string(&layout)?)
-            .kill_on_drop(true)
-            .output(),
-    )
-    .await??;
+    // The child writes its output to a file, so that a hung child's output
+    // is reported too.
+    let log = directory.path().join("child.log");
+    let output = std::fs::File::create(&log)?;
+    let mut child = tokio::process::Command::new(std::env::current_exe()?)
+        .args([
+            "--exact",
+            "subscribers::mysql_subscribers_crash_child",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(CRASH_CASE, serde_json::to_string(&layout)?)
+        .stdout(output.try_clone()?)
+        .stderr(output)
+        .kill_on_drop(true)
+        .spawn()?;
+    let ended = tokio::time::timeout(Duration::from_secs(240), child.wait()).await;
+    let output = || std::fs::read_to_string(&log).unwrap_or_default();
+    let status =
+        ended.with_context(|| format!("the crash child did not exit:\n{}", output()))??;
     anyhow::ensure!(
-        child.status.code() == Some(CRASH_EXIT),
-        "the crash child ended with {}:\n{}\n{}",
-        child.status,
-        String::from_utf8_lossy(&child.stdout),
-        String::from_utf8_lossy(&child.stderr)
+        status.code() == Some(CRASH_EXIT),
+        "the crash child ended with {status}:\n{}",
+        output()
     );
     let mut work = Workload::new();
     for round in 0..4 {
@@ -1020,7 +1100,7 @@ async fn crash(dynamic: bool) -> Result<()> {
         graph.converge(&["control", "left", "right"], &work).await?;
         let all = 0..work.count();
         for label in ["control", "left", "right"] {
-            expect_windows(&layout, label, &work, std::slice::from_ref(&all)).await?;
+            expect_windows(&graph, &layout, label, &work, std::slice::from_ref(&all)).await?;
             anyhow::ensure!(graph.reset_generation(label)? == 0, "{label} was reset");
         }
         same_dump_thread(&layout.container, &source).await?;
@@ -1100,6 +1180,7 @@ async fn history_gone(dynamic: bool) -> Result<()> {
         work.commit(&container, "k3").await?;
         graph.converge(&["control", "auto"], &work).await?;
         expect_windows(
+            &graph,
             &layout,
             "control",
             &work,
@@ -1156,6 +1237,7 @@ async fn position_catch_up(dynamic: bool) -> Result<()> {
         graph.converge(&["control", "left"], &work).await?;
         for label in ["control", "left"] {
             expect_windows(
+                &graph,
                 &layout,
                 label,
                 &work,
@@ -1328,10 +1410,14 @@ async fn mysql_subscribers_crash_child() -> Result<()> {
     let Some(case) = std::env::var_os(CRASH_CASE) else {
         return Ok(());
     };
-    crash_child(serde_json::from_str(
-        case.to_str().context("case encoding")?,
-    )?)
-    .await
+    let failed = match serde_json::from_str(case.to_str().context("case encoding")?) {
+        Ok(layout) => crash_child(layout).await,
+        Err(error) => Err(error.into()),
+    };
+    // A failed child reports and exits too: ending the test would drop the
+    // runtime, which waits for the workers of a graph never shut down.
+    eprintln!("the crash child failed: {failed:?}");
+    crash_exit(1)
 }
 
 #[tokio::test(flavor = "current_thread")]
