@@ -173,7 +173,9 @@ impl std::fmt::Display for PausedClose {
 
 impl std::error::Error for PausedClose {}
 
-pub struct MySqlSource {
+/// The binlog change-capture engine a MySQL source wraps: it owns the
+/// replication connection and emits the binary log's changes as envelopes.
+pub struct MySqlBinlogCapture {
     descriptor: ComponentDescriptor,
     stream: StreamId,
     config: MySqlConfig,
@@ -197,7 +199,7 @@ pub struct MySqlSource {
     parked: bool,
 }
 
-impl MySqlSource {
+impl MySqlBinlogCapture {
     pub fn with_positional_metadata(mut self) -> Result<Self> {
         anyhow::ensure!(
             !self.cleanup_required
@@ -365,7 +367,7 @@ impl MySqlSource {
     }
 }
 
-impl Drop for MySqlSource {
+impl Drop for MySqlBinlogCapture {
     fn drop(&mut self) {
         self.schema.retire();
         self.shutdown.stop(Shutdown::Abort);
@@ -385,7 +387,7 @@ mod stop_tests {
     /// joins it.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_stop_past_its_deadline_keeps_the_worker_and_is_retryable() -> Result<()> {
-        let mut source = MySqlSource::new(
+        let mut source = MySqlBinlogCapture::new(
             ComponentId::try_new("7a4cd0f1-5c2e-4b7d-8e9f-0a1b2c3d4e5f")?,
             StreamId::try_new("items/out")?,
             super::super::tests::config(3306, MySqlOutput::Changes),

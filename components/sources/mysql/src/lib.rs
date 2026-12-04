@@ -40,7 +40,7 @@ mod tests;
 
 use anyhow::{Context, Result};
 use config::{Mode, MySqlSourceConfig};
-use drasi_mysql_common::capture::MySqlSource;
+use drasi_mysql_common::capture::MySqlBinlogCapture;
 use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec, StreamId};
 use drasi_plugin_sdk::{
     contracts::ComponentDescription, lifecycle::Assessment, wire::CreateRequest,
@@ -51,7 +51,7 @@ use drasi_plugin_sdk::{
 };
 use std::sync::Arc;
 
-pub use component::MySqlComponent;
+pub use component::MySqlSource;
 pub use drasi_mysql_common::capture::{
     MySqlOutput, MySqlProgress, MySqlRetention, MySqlSourceSettings, ServerVerification, StartFrom,
     TlsMode,
@@ -102,7 +102,7 @@ drasi_plugin_sdk::export_plugin!(plugin());
 
 fn metadata(mode: Mode) -> FactoryMetadata {
     FactoryMetadata::source(mode.implementation(), &config::definition(mode))
-        .with_ports(MySqlSource::ports(mode.output()))
+        .with_ports(MySqlBinlogCapture::ports(mode.output()))
         .with_capabilities(Capabilities {
             management: true,
             update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
@@ -164,8 +164,8 @@ pub fn progress(mode: Mode) -> MySqlProgress {
     }
 }
 
-fn component(config: MySqlSourceConfig, source: MySqlSource) -> CreatedComponent {
-    Component::Source(Box::new(MySqlComponent {
+fn component(config: MySqlSourceConfig, source: MySqlBinlogCapture) -> CreatedComponent {
+    Component::Source(Box::new(MySqlSource {
         config,
         source,
         activation: None,
@@ -177,7 +177,7 @@ fn component(config: MySqlSourceConfig, source: MySqlSource) -> CreatedComponent
 /// `positional-changes`).
 fn create_untracked(mode: Mode, request: &CreateRequest) -> Result<CreatedComponent> {
     let config = parse(mode, request)?;
-    let mut source = MySqlSource::new(
+    let mut source = MySqlBinlogCapture::new(
         request.id.clone(),
         StreamId::try_new(config.stream.clone())?,
         config.engine_config(&request.id)?,
@@ -292,9 +292,9 @@ fn create_transactions(
     let stream = StreamId::try_new(config.stream.clone())?;
     let engine = config.engine_config(&request.id)?;
     let source = if config.settings.start_from == StartFrom::Snapshot {
-        MySqlSource::with_published_bootstrap(request.id.clone(), stream, engine, reader)?
+        MySqlBinlogCapture::with_published_bootstrap(request.id.clone(), stream, engine, reader)?
     } else {
-        MySqlSource::new(request.id.clone(), stream, engine, Some(reader))?
+        MySqlBinlogCapture::new(request.id.clone(), stream, engine, Some(reader))?
     };
     Ok(component(config, source))
 }

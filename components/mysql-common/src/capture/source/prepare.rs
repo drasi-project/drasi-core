@@ -6,7 +6,7 @@
 
 use super::*;
 
-impl MySqlSource {
+impl MySqlBinlogCapture {
     pub(super) async fn prepare(
         &self,
         snapshot: Option<Arc<SourceProgressSnapshot>>,

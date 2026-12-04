@@ -5,7 +5,7 @@
 
 use super::*;
 
-impl MySqlSource {
+impl MySqlBinlogCapture {
     pub fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -322,7 +322,7 @@ impl MySqlSource {
     }
 }
 
-impl MySqlSource {
+impl MySqlBinlogCapture {
     pub fn schema_reader(&self) -> Arc<dyn drasi_contracts::SourceSchemaReader> {
         self.schema.reader()
     }

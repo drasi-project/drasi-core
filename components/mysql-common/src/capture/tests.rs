@@ -163,7 +163,7 @@ fn descriptions_declare_the_progress_durability_each_binding_requires() -> Resul
         ResourceCapabilities,
     };
     let id = drasi_contracts::ComponentId::try_new("8c950040-bfe1-5104-b7f0-744bb1e73e84")?;
-    let descriptor = MySqlSource::describe(id, MySqlOutput::Transactions)?;
+    let descriptor = MySqlBinlogCapture::describe(id, MySqlOutput::Transactions)?;
     let out = PortId::try_new("out")?;
     for (progress, persistence, dependency) in [
         (MySqlProgress::None, ProgressPersistence::Volatile, None),

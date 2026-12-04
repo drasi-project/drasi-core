@@ -17,14 +17,14 @@
 //! position, only that subscriber resets or fails.
 
 use crate::{
-    component::MySqlComponent,
+    component::MySqlSource,
     config::{Mode, MySqlSourceConfig},
 };
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 
 use drasi_mysql_common::capture::{
-    coordination, ActivationCredentials, MySqlCatchUp, MySqlSnapshot, MySqlSource, StartFrom,
+    coordination, ActivationCredentials, MySqlBinlogCapture, MySqlCatchUp, MySqlSnapshot, StartFrom,
 };
 use drasi_plugin_sdk::contracts::{
     BootstrapCoordination, BootstrapLabels, BootstrapPreparation, BootstrapProtocol,
@@ -144,11 +144,11 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             "MySQL live progress does not match the coordinator owner"
         );
         let source = if self.config.settings.start_from == StartFrom::Snapshot {
-            MySqlSource::with_published_bootstrap(id.clone(), stream, engine, reader)?
+            MySqlBinlogCapture::with_published_bootstrap(id.clone(), stream, engine, reader)?
         } else {
-            MySqlSource::new(id.clone(), stream, engine, Some(reader))?
+            MySqlBinlogCapture::new(id.clone(), stream, engine, Some(reader))?
         };
-        Ok(Component::Source(Box::new(MySqlComponent {
+        Ok(Component::Source(Box::new(MySqlSource {
             config: self.config.clone(),
             source,
             activation: Some(self.activation.clone()),

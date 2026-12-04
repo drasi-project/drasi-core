@@ -154,7 +154,7 @@ fn factory_metadata_constructs_without_database_io() -> Result<()> {
         );
         assert_eq!(metadata.role, ComponentRole::Source);
         assert_eq!(metadata.completion, None);
-        assert_eq!(metadata.ports, MySqlSource::ports(output));
+        assert_eq!(metadata.ports, MySqlBinlogCapture::ports(output));
         assert_eq!(metadata.ports.len(), 1);
         assert_eq!(metadata.ports[0].id().as_str(), "out");
         assert_eq!(metadata.ports[0].direction(), PortDirection::Output);
@@ -184,7 +184,7 @@ fn factory_metadata_constructs_without_database_io() -> Result<()> {
         let details = factory.configuration().details();
         details.validate_schema(&metadata.configuration)?;
         let id = ComponentId::generate();
-        let descriptor = MySqlSource::describe(id.clone(), output)?;
+        let descriptor = MySqlBinlogCapture::describe(id.clone(), output)?;
         assert_eq!(descriptor.id(), &id);
         assert_eq!(descriptor.ports(), metadata.ports.as_slice());
     }
@@ -244,7 +244,7 @@ fn every_factory_declares_its_progress_durability() -> Result<()> {
     for (factory, extra, output, progress, dependency) in cases {
         let name = factory.metadata().implementation.name;
         let request = request(factory, unreachable(extra))?;
-        let descriptor = MySqlSource::describe(request.id.clone(), output)?;
+        let descriptor = MySqlBinlogCapture::describe(request.id.clone(), output)?;
         let declared = factory.describe(&drasi_plugin_sdk::wire::DescribeRequest {
             request,
             descriptor: descriptor.clone(),

@@ -9,7 +9,7 @@ use crate::management;
 use anyhow::Result;
 use async_trait::async_trait;
 use drasi_mysql_common::capture::source::Activation;
-use drasi_mysql_common::capture::MySqlSource;
+use drasi_mysql_common::capture::MySqlBinlogCapture;
 use drasi_plugin_sdk::contracts::sync::RwLockExt;
 use drasi_plugin_sdk::contracts::{
     ComponentDescriptor, ComponentId, OutputEnvelope, SourceProgressKey, SourceProgressView,
@@ -26,9 +26,9 @@ use std::sync::Arc;
 
 /// A MySQL binlog source of any of the four factories: the shared
 /// replication engine with its configuration, lifecycle and management.
-pub struct MySqlComponent {
+pub struct MySqlSource {
     pub(crate) config: MySqlSourceConfig,
-    pub(crate) source: MySqlSource,
+    pub(crate) source: MySqlBinlogCapture,
     /// The activation credentials shared with paired bootstrap providers,
     /// when the bootstrap coordinator constructed this source.
     pub(crate) activation: Option<drasi_mysql_common::capture::ActivationCredentials>,
@@ -41,7 +41,7 @@ fn refused(reason: impl std::fmt::Display) -> ApplyError {
     }
 }
 
-impl MySqlComponent {
+impl MySqlSource {
     /// Returns whether the host's progress shows no committed cursor for this source.
     fn uncommitted(&self) -> bool {
         let Some(progress) = self.source.recovery_reader() else {
@@ -61,7 +61,7 @@ impl MySqlComponent {
 }
 
 #[async_trait]
-impl PluginComponent for MySqlComponent {
+impl PluginComponent for MySqlSource {
     fn descriptor(&self) -> &ComponentDescriptor {
         self.source.descriptor()
     }
@@ -131,7 +131,7 @@ impl PluginComponent for MySqlComponent {
 }
 
 #[async_trait]
-impl PluginManagement for MySqlComponent {
+impl PluginManagement for MySqlSource {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         self.live_assessment(request)
     }
@@ -187,7 +187,7 @@ impl PluginManagement for MySqlComponent {
 }
 
 #[async_trait]
-impl PluginSource for MySqlComponent {
+impl PluginSource for MySqlSource {
     fn source_schema_reader(
         &self,
     ) -> Option<Arc<dyn drasi_plugin_sdk::contracts::SourceSchemaReader>> {

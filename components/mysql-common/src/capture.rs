@@ -32,7 +32,7 @@ pub use connection::MySqlServerError;
 pub use drasi_network_common::client_tls::{ServerVerification, TlsMode};
 pub use settings::{MySqlSourceSettings, StartFrom};
 pub use snapshot::MySqlSnapshot;
-pub use source::{MySqlCatchUp, MySqlSource};
+pub use source::{MySqlBinlogCapture, MySqlCatchUp};
 
 /// Where a source's replay progress is bound and whether it must survive a
 /// process restart, which decides its declared description.
