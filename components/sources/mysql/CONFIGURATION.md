@@ -79,7 +79,7 @@ fails when it returns.
 | `maxTransactionBytes` | integer | `67108864` | ≥ 1 | | restart (grow only) |
 | `maxTransactionDurationMs` | integer | `300000` | ≥ 1 | | restart |
 | `maxProtocolBytes` | integer | `16777216` | ≥ 256; also bounds the pause buffer | | restart |
-| `ioTimeoutMs` | integer | `30000` | ≥ 1 | | restart |
+| `ioTimeoutMs` | integer | `30000` | ≥ 1. Deadline for connection setup (connect, TLS, authentication and replication registration) and for every read: each catalog query and each packet exchange. | | restart |
 | `reconnectBudgetMs` | integer | `300000` | 0..86400000; 0 disables | | in place |
 
 ### TLS

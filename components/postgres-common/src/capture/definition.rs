@@ -46,7 +46,7 @@ pub fn options() -> Vec<Field> {
         integer("maxTransactionBytes", "Largest encoded size of one whole transaction, in bytes, with the same behaviour as maxTransactionChanges (row outputs stream larger commits).", DEFAULT_MAX_TRANSACTION_BYTES as u64, 1),
         integer("maxTransactionDurationMs", "Deadline for assembling and publishing one whole transaction (row outputs: for buffering one).", DEFAULT_MAX_TRANSACTION_DURATION_MS, 1),
         integer("maxProtocolBytes", "Largest PostgreSQL protocol message or catalog result accepted, in bytes.", DEFAULT_MAX_PROTOCOL_BYTES as u64, 64),
-        integer("ioTimeoutMs", "Deadline for connecting, catalog queries, feedback writes and each start.", DEFAULT_IO_TIMEOUT_MS, 1),
+        integer("ioTimeoutMs", "Deadline for connection setup (connect, TLS, authentication, slot and catalog checks) and for every read: each catalog query, each server message once it starts arriving, and each feedback write. Also bounds each start, with the host's start deadline.", DEFAULT_IO_TIMEOUT_MS, 1),
         integer("feedbackIntervalMs", "Interval between standby status messages. Keep it below the server's wal_sender_timeout (60 s by default); paused sources rely on it to stay connected.", DEFAULT_FEEDBACK_INTERVAL_MS, 1),
         Field::new("reconnectBudgetMs", ValueType::Integer, false, "Total time to keep reconnecting, with jittered exponential backoff, after a transport failure. 0 disables reconnection.")
             .default(DEFAULT_RECONNECT_BUDGET_MS)

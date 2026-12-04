@@ -56,7 +56,7 @@ pub fn options() -> Vec<Field> {
         integer("maxTransactionBytes", "Largest encoded size of one source transaction, in bytes.", DEFAULT_MAX_TRANSACTION_BYTES as u64, 1),
         integer("maxTransactionDurationMs", "Deadline for assembling and publishing one source transaction.", DEFAULT_MAX_TRANSACTION_DURATION_MS, 1),
         integer("maxProtocolBytes", "Largest MySQL packet, binlog event or catalog result accepted, in bytes. Also bounds the pause buffer.", DEFAULT_MAX_PROTOCOL_BYTES as u64, 256),
-        integer("ioTimeoutMs", "Deadline for connecting, catalog queries and each packet exchange; also bounds connection setup during start.", DEFAULT_IO_TIMEOUT_MS, 1),
+        integer("ioTimeoutMs", "Deadline for connection setup (connect, TLS, authentication and replication registration) and for every read: each catalog query and each packet exchange.", DEFAULT_IO_TIMEOUT_MS, 1),
         Field::new("reconnectBudgetMs", ValueType::Integer, false, "Total time to keep reconnecting, with jittered exponential backoff, after a transport failure. 0 disables reconnection.")
             .default(DEFAULT_RECONNECT_BUDGET_MS)
             .minimum(0)
