@@ -354,11 +354,7 @@ pub fn labels_select(labels: Option<&BootstrapLabels>, label: &str) -> bool {
 }
 
 fn validate_state(state: Option<&Bytes>) -> anyhow::Result<()> {
-    anyhow::ensure!(
-        state.is_none_or(|state| !state.is_empty() && state.len() <= MAX_BOOTSTRAP_STATE_BYTES),
-        "bootstrap session state must contain 1..={MAX_BOOTSTRAP_STATE_BYTES} bytes"
-    );
-    Ok(())
+    state.map_or(Ok(()), |state| super::validate_bootstrap_state(state))
 }
 
 /// One event of a bootstrap session reply.

@@ -622,12 +622,9 @@ unsafe extern "C" fn query_event(context: *mut c_void, bytes: abi::BorrowedBytes
 }
 
 unsafe fn state<'a>(context: *mut c_void) -> std::result::Result<&'a BindingState, Failure> {
-    if context.is_null() {
-        return Err(Failure::protocol("null telemetry binding"));
-    }
-    // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps it
-    // alive until the release callback, and null is refused.
-    Ok(unsafe { &*context.cast::<BindingState>() })
+    // SAFETY: callers pass the context of this side's table, which the ABI keeps alive
+    // until the release callback; null is refused.
+    unsafe { transport::context_ref(context, "telemetry binding") }
 }
 unsafe extern "C" fn retain(context: *mut c_void) {
     transport::drop_boundary(|| {

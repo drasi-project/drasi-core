@@ -405,8 +405,8 @@ impl ProcessingBinding {
         Processing {
             header: abi::Header::new::<Processing>(),
             context: Arc::as_ptr(&self.state).cast_mut().cast(),
-            retain: Some(retain),
-            release: Some(release),
+            retain: Some(transport::retain_arc::<State>),
+            release: Some(transport::release_arc::<State>),
             run: Some(run),
         }
     }

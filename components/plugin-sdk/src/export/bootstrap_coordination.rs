@@ -475,8 +475,8 @@ pub(super) unsafe fn source_lease(
 
 static VTABLE: BootstrapCoordinatorVtable = BootstrapCoordinatorVtable {
     header: Header::new::<BootstrapCoordinatorVtable>(),
-    retain: Some(retain),
-    release: Some(release),
+    retain: Some(transport::retain_arc::<Coordinator>),
+    release: Some(transport::release_arc::<Coordinator>),
     describe: Some(describe),
     open: Some(open),
     stop: Some(stop),
@@ -484,22 +484,9 @@ static VTABLE: BootstrapCoordinatorVtable = BootstrapCoordinatorVtable {
 
 unsafe fn clone_owner(raw: *mut c_void) -> Result<Arc<Coordinator>, Failure> {
     crate::bootstrap::coordination::require_context(raw)?;
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    unsafe {
-        Arc::increment_strong_count(raw.cast::<Coordinator>());
-        Ok(Arc::from_raw(raw.cast::<Coordinator>()))
-    }
-}
-unsafe extern "C" fn retain(raw: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    transport::drop_boundary(|| unsafe { Arc::increment_strong_count(raw.cast::<Coordinator>()) });
-}
-unsafe extern "C" fn release(raw: *mut c_void) {
-    // SAFETY: the pointer came from `Arc::into_raw` on this side, and the ABI releases it
-    // exactly once.
-    transport::drop_boundary(|| unsafe { drop(Arc::from_raw(raw.cast::<Coordinator>())) });
+    // SAFETY: the context is the `Arc` this side leaked when it handed out the table, alive
+    // until its release.
+    Ok(unsafe { transport::clone_arc(raw) })
 }
 unsafe extern "C" fn describe(raw: *mut c_void) -> Reply {
     transport::reply_boundary(|| {

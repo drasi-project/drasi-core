@@ -57,16 +57,6 @@ impl Drop for Work {
     }
 }
 
-pub(super) unsafe extern "C" fn retain(context: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    transport::drop_boundary(|| unsafe { Arc::increment_strong_count(context.cast::<State>()) });
-}
-pub(super) unsafe extern "C" fn release(context: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    transport::drop_boundary(|| unsafe { Arc::decrement_strong_count(context.cast::<State>()) });
-}
 pub(super) unsafe extern "C" fn run(
     context: *mut c_void,
     work: *const ProcessingWork,
@@ -147,12 +137,9 @@ pub(super) unsafe extern "C" fn run(
             live.outstanding += 1;
             (owner, live.cancel.clone(), runtime)
         };
-        // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the
-        // ABI pairs every retain with one release.
-        unsafe { Arc::increment_strong_count(context.cast::<State>()) };
-        // SAFETY: the pointer came from `Arc::into_raw` on this side, and the ABI releases it
-        // exactly once.
-        let guard = OperationGuard(unsafe { Arc::from_raw(context.cast::<State>()) });
+        // SAFETY: the context is the `Arc` this side handed out with the table, alive until
+        // its release; the clone owns a counted reference of its own.
+        let guard = OperationGuard(unsafe { transport::clone_arc::<State>(context) });
         let progress_call = state.progress_call().map_err(Failure::from)?;
         // SAFETY: the callback table was validated when it was bound and its context stays
         // retained until release; the call follows the callback's ABI contract.

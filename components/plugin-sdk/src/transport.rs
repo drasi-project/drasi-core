@@ -177,6 +177,65 @@ impl From<anyhow::Error> for Failure {
 pub fn drop_boundary(action: impl FnOnce()) {
     let _ = catch_unwind(AssertUnwindSafe(action));
 }
+
+/// The ABI `retain` callback of a table whose context is the value of an
+/// `Arc<T>` this side handed out with the table ([`Arc::into_raw`], or
+/// [`Arc::as_ptr`] of an `Arc` that outlives the borrowed table).
+///
+/// # Safety
+///
+/// `context` must be such a pointer, with its `Arc` still alive: the ABI pairs
+/// every retain with one release, so the other side never retains a released
+/// context.
+pub unsafe extern "C" fn retain_arc<T>(context: *mut c_void) {
+    // SAFETY: per this function's contract, the context is the value of a live
+    // `Arc<T>` this side handed out with the table.
+    drop_boundary(|| unsafe { Arc::increment_strong_count(context.cast::<T>()) });
+}
+
+/// The ABI `release` callback paired with [`retain_arc`].
+///
+/// # Safety
+///
+/// As for [`retain_arc`]; each release consumes one reference counted for the
+/// other side: the one a leaked table was handed out with, or one retain.
+pub unsafe extern "C" fn release_arc<T>(context: *mut c_void) {
+    // SAFETY: per this function's contract, the context is the value of a live
+    // `Arc<T>`, and this release consumes one of its counted references.
+    drop_boundary(|| unsafe { Arc::decrement_strong_count(context.cast::<T>()) });
+}
+
+/// Borrows the `T` behind a table context handed to an ABI callback; a null
+/// context is a protocol failure naming `what`.
+///
+/// # Safety
+///
+/// `context` must be null or an `Arc<T>` this side handed out with its table;
+/// the ABI keeps it alive until the release callback, which cannot run while
+/// the callback borrowing it is still running.
+pub unsafe fn context_ref<'a, T>(context: *mut c_void, what: &str) -> Result<&'a T, Failure> {
+    if context.is_null() {
+        return Err(Failure::protocol(format!("null {what}")));
+    }
+    // SAFETY: per this function's contract the pointer is the state this side
+    // handed out with its table, alive for the callback, and null is refused.
+    Ok(unsafe { &*context.cast::<T>() })
+}
+
+/// Takes a counted reference to the `Arc<T>` behind a table context, for work
+/// that outlives the callback.
+///
+/// # Safety
+///
+/// As for [`retain_arc`].
+pub unsafe fn clone_arc<T>(context: *mut c_void) -> Arc<T> {
+    // SAFETY: per this function's contract, the context is the value of a live
+    // `Arc<T>`; the count taken here is owned by the returned `Arc`.
+    unsafe {
+        Arc::increment_strong_count(context.cast::<T>());
+        Arc::from_raw(context.cast::<T>())
+    }
+}
 /// Runs an ABI callback and returns its result as a [`Status`]; a panic
 /// becomes a `PANICKED` status.
 pub fn status_boundary(action: impl FnOnce() -> Result<(), Failure>) -> Status {
@@ -854,21 +913,11 @@ impl WakeContext {
         abi::Wake {
             header: Header::new::<abi::Wake>(),
             context: Arc::as_ptr(this).cast_mut().cast(),
-            retain: Some(retain_wake),
-            release: Some(release_wake),
+            retain: Some(retain_arc::<WakeContext>),
+            release: Some(release_arc::<WakeContext>),
             wake: Some(wake_host),
         }
     }
-}
-unsafe extern "C" fn retain_wake(context: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    drop_boundary(|| unsafe { Arc::increment_strong_count(context.cast::<WakeContext>()) });
-}
-unsafe extern "C" fn release_wake(context: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    drop_boundary(|| unsafe { Arc::decrement_strong_count(context.cast::<WakeContext>()) });
 }
 unsafe extern "C" fn wake_host(context: *mut c_void) {
     drop_boundary(|| {

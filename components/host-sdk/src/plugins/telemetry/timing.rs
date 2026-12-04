@@ -3,6 +3,7 @@
 
 use drasi_lib::observability::*;
 use drasi_plugin_abi::{self as abi, telemetry::*};
+use drasi_plugin_sdk::__host::transport;
 use std::{ffi::c_void, sync::Arc};
 
 #[derive(Debug)]
@@ -30,8 +31,8 @@ impl HostBridge {
         HostTiming {
             header: abi::Header::new::<HostTiming>(),
             context: Arc::as_ptr(self).cast_mut().cast(),
-            retain_context: Some(retain),
-            release_context: Some(release),
+            retain_context: Some(transport::retain_arc::<HostBridge>),
+            release_context: Some(transport::release_arc::<HostBridge>),
             acquire: Some(acquire),
             release: Some(release_token),
         }
@@ -53,16 +54,6 @@ impl HostBridge {
     }
 }
 
-unsafe extern "C" fn retain(context: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    unsafe { Arc::increment_strong_count(context.cast::<HostBridge>()) };
-}
-unsafe extern "C" fn release(context: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    unsafe { Arc::decrement_strong_count(context.cast::<HostBridge>()) };
-}
 fn token(token: TimingToken) -> HandledBranchToken {
     HandledBranchToken {
         owner: token.owner,

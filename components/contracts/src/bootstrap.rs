@@ -12,6 +12,16 @@ use futures_core::Stream;
 use std::pin::Pin;
 /// The largest bootstrap state a provider keeps, in bytes.
 pub const MAX_BOOTSTRAP_STATE_BYTES: usize = 65536;
+
+/// Checks that bootstrap state is nonempty and at most
+/// [`MAX_BOOTSTRAP_STATE_BYTES`] bytes.
+pub fn validate_bootstrap_state(state: &[u8]) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !state.is_empty() && state.len() <= MAX_BOOTSTRAP_STATE_BYTES,
+        "bootstrap state must contain 1..={MAX_BOOTSTRAP_STATE_BYTES} bytes"
+    );
+    Ok(())
+}
 /// The checkpoint key under which a query keeps its provider's bootstrap
 /// state.
 pub const BOOTSTRAP_STATE_CHECKPOINT: &str = "\0computation:query-bootstrap-state:v1";

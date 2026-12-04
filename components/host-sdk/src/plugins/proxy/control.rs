@@ -46,8 +46,8 @@ pub(crate) fn bind(component: &RemoteComponent, control: ComponentControl) {
     let table = abi::Control {
         header: abi::Header::new::<abi::Control>(),
         context: Arc::as_ptr(&context).cast_mut().cast(),
-        retain: Some(retain),
-        release: Some(release),
+        retain: Some(transport::retain_arc::<Context>),
+        release: Some(transport::release_arc::<Context>),
         send: Some(send),
     };
     let result = component.bind(&table);
@@ -58,16 +58,6 @@ pub(crate) fn bind(component: &RemoteComponent, control: ComponentControl) {
         context.active.store(false, Ordering::Release);
     }
     binding.context = Some(context);
-}
-unsafe extern "C" fn retain(context: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    transport::drop_boundary(|| unsafe { Arc::increment_strong_count(context.cast::<Context>()) });
-}
-unsafe extern "C" fn release(context: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    transport::drop_boundary(|| unsafe { Arc::decrement_strong_count(context.cast::<Context>()) });
 }
 unsafe extern "C" fn send(context: *mut c_void, input: abi::BorrowedBytes) -> abi::Status {
     transport::status_boundary(|| {

@@ -51,8 +51,8 @@ impl ProgressBinding {
         SourceProgress {
             header: abi::Header::new::<SourceProgress>(),
             context: Arc::as_ptr(&self.0) as *mut c_void,
-            retain: Some(retain),
-            release: Some(release),
+            retain: Some(transport::retain_arc::<State>),
+            release: Some(transport::release_arc::<State>),
             describe: Some(describe),
             snapshot: Some(snapshot),
             subscribe: Some(subscribe),
@@ -67,24 +67,11 @@ impl Drop for ProgressBinding {
 }
 
 unsafe fn state<'a>(context: *mut c_void) -> Result<&'a State, Failure> {
-    if context.is_null() {
-        return Err(Failure::protocol("null source progress context"));
-    }
-    // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps it
-    // alive until the release callback, and null is refused.
-    Ok(unsafe { &*context.cast::<State>() })
+    // SAFETY: callers pass the context of this side's table, which the ABI keeps alive
+    // until the release callback; null is refused.
+    unsafe { transport::context_ref(context, "source progress context") }
 }
 
-unsafe extern "C" fn retain(context: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    transport::drop_boundary(|| unsafe { Arc::increment_strong_count(context.cast::<State>()) });
-}
-unsafe extern "C" fn release(context: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    transport::drop_boundary(|| unsafe { Arc::decrement_strong_count(context.cast::<State>()) });
-}
 unsafe extern "C" fn describe(context: *mut c_void) -> abi::Reply {
     transport::reply_boundary(|| {
         // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps
@@ -135,13 +122,10 @@ unsafe extern "C" fn subscribe(
                 (count < MAX_SUBSCRIPTIONS).then_some(count + 1)
             })
             .map_err(|_| Failure::new(abi::status::BUSY, "source progress subscription limit"))?;
-        // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the
-        // ABI pairs every retain with one release.
-        unsafe { Arc::increment_strong_count(context.cast::<State>()) };
         let subscription = Arc::new(Subscription {
-            // SAFETY: the pointer came from `Arc::into_raw` on this side, and the ABI releases
-            // it exactly once.
-            state: unsafe { Arc::from_raw(context.cast::<State>()) },
+            // SAFETY: the context is the `Arc` this side handed out with the table, alive until
+            // its release; the clone owns a counted reference of its own.
+            state: unsafe { transport::clone_arc::<State>(context) },
             receiver: Mutex::new(owner.subscribe()),
             waiting: AtomicBool::new(false),
         });
@@ -153,7 +137,7 @@ unsafe extern "C" fn subscribe(
                 ProgressSubscription {
                     header: abi::Header::new::<ProgressSubscription>(),
                     context: Arc::into_raw(subscription) as *mut c_void,
-                    release: Some(release_subscription),
+                    release: Some(transport::release_arc::<Subscription>),
                     snapshot: Some(subscription_snapshot),
                     wait: Some(wait),
                 },
@@ -163,20 +147,9 @@ unsafe extern "C" fn subscribe(
 }
 
 unsafe fn subscription<'a>(context: *mut c_void) -> Result<&'a Subscription, Failure> {
-    if context.is_null() {
-        return Err(Failure::protocol("null progress subscription"));
-    }
-    // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps it
-    // alive until the release callback, and null is refused.
-    Ok(unsafe { &*context.cast::<Subscription>() })
-}
-
-unsafe extern "C" fn release_subscription(context: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    transport::drop_boundary(|| unsafe {
-        Arc::decrement_strong_count(context.cast::<Subscription>())
-    });
+    // SAFETY: callers pass the context of this side's table, which the ABI keeps alive
+    // until the release callback; null is refused.
+    unsafe { transport::context_ref(context, "progress subscription") }
 }
 
 unsafe extern "C" fn subscription_snapshot(context: *mut c_void) -> abi::Reply {
@@ -220,12 +193,9 @@ unsafe extern "C" fn wait(context: *mut c_void, out: *mut abi::OperationHandle) 
             .waiting
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| Failure::new(abi::status::BUSY, "progress wait already active"))?;
-        // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the
-        // ABI pairs every retain with one release.
-        unsafe { Arc::increment_strong_count(context.cast::<Subscription>()) };
-        // SAFETY: the pointer came from `Arc::into_raw` on this side, and the ABI releases it
-        // exactly once.
-        let guard = WaitGuard(unsafe { Arc::from_raw(context.cast::<Subscription>()) });
+        // SAFETY: the context is the `Arc` this side handed out with the table, alive until
+        // its release; the clone owns a counted reference of its own.
+        let guard = WaitGuard(unsafe { transport::clone_arc::<Subscription>(context) });
         let mut receiver = subscription
             .receiver
             .lock_checked("progress subscription")

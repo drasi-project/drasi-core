@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_contracts::sync::MutexExt;
-use drasi_contracts::{BootstrapState, BOOTSTRAP_STATE_CHECKPOINT, MAX_BOOTSTRAP_STATE_BYTES};
+use drasi_contracts::{BootstrapState, BOOTSTRAP_STATE_CHECKPOINT};
 use drasi_core::{graph::Transaction, interface::StorageDurability};
 use drasi_core_types::CheckpointKey;
 use std::sync::{Arc, Weak};
@@ -52,11 +52,7 @@ impl ProcessingBootstrapState {
     }
 
     fn validate(bytes: &Bytes) -> Result<()> {
-        anyhow::ensure!(
-            !bytes.is_empty() && bytes.len() <= MAX_BOOTSTRAP_STATE_BYTES,
-            "bootstrap state must contain 1..={MAX_BOOTSTRAP_STATE_BYTES} bytes"
-        );
-        Ok(())
+        drasi_contracts::validate_bootstrap_state(bytes)
     }
 }
 

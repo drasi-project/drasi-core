@@ -232,8 +232,8 @@ impl HostProcessing {
             let table = ProcessingWork {
                 header: abi::Header::new::<ProcessingWork>(),
                 context: Arc::as_ptr(&work).cast_mut().cast(),
-                retain: Some(retain::<F>),
-                release: Some(release::<F>),
+                retain: Some(transport::retain_arc::<Work<F>>),
+                release: Some(transport::release_arc::<Work<F>>),
                 begin: Some(begin::<F, Fut, T>),
             };
             let mut operation = abi::OperationHandle::null();
@@ -847,18 +847,6 @@ fn work_failure(error: anyhow::Error) -> Failure {
 struct Work<F> {
     work: Mutex<Option<F>>,
     scope: crate::query_telemetry::WorkScope,
-}
-
-unsafe extern "C" fn retain<F>(context: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    transport::drop_boundary(|| unsafe { Arc::increment_strong_count(context.cast::<Work<F>>()) });
-}
-
-unsafe extern "C" fn release<F>(context: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    transport::drop_boundary(|| unsafe { Arc::decrement_strong_count(context.cast::<Work<F>>()) });
 }
 
 unsafe extern "C" fn begin<F, Fut, T>(

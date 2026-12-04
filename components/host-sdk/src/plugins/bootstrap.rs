@@ -576,13 +576,13 @@ impl RequestHandler for StateRequests<'_> {
                 wire::decode::<()>(input)?;
                 let value = self.0.read().await?;
                 if let Some(value) = &value {
-                    wire::validate_state(value)?;
+                    drasi_contracts::validate_bootstrap_state(value)?;
                 }
                 wire::encode(&value.map(|bytes| StateBytes::from(bytes.to_vec())))
             }
             WRITE_STATE => {
                 let value: StateBytes = wire::decode(input)?;
-                wire::validate_state(&value)?;
+                drasi_contracts::validate_bootstrap_state(&value)?;
                 self.0.write(value.into_vec().into()).await?;
                 wire::encode(&())
             }
@@ -765,7 +765,7 @@ impl SubscriberBootstrapProvider for PluginBootstrapProxy {
             completed
                 .state
                 .as_ref()
-                .map_or(Ok(()), |state| wire::validate_state(state))
+                .map_or(Ok(()), |state| drasi_contracts::validate_bootstrap_state(state))
         }) {
             self.inner.cancel();
             return Err(error);

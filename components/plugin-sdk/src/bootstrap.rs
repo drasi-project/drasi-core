@@ -37,9 +37,10 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{
-    decode_bounded_messagepack, encode_bounded_messagepack, BinaryEnvelopeCodec,
-    BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark, ComponentId,
-    ImplementationIdentity, PluginIdentity, SourceProgressView, StreamId,
+    decode_bounded_messagepack, encode_bounded_messagepack, validate_bootstrap_state,
+    BinaryEnvelopeCodec, BootstrapPreparation, BootstrapSnapshot, BootstrapState,
+    BootstrapWatermark, ComponentId, ImplementationIdentity, PluginIdentity, SourceProgressView,
+    StreamId,
 };
 pub use drasi_contracts::{
     BootstrapCompletionKind, BootstrapLabels, BootstrapOutputDescription, BootstrapProtocol,
@@ -676,18 +677,6 @@ pub fn encode<T: Serialize>(value: &T) -> anyhow::Result<Vec<u8>> {
 pub fn decode<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> anyhow::Result<T> {
     Ok(decode_bounded_messagepack(bytes, MAX_CONTROL_BYTES)?)
 }
-/// Checks that bootstrap state is nonempty and within its byte bound.
-///
-/// # Errors
-///
-/// Returns an error otherwise.
-pub fn validate_state(bytes: &[u8]) -> anyhow::Result<()> {
-    anyhow::ensure!(
-        !bytes.is_empty() && bytes.len() <= MAX_STATE_BYTES,
-        "bootstrap state must contain 1..={MAX_STATE_BYTES} bytes"
-    );
-    Ok(())
-}
 
 /// The reply of PREPARE.
 #[derive(Serialize, Deserialize)]
@@ -786,10 +775,7 @@ impl TryFrom<Completed> for drasi_contracts::BootstrapCompletion {
     fn try_from(value: Completed) -> anyhow::Result<Self> {
         validate_watermarks(&value.watermarks)?;
         if let Some(state) = &value.state {
-            anyhow::ensure!(
-                !state.is_empty() && state.len() <= drasi_contracts::MAX_BOOTSTRAP_STATE_BYTES,
-                "bootstrap completion state exceeds its nonempty byte bound"
-            );
+            validate_bootstrap_state(state)?;
         }
         Ok(Self {
             watermarks: value.watermarks.into_iter().map(Into::into).collect(),
@@ -864,13 +850,13 @@ impl BootstrapState for RemoteState {
         let state: Option<serde_bytes::ByteBuf> = self.requests.call(READ_STATE, &()).await?;
         state
             .map(|bytes| {
-                validate_state(&bytes)?;
+                validate_bootstrap_state(&bytes)?;
                 Ok(bytes.into_vec().into())
             })
             .transpose()
     }
     async fn write(&self, state: Bytes) -> anyhow::Result<()> {
-        validate_state(&state)?;
+        validate_bootstrap_state(&state)?;
         self.requests
             .call(WRITE_STATE, &serde_bytes::Bytes::new(&state))
             .await
@@ -1062,7 +1048,7 @@ impl Instance {
                 };
                 validate_watermarks(&watermarks)?;
                 if let Some(state) = &state {
-                    validate_state(state)?;
+                    validate_bootstrap_state(state)?;
                 }
                 let response = encode(&Completed {
                     watermarks,
@@ -1149,12 +1135,9 @@ pub(crate) fn export_provider(
     }
 }
 unsafe fn instance<'a>(state: *mut c_void) -> Result<&'a Arc<Instance>, Failure> {
-    if state.is_null() {
-        return Err(Failure::protocol("null bootstrap handle"));
-    }
-    // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps it
-    // alive until the release callback, and null is refused.
-    Ok(unsafe { &*state.cast::<Arc<Instance>>() })
+    // SAFETY: callers pass the context of this side's table, which the ABI keeps alive
+    // until the release callback; null is refused.
+    unsafe { transport::context_ref(state, "bootstrap handle") }
 }
 static VTABLE: BootstrapVtable = BootstrapVtable {
     header: abi::Header::new::<BootstrapVtable>(),
@@ -1480,9 +1463,12 @@ mod tests {
 
     #[test]
     fn bootstrap_wire_bounds_and_distinct_checkpoint_namespaces() -> anyhow::Result<()> {
-        assert!(validate_state(&[]).is_err());
-        validate_state(&vec![255; MAX_STATE_BYTES])?;
-        assert!(validate_state(&vec![0; MAX_STATE_BYTES + 1]).is_err());
+        assert!(validate_bootstrap_state(&[]).is_err());
+        validate_bootstrap_state(&vec![255; drasi_contracts::MAX_BOOTSTRAP_STATE_BYTES])?;
+        assert!(
+            validate_bootstrap_state(&vec![0; drasi_contracts::MAX_BOOTSTRAP_STATE_BYTES + 1])
+                .is_err()
+        );
         let make = |source_id| Watermark {
             producer: None,
             stream: StreamId::try_new("same").unwrap(),

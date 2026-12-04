@@ -496,8 +496,8 @@ impl SourceBootstrapBinding {
         SourceBootstrap {
             header: abi::Header::new::<SourceBootstrap>(),
             context: Arc::as_ptr(&self.0) as *mut c_void,
-            retain: Some(retain),
-            release: Some(release),
+            retain: Some(transport::retain_arc::<QueryBinding>),
+            release: Some(transport::release_arc::<QueryBinding>),
             describe: Some(describe),
             open: Some(open),
         }
@@ -511,26 +511,9 @@ impl Drop for SourceBootstrapBinding {
 }
 
 unsafe fn binding<'a>(context: *mut c_void) -> Result<&'a QueryBinding, Failure> {
-    if context.is_null() {
-        return Err(Failure::protocol("null source bootstrap binding"));
-    }
-    // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps it
-    // alive until the release callback, and null is refused.
-    Ok(unsafe { &*context.cast::<QueryBinding>() })
-}
-unsafe extern "C" fn retain(context: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    transport::drop_boundary(|| unsafe {
-        Arc::increment_strong_count(context.cast::<QueryBinding>())
-    });
-}
-unsafe extern "C" fn release(context: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    transport::drop_boundary(|| unsafe {
-        Arc::decrement_strong_count(context.cast::<QueryBinding>())
-    });
+    // SAFETY: callers pass the context of this side's table, which the ABI keeps alive
+    // until the release callback; null is refused.
+    unsafe { transport::context_ref(context, "source bootstrap binding") }
 }
 unsafe extern "C" fn describe(context: *mut c_void) -> abi::Reply {
     transport::reply_boundary(|| {

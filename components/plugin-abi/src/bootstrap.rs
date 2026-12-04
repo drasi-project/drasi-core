@@ -21,8 +21,6 @@ use std::{ffi::c_void, ptr};
 
 /// The largest encoded bootstrap control payload, in bytes.
 pub const MAX_CONTROL_BYTES: usize = 1024 * 1024;
-/// The largest durable bootstrap state, in bytes.
-pub const MAX_STATE_BYTES: usize = 65_536;
 /// The most watermarks a snapshot or completion carries.
 pub const MAX_WATERMARKS: usize = 4096;
 /// Prepares the provider with its durable state and reports whether it is

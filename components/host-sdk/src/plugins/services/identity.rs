@@ -181,8 +181,8 @@ impl CredentialBinding {
         HostCredentials {
             header: abi::Header::new::<HostCredentials>(),
             context: Arc::as_ptr(&self.state) as *mut c_void,
-            retain: Some(retain),
-            release: Some(release),
+            retain: Some(transport::retain_arc::<State>),
+            release: Some(transport::release_arc::<State>),
             request: Some(request),
         }
     }
@@ -192,17 +192,6 @@ impl Drop for CredentialBinding {
     fn drop(&mut self) {
         self.deactivate();
     }
-}
-
-unsafe extern "C" fn retain(context: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    transport::drop_boundary(|| unsafe { Arc::increment_strong_count(context.cast::<State>()) });
-}
-unsafe extern "C" fn release(context: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    transport::drop_boundary(|| unsafe { Arc::decrement_strong_count(context.cast::<State>()) });
 }
 
 struct InFlight(Arc<State>);
@@ -221,12 +210,9 @@ unsafe extern "C" fn request(
         if context.is_null() || out.is_null() {
             return Err(Failure::protocol("invalid credential request"));
         }
-        // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the
-        // ABI pairs every retain with one release.
-        let state = unsafe {
-            Arc::increment_strong_count(context.cast::<State>());
-            Arc::from_raw(context.cast::<State>())
-        };
+        // SAFETY: the context is the `Arc` this side handed out with the table, alive until
+        // its release; the clone owns a counted reference of its own.
+        let state = unsafe { transport::clone_arc::<State>(context) };
         // SAFETY: the ABI keeps a borrowed buffer readable for the duration of this call;
         // `borrowed_bytes` enforces the size bound.
         let request = drasi_plugin_sdk::__host::identity::decode_request(unsafe {

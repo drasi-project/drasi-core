@@ -124,8 +124,8 @@ impl ExportedInputPositionPolicy {
         abi::position_policy::InputPositionPolicy {
             header: abi::Header::new::<abi::position_policy::InputPositionPolicy>(),
             context: Arc::as_ptr(&self.0) as *mut c_void,
-            retain: Some(retain),
-            release: Some(release),
+            retain: Some(transport::retain_arc::<State>),
+            release: Some(transport::release_arc::<State>),
             describe: Some(describe),
             is_after: Some(is_after),
         }
@@ -133,22 +133,9 @@ impl ExportedInputPositionPolicy {
 }
 
 unsafe fn state<'a>(context: *mut c_void) -> Result<&'a State, Failure> {
-    if context.is_null() {
-        return Err(Failure::protocol("null input position policy"));
-    }
-    // SAFETY: the pointer is the state this side handed out with its table; the ABI keeps it
-    // alive until the release callback, and null is refused.
-    Ok(unsafe { &*context.cast::<State>() })
-}
-unsafe extern "C" fn retain(context: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    transport::drop_boundary(|| unsafe { Arc::increment_strong_count(context.cast::<State>()) });
-}
-unsafe extern "C" fn release(context: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    transport::drop_boundary(|| unsafe { Arc::decrement_strong_count(context.cast::<State>()) });
+    // SAFETY: callers pass the context of this side's table, which the ABI keeps alive
+    // until the release callback; null is refused.
+    unsafe { transport::context_ref(context, "input position policy") }
 }
 unsafe extern "C" fn describe(context: *mut c_void) -> abi::Reply {
     transport::reply_boundary(|| {

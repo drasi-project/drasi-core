@@ -66,8 +66,8 @@ impl RequestScope {
         abi::Transaction {
             header: abi::Header::new::<abi::Transaction>(),
             context: Arc::as_ptr(&self.state).cast_mut().cast(),
-            retain: Some(retain),
-            release: Some(release),
+            retain: Some(transport::retain_arc::<State>),
+            release: Some(transport::release_arc::<State>),
             request: Some(request),
         }
     }
@@ -134,16 +134,6 @@ impl Drop for RequestGuard {
         self.state.outstanding.fetch_sub(1, Ordering::AcqRel);
     }
 }
-unsafe extern "C" fn retain(context: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    transport::drop_boundary(|| unsafe { Arc::increment_strong_count(context.cast::<State>()) });
-}
-unsafe extern "C" fn release(context: *mut c_void) {
-    // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the ABI
-    // pairs every retain with one release.
-    transport::drop_boundary(|| unsafe { Arc::decrement_strong_count(context.cast::<State>()) });
-}
 unsafe extern "C" fn request(
     context: *mut c_void,
     code: u32,
@@ -179,12 +169,9 @@ unsafe extern "C" fn request(
         let input = unsafe { transport::borrowed_bytes(input, state.limit) }
             .inspect_err(|_| state.failed.store(true, Ordering::Release))?
             .to_vec();
-        // SAFETY: the context is an `Arc` this side leaked when it handed out the table; the
-        // ABI pairs every retain with one release.
-        unsafe { Arc::increment_strong_count(context.cast::<State>()) };
-        // SAFETY: the pointer came from `Arc::into_raw` on this side, and the ABI releases it
-        // exactly once.
-        let owner = unsafe { Arc::from_raw(context.cast::<State>()) };
+        // SAFETY: the context is the `Arc` this side handed out with the table, alive until
+        // its release; the clone owns a counted reference of its own.
+        let owner = unsafe { transport::clone_arc::<State>(context) };
         state.outstanding.fetch_add(1, Ordering::AcqRel);
         let mut guard = RequestGuard {
             state: owner,
