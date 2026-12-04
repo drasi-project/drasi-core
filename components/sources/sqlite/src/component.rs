@@ -369,8 +369,7 @@ impl PluginComponent for SqliteSource {
         let stopped = self.runtime.stop(mode, ctx.deadline()).await?;
         if stopped.lost_volatile_transactions > 0 {
             log::warn!(
-                "SQLite source {} stopped with {} committed volatile transaction(s) undelivered",
-                self.descriptor.id(),
+                "SQLite source stopped with {} committed volatile transaction(s) undelivered",
                 stopped.lost_volatile_transactions
             );
         }

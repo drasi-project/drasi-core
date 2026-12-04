@@ -419,10 +419,9 @@ impl<K: PostgresKind> PostgresSource<K> {
         let (change_resume, resume, floor) =
             if viewed.is_some() && confirmed > floor && retained <= confirmed {
                 log::warn!(
-                    "PostgreSQL source {}: the slot confirmed {} beyond the port view's {}; \
+                    "PostgreSQL: the slot confirmed {} beyond the port view's {}; \
                      that history was released while every subscriber was stopped, and \
                      replication resumes there",
-                    self.descriptor.id(),
                     drasi_postgres_common::connection::format_lsn(confirmed),
                     drasi_postgres_common::connection::format_lsn(floor)
                 );

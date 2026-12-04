@@ -438,7 +438,7 @@ async fn next(
         if reader.reached()? {
             let handover = reader.handover(source, stream)?;
             log::info!(
-                "MySQL subscriber {} caught up with {source} from {} to {}: {} transactions",
+                "MySQL subscriber {} caught up from {} to {}: {} transactions",
                 reader.subscriber,
                 reader.after.sequence,
                 handover.sequence,

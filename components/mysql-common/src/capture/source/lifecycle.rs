@@ -131,10 +131,7 @@ impl MySqlSource {
             {
                 Ok(worker) => Ok(Some(worker)),
                 Err(error) if self.parks_on(&error) => {
-                    log::warn!(
-                        "MySQL source {} cannot resume from its port view: {error:#}",
-                        self.descriptor.id()
-                    );
+                    log::warn!("MySQL source cannot resume from its port view: {error:#}");
                     Ok(None)
                 }
                 Err(error) => Err(error),
@@ -154,9 +151,8 @@ impl MySqlSource {
                 // Its subscribers fail or reset on their own; the source
                 // streams once one of them has a retained boundary.
                 log::warn!(
-                    "MySQL source {} has no retained subscriber boundary; it starts and waits \
-                     for a subscriber's new snapshot",
-                    self.descriptor.id()
+                    "MySQL source has no retained subscriber boundary; it starts and waits \
+                     for a subscriber's new snapshot"
                 );
                 self.pause.resume();
                 self.parked = true;
@@ -202,10 +198,7 @@ impl MySqlSource {
                 {
                     Ok(worker) => {
                         self.parked = false;
-                        log::info!(
-                            "MySQL source {} resumes from a subscriber's new boundary",
-                            self.descriptor.id()
-                        );
+                        log::info!("MySQL source resumes from a subscriber's new boundary");
                         return self.launch(worker).await;
                     }
                     Err(error) if self.parks_on(&error) => {

@@ -213,9 +213,8 @@ impl Worker {
             return;
         }
         log::warn!(
-            "PostgreSQL source {}: every subscriber is stopped and the slot keeps more than {} bytes of WAL; \
+            "PostgreSQL: every subscriber is stopped and the slot keeps more than {} bytes of WAL; \
              releasing WAL before {}. A subscriber that returns behind it takes a new snapshot or fails",
-            self.transactions.source,
             self.config.stopped_history_limit_bytes,
             drasi_postgres_common::connection::format_lsn(target)
         );

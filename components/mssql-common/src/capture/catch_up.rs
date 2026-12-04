@@ -167,8 +167,7 @@ impl CatchUp {
                 ) =>
             {
                 log::warn!(
-                    "SQL Server source {} cannot catch up a subscriber of {}: {error:#}",
-                    self.source,
+                    "SQL Server source cannot catch up subscriber {}: {error:#}",
                     self.progress.component_id()
                 );
                 let _ =
@@ -207,10 +206,7 @@ impl DurableBootstrapProvider for CatchUp {
     async fn prepare(&self, _state: Option<&dyn BootstrapState>) -> Result<BootstrapPreparation> {
         self.stopped()?;
         let Some(after) = self.position()? else {
-            log::warn!(
-                "a subscriber of SQL Server source {} saved no CDC position to catch up from",
-                self.source
-            );
+            log::warn!("a subscriber saved no SQL Server CDC position to catch up from");
             return Ok(BootstrapPreparation::ResetRequired);
         };
         let opened = self.until_stopped(self.open(&after)).await?;

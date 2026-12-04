@@ -667,10 +667,9 @@ impl Journal {
         anyhow::ensure!(connection.execute("UPDATE __drasi_journal_state_v1 SET retired=?1,bytes=?2 WHERE singleton=1 AND retired=?3 AND bytes=?4",
             params![through, bytes, self.retired, self.bytes])? == 1, "SQLite retirement changed unexpectedly");
         log::warn!(
-            "SQLite source {}: every subscriber is stopped and the journal reached its limit; \
+            "SQLite: every subscriber is stopped and the journal reached its limit; \
              released transactions {} through {}. A subscriber that returns behind them takes a \
              new snapshot or fails",
-            self.source,
             self.retired + 1,
             through
         );
@@ -709,10 +708,7 @@ impl Journal {
                         "SQLite journal no longer retains the records after {position}"
                     ))
                 );
-                log::info!(
-                    "SQLite source {} re-reads its journal after {position}",
-                    self.source
-                );
+                log::info!("SQLite source re-reads its journal after {position}");
                 self.sent = position;
                 rewound = true;
             }
