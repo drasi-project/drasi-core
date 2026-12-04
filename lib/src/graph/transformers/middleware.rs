@@ -47,7 +47,7 @@ use crate::graph::{
 };
 
 /// The middleware transformer's kind.
-pub(in crate::graph) const LIB_MIDDLEWARE_TRANSFORMER: &str = "drasi.lib/middleware-transformer";
+pub const LIB_MIDDLEWARE_TRANSFORMER: &str = "drasi.lib/middleware-transformer";
 
 pub(in crate::graph) use drasi_query_common::validate_middleware_configs;
 

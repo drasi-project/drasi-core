@@ -917,7 +917,7 @@ fn shared_graph_with_pipes(
                         Ok(TransactionStepDefinition {
                             id: ComponentId::try_new(id)?,
                             implementation: ImplementationIdentity::try_new(
-                                "drasi.lib/middleware-transformer",
+                                drasi_lib::graph::LIB_MIDDLEWARE_TRANSFORMER,
                                 "1",
                             )?,
                             configuration_version: 1,

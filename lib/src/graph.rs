@@ -338,6 +338,7 @@ pub use recovery::{
 };
 pub use transformers::middleware::{
     MiddlewareTransformer, MiddlewareTransformerDefinition, MiddlewareTransformerFactory,
+    LIB_MIDDLEWARE_TRANSFORMER,
 };
 pub use transformers::middleware_recovery::{DurableMiddlewareOptions, MiddlewareRecoveryError};
 pub(crate) use transformers::time_merge::SourceTimeMergeFactory;
