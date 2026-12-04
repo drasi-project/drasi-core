@@ -77,7 +77,7 @@ impl Live {
             let value: MetadataValue<Ascii> = value
                 .expose()
                 .parse()
-                .map_err(|_| anyhow::anyhow!("secretMetadata entry {name} is invalid"))?;
+                .with_context(|| format!("secretMetadata entry {name} is invalid"))?;
             secret.insert(key, value);
         }
         Ok(Self {

@@ -373,8 +373,9 @@ impl GrpcReactionConfig {
                 !RESERVED_HEADERS.contains(&lower.as_str()),
                 "{lower} is supplied automatically and may not be configured"
             );
-            ascii_metadata(&lower, value.expose()).map_err(|_| {
-                anyhow::anyhow!("secretMetadata entry {lower} is not valid ASCII gRPC metadata")
+            // The parse errors name neither the name nor the value.
+            ascii_metadata(&lower, value.expose()).with_context(|| {
+                format!("secretMetadata entry {lower} is not valid ASCII gRPC metadata")
             })?;
             ensure!(
                 result.insert(lower, value.clone()).is_none(),
