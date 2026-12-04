@@ -30,7 +30,7 @@ drasi-core-types = { workspace = true }
 [lints]
 workspace = true
 
-# The generated gRPC code (`tonic::include_proto!`) refers to `tonic_prost`,
-# which cargo-machete cannot see.
+# The generated gRPC code, included from `OUT_DIR`, refers to `tonic` and
+# `tonic_prost`; cargo-machete reads only the sources and cannot see them.
 [package.metadata.cargo-machete]
-ignored = ["tonic-prost"]
+ignored = ["tonic", "tonic-prost"]

@@ -42,13 +42,12 @@ async-recursion = "1.0.4"
 ordered-float = "3.7.0"
 tracing = "0.1.37"
 prost = "0.14"
-chrono = "0.4"
 anyhow = "1.0"
 drasi-plugin-sdk = { workspace = true, features = ["indexes"] }
 drasi-contracts = { workspace = true }
 
 [dev-dependencies]
-drasi-query-ast.workspace = true
+chrono = "0.4"
 shared-tests = { path = "../../../shared-tests" }
 uuid = { version = "1", features = ["serde", "v4"] }
 redis = { version = "0.27", features = ["tokio-comp"] }

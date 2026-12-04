@@ -25,7 +25,6 @@ drasi-network-common = { workspace = true, features = ["grpc-reaction"] }
 drasi-grpc-common = { workspace = true, features = ["reaction"] }
 drasi-reaction-common = { workspace = true }
 anyhow = "1"
-log = "0.4"
 prost = "0.14"
 prost-types = "0.14"
 async-trait = "0.1"

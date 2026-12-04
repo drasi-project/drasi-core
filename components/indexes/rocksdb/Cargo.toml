@@ -44,13 +44,12 @@ tokio = { version = "1.29.1", features = ["rt", "sync", "time", "macros"] }
 ordered-float = "3.7.0"
 tracing = "0.1.37"
 prost = "0.14"
-chrono = "0.4"
 anyhow = "1.0"
 drasi-plugin-sdk = { workspace = true, features = ["indexes"] }
 drasi-contracts = { workspace = true }
 
 [dev-dependencies]
-drasi-query-ast.workspace = true
+chrono = "0.4"
 drasi-query-cypher.workspace = true
 shared-tests = { path = "../../../shared-tests" }
 uuid = { version = "1", features = ["serde", "v4"] }
