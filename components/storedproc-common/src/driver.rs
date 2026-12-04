@@ -584,12 +584,11 @@ impl<C: Connector> Delivery<C> {
         match settle(session, self.max_streams, position, &text).await {
             Ok(Outcome::Skipped) => {
                 self.release_busy();
-                log::warn!(
-                    "stored-procedure delivery skipped operation {} after a permanent failure: \
-                     {text}",
-                    position.delivery_id
-                );
-                Err(DeliveryFailure::skipped(error).into())
+                // The graph logs and counts the skip once.
+                Err(DeliveryFailure::skipped(
+                    error.context(format!("operation {}", position.delivery_id)),
+                )
+                .into())
             }
             Ok(outcome) => {
                 self.release_busy();
