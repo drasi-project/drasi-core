@@ -48,7 +48,7 @@ listed under [Closed entries](#closed-entries).
 
 | Work area | Entries |
 |---|---|
-| Known silent data loss (High) | [Re-read after a restart](#cw-121), [relay stopped before its first change](#cw-122), [subscriber replacement window](#cw-123), [load-sensitive failures that may be real](#cw-124) |
+| Known silent data loss (High) | [Re-read after a restart](#cw-121), [relay stopped before its first change](#cw-122), [subscriber replacement window](#cw-123), [remaining intermittent tests](#cw-124) |
 | Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [graph definitions](#cw-125), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying sinks at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
 | Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through transformers](#cw-110) |
 | Plugins: shared work | [Pause and stop](#cw-96), [erasing disposal](#cw-98), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#sink-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and transformer review](#cw-103) |
@@ -5812,7 +5812,7 @@ passing run is not proof that a test asserts the right thing.
 
 | Priority | Work | Benefit | Effort |
 |---|---|---|---|
-| 1 | [Load-sensitive failures that may be real defects](#cw-124) | Rules out lost or duplicated output hidden behind CI retries | Medium |
+| 1 | [Remaining intermittent tests](#cw-124) | Rules out lost or duplicated output in the last load-sensitive tests | Small |
 | 1 | [Standard plugin test harness](#dx-11) | Every plugin proves its lifecycle, declared capabilities and crash recovery, linked and loaded | Large |
 | 1 | [Production-path credential tests](#cw-83) | Covers Key Vault/Azure identity request and error paths that no test exercises today | Medium |
 | 1 | [Run existing suites in CI](#cw-85) | More real coverage without writing new tests | Medium |
@@ -5829,25 +5829,59 @@ before pooling fixtures or relaxing test serialization.
 
 ### Fix the tests that fail intermittently (CW-124)
 
-**Kind:** Test reliability. **Area:** Core graph, durable pipes, the Host
-SDK SQLite and MySQL fixtures and the SQL Server source. **Priority:** Medium. **Effort:** Small to medium.
+**Kind:** Test reliability. **Area:** Core graph, the Host SDK SQLite
+fixtures. **Priority:** Medium. **Effort:** Small.
 
-The `ci` nextest profile retries most of these tests ([CW-37](#cw-37)), which
-reports them as FLAKY instead of failing the run; the QoS, SQL Server and
-MySQL host tests below have no retry. None is a known product defect.
+**Done** (December 2026): every test this entry and [CW-37](#cw-37) listed now
+waits on progress or completion instead of a wall-clock bound, and passed at
+least 30 runs under heavy machine load. The `ci` nextest profile retries no
+test. One cause was a product defect:
 
-| Test | What happens | What remains |
-|---|---|---|
-| `sqlite_subscribers_recover_at_their_own_positions_after_a_crash_static_and_dynamic` (`drasi-core/components/host-sdk/tests/sqlite_components/components/coordinated/subscribers.rs`) | Fails about 1 in 5 full host-sdk runs, between 1 in 15 and 4 in 10 runs of the `sqlite_components` binary, and 4 of the last 4 `make test-sqlite-plugins` runs; passes 10 of 10 alone. The crash child exits once the query rows converge, while the last envelope can still be in the in-memory pipe between the `control` query and the test's recorder, which by design does not survive a crash (5 envelopes where 6 were expected), or after the recorder wrote it but before the query confirmed it, so it is replayed (7 envelopes). The exit can also fall between the two writes of the recorder's `writeln!`, leaving a line without its newline (`trailing characters at line 1`). | Fix the test: wait until the recorder has the last envelope before `process::exit`, or record through a durable edge; remove duplicates by content rather than transport sequence; write each line and its newline with one `write_all`. Then remove its retry. |
-| `replay::shared::shared_graph_cancelled_commit_reconstructs_all_output_branches` (`drasi-core/lib-integration-tests/tests/qos/replay/shared.rs`) | Failed once in a full `make test` run; passed 150 of 150 alone and 20 of 20 whole-binary runs. Cause unknown. | Reproduce under load and find the cause. |
-| `component::tests::transport_failures_reconnect_without_loss_and_permanent_failures_do_not` (`drasi-core/components/sources/mssql/src/component/tests.rs`) | Failed about 2 in 30 runs under `--stress-count` while other work loaded the machine (8 in 40 with the earlier full-jitter backoff), and once more in review 3's Wave N under load; passed 30 of 30 alone on a quiet machine and in two full `make test` runs. After the reconnect, the capture-instance change is reported as `PositionLost` instead of `SchemaChanged` (`component/tests.rs:403`). | Find why the source sometimes reports the lost position before the schema change, then fix the test or the source. |
-| The MySQL host tests `paired_crash` (the two MySQL cases), `parity::standalone_cleanup_multi_thread_static_and_dynamic` and `subscribers::mysql_subscribers_recover_at_their_own_positions_after_a_crash_static_and_dynamic` (`drasi-core/components/host-sdk/tests/`) | Each failed once while other builds loaded the machine: the `paired_crash` crash children ended with SIGKILL instead of their exit code, the standalone cleanup reported "worker did not stop within 1.1s", and the crash test hit its deadline. Each passed on rerun, and all passed on a quiet machine (`paired_crash` 8 of 8, `mysql_components` 30 of 30). | Reproduce under load; widen or replace the 1.1 s join bound and the crash deadline with progress-based waits. |
-| `sustained_multihop_churn::multi_thread` (`drasi-core/lib/tests/reconciliation/reconciliation.rs`), and the admission-retention, QoS-subscription and query-responsiveness tests | Fail only under heavy machine load; pass 10 of 10 alone and never failed in three full runs on an otherwise idle machine. | Replace fixed wall-clock deadlines with progress-based waits, then remove their retries. |
+- **SQL Server source** (`9b1e9aff1`): a capture instance replaced between the
+  poll's catalog read and its retention read was reported as
+  `PositionUnavailable` instead of `SchemaChanged`. The poll and the retention
+  check now re-read the catalog before reporting a position failure
+  (`components/mssql-common/src/capture/paging.rs`).
+- **Plugin staging** (`83443ae53`): `build-test-plugins.sh` and
+  `xtask build-plugins` copied a rebuilt plugin library over the old file. On
+  macOS a process that then loads the changed file is killed ("Code Signature
+  Invalid"), which was the `paired_crash` SIGKILL. Both now stage the file and
+  rename it into place.
 
-**Evidence:** `drasi-core/.config/nextest.toml` (the `ci` profile's
-overrides).
+The other causes were in the tests: connecting before the subscriber finished
+starting, reading results as soon as a checkpoint appeared, arming a fault
+after an unordered commit, dropping an input while a subscriber was stopped,
+test recorders that lost, repeated or half-wrote their last envelope at a
+crash, and wall-clock bounds.
 
-**Done when:** each test passes reliably under `make test` without a retry.
+**What remains:**
+
+- `components::schema_reader_current_thread` and `_multi_thread`
+  (`components/host-sdk/tests/sqlite_components/`): the first `source.stop`
+  sometimes fails with "SQLite worker did not stop within its deadline; retry
+  Stop" (5 s), about 1 in 100 runs. Cause unknown; may be a product defect in
+  the SQLite source's worker stop.
+- `replace_reaction_at_safe_boundary` (`drasi-lib`) has the single-hop form of
+  the race fixed in `sustained_multihop_churn`: the old reaction can be
+  released before the middle node forwards its queued input, which the edge
+  then drops while the subscriber is stopped. Release it only after a probe
+  input has passed, as in `a2bec6471`.
+- Under extreme load (load average above 50) graph starts in
+  `sqlite_components` exceed the tests' 30 s start limit and many tests fail
+  together. Running all 30 `mysql_components` tests in parallel overloads a
+  10-core machine; the Makefile runs that suite one test at a time.
+
+**Behaviours found, for an owner decision:**
+
+- A query publishes an input's checkpoint slightly before that input's result
+  rows are readable, so a reader that waits for the checkpoint can still see
+  the previous results.
+- Replacing a component drops input that arrives during the swap, because its
+  input edge is switched off while the old object stops. This is the
+  documented edge design; keeping edges on through a replacement would be a
+  design change (compare [CW-123](#cw-123) for re-reading producers).
+
+**Done when:** the remaining tests pass reliably under `make test`.
 
 <a id="cw-83"></a>
 
@@ -5986,48 +6020,28 @@ unavailable prerequisite is reported as not run rather than as a pass.
 cargo-nextest: one process per test, in parallel
 ([`.config/nextest.toml`](../../.config/nextest.toml)). Process isolation removed
 the process-global conflicts (environment variables, the `log` logger, plugin
-callbacks) that the earlier `--test-threads=1` run guarded against. Two
-groups remain: the Garnet tests that start Redis containers, and the
-wall-clock-bound responsiveness tests, each run one at a time. Running in
-parallel exposed tests that fail under heavy machine load; they are retried in
-the `ci` profile, which reports them as FLAKY. Many tests still wait with fixed sleeps or wall-clock bounds rather
-than on completion signals.
+callbacks) that the earlier `--test-threads=1` run guarded against. One
+group remains: the Garnet tests that start Redis containers, run one at a
+time.
+
+**Done** (December 2026, with [CW-124](#cw-124)): the tests the `ci` profile
+retried, the serialized responsiveness tests and the log reaction test that
+relied on another test's logger now wait on progress or set up their own
+state. The profile has no retries, no `default-filter` and no
+`wall-clock-bounds` group, and `make test-libtest` is removed.
 
 **What remains:**
 
-- Fix or confirm the tests the `ci` profile retries (each override in
-  `.config/nextest.toml` names its symptom), then remove their retries. All
-  failed only under a load average of 25–47 on 10 cores and still need
-  confirming on a quiet machine. Three may be real defects and are
-  investigated in [CW-124](#cw-124). The others:
-
-  | Test | Symptom under load | Fix |
-  |---|---|---|
-  | `lost_admission_input_fails_strict_and_resets_under_auto_reset` (`drasi-core/lib-integration-tests/tests/admission_retention.rs`) | `processed["query"]` was 4, expected 5 | Wait for the journal's processed position instead of asserting it as soon as the rows appear; the query acknowledges asynchronously. |
-  | `subscribing_and_erasing_a_subscriber_leaves_others_untouched`, both flavours (`drasi-core/lib/src/graph/engine/tests.rs`) | `connect: OperationInProgress` | Retry on `OperationInProgress` as well as `StaleGeneration`, or wait for the erase to settle. |
-| `unsubscribing_releases_the_position_and_subscribing_again_starts_afresh_multi_thread` (same file; no retry yet) | failed twice at load about 16, and 2 of about 25 runs in Wave P1 while other agents compiled; 30 of 30 alone, 20 in a row on a quiet machine | Fix together with its sibling above. |
-| `query_faults::recovery_io_failure_does_not_authorize_auto_reset_of_committed_state` (drasi-lib, no retry) | failed once in Gate 5; 10 of 10 alone | Find the timing dependency. |
-| `sqlite_stopped_subscribers_catch_up_from_the_journal_static_and_dynamic` (Host SDK `sqlite_components`, no retry) | failed once in Gate 5 and once in Wave P3 (it missed its last captured envelope); 10 of 10 alone | Check with [CW-124](#cw-124)'s SQLite crash test, in the same suite. |
-| `persistent_mutations_match_independent_model_multi_thread` (`drasi-core/lib/tests/queries/mutation_integrity.rs`, no retry) | failed once in review 3's Wave N while another wave built in parallel | Find the timing dependency. |
-  | `ready_queries_and_timer_bursts_remain_responsive_current_thread` (`drasi-core/lib/tests/queries/query_responsiveness.rs`) | the 5 s `STOP_GUARD` elapsed | Measure starvation without the wall-clock bound, for example with logical time. |
-  | The Garnet tests that start Redis containers (`drasi-core/components/indexes/garnet`) | concurrent Podman starts collided on a host port | The `redis-containers` group runs them one at a time and has not yet run in a full suite. Confirm it, or mark them `#[ignore]` for `test-integration.yml`, or share one container across processes, rather than start about 160 containers per run. |
-
-- Two more tests have missed their deadlines under heavy load and have no
-  retry: `bulk_factories_restore_instances_state_backlog_and_independent_stage_positions`
-  (`drasi-core/lib-integration-tests/tests/factory_lifecycle.rs`,
-  15 s deadline) and `persistent_mutations_match_independent_model`
-  (`drasi-core/lib/tests/queries/mutation_integrity.rs`, failed once).
-  Find whether they wait on a completion signal or a wall clock, and fix them
-  accordingly.
-- Make `drasi-reaction-log`'s `handle_while_paused_is_refused`
-  (`components/reactions/log/src/tests.rs`) install its capture logger
-  (`install_logger()` or `Probe::new`); it passes only after another test in
-  the same process has installed it. Then drop it from the profile's
-  `default-filter` and remove `make test-libtest`.
+- The Garnet tests that start Redis containers
+  (`drasi-core/components/indexes/garnet`): concurrent Podman starts collided
+  on a host port. The `redis-containers` group runs them one at a time and has
+  not yet run in a full suite. Confirm it, or mark them `#[ignore]` for
+  `test-integration.yml`, or share one container across processes, rather
+  than start about 160 containers per run.
 - Confirm the setup on a quiet machine: run `make test` at least three times
   and `NEXTEST_PROFILE=ci make test` once, run `make test-dynamic-plugins`
   (now also on nextest), check that the `redis-containers`
-  and `wall-clock-bounds` groups behave as intended, and compare the time with
+  group behaves as intended, and compare the time with
   the serial run (about 44 minutes). Watch the first CI runs of `test.yml`,
   `test-ffi.yml` (including Windows) and `coverage.yaml`, which now use
   nextest.
@@ -6048,7 +6062,7 @@ classified as either a completion wait (replace) or a deliberate negative
 window/watchdog (keep).
 
 **Evidence:** `drasi-core/.config/nextest.toml`; `drasi-core/Makefile`
-(`test`, `test-libtest`, `test-serial`);
+(`test`, `test-serial`);
 `drasi-core/.github/workflows/test.yml`.
 
 **Done when:** a parallel CI run passes reliably on both Tokio runtime flavors,
