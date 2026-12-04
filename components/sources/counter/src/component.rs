@@ -176,7 +176,7 @@ impl PluginSource for CounterSource {
         )?;
         envelope.append_annotation(ContextEntry::try_new(
             self.descriptor.id().clone(),
-            "drasi.standard.volatile-counter",
+            "drasi.standard.counter.volatile",
             ContextValue::Bool(true),
         )?)?;
         self.emitted = sequence;

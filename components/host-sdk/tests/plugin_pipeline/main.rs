@@ -925,7 +925,7 @@ async fn separately_loaded_pipeline_exact_outputs_configuration_and_topology_rou
         assert!(envelope
             .annotations()
             .entries()
-            .any(|entry| entry.key() == "drasi.standard.volatile-counter"
+            .any(|entry| entry.key() == "drasi.standard.counter.volatile"
                 && matches!(entry.value(), ContextValue::Bool(true))));
     }
     let snapshot = graph.configuration_snapshot()?;

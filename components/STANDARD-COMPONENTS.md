@@ -38,7 +38,7 @@ integer `value`, an element ID derived from its emission number, and the configu
 output stream. It rejects negative counts and ranges overflowing `i64`.
 
 **The counter is a volatile example, not a persistent or replayable source.**
-Reconstruction resets its position. Its `drasi.standard.volatile-counter`
+Reconstruction resets its position. Its `drasi.standard.counter.volatile`
 annotation documents this but is not a recovery checkpoint or a persistent
 producer identity. Do not use it to feed durable consumers that require
 restart-stable input. Durable tests instead supply exact host-owned input
