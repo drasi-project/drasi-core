@@ -516,7 +516,7 @@ fn set_element_internal(
         Err(e) => return Err(IndexError::other(e)),
     };
 
-    let new_slots = slots_to_bitset(slot_affinity);
+    let new_slots = slot_affinity.iter().copied().collect::<BitSet>();
 
     let relation_nodes = match &element {
         StoredElement::Relation(r) => Some((r.in_node.clone(), r.out_node.clone())),
@@ -911,14 +911,6 @@ fn decode_inout_key_relation(key: &[u8]) -> ReferenceHash {
     let mut relation_key = [0u8; 16];
     relation_key.copy_from_slice(&key[18..34]);
     relation_key
-}
-
-fn slots_to_bitset(slots: &Vec<usize>) -> BitSet {
-    let mut bs = BitSet::new();
-    for slot in slots {
-        bs.insert(*slot);
-    }
-    bs
 }
 
 ///hash128(join_label, field_value, node_label, property)

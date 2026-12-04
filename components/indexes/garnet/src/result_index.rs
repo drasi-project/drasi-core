@@ -12,14 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::{
-    collections::HashSet,
-    hash::{Hash, Hasher},
-    sync::Arc,
-};
+use std::{collections::HashSet, sync::Arc};
 
 use async_trait::async_trait;
-use drasi_core::hashing::SpookyHasher;
 use drasi_core::{
     evaluation::functions::aggregation::ValueAccumulator,
     interface::{
@@ -72,7 +67,7 @@ impl AccumulatorIndex for GarnetResultIndex {
         key: &ResultKey,
         owner: &ResultOwner,
     ) -> Result<Option<ValueAccumulator>, IndexError> {
-        let set_id = get_hash_key(owner, key);
+        let set_id = drasi_index_common::result_set_id(owner, key);
         let ari_key = format!("ari:{{{}}}:{}", self.storage_key, set_id);
 
         // Check buffer first
@@ -121,7 +116,7 @@ impl AccumulatorIndex for GarnetResultIndex {
         owner: ResultOwner,
         value: Option<ValueAccumulator>,
     ) -> Result<(), IndexError> {
-        let set_id = get_hash_key(&owner, &key);
+        let set_id = drasi_index_common::result_set_id(&owner, &key);
         let ari_key = format!("ari:{{{}}}:{}", self.storage_key, set_id);
 
         let mut guard = self.session_state.lock()?;
@@ -451,11 +446,4 @@ impl GarnetResultIndex {
             source_change_id: Arc::from(source_change_id),
         })
     }
-}
-
-fn get_hash_key(owner: &ResultOwner, key: &ResultKey) -> u64 {
-    let mut hasher = SpookyHasher::default();
-    owner.hash(&mut hasher);
-    key.hash(&mut hasher);
-    hasher.finish()
 }

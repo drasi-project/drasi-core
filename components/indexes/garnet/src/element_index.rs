@@ -526,7 +526,7 @@ impl GarnetElementIndex {
             }
         };
 
-        let new_slots = slots_to_bitset(slot_affinity);
+        let new_slots = slot_affinity.iter().copied().collect::<BitSet>();
         let slots_bytes = new_slots.clone().into_bit_vec().to_bytes();
 
         {
@@ -956,14 +956,6 @@ impl ElementIndex for GarnetElementIndex {
         join_spec_by_label.clone_from(&joins_by_label);
         Ok(())
     }
-}
-
-fn slots_to_bitset(slots: &Vec<usize>) -> BitSet {
-    let mut bs = BitSet::new();
-    for slot in slots {
-        bs.insert(*slot);
-    }
-    bs
 }
 
 struct KeyFormatter {

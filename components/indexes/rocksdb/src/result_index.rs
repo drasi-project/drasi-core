@@ -12,14 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::{
-    hash::{Hash, Hasher},
-    sync::Arc,
-};
+use std::sync::Arc;
 
 use crate::IndexDb;
 use async_trait::async_trait;
-use drasi_core::hashing::SpookyHasher;
 use drasi_core::{
     evaluation::functions::aggregation::ValueAccumulator,
     interface::{
@@ -85,7 +81,7 @@ impl AccumulatorIndex for RocksDbResultIndex {
     ) -> Result<Option<ValueAccumulator>, IndexError> {
         let db = self.db.clone();
         let session_state = self.session_state.clone();
-        let set_id = get_hash_key(owner, key);
+        let set_id = drasi_index_common::result_set_id(owner, key);
 
         let task = task::spawn_blocking(move || {
             let values_cf = crate::column_family(&db, VALUES_CF)?;
@@ -125,7 +121,7 @@ impl AccumulatorIndex for RocksDbResultIndex {
     ) -> Result<(), IndexError> {
         let db = self.db.clone();
         let session_state = self.session_state.clone();
-        let set_id = get_hash_key(&owner, &key);
+        let set_id = drasi_index_common::result_set_id(&owner, &key);
 
         let task = task::spawn_blocking(move || {
             let values_cf = crate::column_family(&db, VALUES_CF)?;
@@ -435,13 +431,6 @@ fn decode_count(count: &[u8]) -> Result<isize, IndexError> {
         Err(_) => return Err(IndexError::CorruptedData),
     };
     Ok(val as isize)
-}
-
-fn get_hash_key(owner: &ResultOwner, key: &ResultKey) -> u64 {
-    let mut hasher = SpookyHasher::default();
-    owner.hash(&mut hasher);
-    key.hash(&mut hasher);
-    hasher.finish()
 }
 
 fn increment_merge(

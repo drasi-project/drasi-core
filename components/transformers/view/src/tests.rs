@@ -34,7 +34,7 @@ use drasi_plugin_sdk::{
 use serde_json::{json, Value};
 use tokio::sync::Notify;
 
-use crate::{component, config::Configuration, mapping::Mapper, state, ViewTransformerFactory};
+use crate::{config::Configuration, mapping::Mapper, state, ViewTransformerFactory};
 
 fn identity_configuration() -> Value {
     json!({"stream": "view/out", "middleware": [], "pipeline": []})
@@ -108,7 +108,12 @@ impl View {
         let operation = self.state.transaction();
         let output = state::transform(&operation, &changes, &*self.mapper).await?;
         let next = self.sequence + 1;
-        let envelope = component::project(&input.envelope, &output, &self.stream, next)?;
+        let envelope = drasi_plugin_sdk::transformer::derive_output(
+            &input.envelope,
+            &output,
+            &self.stream,
+            next,
+        )?;
         operation.commit();
         self.progress = input.envelope.system().sequence();
         let Some(envelope) = envelope else {

@@ -35,3 +35,19 @@
     )
 )]
 pub mod storage_models;
+
+use std::hash::{Hash, Hasher};
+
+use drasi_core::{
+    hashing::SpookyHasher,
+    interface::{ResultKey, ResultOwner},
+};
+
+/// The hash under which both backends store an owner's accumulator `key`.
+/// It is part of the stored format: changing it breaks existing databases.
+pub fn result_set_id(owner: &ResultOwner, key: &ResultKey) -> u64 {
+    let mut hasher = SpookyHasher::default();
+    owner.hash(&mut hasher);
+    key.hash(&mut hasher);
+    hasher.finish()
+}

@@ -770,6 +770,24 @@ impl ReplayProvider for TransformerOutput {
     }
 }
 
+/// The output envelope for one input envelope's `output` changes, derived
+/// from `input` on `stream` and numbered `sequence`, or `None` when nothing
+/// changed. Its lineage is validated.
+pub fn derive_output(
+    input: &drasi_contracts::ChangeEnvelope,
+    output: &[SourceChange],
+    stream: &drasi_contracts::StreamId,
+    sequence: u64,
+) -> anyhow::Result<Option<drasi_contracts::ChangeEnvelope>> {
+    if output.is_empty() {
+        return Ok(None);
+    }
+    let envelope =
+        drasi_contracts::GraphChangeCodec::derive_changes(input, output, stream.clone(), sequence)?;
+    envelope.validate_lineage()?;
+    Ok(Some(envelope))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

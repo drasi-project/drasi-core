@@ -10,7 +10,9 @@ use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{ChangeEnvelope, ComponentId, GraphChangeCodec, StreamId};
 use drasi_plugin_sdk::types::models::SourceChange;
 use drasi_plugin_sdk::{
-    transformer::{self, HostState, Observations, QueryObservationPhase, TransformerLogic},
+    transformer::{
+        self, derive_output, HostState, Observations, QueryObservationPhase, TransformerLogic,
+    },
     wire::CreateRequest,
     HostProcessingContext,
 };
@@ -46,22 +48,6 @@ impl ViewLogic {
             settings,
         ))
     }
-}
-
-/// Returns the output envelope for one input envelope's net changes, or `None` when
-/// the view did not change.
-pub(super) fn project(
-    input: &ChangeEnvelope,
-    output: &[SourceChange],
-    stream: &StreamId,
-    sequence: u64,
-) -> Result<Option<ChangeEnvelope>> {
-    if output.is_empty() {
-        return Ok(None);
-    }
-    let envelope = GraphChangeCodec::derive_changes(input, output, stream.clone(), sequence)?;
-    envelope.validate_lineage()?;
-    Ok(Some(envelope))
 }
 
 #[async_trait]
@@ -106,6 +92,6 @@ impl TransformerLogic for ViewLogic {
         output: Vec<SourceChange>,
         sequence: u64,
     ) -> Result<Option<ChangeEnvelope>> {
-        project(input, &output, &self.stream, sequence)
+        derive_output(input, &output, &self.stream, sequence)
     }
 }

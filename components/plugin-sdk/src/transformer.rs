@@ -54,8 +54,8 @@ pub use binding::{BoundContext, ContextBinding, ContextGuard};
 pub use component::StatefulTransformer;
 pub use observations::{Observations, Run};
 pub use output::{
-    apply_operations, difference, logical_sequence, restore_row, row_key, row_mutations,
-    OutputState, Rows, TransformerOutput,
+    apply_operations, derive_output, difference, logical_sequence, restore_row, row_key,
+    row_mutations, OutputState, Rows, TransformerOutput,
 };
 pub use state::{
     apply_inputs, apply_inputs_where, get_value, get_values, set_value, HostState, InputChange,

@@ -16,7 +16,9 @@ use drasi_plugin_sdk::contracts::{
 };
 use drasi_plugin_sdk::types::models::SourceChange;
 use drasi_plugin_sdk::{
-    transformer::{self, HostState, Observations, QueryObservationPhase, TransformerLogic},
+    transformer::{
+        self, derive_output, HostState, Observations, QueryObservationPhase, TransformerLogic,
+    },
     update_planning::{ensure_same_component, inputs_changed},
     wire::ApplyUpdateRequest,
     wire::CreateRequest,
@@ -81,22 +83,6 @@ pub(crate) fn plan(
     transformer::update_plan(request, in_place)
 }
 
-/// The output envelope for one input envelope's record changes, or `None`
-/// when no record changed.
-pub(crate) fn project(
-    input: &ChangeEnvelope,
-    output: &[SourceChange],
-    stream: &StreamId,
-    sequence: u64,
-) -> Result<Option<ChangeEnvelope>> {
-    if output.is_empty() {
-        return Ok(None);
-    }
-    let envelope = GraphChangeCodec::derive_changes(input, output, stream.clone(), sequence)?;
-    envelope.validate_lineage()?;
-    Ok(Some(envelope))
-}
-
 #[async_trait]
 impl TransformerLogic for GeometryLogic {
     type State = Mutex<State>;
@@ -148,7 +134,7 @@ impl TransformerLogic for GeometryLogic {
         output: Vec<SourceChange>,
         sequence: u64,
     ) -> Result<Option<ChangeEnvelope>> {
-        project(input, &output, &self.stream, sequence)
+        derive_output(input, &output, &self.stream, sequence)
     }
 
     fn manages_updates(&self) -> bool {
