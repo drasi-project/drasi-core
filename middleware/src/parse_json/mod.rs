@@ -50,7 +50,7 @@ pub enum ParseJsonErrorType {
 
 /// Configuration for the ParseJson middleware.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ParseJsonConfig {
     /// The property containing the JSON string to parse.
     pub target_property: String,
@@ -61,14 +61,14 @@ pub struct ParseJsonConfig {
     #[serde(default)]
     pub on_error: ErrorHandling,
     /// Maximum size in bytes for the JSON string (default: 1MB)
-    #[serde(default = "default_max_json_size")]
-    pub max_json_size: usize,
+    #[serde(default = "default_max_json_bytes")]
+    pub max_json_bytes: usize,
     /// Maximum nesting depth for JSON objects/arrays (default: 20)
     #[serde(default = "default_max_nesting_depth")]
     pub max_nesting_depth: usize,
 }
 
-fn default_max_json_size() -> usize {
+fn default_max_json_bytes() -> usize {
     1024 * 1024 // 1MB default limit
 }
 
@@ -237,14 +237,14 @@ impl ParseJson {
         };
 
         // Check size limit
-        if json_string.len() > self.config.max_json_size {
+        if json_string.len() > self.config.max_json_bytes {
             return self.handle_error(
                 ParseJsonErrorType::SizeExceeded,
                 format!(
                     "JSON string in property '{}' exceeds maximum allowed size ({} > {} bytes)",
                     target_prop_name,
                     json_string.len(),
-                    self.config.max_json_size
+                    self.config.max_json_bytes
                 ),
             );
         }
@@ -315,7 +315,7 @@ impl Default for ParseJsonFactory {
 
 impl SourceMiddlewareFactory for ParseJsonFactory {
     fn name(&self) -> String {
-        "parse_json".to_string()
+        "parseJson".to_string()
     }
 
     fn create(
@@ -329,7 +329,7 @@ impl SourceMiddlewareFactory for ParseJsonFactory {
 
 impl StatelessMiddlewareFactory for ParseJsonFactory {
     fn kind(&self) -> &'static str {
-        "parse_json"
+        "parseJson"
     }
 
     fn build_stateless(
@@ -352,7 +352,7 @@ impl ParseJsonFactory {
                 Ok(cfg) => cfg,
                 Err(e) => {
                     return Err(MiddlewareSetupError::InvalidConfiguration(format!(
-                        "[{}] Invalid parse_json configuration: {}",
+                        "[{}] Invalid parseJson configuration: {}",
                         config.name, e
                     )));
                 }
@@ -361,7 +361,7 @@ impl ParseJsonFactory {
         // Validation
         if parse_json_config.target_property.is_empty() {
             return Err(MiddlewareSetupError::InvalidConfiguration(format!(
-                "[{}] Missing or empty 'target_property' field in parse_json configuration",
+                "[{}] Missing or empty 'targetProperty' field in parseJson configuration",
                 config.name
             )));
         }
@@ -369,26 +369,26 @@ impl ParseJsonFactory {
         if let Some(output_prop) = &parse_json_config.output_property {
             if output_prop.is_empty() {
                 return Err(MiddlewareSetupError::InvalidConfiguration(format!(
-                    "[{}] 'output_property' cannot be empty if provided in parse_json configuration",
+                    "[{}] 'outputProperty' cannot be empty if provided in parseJson configuration",
                     config.name
                 )));
             }
         }
 
-        // Validate max_json_size
-        if parse_json_config.max_json_size == 0 {
+        // Validate max_json_bytes
+        if parse_json_config.max_json_bytes == 0 {
             return Err(MiddlewareSetupError::InvalidConfiguration(format!(
-                "[{}] 'max_json_size' must be greater than 0",
+                "[{}] 'maxJsonBytes' must be greater than 0",
                 config.name
             )));
         }
 
         // Warn about potentially risky configurations
-        if parse_json_config.max_json_size > 10 * 1024 * 1024 {
+        if parse_json_config.max_json_bytes > 10 * 1024 * 1024 {
             log::warn!(
-                "[{}] Large 'max_json_size' configured ({}MB). This might cause memory issues with large JSON inputs.",
+                "[{}] Large 'maxJsonBytes' configured ({}MB). This might cause memory issues with large JSON inputs.",
                 config.name,
-                parse_json_config.max_json_size / (1024 * 1024)
+                parse_json_config.max_json_bytes / (1024 * 1024)
             );
         }
 

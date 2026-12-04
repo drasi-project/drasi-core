@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 pub use webhook::WebhookConfig;
 
-const MAX_BATCH_EVENTS: usize = 1_048_576;
+const MAX_BATCH_SIZE: usize = 1_048_576;
 
 fn port() -> u16 {
     9000
@@ -20,7 +20,7 @@ fn port() -> u16 {
 fn message_bytes() -> usize {
     2 * 1024 * 1024
 }
-fn batch_events() -> usize {
+fn default_max_batch_size() -> usize {
     1024
 }
 
@@ -46,8 +46,8 @@ pub struct HttpSourceConfig {
     #[serde(default = "message_bytes")]
     pub max_message_bytes: usize,
     /// Maximum events in one batch request.
-    #[serde(default = "batch_events")]
-    pub max_batch_events: usize,
+    #[serde(default = "default_max_batch_size")]
+    pub max_batch_size: usize,
     /// Address, connection limits, header deadline, tokens, rate limit and
     /// TLS (top-level keys).
     #[serde(flatten)]
@@ -166,12 +166,12 @@ fn webhooks_option() -> drasi_plugin_sdk::config::Field {
         )
         .default(false),
         Field::new(
-            "maxAge",
+            "maxAgeMs",
             Integer,
             false,
-            "Preflight cache duration in seconds.",
+            "Preflight cache duration in milliseconds; the Access-Control-Max-Age header carries whole seconds.",
         )
-        .default(3600)
+        .default(3_600_000)
         .minimum(0),
     ]);
     let signature = Schema::new([
@@ -285,7 +285,7 @@ impl HttpSourceConfig {
             "Deadline in milliseconds for a client to send complete request headers; bounds slow clients and graceful shutdown.",
         );
         fields.extend([
-            Field::new("maxBatchEvents", Integer, false, "Maximum events in one batch request.").default(batch_events()).minimum(1).maximum(MAX_BATCH_EVENTS as u64),
+            Field::new("maxBatchSize", Integer, false, "Maximum events in one batch request.").default(default_max_batch_size()).minimum(1).maximum(MAX_BATCH_SIZE as u64),
             Field::new("adaptive", Object, false, &AdaptiveBatchSettings::field_description("Bounded prefetch in volatile mode using throughput tiers; each event remains a separate graph envelope. Not allowed with durable admission.", "ingressCapacity")),
             webhooks_option(),
         ]);
@@ -314,8 +314,8 @@ impl HttpSourceConfig {
         self.ingress()?.validate()?;
         self.adaptive_settings()?;
         ensure!(
-            (1..=MAX_BATCH_EVENTS).contains(&self.max_batch_events),
-            "maxBatchEvents must be in 1..=1048576"
+            (1..=MAX_BATCH_SIZE).contains(&self.max_batch_size),
+            "maxBatchSize must be in 1..=1048576"
         );
         if let Some(webhooks) = &self.webhooks {
             webhooks.validate()?;
@@ -323,8 +323,8 @@ impl HttpSourceConfig {
                 webhooks
                     .routes
                     .iter()
-                    .all(|route| route.mappings.len() <= self.max_batch_events),
-                "webhook mapping count exceeds maxBatchEvents"
+                    .all(|route| route.mappings.len() <= self.max_batch_size),
+                "webhook mapping count exceeds maxBatchSize"
             );
             for route in &webhooks.routes {
                 ensure!(
@@ -410,7 +410,7 @@ mod tests {
             json!({
                 "stream":"events/out", "host":"127.0.0.1",
                 "port":9000, "timeoutMs":60000, "ingressCapacity":1024,
-                "maxMessageBytes":2097152, "maxBatchEvents":1024, "maxConnections":1024,
+                "maxMessageBytes":2097152, "maxBatchSize":1024, "maxConnections":1024,
                 "headerReadTimeoutMs":10000, "allowUnauthenticated":false
             })
         );
@@ -424,8 +424,9 @@ mod tests {
             json!({"adaptive":{"maxBatchSize":2000}}),
             json!({"adaptive":{"unknown":1}}),
             json!({"adaptiveEnabled":true}),
-            json!({"maxBatchEvents":0}),
-            json!({"maxBatchEvents":null}),
+            json!({"maxBatchSize":0}),
+            json!({"maxBatchEvents":4}),
+            json!({"maxBatchSize":null}),
             json!({"maxMessageBytes":0}),
             json!({"ingressCapacity":0}),
             json!({"maxConnections":0}),

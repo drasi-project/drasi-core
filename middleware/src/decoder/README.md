@@ -6,15 +6,15 @@ The `decoder` middleware processes `SourceChange` events (specifically `Insert` 
 
 ## Functionality
 
-1.  **Identify Target:** For each incoming `Insert` or `Update` change, the middleware looks for the property specified in `target_property`.
-2.  **Validate Type:** It checks if the value of the `target_property` is a string (`ElementValue::String`). If not, it either skips the element or fails, based on the `on_error` setting.
-3.  **Strip Quotes (Optional):** If `strip_quotes` is set to `true`, it removes leading and trailing double quotes (`"`) from the string value before decoding.
-4.  **Decode:** It decodes the (potentially quote-stripped) string using the method specified by `encoding_type`.
-5.  **Handle Errors:** If decoding fails (e.g., invalid input format), it either skips the element (keeping the original value) or fails the processing entirely, based on the `on_error` setting.
+1.  **Identify Target:** For each incoming `Insert` or `Update` change, the middleware looks for the property specified in `targetProperty`.
+2.  **Validate Type:** It checks if the value of the `targetProperty` is a string (`ElementValue::String`). If not, it either skips the element or fails, based on the `onError` setting.
+3.  **Strip Quotes (Optional):** If `stripQuotes` is set to `true`, it removes leading and trailing double quotes (`"`) from the string value before decoding.
+4.  **Decode:** It decodes the (potentially quote-stripped) string using the method specified by `encodingType`.
+5.  **Handle Errors:** If decoding fails (e.g., invalid input format), it either skips the element (keeping the original value) or fails the processing entirely, based on the `onError` setting.
 6.  **Store Result:** If decoding is successful, the resulting decoded string is stored:
-    *   In the property specified by `output_property`, if provided.
-    *   Otherwise, it overwrites the original `target_property`.
-    *   If `output_property` is specified and already exists, it will be overwritten (a warning will be logged).
+    *   In the property specified by `outputProperty`, if provided.
+    *   Otherwise, it overwrites the original `targetProperty`.
+    *   If `outputProperty` is specified and already exists, it will be overwritten (a warning will be logged).
 7.  **Pass Through:** `Delete` and `Future` changes are passed through without modification.
 
 ## Property Removals and Replacements
@@ -22,8 +22,8 @@ The `decoder` middleware processes `SourceChange` events (specifically `Insert` 
 An update names the properties it sets and, separately, the properties it removes
 (`removed_properties`); every other property is left unchanged. A replacement
 supplies the complete element, and omitted properties are dropped. This middleware
-forwards both unchanged. When an update removes `target_property`, the decoded
-`output_property` is removed with it, and a decoded `output_property` that the update
+forwards both unchanged. When an update removes `targetProperty`, the decoded
+`outputProperty` is removed with it, and a decoded `outputProperty` that the update
 sets is no longer removed.
 
 ## Configuration Options
@@ -32,11 +32,11 @@ The middleware is configured using a JSON object with the following fields:
 
 | Field             | Type                                     | Required | Default | Description                                                                                                                               |
 | :---------------- | :--------------------------------------- | :------- | :------ | :---------------------------------------------------------------------------------------------------------------------------------------- |
-| `encoding_type`   | String                                   | Yes      |         | The encoding format of the `target_property` value. Must be one of: `base64`, `base64url`, `hex`, `url`, `json_escape`.                   |
-| `target_property` | String                                   | Yes      |         | The name of the element property containing the encoded string to be decoded.                                                             |
-| `output_property` | String                                   | No       | `null`  | Optional. The name of the property where the decoded string should be stored. If omitted or `null`, `target_property` will be overwritten. |
-| `strip_quotes`    | Boolean                                  | No       | `false` | If `true`, removes surrounding double quotes (`"`) from the `target_property` value *before* decoding.                                    |
-| `on_error`        | String (`"skip"` or `"fail"`)            | No       | `"fail"`| Defines behavior when an error occurs (missing target, wrong type, decoding failure): `"skip"` logs a warning and skips the element; `"fail"` stops processing and returns an error. |
+| `encodingType`   | String                                   | Yes      |         | The encoding format of the `targetProperty` value. Must be one of: `base64`, `base64url`, `hex`, `url`, `jsonEscape`.                   |
+| `targetProperty` | String                                   | Yes      |         | The name of the element property containing the encoded string to be decoded.                                                             |
+| `outputProperty` | String                                   | No       | `null`  | Optional. The name of the property where the decoded string should be stored. If omitted or `null`, `targetProperty` will be overwritten. |
+| `stripQuotes`    | Boolean                                  | No       | `false` | If `true`, removes surrounding double quotes (`"`) from the `targetProperty` value *before* decoding.                                    |
+| `onError`        | String (`"skip"` or `"fail"`)            | No       | `"fail"`| Defines behavior when an error occurs (missing target, wrong type, decoding failure): `"skip"` logs a warning and skips the element; `"fail"` stops processing and returns an error. |
 
 ## Encoding Types
 
@@ -44,7 +44,7 @@ The middleware is configured using a JSON object with the following fields:
 *   **`base64url`**: URL-safe Base64 encoding (RFC 4648 §5), without padding.
 *   **`hex`**: Hexadecimal encoding (e.g., `48656c6c6f`).
 *   **`url`**: Percent-encoding (e.g., `Hello%20World`).
-*   **`json_escape`**: Decodes JSON string escape sequences (e.g., `\"`, `\\`, `\n`). Assumes the input is the *content* of a JSON string literal.
+*   **`jsonEscape`**: Decodes JSON string escape sequences (e.g., `\"`, `\\`, `\n`). Assumes the input is the *content* of a JSON string literal.
 
 ## Example Configuration
 
@@ -53,11 +53,11 @@ The middleware is configured using a JSON object with the following fields:
   "name": "decode_user_data",
   "kind": "decoder",
   "config": {
-    "encoding_type": "base64",
-    "target_property": "raw_user_payload",
-    "output_property": "user_data",
-    "strip_quotes": true,
-    "on_error": "skip"
+    "encodingType": "base64",
+    "targetProperty": "raw_user_payload",
+    "outputProperty": "user_data",
+    "stripQuotes": true,
+    "onError": "skip"
   }
 }
 ```
@@ -77,8 +77,8 @@ This configuration will:
 - Configuration
 ```json
 {
-  "encoding_type": "base64",
-  "target_property": "data"
+  "encodingType": "base64",
+  "targetProperty": "data"
 }
 ```
 
@@ -107,10 +107,10 @@ SourceChange::Insert {
 - Configuration
 ```json
 {
-  "encoding_type": "hex",
-  "target_property": "raw",
-  "output_property": "decoded",
-  "strip_quotes": true
+  "encodingType": "hex",
+  "targetProperty": "raw",
+  "outputProperty": "decoded",
+  "stripQuotes": true
 }
 ```
 
@@ -145,9 +145,9 @@ Explanation: Quotes are stripped from "4865782044617461" -> 4865782044617461, wh
 - Configuration
 ```json
 {
-  "encoding_type": "url",
-  "target_property": "url_encoded",
-  "on_error": "skip"
+  "encodingType": "url",
+  "targetProperty": "url_encoded",
+  "onError": "skip"
 }
 ```
 
@@ -166,10 +166,10 @@ Output:
 SourceChange::Insert {
     element: Element::Node {
         metadata: /* ... */,
-        // Properties remain unchanged due to decoding error and on_error: skip
+        // Properties remain unchanged due to decoding error and onError: skip
         properties: { "url_encoded": ElementValue::String("Invalid%URL%Encoding".into()) }.into(),
     },
 }
 ```
 
-Explanation: The URL decoding fails because %UR and %En are invalid percent-encodings. Since on_error is skip, a warning is logged, and the original SourceChange is passed through unmodified.
+Explanation: The URL decoding fails because %UR and %En are invalid percent-encodings. Since onError is skip, a warning is logged, and the original SourceChange is passed through unmodified.

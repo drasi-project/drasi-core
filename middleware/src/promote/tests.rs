@@ -129,7 +129,7 @@ mod process {
             "mappings": [
                 {
                     "path": "$.user.id",
-                    "target_name": "id"
+                    "targetName": "id"
                 }
             ]
         });
@@ -168,14 +168,14 @@ mod process {
     }
 
     #[tokio::test]
-    /// Uses a custom `target_name` for the promoted field.
+    /// Uses a custom `targetName` for the promoted field.
     async fn test_promote_with_custom_target_name() {
         let factory = PromoteMiddlewareFactory::new();
         let config = json!({
             "mappings": [
                 {
                     "path": "$.device.id",
-                    "target_name": "device_id"
+                    "targetName": "device_id"
                 }
             ]
         });
@@ -213,15 +213,15 @@ mod process {
             "mappings": [
                 {
                     "path": "$.user.id",
-                    "target_name": "id"
+                    "targetName": "id"
                 },
                 {
                     "path": "$.user.name",
-                    "target_name": "username"
+                    "targetName": "username"
                 },
                 {
                     "path": "$.metadata.created_at",
-                    "target_name": "created_at"
+                    "targetName": "created_at"
                 }
             ]
         });
@@ -275,7 +275,7 @@ mod process {
             "mappings": [
                 {
                     "path": "$.tags[0]",
-                    "target_name": "primary_tag"
+                    "targetName": "primary_tag"
                 }
             ]
         });
@@ -309,7 +309,7 @@ mod process {
             "mappings": [
                 {
                     "path": "$['user-data']['user-id']",
-                    "target_name": "user_id"
+                    "targetName": "user_id"
                 }
             ]
         });
@@ -345,10 +345,10 @@ mod process {
             "mappings": [
                 {
                     "path": "$.non_existent.path",
-                    "target_name": "extracted_value"
+                    "targetName": "extracted_value"
                 }
             ],
-            "on_error": "skip"
+            "onError": "skip"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -394,10 +394,10 @@ mod process {
             "mappings": [
                 {
                     "path": "$.non_existent.path",
-                    "target_name": "extracted_value"
+                    "targetName": "extracted_value"
                 }
             ],
-            "on_error": "fail"
+            "onError": "fail"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -430,10 +430,10 @@ mod process {
             "mappings": [
                 {
                     "path": "$..id", // Select all 'id' properties at any level
-                    "target_name": "some_id"
+                    "targetName": "some_id"
                 }
             ],
-            "on_error": "fail"
+            "onError": "fail"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -469,10 +469,10 @@ mod process {
             "mappings": [
                 {
                     "path": "$.user.name",
-                    "target_name": "name"
+                    "targetName": "name"
                 }
             ],
-            "on_conflict": "overwrite"
+            "onConflict": "overwrite"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -508,10 +508,10 @@ mod process {
             "mappings": [
                 {
                     "path": "$.user.name",
-                    "target_name": "name"
+                    "targetName": "name"
                 }
             ],
-            "on_conflict": "skip"
+            "onConflict": "skip"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -547,10 +547,10 @@ mod process {
             "mappings": [
                 {
                     "path": "$.user.name",
-                    "target_name": "name"
+                    "targetName": "name"
                 }
             ],
-            "on_conflict": "fail"
+            "onConflict": "fail"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -584,27 +584,27 @@ mod process {
             "mappings": [
                 {
                     "path": "$.string_val",
-                    "target_name": "promoted_string"
+                    "targetName": "promoted_string"
                 },
                 {
                     "path": "$.number_val",
-                    "target_name": "promoted_number"
+                    "targetName": "promoted_number"
                 },
                 {
                     "path": "$.bool_val",
-                    "target_name": "promoted_bool"
+                    "targetName": "promoted_bool"
                 },
                 {
                     "path": "$.object_val",
-                    "target_name": "promoted_object"
+                    "targetName": "promoted_object"
                 },
                 {
                     "path": "$.array_val",
-                    "target_name": "promoted_array"
+                    "targetName": "promoted_array"
                 },
                 {
                     "path": "$.null_val",
-                    "target_name": "promoted_null"
+                    "targetName": "promoted_null"
                 }
             ]
         });
@@ -661,7 +661,7 @@ mod process {
             "mappings": [
                 {
                     "path": "$.metadata.type",
-                    "target_name": "relationship_type"
+                    "targetName": "relationship_type"
                 }
             ]
         });
@@ -704,7 +704,7 @@ mod process {
             "mappings": [
                 {
                     "path": "$.user.role",
-                    "target_name": "user_role"
+                    "targetName": "user_role"
                 }
             ]
         });
@@ -744,7 +744,7 @@ mod process {
             "mappings": [
                 {
                     "path": "$.user.id",
-                    "target_name": "user_id"
+                    "targetName": "user_id"
                 }
             ]
         });
@@ -771,7 +771,7 @@ mod process {
             "mappings": [
                 {
                     "path": "$.user.id",
-                    "target_name": "user_id"
+                    "targetName": "user_id"
                 }
             ]
         });
@@ -797,11 +797,11 @@ mod process {
         let config = json!({
             "mappings": [
                 // This path will match multiple values
-                { "path": "$.values[*]", "target_name": "extracted_value" },
+                { "path": "$.values[*]", "targetName": "extracted_value" },
                 // This path will match a single value and should succeed
-                { "path": "$.id", "target_name": "identifier" }
+                { "path": "$.id", "targetName": "identifier" }
             ],
-            "on_error": "skip"
+            "onError": "skip"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -847,7 +847,7 @@ mod factory {
             "mappings": [
                 {
                     "path": "$.user.id",
-                    "target_name": "user_id"
+                    "targetName": "user_id"
                 }
             ]
         });
@@ -863,15 +863,15 @@ mod factory {
             "mappings": [
                 {
                     "path": "$.user.id",
-                    "target_name": "user_id"
+                    "targetName": "user_id"
                 },
                 {
                     "path": "$.metadata.created_at",
-                    "target_name": "created_at"
+                    "targetName": "created_at"
                 }
             ],
-            "on_conflict": "skip",
-            "on_error": "skip"
+            "onConflict": "skip",
+            "onError": "skip"
         });
         let mw_config = create_mw_config(config);
         assert!(subject.create(&mw_config).is_ok());
@@ -921,7 +921,7 @@ mod factory {
             "mappings": [
                 {
                     "path": "", // Empty path
-                    "target_name": "id"
+                    "targetName": "id"
                 }
             ]
         });
@@ -945,7 +945,7 @@ mod factory {
             "mappings": [
                 {
                     "path": "$.[invalid", // Invalid syntax
-                    "target_name": "user_id"
+                    "targetName": "user_id"
                 }
             ]
         });
@@ -965,14 +965,14 @@ mod factory {
     }
 
     #[test]
-    /// Fails when `target_name` is empty.
+    /// Fails when `targetName` is empty.
     fn fail_empty_target_name() {
         let subject = PromoteMiddlewareFactory::new();
         let config = json!({
             "mappings": [
                 {
                     "path": "$.user.id",
-                    "target_name": ""
+                    "targetName": ""
                 }
             ]
         });
@@ -981,7 +981,7 @@ mod factory {
         assert!(result.is_err());
         match result {
             Err(MiddlewareSetupError::InvalidConfiguration(msg)) => {
-                assert!(msg.contains("Empty target_name"));
+                assert!(msg.contains("Empty targetName"));
             }
             _ => panic!("Expected InvalidConfiguration error"),
         }
@@ -994,7 +994,7 @@ mod factory {
         let config = json!({
             "mappings": [
                 {
-                    "target_name": "user_id" // Missing path
+                    "targetName": "user_id" // Missing path
                 }
             ]
         });
@@ -1010,7 +1010,7 @@ mod factory {
     }
 
     #[test]
-    /// Fails when `target_name` field is missing.
+    /// Fails when `targetName` field is missing.
     fn fail_missing_target_name() {
         let subject = PromoteMiddlewareFactory::new();
         let config = json!({
@@ -1025,7 +1025,7 @@ mod factory {
         assert!(result.is_err());
         match result {
             Err(MiddlewareSetupError::InvalidConfiguration(msg)) => {
-                assert!(msg.contains("missing field `target_name`"));
+                assert!(msg.contains("missing field `targetName`"));
             }
             _ => panic!("Expected InvalidConfiguration error"),
         }
@@ -1038,10 +1038,10 @@ mod factory {
             "mappings": [
                 {
                     "path": "$.user.id",
-                    "target_name": "user_id"
+                    "targetName": "user_id"
                 }
             ],
-            "on_conflict": "invalid_strategy"
+            "onConflict": "invalid_strategy"
         });
         let mw_config = create_mw_config(config);
         let result = subject.create(&mw_config);
@@ -1061,10 +1061,10 @@ mod factory {
             "mappings": [
                 {
                     "path": "$.user.id",
-                    "target_name": "user_id"
+                    "targetName": "user_id"
                 }
             ],
-            "on_error": "invalid_strategy"
+            "onError": "invalid_strategy"
         });
         let mw_config = create_mw_config(config);
         let result = subject.create(&mw_config);
@@ -1084,7 +1084,7 @@ mod factory {
             "mappings": [
                 {
                     "path": "$.user.id",
-                    "target_name": "user_id"
+                    "targetName": "user_id"
                 }
             ],
             "unknown_field": "value" // Unknown field
@@ -1108,7 +1108,7 @@ mod factory {
             "mappings": [
                 {
                     "path": "$.user.id",
-                    "target_name": "user_id"
+                    "targetName": "user_id"
                 }
             ]
         });
@@ -1126,7 +1126,7 @@ mod factory {
             "mappings": [
                 {
                     "path": "$.user.id",
-                    "target_name": "user_id"
+                    "targetName": "user_id"
                 }
             ]
         });
@@ -1144,10 +1144,10 @@ mod factory {
                 "mappings": [
                     {
                         "path": "$.user.id",
-                        "target_name": "user_id"
+                        "targetName": "user_id"
                     }
                 ],
-                "on_conflict": strategy
+                "onConflict": strategy
             });
             let mw_config = create_mw_config(config);
             assert!(
@@ -1167,10 +1167,10 @@ mod factory {
                 "mappings": [
                     {
                         "path": "$.user.id",
-                        "target_name": "user_id"
+                        "targetName": "user_id"
                     }
                 ],
-                "on_error": value
+                "onError": value
             });
             let mw_config = create_mw_config(config);
             assert!(
@@ -1188,7 +1188,7 @@ mod canonical_mutation {
     async fn run(change: SourceChange) -> Vec<SourceChange> {
         PromoteMiddlewareFactory::new()
             .create(&create_mw_config(json!({
-                "mappings": [{"path": "$.user.id", "target_name": "id"}]
+                "mappings": [{"path": "$.user.id", "targetName": "id"}]
             })))
             .unwrap()
             .process(change, &InMemoryElementIndex::new())

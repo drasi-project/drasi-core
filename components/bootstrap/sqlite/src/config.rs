@@ -6,7 +6,7 @@
 use anyhow::{Context, Result};
 use drasi_plugin_sdk::config::{Field, Schema, ValueType};
 use drasi_sqlite_common::{validate_selection, TableKey};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::json;
 use std::{
     num::{NonZeroU64, NonZeroUsize},
@@ -42,7 +42,7 @@ fn default_shutdown_timeout_ms() -> NonZeroU64 {
     const { NonZeroU64::new(DEFAULT_SHUTDOWN_TIMEOUT_MS).expect("nonzero constant") }
 }
 
-/// The flat file-bootstrap configuration.
+/// The flat `drasi.sqlite/snapshot` configuration.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Configuration {
@@ -82,8 +82,8 @@ impl Configuration {
     }
 }
 
-/// Returns the published file-bootstrap configuration.
-pub fn file_definition() -> Schema {
+/// Returns the published `drasi.sqlite/snapshot` configuration.
+pub fn definition() -> Schema {
     let integer = |name: &str, description: &str, default: u64| {
         Field::new(name, ValueType::Integer, false, description)
             .default(default)
@@ -143,8 +143,7 @@ pub fn file_definition() -> Schema {
 }
 
 /// Explicit bounds for a streamed file snapshot, not a whole-result row limit.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug)]
 pub struct SqliteBootstrapConfig {
     /// Database file, opened read-only. It must exist.
     pub path: PathBuf,
@@ -152,7 +151,6 @@ pub struct SqliteBootstrapConfig {
     pub tables: Vec<String>,
     /// Explicit keys, as {"table": "name", "keyColumns": [..]}. Must equal the served
     /// source's keys (checked when the provider's edge binds).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub table_keys: Vec<TableKey>,
     /// Most tables in the selection.
     pub max_tables: NonZeroUsize,

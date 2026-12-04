@@ -292,7 +292,7 @@ pub fn valid_category(key: &str, value: &str) -> bool {
                 | "reaction_batch"
                 | "service_work"
         ),
-        "policy" => matches!(value, "strict" | "auto_reset" | "auto_skip_gap"),
+        "policy" => matches!(value, "strict" | "autoReset" | "autoSkipGap"),
         "error_kind" => matches!(
             value,
             "configuration"

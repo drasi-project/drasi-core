@@ -26,8 +26,8 @@ use serde::Deserialize;
 mod tests;
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RelabelMiddlewareConfig {
-    #[serde(rename = "labelMappings")]
     pub label_mappings: HashMap<String, String>,
 }
 

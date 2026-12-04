@@ -47,10 +47,10 @@ fn property(element: &Element, name: &str) -> Value {
 /// A minimal valid declaration for every declared kind.
 fn minimal(kind: &str) -> Value {
     let config = match kind {
-        "decoder" => json!({"encoding_type": "base64", "target_property": "raw"}),
+        "decoder" => json!({"encodingType": "base64", "targetProperty": "raw"}),
         "map" => json!({"Input": {"insert": [{"label": "Projected", "properties": {"v": "$.v"}}]}}),
-        "parse_json" => json!({"target_property": "raw"}),
-        "promote" => json!({"mappings": [{"path": "$.nested.v", "target_name": "v"}]}),
+        "parseJson" => json!({"targetProperty": "raw"}),
+        "promote" => json!({"mappings": [{"path": "$.nested.v", "targetName": "v"}]}),
         "relabel" => json!({"labelMappings": {"Input": "Renamed"}}),
         other => panic!("no minimal declaration for {other}"),
     };
@@ -125,7 +125,7 @@ fn construction_rejects_what_binding_rejects() {
         assert!(pipeline(mode, json!([minimal("map")]), &["missing"]).is_err());
         assert!(pipeline(
             mode,
-            json!([{"name": "x", "kind": "decoder", "config": {"target_property": "raw"}}]),
+            json!([{"name": "x", "kind": "decoder", "config": {"targetProperty": "raw"}}]),
             &["x"]
         )
         .is_err());
@@ -195,10 +195,10 @@ async fn stateless_kinds_previously_missing_from_the_path_now_run() -> Result<()
         Mode::Events,
         json!([
             {"name": "decode", "kind": "decoder",
-             "config": {"encoding_type": "base64", "target_property": "raw"}},
-            {"name": "parse", "kind": "parse_json", "config": {"target_property": "raw"}},
+             "config": {"encodingType": "base64", "targetProperty": "raw"}},
+            {"name": "parse", "kind": "parseJson", "config": {"targetProperty": "raw"}},
             {"name": "lift", "kind": "promote",
-             "config": {"mappings": [{"path": "$.raw.v", "target_name": "v"}]}},
+             "config": {"mappings": [{"path": "$.raw.v", "targetName": "v"}]}},
         ]),
         &["decode", "parse", "lift"],
     )?;

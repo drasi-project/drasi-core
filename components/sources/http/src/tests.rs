@@ -146,7 +146,7 @@ fn configuration_round_trips() -> Result<()> {
         base(9100),
         with(
             base(9101),
-            json!({"authToken": TOKEN, "rateLimitPerSecond": 10, "maxBatchEvents": 5}),
+            json!({"authToken": TOKEN, "rateLimitPerSecond": 10, "maxBatchSize": 5}),
         ),
         with(
             base(9102),
@@ -176,7 +176,7 @@ fn assessment_matrix() -> Result<()> {
                 Some(UpdateBoundary::Pause),
             ),
             (
-                with(current.clone(), json!({"maxBatchEvents": 7})),
+                with(current.clone(), json!({"maxBatchSize": 7})),
                 Some(UpdateBoundary::Pause),
             ),
             (
@@ -203,7 +203,7 @@ fn assessment_matrix() -> Result<()> {
                 with(current.clone(), json!({"stream": "other"})),
                 Some(UpdateBoundary::Replace),
             ),
-            (with(current.clone(), json!({"maxBatchEvents": 0})), None),
+            (with(current.clone(), json!({"maxBatchSize": 0})), None),
         ],
     )?;
     let hooks = webhook_config(9000, Value::Null);
@@ -219,7 +219,7 @@ async fn in_place_and_restart_updates_apply_to_a_running_source() -> Result<()> 
     conformance()
         .apply(
             base(port),
-            with(base(port), json!({"timeoutMs": 5000, "maxBatchEvents": 9})),
+            with(base(port), json!({"timeoutMs": 5000, "maxBatchSize": 9})),
             &probe,
         )
         .await?;

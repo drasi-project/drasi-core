@@ -50,9 +50,11 @@ pub struct CorsConfig {
     /// Whether credentials are allowed; defaults to `false`.
     #[serde(default)]
     pub allow_credentials: bool,
-    /// Seconds a browser may cache a preflight response; defaults to 3600.
-    #[serde(default = "default_cors_max_age")]
-    pub max_age: u64,
+    /// Milliseconds a browser may cache a preflight response; defaults to
+    /// 3600000 (one hour). The `Access-Control-Max-Age` header carries whole
+    /// seconds, rounded down.
+    #[serde(default = "default_cors_max_age_ms")]
+    pub max_age_ms: u64,
 }
 
 fn default_cors_enabled() -> bool {
@@ -73,8 +75,8 @@ fn default_cors_headers() -> Vec<String> {
         .map(String::from)
         .collect()
 }
-fn default_cors_max_age() -> u64 {
-    3600
+fn default_cors_max_age_ms() -> u64 {
+    3_600_000
 }
 
 impl Default for CorsConfig {
@@ -86,7 +88,7 @@ impl Default for CorsConfig {
             allow_headers: default_cors_headers(),
             expose_headers: Vec::new(),
             allow_credentials: false,
-            max_age: default_cors_max_age(),
+            max_age_ms: default_cors_max_age_ms(),
         }
     }
 }
@@ -267,6 +269,16 @@ impl WebhookRoute {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cors_max_age_is_in_milliseconds() {
+        let cors: CorsConfig = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(cors.max_age_ms, 3_600_000);
+        let cors: CorsConfig =
+            serde_json::from_value(serde_json::json!({"maxAgeMs": 1500})).unwrap();
+        assert_eq!(cors.max_age_ms, 1500);
+        assert!(serde_json::from_value::<CorsConfig>(serde_json::json!({"maxAge": 3600})).is_err());
+    }
 
     #[test]
     fn camel_case_round_trip_and_unknown_keys_refused_at_every_level() {

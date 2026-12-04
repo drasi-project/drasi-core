@@ -157,7 +157,7 @@ mod tests {
     #[test]
     fn rejects_invalid_and_removed_settings() {
         for field in [
-            json!({"maxBatchEvents":1}),
+            json!({"maxBatchSize":1}),
             json!({"adaptiveEnabled":false}),
             json!({"maxMessageBytes":33554433}),
             json!({"ingressCapacity":0}),

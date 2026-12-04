@@ -36,23 +36,23 @@ pub fn observer_query() -> String {
     )
 }
 
-/// Returns a decoder middleware configuration: `encoding_type` `base64`,
-/// `strip_quotes`, `target_property` [`RAW_DATA_PROP`].
+/// Returns a decoder middleware configuration: `encodingType` `base64`,
+/// `stripQuotes`, `targetProperty` [`RAW_DATA_PROP`].
 pub fn create_decoder_config(name: &str, on_error: Option<&str>) -> Arc<SourceMiddlewareConfig> {
     let mut config_map = JsonMap::new();
     config_map.insert(
-        "encoding_type".to_string(),
+        "encodingType".to_string(),
         JsonValue::String("base64".to_string()),
     );
     config_map.insert(
-        "target_property".to_string(),
+        "targetProperty".to_string(),
         JsonValue::String(RAW_DATA_PROP.to_string()),
     );
 
-    config_map.insert("strip_quotes".to_string(), JsonValue::Bool(true));
+    config_map.insert("stripQuotes".to_string(), JsonValue::Bool(true));
     if let Some(err_strategy) = on_error {
         config_map.insert(
-            "on_error".to_string(),
+            "onError".to_string(),
             JsonValue::String(err_strategy.to_string()),
         );
     }
@@ -60,27 +60,27 @@ pub fn create_decoder_config(name: &str, on_error: Option<&str>) -> Arc<SourceMi
     Arc::new(SourceMiddlewareConfig::new("decoder", name, config_map))
 }
 
-/// Returns a `parse_json` middleware configuration: `target_property`
-/// [`RAW_DATA_PROP`] (the decoder's output), `output_property`
+/// Returns a `parseJson` middleware configuration: `targetProperty`
+/// [`RAW_DATA_PROP`] (the decoder's output), `outputProperty`
 /// [`PARSED_DATA_PROP`].
 pub fn create_parser_config(name: &str, on_error: Option<&str>) -> Arc<SourceMiddlewareConfig> {
     let mut config_map = JsonMap::new();
     config_map.insert(
-        "target_property".to_string(),
+        "targetProperty".to_string(),
         JsonValue::String(RAW_DATA_PROP.to_string()), // Operates on the output of the decoder
     );
     config_map.insert(
-        "output_property".to_string(),
+        "outputProperty".to_string(),
         JsonValue::String(PARSED_DATA_PROP.to_string()), // Store parsed data separately
     );
     if let Some(err_strategy) = on_error {
         config_map.insert(
-            "on_error".to_string(),
+            "onError".to_string(),
             JsonValue::String(err_strategy.to_string()),
         );
     }
 
-    Arc::new(SourceMiddlewareConfig::new("parse_json", name, config_map))
+    Arc::new(SourceMiddlewareConfig::new("parseJson", name, config_map))
 }
 
 /// Returns a `promote` middleware configuration, which promotes fields from
@@ -96,13 +96,13 @@ pub fn create_promoter_config(
 
     if let Some(conflict_strategyegy) = on_conflict {
         config_map.insert(
-            "on_conflict".to_string(),
+            "onConflict".to_string(),
             JsonValue::String(conflict_strategyegy.to_string()),
         );
     }
     if let Some(error_handling) = on_error {
         config_map.insert(
-            "on_error".to_string(),
+            "onError".to_string(),
             JsonValue::String(error_handling.to_string()),
         );
     }

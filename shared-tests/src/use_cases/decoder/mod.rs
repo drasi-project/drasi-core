@@ -236,7 +236,7 @@ pub async fn decoder(config: &(impl QueryTestConfig + Send)) {
         builder = builder.with_middleware_registry(middleware_registry.clone());
         let mw_config = queries::create_decoder_middleware(
             mw_name4,
-            "json_escape",
+            "jsonEscape",
             "encoded_data",
             Some("decoded_data"),
             false,

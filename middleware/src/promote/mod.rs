@@ -80,6 +80,7 @@ impl FromStr for JsonPathExpression {
 
 /// Configuration for a single JSONPath mapping
 #[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PromoteMapping {
     /// JSONPath expression to select the value to promote
     #[serde(deserialize_with = "deserialize_jsonpath")]
@@ -102,7 +103,7 @@ where
 
 /// Configuration for the promote middleware
 #[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PromoteMiddlewareConfig {
     /// List of mappings that define what values to promote
     pub mappings: Vec<PromoteMapping>,
@@ -351,7 +352,7 @@ impl PromoteMiddlewareFactory {
         for (i, mapping) in promote_config.mappings.iter().enumerate() {
             if mapping.target_name.is_empty() {
                 return Err(MiddlewareSetupError::InvalidConfiguration(format!(
-                    "[{}] Empty target_name in mapping at index {}",
+                    "[{}] Empty targetName in mapping at index {}",
                     config.name, i
                 )));
             }

@@ -10,7 +10,7 @@ cargo build -p drasi-source-grpc --features dynamic-plugin   # requires protoc
 ## Fields
 
 All keys use camelCase. Unknown keys, including the removed `adaptiveEnabled`
-and the HTTP-only `maxBatchEvents`, are rejected.
+and the HTTP-only `maxBatchSize`, are rejected.
 
 | Field | Type | Default | Range / rule | Update |
 |---|---|---|---|---|

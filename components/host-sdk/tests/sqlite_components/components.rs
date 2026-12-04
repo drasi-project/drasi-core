@@ -215,11 +215,11 @@ fn query_plugin() -> Result<Arc<PluginLibrary>> {
     Ok(PLUGIN.get_or_init(|| plugin).clone())
 }
 
-/// The query plugin's `QueryConfig` authoring factory.
+/// The query plugin's query factory.
 fn query_factory() -> Arc<dyn ComponentFactory> {
     query_plugin()
         .and_then(|plugin| plugin.query_factory())
-        .expect("query authoring factory")
+        .expect("query factory")
 }
 
 /// The query plugin's indexed query factory.
@@ -227,7 +227,10 @@ fn indexed_query_factory() -> Result<Arc<plugins::PluginComponentFactory>> {
     query_plugin()?
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_transformer_query::QUERY_INDEXED
+        })
         .cloned()
         .context("indexed query factory")
 }
@@ -1768,7 +1771,7 @@ fn factory_modes_are_explicit_and_constructors_do_not_open_sqlite() -> Result<()
                 // The factory fixes the mode: legacy nested or mode fields of
                 // another factory are rejected, never reinterpreted.
                 for foreign in [
-                    json!({"stream":"sqlite/out","settings":config}),
+                    json!({"stream":"sqlite/out","settings":flat(&config, None, false)}),
                     {
                         let mut value = flat(&config, None, false);
                         value["output"] = json!("changes");

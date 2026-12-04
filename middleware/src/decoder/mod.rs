@@ -32,7 +32,7 @@ mod tests;
 
 /// Specifies the encoding type of the target property's string value.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "camelCase")]
 pub enum EncodingType {
     Base64,
     Base64url,
@@ -47,12 +47,12 @@ const ENCODING_TYPE_NAMES: &[(&str, EncodingType)] = &[
     ("base64url", EncodingType::Base64url),
     ("hex", EncodingType::Hex),
     ("url", EncodingType::Url),
-    ("json_escape", EncodingType::JsonEscape),
+    ("jsonEscape", EncodingType::JsonEscape),
 ];
 
 /// Configuration for the Decoder middleware.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DecoderConfig {
     /// The encoding type to decode from.
     pub encoding_type: EncodingType,
@@ -147,7 +147,7 @@ impl Decoder {
     }
 
     /// Helper method to get the encoding type name for error messages
-    fn get_encoding_type_name(&self) -> &'static str {
+    fn encoding_type_name(&self) -> &'static str {
         for (name, encoding_type) in ENCODING_TYPE_NAMES {
             if *encoding_type == self.config.encoding_type {
                 return name;
@@ -231,7 +231,7 @@ impl Decoder {
                         Ok(())
                     }
                     Err(e) => {
-                        let encoding_name = self.get_encoding_type_name();
+                        let encoding_name = self.encoding_type_name();
                         let msg = format!(
                             "[{}] Failed to decode property '{}' using {} encoding: {}",
                             self.name, target_prop_name, encoding_name, e
@@ -382,7 +382,7 @@ impl DecoderFactory {
         // Basic validation
         if decoder_config.target_property.is_empty() {
             return Err(MiddlewareSetupError::InvalidConfiguration(format!(
-                "[{}] Missing or empty 'target_property' field in decoder configuration",
+                "[{}] Missing or empty 'targetProperty' field in decoder configuration",
                 config.name
             )));
         }
@@ -390,7 +390,7 @@ impl DecoderFactory {
         if let Some(output_prop) = &decoder_config.output_property {
             if output_prop.is_empty() {
                 return Err(MiddlewareSetupError::InvalidConfiguration(format!(
-                    "[{}] 'output_property' cannot be empty if provided",
+                    "[{}] 'outputProperty' cannot be empty if provided",
                     config.name
                 )));
             }
@@ -399,7 +399,7 @@ impl DecoderFactory {
         // Validate max_size_bytes is reasonable
         if decoder_config.max_size_bytes == 0 {
             return Err(MiddlewareSetupError::InvalidConfiguration(format!(
-                "[{}] 'max_size_bytes' must be greater than zero",
+                "[{}] 'maxSizeBytes' must be greater than zero",
                 config.name
             )));
         }

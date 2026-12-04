@@ -226,27 +226,25 @@ impl From<super::AssignedQueryConfig> for QueryRuntime {
 /// When converting from `DrasiLibConfig` to `RuntimeConfig`, global capacity
 /// settings are applied to queries that don't specify their own values:
 ///
-/// - **priority_queue_capacity**: Applied to queries (default: 10000)
-/// - **dispatch_buffer_capacity**: Applied to queries (default: 1000)
+/// - **priorityQueueCapacity**: Applied to queries (default: 10000)
+/// - **dispatchBufferCapacity**: Applied to queries (default: 1000)
 ///
 /// # Examples
 ///
 /// ```yaml
 /// id: my-server
-/// priority_queue_capacity: 50000  # Global default
+/// priorityQueueCapacity: 50000  # Global default
 ///
 /// queries:
-///   - id: q1
+///   - name: q1
 ///     query: "MATCH (n) RETURN n"
-///     inputs:
-///       - source_id: s1
-///     # priority_queue_capacity will be 50000 (inherited)
+///     inputs: [s1]
+///     # priorityQueueCapacity will be 50000 (inherited)
 ///
-///   - id: q2
+///   - name: q2
 ///     query: "MATCH (m) RETURN m"
-///     inputs:
-///       - source_id: s1
-///     priority_queue_capacity: 100000  # Override global
+///     inputs: [s1]
+///     priorityQueueCapacity: 100000  # Override global
 /// ```
 #[derive(Clone)]
 pub struct RuntimeConfig {

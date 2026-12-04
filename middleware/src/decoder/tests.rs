@@ -121,8 +121,8 @@ mod process {
     async fn test_base64_decode_success_overwrite() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "encoded_value"
+            "encodingType": "base64",
+            "targetProperty": "encoded_value"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -150,9 +150,9 @@ mod process {
     async fn test_base64_decode_success_output_prop() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "encoded_value",
-            "output_property": "decoded_value"
+            "encodingType": "base64",
+            "targetProperty": "encoded_value",
+            "outputProperty": "decoded_value"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -186,8 +186,8 @@ mod process {
     async fn test_base64url_decode_success() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64url",
-            "target_property": "encoded_value"
+            "encodingType": "base64url",
+            "targetProperty": "encoded_value"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -214,8 +214,8 @@ mod process {
     async fn test_hex_decode_success() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "hex",
-            "target_property": "encoded_value"
+            "encodingType": "hex",
+            "targetProperty": "encoded_value"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -242,8 +242,8 @@ mod process {
     async fn test_url_decode_success() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "url",
-            "target_property": "encoded_value"
+            "encodingType": "url",
+            "targetProperty": "encoded_value"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -270,8 +270,8 @@ mod process {
     async fn test_json_escape_decode_success() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "json_escape",
-            "target_property": "encoded_value"
+            "encodingType": "jsonEscape",
+            "targetProperty": "encoded_value"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -301,9 +301,9 @@ mod process {
     async fn test_decode_failure_skip() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "encoded_value",
-            "on_error": "skip" // Explicit skip
+            "encodingType": "base64",
+            "targetProperty": "encoded_value",
+            "onError": "skip" // Explicit skip
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -333,8 +333,8 @@ mod process {
         // Default on_error is Fail
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "encoded_value"
+            "encodingType": "base64",
+            "targetProperty": "encoded_value"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -359,9 +359,9 @@ mod process {
     async fn test_missing_target_property_skip() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "missing_prop",
-            "on_error": "skip"
+            "encodingType": "base64",
+            "targetProperty": "missing_prop",
+            "onError": "skip"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -388,8 +388,8 @@ mod process {
     async fn test_missing_target_property_fail_default() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "missing_prop"
+            "encodingType": "base64",
+            "targetProperty": "missing_prop"
             // on_error defaults to fail
         });
         let mw_config = create_mw_config(config);
@@ -412,9 +412,9 @@ mod process {
     async fn test_wrong_target_property_type_skip() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "wrong_type_prop",
-            "on_error": "skip"
+            "encodingType": "base64",
+            "targetProperty": "wrong_type_prop",
+            "onError": "skip"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -440,8 +440,8 @@ mod process {
     async fn test_wrong_target_property_type_fail_default() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "wrong_type_prop"
+            "encodingType": "base64",
+            "targetProperty": "wrong_type_prop"
             // on_error defaults to fail
         });
         let mw_config = create_mw_config(config);
@@ -465,9 +465,9 @@ mod process {
     async fn test_strip_quotes_enabled() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "encoded_value",
-            "strip_quotes": true
+            "encodingType": "base64",
+            "targetProperty": "encoded_value",
+            "stripQuotes": true
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -494,8 +494,8 @@ mod process {
     async fn test_strip_quotes_disabled_default() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "encoded_value"
+            "encodingType": "base64",
+            "targetProperty": "encoded_value"
             // strip_quotes defaults to false
         });
         let mw_config = create_mw_config(config);
@@ -525,10 +525,10 @@ mod process {
     async fn test_size_limit_exceeded_fail() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "encoded_value",
-            "max_size_bytes": 5, // Very small limit
-            "on_error": "fail"
+            "encodingType": "base64",
+            "targetProperty": "encoded_value",
+            "maxSizeBytes": 5, // Very small limit
+            "onError": "fail"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -552,10 +552,10 @@ mod process {
     async fn test_size_limit_exceeded_skip() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "encoded_value",
-            "max_size_bytes": 5, // Very small limit
-            "on_error": "skip"
+            "encodingType": "base64",
+            "targetProperty": "encoded_value",
+            "maxSizeBytes": 5, // Very small limit
+            "onError": "skip"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -578,9 +578,9 @@ mod process {
     async fn test_output_property_overwrite() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "hex",
-            "target_property": "raw",
-            "output_property": "decoded"
+            "encodingType": "hex",
+            "targetProperty": "raw",
+            "outputProperty": "decoded"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -612,8 +612,8 @@ mod process {
     async fn test_process_relation_element_success() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "url",
-            "target_property": "data"
+            "encodingType": "url",
+            "targetProperty": "data"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -646,8 +646,8 @@ mod process {
     async fn test_process_update_change_success() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "encoded_value"
+            "encodingType": "base64",
+            "targetProperty": "encoded_value"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -678,8 +678,8 @@ mod process {
     async fn test_process_delete_change_passthrough() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "encoded_value"
+            "encodingType": "base64",
+            "targetProperty": "encoded_value"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -699,8 +699,8 @@ mod process {
     async fn test_process_future_change_passthrough() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "encoded_value"
+            "encodingType": "base64",
+            "targetProperty": "encoded_value"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -720,9 +720,9 @@ mod process {
     async fn test_decode_base64_invalid_utf8_fail() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "encoded_value",
-            "on_error": "fail"
+            "encodingType": "base64",
+            "targetProperty": "encoded_value",
+            "onError": "fail"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -747,9 +747,9 @@ mod process {
     async fn test_decode_base64url_invalid_utf8_fail() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64url",
-            "target_property": "encoded_value",
-            "on_error": "fail"
+            "encodingType": "base64url",
+            "targetProperty": "encoded_value",
+            "onError": "fail"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -774,9 +774,9 @@ mod process {
     async fn test_decode_hex_invalid_utf8_fail() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "hex",
-            "target_property": "encoded_value",
-            "on_error": "fail"
+            "encodingType": "hex",
+            "targetProperty": "encoded_value",
+            "onError": "fail"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -801,9 +801,9 @@ mod process {
     async fn test_decode_url_invalid_encoding_fail() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "url",
-            "target_property": "encoded_value",
-            "on_error": "fail"
+            "encodingType": "url",
+            "targetProperty": "encoded_value",
+            "onError": "fail"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -829,9 +829,9 @@ mod process {
     async fn test_decode_json_escape_invalid_fail() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "json_escape",
-            "target_property": "encoded_value",
-            "on_error": "fail"
+            "encodingType": "jsonEscape",
+            "targetProperty": "encoded_value",
+            "onError": "fail"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -846,7 +846,7 @@ mod process {
         match result {
             Err(MiddlewareError::SourceChangeError(msg)) => {
                 assert!(msg.contains("Failed to decode property 'encoded_value'"));
-                assert!(msg.contains("json_escape"));
+                assert!(msg.contains("jsonEscape"));
                 assert!(msg.contains("Invalid JSON escape sequence"));
             }
             _ => panic!("Expected SourceChangeError"),
@@ -857,9 +857,9 @@ mod process {
     async fn test_strip_quotes_no_quotes_present() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "encoded_value",
-            "strip_quotes": true
+            "encodingType": "base64",
+            "targetProperty": "encoded_value",
+            "stripQuotes": true
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -885,10 +885,10 @@ mod process {
     async fn test_strip_quotes_mismatched_quotes() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "encoded_value",
-            "strip_quotes": true,
-            "on_error": "fail"
+            "encodingType": "base64",
+            "targetProperty": "encoded_value",
+            "stripQuotes": true,
+            "onError": "fail"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -914,9 +914,9 @@ mod process {
     async fn test_wrong_target_property_type_fail_float() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "wrong_type_prop",
-            "on_error": "fail"
+            "encodingType": "base64",
+            "targetProperty": "wrong_type_prop",
+            "onError": "fail"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -939,9 +939,9 @@ mod process {
     async fn test_wrong_target_property_type_fail_list() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "wrong_type_prop",
-            "on_error": "fail"
+            "encodingType": "base64",
+            "targetProperty": "wrong_type_prop",
+            "onError": "fail"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -964,9 +964,9 @@ mod process {
     async fn test_wrong_target_property_type_fail_object() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "wrong_type_prop",
-            "on_error": "fail"
+            "encodingType": "base64",
+            "targetProperty": "wrong_type_prop",
+            "onError": "fail"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -989,9 +989,9 @@ mod process {
     async fn test_wrong_target_property_type_fail_null() {
         let factory = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "wrong_type_prop",
-            "on_error": "fail"
+            "encodingType": "base64",
+            "targetProperty": "wrong_type_prop",
+            "onError": "fail"
         });
         let mw_config = create_mw_config(config);
         let subject = factory.create(&mw_config).unwrap();
@@ -1018,8 +1018,8 @@ mod factory {
     fn construct_decoder_middleware_minimal() {
         let subject = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "data"
+            "encodingType": "base64",
+            "targetProperty": "data"
         });
         let mw_config = create_mw_config(config);
         assert!(subject.create(&mw_config).is_ok());
@@ -1029,11 +1029,11 @@ mod factory {
     fn construct_decoder_middleware_full() {
         let subject = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "hex",
-            "target_property": "input",
-            "output_property": "output",
-            "strip_quotes": true,
-            "on_error": "skip" // Explicitly testing skip here
+            "encodingType": "hex",
+            "targetProperty": "input",
+            "outputProperty": "output",
+            "stripQuotes": true,
+            "onError": "skip" // Explicitly testing skip here
         });
         let mw_config = create_mw_config(config);
         let result = subject.create(&mw_config);
@@ -1043,14 +1043,14 @@ mod factory {
     #[test]
     fn fail_missing_target_property() {
         let subject = DecoderFactory::new();
-        let config = json!({ "encoding_type": "base64" }); // Missing target_property
+        let config = json!({ "encodingType": "base64" }); // Missing target_property
         let mw_config = create_mw_config(config);
         let result = subject.create(&mw_config);
         assert!(result.is_err());
         match result {
             Err(MiddlewareSetupError::InvalidConfiguration(msg)) => {
                 // Check serde's error message for missing field
-                assert!(msg.contains("missing field `target_property`"));
+                assert!(msg.contains("missing field `targetProperty`"));
             }
             _ => panic!("Expected InvalidConfiguration error"),
         }
@@ -1059,14 +1059,14 @@ mod factory {
     #[test]
     fn fail_empty_target_property() {
         let subject = DecoderFactory::new();
-        let config = json!({ "encoding_type": "base64", "target_property": "" });
+        let config = json!({ "encodingType": "base64", "targetProperty": "" });
         let mw_config = create_mw_config(config);
         let result = subject.create(&mw_config);
         assert!(result.is_err());
         match result {
             Err(MiddlewareSetupError::InvalidConfiguration(msg)) => {
                 // Check our custom validation message
-                assert!(msg.contains("Missing or empty 'target_property'"));
+                assert!(msg.contains("Missing or empty 'targetProperty'"));
             }
             _ => panic!("Expected InvalidConfiguration error"),
         }
@@ -1075,13 +1075,13 @@ mod factory {
     #[test]
     fn fail_missing_encoding_type() {
         let subject = DecoderFactory::new();
-        let config = json!({ "target_property": "data" }); // Missing encoding_type
+        let config = json!({ "targetProperty": "data" }); // Missing encoding_type
         let mw_config = create_mw_config(config);
         let result = subject.create(&mw_config);
         assert!(result.is_err());
         match result {
             Err(MiddlewareSetupError::InvalidConfiguration(msg)) => {
-                assert!(msg.contains("missing field `encoding_type`"));
+                assert!(msg.contains("missing field `encodingType`"));
             }
             _ => panic!("Expected InvalidConfiguration error"),
         }
@@ -1090,7 +1090,7 @@ mod factory {
     #[test]
     fn fail_invalid_encoding_type() {
         let subject = DecoderFactory::new();
-        let config = json!({ "encoding_type": "invalid", "target_property": "data" });
+        let config = json!({ "encodingType": "invalid", "targetProperty": "data" });
         let mw_config = create_mw_config(config);
         let result = subject.create(&mw_config);
         assert!(result.is_err());
@@ -1107,9 +1107,9 @@ mod factory {
     fn fail_empty_output_property() {
         let subject = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "input",
-            "output_property": "" // Empty output property
+            "encodingType": "base64",
+            "targetProperty": "input",
+            "outputProperty": "" // Empty output property
         });
         let mw_config = create_mw_config(config);
         let result = subject.create(&mw_config);
@@ -1117,7 +1117,7 @@ mod factory {
         match result {
             Err(MiddlewareSetupError::InvalidConfiguration(msg)) => {
                 // Check our custom validation message
-                assert!(msg.contains("'output_property' cannot be empty"));
+                assert!(msg.contains("'outputProperty' cannot be empty"));
             }
             _ => panic!("Expected InvalidConfiguration error"),
         }
@@ -1126,11 +1126,11 @@ mod factory {
     #[test]
     fn test_all_valid_encoding_types() {
         let subject = DecoderFactory::new();
-        let types = ["base64", "base64url", "hex", "url", "json_escape"];
+        let types = ["base64", "base64url", "hex", "url", "jsonEscape"];
         for enc_type in types {
             let config = json!({
-                "encoding_type": enc_type,
-                "target_property": "data"
+                "encodingType": enc_type,
+                "targetProperty": "data"
             });
             let mw_config = create_mw_config(config);
             assert!(
@@ -1146,9 +1146,9 @@ mod factory {
         let values = ["skip", "fail"];
         for val in values {
             let config = json!({
-                "encoding_type": "base64",
-                "target_property": "data",
-                "on_error": val
+                "encodingType": "base64",
+                "targetProperty": "data",
+                "onError": val
             });
             let mw_config = create_mw_config(config);
             assert!(
@@ -1157,7 +1157,7 @@ mod factory {
             );
         }
         // Test default (fail) by omitting the field
-        let config_default = json!({ "encoding_type": "base64", "target_property": "data" });
+        let config_default = json!({ "encodingType": "base64", "targetProperty": "data" });
         let mw_config_default = create_mw_config(config_default);
         assert!(
             subject.create(&mw_config_default).is_ok(),
@@ -1169,9 +1169,9 @@ mod factory {
     fn fail_invalid_on_error_value() {
         let subject = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "data",
-            "on_error": "invalid_value" // Invalid enum variant
+            "encodingType": "base64",
+            "targetProperty": "data",
+            "onError": "invalid_value" // Invalid enum variant
         });
         let mw_config = create_mw_config(config);
         let result = subject.create(&mw_config);
@@ -1188,8 +1188,8 @@ mod factory {
     fn fail_unknown_config_field() {
         let subject = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "data",
+            "encodingType": "base64",
+            "targetProperty": "data",
             "unknown_field": 123 // Added deny_unknown_fields to config struct
         });
         let mw_config = create_mw_config(config);
@@ -1207,16 +1207,16 @@ mod factory {
     fn fail_max_size_bytes_zero() {
         let subject = DecoderFactory::new();
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "data",
-            "max_size_bytes": 0 // Invalid size
+            "encodingType": "base64",
+            "targetProperty": "data",
+            "maxSizeBytes": 0 // Invalid size
         });
         let mw_config = create_mw_config(config);
         let result = subject.create(&mw_config);
         assert!(result.is_err());
         match result {
             Err(MiddlewareSetupError::InvalidConfiguration(msg)) => {
-                assert!(msg.contains("'max_size_bytes' must be greater than zero"));
+                assert!(msg.contains("'maxSizeBytes' must be greater than zero"));
             }
             _ => panic!("Expected InvalidConfiguration error"),
         }
@@ -1226,8 +1226,8 @@ mod factory {
     fn test_factory_default_creation() {
         let subject = DecoderFactory::default(); // Use default constructor
         let config = json!({
-            "encoding_type": "base64",
-            "target_property": "data"
+            "encodingType": "base64",
+            "targetProperty": "data"
         });
         let mw_config = create_mw_config(config);
         assert!(subject.create(&mw_config).is_ok());
@@ -1250,9 +1250,9 @@ mod canonical_mutation {
     }
 
     async fn run(output_property: Option<&str>, change: SourceChange) -> Vec<SourceChange> {
-        let mut config = json!({"encoding_type": "base64", "target_property": "data"});
+        let mut config = json!({"encodingType": "base64", "targetProperty": "data"});
         if let Some(output) = output_property {
-            config["output_property"] = json!(output);
+            config["outputProperty"] = json!(output);
         }
         DecoderFactory::default()
             .create(&create_mw_config(config))

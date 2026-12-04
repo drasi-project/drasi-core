@@ -23,7 +23,7 @@ descriptions and defaults and describes `webhooks` to its leaves.
 | `timeoutMs` | integer | `60000` | ≥ 1. Deadline for reading a request body, and separately for admitting it. | Stop |
 | `ingressCapacity` | integer | `1024` | `1..=1048576`. Concurrent admitting requests, and the volatile queue bound. | Stop |
 | `maxMessageBytes` | integer | `2097152` | `1..=33554432`. Maximum request body. | Stop |
-| `maxBatchEvents` | integer | `1024` | `1..=1048576`. Events per batch request, and mappings per webhook route. | Pause |
+| `maxBatchSize` | integer | `1024` | `1..=1048576`. Events per batch request, and mappings per webhook route. | Pause |
 | `maxConnections` | integer | `1024` | `1..=65536`. Open connections; excess connections are closed at once. | Stop |
 | `headerReadTimeoutMs` | integer | `10000` | `1..=600000`. Deadline for a client to send complete headers, and for a TLS handshake. | Stop |
 | `authToken` | string, **secret** | none | 16–4096 visible ASCII characters. Required as `Authorization: Bearer <token>` on standard and `/admission/v1` routes. | Pause |
@@ -34,7 +34,7 @@ descriptions and defaults and describes `webhooks` to its leaves.
 | `tlsCertificatePem` | string | none | PEM certificate chain. Requires `tlsPrivateKeyPem`. | Stop |
 | `tlsPrivateKeyPem` | string, **secret** | none | PEM private key matching the certificate. | Stop |
 | `tlsClientCaPem` | string | none | PEM CA bundle. When set, clients must present a certificate it issued (mutual TLS). | Stop |
-| `adaptive` | object | absent (disabled) | Volatile mode only. Enables bounded prefetch; see [Adaptive prefetch](#adaptive-prefetch). `maxBatchSize` ≤ `ingressCapacity`. | Stop |
+| `adaptive` | object | absent (disabled) | Volatile mode only. Enables bounded prefetch; see [Adaptive prefetch](#adaptive-prefetch). `adaptive.maxBatchSize` ≤ `ingressCapacity`. | Stop |
 | `webhooks` | object | none | Webhook routes (see [Webhooks](#webhooks)). When present, they replace the standard event routes. | Pause (routes, mappings, auth, error policy); Stop (`cors`, or adding or removing `webhooks`) |
 
 Secret fields accept only host secret references, never literal values.
@@ -139,7 +139,7 @@ source. Error-policy values are snake_case.
 | Field | Meaning |
 |---|---|
 | `errorBehavior` | `acceptAndLog` (default), `acceptAndSkip` or `reject`. Applies to routing, parsing and mapping problems, never to authentication or capacity failures. Durable requests always reject partial mappings. |
-| `cors` | `enabled`, `allowOrigins`, `allowMethods`, `allowHeaders`, `exposeHeaders`, `allowCredentials`, `maxAge` |
+| `cors` | `enabled`, `allowOrigins`, `allowMethods`, `allowHeaders`, `exposeHeaders`, `allowCredentials`, `maxAgeMs` (milliseconds, default 3600000; sent as whole seconds) |
 | `routes[].path` | Path with `:name` parameters. Must not be `/health` or start with `/sources/`. |
 | `routes[].methods` | `GET`, `POST`, `PUT`, `PATCH`, `DELETE` |
 | `routes[].auth.signature` | `type` (`hmacSha1`, `hmacSha256`), `secret` (secret), `header`, optional `prefix`, `encoding` (`hex`, `base64`) |

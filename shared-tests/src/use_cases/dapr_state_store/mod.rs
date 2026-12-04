@@ -184,9 +184,9 @@ async fn test_insert_basic_flow(config: &(impl QueryTestConfig + Send)) {
         "status": "completed"
     });
     let promote_mappings = json!([
-        { "path": format!("$.{}.user.id", PARSED_DATA_PROP), "target_name": "userId" },
-        { "path": format!("$.{}.order.total", PARSED_DATA_PROP), "target_name": "orderTotal" },
-        { "path": format!("$.{}.status", PARSED_DATA_PROP), "target_name": "orderStatus" }
+        { "path": format!("$.{}.user.id", PARSED_DATA_PROP), "targetName": "userId" },
+        { "path": format!("$.{}.order.total", PARSED_DATA_PROP), "targetName": "orderTotal" },
+        { "path": format!("$.{}.status", PARSED_DATA_PROP), "targetName": "orderStatus" }
     ]);
 
     let query = setup_query(
@@ -238,8 +238,8 @@ async fn test_update_basic_flow(config: &(impl QueryTestConfig + Send)) {
     let input_json_v2 = json!({ "value": 20, "tag": "updated" });
 
     let promote_mappings = json!([
-        { "path": format!("$.{}.value", PARSED_DATA_PROP), "target_name": "promotedValue" },
-        { "path": format!("$.{}.tag", PARSED_DATA_PROP), "target_name": "promotedTag" }
+        { "path": format!("$.{}.value", PARSED_DATA_PROP), "targetName": "promotedValue" },
+        { "path": format!("$.{}.tag", PARSED_DATA_PROP), "targetName": "promotedTag" }
     ]);
 
     let query = setup_query(
@@ -309,7 +309,7 @@ async fn test_delete_passthrough(config: &(impl QueryTestConfig + Send)) {
     let input_json_v1 = json!({ "value": 50 });
 
     let promote_mappings = json!([
-        { "path": format!("$.{}.value", PARSED_DATA_PROP), "target_name": "promotedValue" }
+        { "path": format!("$.{}.value", PARSED_DATA_PROP), "targetName": "promotedValue" }
     ]);
 
     let query = setup_query(

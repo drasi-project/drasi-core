@@ -73,7 +73,7 @@ pub fn description(
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MySqlConnectionConfig {
     pub host: String,
     pub port: u16,
@@ -155,14 +155,14 @@ impl MySqlConnectionConfig {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "camelCase")]
 pub enum MySqlOutput {
     Changes,
     Transactions,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "camelCase")]
 pub enum MySqlRetention {
     /// Resume only while the server retains the requested history; gaps fail.
     Server,
@@ -171,7 +171,12 @@ pub enum MySqlRetention {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(
+    tag = "mode",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 pub enum MySqlStartPosition {
     Start,
     End,
@@ -189,7 +194,7 @@ pub enum MySqlStartPosition {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MySqlConfig {
     pub connection: MySqlConnectionConfig,
     pub tables: Vec<String>,
@@ -337,7 +342,8 @@ pub mod coordination {
 
     /// `drasi.mysql/transactions` with `startFrom: snapshot` and
     /// `drasi.mysql/coordinated-bootstrap`.
-    pub const TRANSACTIONS: &str = "drasi.protocol.mysql.coordinated-transactions";
+    pub const PROTOCOL_MYSQL_COORDINATED_TRANSACTIONS: &str =
+        "drasi.protocol.mysql.coordinated-transactions";
     /// Version of every MySQL coordination protocol.
     pub const VERSION: u32 = 1;
 

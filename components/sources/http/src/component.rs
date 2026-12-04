@@ -45,7 +45,7 @@ pub(crate) type SharedSchema = Arc<Live<Option<SourceSchema>>>;
 
 /// HTTP-specific settings read per request; replaced at a Pause boundary.
 pub(crate) struct HttpLive {
-    pub max_batch_events: usize,
+    pub max_batch_size: usize,
     pub webhooks: Option<Arc<crate::webhook::Webhooks>>,
 }
 
@@ -53,7 +53,7 @@ impl HttpLive {
     /// Builds the per-request settings, resolving webhook secrets once.
     fn resolve(config: &HttpSourceConfig) -> Result<Self> {
         Ok(Self {
-            max_batch_events: config.max_batch_events,
+            max_batch_size: config.max_batch_size,
             webhooks: config
                 .webhooks
                 .clone()
@@ -127,11 +127,7 @@ pub(crate) fn plan(current: &HttpSourceConfig, proposed: &HttpSourceConfig) -> A
             ingress_capacity: p.ingress_capacity,
         },
     );
-    planner.field(
-        "maxBatchEvents",
-        c.max_batch_events != p.max_batch_events,
-        Pause,
-    );
+    planner.field("maxBatchSize", c.max_batch_size != p.max_batch_size, Pause);
     planner.assessment()
 }
 
@@ -372,8 +368,8 @@ async fn batch(
         Ok(batch) => batch,
         Err(message) => return invalid(message),
     };
-    if batch.events.is_empty() || batch.events.len() > ingress.settings().max_batch_events {
-        return invalid("batch is empty or exceeds maxBatchEvents");
+    if batch.events.is_empty() || batch.events.len() > ingress.settings().max_batch_size {
+        return invalid("batch is empty or exceeds maxBatchSize");
     }
     submit_events(&ingress, source, batch.events).await
 }

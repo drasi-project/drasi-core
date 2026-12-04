@@ -6,7 +6,7 @@ The middleware implementation shared by the
 factories.
 
 - `STATELESS_KINDS`: the kinds both transformers declare (`decoder`, `map`,
-  `parse_json`, `promote`, `relabel`). The list is a constant rather than
+  `parseJson`, `promote`, `relabel`). The list is a constant rather than
   whatever `drasi-middleware` features a build unified, so a transformer's
   declaration never depends on how it was built. Each kind is a
   `drasi_middleware::stateless::StatelessMiddleware`: it never reads stored

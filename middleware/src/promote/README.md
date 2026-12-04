@@ -3,7 +3,7 @@
 ## Overview
 
 The **promote** middleware processes `SourceChange` events (`Insert` and `Update`) to copy values from deep‑nested locations inside an element’s `properties` map to new **top‑level** properties.  
-Selection is performed with JSONPath expressions; each promoted value is written under an explicit `target_name`.
+Selection is performed with JSONPath expressions; each promoted value is written under an explicit `targetName`.
 
 ## Functionality
 
@@ -16,13 +16,13 @@ Selection is performed with JSONPath expressions; each promoted value is written
 3. **Iterate Mappings**  
    For each mapping in `mappings`:
    - Evaluate `path` (JSONPath) and **require exactly one match**.  
-     - `0` or `>1` results are treated as errors governed by `on_error`.
+     - `0` or `>1` results are treated as errors governed by `onError`.
    - Convert the selected `serde_json::Value` to an `ElementValue`.
-   - Check for name conflicts on `target_name`; resolve per `on_conflict`.
+   - Check for name conflicts on `targetName`; resolve per `onConflict`.
    - Insert (or overwrite) the property when allowed.
 
 4. **Error Handling**  
-   Errors (invalid path, wrong type, conflict with `fail`, etc.) are handled according to `on_error`.
+   Errors (invalid path, wrong type, conflict with `fail`, etc.) are handled according to `onError`.
 
 ## Property Removals and Replacements
 
@@ -37,15 +37,15 @@ replacement. A promoted property is set by the update, so it is not also removed
 | Field         | Type & Allowed Values                              | Required | Default       | Description                                                                                |
 |---------------|----------------------------------------------------|----------|---------------|--------------------------------------------------------------------------------------------|
 | `mappings`    | **Array** of *Mapping* objects                     | **Yes**  | –             | Promotion rules (must contain at least one entry).                                         |
-| `on_conflict` | `"overwrite" \| "skip" \| "fail"`                  | No       | `"overwrite"` | What to do if `target_name` already exists in the top‑level properties.                    |
-| `on_error`    | `"skip" \| "fail"`                                 | No       | `"fail"`      | Behaviour when a mapping errors (path selects 0 or >1 items, conversion fails, etc.).       |
+| `onConflict` | `"overwrite" \| "skip" \| "fail"`                  | No       | `"overwrite"` | What to do if `targetName` already exists in the top‑level properties.                    |
+| `onError`    | `"skip" \| "fail"`                                 | No       | `"fail"`      | Behaviour when a mapping errors (path selects 0 or >1 items, conversion fails, etc.).       |
 
 ### Mapping Object
 
 | Field         | Type   | Required | Description                                                   |
 |---------------|--------|----------|---------------------------------------------------------------|
 | `path`        | String | **Yes**  | JSONPath expression that selects exactly one value.           |
-| `target_name` | String | **Yes**  | Name of the new top‑level property that will receive the value.|
+| `targetName` | String | **Yes**  | Name of the new top‑level property that will receive the value.|
 
 ## Example Configuration
 
@@ -55,13 +55,13 @@ replacement. A promoted property is set by the update, so it is not also removed
   "kind": "promote",
   "config": {
     "mappings": [
-      { "path": "$.user.id",              "target_name": "userId"     },
-      { "path": "$.user.location.city",   "target_name": "city"       },
-      { "path": "$.order.total",          "target_name": "orderTotal" },
-      { "path": "$.metadata",             "target_name": "meta"       }
+      { "path": "$.user.id",              "targetName": "userId"     },
+      { "path": "$.user.location.city",   "targetName": "city"       },
+      { "path": "$.order.total",          "targetName": "orderTotal" },
+      { "path": "$.metadata",             "targetName": "meta"       }
     ],
-    "on_conflict": "skip",
-    "on_error": "skip"
+    "onConflict": "skip",
+    "onError": "skip"
   }
 }
 ```
@@ -75,15 +75,15 @@ When using the middleware as part of the query spec, we can use the middleware l
   config:
     mappings:
       - path: "$.user.id"
-        target_name: "userId"
+        targetName: "userId"
       - path: "$.user.location.city"
-        target_name: "city"
+        targetName: "city"
       - path: "$.order.total"
-        target_name: "orderTotal"
+        targetName: "orderTotal"
       - path: "$.metadata"
-        target_name: "meta"
-    on_conflict: skip   # keep existing values on conflicts
-    on_error:    skip   # skip mappings that error
+        targetName: "meta"
+    onConflict: skip   # keep existing values on conflicts
+    onError:    skip   # skip mappings that error
 ```
 
 ## Transformation Examples
@@ -94,8 +94,8 @@ When using the middleware as part of the query spec, we can use the middleware l
 ```json
 {
   "mappings": [
-    { "path": "$.device.id",           "target_name": "deviceId"   },
-    { "path": "$.payload.temperature", "target_name": "temperature"}
+    { "path": "$.device.id",           "targetName": "deviceId"   },
+    { "path": "$.payload.temperature", "targetName": "temperature"}
   ]
 }
 ```
@@ -105,9 +105,9 @@ This can be specified in the query YAML like:
 # spec.sources.middleware.config
 mappings:
   - path: "$.device.id"
-    target_name: "deviceId"
+    targetName: "deviceId"
   - path: "$.payload.temperature"
-    target_name: "temperature"
+    targetName: "temperature"
 ```
 
 - **Input**
@@ -150,10 +150,10 @@ SourceChange::Insert {
 ```json
 {
   "mappings": [
-    { "path": "$.config.priority", "target_name": "level"     },
-    { "path": "$.status.code",     "target_name": "statusCode"}
+    { "path": "$.config.priority", "targetName": "level"     },
+    { "path": "$.status.code",     "targetName": "statusCode"}
   ],
-  "on_conflict": "skip"
+  "onConflict": "skip"
 }
 ```
 
@@ -162,10 +162,10 @@ This can be specified in the query YAML like:
 # spec.sources.middleware.config
 mappings:
   - path: "$.config.priority"
-    target_name: "level"
+    targetName: "level"
   - path: "$.status.code"
-    target_name: "statusCode"
-on_conflict: skip
+    targetName: "statusCode"
+onConflict: skip
 ```
 
 - **Input**
@@ -206,10 +206,10 @@ SourceChange::Update {
 ```json
 {
   "mappings": [
-    { "path": "$.user.name",        "target_name": "userName" },
-    { "path": "$.nonexistent.value","target_name": "someValue"}
+    { "path": "$.user.name",        "targetName": "userName" },
+    { "path": "$.nonexistent.value","targetName": "someValue"}
   ],
-  "on_error": "skip"
+  "onError": "skip"
 }
 ```
 
@@ -245,7 +245,7 @@ SourceChange::Insert {
 
 - **Config**
 ```json
-{ "mappings": [ { "path": "$.event.details", "target_name": "eventDetails" } ] }
+{ "mappings": [ { "path": "$.event.details", "targetName": "eventDetails" } ] }
 ```
 
 - **Input**

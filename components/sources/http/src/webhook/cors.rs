@@ -56,5 +56,5 @@ pub(crate) fn build_cors_layer(config: &CorsConfig) -> Result<CorsLayer> {
     }
     Ok(cors
         .allow_credentials(config.allow_credentials)
-        .max_age(Duration::from_secs(config.max_age)))
+        .max_age(Duration::from_secs(config.max_age_ms / 1000)))
 }

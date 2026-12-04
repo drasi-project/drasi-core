@@ -38,32 +38,32 @@ pub fn create_parse_json_middleware(
 ) -> Arc<SourceMiddlewareConfig> {
     let mut config_map = serde_json::Map::new();
     config_map.insert(
-        "target_property".to_string(),
+        "targetProperty".to_string(),
         Value::String(target_property.to_string()),
     );
     if let Some(out_prop) = output_property {
         config_map.insert(
-            "output_property".to_string(),
+            "outputProperty".to_string(),
             Value::String(out_prop.to_string()),
         );
     }
     if let Some(err_handling) = on_error {
         config_map.insert(
-            "on_error".to_string(),
+            "onError".to_string(),
             Value::String(err_handling.to_string()),
         );
     }
     if let Some(max_size) = max_json_size {
-        config_map.insert("max_json_size".to_string(), Value::Number(max_size.into()));
+        config_map.insert("maxJsonBytes".to_string(), Value::Number(max_size.into()));
     }
     if let Some(max_depth) = max_nesting_depth {
         config_map.insert(
-            "max_nesting_depth".to_string(),
+            "maxNestingDepth".to_string(),
             Value::Number(max_depth.into()),
         );
     }
 
-    Arc::new(SourceMiddlewareConfig::new("parse_json", name, config_map))
+    Arc::new(SourceMiddlewareConfig::new("parseJson", name, config_map))
 }
 
 pub fn source_pipeline(middleware_name: &str) -> Vec<String> {

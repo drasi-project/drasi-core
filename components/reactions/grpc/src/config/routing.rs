@@ -53,7 +53,7 @@ pub type GrpcRoute = RouteTemplates<GrpcTemplateExtension>;
 
 /// Optional Handlebars-based output template configuration.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct GrpcRouting {
     /// Default template applied when no per-output route matches.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -94,6 +94,18 @@ mod behavior_tests {
             updated: None,
             deleted: None,
         }
+    }
+
+    #[test]
+    fn unknown_output_template_keys_are_refused() {
+        assert!(serde_json::from_value::<GrpcRouting>(
+            serde_json::json!({"defaultTemplat": {"added": {"template": "{}"}}})
+        )
+        .is_err());
+        assert!(serde_json::from_value::<GrpcRouting>(
+            serde_json::json!({"defaultTemplate": {"added": {"template": "{}"}}})
+        )
+        .is_ok());
     }
 
     #[test]

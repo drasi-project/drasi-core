@@ -407,9 +407,6 @@ fn configuration_rejects_invalid_identifiers_and_unrepresentable_bounds() -> Res
     long_cleanup.shutdown_timeout_ms = millis(u64::MAX);
     let representable = Instant::now().checked_add(long_cleanup.timeout()).is_some();
     assert_eq!(provider(long_cleanup).is_ok(), representable);
-    let mut value = serde_json::to_value(&config)?;
-    value["output_capacity"] = json!(0);
-    assert!(serde_json::from_value::<SqliteBootstrapConfig>(value).is_err());
     Ok(())
 }
 

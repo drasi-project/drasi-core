@@ -232,7 +232,7 @@ fn cursor_order_validates_journal_epochs_and_logical_positions() -> Result<()> {
     let stream = StreamId::try_new("changes")?;
     let replay = SqliteSource::build(
         source_id(),
-        crate::config::SourceConfig::from_engine(&stream, &journal)?,
+        crate::config::SqliteSourceConfig::from_engine(&stream, &journal)?,
         crate::component::Progress::Single(Owner::view(
             "graph",
             ComponentId::try_new("3f79afd1-493c-5244-9192-130ea10d824f")?,
@@ -316,12 +316,7 @@ async fn rest_sql_handles_are_fenced_to_their_original_database_worker() -> Resu
 #[test]
 fn explicit_key_configuration_is_validated_without_changing_default_bindings() -> Result<()> {
     let settings = config(SqliteOutput::Changes);
-    let serialized = serde_json::to_value(&settings)?;
-    assert!(serialized.get("table_keys").is_none());
-    assert_eq!(
-        serde_json::from_value::<SqliteConfig>(serialized)?,
-        settings
-    );
+    assert!(settings.table_keys.is_empty());
     let source_id = ComponentId::try_new("64bf4c56-178d-5ff8-940a-9748059b65fe")?;
     let output = StreamId::try_new("changes")?;
     let query_id = ComponentId::try_new("25bb17f9-d478-549e-8d5b-dfcc952a37a1")?;
@@ -1076,7 +1071,7 @@ async fn a_journal_source_re_reads_for_a_returning_subscriber() -> Result<()> {
     let stream = StreamId::try_new("changes")?;
     let mut source = SqliteSource::build(
         source_id(),
-        crate::config::SourceConfig::from_engine(&stream, &settings)?,
+        crate::config::SqliteSourceConfig::from_engine(&stream, &settings)?,
         crate::component::Progress::Single(SourceProgressView::new(owner.clone())),
     )?;
     let check = PluginSource::reread_check(&source).context("journal re-read check")?;

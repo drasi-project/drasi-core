@@ -36,7 +36,7 @@ fn create_mw_config(config_json: Value) -> SourceMiddlewareConfig {
     };
     SourceMiddlewareConfig {
         name: Arc::from("test_parse_json"),
-        kind: "parse_json".into(),
+        kind: "parseJson".into(),
         config: config_map,
     }
 }
@@ -122,7 +122,7 @@ mod process {
     async fn test_parse_json_object_success_overwrite() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "data_json",
+            "targetProperty": "data_json",
         }));
         let middleware = factory
             .create(&config)
@@ -154,8 +154,8 @@ mod process {
     async fn test_parse_json_array_success_output_prop() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "raw_list",
-            "output_property": "parsed_list"
+            "targetProperty": "raw_list",
+            "outputProperty": "parsed_list"
         }));
         let middleware = factory
             .create(&config)
@@ -193,8 +193,8 @@ mod process {
     async fn test_parse_json_output_prop_collision() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "json_str",
-            "output_property": "parsed_data"
+            "targetProperty": "json_str",
+            "outputProperty": "parsed_data"
         }));
         let middleware = factory
             .create(&config)
@@ -229,7 +229,7 @@ mod process {
     async fn test_update_change() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "data",
+            "targetProperty": "data",
         }));
         let middleware = factory
             .create(&config)
@@ -257,7 +257,7 @@ mod process {
     #[tokio::test]
     async fn test_delete_change_passthrough() {
         let factory = ParseJsonFactory::default();
-        let config = create_mw_config(json!({ "target_property": "data" }));
+        let config = create_mw_config(json!({ "targetProperty": "data" }));
         let middleware = factory.create(&config).unwrap();
         let index = InMemoryElementIndex::new();
         let input_change = create_node_delete_change();
@@ -273,7 +273,7 @@ mod process {
     #[tokio::test]
     async fn test_parse_json_primitive_success() {
         let factory = ParseJsonFactory::default();
-        let config = create_mw_config(json!({ "target_property": "value" }));
+        let config = create_mw_config(json!({ "targetProperty": "value" }));
         let middleware = factory.create(&config).unwrap();
         let index = InMemoryElementIndex::new();
 
@@ -308,7 +308,7 @@ mod process {
     #[tokio::test]
     async fn test_parse_json_boolean_values() {
         let factory = ParseJsonFactory::default();
-        let config = create_mw_config(json!({ "target_property": "is_active" }));
+        let config = create_mw_config(json!({ "targetProperty": "is_active" }));
         let middleware = factory.create(&config).unwrap();
         let index = InMemoryElementIndex::new();
 
@@ -334,7 +334,7 @@ mod process {
     #[tokio::test]
     async fn test_parse_json_nested_object() {
         let factory = ParseJsonFactory::default();
-        let config = create_mw_config(json!({ "target_property": "nested_data" }));
+        let config = create_mw_config(json!({ "targetProperty": "nested_data" }));
         let middleware = factory.create(&config).unwrap();
         let index = InMemoryElementIndex::new();
         let input_change = create_node_insert_change(json!({
@@ -358,7 +358,7 @@ mod process {
     #[tokio::test]
     async fn test_parse_json_mixed_array() {
         let factory = ParseJsonFactory::default();
-        let config = create_mw_config(json!({ "target_property": "mixed" }));
+        let config = create_mw_config(json!({ "targetProperty": "mixed" }));
         let middleware = factory.create(&config).unwrap();
         let index = InMemoryElementIndex::new();
         let input_change = create_node_insert_change(json!({
@@ -383,7 +383,7 @@ mod process {
     #[tokio::test]
     async fn test_parse_json_empty_object_and_array() {
         let factory = ParseJsonFactory::default();
-        let config = create_mw_config(json!({ "target_property": "empty_data" }));
+        let config = create_mw_config(json!({ "targetProperty": "empty_data" }));
         let middleware = factory.create(&config).unwrap();
         let index = InMemoryElementIndex::new();
 
@@ -409,7 +409,7 @@ mod process {
     #[tokio::test]
     async fn test_parse_json_with_unicode_and_escapes() {
         let factory = ParseJsonFactory::default();
-        let config = create_mw_config(json!({ "target_property": "special" }));
+        let config = create_mw_config(json!({ "targetProperty": "special" }));
         let middleware = factory.create(&config).unwrap();
         let index = InMemoryElementIndex::new();
         let json_string = r#"{"text": "你好世界 \" \\ \n end"}"#;
@@ -432,8 +432,8 @@ mod process {
     async fn test_skip_on_missing_property() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "non_existent",
-            "on_error": "skip"
+            "targetProperty": "non_existent",
+            "onError": "skip"
         }));
         let middleware = factory.create(&config).unwrap();
         let index = InMemoryElementIndex::new();
@@ -451,8 +451,8 @@ mod process {
     async fn test_skip_on_invalid_type() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "data",
-            "on_error": "skip"
+            "targetProperty": "data",
+            "onError": "skip"
         }));
         let middleware = factory.create(&config).unwrap();
         let index = InMemoryElementIndex::new();
@@ -470,8 +470,8 @@ mod process {
     async fn test_skip_on_parse_error() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "invalid_json",
-            "on_error": "skip"
+            "targetProperty": "invalid_json",
+            "onError": "skip"
         }));
         let middleware = factory.create(&config).unwrap();
         let index = InMemoryElementIndex::new();
@@ -490,9 +490,9 @@ mod process {
     async fn test_skip_on_size_exceeded() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "large_json",
-            "max_json_size": 10,
-            "on_error": "skip"
+            "targetProperty": "large_json",
+            "maxJsonBytes": 10,
+            "onError": "skip"
         }));
         let middleware = factory.create(&config).unwrap();
         let index = InMemoryElementIndex::new();
@@ -512,8 +512,8 @@ mod process {
     async fn test_skip_on_deep_nesting() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "deep_json",
-            "on_error": "skip"
+            "targetProperty": "deep_json",
+            "onError": "skip"
         }));
         let middleware = factory.create(&config).unwrap();
         let index = InMemoryElementIndex::new();
@@ -534,8 +534,8 @@ mod process {
     async fn test_fail_on_missing_property() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "non_existent",
-            "on_error": "fail"
+            "targetProperty": "non_existent",
+            "onError": "fail"
         }));
         let middleware = factory.create(&config).unwrap();
         let index = InMemoryElementIndex::new();
@@ -552,8 +552,8 @@ mod process {
     async fn test_fail_on_invalid_type() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "data",
-            "on_error": "fail"
+            "targetProperty": "data",
+            "onError": "fail"
         }));
         let middleware = factory.create(&config).unwrap();
         let index = InMemoryElementIndex::new();
@@ -571,8 +571,8 @@ mod process {
     async fn test_fail_on_parse_error() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "invalid_json",
-            "on_error": "fail"
+            "targetProperty": "invalid_json",
+            "onError": "fail"
         }));
         let middleware = factory.create(&config).unwrap();
         let index = InMemoryElementIndex::new();
@@ -590,9 +590,9 @@ mod process {
     async fn test_fail_on_size_exceeded() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "large_json",
-            "max_json_size": 10,
-            "on_error": "fail"
+            "targetProperty": "large_json",
+            "maxJsonBytes": 10,
+            "onError": "fail"
         }));
         let middleware = factory.create(&config).unwrap();
         let index = InMemoryElementIndex::new();
@@ -614,8 +614,8 @@ mod process {
     async fn test_fail_on_deep_nesting() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "deep_json",
-            "on_error": "fail"
+            "targetProperty": "deep_json",
+            "onError": "fail"
         }));
         let middleware = factory.create(&config).unwrap();
         let index = InMemoryElementIndex::new();
@@ -633,8 +633,8 @@ mod process {
     async fn test_fail_on_invalid_input_control_chars() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "bad_json",
-            "on_error": "fail"
+            "targetProperty": "bad_json",
+            "onError": "fail"
         }));
         let middleware = factory.create(&config).unwrap();
         let index = InMemoryElementIndex::new();
@@ -656,7 +656,7 @@ mod factory {
     fn construct_parse_json_middleware_minimal() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "data"
+            "targetProperty": "data"
         }));
         let result = factory.create(&config);
         assert!(result.is_ok());
@@ -666,11 +666,11 @@ mod factory {
     fn construct_parse_json_middleware_full() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "input",
-            "output_property": "output",
-            "on_error": "fail",
-            "max_json_size": 50000,
-            "max_nesting_depth": 30
+            "targetProperty": "input",
+            "outputProperty": "output",
+            "onError": "fail",
+            "maxJsonBytes": 50000,
+            "maxNestingDepth": 30
         }));
         let result = factory.create(&config);
         assert!(result.is_ok());
@@ -680,16 +680,16 @@ mod factory {
     fn fail_missing_target_property() {
         let factory = ParseJsonFactory::default();
         let config_map =
-            serde_json::Map::from_iter(vec![("output_property".to_string(), json!("output"))]);
+            serde_json::Map::from_iter(vec![("outputProperty".to_string(), json!("output"))]);
         let config = SourceMiddlewareConfig {
             name: Arc::from("test_parse_json"),
-            kind: "parse_json".into(),
+            kind: "parseJson".into(),
             config: config_map,
         };
         let result = factory.create(&config);
         assert!(result.is_err());
         assert!(
-            matches!(result.err().unwrap(), MiddlewareSetupError::InvalidConfiguration(msg) if msg.contains("missing field `target_property`"))
+            matches!(result.err().unwrap(), MiddlewareSetupError::InvalidConfiguration(msg) if msg.contains("missing field `targetProperty`"))
         );
     }
 
@@ -697,12 +697,12 @@ mod factory {
     fn fail_empty_target_property() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": ""
+            "targetProperty": ""
         }));
         let result = factory.create(&config);
         assert!(result.is_err());
         assert!(
-            matches!(result.err().unwrap(), MiddlewareSetupError::InvalidConfiguration(msg) if msg.contains("Missing or empty 'target_property' field"))
+            matches!(result.err().unwrap(), MiddlewareSetupError::InvalidConfiguration(msg) if msg.contains("Missing or empty 'targetProperty' field"))
         );
     }
 
@@ -710,13 +710,13 @@ mod factory {
     fn fail_empty_output_property() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "input",
-            "output_property": ""
+            "targetProperty": "input",
+            "outputProperty": ""
         }));
         let result = factory.create(&config);
         assert!(result.is_err());
         assert!(
-            matches!(result.err().unwrap(), MiddlewareSetupError::InvalidConfiguration(msg) if msg.contains("'output_property' cannot be empty if provided"))
+            matches!(result.err().unwrap(), MiddlewareSetupError::InvalidConfiguration(msg) if msg.contains("'outputProperty' cannot be empty if provided"))
         );
     }
 
@@ -724,14 +724,14 @@ mod factory {
     fn test_valid_on_error_values() {
         let factory = ParseJsonFactory::default();
         let config_skip = create_mw_config(json!({
-            "target_property": "data",
-            "on_error": "skip"
+            "targetProperty": "data",
+            "onError": "skip"
         }));
         assert!(factory.create(&config_skip).is_ok());
 
         let config_fail = create_mw_config(json!({
-            "target_property": "data",
-            "on_error": "fail"
+            "targetProperty": "data",
+            "onError": "fail"
         }));
         assert!(factory.create(&config_fail).is_ok());
     }
@@ -740,8 +740,8 @@ mod factory {
     fn fail_invalid_on_error_value() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "data",
-            "on_error": "ignore"
+            "targetProperty": "data",
+            "onError": "ignore"
         }));
         let result = factory.create(&config);
         assert!(result.is_err());
@@ -755,7 +755,7 @@ mod factory {
     fn fail_unknown_config_field() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "data",
+            "targetProperty": "data",
             "unknown_field": true
         }));
         let result = factory.create(&config);
@@ -769,7 +769,7 @@ mod factory {
     fn test_default_max_size() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "data"
+            "targetProperty": "data"
         }));
         let result = factory.create(&config);
         assert!(result.is_ok());
@@ -779,13 +779,13 @@ mod factory {
     fn fail_zero_max_size() {
         let factory = ParseJsonFactory::default();
         let config = create_mw_config(json!({
-            "target_property": "data",
-            "max_json_size": 0
+            "targetProperty": "data",
+            "maxJsonBytes": 0
         }));
         let result = factory.create(&config);
         assert!(result.is_err());
         assert!(
-            matches!(result.err().unwrap(), MiddlewareSetupError::InvalidConfiguration(msg) if msg.contains("'max_json_size' must be greater than 0"))
+            matches!(result.err().unwrap(), MiddlewareSetupError::InvalidConfiguration(msg) if msg.contains("'maxJsonBytes' must be greater than 0"))
         );
     }
 }
@@ -806,9 +806,9 @@ mod canonical_mutation {
     }
 
     async fn run(output_property: Option<&str>, change: SourceChange) -> Vec<SourceChange> {
-        let mut config = json!({"target_property": "data_json"});
+        let mut config = json!({"targetProperty": "data_json"});
         if let Some(output) = output_property {
-            config["output_property"] = json!(output);
+            config["outputProperty"] = json!(output);
         }
         ParseJsonFactory::default()
             .create(&create_mw_config(config))

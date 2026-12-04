@@ -241,8 +241,8 @@ async fn submit(
     let shared = &ingress.shared;
     let result = async {
         shared.check_source(source)?;
-        if events.is_empty() || events.len() > ingress.settings().max_batch_events {
-            return Err(invalid("batch is empty or exceeds maxBatchEvents"));
+        if events.is_empty() || events.len() > ingress.settings().max_batch_size {
+            return Err(invalid("batch is empty or exceeds maxBatchSize"));
         }
         let changes = events
             .into_iter()

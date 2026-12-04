@@ -40,7 +40,7 @@ use std::{collections::BTreeMap, sync::Arc};
 /// `unwind` reads the previous image of an element and is available only in
 /// the query transformer; `jq` needs the system libjq and is available only in
 /// query transformer builds that enable it.
-pub const STATELESS_KINDS: [&str; 5] = ["decoder", "map", "parse_json", "promote", "relabel"];
+pub const STATELESS_KINDS: [&str; 5] = ["decoder", "map", "parseJson", "promote", "relabel"];
 
 /// What a pipeline transforms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

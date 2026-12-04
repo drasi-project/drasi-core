@@ -6,7 +6,6 @@
 
 use anyhow::{Context, Result};
 use drasi_contracts::SourceTransactionLimits;
-use serde::{Deserialize, Serialize};
 use std::{
     num::{NonZeroU64, NonZeroUsize},
     path::PathBuf,
@@ -30,14 +29,14 @@ pub type SqliteRow = serde_json::Map<String, serde_json::Value>;
 
 /// The coordination protocol of a replay source and its paired
 /// `drasi.sqlite/coordinated-bootstrap` providers.
-pub const COORDINATED_PROTOCOL: &str = "drasi.protocol.sqlite.coordinated-snapshot";
+pub const PROTOCOL_SQLITE_COORDINATED_SNAPSHOT: &str = "drasi.protocol.sqlite.coordinated-snapshot";
 
 /// Version of the coordination protocol.
 pub const PROTOCOL_VERSION: u32 = 1;
 
 /// The coordination protocol of a journal source.
 pub fn coordination_protocol() -> drasi_contracts::BootstrapProtocol {
-    drasi_contracts::BootstrapProtocol::new(COORDINATED_PROTOCOL, PROTOCOL_VERSION)
+    drasi_contracts::BootstrapProtocol::new(PROTOCOL_SQLITE_COORDINATED_SNAPSHOT, PROTOCOL_VERSION)
 }
 
 /// The element identities a source or file snapshot produces for `tables`
@@ -47,7 +46,7 @@ pub fn element_identity(
     table_keys: &[crate::TableKey],
 ) -> Result<drasi_contracts::ElementIdentity> {
     Ok(drasi_contracts::ElementIdentity {
-        scheme: crate::ELEMENT_IDENTITY_SCHEME.into(),
+        scheme: crate::PROTOCOL_SQLITE_ELEMENTS.into(),
         binding: crate::element_identity_binding(tables, table_keys)?,
     })
 }
@@ -88,8 +87,7 @@ pub fn description(
         )
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SqliteOutput {
     /// Ordinary graph changes. No durable source replay or atomic query visibility.
     Changes,
@@ -97,8 +95,7 @@ pub enum SqliteOutput {
     Transactions,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SqliteReplayConfig {
     pub max_transactions: NonZeroUsize,
     pub max_bytes: NonZeroUsize,
@@ -106,20 +103,17 @@ pub struct SqliteReplayConfig {
     /// payload bytes and retires the oldest beyond it; `None` keeps up to
     /// `max_bytes`. A full journal then retires its oldest records instead of
     /// failing a write.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopped_history_limit_bytes: Option<u64>,
 }
 
 /// Explicit bounds apply to SQL admission, captured transactions and read results.
 /// Neither output mode enables persistent delivery by itself.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SqliteConfig {
     pub path: Option<PathBuf>,
     /// Empty means all ordinary main-database tables.
     pub tables: Vec<String>,
     /// Explicit element-key columns; otherwise use the primary key or rowid.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub table_keys: Vec<crate::TableKey>,
     pub output: SqliteOutput,
     /// Opt-in source-owned transaction journal. Requires a file and actual
@@ -132,8 +126,8 @@ pub struct SqliteConfig {
     pub shutdown_timeout_ms: NonZeroU64,
 }
 
-/// Per-connection behaviour that is not part of the serialized
-/// [`SqliteConfig`] shape. Every connection the source opens (the live worker
+/// Per-connection behaviour that is not part of
+/// [`SqliteConfig`]. Every connection the source opens (the live worker
 /// and coordinated snapshot workers) applies the same options.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SqliteConnectionOptions {

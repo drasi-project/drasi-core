@@ -40,13 +40,13 @@ pub fn create_promote_middleware(
 
     if let Some(conflict_strategy) = on_conflict {
         config_map.insert(
-            "on_conflict".to_string(),
+            "onConflict".to_string(),
             Value::String(conflict_strategy.to_string()),
         );
     }
     if let Some(error_handling) = on_error {
         config_map.insert(
-            "on_error".to_string(),
+            "onError".to_string(),
             Value::String(error_handling.to_string()),
         );
     }

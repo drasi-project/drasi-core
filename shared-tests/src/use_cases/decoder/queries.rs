@@ -40,23 +40,23 @@ pub fn create_decoder_middleware(
 ) -> Arc<SourceMiddlewareConfig> {
     let mut config_map = serde_json::Map::new();
     config_map.insert(
-        "encoding_type".to_string(),
+        "encodingType".to_string(),
         Value::String(encoding_type.to_string()),
     );
     config_map.insert(
-        "target_property".to_string(),
+        "targetProperty".to_string(),
         Value::String(target_property.to_string()),
     );
     if let Some(out_prop) = output_property {
         config_map.insert(
-            "output_property".to_string(),
+            "outputProperty".to_string(),
             Value::String(out_prop.to_string()),
         );
     }
-    config_map.insert("strip_quotes".to_string(), Value::Bool(strip_quotes));
-    config_map.insert("on_error".to_string(), Value::String(on_error.to_string()));
+    config_map.insert("stripQuotes".to_string(), Value::Bool(strip_quotes));
+    config_map.insert("onError".to_string(), Value::String(on_error.to_string()));
     if let Some(max_size) = max_size_bytes {
-        config_map.insert("max_size_bytes".to_string(), json!(max_size));
+        config_map.insert("maxSizeBytes".to_string(), json!(max_size));
     }
 
     Arc::new(SourceMiddlewareConfig::new("decoder", name, config_map))

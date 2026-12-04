@@ -136,7 +136,7 @@ async fn test_basic_promotion(config: &(impl QueryTestConfig + Send)) {
         config,
         "promote_basic",
         json!([
-            { "path": "$.nested.value", "target_name": "promoted_value" }
+            { "path": "$.nested.value", "targetName": "promoted_value" }
         ]),
         None,
         None,
@@ -180,8 +180,8 @@ async fn test_multiple_mappings(config: &(impl QueryTestConfig + Send)) {
         config,
         "promote_multi",
         json!([
-            { "path": "$.nested.value", "target_name": "promoted_value" },
-            { "path": "$.nested.other", "target_name": "another_promoted" }
+            { "path": "$.nested.value", "targetName": "promoted_value" },
+            { "path": "$.nested.other", "targetName": "another_promoted" }
         ]),
         None,
         None,
@@ -225,7 +225,7 @@ async fn test_conflict_overwrite(config: &(impl QueryTestConfig + Send)) {
         config,
         "promote_overwrite",
         json!([
-            { "path": "$.nested.value", "target_name": "promoted_value" }
+            { "path": "$.nested.value", "targetName": "promoted_value" }
         ]),
         None, // Default: overwrite
         None,
@@ -269,7 +269,7 @@ async fn test_conflict_skip(config: &(impl QueryTestConfig + Send)) {
         config,
         "promote_conflict_skip",
         json!([
-            { "path": "$.nested.value", "target_name": "promoted_value" }
+            { "path": "$.nested.value", "targetName": "promoted_value" }
         ]),
         Some("skip"), // on_conflict: skip
         None,
@@ -313,7 +313,7 @@ async fn test_conflict_fail(config: &(impl QueryTestConfig + Send)) {
         config,
         "promote_conflict_fail",
         json!([
-            { "path": "$.nested.value", "target_name": "promoted_value" }
+            { "path": "$.nested.value", "targetName": "promoted_value" }
         ]),
         Some("fail"), // on_conflict: fail
         None,
@@ -343,7 +343,7 @@ async fn test_error_no_match_skip(config: &(impl QueryTestConfig + Send)) {
         config,
         "promote_error_skip",
         json!([
-            { "path": "$.nonexistent.path", "target_name": "promoted_value" }
+            { "path": "$.nonexistent.path", "targetName": "promoted_value" }
         ]),
         None,
         Some("skip"), // on_error: skip
@@ -383,7 +383,7 @@ async fn test_error_no_match_fail(config: &(impl QueryTestConfig + Send)) {
         config,
         "promote_error_fail",
         json!([
-            { "path": "$.nested.value", "target_name": "promoted_value" }
+            { "path": "$.nested.value", "targetName": "promoted_value" }
         ]),
         None,
         None, // Default: fail
@@ -414,7 +414,7 @@ async fn test_error_multi_match_fail(config: &(impl QueryTestConfig + Send)) {
         "promote_multi_match_fail",
         json!([
             // This path selects multiple values
-            { "path": "$.items[*].value", "target_name": "promoted_value" }
+            { "path": "$.items[*].value", "targetName": "promoted_value" }
         ]),
         None,
         Some("fail"), // on_error: fail
@@ -443,7 +443,7 @@ async fn test_update_change(config: &(impl QueryTestConfig + Send)) {
         config,
         "promote_update",
         json!([
-            { "path": "$.nested.value", "target_name": "promoted_value" }
+            { "path": "$.nested.value", "targetName": "promoted_value" }
         ]),
         None,
         None,
@@ -508,7 +508,7 @@ async fn test_delete_change(config: &(impl QueryTestConfig + Send)) {
         config,
         "promote_delete",
         json!([
-            { "path": "$.nested.value", "target_name": "promoted_value" }
+            { "path": "$.nested.value", "targetName": "promoted_value" }
         ]),
         None,
         None,

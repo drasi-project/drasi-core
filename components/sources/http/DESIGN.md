@@ -189,7 +189,7 @@ stopped source. A refused apply leaves the object unchanged.
   - open connections (`maxConnections`); excess connections are closed at once;
   - concurrent admitting requests (`ingressCapacity`);
   - body size (`maxMessageBytes`, checked against `Content-Length` first);
-  - batch size (`maxBatchEvents`);
+  - batch size (`maxBatchSize`);
   - the header-read deadline;
   - the body and admission deadline (`timeoutMs`);
   - accept errors back off for 50 ms, so a persistent error cannot spin the loop.
