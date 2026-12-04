@@ -16,6 +16,8 @@ use std::{
     },
 };
 
+// The fixture is also built as a separate library, which exports its items.
+#[allow(unreachable_pub)]
 #[path = "../../../../tests/fixtures/activation_credentials_fixture.rs"]
 pub(crate) mod fixture;
 

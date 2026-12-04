@@ -25,11 +25,15 @@ use std::{
 };
 
 mod bootstrap;
+// The plugin fixtures are also built as separate libraries, which export
+// their items.
+#[allow(unreachable_pub)]
 #[path = "../../tests/fixtures/bootstrap_fixture.rs"]
 mod bootstrap_fixture;
 pub(crate) mod bootstrap_node;
 mod configuration;
 pub(super) mod delivery_reaction;
+#[allow(unreachable_pub)]
 #[path = "../../tests/fixtures/delivery_reaction_fixture.rs"]
 mod delivery_reaction_fixture;
 mod deprovision;
@@ -37,9 +41,11 @@ mod info;
 mod input_progress;
 mod output_read;
 mod port_format;
+#[allow(unreachable_pub)]
 #[path = "../../tests/fixtures/position_policy_fixture.rs"]
 pub(super) mod position_policy_fixture;
 mod processing;
+#[allow(unreachable_pub)]
 #[path = "../../tests/fixtures/processing_fixture.rs"]
 mod processing_fixture;
 mod service_binding;
