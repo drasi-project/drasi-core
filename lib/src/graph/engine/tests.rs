@@ -219,7 +219,10 @@ async fn add_subscriber(
         ))
         .await
         .expect("add subscriber");
-    handle.wait_created().await.expect("created");
+    // The running graph auto-starts the addition. Connecting pauses the
+    // subscriber, which the graph refuses with `OperationInProgress` while
+    // that Start is still running, so wait for it to settle first.
+    handle.wait_started().await.expect("auto-started");
     let report = loop {
         match control
             .connect(
