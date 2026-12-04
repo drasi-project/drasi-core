@@ -131,7 +131,7 @@ fn validate_watermarks(
     Ok(())
 }
 
-pub struct ContinuousQueryTransformer {
+pub(crate) struct ContinuousQueryTransformer {
     definition: ContinuousQueryDefinition,
     projector: crate::graph::ResultNodeProjector,
     descriptor: ComponentDescriptor,
@@ -192,14 +192,14 @@ pub struct ContinuousQueryTransformer {
 }
 
 impl ContinuousQueryTransformer {
-    pub async fn new(
+    pub(crate) async fn new(
         definition: ContinuousQueryDefinition,
         provider: Arc<dyn IndexProvider>,
     ) -> anyhow::Result<Self> {
         Self::new_with_options(definition, provider, QueryOptions::default()).await
     }
 
-    pub async fn new_with_options(
+    pub(crate) async fn new_with_options(
         definition: ContinuousQueryDefinition,
         provider: Arc<dyn IndexProvider>,
         options: QueryOptions,
@@ -214,7 +214,7 @@ impl ContinuousQueryTransformer {
         .await
     }
 
-    pub async fn new_configured(
+    pub(crate) async fn new_configured(
         definition: ContinuousQueryDefinition,
         provider: Arc<dyn IndexProvider>,
         options: QueryOptions,
@@ -316,7 +316,7 @@ impl ContinuousQueryTransformer {
         Ok(instance)
     }
 
-    pub fn results(&self) -> QueryResults {
+    pub(crate) fn results(&self) -> QueryResults {
         self.results.reader()
     }
 
@@ -328,7 +328,7 @@ impl ContinuousQueryTransformer {
     /// Bind identity to an enclosing instance/storage scope before registration
     /// or activation. Factories supply their construction scope automatically;
     /// standalone queries otherwise use their definition's graph scope.
-    pub fn with_recovery_scope(mut self, scope: impl Into<Arc<str>>) -> anyhow::Result<Self> {
+    pub(crate) fn with_recovery_scope(mut self, scope: impl Into<Arc<str>>) -> anyhow::Result<Self> {
         let scope = scope.into();
         crate::graph::validate_identifier("query construction scope", &scope)?;
         {
@@ -362,7 +362,7 @@ impl ContinuousQueryTransformer {
         Ok(self)
     }
 
-    pub fn with_result_catalog(
+    pub(crate) fn with_result_catalog(
         mut self,
         catalog: &crate::graph::QueryResultsCatalog,
     ) -> anyhow::Result<Self> {
@@ -394,7 +394,7 @@ impl ContinuousQueryTransformer {
         Ok(self)
     }
 
-    pub fn with_query_configuration(
+    pub(crate) fn with_query_configuration(
         mut self,
         configuration: crate::config::AssignedQueryConfig,
     ) -> anyhow::Result<Self> {
@@ -495,7 +495,7 @@ impl ContinuousQueryTransformer {
     }
 
     /// Use one component-wide seed instead of asking the connected inputs for state.
-    pub fn with_bootstrap(mut self, provider: Arc<dyn SubscriberBootstrapProvider>) -> Self {
+    pub(crate) fn with_bootstrap(mut self, provider: Arc<dyn SubscriberBootstrapProvider>) -> Self {
         self.local_seed = true;
         self.with_input_bootstrap_resource(provider)
     }
@@ -510,7 +510,7 @@ impl ContinuousQueryTransformer {
         self
     }
 
-    pub fn with_source_progress(
+    pub(crate) fn with_source_progress(
         mut self,
         progress: Arc<QuerySourceProgress>,
     ) -> anyhow::Result<Self> {

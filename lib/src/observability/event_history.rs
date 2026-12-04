@@ -213,7 +213,8 @@ impl ComponentEventHistory {
     }
 
     /// Get the total number of events stored across all components.
-    pub fn total_event_count(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn total_event_count(&self) -> usize {
         self.channels
             .values()
             .map(|channel| channel.history.len())

@@ -69,7 +69,8 @@ impl PipeBootstrapProvider {
 
     /// Record that the consumer already completed a bootstrap, for a consumer
     /// without a source progress owner.
-    pub fn mark_completed(&self) {
+    #[cfg(test)]
+    pub(crate) fn mark_completed(&self) {
         self.completed.store(true, Ordering::Release);
     }
 
