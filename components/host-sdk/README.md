@@ -585,7 +585,7 @@ throughput and process RSS include calls and plugin work. For interleaved
 baseline/current runs with separately built matching plugins:
 
 ```sh
-python3 lib/tests/measure-fast-path.py BASELINE_HOST CURRENT_HOST OUTPUT.json \
+python3 lib/benches/measure-fast-path.py BASELINE_HOST CURRENT_HOST OUTPUT.json \
   --baseline-plugin BASELINE_PLUGIN --current-plugin CURRENT_PLUGIN --events 300000
 ```
 
