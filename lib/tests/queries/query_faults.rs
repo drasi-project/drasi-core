@@ -535,8 +535,8 @@ struct Run {
 }
 
 /// Run the plugin query over `inputs` (emitted by source component 77)
-/// until it fails or `done` holds for its published outputs, then read its
-/// results.
+/// until it fails or `done` holds for its published outputs, then, unless
+/// it failed, read its results once it is ready.
 async fn run(
     definition: ContinuousQueryDefinition,
     bindings: plugin_query::Bindings,
@@ -607,17 +607,21 @@ async fn run(
                 })
                 .await
                 .expect("query neither published nor failed");
-                let timeout = Duration::from_millis(500);
-                let snapshot = catalog.snapshot(&query_id(), timeout).await.ok();
-                let retained = catalog.replay(&query_id(), 0, timeout).await.ok();
-                let retained_after_first = catalog.replay(&query_id(), 1, timeout).await.ok();
-                if failure.is_none() {
-                    // The reaction can record an output before the query durably
-                    // confirms its handoff; a cancellation in that window
-                    // leaves the output unconfirmed for the next run. Stop
-                    // first so later runs see only confirmed history.
-                    graph_run::stop(&control).await;
+                if failure.is_some() {
+                    return (failure, None, None, None);
                 }
+                // Each read first waits for the query to finish recovery
+                // and become ready, which a run with nothing to publish
+                // reaches only after `done` holds; the bound is a hang guard.
+                let ready = Duration::from_secs(15);
+                let snapshot = catalog.snapshot(&query_id(), ready).await.ok();
+                let retained = catalog.replay(&query_id(), 0, ready).await.ok();
+                let retained_after_first = catalog.replay(&query_id(), 1, ready).await.ok();
+                // The reaction can record an output before the query durably
+                // confirms its handoff; a cancellation in that window
+                // leaves the output unconfirmed for the next run. Stop
+                // first so later runs see only confirmed history.
+                graph_run::stop(&control).await;
                 (failure, snapshot, retained, retained_after_first)
             })
         })
