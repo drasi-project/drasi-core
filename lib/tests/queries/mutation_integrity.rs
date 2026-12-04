@@ -35,6 +35,8 @@ use serde_json::json;
 const GRAPH: &str = "mutation-integrity";
 const QUERY: &str = "00000000-0000-4000-8000-000000000001";
 const TEXT: &str = "MATCH (n:Item) RETURN n.key AS key, n.value AS value";
+/// The source and ID of the element that ends every cycle.
+const MARKER: (&str, &str) = ("marker", "0");
 
 fn provider(path: &std::path::Path) -> Arc<dyn IndexProvider> {
     Arc::new(drasi_index_rocksdb::testing::provider(path))
@@ -176,10 +178,32 @@ async fn persisted_model() {
                 model.insert(key, (time, (!delete).then_some(value)));
             }
             sequence += 1;
-            let event = input(sequence, change);
-            events.push_back(event.clone());
-            last_input = Some(event);
+            events.push_back(input(sequence, change));
         }
+        // Each cycle ends with a marker whose row changes every cycle. The
+        // query publishes an input's result rows just after its checkpoint,
+        // so the checkpoint alone does not prove the rows are readable; a
+        // snapshot showing the marker proves every earlier input's are.
+        let marker_time = 1_000 + cycle;
+        let marker = node(MARKER.0, MARKER.1, marker_time, cycle as i64);
+        model.insert(
+            format!("{}/{}", MARKER.0, MARKER.1),
+            (marker_time, Some(cycle as i64)),
+        );
+        sequence += 1;
+        let marker = input(
+            sequence,
+            if cycle == 0 {
+                SourceChange::Insert { element: marker }
+            } else {
+                SourceChange::Update {
+                    removed_properties: Default::default(),
+                    element: marker,
+                }
+            },
+        );
+        events.push_back(marker.clone());
+        last_input = Some(marker);
         let final_rows = expected(&model);
         let last = sequence;
         let progress = Arc::new(
@@ -230,9 +254,11 @@ async fn persisted_model() {
         graph_run::observe(builder, move |_| {
             Box::pin(async move {
                 let query = ComponentId::try_new(QUERY).unwrap();
+                // The read waits for the query's readiness after recovery;
+                // its bound is only a hang guard within the scenario's own.
                 let read = || async {
                     catalog
-                        .snapshot(&query, Duration::from_secs(5))
+                        .snapshot(&query, Duration::from_secs(60))
                         .await
                         .unwrap()
                 };
@@ -246,7 +272,15 @@ async fn persisted_model() {
                     checkpoint(&progress) == Some(last)
                 })
                 .await;
-                assert_eq!(rows(&read().await), final_rows, "cycle {cycle}");
+                let marker = VariableValue::from(json!(cycle));
+                let after = loop {
+                    let after = rows(&read().await);
+                    if after.get(&format!("{}/{}", MARKER.0, MARKER.1)) == Some(&marker) {
+                        break after;
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                };
+                assert_eq!(after, final_rows, "cycle {cycle}");
             })
         })
         .await;
