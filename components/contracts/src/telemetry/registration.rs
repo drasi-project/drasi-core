@@ -472,20 +472,25 @@ mod tests {
     fn identities_names_and_label_schemas_are_validated() {
         let scope = scope("instance");
         assert!(MetricRegistration::framework(
-            "drasi.component.calls",
+            crate::telemetry::metric_names::COMPONENT_CALLS,
             &scope,
             [("operation".into(), "transform".into())],
         )
         .is_ok());
         assert!(MetricRegistration::framework(
-            "drasi.component.calls",
+            crate::telemetry::metric_names::COMPONENT_CALLS,
             &scope,
             [("operation".into(), "payload".into())],
         )
         .is_err());
-        assert!(MetricRegistration::framework("drasi.component.calls", &scope, []).is_err());
         assert!(MetricRegistration::framework(
-            "drasi.component.calls",
+            crate::telemetry::metric_names::COMPONENT_CALLS,
+            &scope,
+            []
+        )
+        .is_err());
+        assert!(MetricRegistration::framework(
+            crate::telemetry::metric_names::COMPONENT_CALLS,
             &scope,
             [
                 ("operation".into(), "transform".into()),
@@ -505,7 +510,14 @@ mod tests {
             )
             .is_err());
         }
-        for leaf in ["drasi.errors", "", "UPPER", "a..b", "a.", "a b"] {
+        for leaf in [
+            crate::telemetry::metric_names::ERRORS,
+            "",
+            "UPPER",
+            "a..b",
+            "a.",
+            "a b",
+        ] {
             assert!(MetricRegistration::plugin_name("test", leaf).is_err());
         }
         assert!(MetricRegistration::plugin_name("test.other", "count").is_err());

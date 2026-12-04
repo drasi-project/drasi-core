@@ -13,8 +13,6 @@ use drasi_contracts::{
 use metrics::Histogram;
 use std::sync::Arc;
 
-pub(crate) const HANDLED_LATENCY: &str = "drasi.pipeline.end_to_end.duration";
-
 /// A positively observable reaction branch. Keeps the original origin live through
 /// handling but never retains the component owner/cache.
 #[derive(Debug, Clone)]
@@ -207,7 +205,7 @@ impl ComponentObservations {
                     let histogram = self
                         .config
                         .register(
-                            HANDLED_LATENCY,
+                            drasi_contracts::telemetry::metric_names::PIPELINE_END_TO_END_DURATION,
                             vec![
                                 ("query_id".into(), output.query_id.to_string()),
                                 ("phase".into(), "steady".into()),

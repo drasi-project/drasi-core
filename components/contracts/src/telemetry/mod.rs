@@ -413,8 +413,9 @@ impl Default for ResolvedTelemetry {
 impl ResolvedTelemetry {
     /// Returns the handled-branch latency limits, when that metric is collected.
     pub fn handled_branch_limits(&self) -> Option<HandledBranchLimits> {
-        self.handled_branch
-            .filter(|_| self.allows_metric("drasi.pipeline.end_to_end.duration"))
+        self.handled_branch.filter(|_| {
+            self.allows_metric(crate::telemetry::metric_names::PIPELINE_END_TO_END_DURATION)
+        })
     }
 
     /// Returns whether plugins must support plugin metrics.
@@ -487,7 +488,7 @@ impl ResolvedTelemetry {
                 .iter()
                 .find(|metric| metric.name == name)
                 .is_none_or(|metric| {
-                    if metric.name == "drasi.pipeline.end_to_end.duration" {
+                    if metric.name == crate::telemetry::metric_names::PIPELINE_END_TO_END_DURATION {
                         self.handled_branch.is_some() && self.profile != TelemetryProfile::Off
                     } else {
                         self.allows_detail(metric.detail)
@@ -633,7 +634,9 @@ mod tests {
                         policy.allows_span("query.evaluate"),
                         traces && profile == TelemetryProfile::Debug
                     );
-                    assert!(!policy.allows_metric("drasi.pipeline.end_to_end.duration"));
+                    assert!(!policy.allows_metric(
+                        crate::telemetry::metric_names::PIPELINE_END_TO_END_DURATION
+                    ));
                 }
             }
         }
@@ -647,17 +650,17 @@ mod tests {
             .exclude_metrics("queue.*")
             .resolve()
             .unwrap();
-        assert!(!policy.allows_metric("drasi.query.events_processed"));
-        assert!(policy.allows_metric("drasi.queue.depth"));
+        assert!(!policy.allows_metric(crate::telemetry::metric_names::QUERY_EVENTS_PROCESSED));
+        assert!(policy.allows_metric(crate::telemetry::metric_names::QUEUE_DEPTH));
         assert!(!TelemetrySettings::default()
             .resolve()
             .unwrap()
-            .allows_metric("drasi.errors"));
+            .allows_metric(crate::telemetry::metric_names::ERRORS));
         assert!(!TelemetrySettings::new(TelemetryProfile::Debug)
             .exclude_metrics("")
             .resolve()
             .unwrap()
-            .allows_metric("drasi.errors"));
+            .allows_metric(crate::telemetry::metric_names::ERRORS));
     }
 
     #[test]
@@ -683,7 +686,7 @@ mod tests {
         for valid in [0.0, 1.0] {
             assert_eq!(SamplingRatio::new(valid).unwrap().value(), valid);
         }
-        let metric = "drasi.component.calls";
+        let metric = crate::telemetry::metric_names::COMPONENT_CALLS;
         for sampling in [RootSampling::Always, RootSampling::Never, sampling] {
             for traces in [false, true] {
                 assert!(TelemetrySettings::new(TelemetryProfile::Basic)

@@ -63,10 +63,16 @@ impl QueryMetrics {
         for phase in phases {
             let index = phase as usize;
             inputs[index] = config
-                .register("drasi.query.events_processed", phase_labels(phase))?
+                .register(
+                    drasi_contracts::telemetry::metric_names::QUERY_EVENTS_PROCESSED,
+                    phase_labels(phase),
+                )?
                 .counter()?;
             engine[index] = config
-                .register("drasi.query.engine.duration", phase_labels(phase))?
+                .register(
+                    drasi_contracts::telemetry::metric_names::QUERY_ENGINE_DURATION,
+                    phase_labels(phase),
+                )?
                 .histogram()?;
             for (handle, outcome) in commit[index]
                 .iter_mut()
@@ -75,7 +81,10 @@ impl QueryMetrics {
                 let mut labels = phase_labels(phase);
                 labels.push(("outcome".into(), outcome.into()));
                 *handle = config
-                    .register("drasi.query.commit.duration", labels)?
+                    .register(
+                        drasi_contracts::telemetry::metric_names::QUERY_COMMIT_DURATION,
+                        labels,
+                    )?
                     .histogram()?;
             }
         }
@@ -84,7 +93,10 @@ impl QueryMetrics {
             let mut labels = labels();
             labels.push(("change_kind".into(), kind.into()));
             *handle = config
-                .register("drasi.query.results_emitted", labels)?
+                .register(
+                    drasi_contracts::telemetry::metric_names::QUERY_RESULTS_EMITTED,
+                    labels,
+                )?
                 .counter()?;
         }
         Ok(Self {
@@ -104,9 +116,12 @@ impl QueryMetrics {
         outbox: usize,
         live: usize,
     ) -> Result<(), TelemetryError> {
-        if !["drasi.query.outbox.entries", "drasi.query.live_results"]
-            .iter()
-            .any(|name| config.policy().allows_metric(name))
+        if ![
+            drasi_contracts::telemetry::metric_names::QUERY_OUTBOX_ENTRIES,
+            drasi_contracts::telemetry::metric_names::QUERY_LIVE_RESULTS,
+        ]
+        .iter()
+        .any(|name| config.policy().allows_metric(name))
         {
             return Ok(());
         }
@@ -115,10 +130,16 @@ impl QueryMetrics {
             let labels = Vec::new;
             *gauges = Some([
                 config
-                    .register("drasi.query.outbox.entries", labels())?
+                    .register(
+                        drasi_contracts::telemetry::metric_names::QUERY_OUTBOX_ENTRIES,
+                        labels(),
+                    )?
                     .gauge()?,
                 config
-                    .register("drasi.query.live_results", labels())?
+                    .register(
+                        drasi_contracts::telemetry::metric_names::QUERY_LIVE_RESULTS,
+                        labels(),
+                    )?
                     .gauge()?,
             ]);
         }
@@ -222,7 +243,7 @@ impl ReactionSubscriptionMetrics {
     fn observes_progress(&self) -> bool {
         self.config
             .policy()
-            .allows_metric("drasi.reaction.checkpoint_lag")
+            .allows_metric(drasi_contracts::telemetry::metric_names::REACTION_CHECKPOINT_LAG)
     }
 
     #[cfg(test)]
@@ -242,7 +263,10 @@ impl ReactionSubscriptionMetrics {
             owner: Arc::downgrade(owner),
             config: config.clone(),
             rows: config
-                .register("drasi.reaction.results_processed", labels.clone())?
+                .register(
+                    drasi_contracts::telemetry::metric_names::REACTION_RESULTS_PROCESSED,
+                    labels.clone(),
+                )?
                 .counter()?,
             labels,
             checkpoint: Mutex::new(CheckpointState::default()),
@@ -299,7 +323,7 @@ impl ReactionSubscriptionMetrics {
         if !self
             .config
             .policy()
-            .allows_metric("drasi.reaction.checkpoint_lag")
+            .allows_metric(drasi_contracts::telemetry::metric_names::REACTION_CHECKPOINT_LAG)
         {
             return Ok(());
         }
@@ -311,7 +335,10 @@ impl ReactionSubscriptionMetrics {
             if state.lag.is_none() {
                 match self
                     .config
-                    .register("drasi.reaction.checkpoint_lag", self.labels.clone())
+                    .register(
+                        drasi_contracts::telemetry::metric_names::REACTION_CHECKPOINT_LAG,
+                        self.labels.clone(),
+                    )
                     .and_then(|metric| metric.gauge())
                 {
                     Ok(gauge) => state.lag = Some(gauge),

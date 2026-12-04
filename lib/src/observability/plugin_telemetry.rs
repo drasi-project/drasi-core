@@ -159,12 +159,12 @@ impl PluginTelemetryBackend for RuntimePluginTelemetry {
                 .iter()
                 .any(|name| owner.config.policy().allows_span(name))
                     || [
-                        "drasi.query.events_processed",
-                        "drasi.query.results_emitted",
-                        "drasi.query.engine.duration",
-                        "drasi.query.commit.duration",
-                        "drasi.query.outbox.entries",
-                        "drasi.query.live_results",
+                        drasi_contracts::telemetry::metric_names::QUERY_EVENTS_PROCESSED,
+                        drasi_contracts::telemetry::metric_names::QUERY_RESULTS_EMITTED,
+                        drasi_contracts::telemetry::metric_names::QUERY_ENGINE_DURATION,
+                        drasi_contracts::telemetry::metric_names::QUERY_COMMIT_DURATION,
+                        drasi_contracts::telemetry::metric_names::QUERY_OUTBOX_ENTRIES,
+                        drasi_contracts::telemetry::metric_names::QUERY_LIVE_RESULTS,
                     ]
                     .iter()
                     .any(|name| owner.config.policy().allows_metric(name))

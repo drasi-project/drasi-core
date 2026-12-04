@@ -80,10 +80,11 @@ impl QueueObservations {
         let binding = Arc::new(QueueBinding {
             owner: Arc::downgrade(self),
             identity,
-            depth: metric("drasi.queue.depth")?.gauge()?,
-            peak: metric("drasi.queue.depth_max")?.gauge()?,
-            blocked: metric("drasi.queue.blocked_enqueues")?.counter()?,
-            drops: metric("drasi.queue.drops")?.counter()?,
+            depth: metric(drasi_contracts::telemetry::metric_names::QUEUE_DEPTH)?.gauge()?,
+            peak: metric(drasi_contracts::telemetry::metric_names::QUEUE_DEPTH_MAX)?.gauge()?,
+            blocked: metric(drasi_contracts::telemetry::metric_names::QUEUE_BLOCKED_ENQUEUES)?
+                .counter()?,
+            drops: metric(drasi_contracts::telemetry::metric_names::QUEUE_DROPS)?.counter()?,
         });
         state.peak = state.depth;
         if state.known {

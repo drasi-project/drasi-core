@@ -222,7 +222,7 @@ mod tests {
         };
         let mut encoded = serde_json::to_value(request)
             .map_err(|error| TelemetryError::Invalid(error.to_string()))?;
-        encoded["metric_name"] = "drasi.component.up".into();
+        encoded["metric_name"] = crate::telemetry::metric_names::COMPONENT_UP.into();
         assert!(serde_json::from_value::<QueryObservationRequest>(encoded.clone()).is_err());
         encoded
             .as_object_mut()

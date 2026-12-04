@@ -247,7 +247,7 @@ impl GraphTelemetry {
                 .framework(
                     &self.policy,
                     &scope.component(id.clone(), role, kind),
-                    "drasi.component.info",
+                    drasi_contracts::telemetry::metric_names::COMPONENT_INFO,
                     [("component_name".to_string(), name.clone())],
                 )
                 .and_then(RegisteredMetric::gauge);
@@ -280,7 +280,7 @@ impl GraphTelemetry {
     pub(crate) fn queue_edge_info(&self, queue_id: &str, from: &str, to: &str) -> metrics::Gauge {
         let registered = self
             .register(
-                "drasi.queue.edge_info",
+                drasi_contracts::telemetry::metric_names::QUEUE_EDGE_INFO,
                 vec![
                     ("queue_id".into(), queue_id.into()),
                     ("from_component_id".into(), from.into()),

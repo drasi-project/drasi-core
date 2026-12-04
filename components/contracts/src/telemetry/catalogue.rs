@@ -211,8 +211,63 @@ pub struct MetricDefinition {
     pub semantics: &'static str,
 }
 
+/// The name of every catalogue metric, so code refers to a metric by
+/// constant rather than by a string a typo would only break at registration.
+pub mod metric_names {
+    /// `drasi.component.up`.
+    pub const COMPONENT_UP: &str = "drasi.component.up";
+    /// `drasi.component.info`.
+    pub const COMPONENT_INFO: &str = "drasi.component.info";
+    /// `drasi.component.calls`.
+    pub const COMPONENT_CALLS: &str = "drasi.component.calls";
+    /// `drasi.component.inputs_processed`.
+    pub const COMPONENT_INPUTS_PROCESSED: &str = "drasi.component.inputs_processed";
+    /// `drasi.component.outputs_emitted`.
+    pub const COMPONENT_OUTPUTS_EMITTED: &str = "drasi.component.outputs_emitted";
+    /// `drasi.component.operation.duration`.
+    pub const COMPONENT_OPERATION_DURATION: &str = "drasi.component.operation.duration";
+    /// `drasi.source.events_dispatched`.
+    pub const SOURCE_EVENTS_DISPATCHED: &str = "drasi.source.events_dispatched";
+    /// `drasi.query.events_processed`.
+    pub const QUERY_EVENTS_PROCESSED: &str = "drasi.query.events_processed";
+    /// `drasi.query.results_emitted`.
+    pub const QUERY_RESULTS_EMITTED: &str = "drasi.query.results_emitted";
+    /// `drasi.reaction.results_processed`.
+    pub const REACTION_RESULTS_PROCESSED: &str = "drasi.reaction.results_processed";
+    /// `drasi.queue.depth`.
+    pub const QUEUE_DEPTH: &str = "drasi.queue.depth";
+    /// `drasi.queue.depth_max`.
+    pub const QUEUE_DEPTH_MAX: &str = "drasi.queue.depth_max";
+    /// `drasi.queue.blocked_enqueues`.
+    pub const QUEUE_BLOCKED_ENQUEUES: &str = "drasi.queue.blocked_enqueues";
+    /// `drasi.queue.drops`.
+    pub const QUEUE_DROPS: &str = "drasi.queue.drops";
+    /// `drasi.queue.edge_info`.
+    pub const QUEUE_EDGE_INFO: &str = "drasi.queue.edge_info";
+    /// `drasi.reaction.checkpoint_lag`.
+    pub const REACTION_CHECKPOINT_LAG: &str = "drasi.reaction.checkpoint_lag";
+    /// `drasi.errors`.
+    pub const ERRORS: &str = "drasi.errors";
+    /// `drasi.query.engine.duration`.
+    pub const QUERY_ENGINE_DURATION: &str = "drasi.query.engine.duration";
+    /// `drasi.query.commit.duration`.
+    pub const QUERY_COMMIT_DURATION: &str = "drasi.query.commit.duration";
+    /// `drasi.query.outbox.entries`.
+    pub const QUERY_OUTBOX_ENTRIES: &str = "drasi.query.outbox.entries";
+    /// `drasi.query.live_results`.
+    pub const QUERY_LIVE_RESULTS: &str = "drasi.query.live_results";
+    /// `drasi.reaction.dedup_skips`.
+    pub const REACTION_DEDUP_SKIPS: &str = "drasi.reaction.dedup_skips";
+    /// `drasi.reaction.gaps_detected`.
+    pub const REACTION_GAPS_DETECTED: &str = "drasi.reaction.gaps_detected";
+    /// `drasi.reaction.recovery_triggers`.
+    pub const REACTION_RECOVERY_TRIGGERS: &str = "drasi.reaction.recovery_triggers";
+    /// `drasi.pipeline.end_to_end.duration`.
+    pub const PIPELINE_END_TO_END_DURATION: &str = "drasi.pipeline.end_to_end.duration";
+}
+
 macro_rules! metric {
-    ($name:literal, $kind:ident, $unit:ident, $detail:ident, $component:literal, [$($label:literal),*], $owner:literal, $semantics:literal) => {
+    ($name:expr, $kind:ident, $unit:ident, $detail:ident, $component:literal, [$($label:literal),*], $owner:literal, $semantics:literal) => {
         MetricDefinition {
             name: $name,
             kind: MetricKind::$kind,
@@ -234,31 +289,31 @@ macro_rules! metric {
 /// counters are different views, not additive totals or globally deduplicated
 /// events. Units are metadata, never part of a name.
 pub const METRICS: &[MetricDefinition] = &[
-    metric!("drasi.component.up", Gauge, One, Basic, true, [], "graph lifecycle/readiness owner", "One after successful start and required readiness; zero when stopped, failed, exhausted or quiesced, not while idle"),
-    metric!("drasi.component.info", Gauge, One, Basic, true, ["component_name"], "graph component registry", "One for the component's current configured name; zero for a name it no longer has after a rename or removal"),
-    metric!("drasi.component.calls", Counter, Calls, Basic, true, ["operation"], "graph execution or actual service adapter", "One per invocation including failure/cancellation; wrapper and adapter must not double count"),
-    metric!("drasi.component.inputs_processed", Counter, Envelopes, Basic, true, ["completion"], "actual processing owner", "Successful input envelopes at the declared accepted/handled/transformed boundary; not continuation invocations"),
-    metric!("drasi.component.outputs_emitted", Counter, Envelopes, Basic, true, [], "output validation owner", "Validated output envelopes per attempt before fan-out, not subscriber deliveries"),
-    metric!("drasi.component.operation.duration", Histogram, Seconds, Basic, true, ["operation", "outcome"], "operation owner", "Monotonic call duration, independent of trace sampling; source waiting is a distinct operation"),
-    metric!("drasi.source.events_dispatched", Counter, Envelopes, Basic, true, ["phase"], "source publication owner", "Envelope attempts accepted by all bound destinations, once before fan-out"),
-    metric!("drasi.query.events_processed", Counter, Envelopes, Basic, true, ["phase"], "query input owner", "Completed input envelopes; no increment for output-only replay or dedup skips"),
-    metric!("drasi.query.results_emitted", Counter, Changes, Basic, true, ["change_kind"], "query result publication owner", "New result-row changes published locally; replay is not a new computed result"),
-    metric!("drasi.reaction.results_processed", Counter, Changes, Basic, true, ["query_id"], "reaction processor", "Successfully handled non-Noop result-row changes, not envelopes, enqueue acceptance or checkpoint advances"),
-    metric!("drasi.queue.depth", Gauge, Deliveries, Basic, false, ["queue_id"], "physical queue provider", "Current pending deliveries; one series per actual queue, absent when unsupported"),
-    metric!("drasi.queue.depth_max", Gauge, Deliveries, Basic, false, ["queue_id"], "physical queue provider", "Peak pending deliveries for the binding; not duplicated for shared edges or multicast"),
-    metric!("drasi.queue.blocked_enqueues", Counter, Enqueues, Basic, false, ["queue_id"], "physical queue provider", "Provider-observed blocking events, not reconstructed from coalescing inspection"),
-    metric!("drasi.queue.drops", Counter, Deliveries, Basic, false, ["queue_id"], "physical queue provider", "Provider-observed discarded deliveries; lossy acceptance can still discard"),
-    metric!("drasi.queue.edge_info", Gauge, One, Basic, false, ["queue_id", "from_component_id", "to_component_id"], "physical queue provider", "One for each graph edge bound to the physical queue; zero once that edge or the queue's binding is gone"),
-    metric!("drasi.reaction.checkpoint_lag", Gauge, Envelopes, Persistence, true, ["query_id"], "reaction checkpoint owner", "Known checkpoint lag only; no fabricated zero for opaque reactions"),
-    metric!("drasi.errors", Counter, Errors, Basic, true, ["error_kind"], "failed operation owner", "One failed operation, not each reporting or propagation of its cause"),
-    metric!("drasi.query.engine.duration", Histogram, Seconds, Basic, true, ["phase"], "query evaluator", "Actual inner evaluation duration, excluding result hooks/commit and output-only replay"),
-    metric!("drasi.query.commit.duration", Histogram, Seconds, Persistence, true, ["phase", "outcome"], "query transaction owner", "Actual session commit attempt duration, including failure/cancellation, excluding evaluation and result hooks"),
-    metric!("drasi.query.outbox.entries", Gauge, Entries, Persistence, true, [], "query output owner", "Known retained output entry count, not storage-engine or disk statistics"),
-    metric!("drasi.query.live_results", Gauge, Rows, Persistence, true, [], "query output owner", "Known live result cardinality at publication/recovery boundaries"),
-    metric!("drasi.reaction.dedup_skips", Counter, Envelopes, Persistence, true, ["query_id"], "reaction dedup owner", "Actual skipped result envelopes, once at the deciding adapter or worker"),
-    metric!("drasi.reaction.gaps_detected", Counter, Gaps, Persistence, true, ["query_id"], "reaction recovery owner", "Actual gap detections, not coalesced inspection reports"),
-    metric!("drasi.reaction.recovery_triggers", Counter, Recoveries, Persistence, true, ["query_id", "policy"], "reaction recovery owner", "Actual recovery-policy invocations, not reset completions"),
-    metric!("drasi.pipeline.end_to_end.duration", Histogram, Seconds, Deferred, true, ["query_id", "phase"], "host handled-branch timing owner", "Explicit opt-in; successful fully handled query-output envelope per reaction from a valid live source origin; not graph-wide completion"),
+    metric!(metric_names::COMPONENT_UP, Gauge, One, Basic, true, [], "graph lifecycle/readiness owner", "One after successful start and required readiness; zero when stopped, failed, exhausted or quiesced, not while idle"),
+    metric!(metric_names::COMPONENT_INFO, Gauge, One, Basic, true, ["component_name"], "graph component registry", "One for the component's current configured name; zero for a name it no longer has after a rename or removal"),
+    metric!(metric_names::COMPONENT_CALLS, Counter, Calls, Basic, true, ["operation"], "graph execution or actual service adapter", "One per invocation including failure/cancellation; wrapper and adapter must not double count"),
+    metric!(metric_names::COMPONENT_INPUTS_PROCESSED, Counter, Envelopes, Basic, true, ["completion"], "actual processing owner", "Successful input envelopes at the declared accepted/handled/transformed boundary; not continuation invocations"),
+    metric!(metric_names::COMPONENT_OUTPUTS_EMITTED, Counter, Envelopes, Basic, true, [], "output validation owner", "Validated output envelopes per attempt before fan-out, not subscriber deliveries"),
+    metric!(metric_names::COMPONENT_OPERATION_DURATION, Histogram, Seconds, Basic, true, ["operation", "outcome"], "operation owner", "Monotonic call duration, independent of trace sampling; source waiting is a distinct operation"),
+    metric!(metric_names::SOURCE_EVENTS_DISPATCHED, Counter, Envelopes, Basic, true, ["phase"], "source publication owner", "Envelope attempts accepted by all bound destinations, once before fan-out"),
+    metric!(metric_names::QUERY_EVENTS_PROCESSED, Counter, Envelopes, Basic, true, ["phase"], "query input owner", "Completed input envelopes; no increment for output-only replay or dedup skips"),
+    metric!(metric_names::QUERY_RESULTS_EMITTED, Counter, Changes, Basic, true, ["change_kind"], "query result publication owner", "New result-row changes published locally; replay is not a new computed result"),
+    metric!(metric_names::REACTION_RESULTS_PROCESSED, Counter, Changes, Basic, true, ["query_id"], "reaction processor", "Successfully handled non-Noop result-row changes, not envelopes, enqueue acceptance or checkpoint advances"),
+    metric!(metric_names::QUEUE_DEPTH, Gauge, Deliveries, Basic, false, ["queue_id"], "physical queue provider", "Current pending deliveries; one series per actual queue, absent when unsupported"),
+    metric!(metric_names::QUEUE_DEPTH_MAX, Gauge, Deliveries, Basic, false, ["queue_id"], "physical queue provider", "Peak pending deliveries for the binding; not duplicated for shared edges or multicast"),
+    metric!(metric_names::QUEUE_BLOCKED_ENQUEUES, Counter, Enqueues, Basic, false, ["queue_id"], "physical queue provider", "Provider-observed blocking events, not reconstructed from coalescing inspection"),
+    metric!(metric_names::QUEUE_DROPS, Counter, Deliveries, Basic, false, ["queue_id"], "physical queue provider", "Provider-observed discarded deliveries; lossy acceptance can still discard"),
+    metric!(metric_names::QUEUE_EDGE_INFO, Gauge, One, Basic, false, ["queue_id", "from_component_id", "to_component_id"], "physical queue provider", "One for each graph edge bound to the physical queue; zero once that edge or the queue's binding is gone"),
+    metric!(metric_names::REACTION_CHECKPOINT_LAG, Gauge, Envelopes, Persistence, true, ["query_id"], "reaction checkpoint owner", "Known checkpoint lag only; no fabricated zero for opaque reactions"),
+    metric!(metric_names::ERRORS, Counter, Errors, Basic, true, ["error_kind"], "failed operation owner", "One failed operation, not each reporting or propagation of its cause"),
+    metric!(metric_names::QUERY_ENGINE_DURATION, Histogram, Seconds, Basic, true, ["phase"], "query evaluator", "Actual inner evaluation duration, excluding result hooks/commit and output-only replay"),
+    metric!(metric_names::QUERY_COMMIT_DURATION, Histogram, Seconds, Persistence, true, ["phase", "outcome"], "query transaction owner", "Actual session commit attempt duration, including failure/cancellation, excluding evaluation and result hooks"),
+    metric!(metric_names::QUERY_OUTBOX_ENTRIES, Gauge, Entries, Persistence, true, [], "query output owner", "Known retained output entry count, not storage-engine or disk statistics"),
+    metric!(metric_names::QUERY_LIVE_RESULTS, Gauge, Rows, Persistence, true, [], "query output owner", "Known live result cardinality at publication/recovery boundaries"),
+    metric!(metric_names::REACTION_DEDUP_SKIPS, Counter, Envelopes, Persistence, true, ["query_id"], "reaction dedup owner", "Actual skipped result envelopes, once at the deciding adapter or worker"),
+    metric!(metric_names::REACTION_GAPS_DETECTED, Counter, Gaps, Persistence, true, ["query_id"], "reaction recovery owner", "Actual gap detections, not coalesced inspection reports"),
+    metric!(metric_names::REACTION_RECOVERY_TRIGGERS, Counter, Recoveries, Persistence, true, ["query_id", "policy"], "reaction recovery owner", "Actual recovery-policy invocations, not reset completions"),
+    metric!(metric_names::PIPELINE_END_TO_END_DURATION, Histogram, Seconds, Deferred, true, ["query_id", "phase"], "host handled-branch timing owner", "Explicit opt-in; successful fully handled query-output envelope per reaction from a valid live source origin; not graph-wide completion"),
 ];
 
 /// Returns the catalogue definition of a metric name.

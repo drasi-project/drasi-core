@@ -311,20 +311,26 @@ impl ComponentObservations {
                     let mut labels = labels.clone();
                     labels.push(("outcome".into(), outcome.into()));
                     config
-                        .register("drasi.component.operation.duration", labels)?
+                        .register(
+                            drasi_contracts::telemetry::metric_names::COMPONENT_OPERATION_DURATION,
+                            labels,
+                        )?
                         .histogram()
                 };
                 metrics.insert(
                     operation,
                     OperationMetrics {
-                        calls: counter("drasi.component.calls", labels.clone())?,
+                        calls: counter(
+                            drasi_contracts::telemetry::metric_names::COMPONENT_CALLS,
+                            labels.clone(),
+                        )?,
                         durations: [
                             duration("success")?,
                             duration("error")?,
                             duration("cancelled")?,
                         ],
                         errors: counter(
-                            "drasi.errors",
+                            drasi_contracts::telemetry::metric_names::ERRORS,
                             vec![("error_kind".into(), operation.error_kind().into())],
                         )?,
                     },
@@ -357,7 +363,7 @@ impl ComponentObservations {
                 };
                 if supported {
                     *handle = counter(
-                        "drasi.component.inputs_processed",
+                        drasi_contracts::telemetry::metric_names::COMPONENT_INPUTS_PROCESSED,
                         vec![("completion".into(), completion.into())],
                     )?;
                 }
@@ -366,15 +372,23 @@ impl ComponentObservations {
                 config.scope().and_then(TelemetryScope::role),
                 Some(ComponentRole::Source | ComponentRole::Transformer)
             ) {
-                outputs = counter("drasi.component.outputs_emitted", vec![])?;
+                outputs = counter(
+                    drasi_contracts::telemetry::metric_names::COMPONENT_OUTPUTS_EMITTED,
+                    vec![],
+                )?;
             }
-            up = config.register("drasi.component.up", vec![])?.gauge()?;
+            up = config
+                .register(
+                    drasi_contracts::telemetry::metric_names::COMPONENT_UP,
+                    vec![],
+                )?
+                .gauge()?;
             if config.scope().and_then(TelemetryScope::semantic_kind)
                 == Some(drasi_contracts::ComponentSemanticKind::Source)
             {
                 for (handle, phase) in dispatched.iter_mut().zip(["steady", "bootstrap"]) {
                     *handle = counter(
-                        "drasi.source.events_dispatched",
+                        drasi_contracts::telemetry::metric_names::SOURCE_EVENTS_DISPATCHED,
                         vec![("phase".into(), phase.into())],
                     )?;
                 }
@@ -485,11 +499,11 @@ impl ComponentObservations {
             || self
                 .config
                 .policy()
-                .allows_metric("drasi.query.engine.duration")
+                .allows_metric(drasi_contracts::telemetry::metric_names::QUERY_ENGINE_DURATION)
             || self
                 .config
                 .policy()
-                .allows_metric("drasi.query.commit.duration")
+                .allows_metric(drasi_contracts::telemetry::metric_names::QUERY_COMMIT_DURATION)
     }
 
     #[cfg(test)]
@@ -638,7 +652,7 @@ impl ComponentObservations {
         self.update(|| metrics.calls.increment(1));
         self.config
             .policy()
-            .allows_metric("drasi.component.operation.duration")
+            .allows_metric(drasi_contracts::telemetry::metric_names::COMPONENT_OPERATION_DURATION)
             .then(Instant::now)
     }
 
@@ -786,9 +800,9 @@ impl ComponentObservations {
             self.begin_untraced(operation, parent, fields)?
         };
         let name = if evaluate {
-            "drasi.query.engine.duration"
+            drasi_contracts::telemetry::metric_names::QUERY_ENGINE_DURATION
         } else {
-            "drasi.query.commit.duration"
+            drasi_contracts::telemetry::metric_names::QUERY_COMMIT_DURATION
         };
         if self.query.get().is_some() && self.config.policy().allows_metric(name) {
             observation.query_timing = Some((phase, evaluate, Instant::now()));
@@ -1008,10 +1022,9 @@ impl ComponentObservations {
         }
         let timed = record_metrics
             && self.metrics.contains_key(&operation)
-            && self
-                .config
-                .policy()
-                .allows_metric("drasi.component.operation.duration");
+            && self.config.policy().allows_metric(
+                drasi_contracts::telemetry::metric_names::COMPONENT_OPERATION_DURATION,
+            );
         let mut scope = ExecutionScope::capture()
             .with_context(context)
             .with_adapter(self.config.context_adapter().cloned());
