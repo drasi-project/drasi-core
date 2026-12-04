@@ -129,12 +129,7 @@ fn parse(mode: Mode, request: &CreateRequest) -> Result<MySqlSourceConfig> {
 
 fn credential_context(mode: Mode, request: &CreateRequest) -> Result<ActivationCredentialContext> {
     let config = MySqlSourceConfig::from_value(mode, &request.configuration)?;
-    let context = ActivationCredentialContext {
-        hostname: config.settings.host,
-        port: config.settings.port,
-    };
-    context.validate()?;
-    Ok(context)
+    ActivationCredentialContext::new(config.settings.host, config.settings.port)
 }
 
 /// Returns the declared description, with the coordination offer of a mode that

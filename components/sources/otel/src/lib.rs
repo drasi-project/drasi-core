@@ -45,10 +45,10 @@ pub mod otlp;
 mod projection;
 mod state;
 
-use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec};
+use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
-    ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition,
+    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Component, ControlSender,
+    CreatedComponent, Factory, FactoryMetadata, PluginDefinition,
 };
 use std::sync::Arc;
 
@@ -102,20 +102,10 @@ impl Factory for OtelSourceFactory {
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::source(NETWORK_OTEL_SOURCE, &OtelSourceConfig::definition())
-            .with_capabilities(Capabilities {
-                management: true,
-                update_modes: vec![
-                    ComponentUpdateMode::InPlace,
-                    ComponentUpdateMode::Restart,
-                    ComponentUpdateMode::Recreate,
-                ],
-                erases_owned_state: true,
-                services: drasi_plugin_sdk::HostServices {
-                    source_admission: true,
-                    component_state: true,
-                    ..Default::default()
-                },
-                ..Capabilities::default()
+            .with_capabilities({
+                let mut capabilities = drasi_network_common::ingress::source_capabilities();
+                capabilities.services.component_state = true;
+                capabilities
             })
     }
 

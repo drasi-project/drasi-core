@@ -212,12 +212,7 @@ impl ActivationCredentialEndpoint for MsSqlChangesFactory {
         request: &CreateRequest,
     ) -> Result<ActivationCredentialContext> {
         let config = MsSqlSourceConfig::from_value(&request.configuration)?;
-        let context = ActivationCredentialContext {
-            hostname: config.settings.host,
-            port: config.settings.port,
-        };
-        context.validate()?;
-        Ok(context)
+        ActivationCredentialContext::new(config.settings.host, config.settings.port)
     }
 }
 

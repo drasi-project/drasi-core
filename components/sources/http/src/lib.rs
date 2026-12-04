@@ -38,10 +38,10 @@ mod schema;
 mod webhook;
 
 use drasi_network_common::{durable, ingress, server, wire};
-use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec};
+use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
-    ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition, ServiceBindings,
+    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Component, ControlSender,
+    CreatedComponent, Factory, FactoryMetadata, PluginDefinition, ServiceBindings,
 };
 use std::sync::Arc;
 
@@ -90,22 +90,7 @@ impl Factory for HttpSourceFactory {
     }
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::source(NETWORK_HTTP_SOURCE, &HttpSourceConfig::definition())
-            .with_capabilities(Capabilities {
-                management: true,
-                update_modes: vec![
-                    ComponentUpdateMode::InPlace,
-                    ComponentUpdateMode::Restart,
-                    ComponentUpdateMode::Recreate,
-                ],
-                erases_owned_state: true,
-                // Outputs carry a producer identity that is new on every construction
-                // (Host admission, when bound, publishes under its durable identity instead).
-                services: drasi_plugin_sdk::HostServices {
-                    source_admission: true,
-                    ..Default::default()
-                },
-                ..Capabilities::default()
-            })
+            .with_capabilities(ingress::source_capabilities())
     }
 
     fn create(

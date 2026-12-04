@@ -57,6 +57,20 @@ pub struct ActivationCredentialContext {
 }
 
 impl ActivationCredentialContext {
+    /// Returns the checked endpoint `hostname`:`port`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::validate`].
+    pub fn new(hostname: impl Into<String>, port: u16) -> anyhow::Result<Self> {
+        let context = Self {
+            hostname: hostname.into(),
+            port,
+        };
+        context.validate()?;
+        Ok(context)
+    }
+
     /// Checks the endpoint.
     ///
     /// # Errors

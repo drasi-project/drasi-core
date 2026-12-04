@@ -129,12 +129,7 @@ fn parse(mode: Mode, request: &CreateRequest) -> Result<(PostgresSourceConfig, S
 
 fn credential_context(mode: Mode, request: &CreateRequest) -> Result<ActivationCredentialContext> {
     let config = PostgresSourceConfig::from_value(mode, &request.configuration)?;
-    let context = ActivationCredentialContext {
-        hostname: config.settings.host,
-        port: config.settings.port,
-    };
-    context.validate()?;
-    Ok(context)
+    ActivationCredentialContext::new(config.settings.host, config.settings.port)
 }
 
 /// Returns the declared description: outputs carry only source replay progress,

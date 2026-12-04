@@ -360,12 +360,7 @@ impl<B: StoredProcBackend> drasi_plugin_sdk::ActivationCredentialEndpoint for St
     ) -> Result<ActivationCredentialContext> {
         let config = B::parse(&request.configuration, true)?;
         let settings = B::settings(&config);
-        let context = ActivationCredentialContext {
-            hostname: settings.host.to_owned(),
-            port: settings.port,
-        };
-        context.validate()?;
-        Ok(context)
+        ActivationCredentialContext::new(settings.host, settings.port)
     }
 }
 

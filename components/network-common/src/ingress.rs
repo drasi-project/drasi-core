@@ -34,6 +34,7 @@ use drasi_plugin_sdk::lifecycle::{
     StopMode,
 };
 use drasi_plugin_sdk::telemetry::{ExecutionContext, ExecutionScope};
+use drasi_plugin_sdk::Capabilities;
 use drasi_plugin_sdk::{wire::Scope, HostAdmission};
 use futures::FutureExt;
 use std::{
@@ -51,6 +52,28 @@ use tokio::{
     time::Instant,
 };
 use tokio_util::sync::CancellationToken;
+
+/// The capabilities of a network ingress source: management at every update
+/// mode, erasing its owned state, and Host source admission. Its outputs carry
+/// a producer identity that is new on every construction; bound admission
+/// publishes under its durable identity instead.
+pub fn source_capabilities() -> Capabilities {
+    use drasi_contracts::ComponentUpdateMode;
+    Capabilities {
+        management: true,
+        update_modes: vec![
+            ComponentUpdateMode::InPlace,
+            ComponentUpdateMode::Restart,
+            ComponentUpdateMode::Recreate,
+        ],
+        erases_owned_state: true,
+        services: drasi_plugin_sdk::HostServices {
+            source_admission: true,
+            ..Default::default()
+        },
+        ..Capabilities::default()
+    }
+}
 
 /// Why the ingress refused or failed a request. Every transport maps a kind
 /// to its protocol status the same way ([`IngressErrorKind::http_status`],
