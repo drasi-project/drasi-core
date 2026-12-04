@@ -210,12 +210,31 @@ For inter-instance data, ordered cuts can be described and validated:
 ```json
 {
   "stopStages": [
-    {"kind":"quiesce","components":["external-input","outgoing-transform","to-child"]},
-    {"kind":"stopChild","component":"child-owner"},
-    {"kind":"quiesce","components":["from-child","result-consumer"]}
+    {
+      "kind": "quiesce",
+      "components": [
+        "6f1d0c2a-8b3e-4c47-9a51-2e7d4b6c8a01",
+        "6f1d0c2a-8b3e-4c47-9a51-2e7d4b6c8a02",
+        "6f1d0c2a-8b3e-4c47-9a51-2e7d4b6c8a03"
+      ]
+    },
+    {"kind": "stopChild", "component": "6f1d0c2a-8b3e-4c47-9a51-2e7d4b6c8a04"},
+    {
+      "kind": "quiesce",
+      "components": [
+        "6f1d0c2a-8b3e-4c47-9a51-2e7d4b6c8a05",
+        "6f1d0c2a-8b3e-4c47-9a51-2e7d4b6c8a06"
+      ]
+    }
   ]
 }
 ```
+
+Stages name components by their component ID (a UUID), not by name. In this
+example the first stage quiesces the external input, the outgoing transformer
+and the bridge reaction to the child (`…01` to `…03`); the second stops the
+child's supervisor component (`…04`); the third quiesces the bridge source
+from the child and the result reaction (`…05` and `…06`).
 
 Quiesce uses public `GraphControl::quiesce_components` at processing boundaries.
 Select the complete local upstream path that must drain, not just a queue
