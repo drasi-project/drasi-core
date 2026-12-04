@@ -69,20 +69,25 @@ impl Authenticator {
     /// when configured. The error names the failed check, for diagnostics
     /// only; never return it to the caller.
     #[cfg(feature = "request-signatures")]
-    pub fn verify(&self, headers: &axum::http::HeaderMap, body: &[u8]) -> Result<(), String> {
+    pub fn verify(
+        &self,
+        headers: &axum::http::HeaderMap,
+        body: &[u8],
+    ) -> Result<(), VerificationError> {
         if let Some(signature) = &self.signature {
             signature
                 .verify(headers, body)
-                .map_err(|error| format!("Signature verification failed: {error}"))?;
+                .map_err(VerificationError::Signature)?;
         }
-        let authorization = match headers.get(axum::http::header::AUTHORIZATION) {
-            Some(value) => Some(value.to_str().map_err(|_| {
-                "Bearer token verification failed: Invalid Authorization header value".to_owned()
-            })?),
-            None => None,
-        };
+        let authorization =
+            match headers.get(axum::http::header::AUTHORIZATION) {
+                Some(value) => Some(value.to_str().map_err(|_| {
+                    VerificationError::Bearer("Invalid Authorization header value")
+                })?),
+                None => None,
+            };
         self.bearer(authorization)
-            .map_err(|error| format!("Bearer token verification failed: {error}"))
+            .map_err(VerificationError::Bearer)
     }
 
     fn bearer(&self, authorization: Option<&str>) -> Result<(), &'static str> {
@@ -113,6 +118,19 @@ impl Authenticator {
 
 #[cfg(feature = "request-signatures")]
 pub use signature::{RequestSignature, SignatureAlgorithm, SignatureEncoding};
+
+/// Why [`Authenticator::verify`] refused a request. For diagnostics only;
+/// never return it to the caller.
+#[cfg(feature = "request-signatures")]
+#[derive(Debug, thiserror::Error)]
+pub enum VerificationError {
+    /// The body's signature is missing or does not match.
+    #[error("Signature verification failed: {0:#}")]
+    Signature(#[source] anyhow::Error),
+    /// The bearer token is missing, malformed or does not match.
+    #[error("Bearer token verification failed: {0}")]
+    Bearer(&'static str),
+}
 
 #[cfg(feature = "request-signatures")]
 mod signature {
@@ -428,9 +446,9 @@ mod tests {
                     body,
                 )
                 .expect_err("mismatch");
-            assert!(error.contains("mismatch"), "{error}");
+            assert!(error.to_string().contains("mismatch"), "{error}");
             let error = github.verify(&HeaderMap::new(), body).expect_err("missing");
-            assert!(error.contains("not found"), "{error}");
+            assert!(error.to_string().contains("not found"), "{error}");
         }
 
         #[test]
@@ -462,18 +480,19 @@ mod tests {
                     body,
                 )
                 .expect_err("signature");
-            assert!(error.contains("Signature"), "{error}");
+            assert!(matches!(error, VerificationError::Signature(_)), "{error}");
             let error = auth
                 .verify(&headers(&[("X-Signature", &valid)]), body)
                 .expect_err("bearer");
-            assert!(error.contains("not found"), "{error}");
+            assert!(matches!(error, VerificationError::Bearer(_)), "{error}");
+            assert!(error.to_string().contains("not found"), "{error}");
             let error = auth
                 .verify(
                     &headers(&[("X-Signature", &valid), ("authorization", "Bearer wrong")]),
                     body,
                 )
                 .expect_err("bearer");
-            assert!(error.contains("mismatch"), "{error}");
+            assert!(error.to_string().contains("mismatch"), "{error}");
         }
 
         #[test]

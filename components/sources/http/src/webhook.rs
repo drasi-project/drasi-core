@@ -84,7 +84,7 @@ impl Webhooks {
     }
 
     /// Authenticates a request to `route`; the error is for diagnostics only.
-    fn verify(&self, route: &WebhookRoute, headers: &HeaderMap, body: &[u8]) -> Result<(), String> {
+    fn verify(&self, route: &WebhookRoute, headers: &HeaderMap, body: &[u8]) -> anyhow::Result<()> {
         // Fails closed: the route always comes from this configuration.
         match self
             .config
@@ -94,8 +94,8 @@ impl Webhooks {
         {
             Some(index) => self.auth[index]
                 .as_ref()
-                .map_or(Ok(()), |auth| auth.verify(headers, body)),
-            None => Err("route is not part of the resolved configuration".into()),
+                .map_or(Ok(()), |auth| Ok(auth.verify(headers, body)?)),
+            None => anyhow::bail!("route is not part of the resolved configuration"),
         }
     }
 }
@@ -180,7 +180,7 @@ pub(crate) async fn handle(
     // the error policy: callers learn nothing about the configured secrets.
     if let Err(reason) = webhooks.verify(route, &headers, &body) {
         log::debug!(
-            "HTTP webhook authentication failed for {}: {reason}",
+            "HTTP webhook authentication failed for {}: {reason:#}",
             uri.path()
         );
         return rejection(
