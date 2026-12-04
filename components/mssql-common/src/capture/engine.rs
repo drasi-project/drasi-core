@@ -232,7 +232,7 @@ pub(super) fn check_group(operations: &[i32], table: &Table) -> Result<()> {
         return Ok(());
     }
     Err(unsupported(format!(
-        "change group in {} has operations {operations:?}; only a single insert/delete or an          update before/after pair is decoded (MS-15: confirm the server's split-update shape)",
+        "change group in {} has operations {operations:?}; only a single insert/delete or an update before/after pair is decoded",
         table.canonical()
     )))
 }

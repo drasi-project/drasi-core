@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! In-process query/fan-out measurement with an independent per-query result oracle.
-//! Arguments: events window queries payload-bytes ordinary|native
+//! Arguments: events window queries payload-bytes application|plugins
 //! current-thread|multi-thread projection|aggregate|join|persistent-aggregate|cpu-heavy [workers].
 
 #![allow(clippy::print_stdout)]
