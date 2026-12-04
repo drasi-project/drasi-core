@@ -1,20 +1,13 @@
-# Understanding the drasi-core repo code organization
+# Repository Organization
 
-This document describes the high-level organization of code for the `drasi-core` repository. The goal of this document is to capture most of the important details, not every single thing will be described here.
-
-In general you should ask for guidance before creating a new top-level folder in the repo. There is usually a better place to put something.
-
-## Root folders
-
-| Folder     | Description                                                                           |
-| ---------- | --------------------------------------------------------------------------------------|
-| `core/`    | The main Drasi library that provides continuous queries that computes the diff of the query result when data changes |
-| `docs/`    | The documentation for contributing |
-| `examples/`| Basic usage examples of using Drasi as an embedded continuous query engine |
-| `index-garnet/`  | A Garnet/Redis storage implementation for Drasi |
-| `index-rocksdb/` | A RocksDb  storage implementation for Drasi |
-| `middleware/` | Middleware implementations |
-| `query-ast/` | The abstract syntax tree for continuous queries |
-| `query-cypher/` | The Cypher parser, that produces the AST from a Cypher string |
-| `query-perf/` | Performance testing harness |
-| `shared-tests/` | Portable integration tests that can be run against multiple storage implementations |
+| Path | Role |
+|---|---|
+| `core/` | Continuous query evaluation engine and core graph/diff models |
+| `query-ast/`, `query-cypher/`, `query-gql/` | Shared query AST and openCypher / ISO GQL 39075 parsers |
+| `functions-cypher/`, `functions-gql/` | Language-specific function name bindings over `core` implementations |
+| `lib/`, `lib-integration-tests/` | Embedded `DrasiLib` runtime (`Sources -> Queries -> Reactions`) and cross-plugin E2E tests |
+| `middleware/` | Inbound change-stream transforms (`decoder`, `parse_json`, `promote`, `relabel`, `jq`) |
+| `components/` | Sources, bootstrappers, reactions, indexes (`rocksdb`, `garnet`), state stores, WALs, identity, secret stores, and `ffi-primitives` / `plugin-sdk` / `host-sdk` |
+| `shared-tests/` | Cross-backend query and recovery conformance suite |
+| `xtask/` | Plugin build/publish tooling and mechanical workspace contract checks |
+| `examples/` | Workspace query demos (`examples/query`) and standalone `DrasiLib` apps (`examples/lib/*`) |
