@@ -46,7 +46,7 @@ fn keepalive_interval() -> u64 {
 fn keepalive_timeout() -> u64 {
     20_000
 }
-fn batch_size() -> usize {
+fn default_max_batch_size() -> usize {
     1
 }
 fn flush_timeout() -> u64 {
@@ -140,13 +140,13 @@ pub struct GrpcReactionConfig {
     #[serde(default)]
     pub compression: Compression,
     /// Fixed batch item target; may not be combined with adaptive.
-    #[serde(default = "batch_size")]
-    pub batch_size: usize,
+    #[serde(default = "default_max_batch_size")]
+    pub max_batch_size: usize,
     /// Host collection deadline in fixed mode; sparse batches flush without acknowledging early.
     #[serde(default = "flush_timeout")]
     pub batch_flush_timeout_ms: u64,
     /// The shared adaptive batching object; replaces the fixed
-    /// `batchSize`/`batchFlushTimeoutMs`.
+    /// `maxBatchSize`/`batchFlushTimeoutMs`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adaptive: Option<AdaptiveBatchSettings>,
     /// Per-output-alias and default body and request-metadata templates. Templates replace only the
@@ -193,9 +193,9 @@ impl GrpcReactionConfig {
             Field::new("keepAliveIntervalMs", Integer, false, "HTTP/2 PING interval while a call is open, in milliseconds; 0 disables keepalive.").default(keepalive_interval()).minimum(0).maximum(MAX_KEEPALIVE_MS),
             Field::new("keepAliveTimeoutMs", Integer, false, "Time to wait for a keepalive PING acknowledgement before closing the connection, in milliseconds.").default(keepalive_timeout()).minimum(1).maximum(MAX_KEEPALIVE_MS),
             Field::new("compression", String, false, "Request compression: none or gzip.").default(json!(Compression::default())).allowed([json!(Compression::None), json!(Compression::Gzip)]),
-            Field::new("batchSize", Integer, false, "Fixed batch item target; may not be combined with adaptive.").default(batch_size()).minimum(1).maximum(MAX_BATCH_SIZE as u64),
+            Field::new("maxBatchSize", Integer, false, "Most changes in one request in fixed mode; may not be combined with adaptive.").default(default_max_batch_size()).minimum(1).maximum(MAX_BATCH_SIZE as u64),
             Field::new("batchFlushTimeoutMs", Integer, false, "Host collection deadline in fixed mode; sparse batches flush without acknowledging early.").default(flush_timeout()).minimum(1).maximum(MAX_FLUSH_TIMEOUT_MS),
-            Field::new("adaptive", Object, false, &AdaptiveBatchSettings::field_description("Adaptive host batching; mutually exclusive with batchSize/batchFlushTimeoutMs.", "65536")),
+            Field::new("adaptive", Object, false, &AdaptiveBatchSettings::field_description("Adaptive host batching; mutually exclusive with maxBatchSize/batchFlushTimeoutMs.", "65536")),
             Field::new("outputTemplates", Object, false, "Per-output-alias and default body and request-metadata templates. Templates replace only the payload; typed images, identity and operation are never rewritten."),
             Field::new("maxBatchBytes", Integer, false, "Host collection byte bound; larger individual inputs use direct handling.").default(batch_bytes()).minimum(1).maximum(MAX_BATCH_BYTES as u64),
             Field::new("maxRequestBytes", Integer, false, "Maximum encoded protobuf request; compatible changes split before this limit and a larger single change fails under failurePolicy.").default(request_bytes()).minimum(1).maximum(MAX_REQUEST_BYTES as u64),
@@ -210,13 +210,13 @@ impl GrpcReactionConfig {
     }
 
     /// Returns the exposed configuration. With an `adaptive` object the fixed
-    /// `batchSize`/`batchFlushTimeoutMs` fields are omitted, so the value can
+    /// `maxBatchSize`/`batchFlushTimeoutMs` fields are omitted, so the value can
     /// be parsed again.
     pub fn to_value(&self) -> Result<Value> {
         let mut value = serde_json::to_value(self)?;
         if self.adaptive.is_some() {
             if let Some(object) = value.as_object_mut() {
-                object.remove("batchSize");
+                object.remove("maxBatchSize");
                 object.remove("batchFlushTimeoutMs");
             }
         }
@@ -233,8 +233,9 @@ impl GrpcReactionConfig {
         drasi_network_common::config::validate_output_templates(&value, &["metadata"])?;
         ensure!(
             value.get("adaptive").is_none()
-                || (value.get("batchSize").is_none() && value.get("batchFlushTimeoutMs").is_none()),
-            "adaptive cannot be combined with batchSize or batchFlushTimeoutMs"
+                || (value.get("maxBatchSize").is_none()
+                    && value.get("batchFlushTimeoutMs").is_none()),
+            "adaptive cannot be combined with maxBatchSize or batchFlushTimeoutMs"
         );
         let config: Self = serde_json::from_value(value)?;
         config.validate()?;
@@ -276,7 +277,7 @@ impl GrpcReactionConfig {
             "keepalive settings exceed supported bounds"
         );
         ensure!(
-            (1..=MAX_BATCH_SIZE).contains(&self.batch_size)
+            (1..=MAX_BATCH_SIZE).contains(&self.max_batch_size)
                 && self.batch_flush_timeout_ms <= MAX_FLUSH_TIMEOUT_MS,
             "invalid fixed batching bounds"
         );
@@ -472,7 +473,7 @@ mod tests {
                 "metadata":{}, "timeoutMs":60000, "connectTimeoutMs":10000,
                 "onPermanentFailure":"stall",
                 "keepAliveIntervalMs":30000, "keepAliveTimeoutMs":20000,
-                "compression":"none", "batchSize":1, "batchFlushTimeoutMs":100,
+                "compression":"none", "maxBatchSize":1, "batchFlushTimeoutMs":100,
                 "outputFormat":"canonicalJson", "maxBatchBytes":16777216,
                 "maxRequestBytes":4194304
             })
@@ -559,19 +560,20 @@ mod tests {
             json!({"endpoint":"https://h","tlsCaPem":"not pem"}),
             json!({"endpoint":"https://h","tlsClientCertificatePem":"x"}),
             json!({"endpoint":"https://h","tlsDomainName":"bad name"}),
-            json!({"batchSize":0}),
+            json!({"maxBatchSize":0}),
             json!({"timeoutMs":0}),
             json!({"connectTimeoutMs":0}),
             // The graph owns retries; the reaction makes one attempt per request.
             json!({"retryBudgetMs":120000}),
             json!({"maxRetries":5}),
+            json!({"batchSize":2}),
             json!({"keepAliveTimeoutMs":0}),
             json!({"keepaliveIntervalMs":30000}),
             json!({"compression":"zstd"}),
             json!({"connectionRetryAttempts":1}),
             json!({"initialConnectionTimeoutMs":1}),
             json!({"unknown":true}),
-            json!({"adaptive":{},"batchSize":2}),
+            json!({"adaptive":{},"maxBatchSize":2}),
             json!({"batching":{"mode":"fixed"}}),
             json!({"adaptive":{"adaptiveMaxBatchSize":2}}),
             json!({"adaptive":{"maxBatchSize":65537}}),

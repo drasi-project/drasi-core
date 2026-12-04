@@ -19,7 +19,7 @@ use super::*;
 /// Caller-polled controller for graph-owned component tasks. Drop requests
 /// cancellation, but does not join tasks or claim that async stop hooks ran.
 /// See `Graph::shutdown`.
-#[must_use = "a computation run must be polled; await it to drive and clean up the graph"]
+#[must_use = "a graph run must be polled; await it to drive and clean up the graph"]
 pub struct GraphRun<'a> {
     pub(super) future: Option<BoxFuture<'a, GraphResult<()>>>,
     pub(super) control: GraphControl,

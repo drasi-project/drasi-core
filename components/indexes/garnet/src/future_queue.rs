@@ -55,7 +55,7 @@ impl GarnetFutureQueue {
         }
     }
 
-    fn get_queue_key(&self) -> String {
+    fn queue_key(&self) -> String {
         format!("fqi:{{{}}}", self.storage_key)
     }
 
@@ -85,7 +85,7 @@ impl FutureQueue for GarnetFutureQueue {
         };
 
         let index_key = self.get_index_key(position_in_query, group_signature);
-        let queue_key = self.get_queue_key();
+        let queue_key = self.queue_key();
 
         let should_push = match push_type {
             PushType::Always => true,
@@ -175,7 +175,7 @@ impl FutureQueue for GarnetFutureQueue {
         group_signature: u64,
     ) -> Result<(), IndexError> {
         let index_key = self.get_index_key(position_in_query, group_signature);
-        let queue_key = self.get_queue_key();
+        let queue_key = self.queue_key();
 
         // Phase 1: Check buffer state (sync block — guard dropped before any await)
         enum NeedRedis {
@@ -279,7 +279,7 @@ impl FutureQueue for GarnetFutureQueue {
     async fn pop(&self) -> Result<Option<FutureElementRef>, IndexError> {
         // Two-phase pop: build candidate list, then sort + select head + buffer removal.
         let mut con = self.connection.clone();
-        let queue_key = self.get_queue_key();
+        let queue_key = self.queue_key();
 
         // Fetch all queue members with scores from Redis
         let redis_members: Vec<(StoredFutureElementRefWithContext, f64)> =
@@ -375,7 +375,7 @@ impl FutureQueue for GarnetFutureQueue {
     async fn peek_due_time(&self) -> Result<Option<ElementTimestamp>, IndexError> {
         let mut con = self.connection.clone();
         let result: Vec<(StoredFutureElementRefWithContext, f64)> = match con
-            .zrangebyscore_limit_withscores(self.get_queue_key(), 0, "+inf", 0, 1)
+            .zrangebyscore_limit_withscores(self.queue_key(), 0, "+inf", 0, 1)
             .await
         {
             Ok(v) => v,
@@ -392,10 +392,7 @@ impl FutureQueue for GarnetFutureQueue {
     async fn clear(&self) -> Result<(), IndexError> {
         // Delete the main queue sorted set key (not matched by the :* pattern below)
         let mut con = self.connection.clone();
-        let _: () = con
-            .del(self.get_queue_key())
-            .await
-            .map_err(IndexError::other)?;
+        let _: () = con.del(self.queue_key()).await.map_err(IndexError::other)?;
         // Delete secondary index keys
         self.connection
             .clear(format!("fqi:{{{}}}:*", self.storage_key))

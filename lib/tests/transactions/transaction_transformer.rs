@@ -2163,15 +2163,15 @@ async fn documented_decoder_then_parser_configuration_runs_as_two_transactional_
             "decode",
             "decoder",
             json!({
-                "encoding_type":"base64", "target_property":"encoded",
-                "output_property":"decoded", "on_error":"fail",
+                "encodingType":"base64", "targetProperty":"encoded",
+                "outputProperty":"decoded", "onError":"fail",
             }),
         ),
         (
             "parse",
-            "parse_json",
+            "parseJson",
             json!({
-                "target_property":"decoded", "output_property":"parsed", "on_error":"fail",
+                "targetProperty":"decoded", "outputProperty":"parsed", "onError":"fail",
             }),
         ),
     ]

@@ -94,13 +94,13 @@ async fn complete_length(file: &mut tokio::fs::File) -> anyhow::Result<u64> {
     Ok(0)
 }
 
-pub(super) struct Capture {
+pub(super) struct CaptureReaction {
     descriptor: ComponentDescriptor,
     configuration: Configuration,
     codec: EnvelopeCodec,
     output: Option<Output>,
 }
-impl Capture {
+impl CaptureReaction {
     pub(super) fn new(
         descriptor: ComponentDescriptor,
         configuration: serde_json::Value,
@@ -117,7 +117,7 @@ impl Capture {
     }
 }
 #[async_trait]
-impl PluginComponent for Capture {
+impl PluginComponent for CaptureReaction {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -135,7 +135,7 @@ impl PluginComponent for Capture {
     drasi_plugin_sdk::passive_lifecycle!(dispose);
 }
 
-impl Capture {
+impl CaptureReaction {
     async fn start_activation(&mut self) -> anyhow::Result<()> {
         anyhow::ensure!(self.output.is_none(), "capture already started");
         self.output =
@@ -152,7 +152,7 @@ impl Capture {
     }
 }
 #[async_trait]
-impl PluginReaction for Capture {
+impl PluginReaction for CaptureReaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -232,7 +232,7 @@ mod tests {
         std::fs::create_dir_all(&directory)?;
         let path = directory.join("frames.jsonl");
         let configuration = serde_json::json!({"path": path, "append": true});
-        let mut reaction = Capture::new(
+        let mut reaction = CaptureReaction::new(
             crate::CaptureReactionFactory
                 .metadata()
                 .descriptor(ComponentId::try_new(

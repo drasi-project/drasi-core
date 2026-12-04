@@ -46,7 +46,8 @@ use crate::graph::{
     ResourceSpecification, StreamId, Transformer, WakeupSource,
 };
 
-const IMPLEMENTATION: &str = "drasi.lib/middleware-transformer";
+/// The middleware transformer's kind.
+pub(in crate::graph) const LIB_MIDDLEWARE_TRANSFORMER: &str = "drasi.lib/middleware-transformer";
 
 pub(in crate::graph) use drasi_query_common::validate_middleware_configs;
 
@@ -91,7 +92,7 @@ impl MiddlewareTransformerDefinition {
             descriptor: self.descriptor(),
             role: ComponentRole::Transformer,
             completion: None,
-            implementation: ImplementationIdentity::try_new(IMPLEMENTATION, "1")?,
+            implementation: ImplementationIdentity::try_new(LIB_MIDDLEWARE_TRANSFORMER, "1")?,
             configuration_version: 1,
             configuration: BTreeMap::from([
                 (
@@ -758,7 +759,7 @@ impl Default for MiddlewareTransformerFactory {
     fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new(IMPLEMENTATION, "1")
+                implementation: ImplementationIdentity::try_new(LIB_MIDDLEWARE_TRANSFORMER, "1")
                     .expect("middleware implementation"),
                 role: ComponentRole::Transformer,
                 configuration_version: 1,

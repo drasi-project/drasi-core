@@ -3,7 +3,8 @@
 
 use super::*;
 
-const IMPLEMENTATION: &str = "drasi.lib/source-time-merge";
+/// The source time-merge transformer's kind.
+pub(in crate::graph) const LIB_SOURCE_TIME_MERGE: &str = "drasi.lib/source-time-merge";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,7 +30,7 @@ impl SourceTimeMergeDefinition {
             descriptor: self.descriptor(&GraphChangeCodec::schema(), persistent)?,
             role: ComponentRole::Transformer,
             completion: None,
-            implementation: ImplementationIdentity::try_new(IMPLEMENTATION, "1")?,
+            implementation: ImplementationIdentity::try_new(LIB_SOURCE_TIME_MERGE, "1")?,
             configuration_version: 1,
             configuration: BTreeMap::from([
                 (
@@ -61,7 +62,7 @@ impl Default for SourceTimeMergeFactory {
     fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new(IMPLEMENTATION, "1")
+                implementation: ImplementationIdentity::try_new(LIB_SOURCE_TIME_MERGE, "1")
                     .expect("fixed time merge identity"),
                 role: ComponentRole::Transformer,
                 configuration_version: 1,

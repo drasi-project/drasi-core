@@ -124,7 +124,7 @@ async fn delivery_reaction_completion_crash_worker() -> anyhow::Result<()> {
         sustain: false,
     });
     let factory = factory(&plugin, mode);
-    let mut consumer = initialized_delivery_reaction(
+    let mut delivery_reaction = initialized_delivery_reaction(
         factory.as_ref(),
         id(423),
         json!({"path":directory.join("effects.db")}),
@@ -136,11 +136,11 @@ async fn delivery_reaction_completion_crash_worker() -> anyhow::Result<()> {
         options(),
     )
     .await?;
-    consumer
+    delivery_reaction
         .start(&crate::plugins::test_hooks::start_ctx())
         .await?;
     boundary.remaining.store(2, Ordering::Release);
-    let operation = consumer.handle(batch()?);
+    let operation = delivery_reaction.handle(batch()?);
     tokio::pin!(operation);
     tokio::select! {
         result = &mut operation => anyhow::bail!("completion did not pause: {result:?}"),
@@ -201,7 +201,7 @@ async fn delivery_reaction_completion_recovers_after_process_exit() -> anyhow::R
                 assert_eq!(effects(&directory.path().join("effects.db"))?, (1, 1, 1));
             }
             let factory = factory(&plugin, mode);
-            let mut consumer = initialized_delivery_reaction(
+            let mut delivery_reaction = initialized_delivery_reaction(
                 factory.as_ref(),
                 id(423),
                 json!({"path":directory.path().join("effects.db")}),
@@ -213,17 +213,17 @@ async fn delivery_reaction_completion_recovers_after_process_exit() -> anyhow::R
                 options(),
             )
             .await?;
-            consumer
+            delivery_reaction
                 .start(&crate::plugins::test_hooks::start_ctx())
                 .await?;
             assert_eq!(
-                consumer.progress().await?[0].completed_operations,
+                delivery_reaction.progress().await?[0].completed_operations,
                 usize::from(after)
             );
-            consumer.handle(batch()?).await?;
-            assert_eq!(consumer.progress().await?[0].handled_sequence, 1);
-            consumer.handle(batch()?).await?;
-            consumer
+            delivery_reaction.handle(batch()?).await?;
+            assert_eq!(delivery_reaction.progress().await?[0].handled_sequence, 1);
+            delivery_reaction.handle(batch()?).await?;
+            delivery_reaction
                 .stop(&crate::plugins::test_hooks::stop_ctx())
                 .await?;
             if mode == sdk::DeliveryReactionMode::Transactional {
@@ -268,7 +268,7 @@ async fn delivery_reaction_real_library_recovers_uncertain_completion_without_lo
                     boundary: boundary.clone(),
                 });
                 let factory = factory(&plugin, mode);
-                let mut consumer = initialized_delivery_reaction(
+                let mut delivery_reaction = initialized_delivery_reaction(
                     factory.as_ref(),
                     id(423),
                     json!({"path":path}),
@@ -277,33 +277,33 @@ async fn delivery_reaction_real_library_recovers_uncertain_completion_without_lo
                     options(),
                 )
                 .await?;
-                consumer
+                delivery_reaction
                     .start(&crate::plugins::test_hooks::start_ctx())
                     .await?;
                 // After startup, admission commits first, then operation completion.
                 boundary.remaining.store(2, Ordering::Release);
                 if cancel {
-                    let handle = consumer.handle(batch()?);
+                    let handle = delivery_reaction.handle(batch()?);
                     tokio::pin!(handle);
                     tokio::select! {
                         result = &mut handle => panic!("commit boundary unexpectedly completed: {result:?}"),
                         entered = tokio::time::timeout(Duration::from_secs(10), boundary.entered.notified()) => { entered?; }
                     }
                 } else {
-                    assert!(consumer.handle(batch()?).await.is_err());
+                    assert!(delivery_reaction.handle(batch()?).await.is_err());
                 }
                 assert_eq!(boundary.remaining.load(Ordering::Acquire), 0);
                 assert!(
-                    consumer.progress().await.is_err(),
+                    delivery_reaction.progress().await.is_err(),
                     "uncertain commit must fence cached progress"
                 );
                 if !cancel {
                     // The failed delivery settled; retrying it reopens the
                     // fenced ledger from storage and resumes at the
                     // completed prefix within the same activation.
-                    consumer.handle(batch()?).await?;
-                    assert_eq!(consumer.progress().await?[0].handled_sequence, 1);
-                    consumer
+                    delivery_reaction.handle(batch()?).await?;
+                    assert_eq!(delivery_reaction.progress().await?[0].handled_sequence, 1);
+                    delivery_reaction
                         .stop(&crate::plugins::test_hooks::stop_ctx())
                         .await?;
                     if mode == sdk::DeliveryReactionMode::Transactional {
@@ -315,8 +315,8 @@ async fn delivery_reaction_real_library_recovers_uncertain_completion_without_lo
                 }
                 // A cancelled delivery may have left the plugin's batch open:
                 // only a restart cleans it up.
-                assert!(consumer.handle(batch()?).await.is_err());
-                consumer
+                assert!(delivery_reaction.handle(batch()?).await.is_err());
+                delivery_reaction
                     .stop(&crate::plugins::test_hooks::stop_ctx())
                     .await?;
                 if mode == sdk::DeliveryReactionMode::Transactional {
@@ -327,7 +327,7 @@ async fn delivery_reaction_real_library_recovers_uncertain_completion_without_lo
                 } else {
                     assert_eq!(effects(&path)?, (1, 1, 1));
                 }
-                let mut consumer = initialized_delivery_reaction(
+                let mut delivery_reaction = initialized_delivery_reaction(
                     factory.as_ref(),
                     id(423),
                     json!({"path":path}),
@@ -336,16 +336,16 @@ async fn delivery_reaction_real_library_recovers_uncertain_completion_without_lo
                     options(),
                 )
                 .await?;
-                consumer
+                delivery_reaction
                     .start(&crate::plugins::test_hooks::start_ctx())
                     .await?;
                 assert_eq!(
-                    consumer.progress().await?[0].completed_operations,
+                    delivery_reaction.progress().await?[0].completed_operations,
                     usize::from(after)
                 );
-                consumer.handle(batch()?).await?;
-                assert_eq!(consumer.progress().await?[0].handled_sequence, 1);
-                consumer
+                delivery_reaction.handle(batch()?).await?;
+                assert_eq!(delivery_reaction.progress().await?[0].handled_sequence, 1);
+                delivery_reaction
                     .stop(&crate::plugins::test_hooks::stop_ctx())
                     .await?;
                 if mode == sdk::DeliveryReactionMode::Transactional {
@@ -417,7 +417,7 @@ async fn delivery_reaction_storage_failure_is_retryable_and_resumes_without_loss
 
 async fn observe_delivery_reaction(
     control: &GraphControl,
-    consumer: &ComponentId,
+    delivery_reaction: &ComponentId,
     describe: &str,
     predicate: impl Fn(&ObservedComponent) -> bool,
 ) -> anyhow::Result<ObservedComponent> {
@@ -425,16 +425,21 @@ async fn observe_delivery_reaction(
     let mut changes = control.subscribe_observed();
     tokio::time::timeout(
         Duration::from_secs(10),
-        changes.wait_for(|state| state.components.get(consumer).is_some_and(&predicate)),
+        changes.wait_for(|state| {
+            state
+                .components
+                .get(delivery_reaction)
+                .is_some_and(&predicate)
+        }),
     )
     .await
     .with_context(|| {
         format!(
             "delivery reaction did not become {describe}: {:?}",
-            control.observed().components.get(consumer)
+            control.observed().components.get(delivery_reaction)
         )
     })??;
-    Ok(control.observed().components[consumer].clone())
+    Ok(control.observed().components[delivery_reaction].clone())
 }
 
 async fn storage_failure_case(
@@ -456,8 +461,9 @@ async fn storage_failure_case(
         sustain: true,
     });
     let factory = factory(plugin, mode);
-    let consumer = id(423);
-    let mut specification = factory.specification(consumer.clone(), json!({"path": path}))?;
+    let delivery_reaction = id(423);
+    let mut specification =
+        factory.specification(delivery_reaction.clone(), json!({"path": path}))?;
     let resource = ResourceId::try_new("delivery")?;
     specification
         .dependencies
@@ -501,7 +507,7 @@ async fn storage_failure_case(
         .connect(
             EdgeDefinition::new(
                 Endpoint::new(id(77), PortId::try_new("out")?),
-                Endpoint::new(consumer.clone(), PortId::try_new("in")?),
+                Endpoint::new(delivery_reaction.clone(), PortId::try_new("in")?),
             ),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
@@ -517,7 +523,7 @@ async fn storage_failure_case(
         control
             .start_components(deployment.revision, GraphSelection::All)
             .await?;
-        let first = observe_delivery_reaction(&control, &consumer, "running", |node| {
+        let first = observe_delivery_reaction(&control, &delivery_reaction, "running", |node| {
             node.lifecycle == ComponentLifecycle::Running
         })
         .await?;
@@ -526,9 +532,10 @@ async fn storage_failure_case(
         boundary.remaining.store(2, Ordering::Release);
         send.send(batch()?.envelope).await?;
         tokio::time::timeout(BOUND, boundary.entered.notified()).await?;
-        let failed =
-            observe_delivery_reaction(&control, &consumer, "failed", |node| node.failure.is_some())
-                .await?;
+        let failed = observe_delivery_reaction(&control, &delivery_reaction, "failed", |node| {
+            node.failure.is_some()
+        })
+        .await?;
         let failure = failed.failure.as_ref().expect("observed failure");
         assert_eq!(
             failure.disposition,
@@ -555,10 +562,11 @@ async fn storage_failure_case(
         // reopens the fenced ledger from storage and resumes at the
         // completed prefix, in the same generation.
         boundary.outage.store(false, Ordering::Release);
-        let recovered = observe_delivery_reaction(&control, &consumer, "recovered", |node| {
-            node.failure.is_none() && node.lifecycle == ComponentLifecycle::Running
-        })
-        .await?;
+        let recovered =
+            observe_delivery_reaction(&control, &delivery_reaction, "recovered", |node| {
+                node.failure.is_none() && node.lifecycle == ComponentLifecycle::Running
+            })
+            .await?;
         assert_eq!(recovered.generation, first.generation);
         // The source sends nothing more: the unacknowledged input is
         // delivered again from where the ledger stopped.
@@ -578,7 +586,7 @@ async fn storage_failure_case(
         })
         .await
         .context("retained input was not redelivered")??;
-        let current = control.observed().components[&consumer].clone();
+        let current = control.observed().components[&delivery_reaction].clone();
         assert!(current.failure.is_none(), "{current:?}");
         anyhow::Ok(())
     };

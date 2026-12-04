@@ -15,7 +15,7 @@ pub const MAX_EXECUTION_CONTEXT_BYTES: usize = 1024;
 /// Portable identity of the sending span, not a live span or a component identity.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "TraceContextFields")]
-pub struct TraceContextV1 {
+pub struct TraceContext {
     trace_id: [u8; 16],
     span_id: [u8; 8],
     trace_flags: u8,
@@ -31,7 +31,7 @@ struct TraceContextFields {
     trace_state: Option<Arc<str>>,
 }
 
-impl TryFrom<TraceContextFields> for TraceContextV1 {
+impl TryFrom<TraceContextFields> for TraceContext {
     type Error = TelemetryError;
 
     fn try_from(value: TraceContextFields) -> Result<Self> {
@@ -44,7 +44,7 @@ impl TryFrom<TraceContextFields> for TraceContextV1 {
     }
 }
 
-impl TraceContextV1 {
+impl TraceContext {
     /// Decodes W3C transport metadata without installing a tracing backend.
     pub fn from_w3c_headers(traceparent: &[u8], tracestate: Option<&[u8]>) -> Result<Self> {
         let invalid = || TelemetryError::Invalid("invalid W3C traceparent".into());
@@ -200,7 +200,7 @@ fn valid_trace_state_key(key: &str) -> bool {
 /// Transient execution metadata. Persist the event, never this carrier.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExecutionContext {
-    trace: Option<Arc<TraceContextV1>>,
+    trace: Option<Arc<TraceContext>>,
     handled_branch: Option<super::HandledBranchContext>,
     handled_output: Option<Arc<super::HandledBranchOutput>>,
 }
@@ -209,7 +209,7 @@ pub struct ExecutionContext {
 #[serde(deny_unknown_fields)]
 struct ExecutionContextRecord {
     version: u32,
-    trace: Option<TraceContextV1>,
+    trace: Option<TraceContext>,
 }
 
 impl ExecutionContext {
@@ -220,7 +220,7 @@ impl ExecutionContext {
         let Some(traceparent) = traceparent else {
             return Self::default();
         };
-        match TraceContextV1::from_w3c_headers(traceparent, tracestate) {
+        match TraceContext::from_w3c_headers(traceparent, tracestate) {
             Ok(trace) => Self::new(trace),
             Err(error) => {
                 log::warn!(target: "drasi::telemetry",
@@ -231,7 +231,7 @@ impl ExecutionContext {
     }
 
     /// Returns a context carrying a trace.
-    pub fn new(trace: TraceContextV1) -> Self {
+    pub fn new(trace: TraceContext) -> Self {
         Self {
             trace: Some(Arc::new(trace)),
             handled_branch: None,
@@ -240,7 +240,7 @@ impl ExecutionContext {
     }
 
     /// Returns the trace context, if any.
-    pub fn trace(&self) -> Option<&TraceContextV1> {
+    pub fn trace(&self) -> Option<&TraceContext> {
         self.trace.as_deref()
     }
 
@@ -350,7 +350,7 @@ mod tests {
     use super::*;
 
     fn context(state: Option<&str>, flags: u8) -> Result<ExecutionContext> {
-        TraceContextV1::new([1; 16], [2; 8], flags, state.map(Arc::from)).map(ExecutionContext::new)
+        TraceContext::new([1; 16], [2; 8], flags, state.map(Arc::from)).map(ExecutionContext::new)
     }
 
     #[test]
@@ -394,7 +394,7 @@ mod tests {
             "01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01x",
         ] {
             assert!(
-                TraceContextV1::from_w3c_headers(invalid.as_bytes(), None).is_err(),
+                TraceContext::from_w3c_headers(invalid.as_bytes(), None).is_err(),
                 "{invalid}"
             );
             assert!(ExecutionContext::from_w3c_headers(Some(invalid.as_bytes()), None).is_empty());
@@ -402,7 +402,7 @@ mod tests {
         for invalid in [b"vendor=".as_slice(), b"a=b,a=c", &[0xff], &[b'x'; 513]] {
             assert!(ExecutionContext::from_w3c_headers(Some(parent), Some(invalid)).is_empty());
         }
-        assert!(TraceContextV1::from_w3c_headers(
+        assert!(TraceContext::from_w3c_headers(
             b"01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-future",
             None,
         )
@@ -456,12 +456,12 @@ mod tests {
 
     #[test]
     fn decoding_cannot_bypass_validation_or_record_limits() {
-        assert!(TraceContextV1::new([0; 16], [1; 8], 1, None).is_err());
-        assert!(TraceContextV1::new([1; 16], [0; 8], 1, None).is_err());
+        assert!(TraceContext::new([0; 16], [1; 8], 1, None).is_err());
+        assert!(TraceContext::new([1; 16], [0; 8], 1, None).is_err());
         let invalid = serde_json::json!({
             "trace_id": vec![0u8; 16], "span_id": vec![1u8; 8], "trace_flags": 1, "trace_state": null
         });
-        assert!(serde_json::from_value::<TraceContextV1>(invalid).is_err());
+        assert!(serde_json::from_value::<TraceContext>(invalid).is_err());
         let bytes = crate::encode_bounded_messagepack(
             &serde_json::json!({"version": 2, "trace": null}),
             MAX_EXECUTION_CONTEXT_BYTES,

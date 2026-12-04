@@ -3,7 +3,7 @@
 
 use super::{
     MetricKind, MetricRegistration, MetricUnit, Result, TelemetryError, TelemetryScope,
-    TraceContextV1,
+    TraceContext,
 };
 use serde::{
     de::{DeserializeOwned, Error, SeqAccess, Visitor},
@@ -149,7 +149,7 @@ pub enum TelemetrySpanStatus {
 #[serde(deny_unknown_fields)]
 pub struct TelemetrySpanLink {
     /// The linked span's context.
-    pub context: TraceContextV1,
+    pub context: TraceContext,
     /// The link's attributes.
     #[serde(deserialize_with = "attributes")]
     pub attributes: TelemetryAttributes,
@@ -181,7 +181,7 @@ pub struct CompletedSpan {
     #[serde(deserialize_with = "text")]
     pub target: String,
     /// The span's own trace context.
-    pub context: TraceContextV1,
+    pub context: TraceContext,
     /// The parent span's ID, or `None` for a root span.
     pub parent_span_id: Option<[u8; 8]>,
     /// The span's links.
@@ -234,7 +234,7 @@ pub struct TelemetryLogRecord {
     #[serde(deserialize_with = "attributes")]
     pub attributes: TelemetryAttributes,
     /// The trace context the record was made in, if any.
-    pub context: Option<TraceContextV1>,
+    pub context: Option<TraceContext>,
 }
 
 /// A plugin's request for the Host's sampling decision on a new root span.
@@ -320,7 +320,7 @@ pub struct PluginTelemetryScope {
     /// The telemetry configuration.
     pub config: PluginTelemetryConfig,
     /// The parent trace context, if any.
-    pub context: Option<TraceContextV1>,
+    pub context: Option<TraceContext>,
 }
 
 impl TelemetryRecord for PluginTelemetryScope {
@@ -583,7 +583,7 @@ impl TelemetryRecord for RootSpanRequest {
 
 impl TelemetryRecord for RootSpanDecision {
     fn validate(&self) -> Result<()> {
-        TraceContextV1::new(
+        TraceContext::new(
             [1; 16],
             [1; 8],
             u8::from(self.sampled),
@@ -731,7 +731,7 @@ mod tests {
         CompletedSpan {
             name: "plugin.decode".into(),
             target: "test".into(),
-            context: TraceContextV1::new([1; 16], [2; 8], 1, Some("vendor=value".into())).unwrap(),
+            context: TraceContext::new([1; 16], [2; 8], 1, Some("vendor=value".into())).unwrap(),
             parent_span_id: Some([3; 8]),
             links: vec![],
             start_time_unix_ns: 10,

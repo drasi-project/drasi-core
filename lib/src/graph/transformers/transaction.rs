@@ -30,7 +30,8 @@ use tokio::sync::Notify;
 
 use crate::graph::{transformers::middleware_recovery::TransformStore, *};
 
-const IMPLEMENTATION: &str = "drasi.lib/transaction-transformer";
+/// The transaction transformer's kind.
+pub(in crate::graph) const LIB_TRANSACTION_TRANSFORMER: &str = "drasi.lib/transaction-transformer";
 const MAX_BATCH_BYTES: usize = 64 * 1024 * 1024;
 
 /// Explicit opt-in to execution inside another component's transaction.
@@ -180,7 +181,7 @@ impl TransactionTransformerDefinition {
             descriptor: self.descriptor(registry)?,
             role: ComponentRole::Transformer,
             completion: None,
-            implementation: ImplementationIdentity::try_new(IMPLEMENTATION, "1")?,
+            implementation: ImplementationIdentity::try_new(LIB_TRANSACTION_TRANSFORMER, "1")?,
             configuration_version: 1,
             configuration: BTreeMap::from([(
                 Arc::from("transaction"),
@@ -430,7 +431,7 @@ impl LinearTransaction {
             },
             scope.clone(),
             serde_json::to_value((
-                IMPLEMENTATION,
+                LIB_TRANSACTION_TRANSFORMER,
                 1u32,
                 &scope,
                 &definition,
@@ -920,7 +921,7 @@ impl Default for TransactionTransformerFactory {
     fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new(IMPLEMENTATION, "1")
+                implementation: ImplementationIdentity::try_new(LIB_TRANSACTION_TRANSFORMER, "1")
                     .expect("implementation"),
                 role: ComponentRole::Transformer,
                 configuration_version: 1,
@@ -1097,7 +1098,7 @@ impl TransactionalTransformerFactory for TransactionalMiddlewareFactory {
     // INVARIANT: a constant implementation identity is valid.
     #[allow(clippy::expect_used)]
     fn implementation(&self) -> ImplementationIdentity {
-        ImplementationIdentity::try_new("drasi.lib/middleware-transformer", "1")
+        ImplementationIdentity::try_new(super::middleware::LIB_MIDDLEWARE_TRANSFORMER, "1")
             .expect("implementation")
     }
     fn configuration_version(&self) -> u32 {

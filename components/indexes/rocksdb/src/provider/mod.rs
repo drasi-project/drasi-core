@@ -72,7 +72,7 @@ fn validate_graph_scope(id: &str) -> Result<(), IndexError> {
     {
         return Err(IndexError::other(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "computation scope identifiers must be nonempty without whitespace or controls",
+            "index storage scope identifiers must be nonempty without whitespace or controls",
         )));
     }
     Ok(())
@@ -90,7 +90,7 @@ impl IndexProvider for RocksDbGraphIndexProvider {
         let path = self.path.to_str().ok_or_else(|| {
             IndexError::other(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                "computation index path must be valid UTF-8",
+                "index path must be valid UTF-8",
             ))
         })?;
         let db = open_unified_db(path, &scope, query_id, &self.options)?;

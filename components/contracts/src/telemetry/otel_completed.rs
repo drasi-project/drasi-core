@@ -76,7 +76,7 @@ fn attributes(values: TelemetryAttributes) -> Vec<KeyValue> {
         })
         .collect()
 }
-fn context(value: &TraceContextV1, remote: bool) -> Result<SpanContext> {
+fn context(value: &TraceContext, remote: bool) -> Result<SpanContext> {
     Ok(SpanContext::new(
         TraceId::from_bytes(value.trace_id()),
         SpanId::from_bytes(value.span_id()),

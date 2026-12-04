@@ -292,7 +292,7 @@ async fn grpc_batches_preserve_templates_metadata_boundaries_and_typed_rows() ->
             NETWORK_REACTION_ID,
             json!({
                 "outputs":{"a":{"component":A_QUERY_ID,"port":"out"},"b":{"component":B_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}",receiver.address),
-                "batchSize":3,"batchFlushTimeoutMs":30,
+                "maxBatchSize":3,"batchFlushTimeoutMs":30,
                 "outputTemplates":{"defaultTemplate":{"added":{
                     "template":"{\"alias\":\"{{output.alias}}\",\"port\":\"{{output.port}}\",\"sequence\":{{sequence}},\"key\":\"{{identity.id}}\"}",
                     "metadata":{"x-route":"{{after.route}}"}
@@ -392,7 +392,7 @@ async fn grpc_retries_the_same_batch_and_requires_exact_acknowledgement() -> Res
             NETWORK_REACTION_ID,
             json!({
                 "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}",receiver.address),
-                "batchSize":3,"batchFlushTimeoutMs":25,
+                "maxBatchSize":3,"batchFlushTimeoutMs":25,
             }),
             linked,
         )?;
@@ -464,7 +464,7 @@ async fn grpc_delivery_failures_cross_the_abi_classified() -> Result<()> {
             json!({
                 "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},
                 "endpoint":format!("grpc://{}",receiver.address),
-                "batchSize":1,
+                "maxBatchSize":1,
                 "batchFlushTimeoutMs":25,
             }),
             linked,
@@ -613,7 +613,7 @@ async fn grpc_source_query_and_batched_reaction_execute_in_one_drasi_instance() 
             let reaction = http_family::family_plugin(NETWORK_GRPC_REACTION, linked)?.factories()[0].create_component_with_inputs(
                 ComponentId::try_new(NETWORK_REACTION_ID)?,
                 json!({
-                    "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}",receiver.address),"batchSize":3,
+                    "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}",receiver.address),"maxBatchSize":3,
                     "batchFlushTimeoutMs":50,
                 }),
                 vec![InputBinding {

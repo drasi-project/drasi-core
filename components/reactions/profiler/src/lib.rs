@@ -72,13 +72,13 @@ impl Factory for ProfilerReactionFactory {
         Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        config::configuration_definition()
+        config::definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
             STANDARD_PROFILER,
-            &config::configuration_definition(),
+            &config::definition(),
             ReactionCompletion::Handled,
         )
     }

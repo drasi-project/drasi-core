@@ -164,7 +164,7 @@ async fn builder(
 
 async fn configured_query_factory(volatile: bool) -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let query_factory = factory()?.query_authoring_factory()?;
+    let query_factory: Arc<dyn ComponentFactory> = factory()?;
     let implementation = query_factory.descriptor().implementation.clone();
     let (source, sender) = source()?;
     let mut config = drasi_lib::Query::cypher(component_name()?)
@@ -406,25 +406,22 @@ async fn configured_queries_transfer_large_results_and_retained_history() -> Res
     const ROWS_PER_BATCH: usize = 17;
     let directory = tempfile::tempdir()?;
     let (source, sender) = source()?;
-    let core = builder(
-        directory.path(),
-        factory()?.query_authoring_factory()?,
-        true,
-    )
-    .await?
-    .with_query(
-        drasi_lib::Query::cypher(component_name()?)
-            .query("MATCH (n:Item) RETURN n.value AS id, n.payload AS payload")
-            .from_input_by_name(
-                drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-            )
-            .enable_bootstrap(false)
-            .with_outbox_capacity(BATCHES)
-            .build(),
-    )
-    .with_component_batch_factory(source)
-    .build()
-    .await?;
+    let core = builder(directory.path(), factory()?, true)
+        .await?
+        .with_query(
+            drasi_lib::Query::cypher(component_name()?)
+                .query("MATCH (n:Item) RETURN n.value AS id, n.payload AS payload")
+                .from_input_by_name(
+                    drasi_core_types::ComponentName::try_new("source")
+                        .expect("fixture component name"),
+                )
+                .enable_bootstrap(false)
+                .with_outbox_capacity(BATCHES)
+                .build(),
+        )
+        .with_component_batch_factory(source)
+        .build()
+        .await?;
     let run = tokio::time::timeout(Duration::from_secs(120), async {
         core.start().await?;
         let mut subscription = core
@@ -515,15 +512,11 @@ async fn configured_queries_transfer_large_results_and_retained_history() -> Res
 async fn configured_non_atomic_query() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let (source, sender) = source()?;
-    let core = builder(
-        directory.path(),
-        factory()?.query_authoring_factory()?,
-        true,
-    )
-    .await?
-    .with_component_batch_factory(source)
-    .build()
-    .await?;
+    let core = builder(directory.path(), factory()?, true)
+        .await?
+        .with_component_batch_factory(source)
+        .build()
+        .await?;
     let work = async {
         let source_id = core
             .component_by_name(&ComponentName::try_new("source")?)?
@@ -565,7 +558,7 @@ async fn configured_non_atomic_query() -> Result<()> {
                 .implementation
                 .name
                 .as_ref(),
-            "drasi.query/continuous",
+            drasi_transformer_query::QUERY_INDEXED,
         );
         let mut subscription = core
             .subscribe_query_results_by_name(&component_name()?)
@@ -631,7 +624,7 @@ async fn configured_queries_use_the_plugin_memory_factory_multi_thread() -> Resu
 #[cfg(feature = "test-support")]
 async fn configured_query_clock(volatile: bool) -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let query_factory = factory()?.query_authoring_factory()?;
+    let query_factory: Arc<dyn ComponentFactory> = factory()?;
     let (source, sender) = source()?;
     let clock = drasi_lib::test_support::QueryTestControl::new(1000);
     let config = drasi_lib::Query::cypher(component_name()?)

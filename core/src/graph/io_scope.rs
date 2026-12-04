@@ -30,7 +30,7 @@ type Job = JoinHandle<Result<(), IndexError>>;
 
 #[derive(Debug, thiserror::Error)]
 enum ScopeError {
-    #[error("computation resource scope is closed")]
+    #[error("graph resource scope is closed")]
     Closed,
 }
 
@@ -196,7 +196,7 @@ pub struct BlockingFailures(pub Vec<IndexError>);
 
 impl std::fmt::Display for BlockingFailures {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "computation blocking work failed: {:?}", self.0)
+        write!(formatter, "graph blocking work failed: {:?}", self.0)
     }
 }
 

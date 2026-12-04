@@ -5,7 +5,7 @@
 //! listener (connection limit, header-read deadline, TLS, graceful drain)
 //! with bearer authentication from the shared authenticator.
 
-use crate::config::SourceConfig;
+use crate::config::SqliteSourceConfig;
 use anyhow::Result;
 use drasi_network_common::{
     security::Authenticator,
@@ -31,7 +31,7 @@ const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
 pub(crate) struct Tokens(Arc<RwLock<Authenticator>>);
 
 impl Tokens {
-    pub(crate) fn replace(&self, config: &SourceConfig) -> Result<()> {
+    pub(crate) fn replace(&self, config: &SqliteSourceConfig) -> Result<()> {
         let authenticator = Authenticator::new(config.security()?.auth_tokens);
         *self.0.write_checked("SQLite REST token store")? = authenticator;
         Ok(())
@@ -47,7 +47,10 @@ impl Tokens {
 }
 
 /// The listener settings for one activation, or `None` when REST is off.
-pub(crate) fn settings(config: &SourceConfig, tokens: &Tokens) -> Result<Option<RestSettings>> {
+pub(crate) fn settings(
+    config: &SqliteSourceConfig,
+    tokens: &Tokens,
+) -> Result<Option<RestSettings>> {
     let settings = &config.settings;
     if !settings.rest_api {
         return Ok(None);

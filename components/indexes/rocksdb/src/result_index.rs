@@ -320,7 +320,7 @@ impl ResultSequenceCounter for RocksDbResultIndex {
         }
     }
 
-    async fn get_sequence(&self) -> Result<ResultSequence, IndexError> {
+    async fn sequence(&self) -> Result<ResultSequence, IndexError> {
         let db = self.db.clone();
         let session_state = self.session_state.clone();
         let task = task::spawn_blocking(move || {

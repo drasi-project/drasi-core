@@ -42,8 +42,8 @@ use std::sync::Arc;
 mod config;
 mod snapshot;
 
-pub use config::{definition, Configuration, MAX_STOP_TIMEOUT_MS};
-pub use snapshot::MsSqlReadOnlySnapshot;
+pub use config::{definition, MsSqlBootstrapConfig, MAX_STOP_TIMEOUT_MS};
+pub use snapshot::MsSqlSnapshot;
 
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
@@ -89,7 +89,7 @@ impl BootstrapFactory for MsSqlSnapshotFactory {
     }
     fn describe(&self, configuration: &serde_json::Value) -> Result<BootstrapOutputDescription> {
         self.metadata().configuration.validate(configuration)?;
-        Configuration::from_value(configuration)?;
+        MsSqlBootstrapConfig::from_value(configuration)?;
         Ok(BootstrapOutputDescription {
             completion: BootstrapCompletionKind::Quiescent,
             pairing: None,
@@ -110,7 +110,7 @@ impl BootstrapFactory for MsSqlSnapshotFactory {
         self.metadata()
             .configuration
             .validate(&request.configuration)?;
-        let config = Configuration::from_value(&request.configuration)?;
+        let config = MsSqlBootstrapConfig::from_value(&request.configuration)?;
         let served = session.served()?;
         let inner = SnapshotProvider::read_only(
             served.source.clone(),
@@ -121,7 +121,7 @@ impl BootstrapFactory for MsSqlSnapshotFactory {
         .with_labels(session.labels.clone())
         .with_stop_timeout_ms(config.stop_timeout_ms);
         Ok(PluginBootstrapProvider::Quiescent(Arc::new(
-            MsSqlReadOnlySnapshot::new(
+            MsSqlSnapshot::new(
                 inner,
                 SubscriberScope::of_request(request, "SQL Server snapshot")?,
             ),
@@ -261,21 +261,21 @@ mod tests {
         let mut nested = value();
         nested["tableKeys"] = serde_json::json!([{"table": "dbo.Items", "key_columns": ["id"]}]);
         assert!(
-            Configuration::from_value(&nested).is_err(),
+            MsSqlBootstrapConfig::from_value(&nested).is_err(),
             "the shared TableKey accepts only `keyColumns`"
         );
         nested["tableKeys"] =
             serde_json::json!([{"table": "dbo.Items", "keyColumns": ["id"], "extra": 1}]);
         assert!(
-            Configuration::from_value(&nested).is_err(),
+            MsSqlBootstrapConfig::from_value(&nested).is_err(),
             "nested keys are refused when unknown"
         );
         let mut retired = value();
         retired["settings"] = serde_json::json!({"connection": {}});
-        assert!(Configuration::from_value(&retired).is_err());
+        assert!(MsSqlBootstrapConfig::from_value(&retired).is_err());
         let mut unknown = value();
         unknown["pasword"] = serde_json::json!("x");
-        assert!(Configuration::from_value(&unknown).is_err());
+        assert!(MsSqlBootstrapConfig::from_value(&unknown).is_err());
         let mut no_password = value();
         no_password.as_object_mut().unwrap().remove("password");
         assert!(

@@ -1,6 +1,6 @@
 # Middleware transformers
 
-The middleware kinds (`decoder`, `map`, `parse_json`, `promote`, `relabel`)
+The middleware kinds (`decoder`, `map`, `parseJson`, `promote`, `relabel`)
 run through the pipeline in
 [`drasi-middleware-common`](../../middleware-common), the same
 implementation the [view transformer](../view) uses, built on the
@@ -23,7 +23,7 @@ Both require `stream`, `middleware` and `pipeline`. Both `in` and `out` use
 `GraphChangeCodec`. Each `middleware` entry is `{name, kind, config}`.
 
 The supported kinds are declared: the factories' configuration schemas
-constrain `kind` to `decoder`, `map`, `parse_json`, `promote` and `relabel`,
+constrain `kind` to `decoder`, `map`, `parseJson`, `promote` and `relabel`,
 so the graph rejects a definition naming any other kind when it binds the
 component, and the list does not depend on how the library was built. `unwind`
 reads stored element images and is available only in the

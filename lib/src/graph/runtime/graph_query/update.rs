@@ -55,7 +55,7 @@ impl Runtime {
             Some(ConfigurationValue::Literal(value)) => serde_json::from_value(value.clone())?,
             _ => {
                 return Err(crate::DrasiError::invalid_state(format!(
-                    "query '{id}' has explicit graph inputs; update its factory configuration and connections through the computation desired state"
+                    "query '{id}' has explicit graph inputs; update its factory configuration and connections through the graph desired state"
                 ))
                 .into())
             }
@@ -211,10 +211,10 @@ impl Runtime {
             }
             anyhow::ensure!(
                 spec.is_some(),
-                "query '{id}' has an externally supplied input; use computation topology operations"
+                "query '{id}' has an externally supplied input; use graph topology operations"
             );
             anyhow::bail!(
-                "query '{id}' has custom input connections; use computation topology operations"
+                "query '{id}' has custom input connections; use graph topology operations"
             );
         }
         let graph_only =

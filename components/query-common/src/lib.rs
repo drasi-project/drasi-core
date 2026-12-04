@@ -49,4 +49,4 @@ pub use recovery::{
     pending_query_outputs, should_reset_query_error, validate_query_recovery,
     validate_query_reset_owner,
 };
-pub use scheduling::{FutureWakeup, QuerySchedule};
+pub use scheduling::FutureWakeup;

@@ -151,13 +151,13 @@ pub(in crate::plugins) async fn initialized_delivery_reaction(
     provider: Arc<dyn IndexProvider>,
     options: DeliveryOptions,
 ) -> anyhow::Result<PluginDeliveryReactionProxy> {
-    let mut consumer = factory
+    let mut delivery_reaction = factory
         .create_delivery_reaction(id, configuration, scope, provider, options, Vec::new())
         .await?;
-    consumer
+    delivery_reaction
         .initialize(&crate::plugins::test_hooks::initialize_ctx())
         .await?;
-    Ok(consumer)
+    Ok(delivery_reaction)
 }
 
 pub(in crate::plugins) fn batch() -> anyhow::Result<InputEnvelope> {
@@ -203,9 +203,10 @@ fn effects(path: &Path) -> anyhow::Result<(usize, usize, usize)> {
     )?)
 }
 async fn count(provider: &dyn IndexProvider) -> anyhow::Result<Option<ElementValue>> {
-    let consumer = id(423);
-    let transaction = Transaction::try_new(provider.create_indexes(GRAPH, &consumer).await?)?;
-    let prefix: String = consumer
+    let delivery_reaction = id(423);
+    let transaction =
+        Transaction::try_new(provider.create_indexes(GRAPH, &delivery_reaction).await?)?;
+    let prefix: String = delivery_reaction
         .as_str()
         .bytes()
         .map(|byte| format!("{byte:02x}"))
@@ -236,7 +237,7 @@ async fn external_reconstruction(plugin: &PluginLibrary) -> anyhow::Result<()> {
     let factory = factory(plugin, sdk::DeliveryReactionMode::External);
     assert!(factory.create_component(id(423), json!({})).is_err());
     for mode in ["fail-second", "retry-once", "normal"] {
-        let mut consumer = initialized_delivery_reaction(
+        let mut delivery_reaction = initialized_delivery_reaction(
             factory.as_ref(),
             id(423),
             json!({"path":destination, "mode":mode}),
@@ -245,10 +246,10 @@ async fn external_reconstruction(plugin: &PluginLibrary) -> anyhow::Result<()> {
             options(),
         )
         .await?;
-        consumer
+        delivery_reaction
             .start(&crate::plugins::test_hooks::start_ctx())
             .await?;
-        let mut result = consumer.handle(batch()?).await;
+        let mut result = delivery_reaction.handle(batch()?).await;
         if mode == "retry-once" {
             // The transient failure crosses the ABI classified; delivering
             // the same input again, as the graph does, resumes after the
@@ -258,20 +259,20 @@ async fn external_reconstruction(plugin: &PluginLibrary) -> anyhow::Result<()> {
                 drasi_contracts::delivery_failure_class(&error),
                 Some(drasi_contracts::DeliveryFailureClass::Transient { .. })
             ));
-            result = consumer.handle(batch()?).await;
+            result = delivery_reaction.handle(batch()?).await;
         }
-        let progress = consumer.progress().await?;
+        let progress = delivery_reaction.progress().await?;
         if mode == "fail-second" {
             assert!(result.is_err());
             assert_eq!(progress[0].completed_operations, 1);
             assert_eq!(progress[0].handled_sequence, 0);
-            assert!(consumer.handle(batch()?).await.is_err());
+            assert!(delivery_reaction.handle(batch()?).await.is_err());
         } else {
             result?;
             assert_eq!(progress[0].completed_operations, 3);
             assert_eq!(progress[0].handled_sequence, 1);
         }
-        consumer
+        delivery_reaction
             .stop(&crate::plugins::test_hooks::stop_ctx())
             .await?;
     }
@@ -284,7 +285,7 @@ async fn transactional_reconstruction(plugin: &PluginLibrary) -> anyhow::Result<
     let provider = provider(directory.path())?;
     let factory = factory(plugin, sdk::DeliveryReactionMode::Transactional);
     for (mode, expected) in [("fail-second", 1), ("normal", 3), ("normal", 3)] {
-        let mut consumer = initialized_delivery_reaction(
+        let mut delivery_reaction = initialized_delivery_reaction(
             factory.as_ref(),
             id(423),
             json!({"mode":mode}),
@@ -293,17 +294,20 @@ async fn transactional_reconstruction(plugin: &PluginLibrary) -> anyhow::Result<
             options(),
         )
         .await?;
-        consumer
+        delivery_reaction
             .start(&crate::plugins::test_hooks::start_ctx())
             .await?;
-        let result = consumer.handle(batch()?).await;
+        let result = delivery_reaction.handle(batch()?).await;
         if mode == "fail-second" {
             assert!(result.is_err());
         } else {
             result?;
         }
-        assert_eq!(consumer.progress().await?[0].completed_operations, expected);
-        consumer
+        assert_eq!(
+            delivery_reaction.progress().await?[0].completed_operations,
+            expected
+        );
+        delivery_reaction
             .stop(&crate::plugins::test_hooks::stop_ctx())
             .await?;
         assert_eq!(
@@ -332,7 +336,7 @@ async fn delivery_reaction_skip_is_settled_once_and_enforced_against_the_declara
     ] {
         let directory = tempfile::tempdir()?;
         let destination = directory.path().join("effects.db");
-        let mut consumer = initialized_delivery_reaction(
+        let mut delivery_reaction = initialized_delivery_reaction(
             factory.as_ref(),
             id(423),
             json!({"path": destination, "mode": mode, "onPermanentFailure": policy}),
@@ -341,10 +345,10 @@ async fn delivery_reaction_skip_is_settled_once_and_enforced_against_the_declara
             options(),
         )
         .await?;
-        consumer
+        delivery_reaction
             .start(&crate::plugins::test_hooks::start_ctx())
             .await?;
-        let error = consumer.handle(batch()?).await.unwrap_err();
+        let error = delivery_reaction.handle(batch()?).await.unwrap_err();
         if settled {
             assert_eq!(
                 drasi_contracts::delivery_failure_class(&error),
@@ -354,10 +358,10 @@ async fn delivery_reaction_skip_is_settled_once_and_enforced_against_the_declara
                 cause.downcast_ref::<DeliveryError>(),
                 Some(DeliveryError::Skipped { skipped: 1, .. })
             )));
-            let progress = consumer.progress().await?;
+            let progress = delivery_reaction.progress().await?;
             assert_eq!(progress[0].completed_operations, 3);
             assert_eq!(progress[0].handled_sequence, 1);
-            consumer.handle(batch()?).await?;
+            delivery_reaction.handle(batch()?).await?;
             assert_eq!(
                 effects(&destination)?.0,
                 2,
@@ -370,11 +374,11 @@ async fn delivery_reaction_skip_is_settled_once_and_enforced_against_the_declara
                 "{policy}/{mode}: {error:#}"
             );
             assert!(
-                consumer.handle(batch()?).await.is_err(),
+                delivery_reaction.handle(batch()?).await.is_err(),
                 "the node is fenced"
             );
         }
-        consumer
+        delivery_reaction
             .stop(&crate::plugins::test_hooks::stop_ctx())
             .await?;
     }
@@ -403,7 +407,7 @@ async fn delivery_reaction_ignored_state_errors_cannot_commit() -> anyhow::Resul
     let provider = provider(directory.path())?;
     let plugin = plugin()?;
     let factory = factory(plugin.as_ref(), sdk::DeliveryReactionMode::Transactional);
-    let mut consumer = initialized_delivery_reaction(
+    let mut delivery_reaction = initialized_delivery_reaction(
         factory.as_ref(),
         id(423),
         json!({"mode":"ignore-state-error"}),
@@ -412,12 +416,15 @@ async fn delivery_reaction_ignored_state_errors_cannot_commit() -> anyhow::Resul
         options(),
     )
     .await?;
-    consumer
+    delivery_reaction
         .start(&crate::plugins::test_hooks::start_ctx())
         .await?;
-    assert!(consumer.handle(batch()?).await.is_err());
-    assert_eq!(consumer.progress().await?[0].completed_operations, 0);
-    consumer
+    assert!(delivery_reaction.handle(batch()?).await.is_err());
+    assert_eq!(
+        delivery_reaction.progress().await?[0].completed_operations,
+        0
+    );
+    delivery_reaction
         .stop(&crate::plugins::test_hooks::stop_ctx())
         .await?;
     assert_eq!(count(provider.as_ref()).await?, None);
@@ -430,7 +437,7 @@ async fn delivery_reaction_cancelled_transaction_requires_cleanup_and_replays() 
     let signal = directory.path().join("entered");
     let provider = provider(&directory.path().join("progress"))?;
     let factory = factory(plugin()?.as_ref(), sdk::DeliveryReactionMode::Transactional);
-    let mut consumer = initialized_delivery_reaction(
+    let mut delivery_reaction = initialized_delivery_reaction(
         factory.as_ref(),
         id(423),
         json!({"mode":"pending", "signal":signal}),
@@ -439,11 +446,11 @@ async fn delivery_reaction_cancelled_transaction_requires_cleanup_and_replays() 
         options(),
     )
     .await?;
-    consumer
+    delivery_reaction
         .start(&crate::plugins::test_hooks::start_ctx())
         .await?;
     {
-        let handle = consumer.handle(batch()?);
+        let handle = delivery_reaction.handle(batch()?);
         tokio::pin!(handle);
         tokio::select! {
             result = &mut handle => panic!("pending handler completed: {result:?}"),
@@ -452,11 +459,11 @@ async fn delivery_reaction_cancelled_transaction_requires_cleanup_and_replays() 
             }) => { entered?; }
         }
     }
-    assert!(consumer
+    assert!(delivery_reaction
         .start(&crate::plugins::test_hooks::start_ctx())
         .await
         .is_err());
-    consumer
+    delivery_reaction
         .stop(&crate::plugins::test_hooks::stop_ctx())
         .await?;
     assert_eq!(count(provider.as_ref()).await?, None);
@@ -488,7 +495,7 @@ async fn delivery_reaction_cannot_reinterpret_existing_handling_mode() -> anyhow
     let provider = provider(&directory.path().join("progress"))?;
     let plugin = plugin()?;
     let external = factory(&plugin, sdk::DeliveryReactionMode::External);
-    let mut consumer = initialized_delivery_reaction(
+    let mut delivery_reaction = initialized_delivery_reaction(
         external.as_ref(),
         id(423),
         json!({"path":directory.path().join("effects.db")}),
@@ -497,15 +504,15 @@ async fn delivery_reaction_cannot_reinterpret_existing_handling_mode() -> anyhow
         options(),
     )
     .await?;
-    consumer
+    delivery_reaction
         .start(&crate::plugins::test_hooks::start_ctx())
         .await?;
-    consumer.handle(batch()?).await?;
-    consumer
+    delivery_reaction.handle(batch()?).await?;
+    delivery_reaction
         .stop(&crate::plugins::test_hooks::stop_ctx())
         .await?;
     let transactional = factory(&plugin, sdk::DeliveryReactionMode::Transactional);
-    let mut consumer = initialized_delivery_reaction(
+    let mut delivery_reaction = initialized_delivery_reaction(
         transactional.as_ref(),
         id(423),
         json!({}),
@@ -514,11 +521,11 @@ async fn delivery_reaction_cannot_reinterpret_existing_handling_mode() -> anyhow
         options(),
     )
     .await?;
-    assert!(consumer
+    assert!(delivery_reaction
         .start(&crate::plugins::test_hooks::start_ctx())
         .await
         .is_err());
-    consumer
+    delivery_reaction
         .stop(&crate::plugins::test_hooks::stop_ctx())
         .await?;
     Ok(())
@@ -741,13 +748,13 @@ async fn delivery_reaction_edges_follow_described_delivery() -> anyhow::Result<(
         assert!(matches!(outcome, Err(GraphError::Cancelled)), "{outcome:?}");
         graph.dispose().await?;
         let observed = observed?;
-        let consumer = &observed.components[&id(424)];
+        let delivery_reaction = &observed.components[&id(424)];
         if compatible {
             assert_eq!(observed.relationships[&edge].binding, BindingState::Bound);
-            assert!(consumer.failure.is_none(), "{consumer:?}");
+            assert!(delivery_reaction.failure.is_none(), "{delivery_reaction:?}");
         } else {
             assert_eq!(observed.relationships[&edge].binding, BindingState::Failed);
-            let failure = consumer.failure.as_ref().expect("binding failure");
+            let failure = delivery_reaction.failure.as_ref().expect("binding failure");
             assert_eq!(failure.phase, FailurePhase::Binding);
             assert_eq!(failure.disposition, FailureDisposition::Terminal);
             assert!(observed.components[&id(78)].failure.is_none());
@@ -761,7 +768,7 @@ async fn delivery_reaction_panic_requires_reconstruction_after_cleanup() -> anyh
     let directory = tempfile::tempdir()?;
     let factory = factory(plugin()?.as_ref(), sdk::DeliveryReactionMode::Transactional);
     let provider = provider(directory.path())?;
-    let mut consumer = initialized_delivery_reaction(
+    let mut delivery_reaction = initialized_delivery_reaction(
         factory.as_ref(),
         id(423),
         json!({"mode":"panic"}),
@@ -770,18 +777,18 @@ async fn delivery_reaction_panic_requires_reconstruction_after_cleanup() -> anyh
         options(),
     )
     .await?;
-    consumer
+    delivery_reaction
         .start(&crate::plugins::test_hooks::start_ctx())
         .await?;
-    assert!(consumer.handle(batch()?).await.is_err());
-    consumer
+    assert!(delivery_reaction.handle(batch()?).await.is_err());
+    delivery_reaction
         .stop(&crate::plugins::test_hooks::stop_ctx())
         .await?;
-    assert!(consumer
+    assert!(delivery_reaction
         .start(&crate::plugins::test_hooks::start_ctx())
         .await
         .is_err());
-    consumer
+    delivery_reaction
         .stop(&crate::plugins::test_hooks::stop_ctx())
         .await?;
     assert_eq!(count(provider.as_ref()).await?, None);
@@ -857,7 +864,7 @@ async fn delivery_reaction_recipe_preserves_progress_and_isolates_instance_owner
         ownership: ResourceOwnership::Graph,
         binding: "indexes".into(),
     };
-    let consumer = ResourceSpecification {
+    let delivery_reaction = ResourceSpecification {
         id: ResourceId::try_new("delivery")?,
         role: ResourceRole::IndexBackend,
         ownership: ResourceOwnership::Graph,
@@ -866,7 +873,7 @@ async fn delivery_reaction_recipe_preserves_progress_and_isolates_instance_owner
     let recipe = json!({"kind":"deliveryReaction","failureScope":FailureMode::ProcessRestart,
         "maxStreams":2,"receiptsPerStream":2});
     assert!(resolver
-        .resolve(GRAPH, GRAPH, &consumer, &recipe)
+        .resolve(GRAPH, GRAPH, &delivery_reaction, &recipe)
         .await
         .is_err());
     for (instance, existing) in [(GRAPH, false), ("another-instance", false), (GRAPH, true)] {
@@ -882,7 +889,7 @@ async fn delivery_reaction_recipe_preserves_progress_and_isolates_instance_owner
             .resolve_with_dependencies(
                 instance,
                 GRAPH,
-                &consumer,
+                &delivery_reaction,
                 &recipe,
                 &BTreeMap::from([(indexes.id.clone(), dependency)]),
             )
@@ -1002,7 +1009,7 @@ async fn delivery_reaction_rejected_construction_awaits_acquired_storage_cleanup
         .await
         .is_err());
     assert_eq!(provider.closed.load(Ordering::Acquire), 1);
-    let mut consumer = initialized_delivery_reaction(
+    let mut delivery_reaction = initialized_delivery_reaction(
         factory.as_ref(),
         id(423),
         json!({}),
@@ -1011,10 +1018,10 @@ async fn delivery_reaction_rejected_construction_awaits_acquired_storage_cleanup
         options(),
     )
     .await?;
-    consumer
+    delivery_reaction
         .start(&crate::plugins::test_hooks::start_ctx())
         .await?;
-    consumer
+    delivery_reaction
         .stop(&crate::plugins::test_hooks::stop_ctx())
         .await?;
     assert_eq!(provider.closed.load(Ordering::Acquire), 2);
@@ -1027,7 +1034,7 @@ async fn delivery_reaction_cancelled_stop_retains_storage_until_cleanup_complete
     let provider = observed(directory.path())?;
     let plugin = plugin()?;
     let factory = factory(plugin.as_ref(), sdk::DeliveryReactionMode::Transactional);
-    let mut consumer = initialized_delivery_reaction(
+    let mut delivery_reaction = initialized_delivery_reaction(
         factory.as_ref(),
         id(423),
         json!({}),
@@ -1036,13 +1043,13 @@ async fn delivery_reaction_cancelled_stop_retains_storage_until_cleanup_complete
         options(),
     )
     .await?;
-    consumer
+    delivery_reaction
         .start(&crate::plugins::test_hooks::start_ctx())
         .await?;
     provider.hold.store(true, Ordering::Release);
     {
         let stop_context = crate::plugins::test_hooks::stop_ctx();
-        let stop = consumer.stop(&stop_context);
+        let stop = delivery_reaction.stop(&stop_context);
         tokio::pin!(stop);
         tokio::select! {
             result = &mut stop => panic!("cleanup unexpectedly finished: {result:?}"),
@@ -1050,20 +1057,20 @@ async fn delivery_reaction_cancelled_stop_retains_storage_until_cleanup_complete
         }
     }
     assert_eq!(provider.closed.load(Ordering::Acquire), 0);
-    assert!(consumer
+    assert!(delivery_reaction
         .start(&crate::plugins::test_hooks::start_ctx())
         .await
         .is_err());
     provider.hold.store(false, Ordering::Release);
-    consumer
+    delivery_reaction
         .stop(&crate::plugins::test_hooks::stop_ctx())
         .await?;
     assert_eq!(provider.closed.load(Ordering::Acquire), 1);
-    consumer
+    delivery_reaction
         .start(&crate::plugins::test_hooks::start_ctx())
         .await?;
-    consumer.handle(batch()?).await?;
-    consumer
+    delivery_reaction.handle(batch()?).await?;
+    delivery_reaction
         .stop(&crate::plugins::test_hooks::stop_ctx())
         .await?;
     assert_eq!(provider.closed.load(Ordering::Acquire), 2);
@@ -1077,7 +1084,7 @@ async fn delivery_reaction_weakened_restart_retains_rejected_storage_for_cleanup
     let provider = observed(directory.path())?;
     let plugin = plugin()?;
     let factory = factory(plugin.as_ref(), sdk::DeliveryReactionMode::Transactional);
-    let mut consumer = initialized_delivery_reaction(
+    let mut delivery_reaction = initialized_delivery_reaction(
         factory.as_ref(),
         id(423),
         json!({}),
@@ -1086,14 +1093,14 @@ async fn delivery_reaction_weakened_restart_retains_rejected_storage_for_cleanup
         options(),
     )
     .await?;
-    consumer
+    delivery_reaction
         .start(&crate::plugins::test_hooks::start_ctx())
         .await?;
-    consumer
+    delivery_reaction
         .stop(&crate::plugins::test_hooks::stop_ctx())
         .await?;
     provider.weakened.store(true, Ordering::Release);
-    assert!(consumer
+    assert!(delivery_reaction
         .start(&crate::plugins::test_hooks::start_ctx())
         .await
         .is_err());
@@ -1101,7 +1108,7 @@ async fn delivery_reaction_weakened_restart_retains_rejected_storage_for_cleanup
     provider.hold.store(true, Ordering::Release);
     {
         let stop_context = crate::plugins::test_hooks::stop_ctx();
-        let stop = consumer.stop(&stop_context);
+        let stop = delivery_reaction.stop(&stop_context);
         tokio::pin!(stop);
         tokio::select! {
             biased;
@@ -1109,21 +1116,21 @@ async fn delivery_reaction_weakened_restart_retains_rejected_storage_for_cleanup
             entered = tokio::time::timeout(Duration::from_secs(10), provider.entered.notified()) => { entered?; }
         }
     }
-    assert!(consumer
+    assert!(delivery_reaction
         .start(&crate::plugins::test_hooks::start_ctx())
         .await
         .is_err());
     provider.hold.store(false, Ordering::Release);
-    consumer
+    delivery_reaction
         .stop(&crate::plugins::test_hooks::stop_ctx())
         .await?;
     assert_eq!(provider.closed.load(Ordering::Acquire), 2);
     provider.weakened.store(false, Ordering::Release);
-    consumer
+    delivery_reaction
         .start(&crate::plugins::test_hooks::start_ctx())
         .await?;
-    consumer.handle(batch()?).await?;
-    consumer
+    delivery_reaction.handle(batch()?).await?;
+    delivery_reaction
         .stop(&crate::plugins::test_hooks::stop_ctx())
         .await?;
     Ok(())

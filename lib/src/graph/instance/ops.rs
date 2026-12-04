@@ -449,7 +449,7 @@ impl DrasiLib {
 
     /// Registers the query factory used by later query declarations.
     ///
-    /// The factory is the query plugin's authoring factory. Once selected, the
+    /// The factory is the query plugin's query factory. Once selected, the
     /// implementation cannot be replaced underneath existing queries.
     ///
     /// # Errors

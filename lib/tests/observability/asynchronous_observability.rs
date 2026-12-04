@@ -6,7 +6,7 @@
 use crate::support::graph_fixtures as graph_support;
 use crate::support::query as query_support;
 
-use drasi_lib::observability::{ExecutionContext, ExecutionScope, TraceContextV1};
+use drasi_lib::observability::{ExecutionContext, ExecutionScope, TraceContext};
 use std::sync::Arc;
 
 fn id(name: &str) -> drasi_lib::ComponentId {
@@ -21,8 +21,7 @@ fn id(name: &str) -> drasi_lib::ComponentId {
 
 fn context(id: u8, sampled: bool) -> ExecutionContext {
     ExecutionContext::new(
-        TraceContextV1::new([id; 16], [id; 8], u8::from(sampled), None)
-            .expect("valid trace context"),
+        TraceContext::new([id; 16], [id; 8], u8::from(sampled), None).expect("valid trace context"),
     )
 }
 

@@ -352,10 +352,10 @@ impl<T: ResultSequenceCounter + ?Sized + 'static> ResultSequenceCounter for Scop
             .await
     }
 
-    async fn get_sequence(&self) -> Result<ResultSequence, IndexError> {
+    async fn sequence(&self) -> Result<ResultSequence, IndexError> {
         let inner = self.inner.clone();
         self.work
-            .run_async(async move { inner.get_sequence().await })
+            .run_async(async move { inner.sequence().await })
             .await
     }
 }

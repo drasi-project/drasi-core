@@ -16,7 +16,7 @@ fn one() -> i64 {
     1
 }
 
-pub(crate) fn configuration_definition() -> drasi_plugin_sdk::config::Schema {
+pub(crate) fn definition() -> drasi_plugin_sdk::config::Schema {
     use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
     Schema::new([
         Field::new("stream", String, true, "Nonempty output stream identifier."),

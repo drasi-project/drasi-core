@@ -21,7 +21,7 @@
 //! The progress owner is a host dependency (`source_progress`), not
 //! configuration.
 
-use crate::config::SourceConfig;
+use crate::config::MsSqlSourceConfig;
 use anyhow::{Context, Result};
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
@@ -30,18 +30,20 @@ use drasi_plugin_sdk::{
 };
 
 /// The parsed current and proposed configurations of `request`.
-pub(crate) fn configurations(request: &UpdateRequest) -> Result<(SourceConfig, SourceConfig)> {
+pub(crate) fn configurations(
+    request: &UpdateRequest,
+) -> Result<(MsSqlSourceConfig, MsSqlSourceConfig)> {
     ensure_same_component(request)?;
     Ok((
-        SourceConfig::from_value(&request.current.configuration)
+        MsSqlSourceConfig::from_value(&request.current.configuration)
             .context("current configuration")?,
-        SourceConfig::from_value(&request.proposed.configuration)
+        MsSqlSourceConfig::from_value(&request.proposed.configuration)
             .context("proposed configuration")?,
     ))
 }
 
 /// Plans an update from configuration only: no I/O, clock or live state.
-pub(crate) fn plan(current: &SourceConfig, proposed: &SourceConfig) -> Assessment {
+pub(crate) fn plan(current: &MsSqlSourceConfig, proposed: &MsSqlSourceConfig) -> Assessment {
     use UpdateBoundary::{Pause, Stop};
     let (c, p) = (&current.settings, &proposed.settings);
     let bound = [
@@ -177,12 +179,12 @@ pub(crate) mod tests {
 
     #[test]
     fn every_field_has_a_tested_boundary() {
-        let current = SourceConfig::from_value(&base()).unwrap();
+        let current = MsSqlSourceConfig::from_value(&base()).unwrap();
         let mut covered: Vec<&str> = Vec::new();
         for (field, value, expected) in cases() {
             let mut proposed = base();
             proposed[field] = value.clone();
-            let proposed = SourceConfig::from_value(&proposed).unwrap();
+            let proposed = MsSqlSourceConfig::from_value(&proposed).unwrap();
             assert_eq!(
                 boundary(&plan(&current, &proposed)),
                 expected,
@@ -203,11 +205,11 @@ pub(crate) mod tests {
 
     #[test]
     fn the_strongest_changed_field_wins_and_bound_fields_refuse_the_plan() {
-        let current = SourceConfig::from_value(&base()).unwrap();
+        let current = MsSqlSourceConfig::from_value(&base()).unwrap();
         let mut mixed = base();
         mixed["maxRows"] = json!(5);
         mixed["host"] = json!("other");
-        let mixed = SourceConfig::from_value(&mixed).unwrap();
+        let mixed = MsSqlSourceConfig::from_value(&mixed).unwrap();
         assert_eq!(
             boundary(&plan(&current, &mixed)),
             Some(UpdateBoundary::Stop)
@@ -215,7 +217,7 @@ pub(crate) mod tests {
         let mut refused = base();
         refused["host"] = json!("other");
         refused["tables"] = json!(["dbo.Other"]);
-        let refused = SourceConfig::from_value(&refused).unwrap();
+        let refused = MsSqlSourceConfig::from_value(&refused).unwrap();
         assert_eq!(boundary(&plan(&current, &refused)), None);
     }
 }

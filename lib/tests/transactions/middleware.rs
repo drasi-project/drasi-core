@@ -543,8 +543,8 @@ fn setup_rejects_unknown_kinds_unknown_names_and_duplicate_definitions() {
 #[test]
 fn setup_rejects_invalid_configuration_for_every_enabled_factory() {
     let mut cases = vec![("fixture", json!({"operation": "unknown"}))];
-    cases.push(("decoder", json!({"encoding_type": "not-an-encoding"})));
-    cases.push(("parse_json", json!({"target_property": ""})));
+    cases.push(("decoder", json!({"encodingType": "not-an-encoding"})));
+    cases.push(("parseJson", json!({"targetProperty": ""})));
     cases.push(("promote", json!({"mappings": []})));
     cases.push(("relabel", json!({"labelMappings": {}})));
     cases.push(("map", json!({"Raw": {"insert": true}})));
@@ -1178,16 +1178,16 @@ mod decoder {
 
     fn settings() -> Value {
         json!({
-            "encoding_type": "base64",
-            "target_property": "encoded",
-            "output_property": "decoded"
+            "encodingType": "base64",
+            "targetProperty": "encoded",
+            "outputProperty": "decoded"
         })
     }
 
     #[tokio::test]
     async fn decoder_handles_insert_update_delete_and_future() {
         let mut settings = settings();
-        settings["on_error"] = json!("fail");
+        settings["onError"] = json!("fail");
         assert_element_mutations(
             config("decoder", "decode", settings),
             json!({"encoded": "aGVsbG8=", "untouched": 7}),
@@ -1246,7 +1246,7 @@ mod decoder {
     #[tokio::test]
     async fn decoder_skip_is_success_and_does_not_fence_later_input() {
         let mut settings = settings();
-        settings["on_error"] = json!("skip");
+        settings["onError"] = json!("skip");
         let mut subject = running(vec![config("decoder", "decode", settings)], &["decode"]).await;
         let invalid = event(
             "producer",
@@ -1297,16 +1297,16 @@ mod parse_json {
     use super::*;
 
     fn settings() -> Value {
-        json!({"target_property": "decoded", "output_property": "parsed"})
+        json!({"targetProperty": "decoded", "outputProperty": "parsed"})
     }
 
     #[tokio::test]
     async fn parse_json_handles_insert_update_delete_and_future() {
         let text = r#"{"value":42,"items":[true,null,"x"]}"#;
         let mut settings = settings();
-        settings["on_error"] = json!("fail");
+        settings["onError"] = json!("fail");
         assert_element_mutations(
-            config("parse_json", "parse", settings),
+            config("parseJson", "parse", settings),
             json!({"decoded": text, "untouched": 7}),
             json!({
                 "decoded": text,
@@ -1343,7 +1343,7 @@ mod parse_json {
                 },
             );
             let output = assert_processing_failure(
-                config("parse_json", "parse", settings()),
+                config("parseJson", "parse", settings()),
                 &invalid,
                 &valid,
                 "decoded",
@@ -1367,8 +1367,8 @@ mod parse_json {
     #[tokio::test]
     async fn parse_json_skip_is_success_and_does_not_fence_later_input() {
         let mut settings = settings();
-        settings["on_error"] = json!("skip");
-        let mut subject = running(vec![config("parse_json", "parse", settings)], &["parse"]).await;
+        settings["onError"] = json!("skip");
+        let mut subject = running(vec![config("parseJson", "parse", settings)], &["parse"]).await;
         let invalid = event(
             "producer",
             40,
@@ -1418,14 +1418,14 @@ mod promote {
     use super::*;
 
     fn settings() -> Value {
-        json!({"mappings": [{"path": "$.parsed.value", "target_name": "value"}]})
+        json!({"mappings": [{"path": "$.parsed.value", "targetName": "value"}]})
     }
 
     #[tokio::test]
     async fn promote_handles_insert_update_delete_and_future() {
         let mut settings = settings();
-        settings["on_error"] = json!("fail");
-        settings["on_conflict"] = json!("overwrite");
+        settings["onError"] = json!("fail");
+        settings["onConflict"] = json!("overwrite");
         assert_element_mutations(
             config("promote", "promote", settings),
             json!({"parsed": {"value": 42}, "value": -1, "untouched": 7}),
@@ -1468,7 +1468,7 @@ mod promote {
                 config(
                     "promote",
                     "promote",
-                    json!({"mappings": [{"path": path, "target_name": "value"}]}),
+                    json!({"mappings": [{"path": path, "targetName": "value"}]}),
                 ),
                 &invalid,
                 &valid,
@@ -1489,7 +1489,7 @@ mod promote {
     #[tokio::test]
     async fn promote_explicit_conflict_failure_is_not_ignored() {
         let mut settings = settings();
-        settings["on_conflict"] = json!("fail");
+        settings["onConflict"] = json!("fail");
         let invalid = event(
             "producer",
             40,
@@ -1540,7 +1540,7 @@ mod promote {
     #[tokio::test]
     async fn promote_skip_is_success_and_does_not_fence_later_input() {
         let mut settings = settings();
-        settings["on_error"] = json!("skip");
+        settings["onError"] = json!("skip");
         let mut subject = running(vec![config("promote", "promote", settings)], &["promote"]).await;
         let invalid = event(
             "producer",
@@ -2427,28 +2427,28 @@ async fn ordered_decoder_parse_json_promote_relabel_chain_uses_configured_names(
             "promote",
             "promote",
             json!({
-                "mappings": [{"path": "$.parsed.value", "target_name": "value"}],
-                "on_conflict": "overwrite",
-                "on_error": "fail"
+                "mappings": [{"path": "$.parsed.value", "targetName": "value"}],
+                "onConflict": "overwrite",
+                "onError": "fail"
             }),
         ),
         config(
             "decoder",
             "decode",
             json!({
-                "encoding_type": "base64",
-                "target_property": "encoded",
-                "output_property": "decoded",
-                "on_error": "fail"
+                "encodingType": "base64",
+                "targetProperty": "encoded",
+                "outputProperty": "decoded",
+                "onError": "fail"
             }),
         ),
         config(
-            "parse_json",
+            "parseJson",
             "parse",
             json!({
-                "target_property": "decoded",
-                "output_property": "parsed",
-                "on_error": "fail"
+                "targetProperty": "decoded",
+                "outputProperty": "parsed",
+                "onError": "fail"
             }),
         ),
     ];

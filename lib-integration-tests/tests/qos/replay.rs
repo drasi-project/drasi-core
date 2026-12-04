@@ -275,7 +275,10 @@ async fn unstarted_query(path: &Path, options: QueryOptions) -> Result<Query> {
     let factory = plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_transformer_query::QUERY_INDEXED
+        })
         .ok_or_else(|| anyhow::anyhow!("indexed query factory"))?;
     factory.create_component_with_processing(
         ComponentId::try_new("8d90832b-f5a9-52ab-a4f8-c504ebb666de")?,

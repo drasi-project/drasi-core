@@ -84,8 +84,6 @@ class BuildTestPlugins(unittest.TestCase):
         cargo.chmod(0o755)
         staged = root / "custom target/debug/plugins"
         staged.mkdir(parents=True)
-        (staged / f"{prefix}drasi_computation_standard.{ext}").write_text("obsolete")
-        (staged / f"{prefix}drasi_computation_reaction_capture.{ext}").write_text("renamed")
         (staged / f"{prefix}drasi_source_counter.{ext}").write_text("stale")
         env = os.environ.copy()
         for key in ("TEST_FAIL", "TEST_MISSING", "TEST_NO_PLUGINS"):

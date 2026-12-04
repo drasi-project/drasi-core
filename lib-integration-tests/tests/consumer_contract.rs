@@ -151,7 +151,10 @@ async fn producer(capacity: usize) -> Result<Query> {
     let factory = plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_transformer_query::QUERY_INDEXED
+        })
         .context("indexed query factory")?;
     let mut query = factory.create_component_with_processing(
         ComponentId::try_new("00000000-0000-0000-0000-00000000002e")?,

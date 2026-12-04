@@ -573,15 +573,15 @@ impl QueryEvaluator {
                 Some(after_sol) => result.changes.push((
                     *sig,
                     QueryPartEvaluationContext::Updating {
-                        before: before_sol.into_query_variables(&self.match_path, base_variables),
-                        after: after_sol.into_query_variables(&self.match_path, base_variables),
+                        before: before_sol.to_query_variables(&self.match_path, base_variables),
+                        after: after_sol.to_query_variables(&self.match_path, base_variables),
                         row_signature: 0,
                     },
                 )),
                 None => result.changes.push((
                     *sig,
                     QueryPartEvaluationContext::Removing {
-                        before: before_sol.into_query_variables(&self.match_path, base_variables),
+                        before: before_sol.to_query_variables(&self.match_path, base_variables),
                         row_signature: 0,
                     },
                 )),
@@ -593,7 +593,7 @@ impl QueryEvaluator {
                 result.changes.push((
                     *sig,
                     QueryPartEvaluationContext::Adding {
-                        after: after_sol.into_query_variables(&self.match_path, base_variables),
+                        after: after_sol.to_query_variables(&self.match_path, base_variables),
                         row_signature: 0,
                     },
                 ))

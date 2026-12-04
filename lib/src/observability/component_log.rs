@@ -158,7 +158,7 @@ pub struct LogMetadata {
     pub generation: u64,
     pub target: String,
     pub attributes: super::TelemetryAttributes,
-    pub context: Option<super::TraceContextV1>,
+    pub context: Option<super::TraceContext>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -250,7 +250,7 @@ impl ComponentLogChannel {
         let _ = self.sender.send(message);
     }
 
-    fn get_history(&self) -> Vec<LogMessage> {
+    fn history(&self) -> Vec<LogMessage> {
         self.history.iter().cloned().collect()
     }
 
@@ -377,10 +377,7 @@ impl ComponentLogRegistry {
     /// Returns an empty vector if the component has no logs.
     pub async fn get_history_by_key(&self, key: &ComponentLogKey) -> Vec<LogMessage> {
         let channels = self.channels.read().await;
-        channels
-            .get(key)
-            .map(|c| c.get_history())
-            .unwrap_or_default()
+        channels.get(key).map(|c| c.history()).unwrap_or_default()
     }
 
     /// Subscribe to live logs for a component using composite key.
@@ -396,7 +393,7 @@ impl ComponentLogRegistry {
             .entry(key.clone())
             .or_insert_with(|| ComponentLogChannel::new(self.max_history, self.channel_capacity));
 
-        let history = channel.get_history();
+        let history = channel.history();
         let receiver = channel.subscribe();
         (history, receiver)
     }

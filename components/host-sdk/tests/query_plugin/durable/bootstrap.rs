@@ -63,7 +63,7 @@ fn file_query(database: &Path, indexes: &Path, generation: u64) -> Result<Plugin
     Ok(query)
 }
 
-async fn file_bootstrap() -> Result<()> {
+async fn sqlite_snapshot() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let database = directory.path().join("source.sqlite");
     let indexes = directory.path().join("indexes");
@@ -115,13 +115,13 @@ async fn file_bootstrap() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn indexed_file_bootstrap_commits_and_reopens_current_thread() -> Result<()> {
-    tokio::time::timeout(Duration::from_secs(30), file_bootstrap()).await?
+async fn indexed_sqlite_snapshot_commits_and_reopens_current_thread() -> Result<()> {
+    tokio::time::timeout(Duration::from_secs(30), sqlite_snapshot()).await?
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn indexed_file_bootstrap_commits_and_reopens_multi_thread() -> Result<()> {
-    tokio::time::timeout(Duration::from_secs(30), file_bootstrap()).await?
+async fn indexed_sqlite_snapshot_commits_and_reopens_multi_thread() -> Result<()> {
+    tokio::time::timeout(Duration::from_secs(30), sqlite_snapshot()).await?
 }
 
 async fn volatile_file_bootstrap() -> Result<()> {

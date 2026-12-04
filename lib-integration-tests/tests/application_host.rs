@@ -1426,9 +1426,7 @@ async fn custom_inputs_are_not_replaced() -> Result<()> {
             .await
             .expect_err("custom graph inputs cannot be replaced through QueryConfig");
         assert!(
-            error
-                .to_string()
-                .contains("computation topology operations"),
+            error.to_string().contains("graph topology operations"),
             "{error}"
         );
         assert_eq!(

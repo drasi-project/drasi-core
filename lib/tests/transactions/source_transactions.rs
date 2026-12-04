@@ -681,7 +681,7 @@ async fn transaction_deadline_fences_cancelled_evaluation_and_retry_uses_the_who
     )
     .expect("query plugin ABI")
     .query_factory()
-    .expect("query authoring factory");
+    .expect("query factory");
     let cancelled = run(
         bindings(directory.path(), &settings).factory(factory.clone()),
         &SourceTransactionCodec::schema(),

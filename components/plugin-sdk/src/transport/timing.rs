@@ -12,7 +12,7 @@ const MAX_CONTEXT_BYTES: usize = 4096;
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Context {
-    trace: Option<TraceContextV1>,
+    trace: Option<TraceContext>,
     owner: Option<[u8; 16]>,
     lease: Option<u64>,
     unavailable: Option<HandledBranchUnavailable>,

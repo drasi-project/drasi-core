@@ -14,7 +14,7 @@ use drasi_lib::{
     graph::*,
     observability::{
         ExecutionScope, OpenTelemetryContextAdapter, TelemetryOptions, TelemetryProfile,
-        TelemetrySettings, TraceContextV1,
+        TelemetrySettings, TraceContext,
     },
 };
 use drasi_plugin_sdk::{__host::transport, abi, wire};
@@ -83,7 +83,7 @@ fn factory(plugin: &PluginLibrary, kind: &str) -> Arc<PluginComponentFactory> {
 }
 
 fn context(id: u8, sampled: bool) -> ExecutionContext {
-    ExecutionContext::new(TraceContextV1::new([id; 16], [id; 8], u8::from(sampled), None).unwrap())
+    ExecutionContext::new(TraceContext::new([id; 16], [id; 8], u8::from(sampled), None).unwrap())
 }
 
 fn input(id: u8) -> InputEnvelope {

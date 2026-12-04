@@ -105,7 +105,7 @@ pub struct BatchTraceParent {
     /// The parent context: the inputs' shared trace, or empty when they differ.
     pub parent: ExecutionContext,
     /// Links to the inputs' distinct traces when they differ.
-    pub links: Vec<TraceContextV1>,
+    pub links: Vec<TraceContext>,
     /// Whether links were dropped to stay within the limits.
     pub links_truncated: bool,
 }
@@ -132,7 +132,7 @@ impl BatchTraceParent {
             let Some(trace) = context.trace() else {
                 continue;
             };
-            if links.iter().any(|link: &TraceContextV1| {
+            if links.iter().any(|link: &TraceContext| {
                 link.trace_id() == trace.trace_id() && link.span_id() == trace.span_id()
             }) {
                 continue;
@@ -699,7 +699,7 @@ mod tests {
     #[test]
     fn batch_parent_links_are_bounded_ordered_and_deduplicated() {
         let context = |trace, span, flags| {
-            ExecutionContext::new(TraceContextV1::new([trace; 16], [span; 8], flags, None).unwrap())
+            ExecutionContext::new(TraceContext::new([trace; 16], [span; 8], flags, None).unwrap())
         };
         let one = context(1, 1, 1);
         let two = context(1, 2, 0);

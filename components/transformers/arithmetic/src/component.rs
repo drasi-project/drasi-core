@@ -14,14 +14,14 @@ use drasi_plugin_sdk::types::models::{Element, ElementValue, SourceChange};
 use drasi_plugin_sdk::{HostTransactionContext, TransactionalComponent};
 use std::{collections::BTreeSet, sync::Arc};
 
-pub(super) struct Arithmetic {
+pub(super) struct ArithmeticTransformer {
     descriptor: ComponentDescriptor,
     configuration: Configuration,
     identity: GraphProducerIdentity,
     sequence: u64,
     running: bool,
 }
-impl Arithmetic {
+impl ArithmeticTransformer {
     pub(super) fn new(
         descriptor: ComponentDescriptor,
         configuration: serde_json::Value,
@@ -85,7 +85,7 @@ impl Arithmetic {
     }
 }
 #[async_trait]
-impl PluginComponent for Arithmetic {
+impl PluginComponent for ArithmeticTransformer {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -109,7 +109,7 @@ impl PluginComponent for Arithmetic {
     drasi_plugin_sdk::passive_lifecycle!(dispose);
 }
 #[async_trait]
-impl PluginTransformer for Arithmetic {
+impl PluginTransformer for ArithmeticTransformer {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         anyhow::ensure!(
             self.running && input.port.as_str() == "in",
@@ -154,7 +154,7 @@ impl PluginTransformer for Arithmetic {
     }
 }
 #[async_trait]
-impl TransactionalComponent for Arithmetic {
+impl TransactionalComponent for ArithmeticTransformer {
     fn transaction_input_schema(&self) -> Arc<Schema> {
         GraphChangeCodec::schema()
     }
@@ -242,12 +242,12 @@ mod tests {
     use drasi_plugin_sdk::types::models::{ElementMetadata, ElementPropertyMap, ElementReference};
     use drasi_plugin_sdk::Factory;
 
-    fn subject() -> Arithmetic {
+    fn subject() -> ArithmeticTransformer {
         let descriptor = crate::ArithmeticTransformerFactory
             .metadata()
             .descriptor(ComponentId::try_new("6cb6262b-fc60-423f-9659-12125cb0d388").unwrap())
             .unwrap();
-        Arithmetic::new(
+        ArithmeticTransformer::new(
             descriptor,
             serde_json::json!({"stream": "out/arithmetic", "add": 1, "multiply": 2}),
         )
@@ -306,9 +306,7 @@ mod tests {
 
     #[test]
     fn configuration_keys_are_camel_case() -> anyhow::Result<()> {
-        drasi_plugin_sdk::config::ensure_camel_case(
-            &crate::config::configuration_definition().published(),
-        )?;
+        drasi_plugin_sdk::config::ensure_camel_case(&crate::config::definition().published())?;
         let parsed: Configuration = serde_json::from_value(
             serde_json::json!({"stream": "out/arithmetic", "counterProperty": "n"}),
         )?;

@@ -15,7 +15,7 @@
 
 use crate::{
     component::{ConnectorFactory, MsSqlSource},
-    config::SourceConfig,
+    config::MsSqlSourceConfig,
     tiberius_connectors,
 };
 use anyhow::{Context, Result};
@@ -43,7 +43,7 @@ use std::sync::{Arc, Mutex};
 /// new subscriber a gap-free snapshot; without one a new subscriber takes no
 /// snapshot and starts with the live stream. The source still accepts an
 /// unpaired snapshot.
-pub fn offer(_config: &SourceConfig) -> Option<BootstrapCoordination> {
+pub fn offer(_config: &MsSqlSourceConfig) -> Option<BootstrapCoordination> {
     Some(BootstrapCoordination {
         protocol: coordination::protocol(),
         required: false,
@@ -56,7 +56,7 @@ pub(crate) fn declare(
     request: &drasi_plugin_sdk::wire::DescribeRequest,
     description: drasi_plugin_sdk::contracts::ComponentDescription,
 ) -> Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-    let config = SourceConfig::from_value(&request.request.configuration)?;
+    let config = MsSqlSourceConfig::from_value(&request.request.configuration)?;
     Ok(match offer(&config) {
         Some(offer) => description.with_coordination(offer),
         None => description,
@@ -65,7 +65,7 @@ pub(crate) fn declare(
 
 pub(crate) struct Coordinator {
     request: CreateRequest,
-    config: SourceConfig,
+    config: MsSqlSourceConfig,
     /// The source's single progress owner, whose provider this coordinator
     /// opens.
     owner: SourceProgressView,
@@ -77,7 +77,7 @@ pub(crate) struct Coordinator {
 impl Coordinator {
     pub(crate) fn new(
         request: &CreateRequest,
-        config: SourceConfig,
+        config: MsSqlSourceConfig,
         progress: SourceBootstrapProgress,
     ) -> Result<Self> {
         let scope = request
@@ -285,7 +285,7 @@ mod tests {
         let mut barrier = value.clone();
         barrier["barrierTable"] = serde_json::json!("dbo.DrasiBarrier");
         for value in [value, barrier] {
-            let offered = offer(&SourceConfig::from_value(&value)?).context("offered")?;
+            let offered = offer(&MsSqlSourceConfig::from_value(&value)?).context("offered")?;
             assert_eq!(offered.protocol, coordination::protocol());
             assert!(!offered.required);
             assert!(offered.catch_up, "returning subscribers catch up from CDC");
@@ -311,7 +311,7 @@ mod tests {
             graph_id: "graph".into(),
             generation: 1,
         });
-        let config = SourceConfig::from_value(&request.configuration)?;
+        let config = MsSqlSourceConfig::from_value(&request.configuration)?;
         let reader = |id: &ComponentId| SourceProgressView::new(Arc::new(Owner(id.clone())));
         let coordinator = Coordinator::new(
             &request,
@@ -366,7 +366,7 @@ mod tests {
             graph_id: "graph".into(),
             generation: 1,
         });
-        let config = SourceConfig::from_value(&request.configuration)?;
+        let config = MsSqlSourceConfig::from_value(&request.configuration)?;
         let reader = |id: &ComponentId| SourceProgressView::new(Arc::new(Owner(id.clone())));
         let (first, second) = (ComponentId::generate(), ComponentId::generate());
         let view = Coordinator::new(

@@ -49,7 +49,7 @@ use std::sync::Arc;
 
 use config::Configuration;
 pub use config::{
-    file_definition, SqliteBootstrapConfig, DEFAULT_MAX_BYTES, DEFAULT_MAX_DURATION_MS,
+    definition, SqliteBootstrapConfig, DEFAULT_MAX_BYTES, DEFAULT_MAX_DURATION_MS,
     DEFAULT_MAX_TABLES, DEFAULT_OUTPUT_CAPACITY, DEFAULT_SHUTDOWN_TIMEOUT_MS,
 };
 pub use coordinated::{coordinated_factory, SQLITE_COORDINATED_BOOTSTRAP};
@@ -91,7 +91,7 @@ impl BootstrapFactory for SqliteSnapshotFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
         BootstrapFactoryMetadata {
             independent_state: true,
-            ..BootstrapFactoryMetadata::new(SQLITE_SNAPSHOT, &file_definition())
+            ..BootstrapFactoryMetadata::new(SQLITE_SNAPSHOT, &definition())
         }
     }
 
@@ -137,7 +137,7 @@ fn parse(configuration: &serde_json::Value) -> Result<Configuration> {
         .metadata()
         .configuration
         .validate(configuration)?;
-    file_definition().details().validate(configuration)?;
+    definition().details().validate(configuration)?;
     Ok(serde_json::from_value(configuration.clone())?)
 }
 
@@ -218,7 +218,7 @@ mod tests {
             "path": "a-file-that-must-not-be-opened-at-construction.db",
         });
         create(&request)?;
-        let details = file_definition().details();
+        let details = definition().details();
         details.validate_schema(&SqliteSnapshotFactory.metadata().configuration)?;
         let parsed: Configuration = serde_json::from_value(request.configuration)?;
         assert_eq!(

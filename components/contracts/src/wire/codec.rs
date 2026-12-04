@@ -34,9 +34,9 @@ pub enum EnvelopeCodecError {
     Contract(#[from] ContractError),
     #[error(transparent)]
     Encoding(#[from] serde_json::Error),
-    #[error("unsupported computation envelope format version {0}")]
+    #[error("unsupported envelope format version {0}")]
     Version(u32),
-    #[error("computation envelope exceeds the configured {limit}-byte storage limit")]
+    #[error("envelope exceeds the configured {limit}-byte storage limit")]
     SizeLimit { limit: usize },
     #[error("unknown or conflicting registered schema {id} version {version}")]
     Schema { id: String, version: u32 },
@@ -210,9 +210,7 @@ impl std::io::Write for LimitedBuffer {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         if bytes.len() > self.limit.saturating_sub(self.bytes.len()) {
             self.exceeded = true;
-            return Err(std::io::Error::other(
-                "computation envelope storage size limit",
-            ));
+            return Err(std::io::Error::other("envelope storage size limit"));
         }
         self.bytes.extend_from_slice(bytes);
         Ok(bytes.len())

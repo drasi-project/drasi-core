@@ -151,7 +151,7 @@ pub trait ResultSequenceCounter: Send + Sync {
     async fn apply_sequence(&self, sequence: u64, source_change_id: &str)
         -> Result<(), IndexError>;
     /// Returns the recorded sequence, or the default when none was recorded.
-    async fn get_sequence(&self) -> Result<ResultSequence, IndexError>;
+    async fn sequence(&self) -> Result<ResultSequence, IndexError>;
 }
 
 /// The owner of an accumulator under a [`ResultKey`]: a function or a query

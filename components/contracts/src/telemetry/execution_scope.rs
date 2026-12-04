@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use super::{ExecutionContext, Result, TelemetryScope, TraceContextV1};
+use super::{ExecutionContext, Result, TelemetryScope, TraceContext};
 use pin_project_lite::pin_project;
 use std::{
     cell::RefCell,
@@ -39,7 +39,7 @@ pub trait TraceContextAdapter: std::fmt::Debug + Send + Sync {
     ///
     /// Returns a [`TelemetryError`](super::TelemetryError) when the backend
     /// cannot add the link.
-    fn add_link(&self, span: &tracing::Span, context: &TraceContextV1) -> Result<()>;
+    fn add_link(&self, span: &tracing::Span, context: &TraceContext) -> Result<()>;
 
     /// Prepares a span's parent, links and sampling before context extraction
     /// or the first span entry.
@@ -53,7 +53,7 @@ pub trait TraceContextAdapter: std::fmt::Debug + Send + Sync {
         &self,
         span: &tracing::Span,
         parent: &ExecutionContext,
-        links: &[TraceContextV1],
+        links: &[TraceContext],
         sampling: super::RootSampling,
     ) -> Result<()> {
         if sampling != super::RootSampling::Always {
@@ -384,7 +384,7 @@ mod tests {
     use std::sync::Mutex;
 
     fn context(id: u8) -> ExecutionContext {
-        ExecutionContext::new(TraceContextV1::new([id; 16], [id; 8], 1, None).unwrap())
+        ExecutionContext::new(TraceContext::new([id; 16], [id; 8], 1, None).unwrap())
     }
 
     #[tokio::test]
@@ -511,7 +511,7 @@ mod tests {
             fn set_parent(&self, _: &tracing::Span, _: &ExecutionContext) -> Result<()> {
                 unreachable!()
             }
-            fn add_link(&self, _: &tracing::Span, _: &TraceContextV1) -> Result<()> {
+            fn add_link(&self, _: &tracing::Span, _: &TraceContext) -> Result<()> {
                 unreachable!()
             }
         }

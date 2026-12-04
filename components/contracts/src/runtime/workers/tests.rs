@@ -9,9 +9,9 @@ use std::sync::{
 use tokio::sync::{oneshot, Notify};
 
 async fn scoped_workers() {
-    use crate::telemetry::{ExecutionContext, ExecutionScope, TelemetryScope, TraceContextV1};
+    use crate::telemetry::{ExecutionContext, ExecutionScope, TelemetryScope, TraceContext};
     const SOURCE_ID: &str = "00000000-0000-4000-8000-000000000001";
-    let context = ExecutionContext::new(TraceContextV1::new([1; 16], [2; 8], 0, None).unwrap());
+    let context = ExecutionContext::new(TraceContext::new([1; 16], [2; 8], 0, None).unwrap());
     let scope = ExecutionScope::new(context.clone()).with_component(
         TelemetryScope::graph("instance", "graph")
             .unwrap()

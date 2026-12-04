@@ -17,12 +17,12 @@ pub const DEFAULT_TARGET: &str = "drasi.log";
 /// One Handlebars template.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct TemplateSpec {
+pub struct LogTemplate {
     /// Handlebars source. An empty template selects the no-template `format`.
     pub template: String,
 }
 
-impl TemplateSpec {
+impl LogTemplate {
     /// Creates a spec with the Handlebars source `template`.
     pub fn new(template: impl Into<String>) -> Self {
         Self {
@@ -38,18 +38,18 @@ impl TemplateSpec {
 pub struct OperationTemplates {
     /// The template for an added element.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub added: Option<TemplateSpec>,
+    pub added: Option<LogTemplate>,
     /// The template for an updated element (a replacement or a patch).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub updated: Option<TemplateSpec>,
+    pub updated: Option<LogTemplate>,
     /// The template for a deleted element.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deleted: Option<TemplateSpec>,
+    pub deleted: Option<LogTemplate>,
 }
 
 impl OperationTemplates {
     /// Returns the specs in `[added, updated, deleted]` order.
-    pub(crate) fn specs(&self) -> [Option<&TemplateSpec>; 3] {
+    pub(crate) fn specs(&self) -> [Option<&LogTemplate>; 3] {
         [
             self.added.as_ref(),
             self.updated.as_ref(),

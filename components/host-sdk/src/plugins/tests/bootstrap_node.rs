@@ -28,11 +28,9 @@ pub(crate) fn query_plugin() -> Arc<PluginLibrary> {
         .clone()
 }
 
-/// The query plugin's `QueryConfig` authoring factory.
+/// The query plugin's query factory.
 pub(crate) fn query_factory() -> Arc<dyn ComponentFactory> {
-    query_plugin()
-        .query_factory()
-        .expect("query authoring factory")
+    query_plugin().query_factory().expect("query factory")
 }
 
 /// The query plugin's indexed query factory.
@@ -40,7 +38,10 @@ pub(crate) fn indexed_query_factory() -> Arc<PluginComponentFactory> {
     query_plugin()
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_transformer_query::QUERY_INDEXED
+        })
         .cloned()
         .expect("indexed query factory")
 }

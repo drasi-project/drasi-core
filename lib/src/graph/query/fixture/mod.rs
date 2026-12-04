@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The in-process continuous query evaluator used by DrasiLib's own unit tests.
-//! Hosts run queries through the query plugin (`drasi.query/continuous`).
+//! Hosts run queries through the query plugin (`drasi.query/indexed`).
 
 use drasi_contracts::sync::{MutexExt, RwLockExt};
 use std::{

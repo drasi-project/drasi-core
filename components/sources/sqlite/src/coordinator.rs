@@ -16,7 +16,7 @@
 
 use crate::{
     component::{Progress, SqliteSource},
-    config::{Mode, SourceConfig},
+    config::{Mode, SqliteSourceConfig},
 };
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -86,7 +86,7 @@ impl SourceBinding {
 
 pub(crate) struct Coordinator {
     request: CreateRequest,
-    config: SourceConfig,
+    config: SqliteSourceConfig,
     owner: SourceProgressView,
     snapshot: Arc<SqliteSnapshot>,
     source_owner: Arc<Semaphore>,
@@ -101,7 +101,7 @@ impl Coordinator {
     /// by the factory.
     pub(crate) fn new(
         request: &CreateRequest,
-        config: SourceConfig,
+        config: SqliteSourceConfig,
         progress: SourceBootstrapProgress,
     ) -> Result<Self> {
         anyhow::ensure!(

@@ -15,7 +15,7 @@ use tokio_postgres::{Client, NoTls};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 /// The fixed `application_name`, so operators can find the reaction's sessions.
-pub const APPLICATION_NAME: &str = "drasi-plugin-storedproc-postgres";
+pub const APPLICATION_NAME: &str = "drasi-reaction-storedproc-postgres";
 
 pub(crate) type DriverResult = Result<(), tokio_postgres::Error>;
 

@@ -89,7 +89,7 @@ async fn assert_state(indexes: &CreatedIndexes, reference: &ElementReference, pr
         indexes
             .set
             .result_index
-            .get_sequence()
+            .sequence()
             .await
             .expect("read result sequence")
             .sequence,

@@ -69,7 +69,8 @@ impl Live {
             .as_ref()
             .map(|adaptive| AdaptivePolicy::from_settings(adaptive, config.max_batch_bytes))
             .transpose()?;
-        let (fixed_batch_size, fixed_flush_ms) = (config.batch_size, config.batch_flush_timeout_ms);
+        let (fixed_batch_size, fixed_flush_ms) =
+            (config.max_batch_size, config.batch_flush_timeout_ms);
         let mut secret = MetadataMap::new();
         for (name, value) in config.secret_headers()? {
             let key: MetadataKey<Ascii> = name.parse()?;
@@ -487,7 +488,7 @@ pub(crate) fn plan(current: &GrpcReactionConfig, proposed: &GrpcReactionConfig) 
     planner.field(
         "batching",
         c.adaptive != p.adaptive
-            || c.batch_size != p.batch_size
+            || c.max_batch_size != p.max_batch_size
             || c.batch_flush_timeout_ms != p.batch_flush_timeout_ms
             || c.max_batch_bytes != p.max_batch_bytes,
         Pause,

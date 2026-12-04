@@ -237,7 +237,7 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
                 })?;
                 let owner = source.owner_for(&origin).ok_or_else(|| {
                     anyhow::anyhow!(
-                        "source '{}' has no progress for bootstrap consumer '{origin}'",
+                        "source '{}' has no progress for bootstrap subscriber '{origin}'",
                         request.consumer
                     )
                 })?;
@@ -262,7 +262,7 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
             let progress = if requires_progress {
                 Some(progress.get(&origin).cloned().ok_or_else(|| {
                     anyhow::anyhow!(
-                        "bootstrap provider has no source progress for consumer '{origin}'"
+                        "bootstrap provider has no source progress for subscriber '{origin}'"
                     )
                 })?)
             } else {
@@ -317,7 +317,7 @@ fn served(running: &OutputCatalogue, consumer: &ComponentId) -> anyhow::Result<S
     )
     .ok_or_else(|| {
         anyhow::anyhow!(
-            "bootstrap consumer '{consumer}' neither relays for a source nor reads a single \
+            "bootstrap subscriber '{consumer}' neither relays for a source nor reads a single \
              source stream"
         )
     })?;

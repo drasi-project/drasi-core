@@ -22,7 +22,7 @@ and requires host-owned processing.
 ## Configuration
 
 The required fields are `stream`, `middleware` and `pipeline`, with the same
-meaning and the same declared kinds (`decoder`, `map`, `parse_json`, `promote`,
+meaning and the same declared kinds (`decoder`, `map`, `parseJson`, `promote`,
 `relabel`) as the [middleware transformer](../middleware): both use the one
 pipeline in [`drasi-middleware-common`](../../middleware-common).
 The stream names this view's output. Middleware names must be unique, and every

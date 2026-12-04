@@ -262,7 +262,7 @@ impl std::fmt::Debug for Settings {
 
 /// A parsed factory configuration.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SourceConfig {
+pub struct SqliteSourceConfig {
     /// The factory the configuration belongs to.
     pub mode: Mode,
     /// Output stream identifier.
@@ -286,7 +286,7 @@ const JOURNAL_TRANSACTIONS: &str = "maxJournalTransactions";
 const JOURNAL_BYTES: &str = "maxJournalBytes";
 const STOPPED_HISTORY: &str = "stoppedHistoryLimitBytes";
 
-impl SourceConfig {
+impl SqliteSourceConfig {
     /// Parses and statically validates `value` for `mode`. Unknown fields,
     /// including another mode's fields, are rejected. No I/O.
     pub fn from_value(mode: Mode, value: &Value) -> Result<Self> {
@@ -660,7 +660,7 @@ mod tests {
     fn definitions_construct_and_publish_every_field() {
         for mode in ALL {
             let definition = definition(mode);
-            let config = SourceConfig::from_value(mode, &minimal()).unwrap();
+            let config = SqliteSourceConfig::from_value(mode, &minimal()).unwrap();
             let value = config.to_value().unwrap();
             let schema = definition.published();
             schema.validate(&value).unwrap();
@@ -681,9 +681,12 @@ mod tests {
     #[test]
     fn minimal_configuration_round_trips_with_published_defaults() {
         for mode in ALL {
-            let config = SourceConfig::from_value(mode, &minimal()).unwrap();
+            let config = SqliteSourceConfig::from_value(mode, &minimal()).unwrap();
             let value = config.to_value().unwrap();
-            assert_eq!(SourceConfig::from_value(mode, &value).unwrap(), config);
+            assert_eq!(
+                SqliteSourceConfig::from_value(mode, &value).unwrap(),
+                config
+            );
             // Every published literal default equals the serde default.
             let details = definition(mode).details();
             for (name, field) in &details.fields {
@@ -731,46 +734,47 @@ mod tests {
             let mut config = minimal();
             config[field] = value.clone();
             assert!(
-                SourceConfig::from_value(mode, &config).is_err(),
+                SqliteSourceConfig::from_value(mode, &config).is_err(),
                 "{mode:?} accepted {field} = {value}"
             );
         }
-        assert!(SourceConfig::from_value(Mode::Changes, &json!({"path": "a.db"})).is_err());
+        assert!(SqliteSourceConfig::from_value(Mode::Changes, &json!({"path": "a.db"})).is_err());
     }
 
     #[test]
     fn in_memory_requires_init_sql_or_sql_api_and_no_journal() {
         let memory = json!({"stream": "sqlite/out"});
-        let error = SourceConfig::from_value(Mode::Changes, &memory).unwrap_err();
+        let error = SqliteSourceConfig::from_value(Mode::Changes, &memory).unwrap_err();
         assert!(
             format!("{error:#}").contains("initSql or sqlApi"),
             "{error:#}"
         );
         let mut init = memory.clone();
         init["initSql"] = json!("CREATE TABLE items(id INTEGER PRIMARY KEY)");
-        SourceConfig::from_value(Mode::Changes, &init).unwrap();
-        SourceConfig::from_value(Mode::Transactions, &init).unwrap();
-        assert!(SourceConfig::from_value(Mode::Replay, &init).is_err());
+        SqliteSourceConfig::from_value(Mode::Changes, &init).unwrap();
+        SqliteSourceConfig::from_value(Mode::Transactions, &init).unwrap();
+        assert!(SqliteSourceConfig::from_value(Mode::Replay, &init).is_err());
         let mut sql = memory.clone();
         sql["sqlApi"] = json!(true);
         assert!(
-            SourceConfig::from_value(Mode::Changes, &sql).is_err(),
+            SqliteSourceConfig::from_value(Mode::Changes, &sql).is_err(),
             "needs REST and a token"
         );
         sql["restApi"] = json!(true);
         sql["authToken"] = json!("0123456789abcdef");
-        SourceConfig::from_value(Mode::Changes, &sql).unwrap();
+        SqliteSourceConfig::from_value(Mode::Changes, &sql).unwrap();
     }
 
     #[test]
     fn explicit_null_path_gets_the_in_memory_rule() {
-        let error = SourceConfig::from_value(Mode::Changes, &json!({"stream": "s", "path": null}))
-            .unwrap_err();
+        let error =
+            SqliteSourceConfig::from_value(Mode::Changes, &json!({"stream": "s", "path": null}))
+                .unwrap_err();
         assert!(
             format!("{error:#}").contains("initSql or sqlApi"),
             "{error:#}"
         );
-        let config = SourceConfig::from_value(
+        let config = SqliteSourceConfig::from_value(
             Mode::Changes,
             &json!({"stream": "s", "path": null, "initSql": "CREATE TABLE t(id)"}),
         )
@@ -783,12 +787,12 @@ mod tests {
         let mut config = minimal();
         config["restApi"] = json!(true);
         config["restHost"] = json!("0.0.0.0");
-        assert!(SourceConfig::from_value(Mode::Changes, &config).is_err());
+        assert!(SqliteSourceConfig::from_value(Mode::Changes, &config).is_err());
         config["allowUnauthenticated"] = json!(true);
-        SourceConfig::from_value(Mode::Changes, &config).unwrap();
+        SqliteSourceConfig::from_value(Mode::Changes, &config).unwrap();
         config["allowUnauthenticated"] = json!(false);
         config["authToken"] = json!("0123456789abcdef");
-        SourceConfig::from_value(Mode::Changes, &config).unwrap();
+        SqliteSourceConfig::from_value(Mode::Changes, &config).unwrap();
     }
 
     #[test]
@@ -807,7 +811,7 @@ mod tests {
         let mut value = minimal();
         value["authToken"] = json!("0123456789abcdef-TOKENVALUE");
         value["initSql"] = json!("INSERT INTO t VALUES('INITVALUE')");
-        let config = SourceConfig::from_value(Mode::Changes, &value).unwrap();
+        let config = SqliteSourceConfig::from_value(Mode::Changes, &value).unwrap();
         let printed = format!("{config:?}");
         assert!(
             !printed.contains("TOKENVALUE") && !printed.contains("INITVALUE"),
@@ -822,14 +826,14 @@ mod tests {
 
     #[test]
     fn engine_configuration_follows_the_mode() {
-        let replay = SourceConfig::from_value(Mode::Replay, &minimal()).unwrap();
+        let replay = SqliteSourceConfig::from_value(Mode::Replay, &minimal()).unwrap();
         let sqlite = replay.sqlite().unwrap();
         assert_eq!(sqlite.output, SqliteOutput::Transactions);
         assert_eq!(
             sqlite.replay.unwrap().max_transactions.get(),
             DEFAULT_MAX_JOURNAL_TRANSACTIONS
         );
-        let changes = SourceConfig::from_value(Mode::Changes, &minimal()).unwrap();
+        let changes = SqliteSourceConfig::from_value(Mode::Changes, &minimal()).unwrap();
         assert_eq!(changes.sqlite().unwrap().output, SqliteOutput::Changes);
         assert!(changes.sqlite().unwrap().replay.is_none());
     }

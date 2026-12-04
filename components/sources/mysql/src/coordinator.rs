@@ -18,7 +18,7 @@
 
 use crate::{
     component::MySqlComponent,
-    config::{Mode, SourceConfig},
+    config::{Mode, MySqlSourceConfig},
 };
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -41,14 +41,15 @@ use std::sync::{Arc, RwLock};
 /// Returns the coordination protocol of a source in `mode`, if the mode can
 /// pair.
 pub fn protocol(mode: Mode) -> Option<BootstrapProtocol> {
-    (mode == Mode::Transactions).then(|| coordination::protocol(coordination::TRANSACTIONS))
+    (mode == Mode::Transactions)
+        .then(|| coordination::protocol(coordination::PROTOCOL_MYSQL_COORDINATED_TRANSACTIONS))
 }
 
 /// Returns the source's coordination offer: its paired providers answer catch-up
 /// requests from the binlog. A tracked source starting from a snapshot also
 /// requires its paired provider's boundary before it streams; one starting
 /// from a position streams at once.
-pub fn offer(config: &SourceConfig) -> Option<BootstrapCoordination> {
+pub fn offer(config: &MySqlSourceConfig) -> Option<BootstrapCoordination> {
     let required = match config.settings.start_from {
         StartFrom::Snapshot => true,
         StartFrom::Position => false,
@@ -67,7 +68,7 @@ pub(crate) fn declare(
     request: &drasi_plugin_sdk::wire::DescribeRequest,
     description: drasi_plugin_sdk::contracts::ComponentDescription,
 ) -> Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-    let config = SourceConfig::from_value(mode, &request.request.configuration)?;
+    let config = MySqlSourceConfig::from_value(mode, &request.request.configuration)?;
     Ok(match offer(&config) {
         Some(offer) => description.with_coordination(offer),
         None => description,
@@ -77,7 +78,7 @@ pub(crate) fn declare(
 pub(crate) struct Coordinator {
     protocol: BootstrapProtocol,
     request: CreateRequest,
-    config: SourceConfig,
+    config: MySqlSourceConfig,
     /// The progress of the query that owns the source's committed cursor.
     owner: SourceProgressView,
     activation: ActivationCredentials,
@@ -87,7 +88,7 @@ impl Coordinator {
     /// `config` is the request's configuration, already parsed and validated.
     pub(crate) fn new(
         request: &CreateRequest,
-        config: SourceConfig,
+        config: MySqlSourceConfig,
         progress: SourceBootstrapProgress,
     ) -> Result<Self> {
         let scope = request
@@ -304,7 +305,7 @@ impl DurableBootstrapProvider for CatchUpProvider {
 mod tests {
     use super::*;
 
-    fn config(mode: Mode, start: &str) -> Result<SourceConfig> {
+    fn config(mode: Mode, start: &str) -> Result<MySqlSourceConfig> {
         let mut value = serde_json::json!({
             "stream": "items/out", "database": "app", "user": "drasi", "startFrom": start,
             "tables": ["items"]
@@ -313,7 +314,7 @@ mod tests {
             value["startBinlogFile"] = serde_json::json!("binlog.000001");
             value["startBinlogPosition"] = serde_json::json!(4);
         }
-        SourceConfig::from_value(mode, &value)
+        MySqlSourceConfig::from_value(mode, &value)
     }
 
     #[test]

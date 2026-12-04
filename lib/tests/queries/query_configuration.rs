@@ -207,7 +207,7 @@ fn query_factory(calls: Option<Arc<AtomicUsize>>) -> Arc<dyn ComponentFactory> {
     )
     .expect("query plugin ABI")
     .query_factory()
-    .expect("query authoring factory")
+    .expect("query factory")
 }
 
 fn bindings(

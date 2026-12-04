@@ -56,7 +56,7 @@ series are bounded and retained rather than silently evicted. The default limits
 and migration contract are documented in the
 [library guide](../../lib/README.md#telemetry-foundations).
 
-`ExecutionContext` carries an optional validated `TraceContextV1`: trace/span IDs,
+`ExecutionContext` carries an optional validated `TraceContext`: trace/span IDs,
 sampling flags and bounded W3C trace state. It contains no live span, transaction
 or component identity and is not serializable as event data. `InputEnvelope`,
 `OutputEnvelope` and `EnvelopeMessage` carry it separately from `ChangeEnvelope`.

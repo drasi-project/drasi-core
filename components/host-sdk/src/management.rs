@@ -21,7 +21,7 @@ pub use plugin_services::{OutputSnapshotSelector, OutputSnapshotsConfig};
 use providers::{InstanceResource, ProviderInstance};
 pub use providers::{ProviderReference, ProviderSelector, ENVIRONMENT_RESOLVER};
 pub use references::ConfigurationReferences;
-pub use time_merge::SourceTimeMergeStorageConfig;
+pub use time_merge::{SourceTimeMergeStorageConfig, HOST_SOURCE_TIME_MERGE_STORAGE};
 
 fn managed_resource_component_id(
     instance: &str,
@@ -249,7 +249,7 @@ impl DeliveryReactionConfig {
         anyhow::ensure!(
             specification.role == ResourceRole::IndexBackend
                 && specification.ownership == ResourceOwnership::Graph,
-            "consumer requires a graph-owned index-backend declaration"
+            "delivery reaction requires a graph-owned index-backend declaration"
         );
         self.options().validate()
     }
@@ -270,11 +270,11 @@ impl DeliveryReactionConfig {
         let dependency = dependencies
             .values()
             .next()
-            .context("missing consumer indexes")?;
+            .context("missing delivery reaction indexes")?;
         let provider = dependency.get::<QueryIndexProviderResource>()?.0.clone();
         anyhow::ensure!(
             provider.transaction_group().is_none(),
-            "consumer requires its own progress transaction, not a producer's shared group"
+            "delivery reaction requires its own progress transaction, not a producer's shared group"
         );
         Ok(ResourceHandle::new(
             ResourceRole::IndexBackend,
@@ -298,7 +298,7 @@ impl DeliveryReactionConfig {
                 && dependencies
                     .values()
                     .all(|role| *role == ResourceRole::IndexBackend),
-            "consumer requires exactly one index-provider dependency"
+            "delivery reaction requires exactly one index-provider dependency"
         );
         Ok(())
     }
@@ -920,7 +920,7 @@ impl ManagementResourceResolver for HostManagementResources {
             }
             Recipe::SharedQos(_) => unreachable!("shared QoS resolved with dependencies"),
             Recipe::DeliveryReaction(_) => {
-                unreachable!("consumer resolved with dependencies")
+                unreachable!("delivery reaction resolved with dependencies")
             }
             Recipe::SourceTimeMergeStorage(_) => {
                 unreachable!("time merge storage resolved with dependencies")

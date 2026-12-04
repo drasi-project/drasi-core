@@ -28,8 +28,9 @@ and declares `ComponentSemanticKind::Query`. DrasiLib's query API manages it.
 **Reaction.** A component that delivers its inputs to something outside the
 graph (an HTTP endpoint, a database procedure, a log) and has no outputs. Its
 role is `ComponentRole::Reaction`; its plugins are `drasi-reaction-*` crates in
-`components/reactions/`, and their kinds end in `-reaction` where a family has
-several transports (`drasi.network/http-reaction`). Not "sink".
+`components/reactions/`, and their kinds carry a role suffix only as the
+[identifier grammar](identifiers.md#factory-kinds) says
+(`drasi.network/http-reaction`). Not "sink".
 
 **Delivery reaction.** A reaction whose deliveries the Host records and
 completes for it: it declares `HostServices::delivery_reaction`
@@ -73,10 +74,12 @@ last checkpoint.
 in pages (`OutputCursor`, `WireCursor`). A cursor is not stored as progress.
 
 Names that do not yet follow these definitions: the stored-procedure
-reactions' "destination cursor" (`storedproc-common::cursor`, its `Position`)
-is delivery progress kept in the destination database; MySQL's
-`replication::connection::Cursor` and SQL Server's `cdc::Cursor` are
-positions; `ConsumerCheckpoint` is a reaction's progress.
+reactions' "destination cursor" (`drasi_storedproc_common::cursor`, its
+`CursorRow` and `Position`) is delivery progress kept in the destination
+database;
+MySQL's `drasi_mysql_common::capture::connection::Cursor` and SQL Server's
+`drasi_mssql_common::capture::cursor::Cursor` are positions;
+`ConsumerCheckpoint` is a reaction's progress.
 
 ## Failures
 

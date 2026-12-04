@@ -82,7 +82,7 @@ struct Fixture {
     source: MsSqlSource,
 }
 
-fn config(extra: serde_json::Value) -> SourceConfig {
+fn config(extra: serde_json::Value) -> MsSqlSourceConfig {
     let mut value = json!({
         "stream": "items/out", "database": "app", "user": "drasi", "password": "p",
         "pollIntervalMs": 5, "maxRows": 2, "reconnectBudgetMs": 5000
@@ -90,7 +90,7 @@ fn config(extra: serde_json::Value) -> SourceConfig {
     for (key, field) in extra.as_object().unwrap() {
         value[key] = field.clone();
     }
-    SourceConfig::from_value(&value).unwrap()
+    MsSqlSourceConfig::from_value(&value).unwrap()
 }
 
 fn connectors(db: &MemoryDatabase) -> ConnectorFactory {
@@ -579,8 +579,8 @@ async fn erase_authenticates_with_fresh_dispose_credentials_without_a_start() {
 }
 
 fn update(
-    current: &SourceConfig,
-    proposed: &SourceConfig,
+    current: &MsSqlSourceConfig,
+    proposed: &MsSqlSourceConfig,
     plan: &Assessment,
 ) -> ApplyUpdateRequest {
     let id = ComponentId::try_new(SOURCE_ID).unwrap();

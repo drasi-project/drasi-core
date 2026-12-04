@@ -86,17 +86,17 @@ acknowledge before its effect is durable if the deployment relies on
 Batching is host-owned (`PluginReaction::batching`): the reaction never queues an
 input privately or acknowledges it early.
 
-- Fixed mode (`batchSize` > 1, `batchFlushTimeoutMs`) and adaptive mode
+- Fixed mode (`maxBatchSize` > 1, `batchFlushTimeoutMs`) and adaptive mode
   (the shared `adaptive` object, throughput-driven between the minimum and
   maximum by the same `AdaptivePolicy` as the HTTP reaction) publish a `ReactionBatching` policy. The host re-reads it before each
   batch, so an in-place update takes effect at the next batch. The host
-  contract caps one batch at 1024 inputs; `batchSize` above 1024 still caps the
-  changes per request at `batchSize`.
-- `batchSize` 1 (the default) publishes no policy: each input is handled
+  contract caps one batch at 1024 inputs; `maxBatchSize` above 1024 still caps the
+  changes per request at `maxBatchSize`.
+- `maxBatchSize` 1 (the default) publishes no policy: each input is handled
   alone, with no batching state.
 - Every input of a host batch is decoded and projected first. Changes are then
   grouped into requests: one output (alias, component, port) and one set of
-  request metadata per request, at most the item limit (`batchSize`, or
+  request metadata per request, at most the item limit (`maxBatchSize`, or
   `adaptive.maxBatchSize`, never the current throughput tier), and at most
   `maxRequestBytes` encoded including the delivery-id entry. The grouping
   depends only on the inputs and the configuration, so a graph retry of the
@@ -214,7 +214,7 @@ receiver that is down is visible as failing deliveries and warning logs.
 `component::plan` classifies every field by the weakest safe boundary:
 
 - **Pause (in place):** `metadata`, `secretMetadata`, `timeoutMs`,
-  batching (`batchSize`,
+  batching (`maxBatchSize`,
   `batchFlushTimeoutMs`, `adaptive`, `maxBatchBytes`), `outputTemplates`,
   `outputFormat`, and `requireConnectedAtStart` (read only by the next Start).
   These are read per delivery and are swapped as one set.

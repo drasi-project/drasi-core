@@ -85,7 +85,7 @@ pub struct TableSchema {
 }
 
 /// The element-identity scheme of SQLite sources and snapshots.
-pub const ELEMENT_IDENTITY_SCHEME: &str = "drasi.protocol.sqlite.elements.v1";
+pub const PROTOCOL_SQLITE_ELEMENTS: &str = "drasi.protocol.sqlite.elements.v1";
 
 /// The canonical description of the element identities `tables` and
 /// `table_keys` produce: the selected tables (empty means every ordinary

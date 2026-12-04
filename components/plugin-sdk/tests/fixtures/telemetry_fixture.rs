@@ -31,7 +31,7 @@ struct Observation {
     instance: String,
     component: String,
     generation: u64,
-    context: Option<TraceContextV1>,
+    context: Option<TraceContext>,
 }
 fn observations() -> &'static Mutex<Vec<Observation>> {
     static OBSERVATIONS: OnceLock<Mutex<Vec<Observation>>> = OnceLock::new();

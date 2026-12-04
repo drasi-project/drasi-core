@@ -2,7 +2,7 @@ use std::process::Command;
 
 fn main() {
     println!(
-        "cargo:rustc-env=DRASI_COMPUTATION_TARGET={}",
+        "cargo:rustc-env=DRASI_PLUGIN_TARGET={}",
         std::env::var("TARGET").expect("Cargo supplies TARGET")
     );
 
@@ -16,13 +16,13 @@ fn main() {
     } else {
         "dev".into()
     };
-    println!("cargo:rustc-env=DRASI_COMPUTATION_GIT_COMMIT={git_commit}");
+    println!("cargo:rustc-env=DRASI_PLUGIN_GIT_COMMIT={git_commit}");
     let build_timestamp = if release || std::env::var_os("DRASI_EMBED_BUILD_TIMESTAMP").is_some() {
         rfc3339_utc_now()
     } else {
         "dev-build".into()
     };
-    println!("cargo:rustc-env=DRASI_COMPUTATION_BUILD_TIMESTAMP={build_timestamp}");
+    println!("cargo:rustc-env=DRASI_PLUGIN_BUILD_TIMESTAMP={build_timestamp}");
 
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=TARGET");

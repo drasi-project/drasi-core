@@ -24,8 +24,8 @@ const STEP: Duration = Duration::from_secs(20);
 
 type Snapshot = BTreeMap<String, (String, Value)>;
 
-fn create(configuration: Value) -> Result<Optimization> {
-    Optimization::new(
+fn create(configuration: Value) -> Result<OptimizationTransformer> {
+    OptimizationTransformer::new(
         OptimizationTransformerFactory
             .metadata()
             .descriptor(ComponentId::try_new(ID)?)?,
@@ -38,7 +38,7 @@ fn create(configuration: Value) -> Result<Optimization> {
     )
 }
 
-async fn started(configuration: Value) -> Result<Optimization> {
+async fn started(configuration: Value) -> Result<OptimizationTransformer> {
     let mut optimization = create(configuration)?;
     optimization.start(&mut contexts::start()).await?;
     Ok(optimization)
@@ -69,7 +69,7 @@ fn insert(element: Element) -> SourceChange {
     SourceChange::Insert { element }
 }
 
-async fn send(optimization: &mut Optimization, changes: &[SourceChange]) -> Result<()> {
+async fn send(optimization: &mut OptimizationTransformer, changes: &[SourceChange]) -> Result<()> {
     let sequence = optimization.sequence + 1000;
     let outputs = optimization
         .transform(InputEnvelope {
@@ -88,7 +88,7 @@ async fn send(optimization: &mut Optimization, changes: &[SourceChange]) -> Resu
 }
 
 /// Drives wakeups until no work is pending; returns every emitted batch.
-async fn settle(optimization: &mut Optimization) -> Result<Vec<Vec<SourceChange>>> {
+async fn settle(optimization: &mut OptimizationTransformer) -> Result<Vec<Vec<SourceChange>>> {
     let wake = optimization.wakeup_source().context("wakeup source")?;
     let mut batches = Vec::new();
     while wake.has_pending().await? {
@@ -107,7 +107,7 @@ async fn settle(optimization: &mut Optimization) -> Result<Vec<Vec<SourceChange>
     Ok(batches)
 }
 
-async fn snapshot(optimization: &Optimization) -> Result<Snapshot> {
+async fn snapshot(optimization: &OptimizationTransformer) -> Result<Snapshot> {
     let reader: Arc<dyn SnapshotProvider> = optimization
         .output_readers()
         .ports()
@@ -846,7 +846,7 @@ fn baseline() -> Lab {
 
 /// Sends the changes turning `current` into `next`.
 async fn sync(
-    optimization: &mut Optimization,
+    optimization: &mut OptimizationTransformer,
     current: &mut BTreeMap<String, Element>,
     next: BTreeMap<String, Element>,
 ) -> Result<()> {

@@ -10,19 +10,19 @@ use drasi_plugin_sdk::contracts::{BootstrapSnapshot, ComponentId};
 use drasi_plugin_sdk::{QuiescentBootstrapProvider, SubscriberScope};
 
 /// A query's read-only SQL Server snapshot.
-pub struct MsSqlReadOnlySnapshot {
+pub struct MsSqlSnapshot {
     inner: SnapshotProvider,
     scope: SubscriberScope,
 }
 
-impl MsSqlReadOnlySnapshot {
+impl MsSqlSnapshot {
     pub(crate) fn new(inner: SnapshotProvider, scope: SubscriberScope) -> Self {
         Self { inner, scope }
     }
 }
 
 #[async_trait]
-impl QuiescentBootstrapProvider for MsSqlReadOnlySnapshot {
+impl QuiescentBootstrapProvider for MsSqlSnapshot {
     fn validate_subscriber_scope(
         &self,
         instance: &str,

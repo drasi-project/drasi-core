@@ -938,7 +938,7 @@ impl ComponentObservations {
         operation: ObservedOperation,
         parent: &ExecutionContext,
         fields: OperationFields<'_>,
-        links: &[super::TraceContextV1],
+        links: &[super::TraceContext],
         truncated: bool,
     ) -> Result<OperationObservation, TelemetryError> {
         self.begin_operation(operation, parent, fields, links, truncated, true)
@@ -951,7 +951,7 @@ impl ComponentObservations {
         operation: ObservedOperation,
         parent: &ExecutionContext,
         fields: OperationFields<'_>,
-        links: &[super::TraceContextV1],
+        links: &[super::TraceContext],
         truncated: bool,
         trace: bool,
     ) -> Result<OperationObservation, TelemetryError> {

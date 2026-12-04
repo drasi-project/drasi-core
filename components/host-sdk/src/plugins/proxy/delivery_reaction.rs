@@ -102,7 +102,7 @@ impl PluginDeliveryReactionProxy {
                 if class.is_permanent() && handling && !reported =>
             {
                 LifecycleError::terminal(error.context(
-                    "consumer could not settle this undeliverable operation as skipped; \
+                    "delivery reaction could not settle this undeliverable operation as skipped; \
                      its delivery progress must be repaired before more input",
                 ))
                 .into()
@@ -817,7 +817,7 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let plugin = plugin()?;
         let factory = factory(plugin.as_ref(), DeliveryReactionMode::External);
-        let mut consumer = initialized_delivery_reaction(
+        let mut delivery_reaction = initialized_delivery_reaction(
             factory.as_ref(),
             id(423),
             json!({"path":directory.path().join("effects.db")}),
@@ -826,16 +826,20 @@ mod tests {
             options(),
         )
         .await?;
-        consumer
+        delivery_reaction
             .start(&crate::plugins::test_hooks::start_ctx())
             .await?;
         let input = batch()?;
-        let identity = consumer.runner.as_ref().unwrap().batch_identity(&input)?;
+        let identity = delivery_reaction
+            .runner
+            .as_ref()
+            .unwrap()
+            .batch_identity(&input)?;
         let mut forged = serde_json::to_value(&identity)?;
         forged["digest"][0] = json!(forged["digest"][0].as_u64().unwrap() ^ 1);
-        let remote = consumer.component.inner.clone();
-        let extension = consumer.extension;
-        let codec = consumer.component.codec.clone();
+        let remote = delivery_reaction.component.inner.clone();
+        let extension = delivery_reaction.extension;
+        let codec = delivery_reaction.component.codec.clone();
         let request = BeginBatch {
             port: input.port.clone(),
             envelope: codec.encode(&input.envelope)?.into(),
@@ -869,9 +873,9 @@ mod tests {
         .await
         .is_err());
         let local = DeliveryBatch::new(
-            consumer.scope.clone(),
+            delivery_reaction.scope.clone(),
             input.clone(),
-            &super::codec(&consumer.schemas)?,
+            &super::codec(&delivery_reaction.schemas)?,
         )?;
         let item = local.item(0)?;
         for (index, key) in [(0, "forged"), (3, item.id.as_str())] {
@@ -917,7 +921,7 @@ mod tests {
         .is_err());
         DeliveryHandler::handle(&mut second, local.item(0)?).await?;
         second.finish()?;
-        consumer
+        delivery_reaction
             .stop(&crate::plugins::test_hooks::stop_ctx())
             .await?;
         Ok(())
@@ -929,7 +933,7 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let plugin = plugin()?;
         let factory = factory(plugin.as_ref(), DeliveryReactionMode::External);
-        let mut consumer = initialized_delivery_reaction(
+        let mut delivery_reaction = initialized_delivery_reaction(
             factory.as_ref(),
             id(423),
             json!({"mode":"pending"}),
@@ -938,29 +942,33 @@ mod tests {
             options(),
         )
         .await?;
-        consumer
+        delivery_reaction
             .start(&crate::plugins::test_hooks::start_ctx())
             .await?;
         let input = batch()?;
-        let identity = consumer.runner.as_ref().unwrap().batch_identity(&input)?;
-        let remote = consumer.component.inner.clone();
+        let identity = delivery_reaction
+            .runner
+            .as_ref()
+            .unwrap()
+            .batch_identity(&input)?;
+        let remote = delivery_reaction.component.inner.clone();
         let mut batch = Batch::begin(
             remote.clone(),
-            consumer.extension,
-            consumer.component.codec.clone(),
+            delivery_reaction.extension,
+            delivery_reaction.component.codec.clone(),
             &input,
             identity.clone(),
         )
         .await?;
         let local = DeliveryBatch::new(
-            consumer.scope.clone(),
+            delivery_reaction.scope.clone(),
             input.clone(),
-            &codec(&consumer.schemas)?,
+            &codec(&delivery_reaction.schemas)?,
         )?;
         {
             let mut operation = begin(
                 &remote,
-                consumer.extension,
+                delivery_reaction.extension,
                 abi::delivery_reaction::HANDLE,
                 &batch.request(&local.item(0)?)?,
                 &[],
@@ -975,30 +983,30 @@ mod tests {
         }
         assert!(Batch::begin(
             remote.clone(),
-            consumer.extension,
-            consumer.component.codec.clone(),
+            delivery_reaction.extension,
+            delivery_reaction.component.codec.clone(),
             &input,
             identity.clone()
         )
         .await
         .is_err());
-        consumer
+        delivery_reaction
             .stop(&crate::plugins::test_hooks::stop_ctx())
             .await?;
-        consumer
+        delivery_reaction
             .start(&crate::plugins::test_hooks::start_ctx())
             .await?;
         let mut replacement = Batch::begin(
             remote,
-            consumer.extension,
-            consumer.component.codec.clone(),
+            delivery_reaction.extension,
+            delivery_reaction.component.codec.clone(),
             &input,
             identity,
         )
         .await?;
         assert!(replacement.generation > batch.generation);
         replacement.finish()?;
-        consumer
+        delivery_reaction
             .stop(&crate::plugins::test_hooks::stop_ctx())
             .await?;
         Ok(())

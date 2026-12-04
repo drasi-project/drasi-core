@@ -69,16 +69,17 @@ impl Factory for ArithmeticTransformerFactory {
         Ok(request.volatile_transformer())
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        config::configuration_definition()
+        config::definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(STANDARD_ARITHMETIC, &config::configuration_definition())
-            .with_capabilities(Capabilities {
+        FactoryMetadata::transformer(STANDARD_ARITHMETIC, &config::definition()).with_capabilities(
+            Capabilities {
                 transactional: true,
                 // Outputs carry a producer identity that is new on every construction.
                 ..Capabilities::default()
-            })
+            },
+        )
     }
 
     fn create(
@@ -88,7 +89,7 @@ impl Factory for ArithmeticTransformerFactory {
         _services: drasi_plugin_sdk::ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
         Ok(
-            Component::Transactional(Box::new(component::Arithmetic::new(
+            Component::Transactional(Box::new(component::ArithmeticTransformer::new(
                 self.metadata().descriptor(request.id.clone())?,
                 request.configuration.clone(),
             )?))

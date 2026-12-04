@@ -70,8 +70,3 @@ done
 cargo build --locked --workspace --exclude drasi-host-sdk --example instance_host_fixture
 artifact="${prefix}instance_host_fixture.${ext}"
 stage "$build_dir/examples/$artifact" "$plugin_dir/examples/$artifact"
-
-# Libraries staged under retired package names (the aggregate standard and
-# network bundles and every drasi-computation-* crate) must not be discovered
-# alongside their replacements.
-rm -f "$plugin_dir/${prefix}"drasi_computation_*".${ext}"

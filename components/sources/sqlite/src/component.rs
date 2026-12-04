@@ -6,7 +6,7 @@
 //! [`drasi_sqlite_common::capture::runtime`].
 
 use crate::{
-    config::SourceConfig,
+    config::SqliteSourceConfig,
     management,
     rest::{self, Tokens},
 };
@@ -56,7 +56,7 @@ pub(crate) enum Progress {
 pub struct SqliteSource {
     descriptor: ComponentDescriptor,
     stream: StreamId,
-    config: SourceConfig,
+    config: SqliteSourceConfig,
     engine: SqliteConfig,
     commands: Arc<RwLock<Option<mpsc::Sender<Command>>>>,
     runtime: SqliteRuntime,
@@ -84,11 +84,15 @@ impl SqliteSource {
             config.replay.is_none(),
             "SQLite replay requires its actual progress binding"
         );
-        let source = SourceConfig::from_engine(&stream, &config)?;
+        let source = SqliteSourceConfig::from_engine(&stream, &config)?;
         Self::build(id, source, Progress::None)
     }
 
-    pub(crate) fn build(id: ComponentId, config: SourceConfig, progress: Progress) -> Result<Self> {
+    pub(crate) fn build(
+        id: ComponentId,
+        config: SqliteSourceConfig,
+        progress: Progress,
+    ) -> Result<Self> {
         let engine = config.sqlite()?;
         engine.validate()?;
         anyhow::ensure!(

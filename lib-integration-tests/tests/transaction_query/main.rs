@@ -51,7 +51,10 @@ async fn plugin_query(
     let factory = plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_transformer_query::QUERY_INDEXED
+        })
         .context("indexed query factory")?;
     let mut configuration = serde_json::json!({
         "query": text,

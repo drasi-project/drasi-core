@@ -63,7 +63,7 @@ impl ComponentEventChannel {
         let _ = self.sender.send(event);
     }
 
-    fn get_history(&self) -> Vec<ComponentEvent> {
+    fn history(&self) -> Vec<ComponentEvent> {
         self.history.iter().cloned().collect()
     }
 
@@ -148,7 +148,7 @@ impl ComponentEventHistory {
     pub fn get_events(&self, component_id: &ComponentId) -> Vec<ComponentEvent> {
         self.channels
             .get(component_id)
-            .map(|channel| channel.get_history())
+            .map(|channel| channel.history())
             .unwrap_or_default()
     }
 
@@ -167,7 +167,7 @@ impl ComponentEventHistory {
                 ComponentEventChannel::new(self.max_events_per_component, self.channel_capacity)
             });
 
-        let history = channel.get_history();
+        let history = channel.history();
         let receiver = channel.subscribe();
         (history, receiver)
     }
@@ -189,7 +189,7 @@ impl ComponentEventHistory {
         let mut all_events: Vec<ComponentEvent> = self
             .channels
             .values()
-            .flat_map(|channel| channel.get_history())
+            .flat_map(|channel| channel.history())
             .collect();
 
         // Sort by timestamp

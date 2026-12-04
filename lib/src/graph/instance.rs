@@ -288,7 +288,7 @@ async fn finish_driver(
     if failures.is_empty() {
         Ok(())
     } else {
-        Err(crate::error::OperationFailures::new("computation shutdown failed", failures).into())
+        Err(crate::error::OperationFailures::new("graph shutdown failed", failures).into())
     }
 }
 
@@ -493,7 +493,7 @@ pub(crate) fn shutdown_failure_is_terminal(error: &anyhow::Error) -> bool {
 
 fn operation(id: &str, action: &str, error: impl std::fmt::Display) -> DrasiError {
     DrasiError::operation_failed(
-        "computation",
+        "graph",
         crate::error::OperationSubject::Graph(id.to_owned()),
         action,
         error.to_string(),
@@ -554,9 +554,7 @@ impl GraphHandle {
     }
     pub async fn start(&self) -> Result<StartReport> {
         if *self.entry.cancel.borrow() {
-            return Err(DrasiError::invalid_state(
-                "computation driver has been shut down",
-            ));
+            return Err(DrasiError::invalid_state("graph driver has been shut down"));
         }
         self.deployment().await?;
         let control = self.control();

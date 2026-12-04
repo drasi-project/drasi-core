@@ -23,7 +23,7 @@
 //!
 //! The plan is pure: configuration only, with no I/O, clock or live state.
 
-use crate::config::{Mode, SourceConfig};
+use crate::config::{Mode, SqliteSourceConfig};
 use anyhow::{Context, Result};
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
@@ -35,18 +35,18 @@ use drasi_plugin_sdk::{
 pub(crate) fn configurations(
     mode: Mode,
     request: &UpdateRequest,
-) -> Result<(SourceConfig, SourceConfig)> {
+) -> Result<(SqliteSourceConfig, SqliteSourceConfig)> {
     ensure_same_component(request)?;
     Ok((
-        SourceConfig::from_value(mode, &request.current.configuration)
+        SqliteSourceConfig::from_value(mode, &request.current.configuration)
             .context("current configuration")?,
-        SourceConfig::from_value(mode, &request.proposed.configuration)
+        SqliteSourceConfig::from_value(mode, &request.proposed.configuration)
             .context("proposed configuration")?,
     ))
 }
 
 /// Plans an update from two validated configurations, without side effects.
-pub(crate) fn plan(current: &SourceConfig, proposed: &SourceConfig) -> Assessment {
+pub(crate) fn plan(current: &SqliteSourceConfig, proposed: &SqliteSourceConfig) -> Assessment {
     use UpdateBoundary::{Pause, Stop};
     let (c, p) = (&current.settings, &proposed.settings);
     let journal = current.mode.journal();
@@ -200,10 +200,10 @@ mod tests {
     }
 
     fn assess_change(mode: Mode, field: &str, value: Value) -> Option<UpdateBoundary> {
-        let current = SourceConfig::from_value(mode, &base(mode)).unwrap();
+        let current = SqliteSourceConfig::from_value(mode, &base(mode)).unwrap();
         let mut proposed_value = base(mode);
         proposed_value[field] = value;
-        let proposed = SourceConfig::from_value(mode, &proposed_value)
+        let proposed = SqliteSourceConfig::from_value(mode, &proposed_value)
             .unwrap_or_else(|error| panic!("{mode:?} {field}: {error:#}"));
         boundary(&plan(&current, &proposed))
     }
@@ -256,7 +256,7 @@ mod tests {
                     // Needs a certificate and key, so the proposal is invalid.
                     let mut proposed = base(mode);
                     proposed[*field] = value.clone();
-                    assert!(SourceConfig::from_value(mode, &proposed).is_err());
+                    assert!(SqliteSourceConfig::from_value(mode, &proposed).is_err());
                     continue;
                 }
                 assert_eq!(
@@ -280,11 +280,11 @@ mod tests {
             if *field == "sqlApi" {
                 // sqlApi needs restApi as well: a combined change restarts.
                 let current =
-                    SourceConfig::from_value(Mode::Changes, &base(Mode::Changes)).unwrap();
+                    SqliteSourceConfig::from_value(Mode::Changes, &base(Mode::Changes)).unwrap();
                 let mut proposed = base(Mode::Changes);
                 proposed["sqlApi"] = json!(true);
                 proposed["restApi"] = json!(true);
-                let proposed = SourceConfig::from_value(Mode::Changes, &proposed).unwrap();
+                let proposed = SqliteSourceConfig::from_value(Mode::Changes, &proposed).unwrap();
                 assert_eq!(boundary(&plan(&current, &proposed)), Some(Stop));
                 continue;
             }
@@ -297,8 +297,8 @@ mod tests {
         // Adding or removing authentication restarts.
         let mut unauthenticated = base(Mode::Changes);
         unauthenticated.as_object_mut().unwrap().remove("authToken");
-        let current = SourceConfig::from_value(Mode::Changes, &base(Mode::Changes)).unwrap();
-        let proposed = SourceConfig::from_value(Mode::Changes, &unauthenticated).unwrap();
+        let current = SqliteSourceConfig::from_value(Mode::Changes, &base(Mode::Changes)).unwrap();
+        let proposed = SqliteSourceConfig::from_value(Mode::Changes, &unauthenticated).unwrap();
         assert_eq!(boundary(&plan(&current, &proposed)), Some(Stop));
         let journal: Vec<(&str, Value, Option<UpdateBoundary>)> = vec![
             ("maxTransactionChanges", json!(20_000), Some(Stop)),
@@ -318,7 +318,7 @@ mod tests {
                 "{field} = {value}"
             );
         }
-        let same = SourceConfig::from_value(Mode::Changes, &base(Mode::Changes)).unwrap();
+        let same = SqliteSourceConfig::from_value(Mode::Changes, &base(Mode::Changes)).unwrap();
         assert_eq!(
             boundary(&plan(&same, &same)),
             Some(Pause),
@@ -333,18 +333,18 @@ mod tests {
         let mut value = base(Mode::Changes);
         value["tlsCertificatePem"] = json!(first.certificate);
         value["tlsPrivateKeyPem"] = json!(first.private_key);
-        let current = SourceConfig::from_value(Mode::Changes, &value).unwrap();
+        let current = SqliteSourceConfig::from_value(Mode::Changes, &value).unwrap();
         let mut rotated = value.clone();
         rotated["tlsCertificatePem"] = json!(second.certificate);
         rotated["tlsPrivateKeyPem"] = json!(second.private_key);
-        let proposed = SourceConfig::from_value(Mode::Changes, &rotated).unwrap();
+        let proposed = SqliteSourceConfig::from_value(Mode::Changes, &rotated).unwrap();
         assert_eq!(
             boundary(&plan(&current, &proposed)),
             Some(UpdateBoundary::Stop)
         );
         let mut mutual = value.clone();
         mutual["tlsClientCaPem"] = json!(second.certificate);
-        let proposed = SourceConfig::from_value(Mode::Changes, &mutual).unwrap();
+        let proposed = SqliteSourceConfig::from_value(Mode::Changes, &mutual).unwrap();
         assert_eq!(
             boundary(&plan(&current, &proposed)),
             Some(UpdateBoundary::Stop)
@@ -355,13 +355,13 @@ mod tests {
     fn coordinated_sources_refuse_every_change() {
         let mut value = base(Mode::Replay);
         value["coordinatedSnapshot"] = json!(true);
-        let current = SourceConfig::from_value(Mode::Replay, &value).unwrap();
+        let current = SqliteSourceConfig::from_value(Mode::Replay, &value).unwrap();
         assert_eq!(
             boundary(&plan(&current, &current)),
             Some(UpdateBoundary::Pause)
         );
         value["maxSqlBytes"] = json!(4096);
-        let proposed = SourceConfig::from_value(Mode::Replay, &value).unwrap();
+        let proposed = SqliteSourceConfig::from_value(Mode::Replay, &value).unwrap();
         assert_eq!(boundary(&plan(&current, &proposed)), None);
     }
 }

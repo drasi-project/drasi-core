@@ -38,7 +38,7 @@ mod progress;
 mod worker;
 
 use anyhow::{Context, Result};
-use config::SourceConfig;
+use config::MsSqlSourceConfig;
 use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, ActivationCredentialContext,
@@ -117,7 +117,7 @@ impl MsSqlChangesFactory {
         self.metadata()
             .configuration
             .validate(&request.configuration)?;
-        let config = SourceConfig::from_value(&request.configuration)?;
+        let config = MsSqlSourceConfig::from_value(&request.configuration)?;
         let scope = request
             .scope
             .as_ref()
@@ -210,7 +210,7 @@ impl ActivationCredentialEndpoint for MsSqlChangesFactory {
         &self,
         request: &CreateRequest,
     ) -> Result<ActivationCredentialContext> {
-        let config = SourceConfig::from_value(&request.configuration)?;
+        let config = MsSqlSourceConfig::from_value(&request.configuration)?;
         let context = ActivationCredentialContext {
             hostname: config.settings.host,
             port: config.settings.port,
@@ -231,7 +231,7 @@ impl SourceBootstrapCoordination for MsSqlChangesFactory {
             .validate(&request.configuration)?;
         Ok(Arc::new(coordinator::Coordinator::new(
             request,
-            SourceConfig::from_value(&request.configuration)?,
+            MsSqlSourceConfig::from_value(&request.configuration)?,
             progress,
         )?))
     }

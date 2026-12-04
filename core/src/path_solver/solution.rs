@@ -162,7 +162,7 @@ impl MatchPathSolution {
     }
 
     #[allow(clippy::explicit_counter_loop)]
-    pub fn into_query_variables(
+    pub fn to_query_variables(
         &self,
         match_path: &MatchPath,
         base_variables: &QueryVariables,

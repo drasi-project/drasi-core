@@ -9,9 +9,9 @@ are `"1"` and configuration versions are `1`.
 
 | Implementation | Role | Configuration |
 |---|---|---|
-| `drasi.standard/volatile-counter` | `EnvelopeSource` | `stream` required; `count=10`, `start=0`, `step=1`, `intervalMs=0`, `paused=false` |
+| `drasi.standard/counter` | `EnvelopeSource` | `stream` required; `count=10`, `start=0`, `step=1`, `intervalMs=0`, `paused=false` |
 | `drasi.standard/mock` | `EnvelopeSource` | `stream` required; `dataType={"type":"generic"}` (`counter`, `generic`, `sensorReading` with `sensorCount=5`, `mesh=false`), `intervalMs=5000` |
-| `drasi.standard/middleware` | `Transformer` | Required `stream`, `middleware`, `pipeline`; declared stateless kinds `decoder`, `map`, `parse_json`, `promote`, `relabel` (the schema rejects others at binding) |
+| `drasi.standard/middleware` | `Transformer` | Required `stream`, `middleware`, `pipeline`; declared stateless kinds `decoder`, `map`, `parseJson`, `promote`, `relabel` (the schema rejects others at binding) |
 | `drasi.standard/stateful-middleware` | `Transformer` | The same pipeline configuration and kinds, plus the stateful transformer options `bootstrap`, `volatile`, `publication`, `recovery`, `resetConfiguration`, `outboxCapacity`; maintains the transformed current state |
 | `drasi.standard/view` | `Transformer` | Required `stream`, `middleware`, `pipeline`; same declared kinds and shared pipeline as `middleware`, over complete images (insert-only map rules); maintains projections and recorded output associations as a stateful transformer |
 | `drasi.standard/capture` | `EnvelopeReaction` | `path` required; `append=false` |

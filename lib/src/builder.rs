@@ -101,7 +101,7 @@ use drasi_core::models::SourceMiddlewareConfig;
 /// DrasiLib has no built-in query evaluator: declaring a query
 /// ([`with_query`](Self::with_query)) requires a query factory
 /// ([`with_query_factory`](Self::with_query_factory)), normally the query
-/// plugin's authoring factory loaded through the Host SDK.
+/// plugin's factory loaded through the Host SDK.
 ///
 /// # Example
 ///
@@ -169,7 +169,7 @@ impl DrasiLibBuilder {
 
     /// Sets the query factory that constructs and replaces declared queries.
     ///
-    /// Use the query plugin's authoring factory (for example the Host SDK's
+    /// Use the query plugin's query factory (for example the Host SDK's
     /// `PluginLibrary::query_factory`). The factory must support query
     /// authoring; execution failures never fall back to another
     /// implementation. Without a factory, building an instance with

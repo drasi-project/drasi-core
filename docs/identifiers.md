@@ -28,20 +28,39 @@ drasi.<family>/<name>
   - `test` for fixtures in tests only.
 - `<name>` is lowercase kebab-case. It names what the implementation produces
   or does (`changes`, `transactions`, `snapshot`, `coordinated-bootstrap`,
-  `storedproc`, `indexes`). A role suffix (`-source`, `-bootstrap`, ...) is
-  used only where the family has several implementations of the same transport.
+  `storedproc`, `indexes`, `counter`).
+- A role suffix (`-source`, `-reaction`, `-bootstrap`, ...) is used in two
+  cases only. In the `network` family every kind names its transport and its
+  role (`http-source`, `http-reaction`, `otel-source`, `sse-reaction`), because
+  the family has several transports and one transport can serve several
+  roles. In any other family, a suffix tells apart kinds that would otherwise
+  share a name in different roles (`drasi.standard/mock` and
+  `drasi.standard/mock-bootstrap`). A kind whose name is a role
+  (`drasi.bridge/source`, `drasi.file/secret-store`) takes no further suffix.
+- One plugin output has one name: the kind, its factory, the component type,
+  its modules, its protocol identifiers and its paired bootstrap kind say the
+  same word (`drasi.postgres/changes`, `PostgresChangesFactory`,
+  `PostgresChangesSource`, `drasi.protocol.postgres.coordinated-changes`,
+  `drasi.postgres/coordinated-changes-bootstrap`).
 - The implementation version is the separate `ImplementationIdentity` version
   field, never part of the kind.
 
 Examples: `drasi.postgres/transactions`, `drasi.mssql/coordinated-bootstrap`,
 `drasi.sqlite/snapshot`, `drasi.network/http-source`,
 `drasi.standard/capture`, `drasi.rocksdb/indexes`, `drasi.lib/source-time-merge`,
-`drasi.host/local-child`.
+`drasi.host/local-child`, `drasi.query/indexed`.
+
+A plugin has one kind per output it produces; a host never derives a kind
+from another. The query plugin has one kind, `drasi.query/indexed`: through
+the Host SDK the same factory accepts declared queries (`QueryConfig`) and
+their graph resources, including the result catalog.
 
 A Rust constant holding a kind is named after the kind: the family and name
 in upper snake case (`drasi.postgres/transactions` is `POSTGRES_TRANSACTIONS`,
 `drasi.network/http-source` is `NETWORK_HTTP_SOURCE`,
-`drasi.standard/capture` is `STANDARD_CAPTURE`).
+`drasi.standard/capture` is `STANDARD_CAPTURE`, `drasi.lib/middleware-transformer`
+is `LIB_MIDDLEWARE_TRANSFORMER`). Every built-in kind has one such constant,
+and code uses it instead of repeating the string.
 
 A plugin's factory type is named after the same kind, so the crate, the kind
 and the factory type say one name:
@@ -78,6 +97,12 @@ Examples: `drasi.protocol.postgres.coordinated-transactions`,
 `drasi.protocol.mysql.coordinated-transactions`,
 `drasi.protocol.sqlite.coordinated-snapshot`.
 
+A Rust constant holding a protocol identifier is named `PROTOCOL_` followed
+by the family and name in upper snake case, without a version suffix
+(`drasi.protocol.postgres.coordinated-changes` is
+`PROTOCOL_POSTGRES_COORDINATED_CHANGES`, `drasi.protocol.sqlite.elements.v1`
+is `PROTOCOL_SQLITE_ELEMENTS`).
+
 ## Schema IDs
 
 A `SchemaId` names the shape of records in an envelope. It is version-free
@@ -107,6 +132,8 @@ changes, because changing the string changes stored data or stable hashes:
 | `.v<N>` (current form) | `drasi.query-output.v1`, `drasi.delivery.v1`, `drasi.source-transaction.v1` |
 | `/v<N>` | `drasi.internal.change-envelope/v1`, `drasi.computation.schema/v1`, `drasi.computation.context-root/v1`, `drasi-current-state/v1` |
 | `-v<N>` or a bare number | `drasi-element-msgpack-v2`, `drasi-query-row-bincode1`, `drasi-config-v1` |
+| `computation:<topic>:v<N>` metadata and checkpoint keys (internal keys start with a NUL byte) | `computation:delivery:v1`, `computation:middleware-output:v1`, `\0computation:pending-output:v1`, `\0computation:processing-input:v1:`, `\0computation:scheduled-work:v1`, `\0computation:query-bootstrap-state:v1` |
+| other stored keys and scopes | `computation-reset-v1` (a query's reset marker), `computation-processing-reset-v1` (a stateful transformer's reset marker), `computation-pipe-consumer`, `computation:input-owner:` (a prefix), the index storage scope `computation` |
 
 These are format versions, not code namespaces: the "computation" and "v1"
 in them are part of the stored format and stay when code names change.

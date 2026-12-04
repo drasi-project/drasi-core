@@ -475,7 +475,7 @@ async fn paused_handle_writes_fail_typed_and_resume() {
     let path = directory.path().join("app.db");
     database(&path);
     let id = ComponentId::try_new(SOURCE_ID).expect("id");
-    let config = SourceConfig::from_value(
+    let config = SqliteSourceConfig::from_value(
         Mode::Transactions,
         &json!({"stream": "sqlite/out", "path": path, "tables": ["items"]}),
     )

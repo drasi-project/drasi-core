@@ -24,7 +24,7 @@
 //!   object checks); otherwise unsupported. Switching to or from
 //!   `snapshot` is always unsupported for tracked factories.
 
-use crate::config::{Mode, SourceConfig};
+use crate::config::{Mode, MySqlSourceConfig};
 use anyhow::{Context, Result};
 use drasi_mysql_common::capture::StartFrom;
 use drasi_plugin_sdk::{
@@ -40,12 +40,12 @@ pub(crate) const NO_CHECKPOINT: &str = "mysql:no-committed-cursor";
 pub(crate) fn configurations(
     mode: Mode,
     request: &UpdateRequest,
-) -> Result<(SourceConfig, SourceConfig)> {
+) -> Result<(MySqlSourceConfig, MySqlSourceConfig)> {
     ensure_same_component(request)?;
     Ok((
-        SourceConfig::from_value(mode, &request.current.configuration)
+        MySqlSourceConfig::from_value(mode, &request.current.configuration)
             .context("current configuration")?,
-        SourceConfig::from_value(mode, &request.proposed.configuration)
+        MySqlSourceConfig::from_value(mode, &request.proposed.configuration)
             .context("proposed configuration")?,
     ))
 }
@@ -53,8 +53,8 @@ pub(crate) fn configurations(
 /// Plans an update without side effects. `uncommitted` is true only when the live object has
 /// observed that no cursor has been committed yet.
 pub(crate) fn plan(
-    current: &SourceConfig,
-    proposed: &SourceConfig,
+    current: &MySqlSourceConfig,
+    proposed: &MySqlSourceConfig,
     uncommitted: bool,
 ) -> Assessment {
     use UpdateBoundary::{Pause, Stop};
@@ -196,7 +196,7 @@ mod tests {
     }
 
     fn change(mode: Mode, edits: &[(&str, Value)], uncommitted: bool) -> Option<UpdateBoundary> {
-        let current = SourceConfig::from_value(mode, &base(mode)).unwrap();
+        let current = MySqlSourceConfig::from_value(mode, &base(mode)).unwrap();
         let mut proposed = base(mode);
         for (field, value) in edits {
             if value.is_null() {
@@ -205,7 +205,7 @@ mod tests {
                 proposed[*field] = value.clone();
             }
         }
-        let proposed = SourceConfig::from_value(mode, &proposed).unwrap();
+        let proposed = MySqlSourceConfig::from_value(mode, &proposed).unwrap();
         match plan(&current, &proposed, uncommitted) {
             Assessment::Supported { boundary, data, .. } => {
                 assert_eq!(data, ComponentUpdateData::Preserve);

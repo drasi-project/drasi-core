@@ -436,7 +436,7 @@ async fn fence_and_actual_admission_work_on_multithread_runtime() {
 }
 
 async fn awaitable_admission_after_start() {
-    use drasi_lib::observability::{ExecutionContext, ExecutionScope, TraceContextV1};
+    use drasi_lib::observability::{ExecutionContext, ExecutionScope, TraceContext};
 
     let mut fixture = Fixture::with_capacity(false, 1).await;
     fixture.core.start().await.expect("host start");
@@ -447,7 +447,7 @@ async fn awaitable_admission_after_start() {
         .await
         .expect("session");
     let input = input();
-    let trace = TraceContextV1::new([1; 16], [2; 8], 1, None).expect("trace context");
+    let trace = TraceContext::new([1; 16], [2; 8], 1, None).expect("trace context");
     assert_eq!(
         ExecutionScope::new(ExecutionContext::new(trace.clone()))
             .scope(fixture.admission.admit_wait(&session, 1, &input))

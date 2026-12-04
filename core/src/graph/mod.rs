@@ -69,18 +69,18 @@ pub enum QueryExecutionError {
     Evaluation(#[from] EvaluationError),
     #[error(transparent)]
     Index(#[from] IndexError),
-    #[error("the computation index bundle does not support complete atomic output")]
+    #[error("the index bundle does not support complete atomic output")]
     AtomicOutputUnsupported,
-    #[error("the computation transaction belongs to a different session or resource bundle")]
+    #[error("the graph transaction belongs to a different session or resource bundle")]
     TransactionMismatch,
     /// Recovery, not reset: reconstruct the instance and recover its
     /// interrupted transaction from the last checkpoint (see "Recovery" in
     /// `docs/glossary.md`).
-    #[error("an interrupted or failed computation requires reconstruction and recovery")]
+    #[error("an interrupted or failed graph operation requires reconstruction and recovery")]
     RecoveryRequired,
     #[error("cancel or await the active query operation before resource shutdown")]
     OperationInProgress,
-    #[error("computation failed: {failure}; session rollback also failed: {rollback}")]
+    #[error("graph operation failed: {failure}; session rollback also failed: {rollback}")]
     Rollback {
         #[source]
         failure: Box<QueryExecutionError>,

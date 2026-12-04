@@ -15,7 +15,9 @@ use drasi_plugin_sdk::contracts::{ChangeEnvelope, ComponentId, GraphChangeCodec,
 use drasi_plugin_sdk::types::models::{SourceChange, SourceMiddlewareConfig};
 use drasi_plugin_sdk::{
     config::Schema,
-    transformer::{self, Observations, Phase, StatefulTransformer, TransformerLogic},
+    transformer::{
+        self, Observations, QueryObservationPhase, StatefulTransformer, TransformerLogic,
+    },
     wire::CreateRequest,
     Component, ControlSender, CreatedComponent, Factory, FactoryMetadata, HostProcessingContext,
     ServiceBindings,
@@ -69,7 +71,7 @@ impl TransformerLogic for MiddlewareLogic {
         input: &ChangeEnvelope,
         _scope: Option<ComponentId>,
         _source: Option<ComponentId>,
-        _phase: Phase,
+        _phase: QueryObservationPhase,
     ) -> Result<Vec<SourceChange>> {
         Ok(GraphChangeCodec::decode_changes(input)?)
     }
@@ -78,7 +80,7 @@ impl TransformerLogic for MiddlewareLogic {
         &self,
         _state: &(),
         changes: &mut Vec<SourceChange>,
-        _phase: Phase,
+        _phase: QueryObservationPhase,
         _observations: &Observations,
     ) -> Result<Vec<SourceChange>> {
         let mut output = Vec::new();
@@ -114,7 +116,7 @@ impl TransformerLogic for MiddlewareLogic {
     }
 }
 
-fn configuration_definition() -> Schema {
+fn definition() -> Schema {
     Schema::new(
         Mode::Events
             .options()
@@ -135,11 +137,11 @@ impl Factory for StatefulMiddlewareTransformerFactory {
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        configuration_definition()
+        definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(STANDARD_STATEFUL_MIDDLEWARE, &configuration_definition())
+        FactoryMetadata::transformer(STANDARD_STATEFUL_MIDDLEWARE, &definition())
             .with_capabilities(transformer::capabilities(false))
     }
 

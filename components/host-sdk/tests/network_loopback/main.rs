@@ -68,7 +68,7 @@ fn query_factory() -> Arc<dyn ComponentFactory> {
             )
             .expect("query plugin")
             .query_factory()
-            .expect("query authoring factory")
+            .expect("query factory")
         })
         .clone()
 }
@@ -217,8 +217,8 @@ fn configuration_descriptions_match_the_loaded_network_components() -> Result<()
             }
         }
         if kind == NETWORK_GRPC_REACTION {
-            assert_eq!(schema["properties"]["batchSize"]["minimum"], 1);
-            assert_eq!(schema["properties"]["batchSize"]["maximum"], 65536);
+            assert_eq!(schema["properties"]["maxBatchSize"]["minimum"], 1);
+            assert_eq!(schema["properties"]["maxBatchSize"]["maximum"], 65536);
             assert_ne!(
                 schema["properties"]["batchFlushTimeoutMs"]["deprecated"],
                 true
@@ -227,7 +227,7 @@ fn configuration_descriptions_match_the_loaded_network_components() -> Result<()
             assert!(factory
                 .specification(
                     ComponentId::try_new("28e5dd97-73d7-560f-825e-f9e6ee799a3f")?,
-                    json!({"outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"batchSize":2})
+                    json!({"outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"maxBatchSize":2})
                 )
                 .is_ok());
         }
@@ -317,7 +317,7 @@ async fn next(source: &mut PluginComponentProxy) -> Result<ChangeEnvelope> {
 async fn http_source_order_batch_backpressure_cancel_and_awaited_stop() -> Result<()> {
     let port = free_port();
     let config = json!({"stream":"facilities-db/out","host":"127.0.0.1","port":port,
-        "ingressCapacity":1,"timeoutMs":500,"maxMessageBytes":4096,"maxBatchEvents":4});
+        "ingressCapacity":1,"timeoutMs":500,"maxMessageBytes":4096,"maxBatchSize":4});
     let mut source = component(NETWORK_HTTP_SOURCE, NETWORK_SOURCE_ID, config)?;
     let before = source.configuration()?;
     assert!(

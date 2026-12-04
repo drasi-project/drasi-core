@@ -17,7 +17,7 @@ use drasi_plugin_sdk::{
 use serde_json::{json, Value};
 use std::num::NonZeroUsize;
 
-const CONSUMER_ID: &str = "4c2b9e1a-7d3f-4a5b-8c6d-9e0f1a2b3c4d";
+const DELIVERY_REACTION_ID: &str = "4c2b9e1a-7d3f-4a5b-8c6d-9e0f1a2b3c4d";
 
 /// Echoes the request's identity with 200, like a confirming receiver.
 fn echo(request: &Captured) -> Reply {
@@ -39,9 +39,13 @@ fn mismatch(request: &Captured) -> Reply {
     }
 }
 
-fn consumer(configuration: Value) -> Result<Box<dyn PluginDeliveryReaction>> {
+fn delivery_reaction(configuration: Value) -> Result<Box<dyn PluginDeliveryReaction>> {
     let factory = HttpDeliveryReactionFactory;
-    let request = create_request(&factory, &ComponentId::try_new(CONSUMER_ID)?, configuration);
+    let request = create_request(
+        &factory,
+        &ComponentId::try_new(DELIVERY_REACTION_ID)?,
+        configuration,
+    );
     match factory
         .create(
             &request,
@@ -50,16 +54,18 @@ fn consumer(configuration: Value) -> Result<Box<dyn PluginDeliveryReaction>> {
         )?
         .component
     {
-        Component::DeliveryReaction(consumer) => Ok(consumer),
+        Component::DeliveryReaction(delivery_reaction) => Ok(delivery_reaction),
         _ => anyhow::bail!("factory did not create a delivery reaction"),
     }
 }
 
 async fn started(configuration: Value) -> Result<Box<dyn PluginDeliveryReaction>> {
-    let mut consumer = consumer(configuration)?;
-    consumer.initialize(&contexts::initialize()).await?;
-    consumer.start(&mut contexts::start()).await?;
-    Ok(consumer)
+    let mut delivery_reaction = delivery_reaction(configuration)?;
+    delivery_reaction
+        .initialize(&contexts::initialize())
+        .await?;
+    delivery_reaction.start(&mut contexts::start()).await?;
+    Ok(delivery_reaction)
 }
 
 fn batch(sequence: u64) -> Result<DeliveryBatch> {
@@ -78,7 +84,7 @@ fn batch(sequence: u64) -> Result<DeliveryBatch> {
         DeliveryScope::new(
             "instance".into(),
             "graph".into(),
-            ComponentId::try_new(CONSUMER_ID)?,
+            ComponentId::try_new(DELIVERY_REACTION_ID)?,
         )?,
         input,
         &codec,
@@ -92,10 +98,11 @@ fn url(server: &Server) -> String {
 #[tokio::test(flavor = "current_thread")]
 async fn confirms_each_batch_once_with_its_identity() -> Result<()> {
     let server = Server::start_with(None, Some(echo)).await?;
-    let mut consumer = started(json!({"url": url(&server), "token": "delivery-token"})).await?;
+    let mut delivery_reaction =
+        started(json!({"url": url(&server), "token": "delivery-token"})).await?;
     let batch = batch(5)?;
-    consumer.handle(batch.item(0)?).await?;
-    consumer.handle(batch.item(1)?).await?;
+    delivery_reaction.handle(batch.item(0)?).await?;
+    delivery_reaction.handle(batch.item(1)?).await?;
     let requests = server.state.requests();
     assert_eq!(
         requests.len(),
@@ -118,9 +125,11 @@ async fn confirms_each_batch_once_with_its_identity() -> Result<()> {
     assert_eq!(body["version"], 1);
     assert_eq!(body["port"], "in");
     assert_eq!(body["identity"], serde_json::to_value(identity)?);
-    consumer.stop(&contexts::stop(StopMode::Drain)).await?;
+    delivery_reaction
+        .stop(&contexts::stop(StopMode::Drain))
+        .await?;
     assert!(
-        consumer.handle(batch.item(0)?).await.is_err(),
+        delivery_reaction.handle(batch.item(0)?).await.is_err(),
         "a stopped delivery reaction refuses delivery"
     );
     Ok(())
@@ -134,9 +143,9 @@ fn permanent(error: &anyhow::Error) -> bool {
 #[tokio::test(flavor = "current_thread")]
 async fn a_mismatched_confirmation_is_a_permanent_failure() -> Result<()> {
     let server = Server::start_with(None, Some(mismatch)).await?;
-    let mut consumer = started(json!({"url": url(&server)})).await?;
+    let mut delivery_reaction = started(json!({"url": url(&server)})).await?;
     let batch = batch(1)?;
-    let error = consumer
+    let error = delivery_reaction
         .handle(batch.item(0)?)
         .await
         .err()
@@ -154,7 +163,7 @@ async fn a_mismatched_confirmation_is_a_permanent_failure() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn rejections_and_transport_failures_are_classified() -> Result<()> {
     let server = Server::start().await?;
-    let mut consumer = started(json!({"url": url(&server), "timeoutMs": 1000})).await?;
+    let mut delivery_reaction = started(json!({"url": url(&server), "timeoutMs": 1000})).await?;
     let batch = batch(1)?;
     // The same classification as the HTTP reaction (HSA-3): 409 is transient.
     for (status, retryable) in [
@@ -167,7 +176,7 @@ async fn rejections_and_transport_failures_are_classified() -> Result<()> {
         server
             .state
             .push(Reply::status(status).body("internal\ndetail"));
-        let error = consumer
+        let error = delivery_reaction
             .handle(batch.item(0)?)
             .await
             .err()
@@ -180,7 +189,7 @@ async fn rejections_and_transport_failures_are_classified() -> Result<()> {
     }
     // A 200 without a confirmation body is not a confirmation.
     server.state.push(Reply::status(200));
-    let error = consumer
+    let error = delivery_reaction
         .handle(batch.item(0)?)
         .await
         .err()
@@ -204,10 +213,14 @@ async fn rejections_and_transport_failures_are_classified() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn lifecycle_and_erase() -> Result<()> {
     let server = Server::start_with(None, Some(echo)).await?;
-    let mut consumer = consumer(json!({"url": url(&server)}))?;
-    consumer.initialize(&contexts::initialize()).await?;
-    consumer.stop(&contexts::stop(StopMode::Drain)).await?;
-    let error = consumer
+    let mut delivery_reaction = delivery_reaction(json!({"url": url(&server)}))?;
+    delivery_reaction
+        .initialize(&contexts::initialize())
+        .await?;
+    delivery_reaction
+        .stop(&contexts::stop(StopMode::Drain))
+        .await?;
+    let error = delivery_reaction
         .start(&mut contexts::cancelled_start())
         .await
         .err()
@@ -216,14 +229,19 @@ async fn lifecycle_and_erase() -> Result<()> {
         error.kind(),
         drasi_plugin_sdk::lifecycle::FailureKind::Cancelled
     );
-    consumer.start(&mut contexts::start()).await?;
-    assert!(consumer.start(&mut contexts::start()).await.is_err());
-    consumer.pause(&contexts::pause()).await?;
-    consumer.resume(&contexts::resume()).await?;
-    consumer.handle(batch(1)?.item(0)?).await?;
-    consumer.stop(&contexts::stop(StopMode::Abort)).await?;
+    delivery_reaction.start(&mut contexts::start()).await?;
+    assert!(delivery_reaction
+        .start(&mut contexts::start())
+        .await
+        .is_err());
+    delivery_reaction.pause(&contexts::pause()).await?;
+    delivery_reaction.resume(&contexts::resume()).await?;
+    delivery_reaction.handle(batch(1)?.item(0)?).await?;
+    delivery_reaction
+        .stop(&contexts::stop(StopMode::Abort))
+        .await?;
     for attempt in [1, 2] {
-        consumer
+        delivery_reaction
             .dispose(&contexts::dispose(
                 drasi_plugin_sdk::lifecycle::DisposeReason::Removal,
                 drasi_plugin_sdk::lifecycle::StateIntent::Erase,
@@ -245,13 +263,16 @@ fn configuration_round_trips_and_validates() -> Result<()> {
         json!({"url": "https://127.0.0.1:9/d", "token": "t", "timeoutMs": 5000,
             "connectTimeoutMs": 100, "maxMessageBytes": 1024}),
     ] {
-        let exposed = consumer(configuration.clone())?.configuration()?;
+        let exposed = delivery_reaction(configuration.clone())?.configuration()?;
         assert!(details.equivalent_with_defaults(
             &metadata.configuration,
             &configuration,
             &exposed
         )?);
-        assert_eq!(consumer(exposed.clone())?.configuration()?, exposed);
+        assert_eq!(
+            delivery_reaction(exposed.clone())?.configuration()?,
+            exposed
+        );
     }
     for invalid in [
         json!({}),
@@ -261,7 +282,7 @@ fn configuration_round_trips_and_validates() -> Result<()> {
         json!({"url": "http://x/d", "tlsCaPem": "nope"}),
         json!({"url": "http://x/d", "extra": 1}),
     ] {
-        assert!(consumer(invalid.clone()).is_err(), "{invalid}");
+        assert!(delivery_reaction(invalid.clone()).is_err(), "{invalid}");
     }
     let config = HttpDeliveryConfig::parse(json!({"url": "http://x/d", "token": "hidden-token"}))?;
     assert!(!format!("{config:?}").contains("hidden-token"));
@@ -270,7 +291,7 @@ fn configuration_round_trips_and_validates() -> Result<()> {
 
 #[test]
 fn assessment_matrix() -> Result<()> {
-    let id = ComponentId::try_new(CONSUMER_ID)?;
+    let id = ComponentId::try_new(DELIVERY_REACTION_ID)?;
     let current = json!({"url": "http://127.0.0.1:9/d"});
     let boundary = |proposed: Value| {
         HttpDeliveryReactionFactory
@@ -315,14 +336,14 @@ async fn in_place_update_changes_the_token_at_pause() -> Result<()> {
     let server = Server::start_with(None, Some(echo)).await?;
     let current = json!({"url": url(&server)});
     let proposed = json!({"url": url(&server), "token": "rotated"});
-    let mut consumer = started(current.clone()).await?;
+    let mut delivery_reaction = started(current.clone()).await?;
     let request = update_request(
         &HttpDeliveryReactionFactory,
-        &ComponentId::try_new(CONSUMER_ID)?,
+        &ComponentId::try_new(DELIVERY_REACTION_ID)?,
         current,
         proposed,
     );
-    let assessment = consumer
+    let assessment = delivery_reaction
         .management()
         .context("management")?
         .assess(&request)?;
@@ -332,20 +353,20 @@ async fn in_place_update_changes_the_token_at_pause() -> Result<()> {
         plan: assessment.plan().context("plan")?,
         fingerprint: None,
     };
-    consumer.pause(&contexts::pause()).await?;
-    consumer
+    delivery_reaction.pause(&contexts::pause()).await?;
+    delivery_reaction
         .management()
         .context("management")?
         .apply(&contexts::apply(UpdateBoundary::Pause), &update)
         .await
         .map_err(|error| anyhow::anyhow!("{error}"))?;
-    consumer.resume(&contexts::resume()).await?;
-    consumer.handle(batch(2)?.item(0)?).await?;
+    delivery_reaction.resume(&contexts::resume()).await?;
+    delivery_reaction.handle(batch(2)?.item(0)?).await?;
     assert_eq!(
         server.state.requests()[0].header("authorization"),
         Some("Bearer rotated")
     );
-    assert_eq!(consumer.configuration()?["token"], "rotated");
+    assert_eq!(delivery_reaction.configuration()?["token"], "rotated");
     Ok(())
 }
 

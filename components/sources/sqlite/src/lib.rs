@@ -41,7 +41,7 @@ mod management;
 mod rest;
 
 use anyhow::{Context, Result};
-use config::{Mode, SourceConfig};
+use config::{Mode, SqliteSourceConfig};
 use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
@@ -163,7 +163,7 @@ pub fn describe(
 /// paired providers must use. Coordination is then required: the source
 /// admits no live write before its coordinated snapshot.
 pub fn describe_configuration(
-    config: &SourceConfig,
+    config: &SqliteSourceConfig,
     descriptor: &drasi_plugin_sdk::contracts::ComponentDescriptor,
 ) -> Result<drasi_plugin_sdk::contracts::ComponentDescription> {
     let keys: Vec<drasi_sqlite_common::TableKey> = config.settings.table_keys.clone();
@@ -182,7 +182,7 @@ pub fn describe_configuration(
 }
 
 /// Parses and validates a `mode` request. No I/O.
-fn parse(mode: Mode, request: &CreateRequest) -> Result<SourceConfig> {
+fn parse(mode: Mode, request: &CreateRequest) -> Result<SqliteSourceConfig> {
     let mut configuration = request.configuration.clone();
     // `path: null` is the in-memory form; check it with its own rule
     // rather than as a type error.
@@ -195,7 +195,7 @@ fn parse(mode: Mode, request: &CreateRequest) -> Result<SourceConfig> {
     config::definition(mode)
         .details()
         .validate(&configuration)?;
-    SourceConfig::from_value(mode, &configuration)
+    SqliteSourceConfig::from_value(mode, &configuration)
 }
 
 fn graph(request: &CreateRequest) -> Result<&str> {

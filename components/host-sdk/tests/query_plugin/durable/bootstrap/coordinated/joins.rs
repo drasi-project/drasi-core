@@ -88,15 +88,16 @@ async fn component_rows(component: &dyn Component) -> Result<Vec<serde_json::Val
 async fn joins_rows() -> Result<()> {
     for language in ["cypher", "gql"] {
         let joins = join_settings();
-        let mut query = plugin_factory("drasi.query/indexed")?.create_component_with_processing(
-            ComponentId::try_new("62180e0c-6690-5dff-9c21-c145e9a23680")?,
-            json!({
-                "query": JOIN_QUERY, "language": language,
-                "volatile": true, "joins": joins,
-            }),
-            scope(1),
-            Arc::new(InMemoryIndexProvider),
-        )?;
+        let mut query = plugin_factory(drasi_transformer_query::QUERY_INDEXED)?
+            .create_component_with_processing(
+                ComponentId::try_new("62180e0c-6690-5dff-9c21-c145e9a23680")?,
+                json!({
+                    "query": JOIN_QUERY, "language": language,
+                    "volatile": true, "joins": joins,
+                }),
+                scope(1),
+                Arc::new(InMemoryIndexProvider),
+            )?;
         query.initialize(&crate::hooks::initialize_ctx()).await?;
         query.start(&crate::hooks::start_ctx()).await?;
         for (index, (change, expected)) in [
@@ -409,7 +410,7 @@ async fn synthetic_join_auto_reset_takes_a_new_coordinated_snapshot() -> Result<
     .await?
 }
 
-fn file_bootstrap(database: &Path, generation: u64) -> Result<Arc<PluginBootstrapProxy>> {
+fn sqlite_snapshot(database: &Path, generation: u64) -> Result<Arc<PluginBootstrapProxy>> {
     let plugin = plugins::load(sqlite::bootstrap_library())?;
     let factory = plugin
         .bootstrap_factories()
@@ -432,14 +433,15 @@ async fn synthetic_join_file_provider_uses_the_same_core_builder() -> Result<()>
     let directory = tempfile::tempdir()?;
     let database = directory.path().join("source.sqlite");
     create_database(&database)?;
-    let mut query = plugin_factory("drasi.query/indexed")?.create_component_with_processing(
-        component_id()?,
-        json!({"query":JOIN_QUERY, "volatile":true, "bootstrap":true, "joins":join_settings()}),
-        scope(1),
-        Arc::new(InMemoryIndexProvider),
-    )?;
+    let mut query = plugin_factory(drasi_transformer_query::QUERY_INDEXED)?
+        .create_component_with_processing(
+            component_id()?,
+            json!({"query":JOIN_QUERY, "volatile":true, "bootstrap":true, "joins":join_settings()}),
+            scope(1),
+            Arc::new(InMemoryIndexProvider),
+        )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(file_bootstrap(
+    query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(sqlite_snapshot(
         &database, 1,
     )?)))?;
     query.start(&crate::hooks::start_ctx()).await?;
@@ -457,7 +459,7 @@ async fn synthetic_join_changed_settings_auto_reset_rebuilds_from_file() -> Resu
     let database = directory.path().join("source.sqlite");
     let indexes = directory.path().join("indexes");
     create_database(&database)?;
-    let factory = plugin_factory("drasi.query/indexed")?;
+    let factory = plugin_factory(drasi_transformer_query::QUERY_INDEXED)?;
     let mut original = factory.create_component_with_processing(
         component_id()?,
         json!({"query":JOIN_QUERY, "bootstrap":true, "joins":join_settings()}),
@@ -465,7 +467,7 @@ async fn synthetic_join_changed_settings_auto_reset_rebuilds_from_file() -> Resu
         provider(&indexes)?,
     )?;
     original.initialize(&crate::hooks::initialize_ctx()).await?;
-    original.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(file_bootstrap(
+    original.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(sqlite_snapshot(
         &database, 1,
     )?)))?;
     original.start(&crate::hooks::start_ctx()).await?;
@@ -489,7 +491,7 @@ async fn synthetic_join_changed_settings_auto_reset_rebuilds_from_file() -> Resu
         provider(&indexes)?,
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(file_bootstrap(
+    query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(sqlite_snapshot(
         &database, 2,
     )?)))?;
     query.start(&crate::hooks::start_ctx()).await?;
@@ -522,7 +524,7 @@ async fn synthetic_join_changed_settings_auto_reset_rebuilds_from_file() -> Resu
 fn synthetic_join_validation_rejects_invalid_settings_at_construction() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let indexes = directory.path().join("unopened-indexes");
-    let indexed = plugin_factory("drasi.query/indexed")?;
+    let indexed = plugin_factory(drasi_transformer_query::QUERY_INDEXED)?;
     assert_eq!(
         indexed.metadata().configuration.fields["joins"].value_type,
         drasi_plugin_sdk::config::ValueType::Array
@@ -570,7 +572,7 @@ fn synthetic_join_validation_rejects_invalid_settings_at_construction() -> Resul
 #[tokio::test(flavor = "current_thread")]
 async fn synthetic_join_empty_and_omitted_settings_share_retained_identity() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let factory = plugin_factory("drasi.query/indexed")?;
+    let factory = plugin_factory(drasi_transformer_query::QUERY_INDEXED)?;
     let mut configuration = json!({"query":"MATCH (n:Item) RETURN n.value AS value"});
     let mut query = factory.create_component_with_processing(
         component_id()?,

@@ -16,7 +16,7 @@ use drasi_plugin_sdk::contracts::{
 };
 use drasi_plugin_sdk::types::models::SourceChange;
 use drasi_plugin_sdk::{
-    transformer::{self, HostState, Observations, Phase, TransformerLogic},
+    transformer::{self, HostState, Observations, QueryObservationPhase, TransformerLogic},
     update_planning::{ensure_same_component, inputs_changed},
     wire::ApplyUpdateRequest,
     wire::CreateRequest,
@@ -125,7 +125,7 @@ impl TransformerLogic for GeometryLogic {
         input: &ChangeEnvelope,
         _scope: Option<ComponentId>,
         _source: Option<ComponentId>,
-        _phase: Phase,
+        _phase: QueryObservationPhase,
     ) -> Result<Vec<SourceChange>> {
         Ok(GraphChangeCodec::decode_changes(input)?)
     }
@@ -134,7 +134,7 @@ impl TransformerLogic for GeometryLogic {
         &self,
         state: &Mutex<State>,
         changes: &mut Vec<SourceChange>,
-        _phase: Phase,
+        _phase: QueryObservationPhase,
         _observations: &Observations,
     ) -> Result<Vec<SourceChange>> {
         let engine = self.engine()?;

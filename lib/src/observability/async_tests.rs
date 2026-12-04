@@ -121,7 +121,7 @@ fn input(sequence: u64) -> InputEnvelope {
         .unwrap(),
     )
     .with_execution_context(ExecutionContext::new(
-        TraceContextV1::new([1; 16], [1; 8], 1, None).unwrap(),
+        TraceContext::new([1; 16], [1; 8], 1, None).unwrap(),
     ))
 }
 
@@ -303,7 +303,7 @@ async fn query_bootstrap_detail_and_unsampled_phase_filters_match_reference_poli
             if bootstrap {
                 request.phase = QueryObservationPhase::Bootstrap;
             } else {
-                request.parent = Some(TraceContextV1::new([2; 16], [2; 8], 0, None).unwrap());
+                request.parent = Some(TraceContext::new([2; 16], [2; 8], 0, None).unwrap());
             }
             let transaction = binding.begin_query_observation(&request).unwrap().unwrap();
             transaction
@@ -371,7 +371,7 @@ async fn query_bootstrap_inputs_follow_retained_root_after_transaction_returns()
         let binding = query_binding();
         let mut request = query_request(QueryObservationKind::Transaction);
         request.phase = QueryObservationPhase::Bootstrap;
-        request.parent = Some(TraceContextV1::new([3; 16], [3; 8], 1, None).unwrap());
+        request.parent = Some(TraceContext::new([3; 16], [3; 8], 1, None).unwrap());
         let mut transaction = binding.begin_query_observation(&request).unwrap().unwrap();
         let mut root = None;
         transaction
@@ -589,7 +589,7 @@ async fn query_phase_detail_does_not_create_detached_root_traces() {
 async fn query_phase_detail_preserves_unsampled_parent_decisions() {
     let spans = record(async {
         let owner = ComponentObservations::current_or_disabled();
-        let parent = ExecutionContext::new(TraceContextV1::new([1; 16], [1; 8], 0, None).unwrap());
+        let parent = ExecutionContext::new(TraceContext::new([1; 16], [1; 8], 0, None).unwrap());
         let observation = owner
             .begin(ObservedOperation::Transform, &parent, Default::default())
             .unwrap();
@@ -749,7 +749,7 @@ async fn worker_handling_keeps_parentage_and_batch_links_without_metrics_or_star
     let spans = record(async {
         let worker = WorkerTelemetry::capture();
         let one = input(1).execution_context;
-        let two = ExecutionContext::new(TraceContextV1::new([2; 16], [2; 8], 1, None).unwrap());
+        let two = ExecutionContext::new(TraceContext::new([2; 16], [2; 8], 1, None).unwrap());
         worker
             .reaction(&one, 1)
             .unwrap()
@@ -935,7 +935,7 @@ async fn service_work_is_bounded_and_idle_waiting_has_no_processing_span() {
         let worker = WorkerTelemetry::capture();
         for id in 1..=2 {
             let context =
-                ExecutionContext::new(TraceContextV1::new([id; 16], [id; 8], 1, None).unwrap());
+                ExecutionContext::new(TraceContext::new([id; 16], [id; 8], 1, None).unwrap());
             worker
                 .service_work(&context)
                 .unwrap()

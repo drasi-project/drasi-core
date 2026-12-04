@@ -378,7 +378,7 @@ impl ResultSequenceCounter for GarnetResultIndex {
         Ok(())
     }
 
-    async fn get_sequence(&self) -> Result<ResultSequence, IndexError> {
+    async fn sequence(&self) -> Result<ResultSequence, IndexError> {
         let seq_key = format!("metadata:{{{}}}:sequence", self.storage_key);
         let scid_key = format!("metadata:{{{}}}:source_change_id", self.storage_key);
 

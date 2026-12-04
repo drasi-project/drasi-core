@@ -85,7 +85,7 @@ impl StateProjector for Mapping {
     }
 }
 
-pub(super) struct Middleware {
+pub(super) struct MiddlewareTransformer {
     descriptor: ComponentDescriptor,
     configuration: Configuration,
     mapping: Arc<Mapping>,
@@ -97,7 +97,7 @@ pub(super) struct Middleware {
     failed: Arc<AtomicBool>,
 }
 
-impl Middleware {
+impl MiddlewareTransformer {
     pub(crate) fn new(
         descriptor: ComponentDescriptor,
         value: serde_json::Value,
@@ -160,7 +160,7 @@ impl Middleware {
 }
 
 #[async_trait]
-impl PluginComponent for Middleware {
+impl PluginComponent for MiddlewareTransformer {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -200,7 +200,7 @@ impl PluginComponent for Middleware {
 }
 
 #[async_trait]
-impl PluginInputBindings for Middleware {
+impl PluginInputBindings for MiddlewareTransformer {
     async fn bind_inputs(&mut self, bindings: &[InputBinding]) -> Result<()> {
         self.single_input = match bindings {
             [binding] if binding.input_port.as_str() == "in" => Some(binding.clone()),
@@ -211,7 +211,7 @@ impl PluginInputBindings for Middleware {
 }
 
 #[async_trait]
-impl PluginTransformer for Middleware {
+impl PluginTransformer for MiddlewareTransformer {
     async fn delivery_completed(&mut self, _outputs: &[OutputEnvelope]) -> Result<()> {
         self.check_running()
     }

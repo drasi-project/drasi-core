@@ -76,7 +76,7 @@ fn partition(graph_id: &str) -> Result<StorageScope, IndexError> {
         {
             return Err(IndexError::other(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                "computation scope identifiers must be nonempty without whitespace or controls",
+                "index storage scope identifiers must be nonempty without whitespace or controls",
             )));
         }
     }

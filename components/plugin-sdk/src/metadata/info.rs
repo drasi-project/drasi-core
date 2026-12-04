@@ -131,8 +131,8 @@ impl BuildInfo {
         Self {
             sdk_version: env!("CARGO_PKG_VERSION").into(),
             core_version: Some(drasi_core_types::VERSION.into()),
-            git_commit: env!("DRASI_COMPUTATION_GIT_COMMIT").into(),
-            build_timestamp: env!("DRASI_COMPUTATION_BUILD_TIMESTAMP").into(),
+            git_commit: env!("DRASI_PLUGIN_GIT_COMMIT").into(),
+            build_timestamp: env!("DRASI_PLUGIN_BUILD_TIMESTAMP").into(),
         }
     }
     /// Sets the source commit.

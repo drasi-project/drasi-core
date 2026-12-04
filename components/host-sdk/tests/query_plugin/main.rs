@@ -90,7 +90,10 @@ async fn run_query() -> Result<()> {
     let factory = plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_transformer_query::QUERY_INDEXED
+        })
         .context("query factory missing from loaded plugin")?;
     let configuration = json!({
         "query": "MATCH (n:Item) RETURN n.value AS value",
@@ -172,7 +175,10 @@ async fn separately_loaded_query_supports_gql() -> Result<()> {
     let factory = plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_transformer_query::QUERY_INDEXED
+        })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
     let provider = Arc::new(RocksDbGraphIndexProvider::new(
@@ -230,7 +236,10 @@ async fn separately_loaded_query_reuses_host_indexes_after_recreation() -> Resul
     let factory = plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_transformer_query::QUERY_INDEXED
+        })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
     let provider = Arc::new(RocksDbGraphIndexProvider::new(
@@ -318,7 +327,10 @@ async fn separately_loaded_aggregate_reuses_host_result_index() -> Result<()> {
     let factory = plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_transformer_query::QUERY_INDEXED
+        })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
     let provider = Arc::new(RocksDbGraphIndexProvider::new(
@@ -391,7 +403,10 @@ async fn separately_loaded_grouped_query_reuses_host_result_index() -> Result<()
     let factory = plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_transformer_query::QUERY_INDEXED
+        })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
     let provider = Arc::new(RocksDbGraphIndexProvider::new(
@@ -465,7 +480,10 @@ async fn separately_loaded_min_query_reuses_sorted_index() -> Result<()> {
     let factory = plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_transformer_query::QUERY_INDEXED
+        })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
     let provider = Arc::new(RocksDbGraphIndexProvider::new(
@@ -546,7 +564,10 @@ async fn separately_loaded_indexed_query_matches_relationships() -> Result<()> {
     let factory = plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_transformer_query::QUERY_INDEXED
+        })
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
     let provider = Arc::new(RocksDbGraphIndexProvider::new(
@@ -745,7 +766,10 @@ async fn graph_query(
     let factory = plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_transformer_query::QUERY_INDEXED
+        })
         .context("missing query factory")?
         .clone();
     let source = ComponentId::try_new("6bd7483a-29cf-5f73-8a11-3f5b33affcdb")?;

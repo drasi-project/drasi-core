@@ -53,7 +53,7 @@ pub(crate) enum ResolvedAuth {
         username: String,
         password: String,
     },
-    OAuth2 {
+    Oauth2 {
         token_provider: Arc<Oauth2TokenProvider>,
     },
 }
@@ -288,7 +288,7 @@ fn resolve_auth_inner(
             );
             provider.response_limit = response_limit;
             provider.timeout = Some(timeout);
-            ResolvedAuth::OAuth2 {
+            ResolvedAuth::Oauth2 {
                 token_provider: Arc::new(provider),
             }
         }
@@ -315,7 +315,7 @@ pub(crate) async fn apply_auth(
         ResolvedAuth::Basic { username, password } => {
             Ok(builder.basic_auth(username, Some(password)))
         }
-        ResolvedAuth::OAuth2 { token_provider } => {
+        ResolvedAuth::Oauth2 { token_provider } => {
             let token = token_provider
                 .token()
                 .await

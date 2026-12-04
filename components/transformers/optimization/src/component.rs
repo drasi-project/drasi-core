@@ -83,7 +83,7 @@ fn record(element: &Element) -> Record {
     }
 }
 
-pub(crate) struct Optimization {
+pub(crate) struct OptimizationTransformer {
     descriptor: ComponentDescriptor,
     config: Arc<OptimizationConfig>,
     identity: GraphProducerIdentity,
@@ -120,7 +120,7 @@ pub(crate) struct Optimization {
     emitted: EmittedRows,
 }
 
-impl Optimization {
+impl OptimizationTransformer {
     pub(crate) fn new(
         descriptor: ComponentDescriptor,
         config: OptimizationConfig,
@@ -379,7 +379,7 @@ impl Optimization {
 }
 
 #[async_trait]
-impl PluginComponent for Optimization {
+impl PluginComponent for OptimizationTransformer {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -493,7 +493,7 @@ impl PluginComponent for Optimization {
 }
 
 #[async_trait]
-impl PluginManagement for Optimization {
+impl PluginManagement for OptimizationTransformer {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         assess(request)
     }
@@ -546,7 +546,7 @@ impl PluginManagement for Optimization {
 }
 
 #[async_trait]
-impl PluginTransformer for Optimization {
+impl PluginTransformer for OptimizationTransformer {
     /// Records the input; solving happens on a later wakeup, so nothing is
     /// emitted here.
     async fn transform(&mut self, input: InputEnvelope) -> Result<Vec<OutputEnvelope>> {

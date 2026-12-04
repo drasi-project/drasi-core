@@ -138,7 +138,10 @@ fn create_with_text(
     let factory = plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_transformer_query::QUERY_INDEXED
+        })
         .context("indexed query factory was not exported")?;
     execution.in_scope(|| {
         factory.create_component_with_processing(
@@ -323,7 +326,10 @@ async fn bootstrap_metrics(instance: &str) -> Result<()> {
     let factory = plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_transformer_query::QUERY_INDEXED
+        })
         .context("indexed query factory")?;
     let mut query = execution.in_scope(|| factory.create_component_with_processing(
         ComponentId::try_new(QUERY_ID)?,
@@ -564,7 +570,10 @@ async fn non_atomic_evaluation_and_publication_keep_one_input_and_result_count()
     let factory = plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_transformer_query::QUERY_INDEXED
+        })
         .context("indexed query factory")?;
     let mut query = execution.in_scope(|| factory.create_component_with_processing_resource(
         ComponentId::try_new(QUERY_ID)?,
@@ -674,13 +683,15 @@ async fn query_processes_sequential_inputs(instance: &str) -> Result<()> {
     const NAME: &str = "sequential";
     let metrics = RecordingMetrics::default();
     let plugin = plugin()?;
-    let loaded = plugin
+    let loaded: Arc<dyn ComponentFactory> = plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_transformer_query::QUERY_INDEXED
+        })
         .cloned()
-        .context("indexed query factory")?
-        .query_authoring_factory()?;
+        .context("indexed query factory")?;
     let (sender, receiver) = tokio::sync::mpsc::channel(8);
     let source_factory = Arc::new(ChannelSourceFactory {
         descriptor: FactoryDescriptor {
@@ -817,10 +828,10 @@ mod traces {
                 ).build()?;
             let execution = binding(&graph, "bootstrap-traces")?
                 .with_adapter(Some(Arc::new(OpenTelemetryContextAdapter)))
-                .with_context(ExecutionContext::new(TraceContextV1::new([41; 16], [42; 8], 1, None)?));
+                .with_context(ExecutionContext::new(TraceContext::new([41; 16], [42; 8], 1, None)?));
             let plugin = plugin()?;
             let factory = plugin.factories().iter()
-                .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+                .find(|factory| factory.metadata().implementation.name.as_ref() == drasi_transformer_query::QUERY_INDEXED)
                 .context("indexed query factory")?;
             let mut query = execution.in_scope(|| factory.create_component_with_processing(
                 ComponentId::try_new(QUERY_ID)?,
@@ -942,7 +953,7 @@ mod traces {
                 .iter()
                 .find(|factory| {
                     factory.metadata().implementation.name.as_ref()
-                        == "drasi.query/indexed"
+                        == drasi_transformer_query::QUERY_INDEXED
                 })
                 .context("indexed query factory")?
                 .clone();
@@ -1124,7 +1135,7 @@ mod traces {
             )?;
             query.initialize(&hooks::initialize_ctx()).await?;
             query.start(&hooks::start_ctx()).await?;
-            let parent = TraceContextV1::new([1; 16], [2; 8], u8::from(sampled), None)?;
+            let parent = TraceContext::new([1; 16], [2; 8], u8::from(sampled), None)?;
             let input = input(1, &["Item"], 1)?
                 .with_execution_context(ExecutionContext::new(parent.clone()));
             let output = execution

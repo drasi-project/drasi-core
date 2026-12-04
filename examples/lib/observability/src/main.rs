@@ -75,7 +75,7 @@ fn resource(name: &str) -> Result<ResourceId> {
     Ok(ResourceId::try_new(name)?)
 }
 
-/// The `QueryConfig` authoring factory of the continuous query plugin.
+/// The query plugin's query factory.
 fn query_factory() -> Result<Arc<dyn ComponentFactory>> {
     PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?.query_factory()
 }

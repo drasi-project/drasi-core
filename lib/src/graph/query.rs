@@ -304,7 +304,7 @@ pub(super) fn language(value: Option<&serde_json::Value>) -> anyhow::Result<Grap
     {
         "cypher" => Ok(GraphQueryLanguage::Cypher),
         "gql" => Ok(GraphQueryLanguage::Gql),
-        _ => anyhow::bail!("unsupported computation query language"),
+        _ => anyhow::bail!("unsupported query language"),
     }
 }
 

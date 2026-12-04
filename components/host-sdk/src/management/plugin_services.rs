@@ -115,7 +115,7 @@ impl drasi_core::graph::IndexProvider for DeliveryReactionProvider {
             return Err(drasi_core::interface::IndexError::other(
                 std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
-                    "consumer indexes belong to another graph",
+                    "delivery reaction indexes belong to another graph",
                 ),
             ));
         }

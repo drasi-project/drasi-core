@@ -636,17 +636,17 @@ impl EnvelopeReaction for QueryResultsOutlet {
 pub struct QueryResultsOutletFactory {
     descriptor: FactoryDescriptor,
 }
+/// The kind of a query's own results outlet.
+pub(in crate::graph) const LIB_QUERY_RESULTS_OUTLET: &str = "drasi.lib/query-results-outlet";
+
 impl Default for QueryResultsOutletFactory {
     // INVARIANT: a constant implementation identity is valid.
     #[allow(clippy::expect_used)]
     fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new(
-                    "drasi.lib/query-results-outlet",
-                    "1",
-                )
-                .expect("implementation"),
+                implementation: ImplementationIdentity::try_new(LIB_QUERY_RESULTS_OUTLET, "1")
+                    .expect("implementation"),
                 role: ComponentRole::Reaction,
                 configuration_version: 1,
                 configuration: ConfigurationSchema::default(),

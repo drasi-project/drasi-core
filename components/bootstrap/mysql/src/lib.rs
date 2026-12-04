@@ -35,7 +35,7 @@ mod tests;
 
 use anyhow::Result;
 use async_trait::async_trait;
-use config::BootstrapConfig;
+use config::MySqlBootstrapConfig;
 use drasi_mysql_common::capture::coordination;
 use drasi_plugin_sdk::contracts::{
     BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark, ComponentId,
@@ -61,7 +61,7 @@ pub const MYSQL_SNAPSHOT: &str = "drasi.mysql/snapshot";
 pub fn coordinated_factory() -> PairedBootstrapFactory {
     PairedBootstrapFactory::new(
         MYSQL_COORDINATED_BOOTSTRAP,
-        coordination::protocol(coordination::TRANSACTIONS),
+        coordination::protocol(coordination::PROTOCOL_MYSQL_COORDINATED_TRANSACTIONS),
     )
 }
 
@@ -93,7 +93,7 @@ impl BootstrapFactory for MySqlSnapshotFactory {
     }
     fn describe(&self, configuration: &serde_json::Value) -> Result<BootstrapOutputDescription> {
         self.metadata().configuration.validate(configuration)?;
-        BootstrapConfig::from_value(configuration)?;
+        MySqlBootstrapConfig::from_value(configuration)?;
         Ok(BootstrapOutputDescription {
             completion: BootstrapCompletionKind::Durable,
             pairing: None,
@@ -114,7 +114,7 @@ impl BootstrapFactory for MySqlSnapshotFactory {
             progress.is_none(),
             "standalone MySQL snapshot has no recovery owner"
         );
-        let config = BootstrapConfig::from_value(&request.configuration)?;
+        let config = MySqlBootstrapConfig::from_value(&request.configuration)?;
         let served = session.served()?;
         let settings = config.engine_config(&served.source)?;
         Ok(PluginBootstrapProvider::Durable(Arc::new(

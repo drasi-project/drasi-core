@@ -166,11 +166,11 @@ fn implementation_identity_is_owned_by_the_component_generation() {
 #[test]
 fn operation_span_replacement_preserves_the_original_timing_lease() {
     use crate::observability::{
-        HandledBranchTracker, TraceContextAdapter, TraceContextGuard, TraceContextV1,
+        HandledBranchTracker, TraceContext, TraceContextAdapter, TraceContextGuard,
     };
 
     fn context(id: u8) -> ExecutionContext {
-        ExecutionContext::new(TraceContextV1::new([id; 16], [id; 8], 0, None).unwrap())
+        ExecutionContext::new(TraceContext::new([id; 16], [id; 8], 0, None).unwrap())
     }
 
     #[derive(Debug)]
@@ -190,7 +190,7 @@ fn operation_span_replacement_preserves_the_original_timing_lease() {
         fn set_parent(&self, _: &Span, _: &ExecutionContext) -> super::super::Result<()> {
             Ok(())
         }
-        fn add_link(&self, _: &Span, _: &TraceContextV1) -> super::super::Result<()> {
+        fn add_link(&self, _: &Span, _: &TraceContext) -> super::super::Result<()> {
             Ok(())
         }
     }

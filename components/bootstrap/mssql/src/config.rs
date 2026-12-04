@@ -15,7 +15,7 @@ pub const MAX_STOP_TIMEOUT_MS: u64 = 3_600_000;
 /// beside the same flat settings the source accepts. The served
 /// source and stream come from the graph relation. Only `password` is secret.
 #[derive(Clone, Debug)]
-pub struct Configuration {
+pub struct MsSqlBootstrapConfig {
     /// Upper bound on the tables read; each query's labels narrow it further. Empty reads every
     /// configured table.
     pub labels: Vec<String>,
@@ -25,7 +25,7 @@ pub struct Configuration {
     pub settings: CdcSettings,
 }
 
-impl Configuration {
+impl MsSqlBootstrapConfig {
     /// Parses and validates a configuration object.
     ///
     /// # Errors

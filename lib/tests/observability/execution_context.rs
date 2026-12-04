@@ -11,7 +11,7 @@ use drasi_lib::{
     graph::*,
     observability::{
         ComponentLogKey, ComponentLogRuntime, ExecutionScope, LogPolicy, TelemetryOptions,
-        TelemetryProfile, TelemetrySettings, TraceContextV1,
+        TelemetryProfile, TelemetrySettings, TraceContext,
     },
 };
 use graph_support::*;
@@ -35,7 +35,7 @@ fn name(value: &str) -> drasi_lib::ComponentName {
 
 fn context(id: u8, sampled: bool) -> ExecutionContext {
     ExecutionContext::new(
-        TraceContextV1::new(
+        TraceContext::new(
             [id; 16],
             [id; 8],
             u8::from(sampled),
@@ -90,7 +90,7 @@ fn trace_context_changes_neither_event_bytes_nor_receipt_digests() {
         context(1, true),
         context(2, false),
         ExecutionContext::new(
-            TraceContextV1::new([1; 16], [3; 8], 0x80, Some("other=value".into())).unwrap(),
+            TraceContext::new([1; 16], [3; 8], 0x80, Some("other=value".into())).unwrap(),
         ),
     ] {
         let input = InputEnvelope::new(port("in"), envelope.clone())

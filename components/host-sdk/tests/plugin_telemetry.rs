@@ -72,7 +72,7 @@ async fn real_library_spans_preserve_context_and_share_host_processing() -> anyh
         expected_parent.trace_id()
     );
     let recorded = observations()?;
-    let original: TraceContextV1 = serde_json::from_value(recorded[0]["context"].clone())?;
+    let original: TraceContext = serde_json::from_value(recorded[0]["context"].clone())?;
     assert_eq!(
         observed.span_context.span_id().to_bytes(),
         original.span_id()
@@ -100,7 +100,7 @@ async fn real_library_spans_preserve_context_and_share_host_processing() -> anyh
                 && value.value.as_str() == "plugin-spans")
     );
     assert!(!observed.events.events.is_empty());
-    let unsampled = ExecutionContext::new(TraceContextV1::new([8; 16], [9; 8], 0, None)?);
+    let unsampled = ExecutionContext::new(TraceContext::new([8; 16], [9; 8], 0, None)?);
     run(&mut component, unsampled).await?;
     collector.flush(Duration::from_secs(2)).await?;
     provider.force_flush()?;
@@ -223,7 +223,7 @@ async fn real_library_span_overflow_never_drops_metrics_logs_or_propagated_conte
     assert_eq!(processor.roots.load(std::sync::atomic::Ordering::SeqCst), 8);
     let observations = observations()?;
     for value in observations.as_array().expect("observations") {
-        let context: TraceContextV1 = serde_json::from_value(value["context"].clone())?;
+        let context: TraceContext = serde_json::from_value(value["context"].clone())?;
         assert!(context.sampled());
         assert_eq!(context.trace_state(), Some("host=sampled"));
     }

@@ -51,7 +51,10 @@ fn factory() -> Result<Arc<PluginComponentFactory>> {
     plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_transformer_query::QUERY_INDEXED
+        })
         .cloned()
         .context("indexed query factory missing")
 }

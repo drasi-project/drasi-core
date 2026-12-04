@@ -26,11 +26,11 @@ pub enum BinaryEnvelopeCodecError {
     Encoding(#[from] rmp_serde::encode::Error),
     #[error(transparent)]
     Decoding(#[from] rmp_serde::decode::Error),
-    #[error("unsupported binary computation envelope version {0}")]
+    #[error("unsupported binary envelope version {0}")]
     Version(u32),
-    #[error("binary computation message exceeds the configured {limit}-byte limit")]
+    #[error("binary message exceeds the configured {limit}-byte limit")]
     SizeLimit { limit: usize },
-    #[error("invalid binary computation message: {0}")]
+    #[error("invalid binary message: {0}")]
     InvalidFrame(&'static str),
 }
 
@@ -197,9 +197,7 @@ impl Write for LimitedBuffer {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         if bytes.len() > self.limit.saturating_sub(self.bytes.len()) {
             self.exceeded = true;
-            return Err(std::io::Error::other(
-                "binary computation message size limit",
-            ));
+            return Err(std::io::Error::other("binary message size limit"));
         }
         self.bytes
             .try_reserve(bytes.len())

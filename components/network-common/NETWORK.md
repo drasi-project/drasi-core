@@ -425,7 +425,7 @@ most 1024 inputs per batch; the source is bounded by its `ingressCapacity`.
   },
   "endpoint": "grpc://localhost:50052",
   "timeoutMs": 60000,
-  "batchSize": 1,
+  "maxBatchSize": 1,
   "batchFlushTimeoutMs": 100,
   "connectTimeoutMs": 10000,
   "outputFormat": "canonicalJson",
@@ -442,7 +442,7 @@ The new `drasi.v1.ChangeService/ProcessChanges` protocol carries an
 `OutputIdentity` (`alias`, `component`, `port`) and ordered `Change` items; the
 legacy `ReactionService/ProcessResults` query-result protocol is not used by the
 reaction. It supports fixed and adaptive batches: the flat
-`batchSize`/`batchFlushTimeoutMs` settings or the `adaptive` object.
+`maxBatchSize`/`batchFlushTimeoutMs` settings or the `adaptive` object.
 Count, byte and timeout limits flush real batches; output or rendered-metadata
 changes split RPCs without reordering items.
 

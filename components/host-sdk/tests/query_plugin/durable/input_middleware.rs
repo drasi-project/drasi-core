@@ -432,7 +432,10 @@ async fn custom_factory_and_actual_index(persistent: bool) -> Result<()> {
     let factory = plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_transformer_query::QUERY_INDEXED
+        })
         .context("missing custom query factory")?;
     let directory = tempfile::tempdir()?;
     let mut configuration = json!({

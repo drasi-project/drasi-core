@@ -3,7 +3,7 @@
 
 //! The items most plugins use, for `use drasi_plugin_sdk::prelude::*;`.
 
-pub use crate::config::{self, Field, Schema as ConfigSchema, ValueType};
+pub use crate::config::{self, Field, Schema, ValueType};
 pub use crate::contracts::{self, ComponentDescription, ComponentUpdateMode};
 pub use crate::lifecycle::{self, Assessment};
 pub use crate::wire::{self, ApplyUpdateRequest, CreateRequest, DescribeRequest, UpdateRequest};

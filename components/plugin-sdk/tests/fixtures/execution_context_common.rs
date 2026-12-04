@@ -18,8 +18,8 @@ use drasi_core_types::models::{
 use drasi_plugin_sdk::{
     self as sdk,
     telemetry::{
-        ExecutionContext, ExecutionScope, OpenTelemetryContextAdapter, TraceContextAdapter,
-        TraceContextV1,
+        ExecutionContext, ExecutionScope, OpenTelemetryContextAdapter, TraceContext,
+        TraceContextAdapter,
     },
     PluginComponent, PluginReaction, PluginSource, PluginTransformer,
 };
@@ -326,7 +326,7 @@ impl PluginSource for Probe {
         let span = if self.tracing() {
             let span = tracing::info_span!("fixture.source");
             let seed = u8::try_from(self.configuration["seed"].as_u64().unwrap_or(1))?;
-            let parent = ExecutionContext::new(TraceContextV1::new(
+            let parent = ExecutionContext::new(TraceContext::new(
                 [seed; 16],
                 [seed; 8],
                 u8::from(self.configuration["sampled"].as_bool().unwrap_or(true)),

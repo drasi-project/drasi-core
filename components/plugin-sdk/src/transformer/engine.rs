@@ -25,7 +25,7 @@ use drasi_core_types::interface::{FailureMode, OutboxPageLimits, RowMutation};
 
 use super::{
     logical_sequence, non_atomic, observations::Observations, output::TransformerOutput, rebuild,
-    recovery, Options, Phase, Rows, Settings, TransformerLogic,
+    recovery, Options, QueryObservationPhase, Rows, Settings, TransformerLogic,
 };
 use crate::{wire::CreateRequest, HostProcessing, HostProcessingContext};
 
@@ -809,7 +809,7 @@ impl<L: TransformerLogic> Engine<L> {
     ) -> Result<()> {
         if let Some(rebuild) = &mut self.rebuild {
             rebuild.push(input, input_scope)?;
-            return self.observations.input(Phase::Bootstrap);
+            return self.observations.input(QueryObservationPhase::Bootstrap);
         }
         anyhow::ensure!(
             self.bootstrap_configured && !self.state_established,
@@ -830,10 +830,19 @@ impl<L: TransformerLogic> Engine<L> {
                         && context.read_result_sequence().await? == Some(sequence),
                     "bootstrap cannot replace a live output generation"
                 );
-                let mut prepared =
-                    logic.prepare(&input.envelope, input_scope, None, Phase::Bootstrap)?;
+                let mut prepared = logic.prepare(
+                    &input.envelope,
+                    input_scope,
+                    None,
+                    QueryObservationPhase::Bootstrap,
+                )?;
                 let evaluation = logic
-                    .evaluate(&state, &mut prepared, Phase::Bootstrap, &observations)
+                    .evaluate(
+                        &state,
+                        &mut prepared,
+                        QueryObservationPhase::Bootstrap,
+                        &observations,
+                    )
                     .await?;
                 let Some(envelope) =
                     logic.project(&input.envelope, prepared, evaluation, sequence)?
@@ -881,7 +890,7 @@ impl<L: TransformerLogic> Engine<L> {
             }
             self.output.apply_bootstrap(&envelope)?;
         }
-        self.observations.input(Phase::Bootstrap)?;
+        self.observations.input(QueryObservationPhase::Bootstrap)?;
         Ok(())
     }
 
@@ -909,41 +918,49 @@ impl<L: TransformerLogic> Engine<L> {
                         "transformer bootstrap already completed"
                     );
                     observations
-                        .phase(QueryObservationKind::CommitWork, Phase::Bootstrap, async {
-                            for watermark in completion.watermarks {
-                                watermark.validate()?;
-                                let key = match &watermark.source_id {
-                                    Some(source) => SourceProgressKey::Source(source.clone()),
-                                    None => SourceProgressKey::Stream(watermark.stream.clone()),
-                                };
-                                if let Some(producer) = &watermark.producer {
-                                    context.bind_input_producer(producer, &key).await?;
+                        .phase(
+                            QueryObservationKind::CommitWork,
+                            QueryObservationPhase::Bootstrap,
+                            async {
+                                for watermark in completion.watermarks {
+                                    watermark.validate()?;
+                                    let key = match &watermark.source_id {
+                                        Some(source) => SourceProgressKey::Source(source.clone()),
+                                        None => SourceProgressKey::Stream(watermark.stream.clone()),
+                                    };
+                                    if let Some(producer) = &watermark.producer {
+                                        context.bind_input_producer(producer, &key).await?;
+                                    }
+                                    context
+                                        .stage_bootstrap_watermark(
+                                            &key,
+                                            watermark.sequence,
+                                            watermark.position.as_deref(),
+                                        )
+                                        .await?;
                                 }
-                                context
-                                    .stage_bootstrap_watermark(
-                                        &key,
-                                        watermark.sequence,
-                                        watermark.position.as_deref(),
-                                    )
-                                    .await?;
-                            }
-                            if let Some(state) = completion.state {
-                                context
-                                    .stage_checkpoint(BOOTSTRAP_STATE_CHECKPOINT, 1, Some(&state))
-                                    .await?;
-                            }
-                            context.stage_bootstrap_complete(true).await?;
-                            if non_atomic
-                                && context
-                                    .state_info()
-                                    .await?
-                                    .non_atomic_reset
-                                    .is_some_and(|marker| marker.in_progress)
-                            {
-                                context.finish_non_atomic_reset().await?;
-                            }
-                            Ok(())
-                        })
+                                if let Some(state) = completion.state {
+                                    context
+                                        .stage_checkpoint(
+                                            BOOTSTRAP_STATE_CHECKPOINT,
+                                            1,
+                                            Some(&state),
+                                        )
+                                        .await?;
+                                }
+                                context.stage_bootstrap_complete(true).await?;
+                                if non_atomic
+                                    && context
+                                        .state_info()
+                                        .await?
+                                        .non_atomic_reset
+                                        .is_some_and(|marker| marker.in_progress)
+                                {
+                                    context.finish_non_atomic_reset().await?;
+                                }
+                                Ok(())
+                            },
+                        )
                         .await
                 })
                 .await?;
@@ -1016,68 +1033,81 @@ impl<L: TransformerLogic> Engine<L> {
         let work = move |context: HostProcessingContext| async move {
             let (context, _binding) = bound(&*logic, context)?;
             let prepared = observations
-                .phase(QueryObservationKind::PrepareInput, Phase::Steady, async {
-                    let sequence = context
-                        .read_result_sequence()
-                        .await?
-                        .context("missing transformer result sequence")?;
-                    anyhow::ensure!(
-                        sequence == expected
-                            && delivered_sequence(&context, volatile).await? == sequence,
-                        "transformer state changed or output remains unconfirmed"
-                    );
-                    anyhow::ensure!(
-                        number(&context, ROW_COUNT).await? == output_state.row_count()?,
-                        "transformer view does not match its committed row count"
-                    );
-                    let progress = context.prepare_input_progress(&input).await?;
-                    if first_live_input {
-                        context
-                            .stage_checkpoint(AWAITING_FIRST_INPUT, 0, None)
-                            .await?;
-                    }
-                    if progress.duplicate {
-                        return Ok(None);
-                    }
-                    let prepared = logic.prepare(
-                        &input.envelope,
-                        input_scope,
-                        progress.source_id,
-                        Phase::Steady,
-                    )?;
-                    Ok(Some((prepared, sequence)))
-                })
+                .phase(
+                    QueryObservationKind::PrepareInput,
+                    QueryObservationPhase::Steady,
+                    async {
+                        let sequence = context
+                            .read_result_sequence()
+                            .await?
+                            .context("missing transformer result sequence")?;
+                        anyhow::ensure!(
+                            sequence == expected
+                                && delivered_sequence(&context, volatile).await? == sequence,
+                            "transformer state changed or output remains unconfirmed"
+                        );
+                        anyhow::ensure!(
+                            number(&context, ROW_COUNT).await? == output_state.row_count()?,
+                            "transformer view does not match its committed row count"
+                        );
+                        let progress = context.prepare_input_progress(&input).await?;
+                        if first_live_input {
+                            context
+                                .stage_checkpoint(AWAITING_FIRST_INPUT, 0, None)
+                                .await?;
+                        }
+                        if progress.duplicate {
+                            return Ok(None);
+                        }
+                        let prepared = logic.prepare(
+                            &input.envelope,
+                            input_scope,
+                            progress.source_id,
+                            QueryObservationPhase::Steady,
+                        )?;
+                        Ok(Some((prepared, sequence)))
+                    },
+                )
                 .await?;
             let Some((mut prepared, sequence)) = prepared else {
                 return Ok((None, false));
             };
             let evaluation = logic
-                .evaluate(&state, &mut prepared, Phase::Steady, &observations)
+                .evaluate(
+                    &state,
+                    &mut prepared,
+                    QueryObservationPhase::Steady,
+                    &observations,
+                )
                 .await?;
             let bytes = observations
-                .phase(QueryObservationKind::PrepareOutput, Phase::Steady, async {
-                    let next = sequence
-                        .checked_add(1)
-                        .context("transformer output sequence exhausted")?;
-                    let output = logic.project(&input.envelope, prepared, evaluation, next)?;
-                    context.stage_prepared_input_progress().await?;
-                    Ok(match output {
-                        Some(output) => Some(
-                            stage_output(
-                                &context,
-                                &*logic,
-                                &output_state,
-                                output,
-                                next,
-                                retention,
-                                volatile,
-                                non_atomic,
-                            )
-                            .await?,
-                        ),
-                        None => None,
-                    })
-                })
+                .phase(
+                    QueryObservationKind::PrepareOutput,
+                    QueryObservationPhase::Steady,
+                    async {
+                        let next = sequence
+                            .checked_add(1)
+                            .context("transformer output sequence exhausted")?;
+                        let output = logic.project(&input.envelope, prepared, evaluation, next)?;
+                        context.stage_prepared_input_progress().await?;
+                        Ok(match output {
+                            Some(output) => Some(
+                                stage_output(
+                                    &context,
+                                    &*logic,
+                                    &output_state,
+                                    output,
+                                    next,
+                                    retention,
+                                    volatile,
+                                    non_atomic,
+                                )
+                                .await?,
+                            ),
+                            None => None,
+                        })
+                    },
+                )
                 .await?;
             Ok((bytes, true))
         };
@@ -1110,21 +1140,25 @@ impl<L: TransformerLogic> Engine<L> {
         let finalization = self.observations.clone();
         self.unconnected_inputs = false;
         finalization
-            .phase(QueryObservationKind::Finalize, Phase::Steady, async {
-                let mut output = decode(bytes)?;
-                if let Some(output) = &mut output {
-                    self.logic.committed(output, core_return_ns)?;
-                    self.sequence = logical_sequence(output)?;
-                    self.pending = Some(output.clone());
-                }
-                if self.logic.take_schedule_change() {
-                    self.refresh_schedule(processing).await?;
-                }
-                if evaluated && counts_input {
-                    self.observations.input(Phase::Steady)?;
-                }
-                Ok(output)
-            })
+            .phase(
+                QueryObservationKind::Finalize,
+                QueryObservationPhase::Steady,
+                async {
+                    let mut output = decode(bytes)?;
+                    if let Some(output) = &mut output {
+                        self.logic.committed(output, core_return_ns)?;
+                        self.sequence = logical_sequence(output)?;
+                        self.pending = Some(output.clone());
+                    }
+                    if self.logic.take_schedule_change() {
+                        self.refresh_schedule(processing).await?;
+                    }
+                    if evaluated && counts_input {
+                        self.observations.input(QueryObservationPhase::Steady)?;
+                    }
+                    Ok(output)
+                },
+            )
             .await
     }
 
@@ -1283,16 +1317,20 @@ impl<L: TransformerLogic> Engine<L> {
                     "transformer confirmation would skip retained output"
                 );
                 observations
-                    .phase(QueryObservationKind::CommitWork, Phase::Steady, async {
-                        if volatile {
-                            context
-                                .stage_checkpoint(VOLATILE_DELIVERED, sequence, None)
-                                .await?;
-                        } else {
-                            context.stage_delivery_progress(sequence).await?;
-                        }
-                        Ok(())
-                    })
+                    .phase(
+                        QueryObservationKind::CommitWork,
+                        QueryObservationPhase::Steady,
+                        async {
+                            if volatile {
+                                context
+                                    .stage_checkpoint(VOLATILE_DELIVERED, sequence, None)
+                                    .await?;
+                            } else {
+                                context.stage_delivery_progress(sequence).await?;
+                            }
+                            Ok(())
+                        },
+                    )
                     .await
             })
             .await?;

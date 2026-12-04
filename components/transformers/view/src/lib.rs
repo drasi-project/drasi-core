@@ -49,7 +49,7 @@ pub const STANDARD_VIEW: &str = "drasi.standard/view";
 /// Constructs stateful view transformers.
 pub struct ViewTransformerFactory;
 
-fn configuration_definition() -> Schema {
+fn definition() -> Schema {
     Schema::new(
         Mode::Images
             .options()
@@ -88,11 +88,11 @@ impl Factory for ViewTransformerFactory {
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        configuration_definition()
+        definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(STANDARD_VIEW, &configuration_definition())
+        FactoryMetadata::transformer(STANDARD_VIEW, &definition())
             .with_capabilities(transformer::capabilities(false))
     }
 

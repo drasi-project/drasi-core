@@ -115,7 +115,9 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
     let factory = query_library
         .factories()
         .iter()
-        .find(|f| f.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|f| {
+            f.metadata().implementation.name.as_ref() == drasi_transformer_query::QUERY_INDEXED
+        })
         .context("indexed query factory")?;
     let query = |id, name_: &str, label, bootstrap| -> Result<ComponentAddition> {
         let stream = format!("{name_}/out");

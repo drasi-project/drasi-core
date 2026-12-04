@@ -330,7 +330,7 @@ updates. Reconstruction accepts only `Recreate` with `Preserve`.
 
 ## Observability
 
-`application_name` is `drasi-native-storedproc-postgres`. Retries log a warning
+`application_name` is `drasi-reaction-storedproc-postgres`. Retries log a warning
 with the delivery ID and the error; Erase logs the number of rows deleted. Host
 delivery progress is available through the delivery-reaction proxy (`progress()`).
 No management read capability exposes it; the delivered position of this reaction

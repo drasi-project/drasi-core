@@ -22,7 +22,7 @@ use drasi_plugin_sdk::{
     __host::ExportedPlugin,
     lifecycle::UpdateBoundary,
     testing::{self, update_request},
-    transformer::{MemoryState, Phase, Rows, TransformerLogic},
+    transformer::{MemoryState, QueryObservationPhase, Rows, TransformerLogic},
     wire::ApplyUpdateRequest,
 };
 use serde_json::{json, Map, Value};
@@ -100,7 +100,9 @@ impl Harness {
     }
 
     async fn operation(&mut self, input: &ChangeEnvelope) -> Result<Vec<SourceChange>> {
-        let prepared = self.logic.prepare(input, None, None, Phase::Steady)?;
+        let prepared = self
+            .logic
+            .prepare(input, None, None, QueryObservationPhase::Steady)?;
         let operation = self.store.transaction();
         let engine = self.logic.engine()?;
         let output = state::transform(&operation, &self.state, &engine, &prepared).await?;

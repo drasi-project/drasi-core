@@ -662,9 +662,9 @@ fn unsupported_profile_axes_and_invalid_headers_are_explicit_errors() -> Result<
     assert!(grpc.metadata.is_empty());
     assert_eq!(
         GrpcReactionConfig::parse(
-            json!({"outputs":{"q":{"component":QUERY_ID,"port":"out"}},"batchSize":2})
+            json!({"outputs":{"q":{"component":QUERY_ID,"port":"out"}},"maxBatchSize":2})
         )?
-        .batch_size,
+        .max_batch_size,
         2
     );
     assert!(GrpcReactionConfig::parse(
@@ -672,7 +672,7 @@ fn unsupported_profile_axes_and_invalid_headers_are_explicit_errors() -> Result<
     )
     .is_ok());
     for config in [
-        json!({"outputs":{"q":{"component":QUERY_ID,"port":"out"}},"batchSize":0}),
+        json!({"outputs":{"q":{"component":QUERY_ID,"port":"out"}},"maxBatchSize":0}),
         json!({"outputs":{"q":{"component":QUERY_ID,"port":"out"}},"adaptive":{"minBatchSize":0}}),
         json!({"outputs":{"q":{"component":QUERY_ID,"port":"out"}},"batching":{"mode":"adaptive"}}),
         json!({"outputs":{"q":{"component":QUERY_ID,"port":"out"}},"metadata":{"x-drasi-port":"wrong"}}),

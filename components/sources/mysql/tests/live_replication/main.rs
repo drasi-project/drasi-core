@@ -732,7 +732,8 @@ impl LiveQuery {
             .factories()
             .iter()
             .find(|factory| {
-                factory.metadata().implementation.name.as_ref() == "drasi.query/indexed"
+                factory.metadata().implementation.name.as_ref()
+                    == drasi_transformer_query::QUERY_INDEXED
             })
             .context("indexed query factory")?;
         let definition = &settings.definition;
@@ -938,7 +939,7 @@ impl LiveResults {
     }
 }
 
-/// The query plugin's `QueryConfig` authoring factory.
+/// The query plugin's query factory.
 pub(crate) fn plugin_query_factory(
 ) -> Result<std::sync::Arc<dyn drasi_lib::graph::ComponentFactory>> {
     drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?

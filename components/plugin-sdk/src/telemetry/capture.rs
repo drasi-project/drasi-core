@@ -185,7 +185,7 @@ fn decide(
 fn apply_decision(entry: &mut Entry, decision: Result<RootSpanDecision>) {
     entry.sampling = None;
     match decision.and_then(|decision| {
-        TraceContextV1::new(
+        TraceContext::new(
             entry.span.context.trace_id(),
             entry.span.context.span_id(),
             u8::from(decision.sampled),
@@ -359,7 +359,7 @@ impl Capture {
         let mut remaining = binding.config().limits.record_bytes.saturating_sub(1024);
         let mut invalid = false;
         let mut status = TelemetrySpanStatus::Unset;
-        if parent.trace().is_none_or(TraceContextV1::sampled) {
+        if parent.trace().is_none_or(TraceContext::sampled) {
             attributes.record(&mut Fields {
                 attributes: &mut fields,
                 remaining: &mut remaining,
@@ -381,7 +381,7 @@ impl Capture {
             ),
             None => (*uuid::Uuid::new_v4().as_bytes(), 0, None),
         };
-        let context = TraceContextV1::new(trace_id, span_id, flags, state)?;
+        let context = TraceContext::new(trace_id, span_id, flags, state)?;
         let id = NEXT_ID
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
                 value.checked_add(1)
@@ -392,7 +392,7 @@ impl Capture {
                 name: attributes.metadata().name().into(),
                 target: attributes.metadata().target().into(),
                 context,
-                parent_span_id: parent.trace().map(TraceContextV1::span_id),
+                parent_span_id: parent.trace().map(TraceContext::span_id),
                 links: vec![],
                 start_time_unix_ns: now()?,
                 end_time_unix_ns: 0,
@@ -683,7 +683,7 @@ impl Subscriber for Capture {
     }
 }
 
-fn link(id: &Id, context: &TraceContextV1) -> Result<()> {
+fn link(id: &Id, context: &TraceContext) -> Result<()> {
     let mut entries = capture().0.entries.lock_checked("telemetry entries")?;
     let Some(entry) = entries.get_mut(&id.into_u64()) else {
         return Ok(());
@@ -727,7 +727,7 @@ impl TraceContextAdapter for PluginContextAdapter {
             let mut entries = capture().0.entries.lock_checked("telemetry entries")?;
             if let Some(entry) = entries.get_mut(&id.into_u64()) {
                 entry.span.parent_span_id = Some(parent.span_id());
-                entry.span.context = TraceContextV1::new(
+                entry.span.context = TraceContext::new(
                     parent.trace_id(),
                     entry.span.context.span_id(),
                     parent.trace_flags(),
@@ -737,7 +737,7 @@ impl TraceContextAdapter for PluginContextAdapter {
         }
         Ok(())
     }
-    fn add_link(&self, span: &tracing::Span, context: &TraceContextV1) -> Result<()> {
+    fn add_link(&self, span: &tracing::Span, context: &TraceContext) -> Result<()> {
         match span.id() {
             Some(id) => link(&id, context),
             None => Ok(()),
@@ -924,7 +924,7 @@ mod tests {
             }
             let span = tracing::info_span!("capture.root", value = tracing::field::Empty);
             span.record("value", tracing::field::debug(Reentrant));
-            let link_context = TraceContextV1::new([7; 16], [8; 8], 1, None).unwrap();
+            let link_context = TraceContext::new([7; 16], [8; 8], 1, None).unwrap();
             PluginContextAdapter.add_link(&span, &link_context).unwrap();
             assert_eq!(backend.roots.load(Ordering::SeqCst), 0);
             let original = PluginContextAdapter.span_context(&span);

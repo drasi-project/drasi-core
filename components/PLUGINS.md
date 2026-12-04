@@ -21,9 +21,9 @@ checks every plugin library independently, including its build dependencies.
 | Bootstrap | [drasi-bootstrap-http](bootstrap/http) | `drasi.network/http-bootstrap` | Dynamic or Rust SDK |
 | Bootstrap | [drasi-bootstrap-mysql](bootstrap/mysql) | [Coordinated and standalone MySQL factories](bootstrap/mysql/README.md) | Dynamic or Rust SDK |
 | Bootstrap | [drasi-bootstrap-mssql](bootstrap/mssql) | `drasi.mssql/coordinated-bootstrap`, `drasi.mssql/snapshot` | Dynamic or Rust SDK; qualification deferred |
-| Bootstrap | [drasi-bootstrap-postgres](bootstrap/postgres) | `drasi.postgres/coordinated-bootstrap`, `drasi.postgres/coordinated-row-bootstrap`, `drasi.postgres/snapshot` | Dynamic or Rust SDK |
+| Bootstrap | [drasi-bootstrap-postgres](bootstrap/postgres) | `drasi.postgres/coordinated-bootstrap`, `drasi.postgres/coordinated-changes-bootstrap`, `drasi.postgres/snapshot` | Dynamic or Rust SDK |
 | Bootstrap | [drasi-bootstrap-sqlite](bootstrap/sqlite) | `drasi.sqlite/snapshot`, `drasi.sqlite/coordinated-bootstrap` | Dynamic or Rust SDK |
-| Source | [drasi-source-counter](sources/counter) | `drasi.standard/volatile-counter` | Dynamic or Rust SDK |
+| Source | [drasi-source-counter](sources/counter) | `drasi.standard/counter` | Dynamic or Rust SDK |
 | Source | [drasi-source-http](sources/http) | `drasi.network/http-source` | Dynamic or Rust SDK |
 | Source and bootstrap | [drasi-source-mock](sources/mock) | `drasi.standard/mock`, `drasi.standard/mock-bootstrap` | Dynamic or Rust SDK; volatile synthetic data for tests and demos |
 | Source | [drasi-source-grpc](sources/grpc) | `drasi.network/grpc-source` | Dynamic or Rust SDK |
@@ -115,7 +115,7 @@ its own configuration declaration. With the plugins loaded in Drasi Server,
 `detailsAvailable` distinguishes these descriptions from an older binary's
 field/type-only metadata.
 
-For example, gRPC reaction `batchSize` is bounded to `1..=65536`, and the network
+For example, gRPC reaction `maxBatchSize` is bounded to `1..=65536`, and the network
 sources mark `authToken` and `tlsPrivateKeyPem` as secret fields. These
 descriptions do not enable missing features. Rebuild the component library to
 publish the new details; host and plugins must use plugin ABI 0.1.0 and the

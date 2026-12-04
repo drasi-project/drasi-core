@@ -86,8 +86,8 @@ fn setup_settings(settings: TelemetrySettings) -> anyhow::Result<(Graph, Executi
 }
 
 #[test]
-fn sdk_query_enabled_uses_host_policy_not_downgraded_v2_trace_flags() -> anyhow::Result<()> {
-    let (v2, v4) = extensions();
+fn sdk_query_enabled_uses_host_policy_not_downgraded_extension_trace_flags() -> anyhow::Result<()> {
+    let (extension, query) = extensions();
     for (settings, enabled) in [
         (TelemetrySettings::new(TelemetryProfile::Off), false),
         (
@@ -105,7 +105,9 @@ fn sdk_query_enabled_uses_host_policy_not_downgraded_v2_trace_flags() -> anyhow:
     ] {
         let (_graph, scope) = setup_settings(settings)?;
         let binding = scope
-            .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
+            .in_scope(|| {
+                PluginTelemetryBinding::capture_query(Some(extension), Some(query), "query")
+            })?
             .expect("context binding");
         assert!(!binding.config.tracing, "no span collector is installed");
         assert_eq!(binding.query_observations_active(), enabled);
@@ -142,9 +144,9 @@ fn begin(binding: &PluginTelemetryBinding) -> anyhow::Result<QueryToken> {
 #[test]
 fn query_tokens_reject_foreign_replay_and_release_capacity() -> anyhow::Result<()> {
     let (_graph, scope) = setup(true)?;
-    let (v2, v4) = extensions();
+    let (extension, query) = extensions();
     let binding = scope
-        .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
+        .in_scope(|| PluginTelemetryBinding::capture_query(Some(extension), Some(query), "query"))?
         .expect("binding");
     let token = begin(&binding)?;
     let mut foreign = token;
@@ -183,9 +185,9 @@ fn query_tokens_reject_foreign_replay_and_release_capacity() -> anyhow::Result<(
 #[tokio::test]
 async fn sdk_guard_restores_host_scope_per_poll_and_cancels_once() -> anyhow::Result<()> {
     let (_graph, scope) = setup(true)?;
-    let (v2, v4) = extensions();
+    let (extension, query) = extensions();
     let binding = scope
-        .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
+        .in_scope(|| PluginTelemetryBinding::capture_query(Some(extension), Some(query), "query"))?
         .expect("binding");
     let query = binding.scope(|| Ok(QueryTelemetry::capture()))?;
     assert!(query.enabled());
@@ -269,9 +271,9 @@ async fn sdk_guard_restores_host_scope_per_poll_and_cancels_once() -> anyhow::Re
 #[test]
 fn query_scope_allows_nested_map_callbacks_and_rejects_busy_handle() -> anyhow::Result<()> {
     let (_graph, scope) = setup(true)?;
-    let (v2, v4) = extensions();
+    let (extension, query) = extensions();
     let binding = scope
-        .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
+        .in_scope(|| PluginTelemetryBinding::capture_query(Some(extension), Some(query), "query"))?
         .expect("binding");
     let token = begin(&binding)?;
     struct Callback<'a> {
@@ -345,9 +347,11 @@ fn nested_sdk_scopes_reject_reentry_without_blocking() -> anyhow::Result<()> {
     let worker = std::thread::spawn(move || {
         let result = (|| -> anyhow::Result<()> {
             let (_graph, scope) = setup(true)?;
-            let (v2, v4) = extensions();
+            let (extension, query) = extensions();
             let binding = scope
-                .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
+                .in_scope(|| {
+                    PluginTelemetryBinding::capture_query(Some(extension), Some(query), "query")
+                })?
                 .expect("binding");
             let query = binding.scope(|| Ok(QueryTelemetry::capture()))?;
             let mut first = query
@@ -391,9 +395,9 @@ fn nested_sdk_scopes_reject_reentry_without_blocking() -> anyhow::Result<()> {
 #[test]
 fn sdk_scope_admits_other_threads_and_defers_finish_until_they_leave() -> anyhow::Result<()> {
     let (_graph, scope) = setup(true)?;
-    let (v2, v4) = extensions();
+    let (extension, query) = extensions();
     let binding = scope
-        .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), Some(v4), "query"))?
+        .in_scope(|| PluginTelemetryBinding::capture_query(Some(extension), Some(query), "query"))?
         .expect("binding");
     let query = binding.scope(|| Ok(QueryTelemetry::capture()))?;
     let mut guard = query
@@ -452,11 +456,11 @@ fn query_scope_releases_retirement_gates_before_foreign_callbacks() -> anyhow::R
     let worker = std::thread::spawn(move || {
         let result = (|| -> anyhow::Result<()> {
             let (_graph, scope) = setup(true)?;
-            let (v2, v4) = extensions();
+            let (extension, query) = extensions();
             let mut binding = Some(
                 scope
                     .in_scope(|| {
-                        PluginTelemetryBinding::capture_query(Some(v2), Some(v4), "query")
+                        PluginTelemetryBinding::capture_query(Some(extension), Some(query), "query")
                     })?
                     .expect("binding"),
             );
@@ -505,9 +509,9 @@ fn query_scope_releases_retirement_gates_before_foreign_callbacks() -> anyhow::R
 #[test]
 fn missing_query_extension_is_optional_unless_explicitly_required() -> anyhow::Result<()> {
     let (_graph, scope) = setup(false)?;
-    let (v2, _) = extensions();
+    let (extension, _) = extensions();
     let binding = scope
-        .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), None, "query"))?
+        .in_scope(|| PluginTelemetryBinding::capture_query(Some(extension), None, "query"))?
         .expect("retired binding");
     let query = binding.scope(|| Ok(QueryTelemetry::capture()))?;
     assert!(!query.enabled());
@@ -523,7 +527,7 @@ fn missing_query_extension_is_optional_unless_explicitly_required() -> anyhow::R
     })?;
     let (_required_graph, required_scope) = setup(true)?;
     assert!(required_scope
-        .in_scope(|| PluginTelemetryBinding::capture_query(Some(v2), None, "query"))
+        .in_scope(|| PluginTelemetryBinding::capture_query(Some(extension), None, "query"))
         .is_err());
     Ok(())
 }
@@ -602,7 +606,7 @@ impl sdk::Factory for QueryFactory {
 }
 
 #[test]
-fn v4_export_does_not_claim_query_factory_instrumentation() -> anyhow::Result<()> {
+fn query_binding_does_not_claim_factory_instrumentation() -> anyhow::Result<()> {
     for instrumented in [false, true] {
         let plugin = crate::plugins::PluginLibrary::from_definition(sdk::PluginDefinition::new(
             "query-probe",

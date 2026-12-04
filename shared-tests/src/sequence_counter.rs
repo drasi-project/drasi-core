@@ -26,9 +26,9 @@ use drasi_core::interface::{
 
 /// Basic result sequence counter test for ResultSequenceCounter implementations.
 ///
-/// Validates apply_sequence / get_sequence round-trip.
+/// Validates apply_sequence / sequence round-trip.
 pub async fn result_sequence_counter(subject: &dyn ResultSequenceCounter) {
-    let result = subject.get_sequence().await.expect("get_sequence failed");
+    let result = subject.sequence().await.expect("sequence failed");
     assert_eq!(result, ResultSequence::default());
 
     subject
@@ -36,7 +36,7 @@ pub async fn result_sequence_counter(subject: &dyn ResultSequenceCounter) {
         .await
         .expect("apply_sequence failed");
 
-    let result = subject.get_sequence().await.expect("get_sequence failed");
+    let result = subject.sequence().await.expect("sequence failed");
     assert_eq!(
         result,
         ResultSequence {

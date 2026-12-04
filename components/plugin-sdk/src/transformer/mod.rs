@@ -48,7 +48,7 @@ use drasi_contracts::{
     Record, SourceTransactionLimits, StreamId,
 };
 
-pub use drasi_contracts::telemetry::QueryObservationPhase as Phase;
+pub use drasi_contracts::telemetry::QueryObservationPhase;
 
 pub use binding::{BoundContext, ContextBinding, ContextGuard};
 pub use component::StatefulTransformer;
@@ -111,7 +111,11 @@ pub trait TransformerLogic: Send + Sync + Sized + 'static {
 
     /// Returns the input scope a batch evaluates in, when the logic distinguishes
     /// its inputs.
-    fn scope(&self, _input: &InputEnvelope, _phase: Phase) -> Result<Option<ComponentId>> {
+    fn scope(
+        &self,
+        _input: &InputEnvelope,
+        _phase: QueryObservationPhase,
+    ) -> Result<Option<ComponentId>> {
         Ok(None)
     }
 
@@ -127,7 +131,7 @@ pub trait TransformerLogic: Send + Sync + Sized + 'static {
         input: &ChangeEnvelope,
         scope: Option<ComponentId>,
         source: Option<ComponentId>,
-        phase: Phase,
+        phase: QueryObservationPhase,
     ) -> Result<Self::Prepared>;
 
     /// Applies a prepared batch to private state.
@@ -135,7 +139,7 @@ pub trait TransformerLogic: Send + Sync + Sized + 'static {
         &self,
         state: &Self::State,
         prepared: &mut Self::Prepared,
-        phase: Phase,
+        phase: QueryObservationPhase,
         observations: &Observations,
     ) -> Result<Self::Evaluation>;
 

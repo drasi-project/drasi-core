@@ -107,7 +107,7 @@ impl Factory for OptimizationTransformerFactory {
     ) -> anyhow::Result<CreatedComponent> {
         let config = OptimizationConfig::parse(request.configuration.clone())?;
         Ok(
-            Component::Transformer(Box::new(component::Optimization::new(
+            Component::Transformer(Box::new(component::OptimizationTransformer::new(
                 self.metadata().descriptor(request.id.clone())?,
                 config,
                 request.scope.as_ref(),

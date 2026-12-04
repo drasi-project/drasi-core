@@ -17,7 +17,7 @@ use super::{
     engine::Engine,
     observations::{Observations, Run},
     output::TransformerOutput,
-    Options, Phase, Settings, TransformerLogic, INPUT_PORT,
+    Options, QueryObservationPhase, Settings, TransformerLogic, INPUT_PORT,
 };
 use crate::{
     lifecycle::{
@@ -200,7 +200,7 @@ impl<L: TransformerLogic> StatefulTransformer<L> {
     async fn start_activation(&mut self) -> anyhow::Result<()> {
         let observations = self.observations.clone();
         let result = observations
-            .transaction(Phase::Bootstrap, async {
+            .transaction(QueryObservationPhase::Bootstrap, async {
                 anyhow::ensure!(
                     !self.started,
                     "transformer is already started or initializing"
@@ -210,7 +210,7 @@ impl<L: TransformerLogic> StatefulTransformer<L> {
                 self.schedule.publish(None)?;
                 self.draining_futures = false;
                 self.failed = true;
-                self.bootstrap_run = Some(observations.run(Phase::Bootstrap));
+                self.bootstrap_run = Some(observations.run(QueryObservationPhase::Bootstrap));
                 let reset = self.engine.reset_failed_volatile(was_failed)?;
                 self.engine.start(&self.processing, reset).await?;
                 self.started = true;
@@ -351,7 +351,7 @@ impl<L: TransformerLogic> PluginTransformer for StatefulTransformer<L> {
                 Ok(Vec::new())
             };
         }
-        let run = self.observations.run(Phase::Steady);
+        let run = self.observations.run(QueryObservationPhase::Steady);
         run.start(QueryObservationKind::OutputReplay)?;
         self.failed = true;
         let output = run
@@ -380,7 +380,7 @@ impl<L: TransformerLogic> PluginTransformer for StatefulTransformer<L> {
     async fn transform(&mut self, input: InputEnvelope) -> anyhow::Result<Vec<OutputEnvelope>> {
         let observations = self.observations.clone();
         observations
-            .transaction(Phase::Steady, async {
+            .transaction(QueryObservationPhase::Steady, async {
                 anyhow::ensure!(
                     !self.failed,
                     "transformer is fenced after a processing failure"
@@ -400,7 +400,7 @@ impl<L: TransformerLogic> PluginTransformer for StatefulTransformer<L> {
                         return self.on_wakeup().await;
                     }
                 }
-                let scope = self.logic.scope(&input, Phase::Steady)?;
+                let scope = self.logic.scope(&input, QueryObservationPhase::Steady)?;
                 self.failed = true;
                 let publication = self.output.processing();
                 let output = self
@@ -434,9 +434,9 @@ impl<L: TransformerLogic> PluginTransformer for StatefulTransformer<L> {
             return self.continue_transform().await;
         }
         let observations = self.observations.clone();
-        let run = observations.run(Phase::Steady);
+        let run = observations.run(QueryObservationPhase::Steady);
         let result: anyhow::Result<Vec<OutputEnvelope>> = observations
-            .transaction(Phase::Steady, async {
+            .transaction(QueryObservationPhase::Steady, async {
                 self.failed = true;
                 let publication = self.output.processing();
                 let (output, now) = self.engine.on_wakeup(&self.processing, run.clone()).await?;
@@ -496,7 +496,7 @@ impl<L: TransformerLogic> PluginDurableOutput for StatefulTransformer<L> {
         self.failed = true;
         self.observations
             .transaction(
-                Phase::Steady,
+                QueryObservationPhase::Steady,
                 self.engine.delivery_completed(&self.processing, outputs),
             )
             .await?;
@@ -524,7 +524,7 @@ impl<L: TransformerLogic> PluginBootstrapInput for StatefulTransformer<L> {
         let observations = self.observations.clone();
         let run = self
             .bootstrap_run
-            .get_or_insert_with(|| observations.run(Phase::Bootstrap))
+            .get_or_insert_with(|| observations.run(QueryObservationPhase::Bootstrap))
             .clone();
         run.start(QueryObservationKind::Bootstrap)?;
         let result = run
@@ -534,7 +534,7 @@ impl<L: TransformerLogic> PluginBootstrapInput for StatefulTransformer<L> {
                     input.port.as_str() == INPUT_PORT,
                     "invalid transformer bootstrap input"
                 );
-                let scope = self.logic.scope(&input, Phase::Bootstrap)?;
+                let scope = self.logic.scope(&input, QueryObservationPhase::Bootstrap)?;
                 self.failed = true;
                 self.engine
                     .bootstrap(&self.processing, input, scope)
@@ -555,7 +555,7 @@ impl<L: TransformerLogic> PluginBootstrapInput for StatefulTransformer<L> {
         let needs_initialization = !self.engine.bootstrap_status().complete;
         let run = self
             .bootstrap_run
-            .get_or_insert_with(|| observations.run(Phase::Bootstrap))
+            .get_or_insert_with(|| observations.run(QueryObservationPhase::Bootstrap))
             .clone();
         if needs_initialization {
             run.start(QueryObservationKind::Bootstrap)?;

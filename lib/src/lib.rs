@@ -65,7 +65,7 @@
 //!
 //! DrasiLib has no built-in query evaluator. Queries declared with
 //! [`DrasiLibBuilder::with_query`] or [`DrasiLib::add_query`] need a query
-//! factory, the query plugin's authoring factory
+//! factory: the query plugin's factory
 //! (`drasi-transformer-query`, for example through the Host SDK's
 //! `PluginLibrary::query_factory`), registered with
 //! [`DrasiLibBuilder::with_query_factory`] or [`DrasiLib::register_query_factory`].

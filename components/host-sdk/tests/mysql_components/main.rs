@@ -297,11 +297,11 @@ fn query_plugin() -> Result<Arc<PluginLibrary>> {
     Ok(PLUGIN.get_or_init(|| plugin).clone())
 }
 
-/// The query plugin's `QueryConfig` authoring factory.
+/// The query plugin's query factory.
 fn query_factory() -> Arc<dyn ComponentFactory> {
     query_plugin()
         .and_then(|plugin| plugin.query_factory())
-        .expect("query authoring factory")
+        .expect("query factory")
 }
 
 /// A plugin query evaluating `definition` over `indexes` with the actual
@@ -344,7 +344,10 @@ fn plugin_query_bootstrapped(
     let mut query = query_plugin()?
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_transformer_query::QUERY_INDEXED
+        })
         .context("indexed query factory")?
         .create_component_with_processing_resource(
             definition.id.clone(),

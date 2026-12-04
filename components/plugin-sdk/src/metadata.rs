@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::{abi, config::PublishedSchema};
 
 /// The target triple this SDK was built for, published in plugin metadata.
-pub const TARGET: &str = env!("DRASI_COMPUTATION_TARGET");
+pub const TARGET: &str = env!("DRASI_PLUGIN_TARGET");
 
 /// The capabilities a factory declares for its components.
 ///
@@ -276,7 +276,7 @@ impl HostServices {
         );
         anyhow::ensure!(
             !(self.delivery_reaction.is_some() && self.reaction_batching),
-            "a consumer's deliveries are Host-owned; it cannot also declare Host-owned batching"
+            "a delivery reaction's deliveries are Host-owned; it cannot also declare Host-owned batching"
         );
         anyhow::ensure!(
             !self.bootstrap_coordination || (role == ComponentRole::Source && self.source_progress),

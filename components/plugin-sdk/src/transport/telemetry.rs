@@ -383,7 +383,7 @@ mod tests {
     use std::sync::Arc;
 
     fn context(id: u8) -> ExecutionContext {
-        ExecutionContext::new(TraceContextV1::new([id; 16], [id; 8], 0, None).unwrap())
+        ExecutionContext::new(TraceContext::new([id; 16], [id; 8], 0, None).unwrap())
     }
 
     #[test]
@@ -468,7 +468,7 @@ mod tests {
     fn sparse_context_framing_fits_the_declared_message_budget() {
         let state = format!("a={},b={}", "x".repeat(256), "y".repeat(251));
         let maximum = ExecutionContext::new(
-            TraceContextV1::new([255; 16], [255; 8], 255, Some(state.into())).unwrap(),
+            TraceContext::new([255; 16], [255; 8], 255, Some(state.into())).unwrap(),
         );
         for count in [0, 1, 16, 1024] {
             for traced in [false, true] {

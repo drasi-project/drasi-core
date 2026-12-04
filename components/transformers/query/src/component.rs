@@ -27,7 +27,7 @@ use drasi_plugin_sdk::contracts::{
     QueryRecoveryIdentity, Record, ResultNodeProjector, StreamId, SystemMetadata,
 };
 use drasi_plugin_sdk::{
-    transformer::{Observations, Phase, Rows, TransformerLogic, TransformerOutput},
+    transformer::{Observations, Rows, TransformerLogic, TransformerOutput},
     wire::ApplyUpdateRequest,
     wire::UpdateRequest,
     FactoryMetadata, HostProcessingContext,
@@ -102,9 +102,13 @@ impl TransformerLogic for QueryLogic {
         Ok(evaluator.future_queue().clear().await?)
     }
 
-    fn scope(&self, input: &InputEnvelope, phase: Phase) -> Result<Option<ComponentId>> {
+    fn scope(
+        &self,
+        input: &InputEnvelope,
+        phase: QueryObservationPhase,
+    ) -> Result<Option<ComponentId>> {
         let scopes = self.scopes()?;
-        if phase == Phase::Bootstrap {
+        if phase == QueryObservationPhase::Bootstrap {
             return Ok(scopes.as_ref().and_then(|scopes| {
                 scopes
                     .get(&(input.port.clone(), input.envelope.system().stream().clone()))
@@ -138,9 +142,9 @@ impl TransformerLogic for QueryLogic {
         input: &ChangeEnvelope,
         scope: Option<ComponentId>,
         source: Option<ComponentId>,
-        phase: Phase,
+        phase: QueryObservationPhase,
     ) -> Result<Prepared> {
-        if phase == Phase::Bootstrap {
+        if phase == QueryObservationPhase::Bootstrap {
             let (origin, profiling) = QueryOperation::new(input)?.into_parts();
             return Ok(Prepared {
                 origin,
@@ -181,7 +185,7 @@ impl TransformerLogic for QueryLogic {
         &self,
         evaluator: &QueryEvaluator,
         prepared: &mut Prepared,
-        phase: Phase,
+        phase: QueryObservationPhase,
         observations: &Observations,
     ) -> Result<Vec<QueryPartEvaluationContext>> {
         let batch = prepared.batch.take().context("query batch was evaluated")?;

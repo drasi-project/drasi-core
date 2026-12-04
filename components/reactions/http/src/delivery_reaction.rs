@@ -266,7 +266,7 @@ impl PluginComponent for HttpDeliveryReaction {
             return Err(LifecycleError::cancelled());
         }
         if self.handler.is_some() {
-            return Err(anyhow::anyhow!("HTTP delivery delivery reaction already started").into());
+            return Err(anyhow::anyhow!("HTTP delivery reaction already started").into());
         }
         self.handler = Some(self.handler()?);
         self.paused = false;
@@ -369,7 +369,7 @@ impl DeliveryHandler for HttpDeliveryReaction {
         );
         self.handler
             .as_mut()
-            .context("HTTP delivery delivery reaction is not running")?
+            .context("HTTP delivery reaction is not running")?
             .handle(item)
             .await
     }

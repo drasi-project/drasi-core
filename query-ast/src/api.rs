@@ -87,7 +87,7 @@ pub fn contains_aggregating_function(
             }
         }
 
-        for c in expr.get_children() {
+        for c in expr.children() {
             stack.push(c);
         }
     }

@@ -186,7 +186,7 @@ fn crash_graph(grpc: bool, channel: &Arc<QosChannel>, address: SocketAddr) -> Re
     let (kind, configuration) = if grpc {
         (
             NETWORK_GRPC_REACTION,
-            json!({"outputs":outputs,"endpoint":format!("grpc://{address}"),"batchSize":1}),
+            json!({"outputs":outputs,"endpoint":format!("grpc://{address}"),"maxBatchSize":1}),
         )
     } else {
         (

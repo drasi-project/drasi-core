@@ -39,7 +39,7 @@ use std::{
 };
 use tokio::sync::Notify;
 
-const STANDARD_VOLATILE_COUNTER: &str = "drasi.standard/volatile-counter";
+const STANDARD_COUNTER: &str = "drasi.standard/counter";
 const STANDARD_MIDDLEWARE: &str = "drasi.standard/middleware";
 const STANDARD_CAPTURE: &str = "drasi.standard/capture";
 const STANDARD_ARITHMETIC: &str = "drasi.standard/arithmetic";
@@ -59,7 +59,7 @@ fn workspace() -> PathBuf {
 }
 fn plugin_package(name: &str) -> &'static str {
     match name {
-        STANDARD_VOLATILE_COUNTER => "drasi-source-counter",
+        STANDARD_COUNTER => "drasi-source-counter",
         STANDARD_MIDDLEWARE => "drasi-transformer-middleware",
         STANDARD_CAPTURE => "drasi-reaction-capture",
         STANDARD_ARITHMETIC => "drasi-transformer-arithmetic",
@@ -88,7 +88,7 @@ fn plugin() -> Result<Vec<Arc<PluginLibrary>>> {
         OnceLock::new();
     PLUGINS
         .get_or_init(|| {
-            [STANDARD_VOLATILE_COUNTER, STANDARD_MIDDLEWARE, STANDARD_CAPTURE, STANDARD_ARITHMETIC]
+            [STANDARD_COUNTER, STANDARD_MIDDLEWARE, STANDARD_CAPTURE, STANDARD_ARITHMETIC]
                 .into_iter()
                 .map(|name| {
                     let path = plugin_path(name);
@@ -130,11 +130,9 @@ fn query_plugin() -> Arc<PluginLibrary> {
         })
         .clone()
 }
-/// The query plugin's `QueryConfig` authoring factory.
+/// The query plugin's query factory.
 fn query_factory() -> Arc<dyn ComponentFactory> {
-    query_plugin()
-        .query_factory()
-        .expect("query authoring factory")
+    query_plugin().query_factory().expect("query factory")
 }
 fn factory(plugin: &[Arc<PluginLibrary>], name: &str) -> Result<Arc<PluginComponentFactory>> {
     plugin
@@ -145,7 +143,7 @@ fn factory(plugin: &[Arc<PluginLibrary>], name: &str) -> Result<Arc<PluginCompon
         .with_context(|| format!("missing factory {name}"))
 }
 fn directory() -> Result<tempfile::TempDir> {
-    let root = workspace().join("target/plugin-computation-tests");
+    let root = workspace().join("target/plugin-tests");
     std::fs::create_dir_all(&root)?;
     Ok(tempfile::Builder::new()
         .prefix("pipeline-")
@@ -208,7 +206,7 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
     let plugin = plugin()?;
     let directory = directory()?;
     let output_path = directory.path().join("managed.jsonl");
-    let source = factory(&plugin, STANDARD_VOLATILE_COUNTER)?;
+    let source = factory(&plugin, STANDARD_COUNTER)?;
     let reaction = factory(&plugin, STANDARD_CAPTURE)?;
     let graph = Graph::builder("managed-plugin")
         .component(
@@ -480,7 +478,7 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
         }
     }
     let plugin = plugin()?;
-    let source = factory(&plugin, STANDARD_VOLATILE_COUNTER)?;
+    let source = factory(&plugin, STANDARD_COUNTER)?;
     let query = query_factory();
     let values = Arc::new(Mutex::new(Vec::new()));
     let reaction = Arc::new(ReactionFactory {
@@ -640,7 +638,7 @@ fn configuration(snapshot: &GraphConfigurationSnapshot, name: &str) -> Result<Va
 #[tokio::test(flavor = "current_thread")]
 async fn loader_and_registry_execute_factories() -> Result<()> {
     let direct = plugin()?;
-    let path = plugin_path(STANDARD_VOLATILE_COUNTER);
+    let path = plugin_path(STANDARD_COUNTER);
     let LoadedPlugin {
         file_path,
         plugin: shared,
@@ -691,7 +689,7 @@ async fn loader_and_registry_execute_factories() -> Result<()> {
     }
     let mut names: Vec<_> = kinds.iter().map(|kind| kind.kind.as_str()).collect();
     names.sort_unstable();
-    let mut expected = [STANDARD_VOLATILE_COUNTER];
+    let mut expected = [STANDARD_COUNTER];
     expected.sort_unstable();
     assert_eq!(names, expected);
     assert_eq!(
@@ -721,7 +719,7 @@ async fn loader_and_registry_execute_factories() -> Result<()> {
 
     let directory = directory()?;
     let capture_path = directory.path().join("shared-loader.jsonl");
-    let source = factory(std::slice::from_ref(&discovered), STANDARD_VOLATILE_COUNTER)?;
+    let source = factory(std::slice::from_ref(&discovered), STANDARD_COUNTER)?;
     let reaction = factory(&direct, STANDARD_CAPTURE)?;
     let desired = Graph::builder("shared-family")
         .component(
@@ -851,7 +849,7 @@ async fn separately_loaded_pipeline_exact_outputs_configuration_and_topology_rou
         .all(|plugin| plugin.metadata().abi_version == drasi_plugin_abi::ABI_VERSION));
     assert_eq!(plugin.len(), 4);
     assert!(plugin.iter().all(|plugin| !plugin.factories().is_empty()));
-    let source = factory(&plugin, STANDARD_VOLATILE_COUNTER)?;
+    let source = factory(&plugin, STANDARD_COUNTER)?;
     let middleware = factory(&plugin, STANDARD_MIDDLEWARE)?;
     let reaction = factory(&plugin, STANDARD_CAPTURE)?;
     let directory = directory()?;
@@ -1045,7 +1043,7 @@ fn insert(sequence: u64, value: i64) -> Result<InputEnvelope> {
 async fn actual_library_rejects_bad_configuration_ports_schemas_and_failed_lifecycle() -> Result<()>
 {
     let plugin = plugin()?;
-    let source = factory(&plugin, STANDARD_VOLATILE_COUNTER)?;
+    let source = factory(&plugin, STANDARD_COUNTER)?;
     for configuration in [
         json!({"stream":"counter/out","count":-1}),
         json!({"stream":"counter/out","count":2,"start":i64::MAX,"step":1}),
@@ -1118,7 +1116,7 @@ async fn control_and_configuration_progress_while_next_is_pending_and_cancel_cle
 ) -> Result<()> {
     let plugin = plugin()?;
     for cancel in [false, true] {
-        let source = factory(&plugin, STANDARD_VOLATILE_COUNTER)?;
+        let source = factory(&plugin, STANDARD_COUNTER)?;
         let reaction = factory(&plugin, STANDARD_CAPTURE)?;
         let directory = directory()?;
         let path = directory.path().join("controlled.jsonl");
@@ -1920,7 +1918,7 @@ async fn managed_qos_recipes_replay_real_records_and_isolate_instances() -> Resu
         binding: "host.qos".into(),
     };
     let recipe = json!({"kind":"qos", "definition":definition, "provider":"persistent"});
-    let mut source = factory(&plugin, STANDARD_VOLATILE_COUNTER)?.create_component(
+    let mut source = factory(&plugin, STANDARD_COUNTER)?.create_component(
         id("counter"),
         json!({"stream":"counter/out","count":1,"start":7,"step":1,"intervalMs":1}),
     )?;

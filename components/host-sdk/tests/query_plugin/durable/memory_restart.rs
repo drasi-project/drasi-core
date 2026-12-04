@@ -75,7 +75,7 @@ async fn restart_continues_output_numbering() -> Result<()> {
     let core = drasi_lib::DrasiLib::builder()
         .with_id(RESTART_GRAPH)
         .with_allow_external_component_ids(true)
-        .with_query_factory(factory()?.query_authoring_factory()?)
+        .with_query_factory(factory()?)
         .build()
         .await?;
     let result = async {

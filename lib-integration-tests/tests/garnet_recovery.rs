@@ -88,7 +88,10 @@ async fn query(
     let factory = plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_transformer_query::QUERY_INDEXED
+        })
         .context("indexed query")?;
     let mut query = factory.create_component_with_processing(
         ComponentId::try_new("70a753ff-f396-5582-91b3-1c2f5948550c")?,
@@ -220,7 +223,8 @@ async fn query_rejects_unqualified_garnet_without_touching_storage() -> Result<(
             .factories()
             .iter()
             .find(|factory| {
-                factory.metadata().implementation.name.as_ref() == "drasi.query/indexed"
+                factory.metadata().implementation.name.as_ref()
+                    == drasi_transformer_query::QUERY_INDEXED
             })
             .context("indexed query")?;
         let query_id = ComponentId::try_new("70a753ff-f396-5582-91b3-1c2f5948550c")?;

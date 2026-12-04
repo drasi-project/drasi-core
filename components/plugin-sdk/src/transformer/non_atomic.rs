@@ -16,7 +16,7 @@ use super::{
     engine::{stage_output, Engine},
     observations::Observations,
     output::TransformerOutput,
-    recovery, Phase, TransformerLogic,
+    recovery, QueryObservationPhase, TransformerLogic,
 };
 use crate::{HostProcessing, HostProcessingContext};
 
@@ -81,7 +81,7 @@ pub(super) async fn begin_input<L: TransformerLogic>(
                 );
                 return Ok(true);
             }
-            logic.prepare(&input.envelope, None, None, Phase::Steady)?;
+            logic.prepare(&input.envelope, None, None, QueryObservationPhase::Steady)?;
             stage(&context, Publication::Evaluating).await?;
             Ok(false)
         })
@@ -114,24 +114,28 @@ pub(super) async fn finish<L: TransformerLogic>(
                 "non-atomic output does not match the committed evaluation"
             );
             observations
-                .phase(QueryObservationKind::CommitWork, Phase::Steady, async {
-                    context.resume_input_progress().await?;
-                    let output = match output {
-                        Some(output) => {
-                            let sequence = output.system().sequence();
-                            Some(
-                                stage_output(
-                                    &context, &*logic, &state, output, sequence, retention, false,
-                                    false,
+                .phase(
+                    QueryObservationKind::CommitWork,
+                    QueryObservationPhase::Steady,
+                    async {
+                        context.resume_input_progress().await?;
+                        let output = match output {
+                            Some(output) => {
+                                let sequence = output.system().sequence();
+                                Some(
+                                    stage_output(
+                                        &context, &*logic, &state, output, sequence, retention,
+                                        false, false,
+                                    )
+                                    .await?,
                                 )
-                                .await?,
-                            )
-                        }
-                        None => None,
-                    };
-                    stage(&context, Publication::Complete).await?;
-                    Ok(output)
-                })
+                            }
+                            None => None,
+                        };
+                        stage(&context, Publication::Complete).await?;
+                        Ok(output)
+                    },
+                )
                 .await
         })
         .await

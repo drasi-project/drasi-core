@@ -254,7 +254,7 @@ impl Component for PluginComponentProxy {
                 || self.metadata.capabilities.bootstrap_optional
                 || unconnected
                 || self.bootstrap.is_some(),
-            "bootstrap consumer requires a bound provider"
+            "bootstrap subscriber requires a bound provider"
         );
         anyhow::ensure!(
             !self

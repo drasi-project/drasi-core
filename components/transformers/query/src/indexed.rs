@@ -224,7 +224,7 @@ impl ResultSequenceCounter for Indexes {
     async fn apply_sequence(&self, _: u64, _: &str) -> Result<(), IndexError> {
         Err(IndexError::NotSupported)
     }
-    async fn get_sequence(&self) -> Result<ResultSequence, IndexError> {
+    async fn sequence(&self) -> Result<ResultSequence, IndexError> {
         Err(IndexError::NotSupported)
     }
 }

@@ -180,8 +180,8 @@ impl ResultSequenceCounter for CachedResultIndex {
         self.inner.apply_sequence(sequence, source_change_id).await
     }
 
-    async fn get_sequence(&self) -> Result<ResultSequence, IndexError> {
-        self.inner.get_sequence().await
+    async fn sequence(&self) -> Result<ResultSequence, IndexError> {
+        self.inner.sequence().await
     }
 }
 

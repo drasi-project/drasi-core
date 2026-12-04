@@ -29,7 +29,7 @@ fn prefix(storage_key: &str) -> Result<Vec<u8>, IndexError> {
     if storage_key.is_empty() || storage_key.contains('\0') {
         return Err(IndexError::other(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "computation output identity must be nonempty and contain no NUL",
+            "output identity must be nonempty and contain no NUL",
         )));
     }
     let mut result = storage_key.as_bytes().to_vec();

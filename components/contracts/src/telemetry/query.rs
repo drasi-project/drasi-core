@@ -3,7 +3,7 @@
 
 //! Transient query instrumentation, separate from output/recovery observations.
 
-use super::{ExecutionContext, Result, TelemetryError, TelemetryRecord, TraceContextV1};
+use super::{ExecutionContext, Result, TelemetryError, TelemetryRecord, TraceContext};
 use serde::{Deserialize, Serialize};
 
 /// The collection phase of a query observation.
@@ -51,7 +51,7 @@ pub struct QueryObservationRequest {
     /// The collection phase.
     pub phase: QueryObservationPhase,
     /// The parent trace context, if any.
-    pub parent: Option<TraceContextV1>,
+    pub parent: Option<TraceContext>,
     /// The number of input changes, if known; at most `i64::MAX`.
     pub change_count: Option<u64>,
 }

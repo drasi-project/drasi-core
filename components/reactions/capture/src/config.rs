@@ -6,7 +6,7 @@
 use drasi_plugin_sdk::contracts::PermanentFailurePolicy;
 use serde::{Deserialize, Serialize};
 
-pub(crate) fn configuration_definition() -> drasi_plugin_sdk::config::Schema {
+pub(crate) fn definition() -> drasi_plugin_sdk::config::Schema {
     use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
     Schema::new([
         Field::new(

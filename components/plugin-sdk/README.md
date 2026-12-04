@@ -174,7 +174,7 @@ explicitly unattributed; use scoped handles rather than guessing an instance.
 
 ### Portable execution context
 
-The SDK re-exports `ExecutionContext`, `TraceContextV1` and `ExecutionScope` under
+The SDK re-exports `ExecutionContext`, `TraceContext` and `ExecutionScope` under
 `telemetry`. Inputs and outputs have a transient `execution_context` field.
 Use constructors instead of old two-field struct literals; explicitly preserve
 an input's context when forwarding, or call `with_current_context()` on an output
@@ -203,7 +203,7 @@ ingestion continues and enabled framework tracing can start a fresh trace.
 No exporter or OTel feature is required. HTTP headers and gRPC metadata use this
 same API, including batches, webhooks, streams and durable admission. A stream's
 request metadata applies to every event in that stream. Other source transports
-can supply the same carrier or construct `ExecutionContext::new(TraceContextV1)`
+can supply the same carrier or construct `ExecutionContext::new(TraceContext)`
 from their documented metadata; arbitrary payload fields are not inferred.
 Sources with no incoming carrier (for example database CDC without producer
 trace metadata) retain normal new-root behavior. Context stays transient and
@@ -895,7 +895,7 @@ Server's kind-schema API, version-qualified `configurationSchemas` metadata and
 OpenAPI definitions. A factory without the extension retains its original
 field/type schema and reports that detailed descriptions are unavailable.
 The independent network components describe their actual supported choices:
-gRPC reaction `batchSize`
+gRPC reaction `maxBatchSize`
 is bounded to `1..=65536`. Optional capabilities are negotiated separately;
 configuration descriptions alone do not enable them.
 

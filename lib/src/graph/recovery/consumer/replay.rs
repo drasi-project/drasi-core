@@ -490,6 +490,9 @@ pub struct QueryReplayFactory {
     pub(super) descriptor: crate::graph::FactoryDescriptor,
 }
 
+/// The kind of a query's replay source.
+pub(in crate::graph) const LIB_QUERY_REPLAY: &str = "drasi.lib/query-replay";
+
 impl Default for QueryReplayFactory {
     // INVARIANT: a constant implementation identity is valid.
     #[allow(clippy::expect_used)]
@@ -497,7 +500,7 @@ impl Default for QueryReplayFactory {
         Self {
             descriptor: crate::graph::FactoryDescriptor {
                 implementation: crate::graph::ImplementationIdentity::try_new(
-                    "drasi.lib/query-replay",
+                    LIB_QUERY_REPLAY,
                     "1",
                 )
                 .expect("implementation"),

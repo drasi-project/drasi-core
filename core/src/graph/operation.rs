@@ -36,7 +36,7 @@ impl Drop for PendingOperation<'_> {
             if let Some(cleanup) = self.resources.cleanup() {
                 cleanup.cancel();
             } else if let Err(error) = self.resources.indexes().session_control.rollback() {
-                log::error!("Cancelled computation session rollback failed: {error}");
+                log::error!("Cancelled graph session rollback failed: {error}");
             }
         }
     }

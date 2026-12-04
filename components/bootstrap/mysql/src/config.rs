@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 
 /// A parsed standalone snapshot configuration.
 #[derive(Clone, Debug, PartialEq)]
-pub struct BootstrapConfig {
+pub struct MySqlBootstrapConfig {
     /// Upper bound on the tables loaded, within `settings.tables`; empty
     /// loads the whole allowlist. A query's labels narrow it further.
     pub labels: Vec<String>,
@@ -24,7 +24,7 @@ pub struct BootstrapConfig {
     pub settings: MySqlSourceSettings,
 }
 
-impl BootstrapConfig {
+impl MySqlBootstrapConfig {
     /// Parses `value`, rejecting unknown and foreign fields.
     ///
     /// # Errors
@@ -90,25 +90,25 @@ mod tests {
         let mut nested = base();
         // The shared TableKey accepts only `keyColumns`.
         nested["tableKeys"] = json!([{"table": "items", "key_columns": ["id"]}]);
-        assert!(BootstrapConfig::from_value(&nested).is_err());
+        assert!(MySqlBootstrapConfig::from_value(&nested).is_err());
         nested["tableKeys"] = json!([{"table": "items", "keyColumns": ["id"], "extra": 1}]);
-        assert!(BootstrapConfig::from_value(&nested).is_err());
+        assert!(MySqlBootstrapConfig::from_value(&nested).is_err());
     }
 
     #[test]
     fn flat_configuration_has_no_source_or_stream() {
         let mut labels = base();
         labels["labels"] = json!(["items"]);
-        let config = BootstrapConfig::from_value(&labels).unwrap();
+        let config = MySqlBootstrapConfig::from_value(&labels).unwrap();
         assert_eq!(config.labels, ["items"]);
         let mut retired = base();
         retired["settings"] = json!({});
-        assert!(BootstrapConfig::from_value(&retired).is_err());
+        assert!(MySqlBootstrapConfig::from_value(&retired).is_err());
         for field in ["source", "stream", "retention"] {
             let mut foreign = base();
             foreign[field] = json!("x");
             assert!(
-                BootstrapConfig::from_value(&foreign).is_err(),
+                MySqlBootstrapConfig::from_value(&foreign).is_err(),
                 "{field} comes from the graph relation or the paired source"
             );
         }

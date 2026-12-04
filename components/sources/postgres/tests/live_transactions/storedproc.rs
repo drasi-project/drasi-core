@@ -332,7 +332,7 @@ async fn storedproc_reconnects_after_its_backend_is_terminated() -> Result<()> {
         .client()
         .query_one(
             "SELECT count(*) FILTER (WHERE pg_terminate_backend(pid)) FROM pg_stat_activity
-             WHERE application_name = 'drasi-plugin-storedproc-postgres'",
+             WHERE application_name = 'drasi-reaction-storedproc-postgres'",
             &[],
         )
         .await?
@@ -344,7 +344,7 @@ async fn storedproc_reconnects_after_its_backend_is_terminated() -> Result<()> {
         .client()
         .query_one(
             "SELECT count(*) FROM pg_stat_activity
-             WHERE application_name = 'drasi-plugin-storedproc-postgres'",
+             WHERE application_name = 'drasi-reaction-storedproc-postgres'",
             &[],
         )
         .await?

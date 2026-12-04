@@ -230,7 +230,7 @@ impl std::hash::Hash for Literal {
 impl Eq for Literal {}
 
 pub trait ParentExpression {
-    fn get_children(&self) -> Vec<&Expression>;
+    fn children(&self) -> Vec<&Expression>;
 }
 
 #[derive(Debug, Clone, PartialEq, Hash, Eq)]
@@ -245,15 +245,15 @@ pub enum Expression {
 }
 
 impl ParentExpression for Expression {
-    fn get_children(&self) -> Vec<&Expression> {
+    fn children(&self) -> Vec<&Expression> {
         match self {
-            Expression::UnaryExpression(expr) => expr.get_children(),
-            Expression::BinaryExpression(expr) => expr.get_children(),
-            Expression::FunctionExpression(expr) => expr.get_children(),
-            Expression::CaseExpression(expr) => expr.get_children(),
-            Expression::ListExpression(expr) => expr.get_children(),
-            Expression::ObjectExpression(expr) => expr.get_children(),
-            Expression::IteratorExpression(expr) => expr.get_children(),
+            Expression::UnaryExpression(expr) => expr.children(),
+            Expression::BinaryExpression(expr) => expr.children(),
+            Expression::FunctionExpression(expr) => expr.children(),
+            Expression::CaseExpression(expr) => expr.children(),
+            Expression::ListExpression(expr) => expr.children(),
+            Expression::ObjectExpression(expr) => expr.children(),
+            Expression::IteratorExpression(expr) => expr.children(),
         }
     }
 }
@@ -351,7 +351,7 @@ impl UnaryExpression {
 }
 
 impl ParentExpression for UnaryExpression {
-    fn get_children(&self) -> Vec<&Expression> {
+    fn children(&self) -> Vec<&Expression> {
         match self {
             UnaryExpression::Not(expr) => vec![expr],
             UnaryExpression::Exists(expr) => vec![expr],
@@ -478,7 +478,7 @@ impl BinaryExpression {
 }
 
 impl ParentExpression for BinaryExpression {
-    fn get_children(&self) -> Vec<&Expression> {
+    fn children(&self) -> Vec<&Expression> {
         match self {
             BinaryExpression::And(a, b) => vec![a, b],
             BinaryExpression::Or(a, b) => vec![a, b],
@@ -526,7 +526,7 @@ impl FunctionExpression {
 }
 
 impl ParentExpression for FunctionExpression {
-    fn get_children(&self) -> Vec<&Expression> {
+    fn children(&self) -> Vec<&Expression> {
         self.args.iter().collect()
     }
 }
@@ -553,7 +553,7 @@ impl CaseExpression {
 }
 
 impl ParentExpression for CaseExpression {
-    fn get_children(&self) -> Vec<&Expression> {
+    fn children(&self) -> Vec<&Expression> {
         let mut children = Vec::new();
         if let Some(match_) = &self.match_ {
             children.push(match_.as_ref());
@@ -589,7 +589,7 @@ impl ObjectExpression {
 }
 
 impl ParentExpression for ObjectExpression {
-    fn get_children(&self) -> Vec<&Expression> {
+    fn children(&self) -> Vec<&Expression> {
         let keys: Vec<_> = self.elements.values().clone().collect();
 
         keys
@@ -608,7 +608,7 @@ impl ListExpression {
 }
 
 impl ParentExpression for ListExpression {
-    fn get_children(&self) -> Vec<&Expression> {
+    fn children(&self) -> Vec<&Expression> {
         let mut children = Vec::new();
         for element in &self.elements {
             children.push(element);
@@ -678,7 +678,7 @@ impl IteratorExpression {
 }
 
 impl ParentExpression for IteratorExpression {
-    fn get_children(&self) -> Vec<&Expression> {
+    fn children(&self) -> Vec<&Expression> {
         let mut children = Vec::new();
         children.push(&*self.list_expression);
         if let Some(filter) = &self.filter {

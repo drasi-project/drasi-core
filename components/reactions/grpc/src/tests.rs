@@ -411,7 +411,7 @@ fn assessment_matrix() -> Result<()> {
                 Some(UpdateBoundary::Replace),
             ),
             case(json!({"requireConnectedAtStart": true}), pause),
-            case(json!({"batchSize": 10}), pause),
+            case(json!({"maxBatchSize": 10}), pause),
             case(json!({"batchFlushTimeoutMs": 10}), pause),
             case(json!({"maxBatchBytes": 1024}), pause),
             case(
@@ -429,7 +429,7 @@ fn assessment_matrix() -> Result<()> {
                 json!({"outputs": {"other": {"component": Q}}}),
                 Some(UpdateBoundary::Replace),
             ),
-            case(json!({"batchSize": 0}), None),
+            case(json!({"maxBatchSize": 0}), None),
             case(json!({"metadata": {"x-drasi-port": "x"}}), None),
             case(
                 json!({"outputTemplates": {"routes": {"missing": {"added": {"template": "{}"}}}}}),
@@ -713,7 +713,11 @@ async fn a_graph_retry_of_the_same_input_carries_the_same_delivery_id() -> Resul
 #[tokio::test(flavor = "current_thread")]
 async fn multi_change_requests_carry_a_range_identity() -> Result<()> {
     let receiver = Receiver::start("127.0.0.1:0", None).await?;
-    let mut reaction = started(with(base(&receiver.endpoint()), json!({"batchSize": 10}))).await?;
+    let mut reaction = started(with(
+        base(&receiver.endpoint()),
+        json!({"maxBatchSize": 10}),
+    ))
+    .await?;
     reaction.handle(input_of(3, 3)?).await?;
     assert_eq!(receiver.state.calls(), 1);
     assert_eq!(
@@ -964,7 +968,7 @@ async fn batching_policy_follows_in_place_updates() -> Result<()> {
     let mut reaction = started(base(&receiver.endpoint())).await?;
     assert!(reaction.batching()?.is_none());
     let current = base(&receiver.endpoint());
-    let proposed = with(current.clone(), json!({"batchSize": 2000}));
+    let proposed = with(current.clone(), json!({"maxBatchSize": 2000}));
     let mut request = update_request(
         &GrpcReactionFactory,
         &ComponentId::try_new(ID)?,

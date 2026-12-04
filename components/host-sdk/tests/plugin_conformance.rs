@@ -119,7 +119,7 @@ struct CaptureProbe {
 
 impl CaptureProbe {
     fn new() -> Result<Self> {
-        let root = workspace().join("target/plugin-computation-tests");
+        let root = workspace().join("target/plugin-tests");
         std::fs::create_dir_all(&root)?;
         let directory = tempfile::Builder::new()
             .prefix("conformance-")
@@ -226,7 +226,7 @@ fn loaded_http_source_configuration_and_assessment() -> Result<()> {
     let current = http_configuration();
     suite.configuration_round_trip(std::slice::from_ref(&current))?;
     let mut batch = current.clone();
-    batch["maxBatchEvents"] = json!(7);
+    batch["maxBatchSize"] = json!(7);
     // The shared ingress settings restart the listener in every network source.
     let mut timeout = current.clone();
     timeout["timeoutMs"] = json!(5000);

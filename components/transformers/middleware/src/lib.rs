@@ -41,7 +41,7 @@ pub const STANDARD_MIDDLEWARE: &str = "drasi.standard/middleware";
 /// transformed on read; [`StatefulMiddlewareTransformerFactory`] maintains that state.
 pub struct MiddlewareTransformerFactory;
 
-fn configuration_definition() -> drasi_plugin_sdk::config::Schema {
+fn definition() -> drasi_plugin_sdk::config::Schema {
     drasi_plugin_sdk::config::Schema::new(drasi_middleware_common::Mode::Events.options())
 }
 
@@ -77,18 +77,19 @@ impl Factory for MiddlewareTransformerFactory {
         Ok(request.volatile_transformer())
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        configuration_definition()
+        definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(STANDARD_MIDDLEWARE, &configuration_definition())
-            .with_capabilities(Capabilities {
+        FactoryMetadata::transformer(STANDARD_MIDDLEWARE, &definition()).with_capabilities(
+            Capabilities {
                 output_snapshots: vec![PortId::output()],
                 output_projections: [(PortId::output(), PortId::input())].into(),
                 input_binding_updates: true,
                 output_progress: Some(OutputProgress::Origin),
                 ..Capabilities::default()
-            })
+            },
+        )
     }
 
     fn create(
@@ -97,11 +98,13 @@ impl Factory for MiddlewareTransformerFactory {
         _control: ControlSender,
         _services: drasi_plugin_sdk::ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
-        Ok(Component::Transformer(Box::new(component::Middleware::new(
-            self.metadata().descriptor(request.id.clone())?,
-            request.configuration.clone(),
-            request.scope.as_ref(),
-        )?))
-        .into())
+        Ok(
+            Component::Transformer(Box::new(component::MiddlewareTransformer::new(
+                self.metadata().descriptor(request.id.clone())?,
+                request.configuration.clone(),
+                request.scope.as_ref(),
+            )?))
+            .into(),
+        )
     }
 }

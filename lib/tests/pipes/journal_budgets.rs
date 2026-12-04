@@ -449,7 +449,7 @@ mod durable {
                     )
                 };
                 let context = drasi_lib::observability::ExecutionContext::new(
-                    drasi_lib::observability::TraceContextV1::new(
+                    drasi_lib::observability::TraceContext::new(
                         [1; 16],
                         sequence.to_be_bytes(),
                         1,

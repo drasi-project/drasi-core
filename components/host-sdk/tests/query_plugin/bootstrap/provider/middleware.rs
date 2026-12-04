@@ -136,7 +136,7 @@ async fn transformed_bootstrap(
             .auto_start(false),
         )
         .await?;
-    // The mapper's file-bootstrap resource is its seed. A normal data edge
+    // The mapper's SQLite snapshot resource is its seed. A normal data edge
     // must not also request the SQLite changes output's current state.
     let live = |from: &ComponentHandle, to: &ComponentHandle| -> Result<DesiredRelationship> {
         Ok(DesiredRelationship {

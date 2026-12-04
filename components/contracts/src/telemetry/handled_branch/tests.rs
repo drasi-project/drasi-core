@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::telemetry::{ExecutionContext, TraceContextV1};
+use crate::telemetry::{ExecutionContext, TraceContext};
 
 fn tracker() -> Arc<HandledBranchTracker> {
     HandledBranchTracker::new(HandledBranchLimits::default()).unwrap()
@@ -59,7 +59,7 @@ fn key(output: u64, reaction: &str) -> HandledBranchKey {
 }
 
 fn trace(id: u8) -> ExecutionContext {
-    ExecutionContext::new(TraceContextV1::new([id; 16], [id; 8], 0, None).unwrap())
+    ExecutionContext::new(TraceContext::new([id; 16], [id; 8], 0, None).unwrap())
 }
 
 #[tokio::test(start_paused = true)]
@@ -301,7 +301,7 @@ fn invalid_limits_keys_and_row_set_changes_do_not_mutate_completion() {
 }
 
 #[test]
-fn trace_replacement_preserves_timing_and_v1_transport_cannot_silently_drop_it() {
+fn trace_replacement_preserves_timing_and_the_trace_encoding_cannot_silently_drop_it() {
     let tracker = tracker();
     let origin = tracker.start().unwrap();
     let token = origin.token().unwrap();
@@ -373,7 +373,7 @@ async fn adapter_capture_poll_and_drop_keep_timing_without_ambient_leakage() {
         fn set_parent(&self, _: &tracing::Span, _: &ExecutionContext) -> Result<()> {
             Ok(())
         }
-        fn add_link(&self, _: &tracing::Span, _: &TraceContextV1) -> Result<()> {
+        fn add_link(&self, _: &tracing::Span, _: &TraceContext) -> Result<()> {
             Ok(())
         }
     }

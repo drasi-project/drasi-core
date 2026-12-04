@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::{
-    ExecutionContext, Result, RootSampling, TelemetryError, TraceContextAdapter, TraceContextGuard,
-    TraceContextV1,
+    ExecutionContext, Result, RootSampling, TelemetryError, TraceContext, TraceContextAdapter,
+    TraceContextGuard,
 };
 use opentelemetry::{
     trace::{SpanContext, SpanId, TraceContextExt, TraceFlags, TraceId, TraceState},
@@ -84,7 +84,7 @@ impl<S: opentelemetry_sdk::trace::ShouldSample + Clone + 'static>
 
 impl TraceContextGuard for opentelemetry::ContextGuard {}
 
-fn span_context(trace: &TraceContextV1) -> SpanContext {
+fn span_context(trace: &TraceContext) -> SpanContext {
     SpanContext::new(
         TraceId::from_bytes(trace.trace_id()),
         SpanId::from_bytes(trace.span_id()),
@@ -112,7 +112,7 @@ fn portable(context: &Context) -> ExecutionContext {
         return ExecutionContext::default();
     }
     let state = span.trace_state().header();
-    match TraceContextV1::new(
+    match TraceContext::new(
         span.trace_id().to_bytes(),
         span.span_id().to_bytes(),
         span.trace_flags().to_u8(),
@@ -144,7 +144,7 @@ impl TraceContextAdapter for OpenTelemetryContextAdapter {
             .map_err(|error| TelemetryError::Invalid(format!("cannot set trace parent: {error}")))
     }
 
-    fn add_link(&self, span: &tracing::Span, trace: &TraceContextV1) -> Result<()> {
+    fn add_link(&self, span: &tracing::Span, trace: &TraceContext) -> Result<()> {
         span.add_link(span_context(trace));
         Ok(())
     }
@@ -153,7 +153,7 @@ impl TraceContextAdapter for OpenTelemetryContextAdapter {
         &self,
         span: &tracing::Span,
         parent: &ExecutionContext,
-        links: &[TraceContextV1],
+        links: &[TraceContext],
         sampling: RootSampling,
     ) -> Result<()> {
         let request = Arc::new(OperationSampling {
@@ -243,8 +243,8 @@ mod tests {
         let subscriber = tracing_subscriber::registry()
             .with(tracing_opentelemetry::layer().with_tracer(provider.tracer("operations")));
         tracing::subscriber::with_default(subscriber, || {
-            let one = ExecutionContext::new(TraceContextV1::new([1; 16], [1; 8], 1, None).unwrap());
-            let two = ExecutionContext::new(TraceContextV1::new([2; 16], [2; 8], 0, None).unwrap());
+            let one = ExecutionContext::new(TraceContext::new([1; 16], [1; 8], 1, None).unwrap());
+            let two = ExecutionContext::new(TraceContext::new([2; 16], [2; 8], 0, None).unwrap());
             let selected = BatchTraceParent::select(
                 [&one, &two],
                 TraceLinkLimits {
@@ -335,9 +335,8 @@ mod tests {
         let unrelated_context = adapter.span_context(&unrelated);
         async {
             for flags in [0, 1] {
-                let parent = ExecutionContext::new(
-                    TraceContextV1::new([7; 16], [8; 8], flags, None).unwrap(),
-                );
+                let parent =
+                    ExecutionContext::new(TraceContext::new([7; 16], [8; 8], flags, None).unwrap());
                 let scope = ExecutionScope::new(parent.clone()).with_adapter(Some(adapter.clone()));
                 scope
                     .scope(async {

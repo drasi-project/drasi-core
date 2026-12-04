@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{ChangeEnvelope, ComponentId, GraphChangeCodec, StreamId};
 use drasi_plugin_sdk::types::models::SourceChange;
 use drasi_plugin_sdk::{
-    transformer::{self, HostState, Observations, Phase, TransformerLogic},
+    transformer::{self, HostState, Observations, QueryObservationPhase, TransformerLogic},
     wire::CreateRequest,
     HostProcessingContext,
 };
@@ -84,7 +84,7 @@ impl TransformerLogic for ViewLogic {
         input: &ChangeEnvelope,
         _scope: Option<ComponentId>,
         _source: Option<ComponentId>,
-        _phase: Phase,
+        _phase: QueryObservationPhase,
     ) -> Result<Vec<SourceChange>> {
         Ok(GraphChangeCodec::decode_changes(input)?)
     }
@@ -93,7 +93,7 @@ impl TransformerLogic for ViewLogic {
         &self,
         _state: &(),
         changes: &mut Vec<SourceChange>,
-        _phase: Phase,
+        _phase: QueryObservationPhase,
         _observations: &Observations,
     ) -> Result<Vec<SourceChange>> {
         state::transform(&self.state, changes, &*self.mapper).await

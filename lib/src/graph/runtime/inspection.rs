@@ -140,7 +140,8 @@ impl Runtime {
                 // the query, not components of their own.
                 if matches!(
                     spec.implementation.name.as_ref(),
-                    "drasi.lib/query-scheduled-source" | "drasi.lib/query-results-outlet"
+                    crate::graph::query::scheduling::LIB_QUERY_SCHEDULED_SOURCE
+                        | crate::graph::query::catalog::LIB_QUERY_RESULTS_OUTLET
                 ) {
                     return None;
                 }
@@ -199,7 +200,7 @@ impl Runtime {
         let declared = |values: &BTreeMap<Arc<str>, ConfigurationValue>| {
             values.iter().map(|(name, value)| match value.literal() {
                 Some(value) => Ok((name.to_string(), value)),
-                None => anyhow::bail!("{kind} '{id}' configuration references have not been resolved; use the computation configuration export"),
+                None => anyhow::bail!("{kind} '{id}' configuration references have not been resolved; use the graph configuration export"),
             }).collect::<anyhow::Result<HashMap<_, _>>>()
         };
         let properties = match configuration {

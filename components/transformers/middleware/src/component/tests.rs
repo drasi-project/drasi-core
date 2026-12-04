@@ -12,8 +12,8 @@ use serde_json::{json, Value};
 
 const ID: &str = "0b5f0d55-1d6f-4f6c-9d7c-4b9cbd0bb0a1";
 
-fn create(configuration: Value) -> Result<Middleware> {
-    Middleware::new(
+fn create(configuration: Value) -> Result<MiddlewareTransformer> {
+    MiddlewareTransformer::new(
         crate::MiddlewareTransformerFactory
             .metadata()
             .descriptor(ComponentId::try_new(ID)?)?,
@@ -22,7 +22,7 @@ fn create(configuration: Value) -> Result<Middleware> {
     )
 }
 
-async fn start(configuration: Value) -> Result<Middleware> {
+async fn start(configuration: Value) -> Result<MiddlewareTransformer> {
     let mut middleware = create(configuration)?;
     middleware.start(&mut contexts::start()).await?;
     Ok(middleware)
@@ -65,7 +65,7 @@ fn decode_raw() -> Value {
     json!({
         "stream": "middleware/out",
         "middleware": [{"name": "decode", "kind": "decoder",
-                        "config": {"encoding_type": "base64", "target_property": "raw"}}],
+                        "config": {"encodingType": "base64", "targetProperty": "raw"}}],
         "pipeline": ["decode"]
     })
 }
@@ -88,7 +88,7 @@ fn the_factory_declares_its_kinds_so_binding_rejects_undeclared_ones() {
         .details();
     assert!(details.fields["middleware"]
         .description
-        .contains("decoder, map, parse_json, promote, relabel"));
+        .contains("decoder, map, parseJson, promote, relabel"));
 }
 
 #[test]

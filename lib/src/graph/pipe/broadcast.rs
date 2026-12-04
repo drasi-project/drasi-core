@@ -174,7 +174,9 @@ impl EnvelopeReceiver for Receiver {
                     if self.policy == BroadcastLagPolicy::Report {
                         return Err(PipeError::Lagged { skipped });
                     }
-                    log::warn!("Broadcast computation pipe skipped {skipped} envelopes under explicit lossy policy");
+                    log::warn!(
+                        "Broadcast pipe skipped {skipped} envelopes under explicit lossy policy"
+                    );
                 }
                 if let Some(envelope) = queue.values.pop_front() {
                     self.shared.metrics.delivered();

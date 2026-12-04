@@ -27,7 +27,7 @@ fn component_id(value: u128) -> ComponentId {
     ComponentId::try_new(format!("{value:032x}")).expect("numeric fixture UUID")
 }
 
-/// The `QueryConfig` authoring factory of the continuous query plugin.
+/// The query plugin's query factory.
 fn query_factory() -> Result<std::sync::Arc<dyn ComponentFactory>> {
     drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
         .query_factory()

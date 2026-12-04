@@ -39,7 +39,7 @@ fn query_factory() -> Arc<dyn ComponentFactory> {
     )
     .expect("query plugin")
     .query_factory()
-    .expect("query authoring factory")
+    .expect("query factory")
 }
 
 fn stream(name: &str) -> StreamId {

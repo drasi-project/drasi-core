@@ -15,7 +15,7 @@ fn report_interval_ms() -> u64 {
     60_000
 }
 
-pub(crate) fn configuration_definition() -> drasi_plugin_sdk::config::Schema {
+pub(crate) fn definition() -> drasi_plugin_sdk::config::Schema {
     use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
     Schema::new([
         Field::new(

@@ -38,7 +38,7 @@ mod management;
 mod tests;
 
 use anyhow::{Context, Result};
-use config::{Mode, SourceConfig};
+use config::{Mode, MySqlSourceConfig};
 use drasi_mysql_common::capture::MySqlSource;
 use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec, StreamId};
 use drasi_plugin_sdk::{
@@ -119,15 +119,15 @@ fn metadata(mode: Mode) -> FactoryMetadata {
 }
 
 /// Parses and validates a factory request for `mode`.
-fn parse(mode: Mode, request: &CreateRequest) -> Result<SourceConfig> {
+fn parse(mode: Mode, request: &CreateRequest) -> Result<MySqlSourceConfig> {
     metadata(mode)
         .configuration
         .validate(&request.configuration)?;
-    SourceConfig::from_value(mode, &request.configuration)
+    MySqlSourceConfig::from_value(mode, &request.configuration)
 }
 
 fn credential_context(mode: Mode, request: &CreateRequest) -> Result<ActivationCredentialContext> {
-    let config = SourceConfig::from_value(mode, &request.configuration)?;
+    let config = MySqlSourceConfig::from_value(mode, &request.configuration)?;
     let context = ActivationCredentialContext {
         hostname: config.settings.host,
         port: config.settings.port,
@@ -163,7 +163,7 @@ pub fn progress(mode: Mode) -> MySqlProgress {
     }
 }
 
-fn component(config: SourceConfig, source: MySqlSource) -> CreatedComponent {
+fn component(config: MySqlSourceConfig, source: MySqlSource) -> CreatedComponent {
     Component::Source(Box::new(MySqlComponent {
         config,
         source,

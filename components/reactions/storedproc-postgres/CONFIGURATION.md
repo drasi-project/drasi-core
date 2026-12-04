@@ -301,7 +301,7 @@ re-created with the same identity resumes exactly where it stopped.
   are this reaction's and are removed by Erase.
 - **"the command ended the delivery transaction"**: the procedure ran
   `COMMIT`/`ROLLBACK`; remove the transaction control from the procedure.
-- **Sessions** use `application_name = 'drasi-native-storedproc-postgres'`.
+- **Sessions** use `application_name = 'drasi-reaction-storedproc-postgres'`.
 - **Old format**: this reaction never reads or migrates the legacy table
   `public.drasi_delivery_stream_v1`; see
   [Dropping the legacy delivery table](#dropping-the-legacy-delivery-table).

@@ -13,7 +13,9 @@ fn coordinated_provider_is_paired_and_takes_no_configuration() -> Result<()> {
     assert!(metadata.source_progress);
     assert_eq!(
         metadata.pairing,
-        Some(coordination::protocol(coordination::TRANSACTIONS))
+        Some(coordination::protocol(
+            coordination::PROTOCOL_MYSQL_COORDINATED_TRANSACTIONS
+        ))
     );
     assert!(
         metadata.configuration.fields.is_empty(),

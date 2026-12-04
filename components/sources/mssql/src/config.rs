@@ -14,14 +14,14 @@ const STREAM: &str = "stream";
 
 /// A parsed factory configuration.
 #[derive(Clone, Debug, PartialEq)]
-pub struct SourceConfig {
+pub struct MsSqlSourceConfig {
     /// The output stream.
     pub stream: String,
     /// The shared connection, table and polling settings.
     pub settings: CdcSettings,
 }
 
-impl SourceConfig {
+impl MsSqlSourceConfig {
     /// Parses and statically validates `value`. Unknown fields, including a
     /// nested `settings` object, are rejected.
     ///
@@ -95,11 +95,11 @@ mod tests {
 
     #[test]
     fn round_trips_with_defaults_and_published_defaults_agree() {
-        let config = SourceConfig::from_value(&base()).unwrap();
+        let config = MsSqlSourceConfig::from_value(&base()).unwrap();
         let value = config.to_value().unwrap();
         let schema = definition().published();
         schema.validate(&value).unwrap();
-        assert_eq!(SourceConfig::from_value(&value).unwrap(), config);
+        assert_eq!(MsSqlSourceConfig::from_value(&value).unwrap(), config);
         let details = definition().details();
         details.validate_schema(&schema).unwrap();
         assert!(details
@@ -134,10 +134,10 @@ mod tests {
         ] {
             let mut config = base();
             config[field] = value;
-            assert!(SourceConfig::from_value(&config).is_err(), "{field}");
+            assert!(MsSqlSourceConfig::from_value(&config).is_err(), "{field}");
         }
         let mut missing = base();
         missing.as_object_mut().unwrap().remove("stream");
-        assert!(SourceConfig::from_value(&missing).is_err());
+        assert!(MsSqlSourceConfig::from_value(&missing).is_err());
     }
 }

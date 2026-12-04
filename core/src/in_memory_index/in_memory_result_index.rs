@@ -195,7 +195,7 @@ impl ResultSequenceCounter for InMemoryResultIndex {
         Ok(())
     }
 
-    async fn get_sequence(&self) -> Result<ResultSequence, IndexError> {
+    async fn sequence(&self) -> Result<ResultSequence, IndexError> {
         let data = self.sequence.read().await;
         Ok(data.clone())
     }

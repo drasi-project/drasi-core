@@ -317,17 +317,17 @@ impl QueryScheduledSource {
 pub struct QueryScheduledSourceFactory {
     descriptor: FactoryDescriptor,
 }
+/// The kind of a query's own scheduled source.
+pub(in crate::graph) const LIB_QUERY_SCHEDULED_SOURCE: &str = "drasi.lib/query-scheduled-source";
+
 impl Default for QueryScheduledSourceFactory {
     // INVARIANT: a constant implementation identity is valid.
     #[allow(clippy::expect_used)]
     fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new(
-                    "drasi.lib/query-scheduled-source",
-                    "1",
-                )
-                .expect("implementation"),
+                implementation: ImplementationIdentity::try_new(LIB_QUERY_SCHEDULED_SOURCE, "1")
+                    .expect("implementation"),
                 role: ComponentRole::Source,
                 configuration_version: 1,
                 configuration: ConfigurationSchema {

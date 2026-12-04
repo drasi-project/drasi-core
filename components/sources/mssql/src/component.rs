@@ -5,7 +5,7 @@
 //! management. Polling runs in [`crate::worker`].
 
 use crate::{
-    config::SourceConfig,
+    config::MsSqlSourceConfig,
     management,
     progress::CommittedProgress,
     worker::{Output, Shared, Worker},
@@ -130,7 +130,7 @@ impl MsSqlSource {
     /// Creates the source from its configuration alone; no I/O.
     pub fn new(
         id: ComponentId,
-        config: SourceConfig,
+        config: MsSqlSourceConfig,
         progress: SourceProgressView,
         identity_bound: bool,
         connectors: ConnectorFactory,
@@ -184,8 +184,8 @@ impl MsSqlSource {
         })
     }
 
-    fn source_config(&self) -> Result<SourceConfig> {
-        Ok(SourceConfig {
+    fn source_config(&self) -> Result<MsSqlSourceConfig> {
+        Ok(MsSqlSourceConfig {
             stream: self.stream.as_str().to_owned(),
             settings: self.settings()?,
         })

@@ -1415,7 +1415,7 @@ async fn producer_admission_atomically_replays_receipts_and_bounds_retired_sessi
         },
     );
     let context = drasi_lib::observability::ExecutionContext::new(
-        drasi_lib::observability::TraceContextV1::new([1; 16], [2; 8], 1, None)?,
+        drasi_lib::observability::TraceContext::new([1; 16], [2; 8], 1, None)?,
     );
     let receipt = channel
         .admit_message(&session, 1, &EnvelopeMessage::new(event(1)?, context))
@@ -1423,7 +1423,7 @@ async fn producer_admission_atomically_replays_receipts_and_bounds_retired_sessi
     assert_eq!(receipt.position, 1);
     assert_eq!(channel.admit(&session, 1, &event(1)?).await?, receipt);
     let retry_context = drasi_lib::observability::ExecutionContext::new(
-        drasi_lib::observability::TraceContextV1::new(
+        drasi_lib::observability::TraceContext::new(
             [3; 16],
             [4; 8],
             0,

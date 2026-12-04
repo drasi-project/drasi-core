@@ -4,7 +4,7 @@
 //! The MySQL source component: lifecycle and management around the
 //! shared replication engine in `drasi-mysql-common`.
 
-use crate::config::SourceConfig;
+use crate::config::MySqlSourceConfig;
 use crate::management;
 use anyhow::Result;
 use async_trait::async_trait;
@@ -27,7 +27,7 @@ use std::sync::Arc;
 /// A MySQL binlog source of any of the four factories: the shared
 /// replication engine with its configuration, lifecycle and management.
 pub struct MySqlComponent {
-    pub(crate) config: SourceConfig,
+    pub(crate) config: MySqlSourceConfig,
     pub(crate) source: MySqlSource,
     /// The activation credentials shared with paired bootstrap providers,
     /// when the bootstrap coordinator constructed this source.

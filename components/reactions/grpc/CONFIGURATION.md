@@ -31,9 +31,9 @@ Update boundaries: **Pause** = applied in place, **Stop** = restart,
 | `keepAliveIntervalMs` | integer | `30000` | `0..=3600000`. HTTP/2 PING interval while a call is open; `0` disables keepalive. | no | Stop |
 | `keepAliveTimeoutMs` | integer | `20000` | `1..=3600000`. PING acknowledgement timeout before the connection is closed. | no | Stop |
 | `compression` | string | `none` | `none` or `gzip`. With `gzip`, the receiver must accept gzip requests. | no | Stop |
-| `batchSize` | integer | `1` | `1..=65536`. Fixed batching target in changes; `1` disables host batching. Not with `adaptive`. | no | Pause |
+| `maxBatchSize` | integer | `1` | `1..=65536`. Fixed batching target in changes; `1` disables host batching. Not with `adaptive`. | no | Pause |
 | `batchFlushTimeoutMs` | integer | `100` | `1..=60000`. Host collection deadline in fixed mode. Not with `adaptive`. | no | Pause |
-| `adaptive` | object | none | The shared adaptive object, identical in the HTTP reaction and HTTP source: `minBatchSize` (10), `maxBatchSize` (1000, ≤ 65536), `minWaitMs` (1), `maxWaitMs` (100, ≤ 60000), `windowMs` (5000, ≤ 3600000); unknown keys reject. Mutually exclusive with `batchSize`/`batchFlushTimeoutMs`. | no | Pause |
+| `adaptive` | object | none | The shared adaptive object, identical in the HTTP reaction and HTTP source: `minBatchSize` (10), `maxBatchSize` (1000, ≤ 65536), `minWaitMs` (1), `maxWaitMs` (100, ≤ 60000), `windowMs` (5000, ≤ 3600000); unknown keys reject. Mutually exclusive with `maxBatchSize`/`batchFlushTimeoutMs`. | no | Pause |
 | `outputTemplates` | object | none | See [Templates](#templates). | no | Pause |
 | `maxBatchBytes` | integer | `16777216` | `1..=67108864`. Host collection byte bound. | no | Pause |
 | `maxRequestBytes` | integer | `4194304` | `1..=33554432`. Maximum encoded request (and decoded response). Requests split before it; a larger single change fails permanently. | no | Stop |
@@ -51,8 +51,8 @@ object of strings.
 the fixed batch fields and fills the object's nested defaults.
 
 The host batching contract allows at most 1024 inputs per batch, so a fixed
-`batchSize` above 1024 publishes `maxInputs` 1024 while still allowing up to
-`batchSize` changes per request.
+`maxBatchSize` above 1024 publishes `maxInputs` 1024 while still allowing up to
+`maxBatchSize` changes per request.
 
 ## Examples
 
@@ -71,7 +71,7 @@ TLS with a private CA, a bearer token and batching:
   "tlsCaPem": "-----BEGIN CERTIFICATE-----\n...",
   "secretMetadata": "<secret reference resolving to {\"authorization\": \"Bearer ...\"}>",
   "metadata": { "x-tenant": "blue" },
-  "batchSize": 100,
+  "maxBatchSize": 100,
   "batchFlushTimeoutMs": 200
 }
 ```
@@ -180,7 +180,7 @@ Each template set has optional `added` (`ADD`), `updated` (`REPLACE` and
 
 | Change | Boundary |
 |---|---|
-| `metadata`, `secretMetadata`, `timeoutMs`, `requireConnectedAtStart`, `batchSize`, `batchFlushTimeoutMs`, `adaptive`, `maxBatchBytes`, `outputTemplates`, `outputFormat` | Pause (in place) |
+| `metadata`, `secretMetadata`, `timeoutMs`, `requireConnectedAtStart`, `maxBatchSize`, `batchFlushTimeoutMs`, `adaptive`, `maxBatchBytes`, `outputTemplates`, `outputFormat` | Pause (in place) |
 | `endpoint`, `tlsCaPem`, `tlsClientCertificatePem`, `tlsClientPrivateKeyPem`, `tlsDomainName`, `connectTimeoutMs`, `keepAliveIntervalMs`, `keepAliveTimeoutMs`, `compression`, `maxRequestBytes` | Stop (restart) |
 | `outputs`, `onPermanentFailure`, or the bound inputs | Replace |
 | No change | Pause (nothing to do) |
@@ -231,8 +231,8 @@ This is a breaking change (D-9); there is no compatibility mode.
 | `timeoutMs` default 5000 | `timeoutMs` default **60000** | One per-call deadline. |
 | `maxRetries` default 3 | none: one attempt per request; the graph retries with backoff | Permanent codes are no longer retried; `maxRetries` is rejected. |
 | `connectionRetryAttempts` (5), `initialConnectionTimeoutMs` (10000) | `connectTimeoutMs` (10000); `requireConnectedAtStart` | Removed fields are rejected. |
-| fixed batching default `batchSize` 100, `batchFlushTimeoutMs` 1000 | default `batchSize` **1**, `batchFlushTimeoutMs` **100** | Set `batchSize: 100, batchFlushTimeoutMs: 1000` for the legacy behaviour. |
-| `batching` object (`{"mode":"fixed",…}` or `{"mode":"adaptive","adaptiveMinBatchSize",…,"adaptiveWindowSize" in 100 ms units,"adaptiveBatchTimeoutMs"}`) | fixed: `batchSize`/`batchFlushTimeoutMs`; adaptive: the shared `adaptive` object (`minBatchSize`, `maxBatchSize`, `minWaitMs`, `maxWaitMs`, `windowMs`) | The `batching` key is rejected. Idle adaptive batches now wait `minWaitMs` (default 1 ms) instead of 100 ms, the same as the HTTP reaction. |
+| fixed batching default `batchSize` 100, `batchFlushTimeoutMs` 1000 | default `maxBatchSize` **1**, `batchFlushTimeoutMs` **100** | Set `maxBatchSize: 100, batchFlushTimeoutMs: 1000` for the legacy behaviour. |
+| `batching` object (`{"mode":"fixed",…}` or `{"mode":"adaptive","adaptiveMinBatchSize",…,"adaptiveWindowSize" in 100 ms units,"adaptiveBatchTimeoutMs"}`) | fixed: `maxBatchSize`/`batchFlushTimeoutMs`; adaptive: the shared `adaptive` object (`minBatchSize`, `maxBatchSize`, `minWaitMs`, `maxWaitMs`, `windowMs`) | The `batching` key is rejected. Idle adaptive batches now wait `minWaitMs` (default 1 ms) instead of 100 ms, the same as the HTTP reaction. |
 | `outputFormat` | `outputFormat` | Unchanged values. |
 | `outputTemplates` keyed by query id; context `query_id`, `query_name`, `data`, `row_signature`, `before`/`after` | keyed by output alias; truthful change context (`operation`, `output`, `identity`, `before`, `after`, …) | `query_id` → `output.component`, `query_name` → `output.alias`, `data`/`row` → `after` (or `before` for deletes); a `PATCH`'s `after` holds only the changed properties. |
 | render failure falls back to the canonical payload | render failure is permanent, under `onPermanentFailure` | |

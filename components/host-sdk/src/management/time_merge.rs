@@ -17,14 +17,14 @@ pub struct SourceTimeMergeStorageConfig {
     pub indexes: ResourceId,
 }
 
+/// The kind of the Host's source time-merge storage.
+pub const HOST_SOURCE_TIME_MERGE_STORAGE: &str = "drasi.host/source-time-merge-storage";
+
 impl SourceTimeMergeStorageConfig {
     /// Pin the implemented storage recipe and its configuration format.
     pub fn new(component: ComponentId, indexes: ResourceId) -> Result<Self> {
         Ok(Self {
-            implementation: ImplementationIdentity::try_new(
-                "drasi.host/source-time-merge-storage",
-                "1",
-            )?,
+            implementation: ImplementationIdentity::try_new(HOST_SOURCE_TIME_MERGE_STORAGE, "1")?,
             configuration_version: 1,
             component,
             indexes,

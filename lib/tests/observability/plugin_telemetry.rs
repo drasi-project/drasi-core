@@ -125,7 +125,7 @@ async fn log_metadata_preserves_original_time_target_fields_and_scope() -> anyho
         "test",
         Some(logging.clone()),
     )?;
-    let context = TraceContextV1::new([1; 16], [2; 8], 0, None)?;
+    let context = TraceContext::new([1; 16], [2; 8], 0, None)?;
     let record = TelemetryLogRecord {
         time_unix_ns: 1_234_567_890,
         level: TelemetryLogLevel::Info,

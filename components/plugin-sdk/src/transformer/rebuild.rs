@@ -23,7 +23,7 @@ use super::{
         bound, codec, delivered_sequence, number, stage_output, Engine, AWAITING_FIRST_INPUT,
         ROW_COUNT,
     },
-    logical_sequence, Phase, Rows, TransformerLogic,
+    logical_sequence, QueryObservationPhase, Rows, TransformerLogic,
 };
 use crate::HostProcessing;
 
@@ -181,9 +181,15 @@ impl<L: TransformerLogic> Engine<L> {
                 let mut rows = Rows::new();
                 for (bytes, scope) in rebuild.batches {
                     let envelope = codec.decode(&bytes)?;
-                    let mut prepared = logic.prepare(&envelope, scope, None, Phase::Bootstrap)?;
+                    let mut prepared =
+                        logic.prepare(&envelope, scope, None, QueryObservationPhase::Bootstrap)?;
                     let evaluation = logic
-                        .evaluate(&next, &mut prepared, Phase::Bootstrap, &observations)
+                        .evaluate(
+                            &next,
+                            &mut prepared,
+                            QueryObservationPhase::Bootstrap,
+                            &observations,
+                        )
                         .await?;
                     if let Some(batch) = logic.project(&envelope, prepared, evaluation, 1)? {
                         apply_operations(&mut rows, batch.changes().operations())?;

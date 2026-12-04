@@ -129,7 +129,7 @@ impl Runtime {
                             if Some(&pipe.queue) == input_queue
                                 && pipe.source_rank == *rank
                                 && !pipe.drop_when_full && pipe.source_id.is_none()))),
-            "query '{id}' has custom input connections; use computation topology operations"
+            "query '{id}' has custom input connections; use graph topology operations"
         );
         let mut batch = self.query_batch(&config, catalog).await?;
         if !outlets.is_empty() {

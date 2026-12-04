@@ -76,7 +76,7 @@ impl Mode {
 
 /// A parsed factory configuration.
 #[derive(Clone, Debug, PartialEq)]
-pub struct SourceConfig {
+pub struct MySqlSourceConfig {
     /// The factory the configuration belongs to.
     pub mode: Mode,
     /// The output stream.
@@ -98,7 +98,7 @@ fn validation_id() -> Result<ComponentId> {
     )?)
 }
 
-impl SourceConfig {
+impl MySqlSourceConfig {
     /// Parses and statically validates `value` for `mode`. Unknown fields,
     /// including another mode's fields, are rejected.
     pub fn from_value(mode: Mode, value: &Value) -> Result<Self> {
@@ -257,11 +257,11 @@ mod tests {
     #[test]
     fn every_mode_round_trips_with_defaults_and_rejects_foreign_fields() {
         for mode in MODES {
-            let config = SourceConfig::from_value(mode, &base(mode)).unwrap();
+            let config = MySqlSourceConfig::from_value(mode, &base(mode)).unwrap();
             let value = config.to_value().unwrap();
             definition(mode).published().validate(&value).unwrap();
             definition(mode).details().validate(&value).unwrap();
-            assert_eq!(SourceConfig::from_value(mode, &value).unwrap(), config);
+            assert_eq!(MySqlSourceConfig::from_value(mode, &value).unwrap(), config);
             for (field, foreign) in [
                 ("settings", json!({})),
                 ("autoCreateSlot", json!(true)),
@@ -271,14 +271,14 @@ mod tests {
                 let mut unknown = base(mode);
                 unknown[field] = foreign;
                 assert!(
-                    SourceConfig::from_value(mode, &unknown).is_err(),
+                    MySqlSourceConfig::from_value(mode, &unknown).is_err(),
                     "{mode:?} {field}"
                 );
             }
             let mut retention = base(mode);
             retention["retention"] = json!("untilProcessed");
             assert_eq!(
-                SourceConfig::from_value(mode, &retention).is_ok(),
+                MySqlSourceConfig::from_value(mode, &retention).is_ok(),
                 mode.tracked(),
                 "{mode:?} retention"
             );
@@ -305,8 +305,8 @@ mod tests {
     fn start_rules_follow_the_factory() {
         let mut snapshot = base(Mode::Changes);
         snapshot["startFrom"] = json!("snapshot");
-        assert!(SourceConfig::from_value(Mode::Changes, &snapshot).is_err());
-        assert!(SourceConfig::from_value(Mode::PositionalChanges, &{
+        assert!(MySqlSourceConfig::from_value(Mode::Changes, &snapshot).is_err());
+        assert!(MySqlSourceConfig::from_value(Mode::PositionalChanges, &{
             let mut value = base(Mode::PositionalChanges);
             value["startFrom"] = json!("snapshot");
             value
@@ -322,12 +322,12 @@ mod tests {
             .as_object_mut()
             .unwrap()
             .remove("startBinlogPosition");
-        assert!(SourceConfig::from_value(Mode::Transactions, &transactions).is_err());
+        assert!(MySqlSourceConfig::from_value(Mode::Transactions, &transactions).is_err());
         transactions["startFrom"] = json!("snapshot");
-        SourceConfig::from_value(Mode::Transactions, &transactions).unwrap();
+        MySqlSourceConfig::from_value(Mode::Transactions, &transactions).unwrap();
         let mut positional = base(Mode::PositionalChanges);
         positional["tableKeys"] = json!([]);
-        assert!(SourceConfig::from_value(Mode::PositionalChanges, &positional).is_err());
+        assert!(MySqlSourceConfig::from_value(Mode::PositionalChanges, &positional).is_err());
     }
 
     #[test]

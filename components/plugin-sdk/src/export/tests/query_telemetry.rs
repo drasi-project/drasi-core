@@ -64,7 +64,7 @@ impl Factory for QueryFactory {
 }
 
 #[test]
-fn factory_query_opt_in_changes_only_v4_not_frozen_metadata() -> anyhow::Result<()> {
+fn factory_query_opt_in_changes_only_the_query_binding_not_frozen_metadata() -> anyhow::Result<()> {
     let mut manifests = Vec::new();
     for expected in [false, true] {
         let export = ExportedPlugin::new(PluginDefinition::new(

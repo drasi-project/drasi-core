@@ -68,13 +68,13 @@ impl Factory for CaptureReactionFactory {
         Ok(request.unkeyed_reaction(configuration.on_permanent_failure))
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        config::configuration_definition()
+        config::definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
             STANDARD_CAPTURE,
-            &config::configuration_definition(),
+            &config::definition(),
             ReactionCompletion::Handled,
         )
     }
@@ -85,10 +85,12 @@ impl Factory for CaptureReactionFactory {
         _control: ControlSender,
         _services: drasi_plugin_sdk::ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
-        Ok(Component::Reaction(Box::new(component::Capture::new(
-            self.metadata().descriptor(request.id.clone())?,
-            request.configuration.clone(),
-        )?))
-        .into())
+        Ok(
+            Component::Reaction(Box::new(component::CaptureReaction::new(
+                self.metadata().descriptor(request.id.clone())?,
+                request.configuration.clone(),
+            )?))
+            .into(),
+        )
     }
 }
