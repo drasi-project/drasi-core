@@ -8,12 +8,15 @@ use std::{
     future::Future,
     sync::{
         atomic::{AtomicU64, Ordering},
-        Mutex,
+        Arc, Mutex,
     },
     time::Duration,
 };
 
-use tokio::{sync::RwLock, task::JoinHandle};
+use tokio::{
+    sync::{Notify, RwLock},
+    task::JoinHandle,
+};
 use tokio_util::sync::CancellationToken;
 
 use super::{
@@ -31,12 +34,18 @@ use super::{
 /// telemetry context, and a failed run is logged under the snapshot's name.
 /// Joins wait gracefully, retaining the worker after a timeout. Dropping the
 /// owner cancels the run and aborts a worker that was never joined.
+///
+/// Work whose cleanup retries against an external system (for example
+/// retiring sessions on a server that stopped answering) waits on
+/// [`Self::cleanup_retries`]: every [`Self::cancel`] notifies it, so a later
+/// stop makes an attempt in flight start afresh.
 pub struct SnapshotWorker<T> {
     name: &'static str,
     worker: RwLock<Option<JoinHandle<anyhow::Result<T>>>>,
     run: Mutex<Option<SnapshotRun>>,
     runs: AtomicU64,
     timeout: Duration,
+    retries: Arc<Notify>,
 }
 
 /// One run of a [`SnapshotWorker`]: its cancellation, which the snapshot
@@ -65,7 +74,14 @@ impl<T: Send + 'static> SnapshotWorker<T> {
             run: Mutex::new(None),
             runs: AtomicU64::new(0),
             timeout,
+            retries: Arc::new(Notify::new()),
         }
+    }
+
+    /// Notified by every [`Self::cancel`]: owned cleanup abandons the attempt
+    /// in flight and starts again.
+    pub fn cleanup_retries(&self) -> Arc<Notify> {
+        self.retries.clone()
     }
 
     /// Returns whether a worker is owned: running, or finished but not yet joined.
@@ -132,11 +148,13 @@ impl<T: Send + 'static> SnapshotWorker<T> {
         }
     }
 
-    /// Cancels the current run, if any.
+    /// Cancels the current run, if any, and notifies
+    /// [`Self::cleanup_retries`].
     pub fn cancel(&self) {
         if let Some(run) = self.run.lock_recover().as_ref() {
             run.cancel();
         }
+        self.retries.notify_waiters();
     }
 
     /// Waits for the worker within the configured timeout. `None` when no

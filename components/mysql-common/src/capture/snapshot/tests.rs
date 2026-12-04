@@ -5,6 +5,7 @@ use super::*;
 use crate::capture::{tests::config, MySqlOutput, MySqlRetention};
 use drasi_core_types::interface::StorageDurability;
 use std::num::NonZeroU64;
+use tokio::sync::watch;
 
 struct Progress {
     id: ComponentId,

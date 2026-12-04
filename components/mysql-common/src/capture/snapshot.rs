@@ -12,7 +12,7 @@ use anyhow::{Context, Result};
 use bytes::Bytes;
 use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{
-    runtime::workers::{join_owned_worker_gracefully, spawn_owned_scoped_worker, WorkerCompletion},
+    runtime::workers::{SnapshotRun, SnapshotWorker},
     *,
 };
 use drasi_core_types::{interface::FailureMode, models::SourceChange};
@@ -23,10 +23,7 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::{
-    sync::{mpsc, oneshot, watch, RwLock},
-    task::JoinHandle,
-};
+use tokio::sync::{mpsc, oneshot};
 
 #[cfg(test)]
 mod tests;
@@ -98,19 +95,13 @@ struct Handover {
     completed: bool,
 }
 
-struct Run {
-    shutdown: watch::Sender<bool>,
-}
-
 struct Shared {
-    worker: RwLock<Option<JoinHandle<Result<Option<Handover>>>>>,
-    /// Notified by every stop: the cleanup abandons its attempt in flight.
-    retry: Arc<tokio::sync::Notify>,
-    run: Mutex<Option<Arc<Run>>>,
+    /// Every stop cancels the run and notifies its cleanup retries: the
+    /// cleanup abandons its attempt in flight.
+    snapshot: SnapshotWorker<Option<Handover>>,
     handover: Mutex<Option<Handover>>,
     prepared: Mutex<bool>,
     lifecycle: tokio::sync::Mutex<()>,
-    timeout: Duration,
 }
 
 impl Shared {
@@ -121,39 +112,15 @@ impl Shared {
         *self.handover.lock_checked("MySQL handover")? = Some(value);
         Ok(())
     }
-    fn ensure_run(&self, run: &Arc<Run>) -> Result<()> {
+    fn ensure_run(&self, run: &SnapshotRun) -> Result<()> {
         anyhow::ensure!(
-            self.run
-                .lock_checked("MySQL snapshot run")?
-                .as_ref()
-                .is_some_and(|active| Arc::ptr_eq(active, run)),
+            self.snapshot.is_current(run),
             "retired MySQL snapshot stream"
         );
         Ok(())
     }
     async fn join(&self) -> Result<Option<Handover>> {
-        self.join_within(self.timeout).await
-    }
-    async fn join_within(&self, timeout: Duration) -> Result<Option<Handover>> {
-        let mut worker = self.worker.write().await;
-        let result = join_owned_worker_gracefully(&mut worker, timeout).await;
-        if worker.is_none() {
-            self.run.lock_checked("MySQL snapshot run")?.take();
-        }
-        match result? {
-            WorkerCompletion::Absent => Ok(None),
-            WorkerCompletion::Completed(result) => result,
-            WorkerCompletion::Cancelled => anyhow::bail!("MySQL snapshot worker aborted"),
-        }
-    }
-}
-
-impl Drop for Shared {
-    fn drop(&mut self) {
-        if let Some(worker) = self.worker.get_mut() {
-            worker.abort();
-            log::warn!("MySQL snapshot dropped without awaited cleanup");
-        }
+        Ok(self.snapshot.join().await?.flatten())
     }
 }
 
@@ -208,13 +175,10 @@ impl MySqlSnapshot {
             config,
             progress,
             shared: Arc::new(Shared {
-                worker: RwLock::new(None),
-                retry: Arc::new(tokio::sync::Notify::new()),
-                run: Mutex::new(None),
+                snapshot: SnapshotWorker::new("MySQL snapshot", timeout),
                 handover: Mutex::new(None),
                 prepared: Mutex::new(false),
                 lifecycle: tokio::sync::Mutex::new(()),
-                timeout,
             }),
             labels: None,
             activation: None,
@@ -303,11 +267,11 @@ impl MySqlSnapshot {
 struct Reader {
     receiver: mpsc::Receiver<ChangeEnvelope>,
     shared: Arc<Shared>,
-    run: Arc<Run>,
+    run: SnapshotRun,
 }
 impl Drop for Reader {
     fn drop(&mut self) {
-        self.run.shutdown.send_replace(true);
+        self.run.cancel();
     }
 }
 
@@ -335,7 +299,7 @@ impl MySqlSnapshot {
     ) -> Result<BootstrapPreparation> {
         let _guard = self.shared.lifecycle.lock().await;
         anyhow::ensure!(
-            self.shared.worker.read().await.is_none(),
+            !self.shared.snapshot.is_owned().await,
             "MySQL snapshot requires awaited cleanup"
         );
         let progress = self.progress.snapshot()?;
@@ -404,7 +368,7 @@ impl MySqlSnapshot {
     ) -> Result<BootstrapSnapshot> {
         let _guard = self.shared.lifecycle.lock().await;
         anyhow::ensure!(
-            self.shared.worker.read().await.is_none(),
+            !self.shared.snapshot.is_owned().await,
             "MySQL snapshot requires awaited cleanup"
         );
         {
@@ -426,10 +390,6 @@ impl MySqlSnapshot {
             .write(Bytes::from(serde_json::to_vec(&handover)?))
             .await?;
         self.shared.store(handover.clone())?;
-        let run = Arc::new(Run {
-            shutdown: watch::channel(false).0,
-        });
-        *self.shared.run.lock_checked("MySQL snapshot run")? = Some(run.clone());
         let (outputs, receiver) = mpsc::channel(1);
         let (ready, started) = oneshot::channel();
         let mut work = Work {
@@ -445,28 +405,30 @@ impl MySqlSnapshot {
             server: None,
             killed: BTreeSet::new(),
         };
-        let mut shutdown = run.shutdown.subscribe();
-        let retry = self.shared.retry.clone();
-        spawn_owned_scoped_worker(&self.shared.worker, async move {
-            let result = tokio::select! {
-                biased;
-                _ = shutdown.wait_for(|stop| *stop) => Ok(None),
-                result = work.run(&outputs) => result.map(Some),
-            };
-            work.ready.take();
-            drop(outputs);
-            let cleanup = work.cleanup(&retry).await;
-            match (result, cleanup) {
-                (Ok(value), Ok(())) => Ok(value),
-                (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
-                (Err(error), Err(cleanup)) => Err(OperationFailures::new(
-                    "MySQL snapshot and cleanup failed",
-                    vec![error, cleanup],
-                )
-                .into()),
-            }
-        })
-        .await?;
+        let retry = self.shared.snapshot.cleanup_retries();
+        let run = self
+            .shared
+            .snapshot
+            .spawn(|cancellation| async move {
+                let result = tokio::select! {
+                    biased;
+                    _ = cancellation.cancelled() => Ok(None),
+                    result = work.run(&outputs) => result.map(Some),
+                };
+                work.ready.take();
+                drop(outputs);
+                let cleanup = work.cleanup(&retry).await;
+                match (result, cleanup) {
+                    (Ok(value), Ok(())) => Ok(value),
+                    (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
+                    (Err(error), Err(cleanup)) => Err(OperationFailures::new(
+                        "MySQL snapshot and cleanup failed",
+                        vec![error, cleanup],
+                    )
+                    .into()),
+                }
+            })
+            .await?;
         // This guard also cancels startup if the caller drops its future.
         let reader = Reader {
             receiver,
@@ -521,13 +483,11 @@ impl MySqlSnapshot {
     }
     pub async fn stop(&self) -> Result<()> {
         let _guard = self.shared.lifecycle.lock().await;
-        if let Some(run) = self.shared.run.lock_checked("MySQL snapshot run")?.as_ref() {
-            run.shutdown.send_replace(true);
-        }
-        self.shared.retry.notify_waiters();
+        self.shared.snapshot.cancel();
         *self.shared.prepared.lock_checked("MySQL preparation")? = false;
         self.shared
-            .join_within(super::session::stop_deadline(self.shared.timeout))
+            .snapshot
+            .join_within(super::session::stop_deadline(self.config.timeout()))
             .await?;
         Ok(())
     }
