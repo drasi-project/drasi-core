@@ -279,7 +279,8 @@ impl LocalMetricBinding {
     /// # Errors
     ///
     /// Returns [`TelemetryError::Poisoned`] if the registry lock was poisoned.
-    pub fn handle_count(&self) -> Result<usize> {
+    #[cfg(test)]
+    pub(crate) fn handle_count(&self) -> Result<usize> {
         Ok(self
             .registrations
             .lock_checked("telemetry registrations")?

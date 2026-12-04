@@ -186,7 +186,8 @@ impl DeliveryBatchIdentity {
 
     /// Returns the at-least-once counterpart of [`Self::for_input`] for an immediate
     /// in-memory query output (see [`Candidate::new_volatile`]).
-    pub fn for_input_at_least_once(
+    #[cfg(test)]
+    pub(crate) fn for_input_at_least_once(
         scope: &DeliveryScope,
         input: &InputEnvelope,
         codec: &EnvelopeCodec,

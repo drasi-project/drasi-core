@@ -63,7 +63,8 @@ impl ChangePosition {
 
     /// An after-commit snapshot of an externally configured live slot. Version
     /// two grants no managed-slot ownership and is only valid for this boundary.
-    pub fn configured_snapshot(binding: [u8; 32], boundary: u64) -> Self {
+    #[cfg(test)]
+    pub(crate) fn configured_snapshot(binding: [u8; 32], boundary: u64) -> Self {
         Self {
             version: 2,
             binding,

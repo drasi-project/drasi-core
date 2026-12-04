@@ -50,7 +50,8 @@ impl CdcOperation {
     }
 
     /// Checks if this is the after image of an update.
-    pub fn is_update_after(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_update_after(&self) -> bool {
         matches!(self, Self::UpdateAfter)
     }
 
@@ -75,7 +76,8 @@ impl std::fmt::Display for CdcOperation {
 pub mod cdc_columns {
 
     /// Checks if a column name is a CDC metadata column.
-    pub fn is_metadata_column(name: &str) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_metadata_column(name: &str) -> bool {
         name.starts_with("__$")
     }
 }

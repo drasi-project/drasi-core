@@ -672,7 +672,8 @@ pub fn parse_lsn(lsn_str: &str) -> Result<u64> {
 /// `(commit_lsn, offset)`, so positions remain globally monotonic across the
 /// stream and the `commit_lsn` prefix still dominates cross-transaction and
 /// bootstrap-boundary comparisons.
-pub fn commit_position_bytes(commit_lsn: u64, offset: u64) -> Bytes {
+#[cfg(test)]
+pub(crate) fn commit_position_bytes(commit_lsn: u64, offset: u64) -> Bytes {
     let mut buf = Vec::with_capacity(16);
     buf.extend_from_slice(&commit_lsn.to_be_bytes());
     buf.extend_from_slice(&offset.to_be_bytes());
@@ -685,7 +686,8 @@ pub fn commit_position_bytes(commit_lsn: u64, offset: u64) -> Bytes {
 /// The in-transaction `offset` only disambiguates per-change ordering for the
 /// high-water-mark filter; the WAL restart/feedback machinery operates on the
 /// `commit_lsn`, so it is intentionally ignored here.
-pub fn position_bytes_to_lsn(position: &Bytes) -> Result<u64> {
+#[cfg(test)]
+pub(crate) fn position_bytes_to_lsn(position: &Bytes) -> Result<u64> {
     if position.len() != 16 {
         return Err(anyhow!(
             "Invalid Postgres LSN position: expected 16 bytes, got {}",

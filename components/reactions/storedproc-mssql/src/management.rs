@@ -32,8 +32,9 @@ use drasi_plugin_sdk::{
     wire::UpdateRequest,
 };
 
-/// The boundary each field needs, for documentation and tests.
-pub const FIELD_BOUNDARIES: [(&str, Option<UpdateBoundary>); 20] = [
+/// The boundary each field needs, checked by the tests.
+#[cfg(test)]
+pub(crate) const FIELD_BOUNDARIES: [(&str, Option<UpdateBoundary>); 20] = [
     ("host", None),
     ("port", None),
     ("database", None),

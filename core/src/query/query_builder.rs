@@ -118,7 +118,8 @@ impl QueryBuilder {
         self
     }
 
-    pub fn with_join(mut self, join: QueryJoin) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_join(mut self, join: QueryJoin) -> Self {
         self.joins.push(Arc::new(join));
         self
     }

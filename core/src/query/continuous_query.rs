@@ -113,8 +113,9 @@ impl ContinuousQuery {
     /// live results, result sequence) into the same atomic transaction. The hook
     /// receives the evaluation results so output can be staged before commit.
     /// The change_lock is held for the entire duration, preserving serialization.
+    #[cfg(test)]
     #[tracing::instrument(skip_all, level = "debug")]
-    pub async fn process_source_change_with_hook<F, Fut>(
+    pub(crate) async fn process_source_change_with_hook<F, Fut>(
         &self,
         change: SourceChange,
         pre_commit_hook: F,

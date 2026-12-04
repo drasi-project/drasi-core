@@ -87,7 +87,8 @@ impl MetricUnit {
     }
 
     /// Returns whether the unit counts something (an annotated unit).
-    pub const fn is_count(self) -> bool {
+    #[cfg(test)]
+    pub(crate) const fn is_count(self) -> bool {
         !matches!(self, Self::One | Self::Seconds)
     }
 

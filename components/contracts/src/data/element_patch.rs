@@ -119,7 +119,8 @@ impl ElementPatch {
 
     /// Builds a patch from a normal update element: every property of the
     /// element is set and nothing is removed.
-    pub fn from_update_element(element: &Element) -> Result<Self, ElementPatchError> {
+    #[cfg(test)]
+    pub(crate) fn from_update_element(element: &Element) -> Result<Self, ElementPatchError> {
         Self::try_new(ElementImage::try_from(element)?, BTreeSet::new())
     }
 
