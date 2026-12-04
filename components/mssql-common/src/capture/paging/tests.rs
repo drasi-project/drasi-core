@@ -323,6 +323,42 @@ async fn capture_instance_change_on_a_selected_table_is_schema_changed_and_other
     ));
 }
 
+/// A capture instance replaced after the poll checked the fingerprint (here:
+/// without moving it) leaves the old instance without a retained minimum;
+/// the failure is still the schema change, not a lost position.
+#[tokio::test]
+async fn capture_instance_replaced_after_the_fingerprint_check_is_schema_changed() {
+    let db = MemoryDatabase::new();
+    db.add_table("Items", 7);
+    db.change(7, 10, 1, 2, 1, 1);
+    let settings = settings(10);
+    let (mut session, mut poller) = open(&db, &settings).await;
+    let cursor = Cursor::boundary(poller.catalog.binding, lsn(1));
+    db.with(|state| state.tables[0].capture.capture = "dbo_Items_v2".into());
+    let error = poller
+        .poll(session.as_mut(), &settings, Some(&cursor))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(failure(&error), Some(SourceFailure::SchemaChanged(_))),
+        "{error:#}"
+    );
+    let (mut session, mut poller) = open(&db, &settings).await;
+    db.with(|state| state.tables[0].capture.capture = "dbo_Items_v3".into());
+    let error = poller
+        .check_retained(
+            session.as_mut(),
+            &settings,
+            &Cursor::boundary(poller.catalog.binding, lsn(1)),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(failure(&error), Some(SourceFailure::SchemaChanged(_))),
+        "{error:#}"
+    );
+}
+
 #[tokio::test]
 async fn split_update_shapes_that_are_not_decodable_fail_typed_without_output() {
     // MS-15 as a unit test: three images in one group, or an unpaired

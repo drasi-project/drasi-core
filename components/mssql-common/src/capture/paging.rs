@@ -16,6 +16,11 @@
 //!    `maxRows` changes or `maxBytes` of record payload.
 //! 5. Recheck retention; only then is the page's boundary returned.
 //!
+//! A capture instance that disappears after step 1 makes its retained
+//! minimum unavailable. Before such a position failure is reported, the
+//! catalog is read again: when its binding changed (the instance was
+//! replaced), the failure is `SchemaChanged`, as if step 1 had seen it.
+//!
 //! The boundary is the maximum LSN only when the key read proved the
 //! interval exhausted and every change fit; otherwise it is the last emitted
 //! change's row position, so a page never skips an unread change.
@@ -268,7 +273,36 @@ impl Poller {
     ) -> Result<()> {
         self.refresh(session, settings, false).await?;
         self.check_binding(cursor)?;
-        self.retained(session, Some(cursor)).await.map(|_| ())
+        match self.retained(session, Some(cursor)).await {
+            Ok(_) => Ok(()),
+            Err(error) => Err(self.schema_change_or(session, settings, error).await),
+        }
+    }
+
+    /// `error`, or `SchemaChanged` when `error` is a position failure and
+    /// the catalog, read again, shows a new binding: a capture instance
+    /// replaced after the fingerprint check leaves its old instance without
+    /// a retained minimum.
+    async fn schema_change_or(
+        &mut self,
+        session: &mut dyn CdcSession,
+        settings: &CdcSettings,
+        error: anyhow::Error,
+    ) -> anyhow::Error {
+        if !is_retention_move(&error) {
+            return error;
+        }
+        match self.refresh(session, settings, true).await {
+            Err(changed)
+                if matches!(
+                    drasi_contracts::source_failure(&changed),
+                    Some(drasi_contracts::SourceFailure::SchemaChanged(_))
+                ) =>
+            {
+                changed
+            }
+            _ => error,
+        }
     }
 
     /// The current maximum LSN, which a catch-up reads up to.
@@ -325,6 +359,7 @@ impl Poller {
                 Err(error) if cursor.is_none() && attempt < 3 && is_retention_move(&error) => {
                     log::debug!("SQL Server CDC retention moved during an initial page; rereading");
                 }
+                Err(error) => return Err(self.schema_change_or(session, settings, error).await),
                 result => return result,
             }
         }

@@ -77,6 +77,11 @@ A poll reads one page (`drasi_mssql_common::capture::paging`):
    of record payload.
 5. Recheck retention. Only then is the page's boundary returned.
 
+A capture instance replaced after step 1 leaves the old instance without a
+retained minimum. Before a poll reports such a `PositionUnavailable`, it
+reads the catalog again: a changed binding is reported as `SchemaChanged`,
+as if step 1 had seen it.
+
 `maxRows` is the page size in groups and changes; `maxBytes` bounds the
 record payload of a page (both images of an update count), and one change
 must fit. There is no `maxBytes/128` heuristic.
