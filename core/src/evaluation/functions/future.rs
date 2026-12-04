@@ -26,6 +26,7 @@ use super::{Function, FunctionRegistry};
 mod awaiting;
 mod future_element;
 mod previous_distinct_value;
+mod previous_state;
 mod previous_value;
 mod sliding_window;
 mod state_codec;

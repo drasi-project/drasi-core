@@ -12,37 +12,28 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::sync::Arc;
-use std::sync::Weak;
+use std::sync::{Arc, Weak};
 
 use crate::evaluation::context::SideEffects;
-use crate::evaluation::functions::aggregation::ValueAccumulator;
 use crate::evaluation::functions::ScalarFunction;
 use crate::evaluation::variable_value::VariableValue;
 use crate::evaluation::ExpressionEvaluationContext;
 use crate::evaluation::ExpressionEvaluator;
-use crate::evaluation::{FunctionError, FunctionEvaluationError};
+use crate::evaluation::FunctionError;
 use crate::interface::ResultIndex;
-use crate::interface::ResultOwner;
 use async_trait::async_trait;
 use drasi_query_ast::ast;
 
-use super::state_codec::{self, StateCodecError};
+use super::previous_state::PreviousState;
 
-pub(super) struct PreviousValue {
-    result_index: Arc<dyn ResultIndex>,
-    expression_evaluator: Weak<ExpressionEvaluator>,
-}
+pub(super) struct PreviousValue(PreviousState);
 
 impl PreviousValue {
     pub(super) fn new(
         result_index: Arc<dyn ResultIndex>,
         expression_evaluator: Weak<ExpressionEvaluator>,
     ) -> Self {
-        Self {
-            result_index,
-            expression_evaluator,
-        }
+        Self(PreviousState::new(result_index, expression_evaluator))
     }
 }
 
@@ -54,88 +45,18 @@ impl ScalarFunction for PreviousValue {
         expression: &ast::FunctionExpression,
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
-        if args.is_empty() {
-            return Err(FunctionError::invalid_argument_count(&expression.name));
-        }
-
-        let codec_error =
-            |error: StateCodecError| FunctionError::new(&expression.name, error.into());
-
-        let result_owner = ResultOwner::Function(expression.position_in_query);
-        let value = &args[0];
-        let default_value = state_codec::encode(if args.len() > 1 {
-            &args[1]
-        } else {
-            &VariableValue::Null
-        })
-        .map_err(codec_error)?;
-
-        let expression_evaluator = match self.expression_evaluator.upgrade() {
-            Some(evaluator) => evaluator,
-            None => return Err(FunctionError::corrupt_data(&expression.name)),
-        };
-
-        let result_key = match expression_evaluator
-            .resolve_context_result_key(context)
-            .await
-        {
-            Ok(key) => key,
-            Err(e) => {
-                return Err(FunctionError::new(
-                    &expression.name,
-                    FunctionEvaluationError::EvaluationError(Box::new(e)),
-                ))
-            }
-        };
-
-        let current_value = state_codec::encode(value).map_err(codec_error)?;
-
-        let prev_values = match self.result_index.get(&result_key, &result_owner).await {
-            Ok(v) => match v {
-                Some(v) => match v {
-                    ValueAccumulator::Map(m) => state_codec::read_state(&m).map_err(codec_error)?,
-                    _ => {
-                        return Err(FunctionError::invalid_type(
-                            &expression.name,
-                            "ElementValue",
-                        ))
-                    }
-                },
-                None => [default_value.clone(), default_value],
-            },
-            Err(e) => {
-                return Err(FunctionError::new(
-                    &expression.name,
-                    FunctionEvaluationError::IndexError(e),
-                ))
-            }
-        };
-        let [last_value, value_before_last] = prev_values;
-
+        let call = self.0.load(context, expression, &args).await?;
+        let [last_value, value_before_last] = call.stored.clone();
         match context.side_effects() {
             SideEffects::Apply => {
-                let result = state_codec::decode(&last_value).map_err(codec_error)?;
-                match self
-                    .result_index
-                    .set(
-                        result_key.clone(),
-                        result_owner,
-                        Some(state_codec::write_state(current_value, last_value)),
-                    )
-                    .await
-                {
-                    Ok(()) => (),
-                    Err(e) => {
-                        return Err(FunctionError::new(
-                            &expression.name,
-                            FunctionEvaluationError::IndexError(e),
-                        ))
-                    }
-                };
+                let result = call.decode(&last_value)?;
+                self.0
+                    .store(&call, call.current.clone(), last_value)
+                    .await?;
                 Ok(result)
             }
             SideEffects::Snapshot | SideEffects::RevertForUpdate | SideEffects::RevertForDelete => {
-                state_codec::decode(&value_before_last).map_err(codec_error)
+                call.decode(&value_before_last)
             }
         }
     }

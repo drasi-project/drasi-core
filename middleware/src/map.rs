@@ -14,8 +14,6 @@
 
 use std::{
     collections::{BTreeMap, HashMap},
-    ops::Deref,
-    str::FromStr,
     sync::Arc,
 };
 
@@ -25,9 +23,10 @@ use drasi_core_types::{
     interface::{MiddlewareError, MiddlewareSetupError},
     models::{Element, ElementPropertyMap, ElementReference, SourceChange, SourceMiddlewareConfig},
 };
-use jsonpath_rust::{path::config::JsonPathConfig, JsonPathInst};
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 use serde_json::Value;
+
+use crate::common::JsonPathExpression;
 
 #[cfg(test)]
 mod tests;
@@ -75,47 +74,6 @@ pub struct SourceMappedOperations {
 
     #[serde(default)]
     delete: Vec<SourceMappedOutput>,
-}
-
-#[derive(Clone)]
-pub struct JsonPathExpression {
-    expression: String,
-    path: JsonPathInst,
-}
-
-impl JsonPathExpression {
-    pub fn execute(&self, value: &Value) -> Vec<Value> {
-        let result = self.path.find_slice(value, JsonPathConfig::default());
-        result
-            .into_iter()
-            .map(|v| v.deref().clone())
-            .collect::<Vec<Value>>()
-    }
-
-    pub fn execute_one(&self, value: &Value) -> Option<Value> {
-        let result = self.path.find_slice(value, JsonPathConfig::default());
-        result.first().map(|v| v.deref().clone())
-    }
-}
-
-impl<'de> Deserialize<'de> for JsonPathExpression {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let expression = String::deserialize(deserializer)?;
-        let path = match JsonPathInst::from_str(&expression) {
-            Ok(p) => p,
-            Err(e) => return Err(serde::de::Error::custom(e.to_string())),
-        };
-        Ok(JsonPathExpression { expression, path })
-    }
-}
-
-impl std::fmt::Debug for JsonPathExpression {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:#?}", self.expression)
-    }
 }
 
 pub struct Map {

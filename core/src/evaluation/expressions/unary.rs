@@ -16,7 +16,7 @@
 //! properties) and the remaining single-operand expressions.
 
 use async_recursion::async_recursion;
-use chrono::{Datelike, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, Timelike, Weekday};
+use chrono::{Datelike, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
 use drasi_query_ast::ast;
 use std::collections::BTreeMap;
 
@@ -157,22 +157,7 @@ impl ExpressionEvaluator {
                         }
                         VariableValue::ZonedTime(t) => {
                             match get_time_property(*t, (*key).to_string()).await {
-                                Some(v) => {
-                                    if (*key).to_string() == "timezone"
-                                        || (*key).to_string() == "offset"
-                                    {
-                                        VariableValue::String(v.to_string())
-                                    } else {
-                                        match v.parse::<i64>() {
-                                            Ok(parsed_num) => {
-                                                VariableValue::Integer(parsed_num.into())
-                                            }
-                                            Err(_) => {
-                                                return Err(EvaluationError::ParseError);
-                                            }
-                                        }
-                                    }
-                                }
+                                Some(v) => zoned_property_value(key, v)?,
                                 None => {
                                     return Err(EvaluationError::UnknownProperty {
                                         property_name: (*key).to_string(),
@@ -192,22 +177,7 @@ impl ExpressionEvaluator {
                         }
                         VariableValue::ZonedDateTime(t) => {
                             match get_datetime_property(t.clone(), (*key).to_string()).await {
-                                Some(v) => {
-                                    if (*key).to_string() == "timezone"
-                                        || (*key).to_string() == "offset"
-                                    {
-                                        VariableValue::String(v.to_string())
-                                    } else {
-                                        match v.parse::<i64>() {
-                                            Ok(parsed_num) => {
-                                                VariableValue::Integer(parsed_num.into())
-                                            }
-                                            Err(_) => {
-                                                return Err(EvaluationError::ParseError);
-                                            }
-                                        }
-                                    }
-                                }
+                                Some(v) => zoned_property_value(key, v)?,
                                 None => {
                                     return Err(EvaluationError::UnknownProperty {
                                         property_name: (*key).to_string(),
@@ -393,51 +363,16 @@ async fn get_date_property(date: NaiveDate, property: String) -> Option<u32> {
         "day" => Some(date.day()),
         "quarter" => Some((date.month() - 1) / 3 + 1),
         "week" => Some(date.iso_week().week()),
-        "dayOfWeek" => {
-            let day_of_week = date.weekday();
-            let day_of_week_num = match day_of_week {
-                Weekday::Mon => 1,
-                Weekday::Tue => 2,
-                Weekday::Wed => 3,
-                Weekday::Thu => 4,
-                Weekday::Fri => 5,
-                Weekday::Sat => 6,
-                Weekday::Sun => 7,
-            };
-            Some(day_of_week_num)
-        }
-        "weekDay" => {
-            let day_of_week = date.weekday();
-            let day_of_week_num = match day_of_week {
-                Weekday::Mon => 1,
-                Weekday::Tue => 2,
-                Weekday::Wed => 3,
-                Weekday::Thu => 4,
-                Weekday::Fri => 5,
-                Weekday::Sat => 6,
-                Weekday::Sun => 7,
-            };
-            Some(day_of_week_num)
-        }
+        "dayOfWeek" | "weekDay" => Some(date.weekday().number_from_monday()),
         "ordinalDay" => Some(date.ordinal()),
         "weekYear" => Some(date.iso_week().year() as u32),
-        "dayOfQuarter" => {
+        "dayOfQuarter" | "quarterDay" => {
             let quarter = (date.month() - 1) / 3 + 1;
             let start_date = match NaiveDate::from_ymd_opt(date.year(), (quarter - 1) * 3 + 1, 1) {
                 Some(date) => date,
                 None => return None,
             };
 
-            let duration = date - start_date;
-            let num_days = duration.num_days();
-            Some((num_days + 1) as u32)
-        }
-        "quarterDay" => {
-            let quarter = (date.month() - 1) / 3 + 1;
-            let start_date = match NaiveDate::from_ymd_opt(date.year(), (quarter - 1) * 3 + 1, 1) {
-                Some(date) => date,
-                None => return None,
-            };
             let duration = date - start_date;
             let num_days = duration.num_days();
             Some((num_days + 1) as u32)
@@ -483,69 +418,9 @@ async fn get_time_property(zoned_time: ZonedTime, property: String) -> Option<St
 }
 
 async fn get_local_datetime_property(datetime: NaiveDateTime, property: String) -> Option<u32> {
-    let date = datetime.date();
-    let time = datetime.time();
-    match property.as_str() {
-        "year" => Some(date.year() as u32),
-        "month" => Some(date.month()),
-        "day" => Some(date.day()),
-        "quarter" => Some((date.month() - 1) / 3 + 1),
-        "week" => Some(date.iso_week().week()),
-        "dayOfWeek" => {
-            let day_of_week = date.weekday();
-            let day_of_week_num = match day_of_week {
-                Weekday::Mon => 1,
-                Weekday::Tue => 2,
-                Weekday::Wed => 3,
-                Weekday::Thu => 4,
-                Weekday::Fri => 5,
-                Weekday::Sat => 6,
-                Weekday::Sun => 7,
-            };
-            Some(day_of_week_num)
-        }
-        "weekDay" => {
-            let day_of_week = date.weekday();
-            let day_of_week_num = match day_of_week {
-                Weekday::Mon => 1,
-                Weekday::Tue => 2,
-                Weekday::Wed => 3,
-                Weekday::Thu => 4,
-                Weekday::Fri => 5,
-                Weekday::Sat => 6,
-                Weekday::Sun => 7,
-            };
-            Some(day_of_week_num)
-        }
-        "ordinalDay" => Some(date.ordinal()),
-        "weekYear" => Some(date.iso_week().year() as u32),
-        "dayOfQuarter" => {
-            let quarter = (date.month() - 1) / 3 + 1;
-            let start_date = match NaiveDate::from_ymd_opt(date.year(), (quarter - 1) * 3 + 1, 1) {
-                Some(date) => date,
-                None => return None,
-            };
-            let duration = date - start_date;
-            let num_days = duration.num_days();
-            Some((num_days + 1) as u32)
-        }
-        "quarterDay" => {
-            let quarter = (date.month() - 1) / 3 + 1;
-            let start_date = match NaiveDate::from_ymd_opt(date.year(), (quarter - 1) * 3 + 1, 1) {
-                Some(date) => date,
-                None => return None,
-            };
-            let duration = date - start_date;
-            let num_days = duration.num_days();
-            Some((num_days + 1) as u32)
-        }
-        "hour" => Some(time.hour()),
-        "minute" => Some(time.minute()),
-        "second" => Some(time.second()),
-        "millisecond" => Some(time.nanosecond() / 1000000),
-        "microsecond" => Some(time.nanosecond() / 1000),
-        "nanosecond" => Some(time.nanosecond()),
-        _ => None,
+    match get_date_property(datetime.date(), property.clone()).await {
+        Some(value) => Some(value),
+        None => get_local_time_property(datetime.time(), property).await,
     }
 }
 
@@ -563,45 +438,10 @@ async fn get_datetime_property(zoned_datetime: ZonedDateTime, property: String) 
         "day" => Some(date.day().to_string()),
         "quarter" => Some(((date.month() - 1) / 3 + 1).to_string()),
         "week" => Some(date.iso_week().week().to_string()),
-        "dayOfWeek" => {
-            let day_of_week = date.weekday();
-            let day_of_week_num = match day_of_week {
-                Weekday::Mon => "1",
-                Weekday::Tue => "2",
-                Weekday::Wed => "3",
-                Weekday::Thu => "4",
-                Weekday::Fri => "5",
-                Weekday::Sat => "6",
-                Weekday::Sun => "7",
-            };
-            Some(day_of_week_num.to_string())
-        }
-        "weekDay" => {
-            let day_of_week = date.weekday();
-            let day_of_week_num = match day_of_week {
-                Weekday::Mon => "1",
-                Weekday::Tue => "2",
-                Weekday::Wed => "3",
-                Weekday::Thu => "4",
-                Weekday::Fri => "5",
-                Weekday::Sat => "6",
-                Weekday::Sun => "7",
-            };
-            Some(day_of_week_num.to_string())
-        }
+        "dayOfWeek" | "weekDay" => Some(date.weekday().number_from_monday().to_string()),
         "ordinalDay" => Some(date.ordinal().to_string()),
         "weekYear" => Some(date.iso_week().year().to_string()),
-        "dayOfQuarter" => {
-            let quarter = (date.month() - 1) / 3 + 1;
-            let start_date = match NaiveDate::from_ymd_opt(date.year(), (quarter - 1) * 3 + 1, 1) {
-                Some(date) => date,
-                None => return None,
-            };
-            let duration = date - start_date;
-            let num_days = duration.num_days();
-            Some((num_days + 1).to_string())
-        }
-        "quarterDay" => {
+        "dayOfQuarter" | "quarterDay" => {
             let quarter = (date.month() - 1) / 3 + 1;
             let start_date = match NaiveDate::from_ymd_opt(date.year(), (quarter - 1) * 3 + 1, 1) {
                 Some(date) => date,
@@ -710,4 +550,16 @@ async fn get_duration_property(duration_struct: DurationStruct, property: String
         }
         _ => None,
     }
+}
+
+/// A zoned time or date-time property's value: `timezone` and `offset` are
+/// text, every other property an integer.
+fn zoned_property_value(key: &str, value: String) -> Result<VariableValue, EvaluationError> {
+    if key == "timezone" || key == "offset" {
+        return Ok(VariableValue::String(value));
+    }
+    value
+        .parse::<i64>()
+        .map(|parsed| VariableValue::Integer(parsed.into()))
+        .map_err(|_| EvaluationError::ParseError)
 }
