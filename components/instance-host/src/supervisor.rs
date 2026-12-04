@@ -135,7 +135,8 @@ struct Shared {
     observations: Mutex<BTreeMap<drasi_lib::ComponentId, ChildObservation>>,
     leases: Mutex<Vec<Arc<dyn std::any::Any + Send + Sync>>>,
     closing: AtomicBool,
-    finished: AtomicBool,
+    /// Set by the owner thread when it exits; `close` waits on it.
+    finished: tokio::sync::watch::Sender<bool>,
 }
 
 struct Owner {
@@ -150,10 +151,11 @@ impl Drop for Owner {
         // The worker retains every Child until wait/try_wait actually reaps it.
         // If the OS cannot finish a kill promptly, it remains a cleanup owner.
         let deadline = Instant::now() + Duration::from_secs(2);
-        while !self.shared.finished.load(Ordering::Acquire) && Instant::now() < deadline {
+        // Drop cannot wait asynchronously; it polls within its deadline.
+        while !*self.shared.finished.borrow() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
-        if self.shared.finished.load(Ordering::Acquire) {
+        if *self.shared.finished.borrow() {
             if let Some(thread) = self.thread.lock_recover().take() {
                 let _ = thread.join();
             }
@@ -192,7 +194,7 @@ impl ChildSupervisor {
             observations: Mutex::new(BTreeMap::new()),
             leases: Mutex::new(vec![lease]),
             closing: AtomicBool::new(false),
-            finished: AtomicBool::new(false),
+            finished: tokio::sync::watch::channel(false).0,
         });
         let (send, receive) = mpsc::sync_channel(64);
         let worker_shared = shared.clone();
@@ -337,9 +339,13 @@ impl ChildSupervisor {
             "live child ownership remains; explicitly stop or force each instance"
         );
         self.0.shared.closing.store(true, Ordering::Release);
-        while !self.0.shared.finished.load(Ordering::Acquire) {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        let _ = self
+            .0
+            .shared
+            .finished
+            .subscribe()
+            .wait_for(|finished| *finished)
+            .await;
         if let Some(thread) = self.0.thread.lock_recover().take() {
             thread
                 .join()
@@ -399,7 +405,7 @@ impl Worker {
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
-        self.shared.finished.store(true, Ordering::Release);
+        self.shared.finished.send_replace(true);
     }
 
     fn handle(&mut self, request: Request) {
