@@ -639,16 +639,17 @@ impl ComponentDescription {
     ///
     /// # Errors
     ///
-    /// Returns a message for an unknown port, a description of the wrong
-    /// direction or kind, an inconsistent output, or a paired bootstrap output
-    /// that does not serve its source's namespace and complete durably.
-    pub fn validate(&self, descriptor: &ComponentDescriptor) -> std::result::Result<(), String> {
+    /// Returns a [`DescriptionError`] for an unknown port, a description of
+    /// the wrong direction or kind, an inconsistent output, or a paired
+    /// bootstrap output that does not serve its source's namespace and
+    /// complete durably.
+    pub fn validate(&self, descriptor: &ComponentDescriptor) -> Result<(), DescriptionError> {
         for (id, port) in &self.ports {
             let declared = descriptor
                 .ports()
                 .iter()
                 .find(|candidate| candidate.id() == id)
-                .ok_or_else(|| format!("description declares unknown port '{id}'"))?;
+                .ok_or_else(|| DescriptionError::UnknownPort { port: id.clone() })?;
             let bootstrap = declared.kind() == crate::PortKind::Bootstrap;
             match (port, declared.direction()) {
                 (PortDescription::Input(_), PortDirection::Input) if !bootstrap => {}
@@ -658,35 +659,87 @@ impl ComponentDescription {
                         && (output.namespace != ElementNamespace::ServedSource
                             || output.completion != BootstrapCompletionKind::Durable)
                     {
-                        return Err(format!(
-                            "paired bootstrap output '{id}' must serve its source's namespace \
-                             and complete durably"
-                        ));
+                        return Err(DescriptionError::PairedBootstrapOutput { port: id.clone() });
                     }
                 }
                 (PortDescription::Output(output), PortDirection::Output) if !bootstrap => {
                     output
                         .validate()
-                        .map_err(|error| format!("output '{id}': {error}"))?;
+                        .map_err(|source| DescriptionError::Output {
+                            port: id.clone(),
+                            source,
+                        })?;
                     if output.identity == OutputIdentity::Durable
                         && self.component.progress != ProgressPersistence::Durable
                     {
-                        return Err(format!(
-                            "output '{id}' declares a durable identity but the component's \
-                             progress is {:?}",
-                            self.component.progress
-                        ));
+                        return Err(DescriptionError::DurableIdentityWithoutDurableProgress {
+                            port: id.clone(),
+                            progress: self.component.progress,
+                        });
                     }
                 }
-                _ => {
-                    return Err(format!(
-                        "description of port '{id}' has the wrong direction or kind"
-                    ))
-                }
+                _ => return Err(DescriptionError::WrongDirectionOrKind { port: id.clone() }),
             }
         }
         Ok(())
     }
+}
+
+/// Why a [`ComponentDescription`] is inconsistent with itself or with its
+/// descriptor.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum DescriptionError {
+    /// The description declares a port the descriptor does not have.
+    #[error("description declares unknown port '{port}'")]
+    UnknownPort {
+        /// The port.
+        port: PortId,
+    },
+    /// A port's description has the wrong direction or kind for its port.
+    #[error("description of port '{port}' has the wrong direction or kind")]
+    WrongDirectionOrKind {
+        /// The port.
+        port: PortId,
+    },
+    /// A paired bootstrap output does not serve its source's namespace or does
+    /// not complete durably.
+    #[error(
+        "paired bootstrap output '{port}' must serve its source's namespace and complete durably"
+    )]
+    PairedBootstrapOutput {
+        /// The port.
+        port: PortId,
+    },
+    /// An output's description is inconsistent.
+    #[error("output '{port}': {source}")]
+    Output {
+        /// The port.
+        port: PortId,
+        /// Why.
+        #[source]
+        source: OutputDescriptionError,
+    },
+    /// An output declares a durable identity without durable progress.
+    #[error(
+        "output '{port}' declares a durable identity but the component's progress is {progress:?}"
+    )]
+    DurableIdentityWithoutDurableProgress {
+        /// The port.
+        port: PortId,
+        /// The component's progress persistence.
+        progress: ProgressPersistence,
+    },
+}
+
+/// Why an [`OutputDescription`] is inconsistent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum OutputDescriptionError {
+    /// A relay output declares a producer identity.
+    #[error("a relay output carries no producer identity of its own")]
+    RelayWithIdentity,
+    /// Replay from a position without a durable identity.
+    #[error("replay from a position requires a durable identity")]
+    ReplayWithoutDurableIdentity,
 }
 
 impl OutputDescription {
@@ -736,14 +789,14 @@ impl OutputDescription {
         }
     }
 
-    fn validate(&self) -> std::result::Result<(), String> {
+    fn validate(&self) -> Result<(), OutputDescriptionError> {
         if self.relation.progress == crate::OutputProgress::Relay
             && self.identity != OutputIdentity::Untracked
         {
-            return Err("a relay output carries no producer identity of its own".into());
+            return Err(OutputDescriptionError::RelayWithIdentity);
         }
         if self.replay == ReplayAbility::FromPosition && self.identity != OutputIdentity::Durable {
-            return Err("replay from a position requires a durable identity".into());
+            return Err(OutputDescriptionError::ReplayWithoutDurableIdentity);
         }
         Ok(())
     }
@@ -869,7 +922,7 @@ pub enum Incompatibility {
     CatchUpUnavailable,
     /// The description is internally inconsistent.
     #[error("invalid component description: {0}")]
-    InvalidDescription(String),
+    InvalidDescription(#[source] DescriptionError),
 }
 
 /// Checks one edge: producer output × pipe × consumer input.

@@ -384,7 +384,13 @@ fn descriptions_round_trip_and_validate_against_ports() {
     assert_eq!(decoded, description);
     let volatile = ComponentDescription::new(ProgressPersistence::Volatile)
         .with_outputs(&descriptor, OutputDescription::DURABLE);
-    assert!(volatile.validate(&descriptor).is_err());
+    assert!(matches!(
+        volatile.validate(&descriptor),
+        Err(DescriptionError::DurableIdentityWithoutDurableProgress {
+            progress: ProgressPersistence::Volatile,
+            ..
+        })
+    ));
     let relay = ComponentDescription::new(ProgressPersistence::Stateless).with_outputs(
         &descriptor,
         OutputDescription {
@@ -392,7 +398,13 @@ fn descriptions_round_trip_and_validate_against_ports() {
             ..OutputDescription::RELAY
         },
     );
-    assert!(relay.validate(&descriptor).is_err());
+    assert!(matches!(
+        relay.validate(&descriptor),
+        Err(DescriptionError::Output {
+            source: OutputDescriptionError::RelayWithIdentity,
+            ..
+        })
+    ));
     assert_eq!(
         ComponentDescription::undeclared().output(&PortId::try_new("out").unwrap()),
         OutputDescription::UNDECLARED
