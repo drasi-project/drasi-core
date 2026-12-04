@@ -26,6 +26,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use drasi_contracts::runtime::workers::StopRequest;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -107,8 +108,9 @@ pub struct RestOptions {
     pub request_timeout: Option<Duration>,
     /// `true` refuses writes with 503 and `Retry-After`.
     pub paused: Option<watch::Receiver<bool>>,
-    /// `true` refuses every request with 503 and `Retry-After`.
-    pub stopping: watch::Receiver<bool>,
+    /// Once a stop is requested, every request is refused with 503 and
+    /// `Retry-After`.
+    pub stopping: StopRequest,
     /// Largest page `GET /api/tables/{table}` returns; `None` returns every
     /// row in one response.
     pub page_limit: Option<usize>,
@@ -223,7 +225,7 @@ pub fn router(handle: impl SqliteRestClient + 'static, options: RestOptions) -> 
 
 #[derive(Clone)]
 struct Stopping {
-    stopping: watch::Receiver<bool>,
+    stopping: StopRequest,
     retry_after_secs: u64,
 }
 
@@ -286,7 +288,7 @@ async fn reject_after_shutdown(
     request: Request,
     next: Next,
 ) -> Response {
-    let stopped = *shutdown.stopping.borrow();
+    let stopped = shutdown.stopping.is_requested();
     if stopped {
         return retry_later(shutdown.retry_after_secs, STOPPING);
     }
@@ -856,7 +858,12 @@ mod tests {
     /// response head and body.
     async fn exchange(stopping: bool, request: &str) -> (String, String) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let (_stop, stopping) = watch::channel(stopping);
+        let stop = drasi_contracts::runtime::workers::StopSignal::default();
+        let stopping_request = stop.arm();
+        if stopping {
+            stop.stop(drasi_contracts::runtime::workers::Shutdown::Drain);
+        }
+        let stopping = stopping_request;
         let options = RestOptions {
             tables: Some(vec!["items".into()]),
             table_keys: Vec::new(),

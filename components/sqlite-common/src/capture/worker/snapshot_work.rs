@@ -21,12 +21,10 @@ pub struct SnapshotWork {
 }
 
 pub fn snapshot(mut work: SnapshotWork) -> Result<Option<Handover>> {
-    let database = Database::open(
-        work.config,
-        &work.options,
-        work.source.clone(),
-        work.shutdown.clone(),
-    )?;
+    let database = Database::open(work.config, &work.options, work.source.clone(), {
+        let shutdown = work.shutdown.clone();
+        move || *shutdown.borrow()
+    })?;
     if *work.shutdown.borrow() {
         return Ok(None);
     }

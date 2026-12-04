@@ -10,13 +10,12 @@ use super::{
 };
 use anyhow::{Context, Result};
 #[cfg(feature = "rest")]
-use drasi_contracts::runtime::workers::spawn_owned_component_worker;
 use drasi_contracts::{
     component::lifecycle::{CancellationToken, StopMode},
     runtime::pause::PauseControl,
     runtime::workers::{
-        cancel_owned_worker, join_owned_worker_gracefully, spawn_owned_component_blocking_worker,
-        WorkerCleanupError, WorkerCompletion,
+        cancel_owned_worker, join_owned_worker_gracefully, own_component_blocking_worker,
+        own_component_worker, Shutdown, StopSignal, WorkerCleanupError, WorkerCompletion,
     },
     ComponentId, OutputEnvelope, StreamId,
 };
@@ -26,7 +25,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    sync::{mpsc, oneshot, watch, RwLock},
+    sync::{mpsc, oneshot, RwLock},
     task::JoinHandle,
     time::Instant,
 };
@@ -127,14 +126,16 @@ pub struct StopOutcome {
 pub struct SqliteRuntime {
     commands: Arc<RwLock<Option<mpsc::Sender<Command>>>>,
     receiver: Option<mpsc::Receiver<OutputEnvelope>>,
-    draining: watch::Sender<bool>,
-    stop: watch::Sender<bool>,
-    abort: watch::Sender<bool>,
+    /// Asked at the start of a Stop: REST stops accepting requests and the
+    /// worker drains (or, for an Abort, rolls back at once).
+    stop: StopSignal,
+    /// Asked once REST has drained: the worker refuses queued commands and
+    /// exits.
+    exit: StopSignal,
     pause: PauseControl,
-    worker: RwLock<Option<JoinHandle<Result<WorkerOutcome>>>>,
+    worker: Option<JoinHandle<Result<WorkerOutcome>>>,
     rest_address: Option<SocketAddr>,
-    rest_worker: RwLock<Option<JoinHandle<Result<()>>>>,
-    rest_shutdown: watch::Sender<bool>,
+    rest_worker: Option<JoinHandle<Result<()>>>,
     cleanup_required: bool,
     timeout: Duration,
     schema: Arc<SqliteSchemaReader>,
@@ -161,14 +162,12 @@ impl SqliteRuntime {
         Self {
             commands,
             receiver: None,
-            draining: watch::channel(false).0,
-            stop: watch::channel(false).0,
-            abort: watch::channel(false).0,
+            stop: StopSignal::default(),
+            exit: StopSignal::default(),
             pause: PauseControl::new(),
-            worker: RwLock::new(None),
+            worker: None,
             rest_address: None,
-            rest_worker: RwLock::new(None),
-            rest_shutdown: watch::channel(false).0,
+            rest_worker: None,
             cleanup_required: false,
             timeout,
             schema: Arc::new(SqliteSchemaReader::new()),
@@ -214,10 +213,8 @@ impl SqliteRuntime {
     pub fn request_abort(&self) {
         self.withdraw_journal();
         self.schema.deactivate();
-        self.rest_shutdown.send_replace(true);
-        self.draining.send_replace(true);
-        self.abort.send_replace(true);
-        self.stop.send_replace(true);
+        self.stop.stop(Shutdown::Abort);
+        self.exit.stop(Shutdown::Abort);
     }
 
     fn withdraw_journal(&self) {
@@ -246,11 +243,9 @@ impl SqliteRuntime {
             context.rest.is_none() || cfg!(feature = "rest"),
             "SQLite REST support is not enabled"
         );
-        self.draining.send_replace(false);
-        self.stop.send_replace(false);
-        self.abort.send_replace(false);
+        let stop = self.stop.arm();
+        let exit = self.exit.arm();
         self.pause.resume();
-        self.rest_shutdown.send_replace(false);
         #[cfg(feature = "rest")]
         let listener = match &context.rest {
             Some(rest) => Some(
@@ -272,16 +267,17 @@ impl SqliteRuntime {
         let (outputs, output_rx) = mpsc::channel(context.config.output_capacity.get());
         let (ready, readiness) = oneshot::channel();
         let rest_config = context.config.clone();
+        #[cfg(feature = "rest")]
+        let rest_stop = stop.clone();
         let control = WorkerControl {
-            draining: self.draining.subscribe(),
+            stop,
+            exit,
             drain_transactions: self.drain_transactions,
-            stop: self.stop.subscribe(),
-            abort: self.abort.subscribe(),
             pause: self.pause.gate(),
         };
         let database_ownership = ownership.clone();
         self.receiver = Some(output_rx);
-        spawn_owned_component_blocking_worker(&self.worker, move || {
+        own_component_blocking_worker(&mut self.worker, move || {
             let _ownership = database_ownership;
             let result = worker::run(
                 context.config,
@@ -301,8 +297,7 @@ impl SqliteRuntime {
                 log::error!("SQLite worker failed: {error:#}");
             }
             result
-        })
-        .await?;
+        })?;
         if readiness.await.is_err() {
             self.join(self.timeout).await?;
             anyhow::bail!("SQLite worker exited before readiness");
@@ -324,19 +319,19 @@ impl SqliteRuntime {
                 max_body_bytes: rest.max_body_bytes,
                 request_timeout: rest.request_timeout,
                 paused: Some(self.pause.requests()),
-                stopping: self.rest_shutdown.subscribe(),
+                stopping: rest_stop.clone(),
                 page_limit: rest.page_limit,
                 sql_api: rest.sql_api,
                 retry_after_secs: 1,
             };
             let router = crate::rest_api::router(schema_handle.clone(), options);
-            let mut rest_shutdown = self.rest_shutdown.subscribe();
+            let mut rest_shutdown = rest_stop;
             let shutdown: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> =
                 Box::pin(async move {
-                    let _ = rest_shutdown.wait_for(|stopped| *stopped).await;
+                    rest_shutdown.requested().await;
                 });
             let serve = rest.serve;
-            let registered = spawn_owned_component_worker(&self.rest_worker, async move {
+            let registered = own_component_worker(&mut self.rest_worker, async move {
                 let _ownership = ownership;
                 match serve {
                     Some(serve) => serve(listener, router, shutdown).await,
@@ -345,8 +340,7 @@ impl SqliteRuntime {
                         .await
                         .map_err(Into::into),
                 }
-            })
-            .await;
+            });
             if let Err(error) = registered {
                 self.commands.write().await.take();
                 self.request_abort();
@@ -366,7 +360,7 @@ impl SqliteRuntime {
         deadline: Option<Instant>,
         cancellation: &CancellationToken,
     ) -> Result<()> {
-        let Some(worker) = self.worker.get_mut().as_ref() else {
+        let Some(worker) = self.worker.as_ref() else {
             return Ok(());
         };
         anyhow::ensure!(
@@ -387,7 +381,7 @@ impl SqliteRuntime {
     }
 
     async fn join(&mut self, timeout: Duration) -> Result<()> {
-        match join_owned_worker_gracefully(self.worker.get_mut(), timeout).await {
+        match join_owned_worker_gracefully(&mut self.worker, timeout).await {
             Ok(WorkerCompletion::Completed(Ok(outcome))) => {
                 self.outcome.lost_volatile_transactions += outcome.lost_volatile_transactions;
                 Ok(())
@@ -401,10 +395,10 @@ impl SqliteRuntime {
 
     async fn join_rest(&mut self, mode: StopMode, timeout: Duration) -> Result<()> {
         let result = match mode {
-            StopMode::Abort => cancel_owned_worker(self.rest_worker.get_mut(), timeout).await,
-            _ => join_owned_worker_gracefully(self.rest_worker.get_mut(), timeout).await,
+            StopMode::Abort => cancel_owned_worker(&mut self.rest_worker, timeout).await,
+            _ => join_owned_worker_gracefully(&mut self.rest_worker, timeout).await,
         };
-        if self.rest_worker.get_mut().is_none() {
+        if self.rest_worker.is_none() {
             self.rest_address = None;
         }
         match result? {
@@ -431,11 +425,9 @@ impl SqliteRuntime {
         self.withdraw_journal();
         self.schema.deactivate();
         self.commands.write().await.take();
-        self.rest_shutdown.send_replace(true);
-        self.draining.send_replace(true);
+        self.stop.stop(mode);
         if mode == StopMode::Abort {
-            self.abort.send_replace(true);
-            self.stop.send_replace(true);
+            self.exit.stop(mode);
         }
         match self
             .join_rest(mode, remaining(deadline, self.timeout))
@@ -449,7 +441,7 @@ impl SqliteRuntime {
             }
             Err(error) => log::debug!("SQLite REST listener had already failed: {error:#}"),
         }
-        self.stop.send_replace(true);
+        self.exit.stop(mode);
         match self.join(remaining(deadline, self.timeout)).await {
             Ok(()) => {}
             Err(error) if timed_out(&error) => {
@@ -479,9 +471,8 @@ impl SqliteRuntime {
             .context("SQLite source is not running")?;
         let rest = self
             .rest_worker
-            .get_mut()
             .as_mut()
-            .filter(|_| !*self.rest_shutdown.borrow());
+            .filter(|_| !self.stop.is_requested());
         let (output, rest_finished) = if let Some(rest) = rest {
             tokio::select! {
                 output = receiver.recv() => (output, None),
@@ -491,7 +482,7 @@ impl SqliteRuntime {
             (receiver.recv().await, None)
         };
         if let Some(result) = rest_finished {
-            self.rest_worker.get_mut().take();
+            self.rest_worker.take();
             self.rest_address = None;
             self.commands.write().await.take();
             self.request_abort();
@@ -511,10 +502,10 @@ impl SqliteRuntime {
 impl Drop for SqliteRuntime {
     fn drop(&mut self) {
         self.request_abort();
-        if self.worker.get_mut().is_some() {
+        if self.worker.is_some() {
             log::warn!("SQLite source dropped without awaited database cleanup");
         }
-        if self.rest_worker.get_mut().is_some() {
+        if self.rest_worker.is_some() {
             log::warn!("SQLite source dropped without awaited REST cleanup");
         }
     }
@@ -562,12 +553,7 @@ mod tests {
         };
         let mut runtime = SqliteRuntime::new(Arc::new(RwLock::new(None)), Duration::from_secs(5));
         runtime.start(context()?, Arc::new(())).await?;
-        runtime
-            .rest_worker
-            .get_mut()
-            .as_ref()
-            .context("REST owner")?
-            .abort();
+        runtime.rest_worker.as_ref().context("REST owner")?.abort();
         let error = runtime
             .next()
             .await

@@ -96,13 +96,13 @@ pub(super) fn scoped(
 ) -> Result<bool> {
     let runtime = tokio::runtime::Handle::current();
     let drain = control.drain_transactions;
-    let (abort, stop) = (&mut control.abort, &mut control.stop);
+    let (stop, exit) = (&mut control.stop, &mut control.exit);
     loop {
         let command = runtime.block_on(async {
             tokio::select! {
                 biased;
-                _ = abort.wait_for(|aborted| *aborted) => anyhow::bail!("SQLite transaction aborted by Stop"),
-                _ = stop.wait_for(|stopped| *stopped), if !drain => anyhow::bail!("SQLite transaction stopped"),
+                _ = stop.aborted() => anyhow::bail!("SQLite transaction aborted by Stop"),
+                _ = exit.requested(), if !drain => anyhow::bail!("SQLite transaction stopped"),
                 _ = tokio::time::sleep_until(deadline) => anyhow::bail!("SQLite transaction deadline exceeded"),
                 command = commands.recv() => command.context("SQLite transaction abandoned"),
             }

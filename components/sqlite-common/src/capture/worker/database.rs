@@ -93,7 +93,7 @@ impl Database {
         config: SqliteConfig,
         options: &SqliteConnectionOptions,
         source: ComponentId,
-        interrupt: watch::Receiver<bool>,
+        interrupt: impl Fn() -> bool + Send + 'static,
     ) -> Result<Self> {
         options.validate(&config)?;
         let connection = match &config.path {
@@ -312,7 +312,7 @@ impl Database {
                 {
                     return false;
                 }
-                *interrupt.borrow()
+                interrupt()
                     || state.lock_checked("SQLite capture").map_or(true, |state| {
                         state
                             .deadline

@@ -59,6 +59,11 @@ impl StopSignal {
         self.sender.send_replace(mode);
         mode
     }
+
+    /// True once a stop was asked since the signal was last armed.
+    pub fn is_requested(&self) -> bool {
+        *self.sender.borrow() != Shutdown::Running
+    }
 }
 
 /// The worker's side of a [`StopSignal`].
@@ -90,6 +95,15 @@ impl StopRequest {
             Err(_) => Shutdown::Abort,
         }
     }
+
+    /// Waits until the component asks the worker to abort, including after
+    /// an earlier drain. A dropped signal asks for [`Shutdown::Abort`].
+    pub async fn aborted(&mut self) {
+        let _ = self
+            .receiver
+            .wait_for(|mode| *mode == Shutdown::Abort)
+            .await;
+    }
 }
 
 #[cfg(test)]
@@ -105,7 +119,10 @@ mod tests {
         assert_eq!(first.requested().await, Shutdown::Drain);
         let mut second = signal.arm();
         assert_eq!(second.current(), Shutdown::Running);
+        signal.stop(StopMode::Drain);
+        assert_eq!(second.requested().await, Shutdown::Drain);
         signal.stop(StopMode::Abort);
+        second.aborted().await;
         assert_eq!(second.requested().await, Shutdown::Abort);
     }
 
@@ -115,5 +132,6 @@ mod tests {
         let mut request = signal.arm();
         drop(signal);
         assert_eq!(request.requested().await, Shutdown::Abort);
+        request.aborted().await;
     }
 }

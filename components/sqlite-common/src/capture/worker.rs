@@ -13,6 +13,7 @@ use anyhow::{Context, Result};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use drasi_contracts::runtime::pause::{PauseGate, PauseState};
+use drasi_contracts::runtime::workers::{Shutdown, StopRequest};
 use drasi_contracts::sync::MutexExt;
 use drasi_contracts::{
     ChangeEnvelope, ComponentId, GraphChangeCodec, OutputEnvelope, PortId,
@@ -65,15 +66,14 @@ pub use snapshot_work::{snapshot, SnapshotWork};
 
 /// Lifecycle signals for the live worker.
 pub struct WorkerControl {
-    /// `true` from the start of a Stop: keep serving in-flight requests, but
-    /// never wait for output (undeliverable volatile output is dropped and
-    /// counted; journal output stays in the journal).
-    pub draining: watch::Receiver<bool>,
-    /// `true` once in-flight requests have drained: refuse queued commands
-    /// and exit.
-    pub stop: watch::Receiver<bool>,
-    /// `true` when Stop is an Abort: open work is rolled back at once.
-    pub abort: watch::Receiver<bool>,
+    /// Requested at the start of a Stop: keep serving in-flight requests,
+    /// but never wait for output (undeliverable volatile output is dropped
+    /// and counted; journal output stays in the journal). An Abort rolls
+    /// open work back at once.
+    pub stop: StopRequest,
+    /// Requested once in-flight requests have drained: refuse queued
+    /// commands and exit.
+    pub exit: StopRequest,
     /// Acknowledges Pause at the loop top, a transaction boundary.
     pub pause: PauseGate,
     /// Whether Stop lets an open transaction scope finish instead of rolling
@@ -145,7 +145,10 @@ pub fn run(
         .as_ref()
         .map(|(owner, _, _)| owner.subscribe())
         .transpose()?;
-    let mut database = Database::open(config, &options, source.clone(), control.abort.clone())?;
+    let abort = control.stop.clone();
+    let mut database = Database::open(config, &options, source.clone(), move || {
+        abort.current() == Shutdown::Abort
+    })?;
     if let Some((owner, snapshot, coordination)) = progress {
         let schema = database.identity.encode()?;
         database.journal = Some(database.internal(|connection| {
@@ -178,7 +181,7 @@ pub fn run(
         // The loop top is always a transaction boundary: acknowledge Pause
         // and Resume here, so a paused worker never holds an open write.
         let pausing = control.pause.sync() == PauseState::Paused;
-        let draining = *control.draining.borrow_and_update();
+        let draining = control.stop.is_requested();
         if draining {
             // Never wait for output while stopping: deliver what fits now.
             if let Some(output) = pending.take() {
@@ -194,12 +197,9 @@ pub fn run(
         let wake = runtime.block_on(async {
             tokio::select! {
                 biased;
-                _ = control.stop.wait_for(|stopped| *stopped) => Wake::Stop,
+                _ = control.exit.requested() => Wake::Stop,
                 _ = control.pause.changed() => Wake::Pause,
-                changed = control.draining.changed(), if !draining => match changed {
-                    Ok(()) => Wake::Pause,
-                    Err(_) => Wake::Stop,
-                },
+                _ = control.stop.requested(), if !draining => Wake::Pause,
                 changed = async {
                     match &mut updates {
                         Some(progress) => progress.changed().await.context("SQLite consumer progress closed"),
@@ -228,7 +228,7 @@ pub fn run(
                     lost_volatile_transactions: lost,
                 };
                 if let Some(output) = pending.take() {
-                    let delivered = !*control.abort.borrow()
+                    let delivered = control.stop.current() != Shutdown::Abort
                         && match outputs.try_reserve() {
                             Ok(permit) => {
                                 permit.send(output);
@@ -498,17 +498,11 @@ fn live_snapshot(
         .context("SQLite source has no journal")?;
     let (epoch, head) = (journal.epoch, journal.head);
     let (signal, mut shutdown) = watch::channel(false);
-    let (mut stop, mut abort, mut draining) = (
-        control.stop.clone(),
-        control.abort.clone(),
-        control.draining.clone(),
-    );
+    let mut stop = control.stop.clone();
     let watcher = tokio::runtime::Handle::current().spawn(async move {
         tokio::select! {
             _ = cancelled.wait_for(|stopped| *stopped) => {}
-            _ = stop.wait_for(|stopped| *stopped) => {}
-            _ = abort.wait_for(|stopped| *stopped) => {}
-            _ = draining.wait_for(|stopped| *stopped) => {}
+            _ = stop.requested() => {}
         }
         signal.send_replace(true);
     });

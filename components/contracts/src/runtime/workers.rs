@@ -202,6 +202,26 @@ where
     Ok(())
 }
 
+/// [`own_component_worker`] for long-lived blocking work: keeps the
+/// component binding but not the initiating trace context.
+pub fn own_component_blocking_worker<F, T>(
+    slot: &mut Option<JoinHandle<T>>,
+    work: F,
+) -> Result<(), WorkerAlreadyOwned>
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    if slot.is_some() {
+        return Err(WorkerAlreadyOwned);
+    }
+    let scope = crate::telemetry::ExecutionScope::capture()
+        .with_context(crate::telemetry::ExecutionContext::default());
+    let work = observed_blocking(move || scope.in_scope(work));
+    *slot = Some(tokio::task::spawn_blocking(work));
+    Ok(())
+}
+
 /// Spawns short-lived work, such as one query, that preserves the initiating
 /// context. A panic reaches the observer installed with
 /// [`observe_worker_panics`]. The caller owns the returned handle and joins
