@@ -18,7 +18,7 @@ use crate::{
 /// An omitted ID is assigned by the configuration owner. The assigned form,
 /// [`QueryRecord`], is what is stored; it is not a restore permit.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct QueryDefinition {
     /// A caller-chosen UUID; accepted only when the instance allows external
     /// component IDs.
@@ -27,7 +27,7 @@ pub struct QueryDefinition {
     pub name: ComponentName,
     /// Whether the query starts with the instance.
     pub auto_start: bool,
-    /// Query settings without `id`, `name` or `auto_start`; those belong to
+    /// Query settings without `id`, `name` or `autoStart`; those belong to
     /// the enclosing definition.
     pub configuration: QuerySettings,
 }
@@ -35,7 +35,7 @@ pub struct QueryDefinition {
 /// A query declaration with its assigned UUID, as stored in
 /// [`crate::management::DesiredInstance::queries`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct QueryRecord {
     /// The query's UUID.
     pub id: ComponentId,
@@ -43,7 +43,7 @@ pub struct QueryRecord {
     pub name: ComponentName,
     /// Whether the query starts with the instance.
     pub auto_start: bool,
-    /// Query settings without `id`, `name` or `auto_start`.
+    /// Query settings without `id`, `name` or `autoStart`.
     pub configuration: QuerySettings,
 }
 

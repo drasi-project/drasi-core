@@ -1499,7 +1499,7 @@ topology:
 queries:
 - id: 00000000-0000-4000-8000-000000000002
   name: evens
-  auto_start: true
+  autoStart: true
   configuration:
     query: MATCH (c:Counter) WHERE c.value % 2 = 0 RETURN c.value AS value
     queryLanguage: cypher
