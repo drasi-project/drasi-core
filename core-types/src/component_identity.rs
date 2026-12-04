@@ -29,8 +29,14 @@ pub enum ComponentIdentityError {
     },
 }
 
+/// Returns whether `value` is valid identifier text: nonempty, without
+/// whitespace or control characters.
+pub fn is_identifier(value: &str) -> bool {
+    !value.is_empty() && !value.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
 fn validate_identifier(kind: &'static str, value: &str) -> Result<(), ComponentIdentityError> {
-    if value.is_empty() || value.chars().any(|c| c.is_whitespace() || c.is_control()) {
+    if !is_identifier(value) {
         return Err(ComponentIdentityError::InvalidIdentifier {
             kind,
             value: value.to_owned(),

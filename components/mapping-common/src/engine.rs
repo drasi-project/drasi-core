@@ -22,7 +22,7 @@ use anyhow::{anyhow, Context as _, Result};
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
-use drasi_template_common::mapping::MappingTemplates;
+use drasi_template_common::mapping::{current_time_millis, MappingTemplates};
 use ordered_float::OrderedFloat;
 use serde_json::Value as JsonValue;
 use std::sync::Arc;
@@ -365,13 +365,6 @@ fn resolve_path<'a>(value: &'a JsonValue, path: &str) -> Option<&'a JsonValue> {
 }
 
 /// Returns current time in milliseconds.
-fn current_time_millis() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
-
 /// Parses a timestamp string into milliseconds since epoch.
 fn parse_timestamp(value: &str, format: Option<&TimestampFormat>) -> Result<u64> {
     if let Some(fmt) = format {

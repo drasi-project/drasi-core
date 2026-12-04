@@ -27,7 +27,7 @@ use crate::internal::change::context as processing_context;
 pub use drasi_core_types::{ComponentId, ComponentIdentityError, ComponentName, StreamId};
 
 pub fn validate_identifier(kind: &'static str, value: &str) -> Result<()> {
-    if value.is_empty() || value.chars().any(|c| c.is_whitespace() || c.is_control()) {
+    if !drasi_core_types::component_identity::is_identifier(value) {
         return Err(ContractError::InvalidIdentifier {
             kind,
             value: value.to_owned(),

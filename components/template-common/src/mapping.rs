@@ -180,8 +180,9 @@ fn register_helpers(handlebars: &mut Handlebars) {
     );
 }
 
-/// The current time in milliseconds since the Unix epoch, 0 before it.
-fn current_time_millis() -> u64 {
+/// The current time in milliseconds since the Unix epoch, 0 before it: the
+/// `now` helper's value and the mapping engine's default `effectiveFrom`.
+pub fn current_time_millis() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
