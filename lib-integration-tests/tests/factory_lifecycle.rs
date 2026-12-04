@@ -20,6 +20,9 @@ use std::{
     time::Duration,
 };
 
+/// Hang guard for the waits that poll for progress. Lifecycle operations are
+/// awaited to completion: under heavy load starting a query has taken longer
+/// than this, and the test runner's slow-test timeout is their watchdog.
 const DEADLINE: Duration = Duration::from_secs(15);
 const QUERY_ID: &str = "91cac0b0-2a36-5999-9de4-99597dc9ab6e";
 
@@ -691,11 +694,13 @@ async fn open_instance(
 
 async fn wait_query(resources: &Resources, instance: &str, sequence: u64) -> Result<()> {
     let catalog = resources.catalog(instance)?;
+    let mut last = None;
     tokio::time::timeout(DEADLINE, async {
         loop {
             let snapshot = catalog
                 .snapshot(&ComponentId::try_new(QUERY_ID)?, DEADLINE)
                 .await?;
+            last = Some(snapshot.as_of_sequence);
             anyhow::ensure!(
                 snapshot.as_of_sequence <= sequence,
                 "query recomputed committed input"
@@ -714,21 +719,27 @@ async fn wait_query(resources: &Resources, instance: &str, sequence: u64) -> Res
             tokio::task::yield_now().await;
         }
     })
-    .await?
+    .await
+    .with_context(|| format!("{instance} query to commit {sequence}; last committed {last:?}"))?
 }
 
 async fn wait_delivery(resources: &Resources, instance: &str, sequence: u64) -> Result<()> {
     wait_query(resources, instance, sequence).await?;
+    let mut last = None;
     tokio::time::timeout(DEADLINE, async {
         loop {
             let channel = resources.channel(instance, "output")?.progress().await?;
+            last = Some((channel.accepted, channel.processed.clone()));
             if channel.accepted >= sequence && channel.processed["reaction"] == channel.accepted {
                 return Ok::<_, anyhow::Error>(());
             }
             tokio::task::yield_now().await;
         }
     })
-    .await?
+    .await
+    .with_context(|| {
+        format!("{instance} reaction to handle {sequence}; last (accepted, processed) {last:?}")
+    })?
 }
 
 async fn stage(core: &DrasiLib, name: &str, start: bool) -> Result<()> {
@@ -739,18 +750,14 @@ async fn stage(core: &DrasiLib, name: &str, start: bool) -> Result<()> {
         .clone();
     let selected = GraphSelection::Exact(vec![id]);
     if start {
-        let report = tokio::time::timeout(
-            DEADLINE,
-            control.start_components(control.desired_snapshot().revision, selected),
-        )
-        .await??;
+        let report = control
+            .start_components(control.desired_snapshot().revision, selected)
+            .await?;
         assert_eq!(report.summary, OperationSummary::Completed, "{report:?}");
     } else {
-        let report = tokio::time::timeout(
-            DEADLINE,
-            control.stop_components(control.desired_snapshot().revision, selected),
-        )
-        .await??;
+        let report = control
+            .stop_components(control.desired_snapshot().revision, selected)
+            .await?;
         assert_eq!(report.summary, OperationSummary::Completed, "{report:?}");
     }
     Ok(())
@@ -759,8 +766,13 @@ async fn stage(core: &DrasiLib, name: &str, start: bool) -> Result<()> {
 #[tokio::test]
 async fn bulk_factories_restore_instances_state_backlog_and_independent_stage_positions(
 ) -> Result<()> {
+    // Only the progress waits have a hang guard (`DEADLINE`). The scenario
+    // has no wall-clock bound: under fsync-heavy load opening and starting
+    // the instances' stores alone has taken close to a minute.
     for durable_input in [false, true] {
-        tokio::time::timeout(Duration::from_secs(60), factory_lifecycle(durable_input)).await??;
+        factory_lifecycle(durable_input)
+            .await
+            .with_context(|| format!("durable input: {durable_input}"))?;
     }
     Ok(())
 }
@@ -823,8 +835,28 @@ async fn factory_lifecycle(durable_input: bool) -> Result<()> {
     stage(&core, "source", true).await?;
     wait_delivery(&resources, "left", 2).await?;
     stage(&core, "query", false).await?;
-    resources.append("left", 3).await?;
-    stage(&core, "query", true).await?;
+    if durable_input {
+        // The journal keeps what the source emits while the query is stopped.
+        resources.append("left", 3).await?;
+        tokio::time::timeout(DEADLINE, async {
+            loop {
+                let progress = resources.channel("left", "incoming")?.progress().await?;
+                if progress.accepted == 3 {
+                    assert_eq!(progress.processed["query"], 2);
+                    return Ok::<_, anyhow::Error>(());
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await??;
+        stage(&core, "query", true).await?;
+    } else {
+        // Without a journal the stopped query's edge drops what the source
+        // emits, and a source without an ordering rule is never asked to
+        // re-read it: append only once the query is back.
+        stage(&core, "query", true).await?;
+        resources.append("left", 3).await?;
+    }
     wait_delivery(&resources, "left", 3).await?;
     stage(&core, "reaction", false).await?;
     resources.append("left", 4).await?;
@@ -843,7 +875,7 @@ async fn factory_lifecycle(durable_input: bool) -> Result<()> {
     // The stopped reaction keeps this journal full: interrupt, rather than request
     // a drain, to recover the producer's retained output in the next instance.
     core.graph_control()?.cancel();
-    tokio::time::timeout(DEADLINE, core.shutdown()).await??;
+    core.shutdown().await?;
     right.shutdown().await?;
     drop((core, right, resources));
 
