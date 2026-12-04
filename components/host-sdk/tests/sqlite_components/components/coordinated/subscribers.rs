@@ -21,6 +21,7 @@ use drasi_contracts::graph::exchange::ResultDiff;
 use drasi_host_sdk::plugins::PluginBootstrapNodeFactory;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
+use tokio::sync::watch;
 
 const SUBSCRIBERS_DEADLINE: Duration = Duration::from_secs(30);
 const CRASH_CASE: &str = "DRASI_SQLITE_SUBSCRIBERS_CASE";
@@ -226,8 +227,13 @@ impl Workload {
 /// One delivered result envelope.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Delivered {
+    /// The query's output generation and its own result sequence: a result
+    /// redelivered after a crash keeps them, under a new envelope number.
+    generation: u64,
     sequence: u64,
     ops: Vec<Op>,
+    /// The process that delivered it: the crash child or the test.
+    process: u32,
 }
 
 /// Appends every delivered change envelope to a file before acknowledging
@@ -236,6 +242,7 @@ struct Delivered {
 struct Recorder {
     descriptor: ComponentDescriptor,
     path: PathBuf,
+    recorded: watch::Sender<()>,
 }
 
 #[async_trait::async_trait]
@@ -260,84 +267,139 @@ impl EnvelopeReaction for Recorder {
             return Ok(());
         }
         let result = QueryChangeCodec::to_query_result(envelope)?;
-        let mut ops = Vec::new();
-        for diff in &result.results {
-            let (kind, row, deleted) = match diff {
-                ResultDiff::Add { data, .. } => ("added", data, false),
-                ResultDiff::Update { after, .. } => ("updated", after, false),
-                ResultDiff::Delete { data, .. } => ("deleted", data, true),
-                #[allow(unreachable_patterns)]
-                _ => continue,
-            };
-            ops.push(Op {
-                kind: kind.into(),
-                id: row["id"].as_i64().context("row id")?,
-                value: (!deleted)
-                    .then(|| row["value"].as_str().map(str::to_owned))
-                    .flatten(),
-            });
-        }
-        if ops.is_empty() {
+        let Some(ops) = ops(&result.results)? else {
             return Ok(());
-        }
-        ops.sort();
-        let mut file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.path)?;
-        writeln!(
-            file,
-            "{}",
-            serde_json::to_string(&Delivered {
-                sequence: envelope.system().sequence(),
+        };
+        record(
+            &self.path,
+            &Delivered {
+                generation: QueryChangeCodec::query_generation(envelope)?,
+                sequence: QueryChangeCodec::query_sequence(envelope)?,
                 ops,
-            })?
-        )?;
-        file.sync_all()?;
-        Ok(())
+                process: std::process::id(),
+            },
+            &self.recorded,
+        )
     }
 }
 
+/// A result's operations, sorted; `None` when it changed no row.
+fn ops(results: &[ResultDiff]) -> Result<Option<Vec<Op>>> {
+    let mut ops = Vec::new();
+    for diff in results {
+        let (kind, row, deleted) = match diff {
+            ResultDiff::Add { data, .. } => ("added", data, false),
+            ResultDiff::Update { after, .. } => ("updated", after, false),
+            ResultDiff::Delete { data, .. } => ("deleted", data, true),
+            #[allow(unreachable_patterns)]
+            _ => continue,
+        };
+        ops.push(Op {
+            kind: kind.into(),
+            id: row["id"].as_i64().context("row id")?,
+            value: (!deleted)
+                .then(|| row["value"].as_str().map(str::to_owned))
+                .flatten(),
+        });
+    }
+    ops.sort();
+    Ok((!ops.is_empty()).then_some(ops))
+}
+
+/// Appends `delivered` as one line, in one write so that an exit never
+/// leaves part of it, then announces it on `recorded`.
+fn record(path: &Path, delivered: &Delivered, recorded: &watch::Sender<()>) -> Result<()> {
+    let mut line = serde_json::to_vec(delivered)?;
+    line.push(b'\n');
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    file.write_all(&line)?;
+    file.sync_all()?;
+    recorded.send_replace(());
+    Ok(())
+}
+
 /// A query's delivered envelopes, in delivery order. An envelope delivered
-/// again under the same sequence (at-least-once after a crash) must be
-/// identical and counts once; otherwise sequences only increase.
+/// again under the same generation and sequence (at-least-once after a
+/// crash) must be identical and counts once; otherwise they only increase.
+/// A last line still being written is not yet delivered.
 fn delivered(layout: &Layout, label: &str) -> Result<Vec<Vec<Op>>> {
     let path = layout.capture(label);
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let mut seen = BTreeMap::<u64, Vec<Op>>::new();
+    let text = std::fs::read_to_string(&path)?;
+    let complete = text.rfind('\n').map_or("", |end| &text[..end]);
+    let mut seen = BTreeMap::<(u64, u64), Vec<Op>>::new();
     let mut ordered = Vec::new();
-    let mut last = 0;
-    for line in std::fs::read_to_string(&path)?.lines() {
-        let envelope: Delivered = serde_json::from_str(line)?;
-        if let Some(previous) = seen.get(&envelope.sequence) {
+    let mut last = (0, 0);
+    for line in complete.lines() {
+        let envelope: Delivered = serde_json::from_str(line)
+            .with_context(|| format!("{label}: unreadable record {line:?}"))?;
+        let at = (envelope.generation, envelope.sequence);
+        if let Some(previous) = seen.get(&at) {
             anyhow::ensure!(
                 previous == &envelope.ops,
-                "{label}: two different envelopes share sequence {}",
-                envelope.sequence
+                "{label}: two different envelopes share sequence {at:?}:\n{text}"
             );
             continue;
         }
         anyhow::ensure!(
-            envelope.sequence > last,
-            "{label}: sequence {} after {last}",
-            envelope.sequence
+            at > last,
+            "{label}: sequence {at:?} after {last:?}:\n{text}"
         );
-        last = envelope.sequence;
-        seen.insert(envelope.sequence, envelope.ops.clone());
+        last = at;
+        seen.insert(at, envelope.ops.clone());
         ordered.push(envelope.ops);
     }
     Ok(ordered)
 }
 
+/// Waits until `label`'s recorder has recorded the envelope of `work`'s
+/// transaction `index`: a recorder receives a result after the query
+/// commits it, so the query's rows converge before its envelope is
+/// recorded.
+async fn recorded(
+    recorded: &watch::Sender<()>,
+    layout: &Layout,
+    label: &str,
+    work: &Workload,
+    index: usize,
+) -> Result<()> {
+    let transaction = &work.transactions[index];
+    let mut changed = recorded.subscribe();
+    let found = tokio::time::timeout(SUBSCRIBERS_DEADLINE, async {
+        loop {
+            changed.borrow_and_update();
+            if delivered(layout, label)?.contains(transaction) {
+                return Result::<()>::Ok(());
+            }
+            changed.changed().await?;
+        }
+    })
+    .await;
+    match found {
+        Ok(found) => found,
+        Err(_) => anyhow::bail!(
+            "{label} did not record transaction {index} {transaction:?}:\n{}",
+            std::fs::read_to_string(layout.capture(label)).unwrap_or_default()
+        ),
+    }
+}
+
 /// The query received exactly the transactions in `windows`, in order.
-fn expect_windows(
+async fn expect_windows(
+    graph: &Graph,
     layout: &Layout,
     label: &str,
     work: &Workload,
     windows: &[std::ops::Range<usize>],
 ) -> Result<()> {
+    if let Some(last) = windows.iter().rev().find(|window| !window.is_empty()) {
+        recorded(&graph.recorded, layout, label, work, last.end - 1).await?;
+    }
     let expected: Vec<_> = windows
         .iter()
         .flat_map(|window| work.transactions[window.clone()].iter().cloned())
@@ -345,9 +407,10 @@ fn expect_windows(
     let found = delivered(layout, label)?;
     anyhow::ensure!(
         found == expected,
-        "{label} received {} envelopes, expected {} for {windows:?}:\nfound    {found:?}\nexpected {expected:?}",
+        "{label} received {} envelopes, expected {} for {windows:?}:\nfound    {found:?}\nexpected {expected:?}\nrecorded {}",
         found.len(),
-        expected.len()
+        expected.len(),
+        std::fs::read_to_string(layout.capture(label)).unwrap_or_default()
     );
     Ok(())
 }
@@ -356,13 +419,17 @@ fn expect_windows(
 /// contiguous run ending at `end`: from `stopped` when it caught up from
 /// the journal, or from where its new snapshot handed over when the journal
 /// no longer held its position. Returns where the run starts.
-fn expect_return(
+async fn expect_return(
+    graph: &Graph,
     layout: &Layout,
     label: &str,
     work: &Workload,
     stopped: usize,
     end: usize,
 ) -> Result<usize> {
+    if let Some(last) = end.checked_sub(1) {
+        recorded(&graph.recorded, layout, label, work, last).await?;
+    }
     let found = delivered(layout, label)?;
     anyhow::ensure!(
         found.len() >= stopped && found[..stopped] == work.transactions[..stopped],
@@ -381,8 +448,14 @@ fn expect_return(
 
 /// The query received a contiguous run of transactions ending at `end`,
 /// starting where its snapshot handed over. Returns the start.
-fn expect_suffix(layout: &Layout, label: &str, work: &Workload, end: usize) -> Result<usize> {
-    expect_return(layout, label, work, 0, end)
+async fn expect_suffix(
+    graph: &Graph,
+    layout: &Layout,
+    label: &str,
+    work: &Workload,
+    end: usize,
+) -> Result<usize> {
+    expect_return(graph, layout, label, work, 0, end).await
 }
 
 fn rocks(path: PathBuf) -> Result<Arc<dyn IndexProvider>> {
@@ -409,6 +482,8 @@ fn offer(
 struct Graph {
     core: DrasiLib,
     owners: BTreeMap<String, Arc<QuerySourceProgress>>,
+    /// Announces every envelope a recorder appended.
+    recorded: watch::Sender<()>,
 }
 
 impl Graph {
@@ -494,7 +569,13 @@ impl Graph {
         layout: &Layout,
         subscriber: &Subscriber,
     ) -> Result<tokio::task::JoinHandle<Result<()>>> {
-        let (builder, owner) = branch(ComponentBatch::builder(), layout, subscriber, false)?;
+        let (builder, owner) = branch(
+            ComponentBatch::builder(),
+            layout,
+            subscriber,
+            false,
+            &self.recorded,
+        )?;
         let mut batch = builder.build()?;
         batch
             .definition
@@ -516,40 +597,21 @@ impl Graph {
             .await?
             .stream;
         let path = layout.capture(&subscriber.label);
+        let recorded = self.recorded.clone();
         Ok(tokio::spawn(async move {
             while let Some(Ok(result)) = results.next().await {
-                let mut ops = Vec::new();
-                for diff in &result.results {
-                    let (kind, row, deleted) = match diff {
-                        ResultDiff::Add { data, .. } => ("added", data, false),
-                        ResultDiff::Update { after, .. } => ("updated", after, false),
-                        ResultDiff::Delete { data, .. } => ("deleted", data, true),
-                        #[allow(unreachable_patterns)]
-                        _ => continue,
-                    };
-                    ops.push(Op {
-                        kind: kind.into(),
-                        id: row["id"].as_i64().context("row id")?,
-                        value: (!deleted)
-                            .then(|| row["value"].as_str().map(str::to_owned))
-                            .flatten(),
-                    });
-                }
-                if ops.is_empty() {
+                let Some(ops) = ops(&result.results)? else {
                     continue;
-                }
-                ops.sort();
-                let mut file = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(&path)?;
-                writeln!(
-                    file,
-                    "{}",
-                    serde_json::to_string(&Delivered {
+                };
+                record(
+                    &path,
+                    &Delivered {
+                        generation: 0,
                         sequence: result.sequence,
                         ops,
-                    })?
+                        process: std::process::id(),
+                    },
+                    &recorded,
                 )?;
             }
             Ok(())
@@ -558,12 +620,13 @@ impl Graph {
 }
 
 /// Adds one query, its edge from the source and, with `recorded`, its
-/// recorder.
+/// recorder, which announces each envelope on `announce`.
 fn branch(
     builder: ComponentBatchBuilder,
     layout: &Layout,
     subscriber: &Subscriber,
     recorded: bool,
+    announce: &watch::Sender<()>,
 ) -> Result<(ComponentBatchBuilder, Arc<QuerySourceProgress>)> {
     let label = subscriber.label.as_str();
     let owner = Arc::new(QuerySourceProgress::new(
@@ -678,6 +741,7 @@ fn branch(
                 )],
             )?,
             path: layout.capture(label),
+            recorded: announce.clone(),
         };
         builder = builder
             .reaction(name(&capture), Box::new(recorder))
@@ -761,9 +825,10 @@ async fn build(layout: &Layout, subscribers: &[Subscriber]) -> Result<Graph> {
             EdgeDefinition::new(at("provider", "snapshot"), at("source", "bootstrap")),
             Box::new(BoundedPipeConfig { capacity: 8 }),
         );
+    let recorded = watch::Sender::new(());
     let mut owners = BTreeMap::new();
     for subscriber in subscribers {
-        let (next, owner) = branch(builder, layout, subscriber, true)?;
+        let (next, owner) = branch(builder, layout, subscriber, true, &recorded)?;
         builder = next;
         owners.insert(subscriber.label.clone(), owner);
     }
@@ -774,7 +839,11 @@ async fn build(layout: &Layout, subscribers: &[Subscriber]) -> Result<Graph> {
         .with_components(builder.build()?)
         .build()
         .await?;
-    Ok(Graph { core, owners })
+    Ok(Graph {
+        core,
+        owners,
+        recorded,
+    })
 }
 
 async fn finish(graph: Graph, proof: Result<()>) -> Result<()> {
@@ -862,11 +931,13 @@ async fn independent(dynamic: bool) -> Result<()> {
             .converge(&["control", "memory", "right", "late"], &work)
             .await?;
         expect_windows(
+            &graph,
             &layout,
             "left",
             &work,
             std::slice::from_ref(&(0..left_stopped)),
-        )?;
+        )
+        .await?;
         graph.core.start_query_by_name(&name("left")).await?;
         graph.started("left").await?;
         graph.converge(&["left"], &work).await?;
@@ -900,11 +971,18 @@ async fn independent(dynamic: bool) -> Result<()> {
         anyhow::ensure!(graph.source_activation()? == source, "the source restarted");
 
         let all = 0..work.count();
-        expect_windows(&layout, "control", &work, std::slice::from_ref(&all))?;
-        expect_windows(&layout, "memory", &work, std::slice::from_ref(&all))?;
-        expect_return(&layout, "left", &work, left_stopped, work.count())?;
-        expect_return(&layout, "right", &work, right_stopped, work.count())?;
-        let late_from = expect_suffix(&layout, "late", &work, late_ended)?;
+        expect_windows(
+            &graph,
+            &layout,
+            "control",
+            &work,
+            std::slice::from_ref(&all),
+        )
+        .await?;
+        expect_windows(&graph, &layout, "memory", &work, std::slice::from_ref(&all)).await?;
+        expect_return(&graph, &layout, "left", &work, left_stopped, work.count()).await?;
+        expect_return(&graph, &layout, "right", &work, right_stopped, work.count()).await?;
+        let late_from = expect_suffix(&graph, &layout, "late", &work, late_ended).await?;
         anyhow::ensure!(
             late_from >= late_started,
             "late received transactions committed before it subscribed"
@@ -935,8 +1013,22 @@ async fn catch_up(dynamic: bool) -> Result<()> {
         for round in 1..5 {
             work.commit(&layout, &format!("g{round}")).await?;
         }
-        expect_windows(&layout, "left", &work, std::slice::from_ref(&(0..stopped)))?;
-        expect_windows(&layout, "right", &work, std::slice::from_ref(&(0..stopped)))?;
+        expect_windows(
+            &graph,
+            &layout,
+            "left",
+            &work,
+            std::slice::from_ref(&(0..stopped)),
+        )
+        .await?;
+        expect_windows(
+            &graph,
+            &layout,
+            "right",
+            &work,
+            std::slice::from_ref(&(0..stopped)),
+        )
+        .await?;
         // Both return together: neither confirms past the other while it
         // is still catching up.
         let control = graph.core.graph_control()?;
@@ -955,7 +1047,7 @@ async fn catch_up(dynamic: bool) -> Result<()> {
         graph.converge(&["left", "right"], &work).await?;
         let all = 0..work.count();
         for label in ["left", "right"] {
-            expect_windows(&layout, label, &work, std::slice::from_ref(&all))?;
+            expect_windows(&graph, &layout, label, &work, std::slice::from_ref(&all)).await?;
             anyhow::ensure!(graph.reset_generation(label)? == 0, "{label} was reset");
         }
         anyhow::ensure!(graph.source_activation()? == source, "the source restarted");
@@ -1029,8 +1121,15 @@ async fn history_gone(dynamic: bool) -> Result<()> {
             .converge(&["control", "auto", "memory"], &work)
             .await?;
         let all = 0..work.count();
-        expect_windows(&layout, "control", &work, std::slice::from_ref(&all))?;
-        expect_windows(&layout, "memory", &work, std::slice::from_ref(&all))?;
+        expect_windows(
+            &graph,
+            &layout,
+            "control",
+            &work,
+            std::slice::from_ref(&all),
+        )
+        .await?;
+        expect_windows(&graph, &layout, "memory", &work, std::slice::from_ref(&all)).await?;
         anyhow::ensure!(graph.reset_generation("control")? == 0, "control was reset");
         anyhow::ensure!(graph.source_activation()? == source, "the source restarted");
         Result::<()>::Ok(())
@@ -1062,6 +1161,11 @@ async fn crash_child(layout: Layout) -> Result<()> {
         work.commit(&layout, &format!("m{round}")).await?;
     }
     graph.converge(&["control"], &work).await?;
+    // Each query's last envelope is in its recorder's pipe until recorded,
+    // and an envelope in a pipe does not survive the exit.
+    for (label, last) in [("control", 4), ("left", 2), ("right", 0)] {
+        recorded(&graph.recorded, &layout, label, &work, last).await?;
+    }
     // Exit without shutdown, with the queries at three positions.
     std::process::exit(CRASH_EXIT)
 }
@@ -1108,9 +1212,16 @@ async fn crash(dynamic: bool) -> Result<()> {
         work.commit(&layout, "n0").await?;
         graph.converge(&["control", "left", "right"], &work).await?;
         let all = 0..work.count();
-        expect_windows(&layout, "control", &work, std::slice::from_ref(&all))?;
-        expect_return(&layout, "left", &work, 3, work.count())?;
-        expect_return(&layout, "right", &work, 1, work.count())?;
+        expect_windows(
+            &graph,
+            &layout,
+            "control",
+            &work,
+            std::slice::from_ref(&all),
+        )
+        .await?;
+        expect_return(&graph, &layout, "left", &work, 3, work.count()).await?;
+        expect_return(&graph, &layout, "right", &work, 1, work.count()).await?;
         anyhow::ensure!(graph.reset_generation("control")? == 0, "control was reset");
         anyhow::ensure!(graph.source_activation()? == source, "the source restarted");
         Result::<()>::Ok(())
