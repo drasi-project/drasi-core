@@ -4,19 +4,6 @@
 use super::*;
 use drasi_core::interface::{IndexError, OutboxWriter};
 
-fn is_event_journal(key: &drasi_core::interface::OutputPartition) -> bool {
-    matches!(
-        key,
-        drasi_core::interface::OutputPartition::Group {
-            journal: Some(_),
-            partition,
-        } if matches!(
-            partition.as_ref(),
-            drasi_core::interface::OutputPartition::Journal(name) if name == "events"
-        )
-    )
-}
-
 struct PagedReadGate {
     after: std::sync::atomic::AtomicU64,
     entered: tokio::sync::Notify,
@@ -566,7 +553,7 @@ async fn shared_group(
     fail: Arc<AtomicBool>,
     gate: Option<Arc<CommitGate>>,
 ) -> Result<(Arc<SharedStorageGroup>, [Arc<QosChannel>; 2])> {
-    shared_journals_after(root, shared_definition()?, fail, gate, 0, &["target"]).await
+    shared_journals_after(root, shared_definition()?, fail, gate, false, &["target"]).await
 }
 
 async fn shared_journals(
@@ -575,7 +562,7 @@ async fn shared_journals(
     fail: Arc<AtomicBool>,
     gate: Option<Arc<CommitGate>>,
 ) -> Result<(Arc<SharedStorageGroup>, [Arc<QosChannel>; 2])> {
-    shared_journals_after(root, definition, fail, gate, 0, &["fast", "slow"]).await
+    shared_journals_after(root, definition, fail, gate, false, &["fast", "slow"]).await
 }
 
 async fn shared_journals_after(
@@ -583,13 +570,13 @@ async fn shared_journals_after(
     definition: QosChannelDefinition,
     fail: Arc<AtomicBool>,
     gate: Option<Arc<CommitGate>>,
-    skip: usize,
+    at_output: bool,
     subscribers: &[&str],
 ) -> Result<(Arc<SharedStorageGroup>, [Arc<QosChannel>; 2])> {
     let group = SharedStorageGroup::new(
         "query-graph",
         ComponentId::try_new("d327b5f6-f8a9-5b60-bbc8-1fe7e076a197")?,
-        uncertain_indexes_after(root, fail, gate, skip).await?,
+        uncertain_indexes_at(root, fail, gate, at_output).await?,
     )?;
     let left = group
         .channel(definition.clone(), "left", codec()?, options())
@@ -637,18 +624,6 @@ enum SharedProducer {
     Query(bool),
     Middleware,
     Linear,
-}
-
-/// Storage commits a producer makes after its input arrives and before the
-/// commit that appends its output to the shared journals. The query plugin
-/// commits its accepted input first; a scheduled query also commits its
-/// scheduled work before the due output.
-fn commits_before_output(producer: SharedProducer) -> usize {
-    match producer {
-        SharedProducer::Query(false) => 1,
-        SharedProducer::Query(true) => 3,
-        SharedProducer::Middleware | SharedProducer::Linear => 0,
-    }
 }
 
 struct SharedProducerRecipe {
@@ -1396,7 +1371,7 @@ async fn shared_graph_cancelled_commit_reconstructs_all_output_branches() -> Res
                 shared_definition()?,
                 fail.clone(),
                 Some(gate.clone()),
-                commits_before_output(producer),
+                true,
                 &["target"],
             )
             .await?;
@@ -2345,7 +2320,7 @@ async fn shared_graph_crash_child() -> Result<()> {
         shared_definition()?,
         fail.clone(),
         Some(gate.clone()),
-        commits_before_output(producer),
+        true,
         &["target"],
     )
     .await?;

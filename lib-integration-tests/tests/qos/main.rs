@@ -1063,7 +1063,9 @@ struct LoseCommitResponse {
     inner: Arc<dyn drasi_core::interface::SessionControl>,
     fail: Arc<std::sync::atomic::AtomicBool>,
     gate: Option<Arc<CommitGate>>,
-    skip: std::sync::atomic::AtomicUsize,
+    /// Set by [`MarkJournalOutput`] when the open transaction staged journal
+    /// events. When present, only such a commit takes the armed fault.
+    output: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 #[async_trait]
 impl drasi_core::interface::SessionControl for LoseCommitResponse {
@@ -1071,16 +1073,11 @@ impl drasi_core::interface::SessionControl for LoseCommitResponse {
         self.inner.begin().await
     }
     async fn commit(&self) -> std::result::Result<(), drasi_core::interface::IndexError> {
-        if self.fail.load(std::sync::atomic::Ordering::Acquire)
-            && self
-                .skip
-                .fetch_update(
-                    std::sync::atomic::Ordering::AcqRel,
-                    std::sync::atomic::Ordering::Acquire,
-                    |remaining| remaining.checked_sub(1),
-                )
-                .is_ok()
-        {
+        let staged = self
+            .output
+            .as_ref()
+            .map(|output| output.swap(false, std::sync::atomic::Ordering::AcqRel));
+        if staged == Some(false) {
             return self.inner.commit().await;
         }
         let fail = self.fail.swap(false, std::sync::atomic::Ordering::AcqRel);
@@ -1101,7 +1098,104 @@ impl drasi_core::interface::SessionControl for LoseCommitResponse {
         Ok(())
     }
     fn rollback(&self) -> std::result::Result<(), drasi_core::interface::IndexError> {
+        if let Some(output) = &self.output {
+            output.store(false, std::sync::atomic::Ordering::Release);
+        }
         self.inner.rollback()
+    }
+}
+
+fn is_event_journal(key: &drasi_core::interface::OutputPartition) -> bool {
+    matches!(
+        key,
+        drasi_core::interface::OutputPartition::Group {
+            journal: Some(_),
+            partition,
+        } if matches!(
+            partition.as_ref(),
+            drasi_core::interface::OutputPartition::Journal(name) if name == "events"
+        )
+    )
+}
+
+/// Marks the open transaction when it stages journal events.
+struct MarkJournalOutput {
+    inner: Arc<dyn drasi_core::interface::OutboxWriter>,
+    staged: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl MarkJournalOutput {
+    fn mark(&self, key: &drasi_core::interface::OutputPartition) {
+        if is_event_journal(key) {
+            self.staged
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
+    }
+}
+
+#[async_trait]
+impl drasi_core::interface::OutboxWriter for MarkJournalOutput {
+    async fn append(
+        &self,
+        key: &drasi_core::interface::OutputPartition,
+        sequence: u64,
+        data: &[u8],
+    ) -> std::result::Result<(), drasi_core::interface::IndexError> {
+        self.mark(key);
+        self.inner.append(key, sequence, data).await
+    }
+    async fn read_from(
+        &self,
+        key: &drasi_core::interface::OutputPartition,
+        after: u64,
+    ) -> std::result::Result<Vec<(u64, Vec<u8>)>, drasi_core::interface::IndexError> {
+        self.inner.read_from(key, after).await
+    }
+    async fn read_page(
+        &self,
+        key: &drasi_core::interface::OutputPartition,
+        after: u64,
+        limits: drasi_core::interface::OutboxPageLimits,
+    ) -> std::result::Result<Vec<(u64, Vec<u8>)>, drasi_core::interface::IndexError> {
+        self.inner.read_page(key, after, limits).await
+    }
+    async fn read_latest_sequence(
+        &self,
+        key: &drasi_core::interface::OutputPartition,
+    ) -> std::result::Result<Option<u64>, drasi_core::interface::IndexError> {
+        self.inner.read_latest_sequence(key).await
+    }
+    async fn clear(
+        &self,
+        key: &drasi_core::interface::OutputPartition,
+    ) -> std::result::Result<(), drasi_core::interface::IndexError> {
+        self.inner.clear(key).await
+    }
+    async fn append_and_trim(
+        &self,
+        key: &drasi_core::interface::OutputPartition,
+        sequence: u64,
+        data: &[u8],
+        retain_from: u64,
+    ) -> std::result::Result<usize, drasi_core::interface::IndexError> {
+        self.mark(key);
+        self.inner
+            .append_and_trim(key, sequence, data, retain_from)
+            .await
+    }
+    async fn trim_before(
+        &self,
+        key: &drasi_core::interface::OutputPartition,
+        retain_from: u64,
+    ) -> std::result::Result<usize, drasi_core::interface::IndexError> {
+        self.inner.trim_before(key, retain_from).await
+    }
+    async fn trim_to_capacity(
+        &self,
+        key: &drasi_core::interface::OutputPartition,
+        capacity: usize,
+    ) -> std::result::Result<usize, drasi_core::interface::IndexError> {
+        self.inner.trim_to_capacity(key, capacity).await
     }
 }
 
@@ -1212,14 +1306,17 @@ async fn uncertain_indexes(
     fail: Arc<std::sync::atomic::AtomicBool>,
     gate: Option<Arc<CommitGate>>,
 ) -> Result<drasi_core::graph::IndexBundle> {
-    uncertain_indexes_after(root, fail, gate, 0).await
+    uncertain_indexes_at(root, fail, gate, false).await
 }
 
-async fn uncertain_indexes_after(
+/// Storage whose armed fault applies to the next commit, or with
+/// `at_output` to the next commit that stages journal events, however many
+/// other commits (output binding, accepted input, scheduled work) precede it.
+async fn uncertain_indexes_at(
     root: &Path,
     fail: Arc<std::sync::atomic::AtomicBool>,
     gate: Option<Arc<CommitGate>>,
-    skip: usize,
+    at_output: bool,
 ) -> Result<drasi_core::graph::IndexBundle> {
     let provider = lib_integration_tests::rocksdb_indexes(root);
     let original = provider
@@ -1229,13 +1326,20 @@ async fn uncertain_indexes_after(
                 .expect("fixture UUID"),
         )
         .await?;
+    let output = at_output.then(|| Arc::new(std::sync::atomic::AtomicBool::new(false)));
     let control: Arc<dyn drasi_core::interface::SessionControl> = Arc::new(LoseCommitResponse {
         inner: original.indexes().session_control.clone(),
         fail,
         gate,
-        skip: std::sync::atomic::AtomicUsize::new(skip),
+        output: output.clone(),
     });
-    let outbox = original.outbox_writer().expect("outbox").clone();
+    let mut outbox = original.outbox_writer().expect("outbox").clone();
+    if let Some(staged) = output {
+        outbox = Arc::new(MarkJournalOutput {
+            inner: outbox,
+            staged,
+        });
+    }
     wrapped_indexes(original, control, outbox)
 }
 
