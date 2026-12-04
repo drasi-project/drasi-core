@@ -128,7 +128,7 @@ decision is emitted as an insert or replacement; an unchanged decision emits
 nothing. Deleting an input, or relabelling it out of `labels`, retracts its
 decision. A patch for an unretained element that matches `labels` is rejected;
 one that does not match is ignored. `Future` operations are rejected. A
-staging failure, `on_error: "fail"` evaluation error or retention-limit breach
+staging failure, `onError: "fail"` evaluation error or retention-limit breach
 rejects the whole batch without advancing state or the output sequence. One
 output envelope is produced per accepted input envelope, including an empty
 progress-only envelope.
@@ -160,7 +160,7 @@ templates, output label and limits, is applied at a `Pause` boundary:
    and cancellation.
 3. Only decisions that differ from the published ones are queued.
 
-If any re-evaluation fails under `on_error: "fail"`, or apply is cancelled,
+If any re-evaluation fails under `onError: "fail"`, or apply is cancelled,
 the update is refused and the live configuration is unchanged. After resume,
 queued changes are emitted through continuations in batches of 1024. Their
 effective time is no earlier than the latest committed input. New input for a
