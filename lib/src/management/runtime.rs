@@ -17,9 +17,6 @@ use super::*;
 use crate::error::{OperationFailures, RetainedError};
 use crate::graph::{instance::InstanceGraph, *};
 
-#[cfg(test)]
-mod close_tests;
-
 mod prepare;
 mod update_planning;
 
@@ -238,4 +235,4 @@ async fn close_failed_restore(
 }
 
 #[cfg(test)]
-mod recovery_tests;
+mod tests;

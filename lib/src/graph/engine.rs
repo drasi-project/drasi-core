@@ -49,11 +49,11 @@ mod resources;
 mod retirement;
 pub(crate) use registry::GraphRegistrySnapshot;
 pub(crate) use retirement::RecoveryFreeze;
-#[cfg(test)]
-mod qos_subscription_tests;
 mod reaction_batching;
 mod reaction_delivery;
 mod specification;
+#[cfg(test)]
+mod tests;
 mod topology;
 pub use controller::reconcile::{DesiredMutation, ReconciliationPreview, ReconciliationReport};
 pub use specification::{

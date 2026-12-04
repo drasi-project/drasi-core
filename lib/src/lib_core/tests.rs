@@ -995,3 +995,5 @@ mod snapshot_tests {
         );
     }
 }
+
+mod lifecycle_events;

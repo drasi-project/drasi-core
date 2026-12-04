@@ -1,13 +1,13 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use super::*;
+use super::super::*;
 use drasi_contracts::{ComponentRole, ComponentSemanticKind};
 use drasi_core::graph::InMemoryIndexProvider;
 use std::{sync::Arc, time::Duration};
 use tracing::instrument::WithSubscriber;
 
-#[path = "../../tests/support/metrics.rs"]
+#[path = "../../../tests/support/metrics.rs"]
 mod recording;
 use recording::RecordingMetrics;
 
@@ -44,7 +44,7 @@ fn owner(
 }
 
 fn plugin_binding(owner: &Arc<ComponentObservations>) -> PluginTelemetry {
-    super::plugin_telemetry::bind(
+    super::super::plugin_telemetry::bind(
         owner,
         owner.telemetry().scope().unwrap().clone(),
         "plugin-query",

@@ -1,13 +1,13 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use super::*;
+use super::super::*;
 use futures::poll;
 use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
 use tokio::sync::{Mutex, Notify};
 
-mod shutdown_outcome_tests;
+mod shutdown_outcome;
 
 struct Completion(Arc<AtomicUsize>);
 

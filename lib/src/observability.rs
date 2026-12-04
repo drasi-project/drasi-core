@@ -17,23 +17,20 @@
 //! These utilities observe components; they do not own component membership,
 //! processing or lifecycle.
 
-#[cfg(test)]
-#[cfg(feature = "otel-context")]
-mod async_tests;
 mod bootstrap;
 mod component_log;
 mod detail_metrics;
 mod event_history;
 mod handled_branch;
 mod log_runtime;
-#[cfg(test)]
-mod metric_tests;
 mod operations;
 mod plugin_spans;
 mod plugin_telemetry;
 mod query_transaction;
 mod queues;
 mod telemetry;
+#[cfg(test)]
+mod tests;
 mod tracing_layer;
 mod worker;
 

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use super::*;
+use super::super::*;
 use crate::graph::{
     Component, ComponentCreationError, ComponentDescriptor, ComponentFactory, ComponentRecovery,
     ComponentRole, ComponentSpecification, ComponentUpdateData, ComponentUpdateMode,
@@ -94,7 +94,7 @@ fn captured_metadata_is_published_without_a_topology_or_status_change() {
         .unwrap();
     let before = graph.registry.borrow().clone();
     let slot = &graph.components[graph.ids[&id]];
-    let value = super::super::CapturedComponentConfiguration::Available {
+    let value = super::super::super::super::CapturedComponentConfiguration::Available {
         values: serde_json::json!({"updated": true}),
     };
     {

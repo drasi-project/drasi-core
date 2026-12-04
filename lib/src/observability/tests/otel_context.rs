@@ -3,7 +3,7 @@
 
 #![cfg(test)]
 
-use super::*;
+use super::super::*;
 use crate::graph::*;
 use drasi_core::{
     graph::InMemoryIndexProvider,
@@ -157,7 +157,7 @@ async fn observed_transform(
 
 fn query_binding() -> PluginTelemetry {
     let owner = ComponentObservations::current().unwrap();
-    super::plugin_telemetry::bind(
+    super::super::plugin_telemetry::bind(
         &owner,
         owner.telemetry().scope().unwrap().clone(),
         "plugin-query",

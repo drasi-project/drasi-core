@@ -15,8 +15,6 @@
 mod configuration;
 mod events;
 pub(crate) mod graph_query;
-#[cfg(test)]
-mod group_lifecycle_tests;
 mod inspection;
 pub(crate) mod managed;
 mod query_assembly;

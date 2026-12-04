@@ -27,11 +27,5 @@ mod traits;
 #[cfg(test)]
 mod tests;
 
-#[cfg(test)]
-mod joins_test;
-
-#[cfg(test)]
-mod temporal_tests;
-
 pub use label_extractor::{LabelExtractor, QueryLabels};
 pub use traits::Query;

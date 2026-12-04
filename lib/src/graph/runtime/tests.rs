@@ -28,6 +28,8 @@ use std::{
 };
 use tokio::sync::{mpsc, Notify};
 
+mod group_lifecycle;
+
 mod lifecycle;
 
 mod output_catalogue;

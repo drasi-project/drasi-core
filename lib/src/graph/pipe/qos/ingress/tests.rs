@@ -272,3 +272,5 @@ async fn binding_is_channel_exclusive_and_old_mailboxes_stay_closed() {
         .unwrap_err();
     assert!(error.to_string().contains("worker failed during startup"));
 }
+
+mod backpressure;

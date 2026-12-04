@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use super::*;
+use super::super::*;
 use crate::graph::*;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -355,7 +355,7 @@ async fn cleanup_independent_retirement_and_pipe_tasks() {
             },
         )
         .unwrap();
-        let identity = super::super::execution::GraphIdentity {
+        let identity = super::super::super::super::execution::GraphIdentity {
             graph: graph.snapshot.id.clone(),
             run_epoch: graph.observed().run_epoch,
             phase: FailurePhase::Creation,
@@ -653,7 +653,7 @@ async fn resource_construction_uses_its_configured_phase_budget() {
         .build()
         .unwrap();
     let began = tokio::time::Instant::now();
-    let job = super::super::resource_tasks::construct(
+    let job = super::super::super::super::resource_tasks::construct(
         &graph,
         &resource,
         Arc::new(PendingConstructor),
@@ -675,7 +675,7 @@ async fn resource_construction_uses_its_configured_phase_budget() {
         }
         _ => panic!("expected the resource's timeout cause, got {error:#}"),
     }
-    assert!(super::super::resource_tasks::complete(&mut graph, &job).is_err());
+    assert!(super::super::super::super::resource_tasks::complete(&mut graph, &job).is_err());
     assert!(graph.observed().resources[&resource].failure.is_some());
     graph.dispose().await.unwrap();
     assert!(graph.tasks.is_empty());
@@ -760,7 +760,7 @@ async fn resource_without_control_or_drain() {
         );
     });
     let closes = Arc::new(AtomicUsize::new(0));
-    let job = super::super::resource_tasks::construct(
+    let job = super::super::super::super::resource_tasks::construct(
         &graph,
         &resource,
         Arc::new(Constructor(closes.clone())),

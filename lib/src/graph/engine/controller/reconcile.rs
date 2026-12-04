@@ -51,7 +51,7 @@ use waits::*;
 pub(super) use waits::{drive, resume, settle_propagated_stops};
 
 #[cfg(test)]
-mod commit_tests;
+mod tests;
 
 impl GraphControl {
     pub async fn preview(

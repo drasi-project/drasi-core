@@ -31,9 +31,6 @@ pub(crate) mod inspection;
 mod ops;
 pub(crate) mod state_guard;
 
-#[cfg(test)]
-mod lifecycle_events_tests;
-
 /// Whether all instance-owned shutdown cleanup has been confirmed complete.
 ///
 /// Completion is independent of the shutdown result: an error can remain after

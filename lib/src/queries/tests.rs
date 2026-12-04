@@ -1409,3 +1409,6 @@ mod output_state_integration_tests {
         core.shutdown().await.unwrap();
     }
 }
+
+mod joins;
+mod temporal;

@@ -99,7 +99,7 @@ retries = { backoff = "fixed", count = 2, delay = "1s" }
 # StaleGeneration but not on OperationInProgress, which the multi-thread flavor
 # has returned while the previous erase was still settling.
 [[profile.ci.overrides]]
-filter = "package(drasi-lib) & kind(lib) & test(/^graph::engine::qos_subscription_tests::subscribing_and_erasing_a_subscriber_leaves_others_untouched_/)"
+filter = "package(drasi-lib) & kind(lib) & test(/^graph::engine::tests::subscribing_and_erasing_a_subscriber_leaves_others_untouched_/)"
 retries = { backoff = "fixed", count = 2, delay = "1s" }
 
 # Timing-sensitive under load: the 4096-timer responsiveness scenario bounds

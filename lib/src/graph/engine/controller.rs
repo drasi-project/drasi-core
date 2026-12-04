@@ -100,7 +100,4 @@ pub(super) use states::{
 use wiring::*;
 
 #[cfg(test)]
-mod execution_regression_tests;
-
-#[cfg(test)]
-mod command_tests;
+mod tests;

@@ -48,7 +48,7 @@ use super::{QuerySourceProgressResource, SourceProgressKey};
 pub use drasi_contracts::GraphQueryLanguage;
 
 #[cfg(test)]
-mod fingerprint_tests;
+mod tests;
 
 pub(crate) fn progress_key(
     stream: &StreamId,

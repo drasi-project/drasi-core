@@ -950,7 +950,4 @@ impl FeedbackAdmission {
 }
 
 #[cfg(test)]
-mod backpressure_tests;
-
-#[cfg(test)]
 mod tests;
