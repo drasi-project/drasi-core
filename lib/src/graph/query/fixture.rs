@@ -18,13 +18,12 @@ use anyhow::Context;
 use async_trait::async_trait;
 use bytes::Bytes;
 use chrono::Utc;
+use drasi_contracts::FutureWakeup;
 use drasi_core::{
     graph::{IndexProvider, QueryExecution},
     interface::{IndexError, SourceCheckpoint},
 };
-use drasi_query_common::{
-    parser, query_builder, FutureWakeup, QueryExecutionSettingsExt, QueryOperation,
-};
+use drasi_query_common::{parser, query_builder, QueryExecutionSettingsExt, QueryOperation};
 
 use crate::{
     observability::{ComponentObservations, QueryProcessingPhase},

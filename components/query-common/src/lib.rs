@@ -25,7 +25,6 @@ mod publication;
 pub mod query_output;
 pub mod query_state;
 mod recovery;
-mod scheduling;
 
 pub use configuration::{
     parser, query_builder, query_execution_fields, query_execution_settings, query_input_scope,
@@ -51,4 +50,3 @@ pub use recovery::{
     pending_query_outputs, should_reset_query_error, validate_query_recovery,
     validate_query_reset_owner,
 };
-pub use scheduling::FutureWakeup;
