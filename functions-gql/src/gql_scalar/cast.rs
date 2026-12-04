@@ -19,7 +19,7 @@ use drasi_core::evaluation::variable_value::VariableValue;
 use drasi_core::evaluation::{ExpressionEvaluationContext, FunctionError};
 
 #[derive(Debug)]
-pub struct Cast {}
+pub(crate) struct Cast {}
 
 #[async_trait]
 impl ScalarFunction for Cast {

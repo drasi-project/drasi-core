@@ -18,6 +18,7 @@
 //! `drasi-query-cypher` and `drasi-query-gql` parse into [`ast::Query`];
 //! `drasi-core` evaluates only this AST.
 
+#![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
     not(test),

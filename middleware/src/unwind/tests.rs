@@ -28,7 +28,7 @@ mod process {
     use crate::unwind::UnwindFactory;
 
     #[tokio::test]
-    pub async fn unwind_array_with_relations() {
+    pub(super) async fn unwind_array_with_relations() {
         let factory = UnwindFactory::new();
         let config = json!({
             "Pod": [{
@@ -259,7 +259,7 @@ mod process {
     }
 
     #[tokio::test]
-    pub async fn unwind_array_without_relations() {
+    pub(super) async fn unwind_array_without_relations() {
         let factory = UnwindFactory::new();
         let config = json!({
             "Pod": [{
@@ -387,7 +387,7 @@ mod process {
     }
 
     #[tokio::test]
-    pub async fn unwind_array_without_key() {
+    pub(super) async fn unwind_array_without_key() {
         let factory = UnwindFactory::new();
         let config = json!({
             "Pod": [{
@@ -553,7 +553,7 @@ mod process {
     }
 
     #[tokio::test]
-    pub async fn conditional_unwind_array() {
+    pub(super) async fn conditional_unwind_array() {
         let factory = UnwindFactory::new();
         let config = json!({
             "Pod": [{
@@ -722,7 +722,7 @@ mod factory {
     use crate::unwind::UnwindFactory;
 
     #[tokio::test]
-    pub async fn construct_map_middleware() {
+    pub(super) async fn construct_map_middleware() {
         let subject = UnwindFactory::new();
         let config = json!({
             "Pod": [{
@@ -743,7 +743,7 @@ mod factory {
     }
 
     #[tokio::test]
-    pub async fn invalid_selector() {
+    pub(super) async fn invalid_selector() {
         let subject = UnwindFactory::new();
         let config = json!({
             "Pod": [{

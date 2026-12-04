@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#![warn(unreachable_pub)]
 #![allow(clippy::redundant_closure_call)]
 //! The openCypher parser: parses a continuous query into the shared
 //! [`drasi_query_ast::ast::Query`].

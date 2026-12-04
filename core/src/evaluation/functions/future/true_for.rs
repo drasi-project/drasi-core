@@ -29,14 +29,14 @@ use async_trait::async_trait;
 use chrono::Duration;
 use drasi_query_ast::ast;
 
-pub struct TrueFor {
+pub(super) struct TrueFor {
     future_queue: Arc<dyn FutureQueue>,
     result_index: Arc<dyn ResultIndex>,
     expression_evaluator: Weak<ExpressionEvaluator>,
 }
 
 impl TrueFor {
-    pub fn new(
+    pub(super) fn new(
         future_queue: Arc<dyn FutureQueue>,
         result_index: Arc<dyn ResultIndex>,
         expression_evaluator: Weak<ExpressionEvaluator>,

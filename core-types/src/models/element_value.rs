@@ -158,7 +158,7 @@ impl<'de> Deserialize<'de> for TypedElementValue {
 mod float_image {
     use super::*;
 
-    pub fn serialize<S: Serializer>(
+    pub(super) fn serialize<S: Serializer>(
         value: &OrderedFloat<f64>,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
@@ -175,7 +175,7 @@ mod float_image {
         .serialize(serializer)
     }
 
-    pub fn deserialize<'de, D: Deserializer<'de>>(
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<OrderedFloat<f64>, D::Error> {
         if !deserializer.is_human_readable() {

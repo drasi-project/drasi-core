@@ -23,7 +23,7 @@ mod process {
     use crate::map::MapFactory;
 
     #[tokio::test]
-    pub async fn map_insert_to_update() {
+    pub(super) async fn map_insert_to_update() {
         let factory = MapFactory::new();
         let config = json!({
             "Telemetry": {
@@ -103,7 +103,7 @@ mod process {
     }
 
     #[tokio::test]
-    pub async fn map_insert_to_multiple() {
+    pub(super) async fn map_insert_to_multiple() {
         let factory = MapFactory::new();
         let config = json!({
             "Telemetry": {
@@ -206,7 +206,7 @@ mod process {
     }
 
     #[tokio::test]
-    pub async fn conditional_map() {
+    pub(super) async fn conditional_map() {
         let factory = MapFactory::new();
         let config = json!({
             "Telemetry": {
@@ -349,7 +349,7 @@ mod factory {
     use crate::map::MapFactory;
 
     #[tokio::test]
-    pub async fn construct_map_middleware() {
+    pub(super) async fn construct_map_middleware() {
         let subject = MapFactory::new();
         let config = json!({
             "Telemetry": {
@@ -376,7 +376,7 @@ mod factory {
     }
 
     #[tokio::test]
-    pub async fn invalid_selector() {
+    pub(super) async fn invalid_selector() {
         let subject = MapFactory::new();
         let config = json!({
             "Telemetry": {
@@ -447,7 +447,7 @@ mod canonical_mutation {
     }
 
     #[tokio::test]
-    pub async fn removal_patches_skip_update_rules_but_keep_meaningful_event_mappings() {
+    pub(super) async fn removal_patches_skip_update_rules_but_keep_meaningful_event_mappings() {
         let change = SourceChange::update_with_removals(
             telemetry(json!({"vehicleId": "v1"})),
             BTreeSet::from(["speed".to_string()]),
@@ -473,7 +473,7 @@ mod canonical_mutation {
     }
 
     #[tokio::test]
-    pub async fn malformed_updates_are_errors_not_ignored_events() {
+    pub(super) async fn malformed_updates_are_errors_not_ignored_events() {
         let change = SourceChange::Update {
             element: telemetry(json!({"vehicleId":"v1","speed":3})),
             removed_properties: BTreeSet::from(["speed".to_string()]),
@@ -482,7 +482,7 @@ mod canonical_mutation {
     }
 
     #[tokio::test]
-    pub async fn updates_without_removals_and_replacements_keep_their_kind() {
+    pub(super) async fn updates_without_removals_and_replacements_keep_their_kind() {
         let result = subject(None)
             .apply(SourceChange::update(telemetry(
                 json!({"vehicleId": "v1", "speed": null}),

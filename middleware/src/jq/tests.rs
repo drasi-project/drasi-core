@@ -96,7 +96,7 @@ mod process {
     }
 
     #[tokio::test]
-    pub async fn map_insert_to_update() {
+    pub(super) async fn map_insert_to_update() {
         let factory = JqFactory::new();
         let config = json!({
             "Telemetry": {
@@ -179,7 +179,7 @@ mod process {
     }
 
     #[tokio::test]
-    pub async fn map_insert_to_multiple() {
+    pub(super) async fn map_insert_to_multiple() {
         let factory = JqFactory::new();
         let config = json!({
             "Telemetry": {
@@ -284,7 +284,7 @@ mod process {
     }
 
     #[tokio::test]
-    pub async fn conditional_map() {
+    pub(super) async fn conditional_map() {
         let factory = JqFactory::new();
         let config = json!({
             "Telemetry": {

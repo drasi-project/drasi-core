@@ -24,12 +24,12 @@ use async_trait::async_trait;
 use chrono::NaiveTime;
 use drasi_query_ast::ast;
 
-pub struct TrueLater {
+pub(super) struct TrueLater {
     future_queue: Arc<dyn FutureQueue>,
 }
 
 impl TrueLater {
-    pub fn new(future_queue: Arc<dyn FutureQueue>) -> Self {
+    pub(super) fn new(future_queue: Arc<dyn FutureQueue>) -> Self {
         TrueLater { future_queue }
     }
 }

@@ -30,14 +30,14 @@ use async_trait::async_trait;
 use chrono::Duration;
 use drasi_query_ast::ast;
 
-pub struct SlidingWindow {
+pub(super) struct SlidingWindow {
     future_queue: Arc<dyn FutureQueue>,
     result_index: Arc<dyn ResultIndex>,
     expression_evaluator: Weak<ExpressionEvaluator>,
 }
 
 impl SlidingWindow {
-    pub fn new(
+    pub(super) fn new(
         future_queue: Arc<dyn FutureQueue>,
         result_index: Arc<dyn ResultIndex>,
         expression_evaluator: Weak<ExpressionEvaluator>,

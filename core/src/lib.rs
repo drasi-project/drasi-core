@@ -30,6 +30,7 @@
 //! - [`models`] re-exports the shared element and change models of
 //!   `drasi-core-types`.
 
+#![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
     not(test),

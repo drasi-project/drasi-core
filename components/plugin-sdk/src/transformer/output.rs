@@ -315,11 +315,11 @@ impl OutputState {
 }
 
 /// Validates an output envelope against the logic's own description of it.
-pub type Verify<'a> =
+pub(super) type Verify<'a> =
     &'a (dyn Fn(&ChangeEnvelope, &GraphProducerIdentity, u64) -> Result<()> + Sync);
 
 /// Refuses discarding an output that belongs to another owner.
-pub type VerifyOwner<'a> =
+pub(super) type VerifyOwner<'a> =
     &'a (dyn Fn(&ChangeEnvelope, &GraphProducerIdentity) -> Result<()> + Sync);
 
 /// The executing transformer's output. It owns mutation; its readers share it.

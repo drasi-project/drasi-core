@@ -47,6 +47,7 @@
 //!   Libraries are pinned for the process lifetime; hot unloading is not
 //!   supported. Plugin code is trusted in-process code, not a sandbox.
 
+#![warn(unreachable_pub)]
 #![warn(missing_docs)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(

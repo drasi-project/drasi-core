@@ -22,14 +22,14 @@
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
 
-pub struct SafeLru<K, V> {
+pub(super) struct SafeLru<K, V> {
     map: HashMap<K, V>,
     order: VecDeque<K>,
     cap: usize,
 }
 
 impl<K: Eq + Hash + Clone, V> SafeLru<K, V> {
-    pub fn new(cap: usize) -> Self {
+    pub(super) fn new(cap: usize) -> Self {
         let cap = cap.max(1);
         Self {
             map: HashMap::with_capacity(cap),
@@ -45,7 +45,7 @@ impl<K: Eq + Hash + Clone, V> SafeLru<K, V> {
         }
     }
 
-    pub fn get(&mut self, key: &K) -> Option<&V> {
+    pub(super) fn get(&mut self, key: &K) -> Option<&V> {
         if self.map.contains_key(key) {
             self.touch(key);
             self.map.get(key)
@@ -54,7 +54,7 @@ impl<K: Eq + Hash + Clone, V> SafeLru<K, V> {
         }
     }
 
-    pub fn get_mut(&mut self, key: &K) -> Option<&mut V> {
+    pub(super) fn get_mut(&mut self, key: &K) -> Option<&mut V> {
         if self.map.contains_key(key) {
             self.touch(key);
             self.map.get_mut(key)
@@ -63,7 +63,7 @@ impl<K: Eq + Hash + Clone, V> SafeLru<K, V> {
         }
     }
 
-    pub fn put(&mut self, key: K, value: V) {
+    pub(super) fn put(&mut self, key: K, value: V) {
         if self.map.contains_key(&key) {
             self.map.insert(key.clone(), value);
             self.touch(&key);
@@ -80,7 +80,7 @@ impl<K: Eq + Hash + Clone, V> SafeLru<K, V> {
         self.map.insert(key, value);
     }
 
-    pub fn remove(&mut self, key: &K) -> Option<V> {
+    pub(super) fn remove(&mut self, key: &K) -> Option<V> {
         let value = self.map.remove(key)?;
         if let Some(idx) = self.order.iter().position(|k| k == key) {
             self.order.remove(idx);
@@ -88,7 +88,7 @@ impl<K: Eq + Hash + Clone, V> SafeLru<K, V> {
         Some(value)
     }
 
-    pub fn purge(&mut self) {
+    pub(super) fn purge(&mut self) {
         self.map.clear();
         self.order.clear();
     }

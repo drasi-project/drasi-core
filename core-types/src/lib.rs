@@ -9,6 +9,7 @@
 //! There is no query evaluator, language parser, storage backend or runtime
 //! here. Plugins reach this crate as `drasi_plugin_sdk::types`.
 
+#![warn(unreachable_pub)]
 #![warn(missing_docs)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(

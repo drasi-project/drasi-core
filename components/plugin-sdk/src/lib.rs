@@ -75,6 +75,7 @@
 //! lifecycle scenarios every production component must pass, statically linked
 //! or, with the Host SDK's loaded-library driver, through the exported ABI.
 
+#![warn(unreachable_pub)]
 #![warn(missing_docs)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(

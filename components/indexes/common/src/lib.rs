@@ -20,6 +20,7 @@
 //! changing a tag, a field type or the nested binary encoding breaks existing
 //! databases.
 
+#![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
     not(test),

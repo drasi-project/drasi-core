@@ -90,7 +90,10 @@ mod hex {
     use serde::{de::Error, Deserialize, Deserializer, Serializer};
 
     #[allow(clippy::ptr_arg)]
-    pub fn serialize<S: Serializer>(bytes: &Vec<u8>, serializer: S) -> Result<S::Ok, S::Error> {
+    pub(super) fn serialize<S: Serializer>(
+        bytes: &Vec<u8>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
         const DIGITS: &[u8; 16] = b"0123456789abcdef";
         let mut text = String::with_capacity(bytes.len() * 2);
         for byte in bytes {
@@ -100,7 +103,9 @@ mod hex {
         serializer.serialize_str(&text)
     }
 
-    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<u8>, D::Error> {
         fn nibble<E: Error>(digit: u8) -> Result<u8, E> {
             match digit {
                 b'0'..=b'9' => Ok(digit - b'0'),

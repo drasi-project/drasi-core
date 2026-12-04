@@ -17,6 +17,7 @@
 //! The functions live in `drasi-core`; this crate binds their GQL names in a
 //! [`FunctionRegistry`], and adds the GQL `CAST` function.
 
+#![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
     not(test),

@@ -17,6 +17,7 @@
 //! The functions themselves live in `drasi-core`; this crate only binds their
 //! Cypher names in a [`FunctionRegistry`].
 
+#![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
     not(test),

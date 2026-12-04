@@ -29,13 +29,13 @@ use drasi_query_ast::ast;
 
 use super::state_codec::{self, StateCodecError};
 
-pub struct PreviousDistinctValue {
+pub(super) struct PreviousDistinctValue {
     result_index: Arc<dyn ResultIndex>,
     expression_evaluator: Weak<ExpressionEvaluator>,
 }
 
 impl PreviousDistinctValue {
-    pub fn new(
+    pub(super) fn new(
         result_index: Arc<dyn ResultIndex>,
         expression_evaluator: Weak<ExpressionEvaluator>,
     ) -> Self {

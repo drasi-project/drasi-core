@@ -20,10 +20,10 @@ use crate::evaluation::{
     FunctionError,
 };
 
-pub struct Awaiting {}
+pub(super) struct Awaiting {}
 
 impl Awaiting {
-    pub fn new() -> Self {
+    pub(super) fn new() -> Self {
         Awaiting {}
     }
 }

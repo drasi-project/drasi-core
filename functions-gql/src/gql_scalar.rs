@@ -14,4 +14,4 @@
 
 mod cast;
 
-pub use cast::Cast;
+pub(crate) use cast::Cast;
