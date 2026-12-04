@@ -315,7 +315,7 @@ as before. Resume clears the request; the worker resumes output at once.
 ### Stop
 
 Stop runs in two phases so that no accepted request can wait on a worker that
-is itself waiting for output (the SQ-01 deadlock):
+is itself waiting for output:
 
 1. REST stops accepting requests and the worker starts *draining*: it keeps
    serving requests already accepted, but never waits for output. A held

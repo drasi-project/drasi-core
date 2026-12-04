@@ -197,7 +197,7 @@ template string is compiled once at construction by the shared template
 engine (`drasi-template-common`); a helper call must name one
 of `if`, `unless`, `each`, `with`, `lookup`, `raw`, `log`, `eq`, `ne`, `gt`,
 `gte`, `lt`, `lte`, `and`, `or`, `not`, `len` or `json`; partials and decorators
-are rejected. Template headers may not name the reserved headers (HS-07).
+are rejected. Template headers may not name the reserved headers.
 
 Rendering a change never falls back: a failing body, URL or header
 template, a rendered URL off the base origin, an invalid rendered header value,

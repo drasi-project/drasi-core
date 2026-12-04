@@ -195,7 +195,7 @@ cancelled in place. When the host drops a call (Abort, a deadline) or a round
 trip exceeds `commandTimeoutMs`, the connection is dropped. SQL Server rolls
 the transaction back when it notices the closed session, which may be after
 the procedure's current wait finishes. The next operation reconnects. No
-"interrupted" flag is latched (SP-03).
+"interrupted" flag is latched.
 
 ## Idempotency key
 

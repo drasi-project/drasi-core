@@ -65,7 +65,7 @@ Unknown fields are rejected.
 | `serverTimeZone` on SQL Server 2016–2019 | Those servers cannot report their time zone. |
 | CDC retention (`sys.sp_cdc_change_job @job_type = 'cleanup', @retention = …`) above the longest expected downtime **and** idle period of the selected tables | Committed cursors advance only with emitted changes; a cursor older than retention is `PositionUnavailable`. It is also the limit on history while every subscriber is stopped (three days by default): the source has no history-limit setting of its own, and a subscriber that returns behind the cleanup takes a new snapshot (AutoReset) or fails (Strict). |
 
-### Permissions (MS-07)
+### Permissions
 
 The source reads change tables directly (`cdc.<capture_instance>_CT`), not
 through `cdc.fn_cdc_get_all_changes_*`. The login needs:
@@ -143,7 +143,7 @@ dropped by the source.
 |---|---|---|
 | `SchemaChanged` | A selected table's capture instance, key columns or key types changed; a second capture instance appeared on a selected table; with empty `tables`, a new captured table appeared; or a committed cursor belongs to another database or definition. Non-key column changes are tolerated. | Remove the source with erase and add it again. |
 | `PositionUnavailable` | CDC cleanup removed changes after a committed cursor, a capture instance disappeared, or a cursor is ahead of the CDC maximum (restore, CDC re-enabled). | Remove with erase and re-add, or restore retention. |
-| `Unsupported` | Missing SELECT on a change table, a table without a usable key, an undecodable change group (MS-15), an unknown `serverTimeZone`, or a server that cannot report its time zone. | Fix the grant, keys or configuration. |
+| `Unsupported` | Missing SELECT on a change table, a table without a usable key, an undecodable change group, an unknown `serverTimeZone`, or a server that cannot report its time zone. | Fix the grant, keys or configuration. |
 
 Transport failures (connection loss, timeouts, failover and Azure transient
 error numbers) reconnect within `reconnectBudgetMs` and resume without loss.

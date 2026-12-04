@@ -17,7 +17,7 @@ Field reference, prerequisites and runbook: [CONFIGURATION.md](CONFIGURATION.md)
 > `components/host-sdk/tests/fixtures/mssql/README.md`). Everything
 > below is verified with unit tests against an in-memory implementation of
 > the database seam (`CdcSession`) and with database-free Host checks. The
-> SQL text itself, the server's CDC shapes (MS-15) and the commit-time
+> SQL text itself, the server's CDC group shapes (see [Grouping](#grouping)) and the commit-time
 > conversion have not run against a real server. The live test modules are
 > kept compiling and current for a future authorized run.
 
@@ -111,7 +111,7 @@ facts that change fail with a typed `SchemaChanged`:
 
 Capture-instance changes on **unselected** tables are ignored.
 
-### Grouping (MS-15)
+### Grouping
 
 A group `(lsn, seqval, table)` must be a single insert (2) or delete (1), or
 an update before/after pair (3, 4). An update whose key changed becomes a
@@ -140,7 +140,7 @@ from the catalog for the selected tables only, not for every table in the
 database; `tableKeys` overrides them. Key columns must
 be captured and of a keyable type.
 
-Values (MS-06, MS-20) are converted in SQL so no type rejects a table:
+Values are converted in SQL so no type rejects a table:
 
 | SQL Server type | Value | Schema type |
 |---|---|---|
@@ -261,7 +261,7 @@ transaction factories follow with empty committed transactions.
 Logical sequences stay above the view's checkpoint, its reserved transport
 floor and this object's earlier allocations.
 
-### Replay retention (MS-21)
+### Replay retention
 
 The source declares `replay_retention = LOCAL_PROCESS_RESTART`.
 CDC change tables do survive power loss, but that does not make a stronger
@@ -290,7 +290,7 @@ bootstrap providers have no erase hook, and a startup sweep could delete
 the marker of a snapshot still in progress. Without `barrierTable` the
 source owns no external state and erase is a documented no-op. Erase
 connects with the activation credentials the host resolves for the
-erasing dispose (`DisposeContext::credentials`, MS-22), falling back to the
+erasing dispose (`DisposeContext::credentials`), falling back to the
 last activation's credentials or the literal login, so a source rebuilt
 after a process restart erases its markers without starting first.
 
@@ -299,7 +299,7 @@ after a process restart erases its markers without starting first.
 | Hook | Behaviour |
 |---|---|
 | `initialize` | Nothing: construction validated the configuration. No I/O. |
-| `start` | Takes activation credentials, waits for the port view to be ready (a stored view is ready at once), connects, reads the catalog (checking SELECT on each change table, MS-07), checks the committed cursor's binding and retention, and starts the worker — all within the host deadline and abandoned on cancellation (a pre-cancelled start returns `Cancelled` without connecting; an expired one is retryable). A failed start requires a stop before the next start. |
+| `start` | Takes activation credentials, waits for the port view to be ready (a stored view is ready at once), connects, reads the catalog (checking SELECT on each change table), checks the committed cursor's binding and retention, and starts the worker — all within the host deadline and abandoned on cancellation (a pre-cancelled start returns `Cancelled` without connecting; an expired one is retryable). A failed start requires a stop before the next start. |
 | `pause` | Asks the worker to stop at the next page boundary: an in-flight query finishes, queued changes are held, nothing more is read or emitted. Returns once the worker acknowledges; on timeout or cancellation the pause is withdrawn and the source keeps running. A reconnecting worker acknowledges the pause and reopens nothing until Resume. |
 | `resume` | Lifts the gate; held changes are emitted. |
 | `stop` | Abandons a query in flight at once, in both modes, and drops its connection, so a read blocked on an unresponsive server never holds the stop; the read cursor has not moved, so nothing is lost. `Drain` closes an idle session gracefully (bounded by `commandTimeoutMs`, at most 5 s); `Abort` cancels the worker task. Both honour the host deadline (without one, twice `commandTimeoutMs`) and keep the worker owned on timeout (retryable), so a later stop completes it. A polling failure already reported through `next` does not make stop fail. |
@@ -310,7 +310,7 @@ place. Pause therefore waits for the in-flight query (each round trip is
 bounded by `commandTimeoutMs`); Stop drops the connection, and SQL Server ends
 the request when it notices the closed connection.
 
-### Reconnection (MS-05)
+### Reconnection
 
 A transport failure — classified by type (`std::io::Error`, timeouts, the
 connect timeout, Tiberius I/O, protocol and routing errors) or SQL Server
@@ -362,7 +362,7 @@ changed, the proposal is invalid, or the boundary was not established.
 - `password` is the only secret, a top-level field; `Debug` redacts it.
   Activation credentials replace the literal login per activation:
   username/password as SQL authentication, a token as a Microsoft Entra ID
-  access token (`AADToken`, MS-12). A provider-bound source never falls back
+  access token (`AADToken`). A provider-bound source never falls back
   to literals.
 - All values are bound parameters; object names come from the catalog or
   validated configuration and are bracket-quoted.
@@ -379,7 +379,7 @@ worker failure. Errors keep their causes and typed `SourceFailure` variants.
 
 ## Known limitations
 
-- Live qualification is deferred (above); MS-15 shapes are unverified.
+- Live qualification is deferred (above); the CDC group shapes (see [Grouping](#grouping)) are unverified.
 - A process that stays down for longer than CDC retention fails on restart
   with `PositionUnavailable` (see replay retention); while it runs, idle
   progress records keep cursors inside retention.

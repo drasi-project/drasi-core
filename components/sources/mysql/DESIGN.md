@@ -340,8 +340,7 @@ Query progress is host-owned. The factories declare
 `erases_owned_state`, and Dispose with `StateIntent::Erase` is an idempotent
 no-op beyond retiring the schema reader (the HTTP and gRPC sources follow the
 same rule). Because erase connects to nothing, it needs no activation
-credentials and works on a source that never started in this process (the
-SQL Server equivalent of MS-22 has no MySQL counterpart). Binlog files are
+credentials and works on a source that never started in this process. Binlog files are
 never purged.
 
 ## Management

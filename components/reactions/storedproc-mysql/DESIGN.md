@@ -43,7 +43,7 @@ host DeliveryRunner ──item──▶ MySqlStoredProcReaction (plugin, Deliver
                          control session (only to KILL a retired session)
 ```
 
-- **One activation-owned session** (SP-06/SMY-03). Start opens it; every
+- **One activation-owned session.** Start opens it; every
   operation reuses it.
 - **Session retirement with ownership proof.** Every session is opened with a
   random connection-attribute nonce and proves it owns its connection ID. A
@@ -181,7 +181,7 @@ reconnect when the idle session turned out to be dead before its transaction
 started (restart, `wait_timeout`, `KILL`), because nothing executed.
 
 No error latches the reaction: after any failure the same input can be retried
-without Stop and Start (SP-03).
+without Stop and Start.
 
 ## Templates
 
