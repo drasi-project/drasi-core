@@ -944,10 +944,10 @@ async fn loaded_plugin_case(plugin: &PluginLibrary) -> anyhow::Result<()> {
             provider.clone(),
         )?;
         component
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         component
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         let input = InputEnvelope {
             execution_context: Default::default(),
@@ -960,7 +960,7 @@ async fn loaded_plugin_case(plugin: &PluginLibrary) -> anyhow::Result<()> {
         let result = component.transform(input).await;
         assert_eq!(result.is_err(), fail);
         component
-            .stop(&crate::plugins::test_hooks::stop_ctx())
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
             .await?;
     }
     let owner = Transaction::try_new(
@@ -996,22 +996,22 @@ async fn loaded_plugin_case(plugin: &PluginLibrary) -> anyhow::Result<()> {
         provider.clone(),
     )?;
     component
-        .initialize(&crate::plugins::test_hooks::initialize_ctx())
+        .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
     component
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     component
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     component
-        .dispose(&crate::plugins::test_hooks::erase_ctx())
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await?;
     component
-        .dispose(&crate::plugins::test_hooks::erase_ctx())
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await?;
     assert!(component
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .is_err());
     let owner = Transaction::try_new(

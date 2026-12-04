@@ -16,7 +16,7 @@
 
 use crate::support as fixture_support;
 use crate::support::query as query_support;
-use fixture_support::lifecycle_contexts;
+use drasi_lib::test_support::lifecycle_contexts;
 use fixture_support::FixtureGraphBuilderExt as _;
 
 use std::{

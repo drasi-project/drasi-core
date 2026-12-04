@@ -642,7 +642,7 @@ async fn coordination_matrix() -> anyhow::Result<()> {
         crate::plugins::PluginServices::source_bootstrap(coordinator.clone(), progress(&query)),
         Vec::new(),
     )?;
-    live.initialize(&crate::plugins::test_hooks::initialize_ctx())
+    live.initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
     {
         let live = state.live.lock().unwrap();
@@ -651,7 +651,8 @@ async fn coordination_matrix() -> anyhow::Result<()> {
         let sdk::SourceBootstrapProgress::Single(progress) = progress.as_ref().unwrap();
         assert!(!live.same_owner(progress));
     }
-    live.start(&crate::plugins::test_hooks::start_ctx()).await?;
+    live.start(&drasi_lib::test_support::lifecycle_contexts::start())
+        .await?;
     assert!(
         factory
             .create_component_with_services(
@@ -667,7 +668,8 @@ async fn coordination_matrix() -> anyhow::Result<()> {
             .is_err(),
         "a retained live source lease fences reconstruction"
     );
-    live.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    live.stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     assert!(
         factory
             .create_component_with_services(
@@ -692,10 +694,12 @@ async fn coordination_matrix() -> anyhow::Result<()> {
         crate::plugins::PluginServices::source_bootstrap(coordinator.clone(), progress(&query)),
         Vec::new(),
     )?;
-    live.initialize(&crate::plugins::test_hooks::initialize_ctx())
+    live.initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
-    live.start(&crate::plugins::test_hooks::start_ctx()).await?;
-    live.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    live.start(&drasi_lib::test_support::lifecycle_contexts::start())
+        .await?;
+    live.stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     state.provider_stop.blocked.store(true, Ordering::SeqCst);
     assert!(
         tokio::time::timeout(Duration::from_millis(20), provider.stop())
@@ -752,7 +756,7 @@ async fn coordination_matrix() -> anyhow::Result<()> {
     );
     readers_active(&state, false);
     assert!(
-        live.start(&crate::plugins::test_hooks::start_ctx())
+        live.start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await
             .is_err(),
         "a retained old source cannot restart a retired coordinator"
@@ -1071,7 +1075,7 @@ async fn bootstrap_coordination_dropped_failed_sources_remain_fenced() -> anyhow
         let never_started = make(1)?;
         drop(never_started);
         let mut live = make(2)?;
-        live.initialize(&crate::plugins::test_hooks::initialize_ctx())
+        live.initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         state
             .source_lifecycle
@@ -1084,14 +1088,15 @@ async fn bootstrap_coordination_dropped_failed_sources_remain_fenced() -> anyhow
                     .fail_start
                     .store(true, Ordering::SeqCst);
                 assert!(live
-                    .start(&crate::plugins::test_hooks::start_ctx())
+                    .start(&drasi_lib::test_support::lifecycle_contexts::start())
                     .await
                     .is_err());
             }
             "failed-stop" => {
-                live.start(&crate::plugins::test_hooks::start_ctx()).await?;
+                live.start(&drasi_lib::test_support::lifecycle_contexts::start())
+                    .await?;
                 assert!(live
-                    .stop(&crate::plugins::test_hooks::stop_ctx())
+                    .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
                     .await
                     .is_err());
             }
@@ -1102,20 +1107,21 @@ async fn bootstrap_coordination_dropped_failed_sources_remain_fenced() -> anyhow
                     .store(true, Ordering::SeqCst);
                 assert!(tokio::time::timeout(
                     Duration::from_millis(20),
-                    live.start(&crate::plugins::test_hooks::start_ctx())
+                    live.start(&drasi_lib::test_support::lifecycle_contexts::start())
                 )
                 .await
                 .is_err());
             }
             "cancelled-stop" => {
-                live.start(&crate::plugins::test_hooks::start_ctx()).await?;
+                live.start(&drasi_lib::test_support::lifecycle_contexts::start())
+                    .await?;
                 state
                     .source_lifecycle
                     .block_stop
                     .store(true, Ordering::SeqCst);
                 assert!(tokio::time::timeout(
                     Duration::from_millis(20),
-                    live.stop(&crate::plugins::test_hooks::stop_ctx())
+                    live.stop(&drasi_lib::test_support::lifecycle_contexts::stop())
                 )
                 .await
                 .is_err());

@@ -9,7 +9,6 @@
 pub mod feed;
 pub mod graph_fixtures;
 pub mod graph_run;
-pub mod lifecycle_contexts;
 pub mod metrics;
 pub mod persistent_faults;
 pub mod pipe_profiles;

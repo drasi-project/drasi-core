@@ -58,6 +58,4 @@ pub struct PluginDeliveryReactionFactoryMetadata {
 }
 
 #[cfg(test)]
-mod test_hooks;
-#[cfg(test)]
 mod tests;

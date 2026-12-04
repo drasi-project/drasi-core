@@ -15,7 +15,7 @@
 #![cfg(test)]
 
 use crate::support as fixture_support;
-use fixture_support::lifecycle_contexts;
+use drasi_lib::test_support::lifecycle_contexts;
 
 use std::{
     collections::VecDeque,

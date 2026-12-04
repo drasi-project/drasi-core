@@ -12,10 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::support as fixture_support;
 use crate::support::graph_fixtures as graph_support;
 use crate::support::query as query_support;
-use fixture_support::lifecycle_contexts;
+use drasi_lib::test_support::lifecycle_contexts;
 
 use async_trait::async_trait;
 use drasi_lib::{graph::*, DrasiLib, Query};

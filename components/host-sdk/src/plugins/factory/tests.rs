@@ -223,10 +223,10 @@ async fn recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit
     let progress = owner();
     let mut consumer = query(directory.path(), progress.clone()).await?;
     consumer
-        .initialize(&crate::plugins::test_hooks::initialize_ctx())
+        .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
     consumer
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let mut source = factory.construct(
         request(factory, sqlite_configuration(directory.path(), Some(port))),
@@ -236,12 +236,12 @@ async fn recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit
         },
     )?;
     source
-        .initialize(&crate::plugins::test_hooks::initialize_ctx())
+        .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
     assert!(Arc::ptr_eq(&source.recovery_progress().unwrap(), &progress));
     assert!(source.admission().is_none());
     source
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     execute(
         port,
@@ -266,10 +266,12 @@ async fn recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit
         4
     );
     assert!(progress.snapshot().checkpoints.is_empty());
-    source.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    source
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     drop(source);
     consumer
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     drop(consumer);
     drop(progress);
@@ -277,10 +279,10 @@ async fn recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit
     let progress = owner();
     let mut consumer = query(directory.path(), progress.clone()).await?;
     consumer
-        .initialize(&crate::plugins::test_hooks::initialize_ctx())
+        .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
     consumer
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let mut source = factory.construct(
         request(factory, sqlite_configuration(directory.path(), Some(port))),
@@ -290,10 +292,10 @@ async fn recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit
         },
     )?;
     source
-        .initialize(&crate::plugins::test_hooks::initialize_ctx())
+        .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
     source
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let replay = next(&mut source).await?;
     assert_eq!(
@@ -331,7 +333,9 @@ async fn recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit
         serde_json::json!({ "query": { "sql": "SELECT id FROM items" } }),
     )
     .await?;
-    source.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    source
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     drop(source);
     let journal: (u64, u64, u64) = rusqlite::Connection::open(directory.path().join("source.db"))?
         .query_row(
@@ -341,7 +345,7 @@ async fn recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit
         )?;
     assert_eq!(journal, (1, 1, 0));
     consumer
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     drop(consumer);
     drop(progress);
@@ -349,10 +353,10 @@ async fn recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit
     let progress = owner();
     let mut consumer = query(directory.path(), progress.clone()).await?;
     consumer
-        .initialize(&crate::plugins::test_hooks::initialize_ctx())
+        .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
     consumer
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let mut source = factory.construct(
         request(factory, sqlite_configuration(directory.path(), Some(port))),
@@ -362,10 +366,10 @@ async fn recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit
         },
     )?;
     source
-        .initialize(&crate::plugins::test_hooks::initialize_ctx())
+        .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
     source
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     assert!(
         tokio::time::timeout(Duration::from_millis(50), source.next())
@@ -386,9 +390,11 @@ async fn recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit
         .await?;
     consumer.delivery_completed(&output).await?;
     assert!(!output.is_empty());
-    source.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    source
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     consumer
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     Ok(())
 }
@@ -504,13 +510,15 @@ async fn recovery_cancelled_start_retains_no_sqlite_worker_and_rejects_absent_se
         },
     )?;
     source
-        .initialize(&crate::plugins::test_hooks::initialize_ctx())
+        .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
-    let start_context = crate::plugins::test_hooks::start_ctx();
+    let start_context = drasi_lib::test_support::lifecycle_contexts::start();
     let mut starting = Box::pin(source.start(&start_context));
     assert!(poll!(starting.as_mut()).is_pending());
     drop(starting);
-    source.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    source
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     assert!(!directory.path().join("source.db").exists());
     Ok(())
 }
@@ -801,7 +809,7 @@ async fn recovery_negotiation_rejects_forged_pairing_and_activation_changes() ->
             },
         )?;
         source
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         let captured = captured().lock().unwrap().take().unwrap();
         assert_eq!(captured.reader().component_id(), &id(46));
@@ -812,23 +820,27 @@ async fn recovery_negotiation_rejects_forged_pairing_and_activation_changes() ->
         );
         assert_eq!(
             source
-                .start(&crate::plugins::test_hooks::start_ctx())
+                .start(&drasi_lib::test_support::lifecycle_contexts::start())
                 .await
                 .is_err(),
             mode == "mutate"
         );
-        source.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+        source
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+            .await?;
         drop(source);
         assert!(captured.reader().snapshot().is_err());
     }
     let mut fast =
         old.factories()[0].create_component(id(77), serde_json::json!({"mode":"valid"}))?;
-    fast.initialize(&crate::plugins::test_hooks::initialize_ctx())
+    fast.initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
     assert!(fast.recovery_progress().is_none());
-    fast.start(&crate::plugins::test_hooks::start_ctx()).await?;
+    fast.start(&drasi_lib::test_support::lifecycle_contexts::start())
+        .await?;
     assert!(fast.next().await?.is_none());
-    fast.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    fast.stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     Ok(())
 }
 

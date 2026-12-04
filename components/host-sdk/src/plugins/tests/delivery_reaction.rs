@@ -33,13 +33,13 @@ async fn disposing_an_unstarted_delivery_reaction_releases_constructor_owned_sto
         )
         .await?;
     first
-        .initialize(&crate::plugins::test_hooks::initialize_ctx())
+        .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
     first
-        .dispose(&crate::plugins::test_hooks::dispose_ctx())
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::dispose())
         .await?;
     assert!(first
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .is_err());
     let mut second = factory
@@ -53,10 +53,10 @@ async fn disposing_an_unstarted_delivery_reaction_releases_constructor_owned_sto
         )
         .await?;
     second
-        .initialize(&crate::plugins::test_hooks::initialize_ctx())
+        .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
     second
-        .dispose(&crate::plugins::test_hooks::dispose_ctx())
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::dispose())
         .await?;
     Ok(())
 }
@@ -155,7 +155,7 @@ pub(in crate::plugins) async fn initialized_delivery_reaction(
         .create_delivery_reaction(id, configuration, scope, provider, options, Vec::new())
         .await?;
     delivery_reaction
-        .initialize(&crate::plugins::test_hooks::initialize_ctx())
+        .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
     Ok(delivery_reaction)
 }
@@ -247,7 +247,7 @@ async fn external_reconstruction(plugin: &PluginLibrary) -> anyhow::Result<()> {
         )
         .await?;
         delivery_reaction
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         let mut result = delivery_reaction.handle(batch()?).await;
         if mode == "retry-once" {
@@ -273,7 +273,7 @@ async fn external_reconstruction(plugin: &PluginLibrary) -> anyhow::Result<()> {
             assert_eq!(progress[0].handled_sequence, 1);
         }
         delivery_reaction
-            .stop(&crate::plugins::test_hooks::stop_ctx())
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
             .await?;
     }
     // Second operation repeated after an uncertain destination response, with the same key.
@@ -295,7 +295,7 @@ async fn transactional_reconstruction(plugin: &PluginLibrary) -> anyhow::Result<
         )
         .await?;
         delivery_reaction
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         let result = delivery_reaction.handle(batch()?).await;
         if mode == "fail-second" {
@@ -308,7 +308,7 @@ async fn transactional_reconstruction(plugin: &PluginLibrary) -> anyhow::Result<
             expected
         );
         delivery_reaction
-            .stop(&crate::plugins::test_hooks::stop_ctx())
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
             .await?;
         assert_eq!(
             count(provider.as_ref()).await?,
@@ -346,7 +346,7 @@ async fn delivery_reaction_skip_is_settled_once_and_enforced_against_the_declara
         )
         .await?;
         delivery_reaction
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         let error = delivery_reaction.handle(batch()?).await.unwrap_err();
         if settled {
@@ -379,7 +379,7 @@ async fn delivery_reaction_skip_is_settled_once_and_enforced_against_the_declara
             );
         }
         delivery_reaction
-            .stop(&crate::plugins::test_hooks::stop_ctx())
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
             .await?;
     }
     Ok(())
@@ -417,7 +417,7 @@ async fn delivery_reaction_ignored_state_errors_cannot_commit() -> anyhow::Resul
     )
     .await?;
     delivery_reaction
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     assert!(delivery_reaction.handle(batch()?).await.is_err());
     assert_eq!(
@@ -425,7 +425,7 @@ async fn delivery_reaction_ignored_state_errors_cannot_commit() -> anyhow::Resul
         0
     );
     delivery_reaction
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     assert_eq!(count(provider.as_ref()).await?, None);
     Ok(())
@@ -447,7 +447,7 @@ async fn delivery_reaction_cancelled_transaction_requires_cleanup_and_replays() 
     )
     .await?;
     delivery_reaction
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     {
         let handle = delivery_reaction.handle(batch()?);
@@ -460,11 +460,11 @@ async fn delivery_reaction_cancelled_transaction_requires_cleanup_and_replays() 
         }
     }
     assert!(delivery_reaction
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .is_err());
     delivery_reaction
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     assert_eq!(count(provider.as_ref()).await?, None);
     let mut replacement = initialized_delivery_reaction(
@@ -477,11 +477,11 @@ async fn delivery_reaction_cancelled_transaction_requires_cleanup_and_replays() 
     )
     .await?;
     replacement
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     replacement.handle(batch()?).await?;
     replacement
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     assert_eq!(
         count(provider.as_ref()).await?,
@@ -505,11 +505,11 @@ async fn delivery_reaction_cannot_reinterpret_existing_handling_mode() -> anyhow
     )
     .await?;
     delivery_reaction
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     delivery_reaction.handle(batch()?).await?;
     delivery_reaction
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     let transactional = factory(&plugin, sdk::DeliveryReactionMode::Transactional);
     let mut delivery_reaction = initialized_delivery_reaction(
@@ -522,11 +522,11 @@ async fn delivery_reaction_cannot_reinterpret_existing_handling_mode() -> anyhow
     )
     .await?;
     assert!(delivery_reaction
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .is_err());
     delivery_reaction
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     Ok(())
 }
@@ -778,18 +778,18 @@ async fn delivery_reaction_panic_requires_reconstruction_after_cleanup() -> anyh
     )
     .await?;
     delivery_reaction
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     assert!(delivery_reaction.handle(batch()?).await.is_err());
     delivery_reaction
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     assert!(delivery_reaction
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .is_err());
     delivery_reaction
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     assert_eq!(count(provider.as_ref()).await?, None);
     let mut replacement = initialized_delivery_reaction(
@@ -802,11 +802,11 @@ async fn delivery_reaction_panic_requires_reconstruction_after_cleanup() -> anyh
     )
     .await?;
     replacement
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     replacement.handle(batch()?).await?;
     replacement
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     Ok(())
 }
@@ -912,11 +912,11 @@ async fn delivery_reaction_recipe_preserves_progress_and_isolates_instance_owner
         )
         .await?;
         reaction
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         reaction.handle(batch()?).await?;
         reaction
-            .stop(&crate::plugins::test_hooks::stop_ctx())
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
             .await?;
         assert_eq!(
             count(resource.provider.as_ref()).await?,
@@ -1019,10 +1019,10 @@ async fn delivery_reaction_rejected_construction_awaits_acquired_storage_cleanup
     )
     .await?;
     delivery_reaction
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     delivery_reaction
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     assert_eq!(provider.closed.load(Ordering::Acquire), 2);
     Ok(())
@@ -1044,11 +1044,11 @@ async fn delivery_reaction_cancelled_stop_retains_storage_until_cleanup_complete
     )
     .await?;
     delivery_reaction
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     provider.hold.store(true, Ordering::Release);
     {
-        let stop_context = crate::plugins::test_hooks::stop_ctx();
+        let stop_context = drasi_lib::test_support::lifecycle_contexts::stop();
         let stop = delivery_reaction.stop(&stop_context);
         tokio::pin!(stop);
         tokio::select! {
@@ -1058,20 +1058,20 @@ async fn delivery_reaction_cancelled_stop_retains_storage_until_cleanup_complete
     }
     assert_eq!(provider.closed.load(Ordering::Acquire), 0);
     assert!(delivery_reaction
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .is_err());
     provider.hold.store(false, Ordering::Release);
     delivery_reaction
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     assert_eq!(provider.closed.load(Ordering::Acquire), 1);
     delivery_reaction
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     delivery_reaction.handle(batch()?).await?;
     delivery_reaction
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     assert_eq!(provider.closed.load(Ordering::Acquire), 2);
     Ok(())
@@ -1094,20 +1094,20 @@ async fn delivery_reaction_weakened_restart_retains_rejected_storage_for_cleanup
     )
     .await?;
     delivery_reaction
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     delivery_reaction
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     provider.weakened.store(true, Ordering::Release);
     assert!(delivery_reaction
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .is_err());
     assert_eq!(provider.closed.load(Ordering::Acquire), 1);
     provider.hold.store(true, Ordering::Release);
     {
-        let stop_context = crate::plugins::test_hooks::stop_ctx();
+        let stop_context = drasi_lib::test_support::lifecycle_contexts::stop();
         let stop = delivery_reaction.stop(&stop_context);
         tokio::pin!(stop);
         tokio::select! {
@@ -1117,21 +1117,21 @@ async fn delivery_reaction_weakened_restart_retains_rejected_storage_for_cleanup
         }
     }
     assert!(delivery_reaction
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .is_err());
     provider.hold.store(false, Ordering::Release);
     delivery_reaction
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     assert_eq!(provider.closed.load(Ordering::Acquire), 2);
     provider.weakened.store(false, Ordering::Release);
     delivery_reaction
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     delivery_reaction.handle(batch()?).await?;
     delivery_reaction
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     Ok(())
 }
@@ -1197,7 +1197,7 @@ async fn delivery_reaction_delivers_volatile_queries_only_at_least_once_by_opt_i
     )
     .await?;
     strict
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let error = strict
         .handle(volatile_batch(RUN)?)
@@ -1214,7 +1214,9 @@ async fn delivery_reaction_delivers_volatile_queries_only_at_least_once_by_opt_i
         "{error:#}"
     );
     strict.handle(batch()?).await?;
-    strict.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    strict
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     assert_eq!(
         effects(&destination)?,
         (3, 3, 3),
@@ -1234,7 +1236,7 @@ async fn delivery_reaction_delivers_volatile_queries_only_at_least_once_by_opt_i
     )
     .await?;
     opted
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     opted.handle(volatile_batch(RUN)?).await?;
     opted.handle(volatile_batch(RUN)?).await?;
@@ -1243,7 +1245,9 @@ async fn delivery_reaction_delivers_volatile_queries_only_at_least_once_by_opt_i
     // input is also delivered at least once, deduplicated by the destination.
     opted.handle(batch()?).await?;
     assert!(opted.progress().await?.is_empty(), "no host-local ledger");
-    opted.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    opted
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     // At least once: the retry reached the plugin with the same per-run
     // operation identities (9 attempts, 6 distinct effects).
     assert_eq!(effects(&opted_destination)?, (6, 9, 6));

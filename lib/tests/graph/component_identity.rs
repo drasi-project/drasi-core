@@ -1,8 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use crate::support as fixture_support;
-use fixture_support::lifecycle_contexts;
+use drasi_lib::test_support::lifecycle_contexts;
 
 use async_trait::async_trait;
 use drasi_core::models::{Element, ElementMetadata, ElementReference, ElementValue, SourceChange};

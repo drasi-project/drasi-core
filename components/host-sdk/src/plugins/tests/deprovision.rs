@@ -252,7 +252,7 @@ async fn fixture(
         json!({}),
     )?;
     proxy
-        .initialize(&crate::plugins::test_hooks::initialize_ctx())
+        .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
     Ok((proxy, state))
 }
@@ -269,14 +269,14 @@ async fn capability_is_optional_and_must_match_the_constructed_component_case() 
 {
     let (mut unsupported, _) = fixture(false, false, false, false).await?;
     assert!(unsupported
-        .dispose(&crate::plugins::test_hooks::erase_ctx())
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await
         .is_err());
     unsupported
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     unsupported
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
 
     // ABI 4 declares erasure only in factory metadata, so an undeclared
@@ -284,7 +284,7 @@ async fn capability_is_optional_and_must_match_the_constructed_component_case() 
     // could erase.
     let (mut undeclared, state) = fixture(false, true, false, false).await?;
     assert!(undeclared
-        .dispose(&crate::plugins::test_hooks::erase_ctx())
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await
         .is_err());
     assert_eq!(state.deprovisions.load(Ordering::SeqCst), 0);
@@ -295,47 +295,47 @@ async fn deletion_requires_a_successful_stop_and_permanently_fences_restart_case
 ) -> anyhow::Result<()> {
     let (mut transformer, state) = fixture(true, true, false, false).await?;
     transformer
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     assert!(transformer
-        .dispose(&crate::plugins::test_hooks::erase_ctx())
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await
         .is_err());
     assert_eq!(state.deprovisions.load(Ordering::SeqCst), 0);
 
     state.fail_stop.store(true, Ordering::SeqCst);
     assert!(transformer
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await
         .is_err());
     assert!(transformer
-        .dispose(&crate::plugins::test_hooks::erase_ctx())
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await
         .is_err());
     state.fail_stop.store(false, Ordering::SeqCst);
     transformer
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     transformer
-        .dispose(&crate::plugins::test_hooks::erase_ctx())
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await?;
     transformer
-        .dispose(&crate::plugins::test_hooks::erase_ctx())
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await?;
     assert_eq!(state.deprovisions.load(Ordering::SeqCst), 1);
     assert_eq!(state.completed.load(Ordering::SeqCst), 1);
     assert!(transformer
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .is_err());
 
     let (mut unstarted, state) = fixture(true, true, false, false).await?;
     unstarted
-        .dispose(&crate::plugins::test_hooks::erase_ctx())
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await?;
     assert_eq!(state.completed.load(Ordering::SeqCst), 1);
     assert!(unstarted
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .is_err());
     Ok(())
@@ -344,28 +344,28 @@ async fn deletion_requires_a_successful_stop_and_permanently_fences_restart_case
 async fn cancelled_stop_is_retained_and_cannot_authorize_deletion_case() -> anyhow::Result<()> {
     let (mut transformer, state) = fixture(true, true, false, false).await?;
     transformer
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     state.block_stop.store(true, Ordering::SeqCst);
 
-    let stop_context = crate::plugins::test_hooks::stop_ctx();
+    let stop_context = drasi_lib::test_support::lifecycle_contexts::stop();
     let mut stop = Box::pin(transformer.stop(&stop_context));
     assert_pending(&mut stop).await;
     state.stop_entered.notified().await;
     drop(stop);
     assert!(transformer
-        .dispose(&crate::plugins::test_hooks::erase_ctx())
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await
         .is_err());
     assert_eq!(state.deprovisions.load(Ordering::SeqCst), 0);
 
     state.stop_release.notify_one();
     transformer
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     assert_eq!(state.stops.load(Ordering::SeqCst), 1);
     transformer
-        .dispose(&crate::plugins::test_hooks::erase_ctx())
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await?;
     assert_eq!(state.completed.load(Ordering::SeqCst), 1);
     Ok(())
@@ -375,50 +375,52 @@ async fn cancelled_and_failed_deprovision_remain_fenced_and_are_retryable_case(
 ) -> anyhow::Result<()> {
     let (mut transformer, state) = fixture(true, true, false, false).await?;
     transformer
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     transformer
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     state.block_deprovision.store(true, Ordering::SeqCst);
 
-    let erase_context = crate::plugins::test_hooks::erase_ctx();
+    let erase_context = drasi_lib::test_support::lifecycle_contexts::erase();
     let mut deletion = Box::pin(transformer.dispose(&erase_context));
     assert_pending(&mut deletion).await;
     state.deprovision_entered.notified().await;
     drop(deletion);
     assert!(transformer
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .is_err());
     assert!(transformer
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await
         .is_err());
     state.deprovision_release.notify_one();
     transformer
-        .dispose(&crate::plugins::test_hooks::erase_ctx())
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await?;
     assert_eq!(state.deprovisions.load(Ordering::SeqCst), 1);
     assert_eq!(state.completed.load(Ordering::SeqCst), 1);
 
     let (mut failed, state) = fixture(true, true, false, false).await?;
     failed
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
-    failed.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    failed
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     state.fail_deprovision.store(true, Ordering::SeqCst);
     assert!(failed
-        .dispose(&crate::plugins::test_hooks::erase_ctx())
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await
         .is_err());
     assert!(failed
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .is_err());
     state.fail_deprovision.store(false, Ordering::SeqCst);
     failed
-        .dispose(&crate::plugins::test_hooks::erase_ctx())
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await?;
     assert_eq!(state.deprovisions.load(Ordering::SeqCst), 2);
     assert_eq!(state.completed.load(Ordering::SeqCst), 1);
@@ -428,7 +430,7 @@ async fn cancelled_and_failed_deprovision_remain_fenced_and_are_retryable_case(
 async fn deletion_cancels_an_accepted_control_operation_case() -> anyhow::Result<()> {
     let (mut transformer, state) = fixture(true, true, true, false).await?;
     transformer
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let remote = transformer.inner.clone();
     let message = sdk::wire::encode(&sdk::ControlMessage {
@@ -444,7 +446,7 @@ async fn deletion_cancels_an_accepted_control_operation_case() -> anyhow::Result
     assert_pending(&mut control).await;
     state.control_entered.notified().await;
     transformer
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     let error = control
         .await
@@ -456,7 +458,7 @@ async fn deletion_cancels_an_accepted_control_operation_case() -> anyhow::Result
             abi::status::CLOSED | abi::status::CANCELLED
         ))));
     transformer
-        .dispose(&crate::plugins::test_hooks::erase_ctx())
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await?;
     assert_eq!(state.completed.load(Ordering::SeqCst), 1);
     Ok(())
@@ -465,7 +467,7 @@ async fn deletion_cancels_an_accepted_control_operation_case() -> anyhow::Result
 async fn deletion_cancels_unpolled_reads_and_releases_their_provider_case() -> anyhow::Result<()> {
     let (mut transformer, state) = fixture(true, true, false, true).await?;
     transformer
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let readers = transformer.output_readers();
     let snapshot = readers.ports()[&PortId::try_new("out")?]
@@ -475,11 +477,11 @@ async fn deletion_cancels_unpolled_reads_and_releases_their_provider_case() -> a
     let mut read = Box::pin(snapshot.snapshot());
     assert_pending(&mut read).await;
     transformer
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     assert!(read.await.is_err());
     transformer
-        .dispose(&crate::plugins::test_hooks::erase_ctx())
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
         .await?;
     assert_eq!(state.completed.load(Ordering::SeqCst), 1);
     Ok(())
@@ -504,17 +506,17 @@ async fn instance_lifecycle_does_not_repeat_initialization_or_delete_owned_state
     let (mut component, state) = fixture(true, true, false, false).await?;
     for _ in 0..2 {
         component
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         component
-            .stop(&crate::plugins::test_hooks::stop_ctx())
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
             .await?;
     }
     component
-        .dispose(&crate::plugins::test_hooks::dispose_ctx())
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::dispose())
         .await?;
     component
-        .dispose(&crate::plugins::test_hooks::dispose_ctx())
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::dispose())
         .await?;
     assert_eq!(state.initializations.load(Ordering::SeqCst), 1);
     assert_eq!(state.starts.load(Ordering::SeqCst), 2);
@@ -522,7 +524,7 @@ async fn instance_lifecycle_does_not_repeat_initialization_or_delete_owned_state
     assert_eq!(state.disposals.load(Ordering::SeqCst), 1);
     assert_eq!(state.deprovisions.load(Ordering::SeqCst), 0);
     assert!(component
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .is_err());
     Ok(())
@@ -531,18 +533,18 @@ async fn instance_lifecycle_does_not_repeat_initialization_or_delete_owned_state
 async fn cancelled_disposal_retains_the_original_operation_case() -> anyhow::Result<()> {
     let (mut component, state) = fixture(true, true, false, false).await?;
     state.block_dispose.store(true, Ordering::SeqCst);
-    let dispose_context = crate::plugins::test_hooks::dispose_ctx();
+    let dispose_context = drasi_lib::test_support::lifecycle_contexts::dispose();
     let mut disposal = Box::pin(component.dispose(&dispose_context));
     assert_pending(&mut disposal).await;
     state.dispose_entered.notified().await;
     drop(disposal);
     assert!(component
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .is_err());
     state.dispose_release.notify_one();
     component
-        .dispose(&crate::plugins::test_hooks::dispose_ctx())
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::dispose())
         .await?;
     assert_eq!(state.initializations.load(Ordering::SeqCst), 1);
     assert_eq!(state.starts.load(Ordering::SeqCst), 0);

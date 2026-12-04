@@ -143,10 +143,10 @@ async fn source_schema_matrix() -> anyhow::Result<()> {
     assert_eq!(state.calls.load(Ordering::Acquire), 0);
     assert!(reader.describe_schema().await.is_err());
     source
-        .initialize(&crate::plugins::test_hooks::initialize_ctx())
+        .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
     source
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     {
         let mut next = Box::pin(source.next());
@@ -197,10 +197,12 @@ async fn source_schema_matrix() -> anyhow::Result<()> {
         result = &mut old => panic!("schema read should remain pending: {result:?}"),
         _ = state.entered.notified() => {}
     }
-    source.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    source
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     assert!(reader.describe_schema().await.is_err());
     source
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     state.blocked.store(false, Ordering::Release);
     assert!(reader.describe_schema().await?.is_some());
@@ -215,9 +217,11 @@ async fn source_schema_matrix() -> anyhow::Result<()> {
         abi::status::CLOSED
     );
     assert!(reader.describe_schema().await?.is_some());
-    source.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
     source
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
+    source
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     state.blocked.store(true, Ordering::Release);
     let _ = state.entered.notified().now_or_never();

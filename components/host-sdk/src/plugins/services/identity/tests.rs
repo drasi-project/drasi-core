@@ -208,28 +208,32 @@ async fn refresh_and_failure_matrix() -> anyhow::Result<()> {
             Vec::new(),
         )?;
         proxy
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         assert_eq!(provider.reads.load(Ordering::SeqCst), 0);
         assert_eq!((fixture.probe)(fixture::CONSTRUCTED), 1);
         assert_eq!(proxy.configuration()?, configuration);
         proxy
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         assert_eq!((fixture.probe)(fixture::LAST_SECRET), 1);
         assert_eq!((fixture.probe)(fixture::LAST_KIND), 1);
-        proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+        proxy
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+            .await?;
         *provider.value.lock().unwrap() = Credentials::Token {
             username: "provider-user".into(),
             token: "second-secret".into(),
             expires_at_ms: None,
         };
         proxy
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         assert_eq!((fixture.probe)(fixture::LAST_SECRET), 2);
         assert_eq!((fixture.probe)(fixture::LAST_KIND), 2);
-        proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+        proxy
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+            .await?;
         assert_eq!(provider.reads.load(Ordering::SeqCst), 2);
         assert_eq!((fixture.probe)(fixture::CONSTRUCTED), 1);
         assert_eq!(proxy.configuration()?, configuration);
@@ -246,7 +250,7 @@ async fn refresh_and_failure_matrix() -> anyhow::Result<()> {
 
         provider.failed.store(true, Ordering::SeqCst);
         let error = proxy
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await
             .unwrap_err();
         assert!(!format!("{error:#}").contains("first-secret"));
@@ -259,7 +263,7 @@ async fn refresh_and_failure_matrix() -> anyhow::Result<()> {
             username: None,
         };
         let error = proxy
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await
             .unwrap_err();
         assert!(format!("{error:#}").contains("certificate"), "{error:#}");
@@ -271,30 +275,32 @@ async fn refresh_and_failure_matrix() -> anyhow::Result<()> {
             expires_at_ms: None,
         };
         assert!(proxy
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await
             .is_err());
         assert_eq!((fixture.probe)(fixture::AUTHENTICATED), 2);
-        proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+        proxy
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+            .await?;
 
         let mut literal = configuration.clone();
         literal["user"] = json!("literal-user");
         literal["password"] = json!("literal-password");
         let mut literal_proxy = factory.create_component(id(), literal.clone())?;
         literal_proxy
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         literal_proxy
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         literal_proxy
-            .stop(&crate::plugins::test_hooks::stop_ctx())
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
             .await?;
         literal_proxy
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         literal_proxy
-            .stop(&crate::plugins::test_hooks::stop_ctx())
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
             .await?;
         assert_eq!((fixture.probe)(fixture::LITERAL), 2);
         assert_eq!(literal_proxy.configuration()?, literal);
@@ -336,9 +342,9 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
             },
             Vec::new(),
         )?;
-        old.initialize(&crate::plugins::test_hooks::initialize_ctx())
+        old.initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
-        let start_context = crate::plugins::test_hooks::start_ctx();
+        let start_context = drasi_lib::test_support::lifecycle_contexts::start();
         let mut start = Box::pin(old.start(&start_context));
         assert!(poll!(start.as_mut()).is_pending());
         assert_eq!(provider.active.load(Ordering::SeqCst), 1);
@@ -347,13 +353,14 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
         assert_eq!(provider.active.load(Ordering::SeqCst), 0);
         assert!(tokio::time::timeout(
             std::time::Duration::from_millis(10),
-            old.start(&crate::plugins::test_hooks::start_ctx())
+            old.start(&drasi_lib::test_support::lifecycle_contexts::start())
         )
         .await
         .is_err());
         assert_eq!(provider.active.load(Ordering::SeqCst), 0);
         assert_eq!((fixture.probe)(fixture::AUTHENTICATED), 0);
-        old.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+        old.stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+            .await?;
         drop(old);
         provider.pending.store(false, Ordering::SeqCst);
         *provider.value.lock().unwrap() = Credentials::Token {
@@ -372,15 +379,15 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
             Vec::new(),
         )?;
         replacement
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         replacement
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         assert_eq!((fixture.probe)(fixture::AUTHENTICATED), 1);
         assert_eq!((fixture.probe)(fixture::LAST_SECRET), 2);
         replacement
-            .stop(&crate::plugins::test_hooks::stop_ctx())
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
             .await?;
 
         let mut configuration = fixture::configuration();
@@ -396,10 +403,10 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
             Vec::new(),
         )?;
         pending
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         let inner = pending.inner.clone();
-        let start_context = crate::plugins::test_hooks::start_ctx();
+        let start_context = drasi_lib::test_support::lifecycle_contexts::start();
         let mut start = Box::pin(pending.start(&start_context));
         assert!(poll!(start.as_mut()).is_pending());
         assert_eq!((fixture.probe)(fixture::IN_FLIGHT), 1);
@@ -415,18 +422,18 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
         drop(start);
         assert_eq!((fixture.probe)(fixture::IN_FLIGHT), 0);
         pending
-            .stop(&crate::plugins::test_hooks::stop_ctx())
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
             .await?;
         assert_eq!((fixture.probe)(fixture::COMPLETED), 1);
         assert!(tokio::time::timeout(
             std::time::Duration::from_millis(10),
-            pending.start(&crate::plugins::test_hooks::start_ctx())
+            pending.start(&drasi_lib::test_support::lifecycle_contexts::start())
         )
         .await
         .is_err());
         assert_eq!((fixture.probe)(fixture::IN_FLIGHT), 0);
         pending
-            .stop(&crate::plugins::test_hooks::stop_ctx())
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
             .await?;
         let mut replacement = factory.create_component_with_services(
             id(),
@@ -439,13 +446,13 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
             Vec::new(),
         )?;
         replacement
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         replacement
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         replacement
-            .stop(&crate::plugins::test_hooks::stop_ctx())
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
             .await?;
         assert_eq!((fixture.probe)(fixture::COMPLETED), 2);
 
@@ -462,14 +469,16 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
             Vec::new(),
         )?;
         failed
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         let error = failed
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await
             .unwrap_err();
         assert!(!format!("{error:#}").contains("second-secret"));
-        failed.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+        failed
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+            .await?;
         let mut configuration = fixture::configuration();
         configuration["mode"] = json!("panic");
         let mut panicked = factory.create_component_with_services(
@@ -483,23 +492,23 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
             Vec::new(),
         )?;
         panicked
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         assert!(format!(
             "{:#}",
             panicked
-                .start(&crate::plugins::test_hooks::start_ctx())
+                .start(&drasi_lib::test_support::lifecycle_contexts::start())
                 .await
                 .unwrap_err()
         )
         .contains("panicked"));
         assert_eq!((fixture.probe)(fixture::IN_FLIGHT), 0);
         panicked
-            .stop(&crate::plugins::test_hooks::stop_ctx())
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
             .await?;
         assert!(
             panicked
-                .start(&crate::plugins::test_hooks::start_ctx())
+                .start(&drasi_lib::test_support::lifecycle_contexts::start())
                 .await
                 .is_err(),
             "a panic must quarantine the original instance"
@@ -516,7 +525,7 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
             Vec::new(),
         )?;
         malformed
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         let before = (fixture.probe)(fixture::AUTHENTICATED);
         for payload in [
@@ -534,10 +543,10 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
             assert_eq!((fixture.probe)(fixture::AUTHENTICATED), before);
         }
         malformed
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         malformed
-            .stop(&crate::plugins::test_hooks::stop_ctx())
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
             .await?;
     }
     Ok(())
@@ -563,10 +572,10 @@ async fn erase_without_start_matrix() -> anyhow::Result<()> {
             Vec::new(),
         )?;
         never_started
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         never_started
-            .dispose(&crate::plugins::test_hooks::erase_ctx())
+            .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
             .await?;
         assert_eq!((fixture.probe)(fixture::ERASED), 1);
         // The pushed credentials and one on-demand request during the erase.
@@ -585,10 +594,10 @@ async fn erase_without_start_matrix() -> anyhow::Result<()> {
             Vec::new(),
         )?;
         preserved
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         preserved
-            .dispose(&crate::plugins::test_hooks::dispose_ctx())
+            .dispose(&drasi_lib::test_support::lifecycle_contexts::dispose())
             .await?;
         assert_eq!(
             provider.reads.load(Ordering::SeqCst),
@@ -600,10 +609,10 @@ async fn erase_without_start_matrix() -> anyhow::Result<()> {
         literal["user"] = json!("literal-user");
         let mut unbound = factory.create_component(id(), literal)?;
         unbound
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         unbound
-            .dispose(&crate::plugins::test_hooks::erase_ctx())
+            .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
             .await?;
         assert_eq!((fixture.probe)(fixture::ERASED), 1);
         assert_eq!((fixture.probe)(fixture::UNEXPECTED_DISPOSE_CREDENTIALS), 0);
@@ -620,16 +629,16 @@ async fn erase_without_start_matrix() -> anyhow::Result<()> {
             Vec::new(),
         )?;
         failing
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         let error = failing
-            .dispose(&crate::plugins::test_hooks::erase_ctx())
+            .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
             .await
             .unwrap_err();
         assert!(!format!("{error:#}").contains("first-secret"));
         provider.failed.store(false, Ordering::SeqCst);
         failing
-            .dispose(&crate::plugins::test_hooks::erase_ctx())
+            .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
             .await?;
         assert_eq!(
             (fixture.probe)(fixture::ERASED),
@@ -887,12 +896,14 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
             Vec::new(),
         )?;
         proxy
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         proxy
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
-        proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+        proxy
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+            .await?;
         assert_eq!((fixture.probe)(fixture::AUTHENTICATED), 1);
         // The fixture's password is test-pass: neither fixture secret.
         assert_eq!((fixture.probe)(fixture::LAST_SECRET), 3);
@@ -922,12 +933,14 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
             Vec::new(),
         )?;
         proxy
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         proxy
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
-        proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+        proxy
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+            .await?;
         assert_eq!((fixture.probe)(fixture::AUTHENTICATED), 2);
 
         let requirement = &factory.descriptor().dependencies["identity"];
@@ -1043,11 +1056,11 @@ async fn on_demand_matrix() -> anyhow::Result<()> {
             .flatten();
         assert_eq!(service.is_some(), fixture.linked);
         proxy
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         assert_eq!((fixture.probe)(fixture::ON_DEMAND_CLOSED), 1);
         proxy
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         assert_eq!((fixture.probe)(fixture::ON_DEMAND), 2);
         // Call 1 is the pushed activation credential.
@@ -1060,7 +1073,9 @@ async fn on_demand_matrix() -> anyhow::Result<()> {
                 .await?;
             calls += 1;
         }
-        proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+        proxy
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+            .await?;
         if let Some(service) = &service {
             let error = service
                 .request(sdk::CredentialRequest::new())
@@ -1069,7 +1084,7 @@ async fn on_demand_matrix() -> anyhow::Result<()> {
             assert_eq!(error.kind, sdk::CredentialErrorKind::Closed);
         }
         proxy
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         assert_eq!((fixture.probe)(fixture::ON_DEMAND), 4);
         assert_eq!(
@@ -1077,7 +1092,9 @@ async fn on_demand_matrix() -> anyhow::Result<()> {
             calls + 3,
             "each activation and request refreshes the credentials"
         );
-        proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+        proxy
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+            .await?;
 
         let mut pinned = factory.create_component_with_services(
             id(),
@@ -1097,10 +1114,10 @@ async fn on_demand_matrix() -> anyhow::Result<()> {
             .then(|| fixture::SERVICE.lock().unwrap().clone())
             .flatten();
         pinned
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         pinned
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         assert_eq!((fixture.probe)(fixture::PINNED_SCOPE), 1);
         if let Some(service) = &service {
@@ -1112,7 +1129,9 @@ async fn on_demand_matrix() -> anyhow::Result<()> {
             let error = service.request(full).await.unwrap_err();
             assert_eq!(error.kind, sdk::CredentialErrorKind::Invalid);
         }
-        pinned.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+        pinned
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+            .await?;
 
         if fixture.linked {
             let controlled = Provider::new();
@@ -1131,9 +1150,10 @@ async fn on_demand_matrix() -> anyhow::Result<()> {
                 .unwrap()
                 .clone()
                 .expect("bound credential service");
-            busy.initialize(&crate::plugins::test_hooks::initialize_ctx())
+            busy.initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
                 .await?;
-            busy.start(&crate::plugins::test_hooks::start_ctx()).await?;
+            busy.start(&drasi_lib::test_support::lifecycle_contexts::start())
+                .await?;
             controlled.pending.store(true, Ordering::SeqCst);
             let mut pending: Vec<_> = (0..MAX_CREDENTIAL_REQUESTS)
                 .map(|_| service.request(sdk::CredentialRequest::new()).boxed())
@@ -1148,7 +1168,8 @@ async fn on_demand_matrix() -> anyhow::Result<()> {
             assert_eq!(error.kind, sdk::CredentialErrorKind::Busy);
             drop(pending);
             controlled.pending.store(false, Ordering::SeqCst);
-            busy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+            busy.stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+                .await?;
         }
 
         // A component without certificate support refuses a certificate.
@@ -1171,16 +1192,16 @@ async fn on_demand_matrix() -> anyhow::Result<()> {
             Vec::new(),
         )?;
         refused
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         let error = refused
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await
             .unwrap_err();
         assert!(format!("{error:#}").contains("certificate credentials are not supported"));
         assert!(!format!("{error:#}").contains("PRIVATE KEY"));
         refused
-            .stop(&crate::plugins::test_hooks::stop_ctx())
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
             .await?;
     }
     Ok(())

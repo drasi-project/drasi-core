@@ -580,7 +580,7 @@ impl Fixture {
     async fn create(&self, name: &str) -> anyhow::Result<(PluginComponentProxy, Arc<Shared>)> {
         let (mut proxy, shared) = self.try_create(name)?;
         proxy
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         Ok((proxy, shared))
     }
@@ -613,7 +613,7 @@ async fn source_snapshot_and_replay_cross_the_exported_tables() -> anyhow::Resul
     let (mut proxy, shared) = fixture.create("source").await?;
     shared.commit(3);
     proxy
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let readers = proxy.output_readers();
 
@@ -645,7 +645,9 @@ async fn source_snapshot_and_replay_cross_the_exported_tables() -> anyhow::Resul
         [3]
     );
     assert!(replay.replay_after(&head).await?.envelopes().is_empty());
-    proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    proxy
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     Ok(())
 }
 
@@ -672,12 +674,14 @@ async fn snapshot_and_replay_capabilities_are_independent_per_output() -> anyhow
     let (mut proxy, shared) = fixture.create("transformer").await?;
     shared.commit(2);
     proxy
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let readers = proxy.output_readers();
     assert_eq!(snapshots(&readers).snapshot().await?.records().len(), 2);
     assert_eq!(replays(&readers).committed_head().await?.sequence(), 2);
-    proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    proxy
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     Ok(())
 }
 
@@ -765,7 +769,7 @@ async fn transfer_owns_one_observation_and_cannot_cross_activation() -> anyhow::
     let (mut proxy, shared) = fixture.create("paged-observation").await?;
     shared.commit(2049);
     proxy
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let provider = OwnedRead(raw_open(&table, &proxy, "out", capability::SNAPSHOT)?);
     let transfer = provider.transfer()?;
@@ -815,9 +819,11 @@ async fn transfer_owns_one_observation_and_cannot_cross_activation() -> anyhow::
     let held = provider.transfer()?;
     raw_request(&held.0, transfer_operation::START, &[])?.await?;
     raw_request(&held.0, transfer_operation::NEXT, &[])?.await?;
-    proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
     proxy
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
+    proxy
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     assert_eq!(
         raw_request(&held.0, transfer_operation::NEXT, &[])
@@ -835,7 +841,9 @@ async fn transfer_owns_one_observation_and_cannot_cross_activation() -> anyhow::
         4098
     );
     drop(held);
-    proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    proxy
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     Ok(())
 }
 
@@ -849,7 +857,7 @@ async fn transfer_release_cancels_unpolled_work_and_returns_capacity() -> anyhow
     let fixture = fixture(Kind::Both)?;
     let (mut proxy, shared) = fixture.create("paged-release").await?;
     proxy
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let provider = OwnedRead(raw_open(&table, &proxy, "out", capability::SNAPSHOT)?);
     let mut held = Vec::new();
@@ -887,7 +895,9 @@ async fn transfer_release_cancels_unpolled_work_and_returns_capacity() -> anyhow
         held.push(provider.transfer()?);
     }
     held.clear();
-    proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    proxy
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     Ok(())
 }
 
@@ -901,7 +911,7 @@ async fn stop_releases_an_abandoned_transfer_without_any_follow_lease() -> anyho
     let fixture = fixture(Kind::Both)?;
     let (mut proxy, shared) = fixture.create("stopped-transfer").await?;
     proxy
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     shared.block(true);
     let provider = OwnedRead(raw_open(&table, &proxy, "out", capability::SNAPSHOT)?);
@@ -913,7 +923,9 @@ async fn stop_releases_an_abandoned_transfer_without_any_follow_lease() -> anyho
             .is_err()
     );
     assert_eq!(shared.active(), 1);
-    proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    proxy
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     assert_eq!(
         shared.active(),
         0,
@@ -999,7 +1011,7 @@ async fn reads_are_independent_of_pending_data_work_and_retire_with_the_proxy() 
     let (mut proxy, shared) = fixture.create("pending").await?;
     shared.commit(2);
     proxy
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let readers = proxy.output_readers();
     let snapshot = snapshots(&readers);
@@ -1048,7 +1060,7 @@ async fn typed_errors_are_preserved_and_never_become_empty_results() -> anyhow::
     let fixture = fixture(Kind::Both)?;
     let (mut proxy, shared) = fixture.create("errors").await?;
     proxy
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let readers = proxy.output_readers();
     let (snapshot, replay) = (snapshots(&readers), replays(&readers));
@@ -1123,7 +1135,9 @@ async fn typed_errors_are_preserved_and_never_become_empty_results() -> anyhow::
     ));
     shared.mode(Mode::Ready);
     assert_eq!(snapshot.snapshot().await?.records().len(), 5);
-    proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    proxy
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     Ok(())
 }
 
@@ -1139,7 +1153,7 @@ async fn inactive_components_are_not_ready_and_stop_ends_in_flight_reads() -> an
         "a read before START must not answer"
     );
     proxy
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     assert_eq!(snapshot.snapshot().await?.records().len(), 1);
 
@@ -1150,7 +1164,9 @@ async fn inactive_components_are_not_ready_and_stop_ends_in_flight_reads() -> an
     });
     shared.entered.notified().await;
     assert_eq!(shared.active(), 1);
-    proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    proxy
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     assert!(matches!(read.await?, Err(OutputReadError::Retired)));
     assert_eq!(
         shared.active(),
@@ -1164,10 +1180,12 @@ async fn inactive_components_are_not_ready_and_stop_ends_in_flight_reads() -> an
     );
 
     proxy
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     assert_eq!(snapshot.snapshot().await?.records().len(), 1);
-    proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    proxy
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     Ok(())
 }
 
@@ -1177,7 +1195,7 @@ async fn cancelled_reads_release_their_slots_and_cancel_the_provider() -> anyhow
     let (mut proxy, shared) = fixture.create("cancelled").await?;
     shared.commit(1);
     proxy
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let readers = proxy.output_readers();
     let snapshot = snapshots(&readers);
@@ -1198,7 +1216,9 @@ async fn cancelled_reads_release_their_slots_and_cancel_the_provider() -> anyhow
         1,
         "cancelled reads leaked concurrency slots"
     );
-    proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    proxy
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     Ok(())
 }
 
@@ -1207,7 +1227,7 @@ async fn large_snapshots_and_replay_use_complete_bounded_transfers() -> anyhow::
     let fixture = fixture(Kind::Both)?;
     let (mut proxy, shared) = fixture.create("limits").await?;
     proxy
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let readers = proxy.output_readers();
 
@@ -1268,7 +1288,9 @@ async fn large_snapshots_and_replay_use_complete_bounded_transfers() -> anyhow::
         abi::output_reads::MAX_REPLAY_ENVELOPES
     );
     assert_eq!(replay.replay_after(&within).await?.envelopes().len(), 1);
-    proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    proxy
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     Ok(())
 }
 
@@ -1278,16 +1300,18 @@ async fn a_replaced_component_never_serves_its_successor_or_predecessor() -> any
     let (mut first, first_state) = fixture.create("replaced").await?;
     first_state.commit(1);
     first
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let old = snapshots(&first.output_readers());
-    first.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    first
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     drop(first);
 
     let (mut second, second_state) = fixture.create("replaced-again").await?;
     second_state.commit(2);
     second
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let new = snapshots(&second.output_readers());
     assert!(matches!(
@@ -1297,7 +1321,9 @@ async fn a_replaced_component_never_serves_its_successor_or_predecessor() -> any
     let snapshot = new.snapshot().await?;
     assert_eq!(snapshot.records().len(), 2);
     assert_eq!(snapshot.cursor().producer(), &second_state.identity);
-    second.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    second
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     Ok(())
 }
 
@@ -1318,7 +1344,7 @@ async fn follow_delivers_a_coherent_snapshot_then_the_live_tail_in_order() -> an
     let (mut proxy, shared) = fixture.create("follow").await?;
     shared.commit(2);
     proxy
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let readers = proxy.output_readers();
     let follow = follow_provider(&readers)
@@ -1342,7 +1368,9 @@ async fn follow_delivers_a_coherent_snapshot_then_the_live_tail_in_order() -> an
     shared.publish_to(5);
     assert_eq!(logical(&tail.next().await?), 5);
     drop(tail);
-    proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    proxy
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     Ok(())
 }
 
@@ -1351,7 +1379,7 @@ async fn follow_lag_expiry_and_capacity_are_distinct_typed_errors() -> anyhow::R
     let fixture = fixture(Kind::Follow)?;
     let (mut proxy, shared) = fixture.create("follow-errors").await?;
     proxy
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let readers = proxy.output_readers();
     let provider = follow_provider(&readers);
@@ -1442,7 +1470,9 @@ async fn follow_lag_expiry_and_capacity_are_distinct_typed_errors() -> anyhow::R
         held.push(provider.snapshot_and_follow(open_limits()).await?);
     }
     held.clear();
-    proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    proxy
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     Ok(())
 }
 
@@ -1451,7 +1481,7 @@ async fn stop_releases_leases_and_a_restart_never_revives_them() -> anyhow::Resu
     let fixture = fixture(Kind::Follow)?;
     let (mut proxy, shared) = fixture.create("follow-lifecycle").await?;
     proxy
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let readers = proxy.output_readers();
     let provider = follow_provider(&readers);
@@ -1467,22 +1497,26 @@ async fn stop_releases_leases_and_a_restart_never_revives_them() -> anyhow::Resu
     });
     tokio::time::sleep(Duration::from_millis(30)).await;
     assert!(!pending.is_finished());
-    proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    proxy
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     assert!(matches!(pending.await?, Err(OutputReadError::Retired)));
 
     proxy
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let (_, mut old) = provider
         .snapshot_and_follow(open_limits())
         .await?
         .into_parts();
-    proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    proxy
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     // The host still holds the lease handle, but stop already released the
     // provider's retention, and a restart does not revive it.
     assert!(matches!(old.next().await, Err(OutputReadError::Retired)));
     proxy
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     assert!(matches!(old.next().await, Err(OutputReadError::Retired)));
     let mut held = Vec::new();
@@ -1496,7 +1530,9 @@ async fn stop_releases_leases_and_a_restart_never_revives_them() -> anyhow::Resu
     assert_eq!(logical(&current.next().await?), 1);
     assert_eq!(logical(&current.next().await?), 2);
     drop((old, held, current));
-    proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    proxy
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     drop(readers);
     drop(proxy);
     // The provider handle stays valid after release, but fails closed.
@@ -1519,7 +1555,7 @@ async fn a_pending_follow_does_not_block_other_output_reads() -> anyhow::Result<
     let (mut proxy, shared) = fixture.create("follow-independent").await?;
     shared.commit(1);
     proxy
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let readers = proxy.output_readers();
     let (_, tail) = follow_provider(&readers)
@@ -1544,7 +1580,9 @@ async fn a_pending_follow_does_not_block_other_output_reads() -> anyhow::Result<
     .expect("point reads or another open waited behind a pending follow")?;
     shared.publish_to(2);
     assert_eq!(pending.await??, 2);
-    proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    proxy
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     Ok(())
 }
 
@@ -1659,7 +1697,7 @@ async fn raw_lease_retains_an_unacknowledged_item_until_it_is_observed() -> anyh
         Some(abi::output_reads::status::NOT_ACTIVE)
     );
     proxy
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     assert_eq!(
         begin(&[1, 2, 3]).err().map(|e| e.code),
@@ -1700,7 +1738,9 @@ async fn raw_lease_retains_an_unacknowledged_item_until_it_is_observed() -> anyh
         ((*lease.vtable).release.unwrap())(lease.state);
         ((*provider.vtable).release.unwrap())(provider.state);
     }
-    proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    proxy
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     Ok(())
 }
 
@@ -1812,7 +1852,7 @@ async fn releasing_a_lease_drops_a_running_next_while_its_operation_is_retained(
     let fixture = fixture(Kind::Follow)?;
     let (mut proxy, _shared) = fixture.create("release-next").await?;
     proxy
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let provider = raw_follow_provider(&table, &proxy)?;
 
@@ -1855,7 +1895,9 @@ async fn releasing_a_lease_drops_a_running_next_while_its_operation_is_retained(
         raw_release(lease);
     }
     unsafe { ((*provider.vtable).release.unwrap())(provider.state) };
-    proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    proxy
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     Ok(())
 }
 
@@ -1866,7 +1908,7 @@ async fn releasing_a_lease_cancels_its_pending_open_while_its_operation_is_retai
     let fixture = fixture(Kind::Follow)?;
     let (mut proxy, shared) = fixture.create("release-open").await?;
     proxy
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let provider = raw_follow_provider(&table, &proxy)?;
 
@@ -1900,7 +1942,9 @@ async fn releasing_a_lease_cancels_its_pending_open_while_its_operation_is_retai
             .await
             .is_err()
     );
-    proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    proxy
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     let error = tokio::time::timeout(Duration::from_secs(5), waiting)
         .await
         .expect("a stopped lease's operation must end promptly")

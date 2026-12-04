@@ -447,15 +447,17 @@ async fn bootstrap_non_ready_query_reset_reprepares_static_and_dynamic() -> anyh
             )?;
             let mut query = volatile_query(owner.clone(), bootstrap, "autoReset")?;
             query
-                .initialize(&crate::plugins::test_hooks::initialize_ctx())
+                .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
                 .await?;
             query
-                .start(&crate::plugins::test_hooks::start_ctx())
+                .start(&drasi_lib::test_support::lifecycle_contexts::start())
                 .await?;
             assert_eq!(query_rows(&query).await?.len(), 2);
             assert!(owner.snapshot().bootstrap_complete);
             assert!(!owner.snapshot().persistent);
-            query.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+            query
+                .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+                .await?;
         }
     }
     Ok(())
@@ -532,13 +534,15 @@ async fn bootstrap_progress_requires_actual_owner_and_stable_reader() -> anyhow:
         Err(error) => error,
         Ok(mut query) => {
             query
-                .initialize(&crate::plugins::test_hooks::initialize_ctx())
+                .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
                 .await?;
             let error = query
-                .start(&crate::plugins::test_hooks::start_ctx())
+                .start(&drasi_lib::test_support::lifecycle_contexts::start())
                 .await
                 .unwrap_err();
-            query.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+            query
+                .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+                .await?;
             error
         }
     };
@@ -605,7 +609,7 @@ async fn persisted_query(
     )?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(bootstrap)))?;
     query
-        .initialize(&crate::plugins::test_hooks::initialize_ctx())
+        .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
     Ok(query)
 }
@@ -627,7 +631,7 @@ async fn bootstrap_real_library_commits_snapshot_and_recovers_without_resnapshot
         )?;
         let mut query = persisted_query(directory.path(), owner.clone(), bootstrap).await?;
         query
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         let rows = query_rows(&query).await?;
         assert_eq!(
@@ -650,7 +654,9 @@ async fn bootstrap_real_library_commits_snapshot_and_recovers_without_resnapshot
                 .sequence,
             u64::MAX
         );
-        query.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+        query
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+            .await?;
     }
     Ok(())
 }
@@ -672,7 +678,7 @@ async fn bootstrap_real_library_preserves_initialization_intent_after_cancelled_
         let mut query = persisted_query(directory.path(), owner.clone(), bootstrap.clone()).await?;
         if mode == "pending" {
             {
-                let start_context = crate::plugins::test_hooks::start_ctx();
+                let start_context = drasi_lib::test_support::lifecycle_contexts::start();
                 let start = query.start(&start_context);
                 tokio::pin!(start);
                 tokio::select! {
@@ -685,11 +691,13 @@ async fn bootstrap_real_library_preserves_initialization_intent_after_cancelled_
             assert!(!owner.snapshot().bootstrap_complete);
         } else {
             query
-                .start(&crate::plugins::test_hooks::start_ctx())
+                .start(&drasi_lib::test_support::lifecycle_contexts::start())
                 .await?;
             assert_eq!(query_rows(&query).await?.len(), 3);
         }
-        query.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+        query
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+            .await?;
     }
     Ok(())
 }

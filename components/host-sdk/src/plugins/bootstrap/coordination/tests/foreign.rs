@@ -472,11 +472,13 @@ async fn bootstrap_coordination_absent_and_opted_out_factories_preserve_uncoordi
             ComponentId::try_new("1c154521-8577-54dc-863e-d6d044881ba2")?,
             json!({}),
         )?;
-        live.initialize(&crate::plugins::test_hooks::initialize_ctx())
+        live.initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
-        live.start(&crate::plugins::test_hooks::start_ctx()).await?;
+        live.start(&drasi_lib::test_support::lifecycle_contexts::start())
+            .await?;
         assert!(live.next().await?.is_none());
-        live.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+        live.stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+            .await?;
     }
     // Merely advertising the extension cannot grant coordination without its
     // required source progress service.

@@ -54,7 +54,7 @@ async fn initialized_component(
     mut component: PluginComponentProxy,
 ) -> anyhow::Result<PluginComponentProxy> {
     component
-        .initialize(&crate::plugins::test_hooks::initialize_ctx())
+        .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
     Ok(component)
 }
@@ -607,14 +607,16 @@ async fn statically_linked_components_retain_their_definition_after_registration
     .await?;
     drop(factory);
     source
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     for sequence in [1, 2] {
         let output = source.next().await?.expect("configured source output");
         assert_eq!(output.envelope.system().sequence(), sequence);
     }
     assert!(source.next().await?.is_none());
-    source.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    source
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
     Ok(())
 }
 
@@ -667,12 +669,12 @@ async fn start_data_and_configuration_panics_require_a_new_instance() {
         .unwrap();
         let error = if mode == "panic_start" {
             source
-                .start(&crate::plugins::test_hooks::start_ctx())
+                .start(&drasi_lib::test_support::lifecycle_contexts::start())
                 .await
                 .unwrap_err()
         } else {
             source
-                .start(&crate::plugins::test_hooks::start_ctx())
+                .start(&drasi_lib::test_support::lifecycle_contexts::start())
                 .await
                 .unwrap();
             if mode == "panic_next" {
@@ -689,13 +691,13 @@ async fn start_data_and_configuration_panics_require_a_new_instance() {
         );
         for _ in 0..2 {
             source
-                .stop(&crate::plugins::test_hooks::stop_ctx())
+                .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
                 .await
                 .unwrap();
             assert_eq!(
                 panic_code(
                     &source
-                        .start(&crate::plugins::test_hooks::start_ctx())
+                        .start(&drasi_lib::test_support::lifecycle_contexts::start())
                         .await
                         .unwrap_err()
                 ),
@@ -721,12 +723,12 @@ async fn start_data_and_configuration_panics_require_a_new_instance() {
         .await
         .unwrap();
         replacement
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await
             .unwrap();
         assert!(replacement.next().await.unwrap().is_some());
         replacement
-            .stop(&crate::plugins::test_hooks::stop_ctx())
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
             .await
             .unwrap();
     }
@@ -749,7 +751,7 @@ async fn a_rereading_plugin_source_tells_its_relay_whether_a_position_is_retaine
     .unwrap();
     source.bind_bootstrap(BootstrapPorts::default());
     source
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .unwrap();
     let relay = source.bootstrap_relay().expect("a source's relay");
@@ -781,7 +783,7 @@ async fn a_rereading_plugin_source_tells_its_relay_whether_a_position_is_retaine
     .unwrap();
     plain.bind_bootstrap(BootstrapPorts::default());
     plain
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .unwrap();
     let relay = plain.bootstrap_relay().expect("a source's relay");
@@ -811,7 +813,7 @@ async fn control_panic_wakes_pending_data_and_cannot_be_cleared_by_stop() {
     .await
     .unwrap();
     source
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .unwrap();
     source.next().await.unwrap().unwrap();
@@ -844,13 +846,13 @@ async fn control_panic_wakes_pending_data_and_cannot_be_cleared_by_stop() {
         .unwrap_err();
     assert_eq!(panic_code(&error), abi::status::PANICKED);
     source
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await
         .unwrap();
     assert_eq!(
         panic_code(
             &source
-                .start(&crate::plugins::test_hooks::start_ctx())
+                .start(&drasi_lib::test_support::lifecycle_contexts::start())
                 .await
                 .unwrap_err()
         ),
@@ -899,15 +901,15 @@ async fn real_c_interfaces_preserve_envelopes_configuration_and_service_lifecycl
         "data before successful start is not accepted"
     );
     source
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .unwrap();
     transformer
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .unwrap();
     reaction
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .unwrap();
     for sequence in 1..=2 {
@@ -940,15 +942,15 @@ async fn real_c_interfaces_preserve_envelopes_configuration_and_service_lifecycl
     assert_eq!(source.configuration().unwrap()["seen"], 2);
     assert_eq!(reaction.configuration().unwrap()["seen"], 2);
     source
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await
         .unwrap();
     transformer
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await
         .unwrap();
     reaction
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await
         .unwrap();
     let mut service = initialized_component(
@@ -962,21 +964,21 @@ async fn real_c_interfaces_preserve_envelopes_configuration_and_service_lifecycl
     .await
     .unwrap();
     service
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .unwrap();
     service.run().await.unwrap();
     service
-        .pause(&crate::plugins::test_hooks::pause_ctx())
+        .pause(&drasi_lib::test_support::lifecycle_contexts::pause())
         .await
         .unwrap();
     service
-        .resume(&crate::plugins::test_hooks::resume_ctx())
+        .resume(&drasi_lib::test_support::lifecycle_contexts::resume())
         .await
         .unwrap();
     assert_eq!(service.configuration().unwrap()["seen"], 1);
     service
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await
         .unwrap();
 }
@@ -1008,7 +1010,7 @@ async fn failures_cancellation_and_schema_validation_are_not_success() {
     .await
     .unwrap();
     assert!(failing
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .is_err());
     assert!(failing.next().await.is_err());
@@ -1023,7 +1025,7 @@ async fn failures_cancellation_and_schema_validation_are_not_success() {
     .await
     .unwrap();
     blocked
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .unwrap();
     assert!(
@@ -1033,7 +1035,7 @@ async fn failures_cancellation_and_schema_validation_are_not_success() {
     );
     assert_eq!(blocked.configuration().unwrap()["seen"], 0);
     blocked
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await
         .unwrap();
     let original = envelope(
@@ -1083,7 +1085,7 @@ async fn failures_cancellation_and_schema_validation_are_not_success() {
     .await
     .unwrap();
     transformer
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .unwrap();
     assert!(transformer
@@ -1095,7 +1097,7 @@ async fn failures_cancellation_and_schema_validation_are_not_success() {
         .await
         .is_err());
     transformer
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await
         .unwrap();
 }
@@ -1114,7 +1116,7 @@ async fn deferred_operation_owns_input_after_the_begin_call_returns() {
     .await
     .unwrap();
     reaction
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await
         .unwrap();
     let input = InputEnvelope {
@@ -1136,7 +1138,7 @@ async fn deferred_operation_owns_input_after_the_begin_call_returns() {
     assert!(operation.await.unwrap().is_empty());
     assert_eq!(reaction.configuration().unwrap()["seen"], 1);
     reaction
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await
         .unwrap();
 }

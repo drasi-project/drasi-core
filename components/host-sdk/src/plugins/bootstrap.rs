@@ -762,10 +762,9 @@ impl SubscriberBootstrapProvider for PluginBootstrapProxy {
     async fn complete_snapshot(&self) -> anyhow::Result<Vec<BootstrapWatermark>> {
         let (completed, mut guard) = self.inner.call::<wire::Completed>(COMPLETE, None).await?;
         if let Err(error) = wire::validate_watermarks(&completed.watermarks).and_then(|_| {
-            completed
-                .state
-                .as_ref()
-                .map_or(Ok(()), |state| drasi_contracts::validate_bootstrap_state(state))
+            completed.state.as_ref().map_or(Ok(()), |state| {
+                drasi_contracts::validate_bootstrap_state(state)
+            })
         }) {
             self.inner.cancel();
             return Err(error);

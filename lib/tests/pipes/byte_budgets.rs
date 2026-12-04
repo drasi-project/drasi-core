@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use crate::support as fixture_support;
-use fixture_support::lifecycle_contexts;
+use drasi_lib::test_support::lifecycle_contexts;
 use fixture_support::FixtureGraphBuilderExt as _;
 
 use crate::support::graph_fixtures as graph_support;

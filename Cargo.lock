@@ -1806,6 +1806,7 @@ dependencies = [
  "drasi-functions-cypher",
  "drasi-host-sdk",
  "drasi-index-rocksdb",
+ "drasi-lib",
  "drasi-middleware",
  "drasi-query-ast",
  "drasi-query-common",

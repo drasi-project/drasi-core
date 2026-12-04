@@ -98,6 +98,8 @@ tempfile = "3.8"
 
 
 [dev-dependencies]
+# Tests share the `test-support` helpers, as workspace test builds already do.
+drasi-lib = { path = ".", features = ["test-support"] }
 drasi-functions-cypher.workspace = true
 drasi-contracts = { workspace = true, features = ["test-support"] }
 # Testing utilities

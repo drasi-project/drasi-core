@@ -234,7 +234,7 @@ mod position_policy_tests {
                 let mut proxy =
                     factory.create_component(id, serde_json::json!({"mode": "positions"}))?;
                 proxy
-                    .initialize(&crate::plugins::test_hooks::initialize_ctx())
+                    .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
                     .await?;
                 let policy = proxy
                     .bindings
@@ -258,7 +258,7 @@ mod position_policy_tests {
                     ComponentRecovery::default().with_consumer_positions(policy.clone())
                 );
                 proxy
-                    .start(&crate::plugins::test_hooks::start_ctx())
+                    .start(&drasi_lib::test_support::lifecycle_contexts::start())
                     .await?;
                 let input = InputEnvelope {
                     execution_context: Default::default(),
@@ -296,7 +296,9 @@ mod position_policy_tests {
                     .is_err());
                 assert!(poll!(pending.as_mut()).is_pending());
                 drop(pending);
-                proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+                proxy
+                    .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+                    .await?;
                 drop(proxy);
                 // This is an immutable retained comparator, not a live reader;
                 // the graph owns installation/revocation of its input policy.
@@ -319,7 +321,7 @@ mod position_policy_tests {
         let mut proxy =
             plugin.factories()[0].create_component(id, serde_json::json!({"mode":"positions"}))?;
         proxy
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         let policy = proxy
             .bindings
@@ -330,7 +332,7 @@ mod position_policy_tests {
             .clone()
             .unwrap();
         proxy
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         let mut pending = Box::pin(proxy.next());
         assert!(poll!(pending.as_mut()).is_pending());
@@ -345,7 +347,9 @@ mod position_policy_tests {
             .unwrap_err()
             .downcast_ref::<ComponentPanic>()
             .is_some());
-        proxy.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+        proxy
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+            .await?;
         Ok(())
     }
 }

@@ -66,6 +66,8 @@ notify-debouncer-mini = { version = "0.7", optional = true }
 workspace = true
 
 [dev-dependencies]
+# Tests drive components with the shared lifecycle contexts.
+drasi-lib = { workspace = true, features = ["test-support"] }
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
 shared-tests = { path = "../../shared-tests" }
 uuid = "=1.29.0"

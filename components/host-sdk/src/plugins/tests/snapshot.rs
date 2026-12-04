@@ -240,10 +240,10 @@ async fn snapshot_replacement_is_registered_per_input_and_reaches_the_handler() 
         json!({}),
     )?;
     reaction
-        .initialize(&crate::plugins::test_hooks::initialize_ctx())
+        .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
         .await?;
     reaction
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     let (a, b) = (PortId::try_new("a")?, PortId::try_new("b")?);
     assert!(reaction.snapshot_consumer(&b).is_none());
@@ -274,7 +274,7 @@ async fn snapshot_replacement_is_registered_per_input_and_reaches_the_handler() 
     assert_eq!(state["snapshots"], 1);
     assert_eq!(state["handled"], 1);
     reaction
-        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
         .await?;
     Ok(())
 }

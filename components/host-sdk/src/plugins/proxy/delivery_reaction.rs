@@ -827,7 +827,7 @@ mod tests {
         )
         .await?;
         delivery_reaction
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         let input = batch()?;
         let identity = delivery_reaction
@@ -922,7 +922,7 @@ mod tests {
         DeliveryHandler::handle(&mut second, local.item(0)?).await?;
         second.finish()?;
         delivery_reaction
-            .stop(&crate::plugins::test_hooks::stop_ctx())
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
             .await?;
         Ok(())
     }
@@ -943,7 +943,7 @@ mod tests {
         )
         .await?;
         delivery_reaction
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         let input = batch()?;
         let identity = delivery_reaction
@@ -991,10 +991,10 @@ mod tests {
         .await
         .is_err());
         delivery_reaction
-            .stop(&crate::plugins::test_hooks::stop_ctx())
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
             .await?;
         delivery_reaction
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         let mut replacement = Batch::begin(
             remote,
@@ -1007,7 +1007,7 @@ mod tests {
         assert!(replacement.generation > batch.generation);
         replacement.finish()?;
         delivery_reaction
-            .stop(&crate::plugins::test_hooks::stop_ctx())
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
             .await?;
         Ok(())
     }

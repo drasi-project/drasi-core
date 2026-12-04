@@ -137,7 +137,7 @@ async fn delivery_reaction_completion_crash_worker() -> anyhow::Result<()> {
     )
     .await?;
     delivery_reaction
-        .start(&crate::plugins::test_hooks::start_ctx())
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
     boundary.remaining.store(2, Ordering::Release);
     let operation = delivery_reaction.handle(batch()?);
@@ -214,7 +214,7 @@ async fn delivery_reaction_completion_recovers_after_process_exit() -> anyhow::R
             )
             .await?;
             delivery_reaction
-                .start(&crate::plugins::test_hooks::start_ctx())
+                .start(&drasi_lib::test_support::lifecycle_contexts::start())
                 .await?;
             assert_eq!(
                 delivery_reaction.progress().await?[0].completed_operations,
@@ -224,7 +224,7 @@ async fn delivery_reaction_completion_recovers_after_process_exit() -> anyhow::R
             assert_eq!(delivery_reaction.progress().await?[0].handled_sequence, 1);
             delivery_reaction.handle(batch()?).await?;
             delivery_reaction
-                .stop(&crate::plugins::test_hooks::stop_ctx())
+                .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
                 .await?;
             if mode == sdk::DeliveryReactionMode::Transactional {
                 assert_eq!(
@@ -278,7 +278,7 @@ async fn delivery_reaction_real_library_recovers_uncertain_completion_without_lo
                 )
                 .await?;
                 delivery_reaction
-                    .start(&crate::plugins::test_hooks::start_ctx())
+                    .start(&drasi_lib::test_support::lifecycle_contexts::start())
                     .await?;
                 // After startup, admission commits first, then operation completion.
                 boundary.remaining.store(2, Ordering::Release);
@@ -304,7 +304,7 @@ async fn delivery_reaction_real_library_recovers_uncertain_completion_without_lo
                     delivery_reaction.handle(batch()?).await?;
                     assert_eq!(delivery_reaction.progress().await?[0].handled_sequence, 1);
                     delivery_reaction
-                        .stop(&crate::plugins::test_hooks::stop_ctx())
+                        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
                         .await?;
                     if mode == sdk::DeliveryReactionMode::Transactional {
                         assert_eq!(count(inner.as_ref()).await?, Some(ElementValue::Integer(3)));
@@ -317,7 +317,7 @@ async fn delivery_reaction_real_library_recovers_uncertain_completion_without_lo
                 // only a restart cleans it up.
                 assert!(delivery_reaction.handle(batch()?).await.is_err());
                 delivery_reaction
-                    .stop(&crate::plugins::test_hooks::stop_ctx())
+                    .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
                     .await?;
                 if mode == sdk::DeliveryReactionMode::Transactional {
                     assert_eq!(
@@ -337,7 +337,7 @@ async fn delivery_reaction_real_library_recovers_uncertain_completion_without_lo
                 )
                 .await?;
                 delivery_reaction
-                    .start(&crate::plugins::test_hooks::start_ctx())
+                    .start(&drasi_lib::test_support::lifecycle_contexts::start())
                     .await?;
                 assert_eq!(
                     delivery_reaction.progress().await?[0].completed_operations,
@@ -346,7 +346,7 @@ async fn delivery_reaction_real_library_recovers_uncertain_completion_without_lo
                 delivery_reaction.handle(batch()?).await?;
                 assert_eq!(delivery_reaction.progress().await?[0].handled_sequence, 1);
                 delivery_reaction
-                    .stop(&crate::plugins::test_hooks::stop_ctx())
+                    .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
                     .await?;
                 if mode == sdk::DeliveryReactionMode::Transactional {
                     assert_eq!(count(inner.as_ref()).await?, Some(ElementValue::Integer(3)));

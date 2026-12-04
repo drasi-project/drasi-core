@@ -311,14 +311,14 @@ async fn standalone_transaction_capable_factories_keep_volatile_handling_separat
             Vec::new(),
         )?;
         component
-            .initialize(&crate::plugins::test_hooks::initialize_ctx())
+            .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
             .await?;
         assert_eq!(
             component.recovery_contract(),
             ComponentRecovery::default().with_volatile_input_progress(owner.clone()),
         );
         component
-            .start(&crate::plugins::test_hooks::start_ctx())
+            .start(&drasi_lib::test_support::lifecycle_contexts::start())
             .await?;
         let output = component
             .transform(InputEnvelope {
@@ -335,7 +335,7 @@ async fn standalone_transaction_capable_factories_keep_volatile_handling_separat
         assert_eq!(output.len(), 1);
         component.delivery_completed(&output).await?;
         component
-            .stop(&crate::plugins::test_hooks::stop_ctx())
+            .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
             .await?;
         assert!(!owner.snapshot().ready && owner.snapshot().checkpoints.is_empty());
         assert!(
@@ -450,11 +450,11 @@ mod graph_inputs {
                     Vec::new(),
                 )?;
             reaction
-                .initialize(&crate::plugins::test_hooks::initialize_ctx())
+                .initialize(&drasi_lib::test_support::lifecycle_contexts::initialize())
                 .await?;
             assert!(reaction.recovery_contract().replay_retention().is_none());
             reaction
-                .start(&crate::plugins::test_hooks::start_ctx())
+                .start(&drasi_lib::test_support::lifecycle_contexts::start())
                 .await?;
             reaction
                 .handle(InputEnvelope {
@@ -464,14 +464,14 @@ mod graph_inputs {
                 })
                 .await?;
             reaction
-                .stop(&crate::plugins::test_hooks::stop_ctx())
+                .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
                 .await?;
             assert_eq!(
                 sdk::__host::progress::encode_snapshot(&owner.snapshot())?,
                 before
             );
             reaction
-                .start(&crate::plugins::test_hooks::start_ctx())
+                .start(&drasi_lib::test_support::lifecycle_contexts::start())
                 .await?;
             reaction
                 .inner
@@ -486,7 +486,7 @@ mod graph_inputs {
                 )
                 .await?;
             reaction
-                .stop(&crate::plugins::test_hooks::stop_ctx())
+                .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
                 .await?;
         }
         Ok(())
