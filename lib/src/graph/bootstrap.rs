@@ -151,8 +151,16 @@ pub fn served_source<'a>(
     Some((producer.component.clone(), stream))
 }
 
-const REQUEST_RETRIES: usize = 200;
-const REQUEST_RETRY_DELAY: Duration = Duration::from_millis(10);
+/// Pacing of bootstrap requests refused by a full control queue: the queue
+/// drains within milliseconds, so retries start at 10 ms, stay short and
+/// give up after two seconds.
+const REQUEST_RETRY: drasi_contracts::runtime::reconnect::BackoffPolicy =
+    drasi_contracts::runtime::reconnect::BackoffPolicy {
+        initial: Duration::from_millis(10),
+        max: Duration::from_millis(100),
+        budget: Duration::from_secs(2),
+        max_attempts: None,
+    };
 const STOP_GRACE: Duration = Duration::from_secs(5);
 const DEFAULT_SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(30);
 

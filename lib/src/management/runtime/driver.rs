@@ -5,6 +5,10 @@
 
 use super::*;
 
+/// Ceilings of the retry delay while a dropped instance's cleanup keeps failing.
+const CLEANUP_RETRY_INITIAL: std::time::Duration = std::time::Duration::from_secs(1);
+const CLEANUP_RETRY_MAX: std::time::Duration = std::time::Duration::from_secs(30);
+
 pub(super) struct Driver {
     pub(super) instance_id: String,
     pub(super) graph: Arc<InstanceGraph>,
@@ -897,20 +901,26 @@ impl Driver {
                 }
             }
         }
-        let mut retry_delay = std::time::Duration::from_secs(1);
-        loop {
-            let stopped = self.graph.shutdown().await;
-            if stopped.is_ok() {
-                if let Err(error) = self.store.close().await {
-                    log::error!("Closing dropped configuration session failed; ownership retained, retry in {retry_delay:?}: {error}");
-                } else {
-                    break;
-                }
-            } else {
-                log::error!("Dropped managed instance retains store ownership until cleanup succeeds; retry in {retry_delay:?}: {stopped:?}");
+        // Unbounded: the store stays owned until cleanup succeeds.
+        for attempt in 0u32.. {
+            let retry_delay = drasi_contracts::runtime::reconnect::delay(
+                CLEANUP_RETRY_INITIAL,
+                CLEANUP_RETRY_MAX,
+                attempt,
+                None,
+            );
+            match self.graph.shutdown().await {
+                Ok(_) => match self.store.close().await {
+                    Ok(()) => break,
+                    Err(error) => log::error!(
+                        "Closing dropped configuration session failed; ownership retained, retry in {retry_delay:?}: {error:#}"
+                    ),
+                },
+                Err(error) => log::error!(
+                    "Dropped managed instance retains store ownership until cleanup succeeds; retry in {retry_delay:?}: {error:#}"
+                ),
             }
             tokio::time::sleep(retry_delay).await;
-            retry_delay = (retry_delay * 2).min(std::time::Duration::from_secs(30));
         }
     }
 }

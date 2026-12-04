@@ -35,9 +35,15 @@ pub struct ServerOptions {
     pub header_read_timeout: Duration,
 }
 
-/// Pause between accept attempts after an accept error, such as running out
-/// of file descriptors, so a persistent error cannot spin the loop.
-const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(50);
+/// Pacing of accept attempts after accept errors, such as running out of
+/// file descriptors, so a persistent error cannot spin the loop. Shared by the
+/// HTTP and gRPC listeners.
+pub(crate) fn accept_pacing() -> drasi_contracts::runtime::reconnect::Pacing {
+    drasi_contracts::runtime::reconnect::Pacing::new(
+        Duration::from_millis(50),
+        Duration::from_secs(1),
+    )
+}
 
 /// Serves `router` on `listener` until `shutdown` completes, then drains
 /// in-flight requests. Each request carries a [`PeerAddress`] extension.
@@ -64,6 +70,7 @@ pub async fn serve(
         .keep_alive_timeout(Duration::from_secs(20));
     let builder = Arc::new(builder);
     let mut tasks = JoinSet::new();
+    let mut pacing = accept_pacing();
     loop {
         let accepted = tokio::select! {
             biased;
@@ -73,10 +80,13 @@ pub async fn serve(
         // Reap finished connection tasks so the set stays bounded.
         while tasks.try_join_next().is_some() {}
         let (stream, peer) = match accepted {
-            Ok(accepted) => accepted,
+            Ok(accepted) => {
+                pacing.succeeded();
+                accepted
+            }
             Err(error) => {
                 log::warn!("HTTP accept failed: {error}");
-                tokio::time::sleep(ACCEPT_ERROR_BACKOFF).await;
+                tokio::time::sleep(pacing.failed()).await;
                 continue;
             }
         };

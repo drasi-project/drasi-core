@@ -155,6 +155,40 @@ pub fn delay(
     jitter(ceiling).max(requested.unwrap_or_default())
 }
 
+/// Pacing of an unbounded retry loop, such as a listener's accept loop after
+/// accept errors: each consecutive failure waits [`delay`] for its attempt,
+/// and a success starts again from `initial`.
+#[derive(Clone, Copy, Debug)]
+pub struct Pacing {
+    initial: Duration,
+    max: Duration,
+    failures: u32,
+}
+
+impl Pacing {
+    /// Returns pacing whose delay ceiling starts at `initial` and stops
+    /// doubling at `max`.
+    pub const fn new(initial: Duration, max: Duration) -> Self {
+        Self {
+            initial,
+            max,
+            failures: 0,
+        }
+    }
+
+    /// Records a failure and returns the delay before the next attempt.
+    pub fn failed(&mut self) -> Duration {
+        let delay = delay(self.initial, self.max, self.failures, None);
+        self.failures = self.failures.saturating_add(1);
+        delay
+    }
+
+    /// Records a success: the next failure waits from `initial` again.
+    pub fn succeeded(&mut self) {
+        self.failures = 0;
+    }
+}
+
 /// Returns a uniformly random duration in `[ceiling / 2, ceiling]` ("equal
 /// jitter"), so many components retrying against one recovering server
 /// spread out without ever retrying at once.
@@ -598,5 +632,16 @@ mod tests {
         .expect("reopened");
         assert_eq!(started.elapsed(), Duration::ZERO);
         assert_eq!(worker.statuses, [ReconnectStatus::Ready]);
+    }
+
+    #[test]
+    fn pacing_grows_with_consecutive_failures_and_restarts_after_a_success() {
+        let mut pacing = Pacing::new(Duration::from_millis(10), Duration::from_millis(40));
+        assert!(pacing.failed() <= Duration::from_millis(10));
+        assert!(pacing.failed() >= Duration::from_millis(10));
+        assert!(pacing.failed() >= Duration::from_millis(20));
+        assert!(pacing.failed() <= Duration::from_millis(40));
+        pacing.succeeded();
+        assert!(pacing.failed() <= Duration::from_millis(10));
     }
 }

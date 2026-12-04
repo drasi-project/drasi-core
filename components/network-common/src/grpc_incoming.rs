@@ -32,8 +32,6 @@ use tokio::{
 use tokio_rustls::TlsAcceptor;
 use tonic::transport::server::{Connected, TcpConnectInfo};
 
-const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(50);
-
 /// The HTTP/2 client connection preface (RFC 9113 section 3.4).
 const PREFACE_BYTES: usize = 24;
 
@@ -160,6 +158,7 @@ pub fn limited(
     async_stream::stream! {
         // Dropped with the stream, which aborts handshakes still in progress.
         let mut handshakes = JoinSet::new();
+        let mut pacing = crate::server::accept_pacing();
         loop {
             let event = tokio::select! {
                 accepted = listener.accept() => Event::Accepted(accepted),
@@ -169,6 +168,7 @@ pub fn limited(
             };
             match event {
                 Event::Accepted(Ok((stream, peer))) => {
+                    pacing.succeeded();
                     let Ok(permit) = slots.clone().try_acquire_owned() else {
                         log::debug!("gRPC connection limit reached; closing connection from {peer}");
                         drop(stream);
@@ -206,7 +206,7 @@ pub fn limited(
                 }
                 Event::Accepted(Err(error)) => {
                     log::warn!("gRPC accept failed: {error}");
-                    tokio::time::sleep(ACCEPT_ERROR_BACKOFF).await;
+                    tokio::time::sleep(pacing.failed()).await;
                 }
                 Event::Ready(Some(connection)) => yield Ok(connection),
                 Event::Ready(None) => {}

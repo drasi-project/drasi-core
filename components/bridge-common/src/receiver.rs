@@ -36,8 +36,14 @@ const PRODUCER_NAMESPACE: &str = "54b3e259-f67c-55e3-987d-8aa1b1fd5921";
 /// Control connections served at once: the sender's and one observer's.
 const CONTROL_CONNECTION_SLOTS: usize = 2;
 
-/// The pause after a failed accept before listening again.
-const ACCEPT_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(10);
+/// Pacing of accepts after a failed accept: from 10 ms, doubling to 1 s while
+/// accepts keep failing.
+fn accept_pacing() -> drasi_contracts::runtime::reconnect::Pacing {
+    drasi_contracts::runtime::reconnect::Pacing::new(
+        std::time::Duration::from_millis(10),
+        std::time::Duration::from_secs(1),
+    )
+}
 
 /// How long a receiver holds a drain wait, as a share of the link timeout:
 /// half, so its answer reaches the observer within the observer's request
@@ -947,6 +953,7 @@ impl Receiver {
 
     pub async fn listen_control(self: Arc<Self>, mut listener: Listener) -> Result<()> {
         let mut connections = FuturesUnordered::new();
+        let mut pacing = accept_pacing();
         loop {
             tokio::select! {
                 biased;
@@ -954,8 +961,11 @@ impl Receiver {
                 Some(_) = connections.next(), if !connections.is_empty() => {}
                 connection = listener.accept(), if connections.len() < CONTROL_CONNECTION_SLOTS => {
                     match connection {
-                        Ok((connection, local)) => connections.push(self.clone().control_connection(connection, local)),
-                        Err(_) => tokio::time::sleep(ACCEPT_RETRY_DELAY).await,
+                        Ok((connection, local)) => {
+                            pacing.succeeded();
+                            connections.push(self.clone().control_connection(connection, local));
+                        }
+                        Err(_) => tokio::time::sleep(pacing.failed()).await,
                     }
                 }
             }
@@ -963,6 +973,7 @@ impl Receiver {
     }
 
     pub async fn listen_data(self: Arc<Self>, mut listener: Listener) -> Result<()> {
+        let mut pacing = accept_pacing();
         loop {
             let connection = tokio::select! {
                 biased;
@@ -971,9 +982,10 @@ impl Receiver {
             };
             // The receiver's own observing identity never sends data.
             let Ok((connection, false)) = connection else {
-                tokio::time::sleep(ACCEPT_RETRY_DELAY).await;
+                tokio::time::sleep(pacing.failed()).await;
                 continue;
             };
+            pacing.succeeded();
             tokio::select! {
                 biased;
                 _ = self.cancel.cancelled() => return Ok(()),

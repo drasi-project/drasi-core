@@ -102,6 +102,10 @@ fn validate_owner(rows: &Rows, id: u32, marker: &str) -> Result<bool> {
 
 /// The pause between cleanup attempts against a server that did not answer.
 const CLEANUP_BACKOFF: Duration = Duration::from_millis(100);
+/// The largest pause between cleanup attempts; the pause doubles (with
+/// jitter, `drasi_contracts::runtime::reconnect`) per failed attempt and
+/// starts again from [`CLEANUP_BACKOFF`] when a stop asks for a new attempt.
+const CLEANUP_BACKOFF_MAX: Duration = Duration::from_secs(5);
 
 /// How long a stop waits for session cleanup with I/O timeout `timeout`:
 /// for the operation in flight when the server stopped answering to time
@@ -144,9 +148,11 @@ impl SessionCleanup<'_> {
     /// logged and retried; once every session is retired, only a failure to
     /// close the final control connection is reported.
     async fn cleanup_retrying(&mut self, retry: Option<&Notify>) -> Result<()> {
+        let mut failures = 0u32;
         while !self.sessions.is_empty() {
             let Some(attempt) = unless_retried(retry, self.retire()).await else {
                 self.control.take();
+                failures = 0;
                 continue;
             };
             if let Err(error) = attempt {
@@ -156,7 +162,19 @@ impl SessionCleanup<'_> {
                         log::error!("MySQL cleanup control close failed: {error:#}");
                     }
                 }
-                unless_retried(retry, tokio::time::sleep(CLEANUP_BACKOFF)).await;
+                let pause = drasi_contracts::runtime::reconnect::delay(
+                    CLEANUP_BACKOFF,
+                    CLEANUP_BACKOFF_MAX,
+                    failures,
+                    None,
+                );
+                failures = failures.saturating_add(1);
+                if unless_retried(retry, tokio::time::sleep(pause))
+                    .await
+                    .is_none()
+                {
+                    failures = 0;
+                }
             }
         }
         match self.control.take() {

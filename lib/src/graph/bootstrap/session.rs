@@ -205,7 +205,7 @@ impl BootstrapSessionReader {
             catch_up_after: catch_up_after.map(Box::new),
         };
         request.validate()?;
-        let mut attempts = 0;
+        let mut backoff = super::REQUEST_RETRY.start();
         loop {
             anyhow::ensure!(
                 self.ports.is_current(&self.edge, binding),
@@ -216,10 +216,7 @@ impl BootstrapSessionReader {
                 ControlNotification::BootstrapRequest(request.clone()),
             ) {
                 Ok(()) => return Ok(()),
-                Err(ControlError::QueueFull { .. }) if attempts < REQUEST_RETRIES => {
-                    attempts += 1;
-                    tokio::time::sleep(REQUEST_RETRY_DELAY).await;
-                }
+                Err(ControlError::QueueFull { .. }) if backoff.wait().await => {}
                 Err(error) => {
                     return Err(anyhow::Error::new(error).context(format!(
                         "request bootstrap from {}",
