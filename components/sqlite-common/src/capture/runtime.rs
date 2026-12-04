@@ -9,13 +9,12 @@ use super::{
     SqliteConfig, SqliteConnectionOptions,
 };
 use anyhow::{Context, Result};
-#[cfg(feature = "rest")]
 use drasi_contracts::{
     component::lifecycle::{CancellationToken, StopMode},
     runtime::pause::PauseControl,
     runtime::workers::{
-        cancel_owned_worker, join_owned_worker_gracefully, own_component_blocking_worker,
-        own_component_worker, Shutdown, StopSignal, WorkerCleanupError, WorkerCompletion,
+        cancel_owned_worker, join_owned_worker_gracefully, own_component_blocking_worker, Shutdown,
+        StopSignal, WorkerCleanupError, WorkerCompletion,
     },
     ComponentId, OutputEnvelope, StreamId,
 };
@@ -331,16 +330,19 @@ impl SqliteRuntime {
                     rest_shutdown.requested().await;
                 });
             let serve = rest.serve;
-            let registered = own_component_worker(&mut self.rest_worker, async move {
-                let _ownership = ownership;
-                match serve {
-                    Some(serve) => serve(listener, router, shutdown).await,
-                    None => axum::serve(listener, router)
-                        .with_graceful_shutdown(shutdown)
-                        .await
-                        .map_err(Into::into),
-                }
-            });
+            let registered = drasi_contracts::runtime::workers::own_component_worker(
+                &mut self.rest_worker,
+                async move {
+                    let _ownership = ownership;
+                    match serve {
+                        Some(serve) => serve(listener, router, shutdown).await,
+                        None => axum::serve(listener, router)
+                            .with_graceful_shutdown(shutdown)
+                            .await
+                            .map_err(Into::into),
+                    }
+                },
+            );
             if let Err(error) = registered {
                 self.commands.write().await.take();
                 self.request_abort();
