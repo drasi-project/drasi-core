@@ -309,7 +309,7 @@ async fn plain_graph(
     let mut handled = Vec::new();
     for name in ["first", "second"] {
         let bootstrap = plugins.bootstrap.bootstrap_factories().iter().find(|factory| {
-            factory.metadata().implementation.name.as_ref() == "drasi.sqlite/snapshot"
+            factory.metadata().implementation.name.as_ref() == drasi_bootstrap_sqlite::SQLITE_SNAPSHOT
         }).context("SQLite file bootstrap")?.create_provider(
             id(name),
             json!({
@@ -456,7 +456,9 @@ async fn standalone_source_reads_pin_the_sqlite_view_without_a_subscriber() -> R
             .bootstrap
             .bootstrap_factories()
             .iter()
-            .find(|f| f.metadata().implementation.name.as_ref() == "drasi.sqlite/snapshot")
+            .find(|f| {
+                f.metadata().implementation.name.as_ref() == drasi_bootstrap_sqlite::SQLITE_SNAPSHOT
+            })
             .context("SQLite file snapshot factory")?
             .clone();
         let provider = Arc::new(plugins::PluginBootstrapNodeFactory::new(factory));

@@ -37,7 +37,7 @@ use std::{
 };
 
 const DEADLINE: Duration = Duration::from_secs(10);
-const NETWORK_OTEL_SOURCE: &str = "drasi.network/otel-source";
+use drasi_source_otel::NETWORK_OTEL_SOURCE;
 const PACKAGE: &str = "drasi-source-otel";
 const SOURCE_ID: &str = "2f6c7a52-8d2e-5b0b-9a51-3c1e0f4b7d19";
 const TOKEN: &str = "0123456789abcdef-token";

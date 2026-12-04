@@ -67,7 +67,10 @@ pub(super) fn plugins(dynamic: bool) -> Result<Plugins> {
             .iter()
             .map(|factory| factory.metadata().implementation.name.as_ref())
             .collect::<Vec<_>>(),
-        ["drasi.postgres/transactions", "drasi.postgres/changes"],
+        [
+            drasi_source_postgres::POSTGRES_TRANSACTIONS,
+            drasi_source_postgres::POSTGRES_CHANGES
+        ],
     );
     assert!(plugins.source.bootstrap_factories().is_empty());
     assert!(plugins.bootstrap.factories().is_empty());
@@ -79,9 +82,9 @@ pub(super) fn plugins(dynamic: bool) -> Result<Plugins> {
             .map(|factory| factory.metadata().implementation.name.as_ref())
             .collect::<Vec<_>>(),
         [
-            "drasi.postgres/coordinated-bootstrap",
-            "drasi.postgres/snapshot",
-            "drasi.postgres/coordinated-changes-bootstrap"
+            drasi_bootstrap_postgres::POSTGRES_COORDINATED_BOOTSTRAP,
+            drasi_bootstrap_postgres::POSTGRES_SNAPSHOT,
+            drasi_bootstrap_postgres::POSTGRES_COORDINATED_CHANGES_BOOTSTRAP
         ],
     );
     assert_eq!(plugins.reaction.factories().len(), 1);

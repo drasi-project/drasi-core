@@ -24,6 +24,10 @@ use drasi_host_sdk::plugins::{self, PluginComponentProxy, PluginLibrary};
 use drasi_lib::graph::*;
 use drasi_network_common::proto::{reaction, source};
 use drasi_plugin_sdk::testing::network::free_port;
+use drasi_reaction_grpc::NETWORK_GRPC_REACTION;
+use drasi_reaction_http::{NETWORK_HTTP_DELIVERY, NETWORK_HTTP_REACTION};
+use drasi_source_grpc::NETWORK_GRPC_SOURCE;
+use drasi_source_http::NETWORK_HTTP_SOURCE;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -43,10 +47,6 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 const DEADLINE: Duration = Duration::from_secs(10);
-const NETWORK_HTTP_SOURCE: &str = "drasi.network/http-source";
-const NETWORK_GRPC_SOURCE: &str = "drasi.network/grpc-source";
-const NETWORK_HTTP_REACTION: &str = "drasi.network/http-reaction";
-const NETWORK_GRPC_REACTION: &str = "drasi.network/grpc-reaction";
 const NETWORK_SOURCE_ID: &str = "8e13c492-7d52-5d87-9353-6576206a6bb4";
 const NETWORK_REACTION_ID: &str = "0fa195af-476d-55ba-9a4a-8690b19f61cf";
 const RESULT_QUERY_ID: &str = "148802ca-c82a-5a87-9bfe-b3a01e4674d8";
@@ -123,7 +123,7 @@ fn plugin(kind: &str) -> Result<Arc<PluginLibrary>> {
     // The HTTP reaction package also exports its consumer factory,
     // drasi.network/http-delivery, after the ordinary reaction.
     let expected: &[&str] = match kind {
-        NETWORK_HTTP_REACTION => &[NETWORK_HTTP_REACTION, "drasi.network/http-delivery"],
+        NETWORK_HTTP_REACTION => &[NETWORK_HTTP_REACTION, NETWORK_HTTP_DELIVERY],
         _ => &[kind],
     };
     let exported: Vec<String> = plugin

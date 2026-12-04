@@ -26,7 +26,7 @@ use std::time::Duration;
 
 const SOURCE_ID: &str = "00000000-0000-4000-8000-0000000000c1";
 const REACTION_ID: &str = "00000000-0000-4000-8000-0000000000c2";
-const NETWORK_HTTP_SOURCE: &str = "drasi.network/http-source";
+use drasi_source_http::NETWORK_HTTP_SOURCE;
 const STANDARD_CAPTURE: &str = "drasi.standard/capture";
 
 fn workspace() -> PathBuf {

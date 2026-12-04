@@ -81,7 +81,7 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
     let manifest = serde_json::json!({
         "version": 2, "instance_id": "providers", "state_dir": directory.path().join("state"),
         "providers": {
-            "local": {"kind": "drasi.rocksdb/indexes", "configurationVersion": 1},
+            "local": {"kind": drasi_index_rocksdb::provider::ROCKSDB_INDEXES, "configurationVersion": 1},
             "identity": {"kind": "drasi.test/identity", "configurationVersion": 1,
                 "configuration": {
                     "credentials": {"Literal": "token"},

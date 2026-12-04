@@ -63,7 +63,7 @@ fn plugin_package(name: &str) -> &'static str {
         STANDARD_MIDDLEWARE => "drasi-transformer-middleware",
         STANDARD_CAPTURE => "drasi-reaction-capture",
         STANDARD_ARITHMETIC => "drasi-transformer-arithmetic",
-        "drasi.sqlite/snapshot" => "drasi-bootstrap-sqlite",
+        drasi_bootstrap_sqlite::SQLITE_SNAPSHOT => "drasi-bootstrap-sqlite",
         _ => panic!("unknown test factory {name}"),
     }
 }

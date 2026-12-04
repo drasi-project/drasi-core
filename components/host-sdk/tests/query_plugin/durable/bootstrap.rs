@@ -40,7 +40,10 @@ pub(super) fn file_provider(
     let bootstrap = bootstrap
         .bootstrap_factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.sqlite/snapshot")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_bootstrap_sqlite::SQLITE_SNAPSHOT
+        })
         .context("missing SQLite file bootstrap")?;
     bootstrap.create_subscriber_provider(
         component_id()?,

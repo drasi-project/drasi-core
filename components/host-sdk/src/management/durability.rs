@@ -183,7 +183,10 @@ mod tests {
                 descriptor: descriptor.clone(),
                 role,
                 completion: None,
-                implementation: ImplementationIdentity::try_new("drasi.network/http-source", "1")?,
+                implementation: ImplementationIdentity::try_new(
+                    drasi_source_http::NETWORK_HTTP_SOURCE,
+                    "1",
+                )?,
                 configuration_version: 1,
                 configuration: BTreeMap::new(),
                 dependencies: BTreeMap::new(),

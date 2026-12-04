@@ -41,7 +41,9 @@ pub(super) async fn least_privilege(dynamic: bool) -> Result<()> {
     let factory = plugin[1]
         .bootstrap_factories()
         .iter()
-        .find(|f| f.metadata().implementation.name.as_ref() == "drasi.mssql/snapshot")
+        .find(|f| {
+            f.metadata().implementation.name.as_ref() == drasi_bootstrap_mssql::MSSQL_SNAPSHOT
+        })
         .context("read-only factory")?;
     for labels in [json!(["ReadOnlyItems"]), json!(["Unmatched"])] {
         let provider = crate::bootstrap_provider(
@@ -128,7 +130,10 @@ pub(super) async fn concurrent_cut_and_cleanup(dynamic: bool) -> Result<()> {
     let factory = plugin[1]
         .bootstrap_factories()
         .iter()
-        .find(|f| f.metadata().implementation.name.as_ref() == "drasi.mssql/coordinated-bootstrap")
+        .find(|f| {
+            f.metadata().implementation.name.as_ref()
+                == drasi_bootstrap_mssql::MSSQL_COORDINATED_BOOTSTRAP
+        })
         .context("coordinated factory")?;
     let owner = Arc::new(QuerySourceProgress::new(
         ComponentBatch::GRAPH_ID,
@@ -320,9 +325,9 @@ pub(super) async fn large_snapshots_and_tiny_cdc_pages(dynamic: bool) -> Result<
     let plugin = plugins(dynamic)?;
     for coordinated in [false, true] {
         let name = if coordinated {
-            "drasi.mssql/coordinated-bootstrap"
+            drasi_bootstrap_mssql::MSSQL_COORDINATED_BOOTSTRAP
         } else {
-            "drasi.mssql/snapshot"
+            drasi_bootstrap_mssql::MSSQL_SNAPSHOT
         };
         let factory = plugin[1]
             .bootstrap_factories()
@@ -428,7 +433,9 @@ pub(super) async fn large_snapshots_and_tiny_cdc_pages(dynamic: bool) -> Result<
     let factory = plugin[1]
         .bootstrap_factories()
         .iter()
-        .find(|f| f.metadata().implementation.name.as_ref() == "drasi.mssql/snapshot")
+        .find(|f| {
+            f.metadata().implementation.name.as_ref() == drasi_bootstrap_mssql::MSSQL_SNAPSHOT
+        })
         .context("read-only factory")?;
     let mut settings = db.read_only_settings();
     settings["maxRows"] = json!(1);

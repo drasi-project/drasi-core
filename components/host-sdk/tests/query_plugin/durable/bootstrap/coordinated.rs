@@ -137,7 +137,7 @@ impl Graph {
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == "drasi.sqlite/replay-transactions"
+                    == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS
             })
             .context("missing replaying SQLite source")?;
         let listener = TcpListener::bind("127.0.0.1:0")?;
@@ -202,7 +202,7 @@ impl Graph {
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == "drasi.sqlite/coordinated-bootstrap"
+                    == drasi_bootstrap_sqlite::SQLITE_COORDINATED_BOOTSTRAP
             })
             .context("missing coordinated SQLite bootstrap")?;
         let provider = bootstrap_factory.create_paired_subscriber_provider(

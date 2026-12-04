@@ -17,7 +17,9 @@ fn source(path: &Path, rest_port: u16) -> Result<ComponentAddition> {
     let factory = plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.sqlite/changes")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref() == drasi_source_sqlite::SQLITE_CHANGES
+        })
         .context("existing SQLite changes factory missing")?
         .clone();
     let specification = factory.specification(
@@ -63,7 +65,10 @@ async fn transformed_bootstrap(
     let bootstrap = bootstrap_plugin
         .bootstrap_factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.sqlite/snapshot")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_bootstrap_sqlite::SQLITE_SNAPSHOT
+        })
         .context("missing file bootstrap")?
         .create_subscriber_provider(
             ComponentId::try_new("3a11845b-6b1d-5d8c-bb88-0d719e15667a")?,

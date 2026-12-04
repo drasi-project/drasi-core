@@ -293,11 +293,11 @@ fn paired_provider(
     let source = ComponentId::try_new(source.into())?;
     let (implementation, extra) = match bootstrap.metadata().implementation.name.as_ref() {
         bootstrap_plugin::POSTGRES_COORDINATED_BOOTSTRAP => (
-            "drasi.postgres/transactions",
+            drasi_source_postgres::POSTGRES_TRANSACTIONS,
             serde_json::json!({"coordinatedSnapshot": true}),
         ),
         bootstrap_plugin::POSTGRES_COORDINATED_CHANGES_BOOTSTRAP => (
-            "drasi.postgres/changes",
+            drasi_source_postgres::POSTGRES_CHANGES,
             serde_json::json!({"coordinatedSnapshot": true, "persistent": true}),
         ),
         other => anyhow::bail!("{other} is not a paired PostgreSQL bootstrap"),
