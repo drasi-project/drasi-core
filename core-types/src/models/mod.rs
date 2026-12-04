@@ -27,8 +27,8 @@ mod timestamp_range;
 
 pub use change_ordering::ChangeOrdering;
 pub use element::{
-    validate_effective_from, Element, ElementMetadata, ElementReference, ElementTimestamp,
-    MAX_REASONABLE_MILLIS_TIMESTAMP,
+    validate_effective_from, EffectiveFromError, Element, ElementMetadata, ElementReference,
+    ElementTimestamp, MAX_REASONABLE_MILLIS_TIMESTAMP,
 };
 pub use element_value::ElementPropertyMap;
 pub use element_value::{ElementValue, TypedElementValue};

@@ -68,7 +68,7 @@ pub const MAX_REASONABLE_MILLIS_TIMESTAMP: u64 = 10_000_000_000_000;
 /// Returns `Ok(())` if the value is zero (used by bootstrap providers for "unknown")
 /// or falls below [`MAX_REASONABLE_MILLIS_TIMESTAMP`].
 ///
-/// Returns `Err` with a descriptive message if the value appears to be in the wrong
+/// Returns an [`EffectiveFromError`] if the value appears to be in the wrong
 /// unit (e.g., nanoseconds instead of milliseconds).
 ///
 /// # Examples
@@ -84,19 +84,25 @@ pub const MAX_REASONABLE_MILLIS_TIMESTAMP: u64 = 10_000_000_000_000;
 /// // Nanosecond timestamp is rejected
 /// assert!(validate_effective_from(1_771_000_000_000_000_000).is_err());
 /// ```
-pub fn validate_effective_from(value: ElementTimestamp) -> Result<(), String> {
-    if value == 0 {
-        return Ok(());
-    }
+pub fn validate_effective_from(value: ElementTimestamp) -> Result<(), EffectiveFromError> {
     if value > MAX_REASONABLE_MILLIS_TIMESTAMP {
-        return Err(format!(
-            "effective_from value {} ({:.2e}) appears to be in nanoseconds or microseconds, \
-             not milliseconds. Expected a value < {} (~year 2286). \
-             Use timestamp_millis() instead of timestamp_nanos_opt().",
-            value, value as f64, MAX_REASONABLE_MILLIS_TIMESTAMP
-        ));
+        return Err(EffectiveFromError { value });
     }
     Ok(())
+}
+
+/// An `effective_from` value that is not in milliseconds (see
+/// [`validate_effective_from`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "effective_from value {value} ({:.2e}) appears to be in nanoseconds or microseconds, \
+     not milliseconds. Expected a value < {MAX_REASONABLE_MILLIS_TIMESTAMP} (~year 2286). \
+     Use timestamp_millis() instead of timestamp_nanos_opt().",
+    *.value as f64
+)]
+pub struct EffectiveFromError {
+    /// The refused value.
+    pub value: ElementTimestamp,
 }
 
 /// The identity, labels and effective time of a graph element.
@@ -317,7 +323,7 @@ mod tests {
         let nanos = 1_771_000_000_000_000_000u64;
         let result = validate_effective_from(nanos);
         assert!(result.is_err());
-        assert!(result.unwrap_err().contains("nanoseconds"));
+        assert!(result.unwrap_err().to_string().contains("nanoseconds"));
     }
 
     #[test]
