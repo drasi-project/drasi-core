@@ -30,7 +30,7 @@ async fn ready_command_queues_alternate_without_starvation() {
         let (reply, _response) = oneshot::channel();
         sender
             .send(Command::HandleStop {
-                component: crate::test_helpers::component_id(753),
+                component: crate::test_fixtures::component_id(753),
                 generation: ComponentGeneration(1),
                 reply,
             })
@@ -210,7 +210,7 @@ async fn construction_does_not_remove_backpressure_or_block_handle_stop() {
     let (reply, _response) = oneshot::channel();
     sender
         .send(Command::HandleStop {
-            component: crate::test_helpers::component_id(753),
+            component: crate::test_fixtures::component_id(753),
             generation: ComponentGeneration(1),
             reply,
         })

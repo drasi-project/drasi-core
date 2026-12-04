@@ -441,7 +441,7 @@ impl DrasiLib {
 #[cfg(test)]
 mod tests {
     use crate::error::DrasiError;
-    use crate::test_helpers::creation::BuilderFixtures;
+    use crate::test_fixtures::creation::BuilderFixtures;
     use crate::{DrasiLib, Query};
 
     /// Build a started DrasiLib with a mock source and one query.

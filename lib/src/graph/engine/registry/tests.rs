@@ -147,7 +147,7 @@ fn status_publication_shares_metadata_reports_and_unchanged_observations() {
     });
     let before = graph.registry.borrow().clone();
     let inspection = graph.inspector.snapshot();
-    let id = crate::test_helpers::component_id(1);
+    let id = crate::test_fixtures::component_id(1);
     super::super::controller::update(&graph, |state| {
         state.components.get_mut(&id).unwrap().health = ComponentHealth::Healthy;
     });
@@ -196,7 +196,7 @@ async fn component_waits_require_the_coherent_registry_publication() {
         let registry = graph.registry.clone();
         let run = graph.start().unwrap();
         let control = run.control();
-        let id = crate::test_helpers::component_id(1);
+        let id = crate::test_fixtures::component_id(1);
         let handle = control.component_handle_by_id(&id).unwrap();
         if unpublished_component {
             let mut prior = (*control.registry_snapshot().observed).clone();

@@ -14,7 +14,7 @@
 
 use crate::component_events::ComponentStatus;
 use crate::config::{QueryConfig, QueryJoinConfig, QueryJoinKeyConfig};
-use crate::test_helpers::creation::CoreFixtures;
+use crate::test_fixtures::creation::CoreFixtures;
 use crate::DrasiLib;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
@@ -110,7 +110,7 @@ fn create_node_with_properties(
 }
 
 async fn create_test_environment() -> (Arc<DrasiLib>, crate::component_graph::ComponentGraphView) {
-    let core = crate::test_helpers::instance::empty_core().await;
+    let core = crate::test_fixtures::instance::empty_core().await;
     (core.clone(), core.component_graph())
 }
 
@@ -170,7 +170,7 @@ async fn test_basic_join_between_two_sources() {
     .await
     .unwrap();
 
-    crate::test_helpers::wait_for_component_status_by_name(
+    crate::test_fixtures::wait_for_component_status_by_name(
         &mut event_rx,
         &graph,
         &crate::ComponentName::try_new("vehicle-driver-query").expect("fixture component name"),
@@ -281,7 +281,7 @@ async fn test_dynamic_updates_with_joins() {
     .await
     .unwrap();
 
-    crate::test_helpers::wait_for_component_status_by_name(
+    crate::test_fixtures::wait_for_component_status_by_name(
         &mut event_rx,
         &graph,
         &crate::ComponentName::try_new("order-restaurant-query").expect("fixture component name"),
@@ -460,7 +460,7 @@ async fn test_multiple_joins_in_single_query() {
     .await
     .unwrap();
 
-    crate::test_helpers::wait_for_component_status_by_name(
+    crate::test_fixtures::wait_for_component_status_by_name(
         &mut event_rx,
         &graph,
         &crate::ComponentName::try_new("full-order-query").expect("fixture component name"),
@@ -579,7 +579,7 @@ async fn test_join_with_non_matching_properties() {
     .await
     .unwrap();
 
-    crate::test_helpers::wait_for_component_status_by_name(
+    crate::test_fixtures::wait_for_component_status_by_name(
         &mut event_rx,
         &graph,
         &crate::ComponentName::try_new("non-matching-query").expect("fixture component name"),
@@ -676,7 +676,7 @@ async fn test_join_with_null_properties() {
     .await
     .unwrap();
 
-    crate::test_helpers::wait_for_component_status_by_name(
+    crate::test_fixtures::wait_for_component_status_by_name(
         &mut event_rx,
         &graph,
         &crate::ComponentName::try_new("null-property-query").expect("fixture component name"),
@@ -773,7 +773,7 @@ async fn test_join_with_duplicate_keys() {
     .await
     .unwrap();
 
-    crate::test_helpers::wait_for_component_status_by_name(
+    crate::test_fixtures::wait_for_component_status_by_name(
         &mut event_rx,
         &graph,
         &crate::ComponentName::try_new("product-category-query").expect("fixture component name"),
@@ -877,7 +877,7 @@ async fn test_bootstrap_with_joins() {
     .await
     .unwrap();
 
-    crate::test_helpers::wait_for_component_status_by_name(
+    crate::test_fixtures::wait_for_component_status_by_name(
         &mut event_rx,
         &graph,
         &crate::ComponentName::try_new("user-posts-query").expect("fixture component name"),

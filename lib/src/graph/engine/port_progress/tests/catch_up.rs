@@ -14,7 +14,7 @@ use crate::graph::{
     PipeBootstrapProvider, PipeProvider, QueryRecoveryPolicy, StartContext,
     SubscriberBootstrapProvider, TopologyBindings, Transformer,
 };
-use crate::test_helpers::replayable_source::{self, ReplayLog, ReplayableSource};
+use crate::test_fixtures::replayable_source::{self, ReplayLog, ReplayableSource};
 use futures::StreamExt;
 use std::collections::BTreeSet;
 

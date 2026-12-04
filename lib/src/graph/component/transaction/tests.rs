@@ -29,8 +29,8 @@ fn node(source: &str, id: &str, value: i64) -> Element {
 #[tokio::test]
 async fn values_and_elements_are_isolated_by_step_and_storage_kind() {
     let index = InMemoryElementIndex::new();
-    let first_id = crate::test_helpers::component_id(451);
-    let second_id = crate::test_helpers::component_id(768);
+    let first_id = crate::test_fixtures::component_id(451);
+    let second_id = crate::test_fixtures::component_id(768);
     let first = TransactionContext::new(
         &first_id,
         &index,
@@ -90,7 +90,7 @@ async fn values_and_elements_are_isolated_by_step_and_storage_kind() {
 #[tokio::test]
 async fn relation_endpoints_and_source_names_roundtrip_without_cross_step_aliases() {
     let index = InMemoryElementIndex::new();
-    let step = crate::test_helpers::component_id(769);
+    let step = crate::test_fixtures::component_id(769);
     let context = TransactionContext::new(
         &step,
         &index,
@@ -150,7 +150,7 @@ async fn relation_endpoints_and_source_names_roundtrip_without_cross_step_aliase
 #[tokio::test]
 async fn empty_keys_and_unsupported_index_operations_fail_without_erasing_state() {
     let index = InMemoryElementIndex::new();
-    let step = crate::test_helpers::component_id(770);
+    let step = crate::test_fixtures::component_id(770);
     let context = TransactionContext::new(&step, &index, StreamId::try_new("step/out").unwrap(), 1);
     context
         .put("keep", ElementValue::Integer(42))
@@ -187,7 +187,7 @@ async fn empty_keys_and_unsupported_index_operations_fail_without_erasing_state(
 #[tokio::test]
 async fn join_reconfiguration_error_fences_the_transaction_even_when_ignored() {
     let index = InMemoryElementIndex::new();
-    let step = crate::test_helpers::component_id(770);
+    let step = crate::test_fixtures::component_id(770);
     let context = TransactionContext::new(&step, &index, StreamId::try_new("step/out").unwrap(), 1);
     assert!(context.validate().is_ok());
     assert!(matches!(
@@ -203,7 +203,7 @@ fn derive_retains_input_ordering_unless_explicit_and_finish_preserves_output_ord
     use drasi_core::models::SourceChange;
 
     let index = InMemoryElementIndex::new();
-    let step = crate::test_helpers::component_id(770);
+    let step = crate::test_fixtures::component_id(770);
     let stream = StreamId::try_new("transaction/step/out").unwrap();
     let context = TransactionContext::new(&step, &index, stream, 41);
     let source = |ordering| {
@@ -254,7 +254,7 @@ fn derive_retains_input_ordering_unless_explicit_and_finish_preserves_output_ord
 #[test]
 fn corrupt_or_foreign_element_namespaces_are_not_exposed_as_valid_step_state() {
     let index = InMemoryElementIndex::new();
-    let step = crate::test_helpers::component_id(770);
+    let step = crate::test_fixtures::component_id(770);
     let context = TransactionContext::new(&step, &index, StreamId::try_new("step/out").unwrap(), 1);
     for suffix in ["z0", "0", "ff"] {
         let corrupt = node(
@@ -276,7 +276,7 @@ fn intermediate_identity_preserves_time_position_annotations_and_lineage() {
     use drasi_core::models::SourceChange;
 
     let index = InMemoryElementIndex::new();
-    let step = crate::test_helpers::component_id(770);
+    let step = crate::test_fixtures::component_id(770);
     let stream = StreamId::try_new("transaction/step/out").unwrap();
     let context = TransactionContext::new(&step, &index, stream.clone(), 41);
     let timestamp = chrono::DateTime::from_timestamp_millis(1_000).unwrap();
@@ -306,7 +306,7 @@ fn intermediate_identity_preserves_time_position_annotations_and_lineage() {
             ),
     );
     let annotation = ContextEntry::try_new(
-        crate::test_helpers::component_id(77),
+        crate::test_fixtures::component_id(77),
         "trace",
         ContextValue::String("retained".into()),
     )

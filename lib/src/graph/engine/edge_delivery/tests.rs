@@ -9,8 +9,8 @@ use crate::graph::{
     PortId, ReactionCompletion, RelationshipPolicy, SourceProgressKey, StreamId, SystemMetadata,
     Transformer,
 };
-use crate::test_helpers::eventually;
-use crate::test_helpers::replayable_source::{
+use crate::test_fixtures::eventually;
+use crate::test_fixtures::replayable_source::{
     self, position, position_value, ReplayLog, ReplayableSource,
 };
 

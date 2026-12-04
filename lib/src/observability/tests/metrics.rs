@@ -11,7 +11,7 @@ use tracing::instrument::WithSubscriber;
 mod recording;
 use recording::RecordingMetrics;
 
-use crate::test_helpers::lifecycle_contexts;
+use crate::test_fixtures::lifecycle_contexts;
 
 fn owner(
     metrics: &RecordingMetrics,
@@ -31,7 +31,7 @@ fn owner(
         .resolve("graph", None)
         .unwrap()
         .observations(
-            crate::test_helpers::named_component_id("component"),
+            crate::test_fixtures::named_component_id("component"),
             role,
             kind,
             1,
@@ -86,7 +86,7 @@ fn query_exclusions_disable_query_collection_without_disabling_component_metrics
     .resolve("graph", None)
     .unwrap()
     .observations(
-        crate::test_helpers::named_component_id("query"),
+        crate::test_fixtures::named_component_id("query"),
         ComponentRole::Transformer,
         ComponentSemanticKind::Query,
         1,
@@ -144,7 +144,7 @@ async fn query_observes_only_evaluation_and_actual_session_commit() {
     assert!(QueryTransactionScope::current().is_none());
     let observer = observer.unwrap();
     let memory = InMemoryIndexProvider
-        .create_indexes("plugin", &crate::test_helpers::named_component_id("query"))
+        .create_indexes("plugin", &crate::test_fixtures::named_component_id("query"))
         .await
         .unwrap();
     let indexes = memory.indexes();
@@ -425,7 +425,7 @@ async fn query_processing_phases_do_not_add_callback_metrics_or_errors() {
         .resolve("graph", None)
         .unwrap()
         .observations(
-            crate::test_helpers::named_component_id("query"),
+            crate::test_fixtures::named_component_id("query"),
             ComponentRole::Transformer,
             ComponentSemanticKind::Query,
             1,
@@ -642,7 +642,7 @@ fn exclusions_leave_no_detail_observer_or_recorder_registrations() {
     .unwrap();
     let owner = graph
         .observations(
-            crate::test_helpers::named_component_id("query"),
+            crate::test_fixtures::named_component_id("query"),
             ComponentRole::Transformer,
             ComponentSemanticKind::Query,
             1,
@@ -658,7 +658,7 @@ fn query_definition(text: &str) -> crate::graph::ContinuousQueryDefinition {
     use crate::graph::*;
     ContinuousQueryDefinition {
         graph_id: "metric-query".into(),
-        id: crate::test_helpers::named_component_id("component"),
+        id: crate::test_fixtures::named_component_id("component"),
         query: text.into(),
         language: GraphQueryLanguage::Cypher,
         output_stream: StreamId::try_new("query/out").unwrap(),

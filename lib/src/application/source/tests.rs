@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use crate::test_helpers::lifecycle_contexts;
+use crate::test_fixtures::lifecycle_contexts;
 
 use super::super::PropertyMapBuilder;
 use super::*;

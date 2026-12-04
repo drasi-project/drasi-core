@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use super::instance;
-use crate::test_helpers::creation::BuilderFixtures;
+use crate::test_fixtures::creation::BuilderFixtures;
 use crate::{
     application::ApplicationSourceHandle,
     channels::{QueryResult, ResultDiff},
@@ -72,7 +72,7 @@ async fn pipeline(
     );
     let mut events = core.subscribe_all_component_events();
     core.start().await.unwrap();
-    crate::test_helpers::wait_for_component_status_by_name(
+    crate::test_fixtures::wait_for_component_status_by_name(
         &mut events,
         &core.component_graph(),
         &crate::ComponentName::try_new("query").expect("fixture component name"),
@@ -543,7 +543,7 @@ async fn partially_started_instance_can_stop_its_successful_components() {
         .unwrap();
     let mut events = core.subscribe_all_component_events();
     assert!(core.start().await.is_err());
-    crate::test_helpers::wait_for_component_status_by_name(
+    crate::test_fixtures::wait_for_component_status_by_name(
         &mut events,
         &core.component_graph(),
         &crate::ComponentName::try_new("query").expect("fixture component name"),

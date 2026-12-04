@@ -45,7 +45,7 @@ fn id(value: &str) -> ComponentId {
         "down-z" => 22,
         other => panic!("missing explicit fixture component ID for {other}"),
     };
-    crate::test_helpers::component_id(value)
+    crate::test_fixtures::component_id(value)
 }
 
 fn attach(

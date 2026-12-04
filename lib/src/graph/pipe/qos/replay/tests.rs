@@ -46,8 +46,8 @@ fn codec() -> EnvelopeCodec {
 }
 
 async fn resources(path: &Path) -> IndexBundle {
-    let channel_id = crate::test_helpers::component_id(297);
-    crate::test_helpers::rocks_provider(path)
+    let channel_id = crate::test_fixtures::component_id(297);
+    crate::test_fixtures::rocks_provider(path)
         .create_indexes("replay", &channel_id)
         .await
         .unwrap()
@@ -70,7 +70,7 @@ fn persistent_identity() -> GraphProducerIdentity {
     GraphProducerIdentity::new(
         "scope".into(),
         "graph".into(),
-        crate::test_helpers::component_id(749),
+        crate::test_fixtures::component_id(749),
         StreamId::try_new("out").unwrap(),
         true,
     )
@@ -99,7 +99,7 @@ fn graph_output(producer: &GraphProducerIdentity, sequence: u64) -> ChangeEnvelo
 }
 
 fn query_output(input: Option<&ChangeEnvelope>, sequence: u64) -> ChangeEnvelope {
-    let component = crate::test_helpers::component_id(46);
+    let component = crate::test_fixtures::component_id(46);
     let mut envelope = QueryChangeCodec::encode_evaluation(
         input,
         &component,
@@ -150,7 +150,7 @@ fn replay_receipt_and_identifier_limits_match_the_metadata_budget() {
         GraphProducerIdentity::new(
             "x".repeat(256),
             "x".repeat(256),
-            crate::test_helpers::component_id(775),
+            crate::test_fixtures::component_id(775),
             definition.stream.clone(),
             true,
         )
@@ -161,7 +161,7 @@ fn replay_receipt_and_identifier_limits_match_the_metadata_budget() {
         GraphProducerIdentity::new(
             "x".repeat(257),
             "graph".into(),
-            crate::test_helpers::component_id(749),
+            crate::test_fixtures::component_id(749),
             definition.stream.clone(),
             true,
         )
@@ -290,9 +290,9 @@ async fn graph_connected_replay_reuses_one_multicast_acceptance() {
     channel.enable_replay(options(2)).await.unwrap();
     let describe = |id, port, direction| {
         let component_id = match id {
-            "producer" => crate::test_helpers::component_id(749),
-            "first" => crate::test_helpers::component_id(750),
-            "second" => crate::test_helpers::component_id(751),
+            "producer" => crate::test_fixtures::component_id(749),
+            "first" => crate::test_fixtures::component_id(750),
+            "second" => crate::test_fixtures::component_id(751),
             other => panic!("missing explicit fixture component ID for {other}"),
         };
         ComponentDescriptor::try_new(
@@ -309,7 +309,7 @@ async fn graph_connected_replay_reuses_one_multicast_acceptance() {
     let output = graph_output(&persistent_identity(), 1);
     let replayed = output.reemit(2).unwrap();
     let source = GraphEndpoint::new(
-        crate::test_helpers::component_id(749),
+        crate::test_fixtures::component_id(749),
         PortId::try_new("out").unwrap(),
     );
     let resource = ResourceId::try_new("channel").unwrap();
@@ -347,8 +347,8 @@ async fn graph_connected_replay_reuses_one_multicast_acceptance() {
                     source.clone(),
                     GraphEndpoint::new(
                         match id {
-                            "first" => crate::test_helpers::component_id(750),
-                            "second" => crate::test_helpers::component_id(751),
+                            "first" => crate::test_fixtures::component_id(750),
+                            "second" => crate::test_fixtures::component_id(751),
                             other => panic!("missing explicit fixture component ID for {other}"),
                         },
                         PortId::try_new("in").unwrap(),
@@ -413,7 +413,7 @@ async fn replay_receipts_survive_transport_changes_pruning_and_reconstruction() 
         changed
             .append_annotation(
                 ContextEntry::try_new(
-                    crate::test_helpers::component_id(776),
+                    crate::test_fixtures::component_id(776),
                     "decision",
                     ContextValue::Bool(true),
                 )
@@ -479,7 +479,7 @@ fn replay_identity_ignores_only_transport_and_immediate_query_completion_timings
     let mut input = query_output(None, 3);
     QueryChangeCodec::append_post_commit_profiling(
         &mut input,
-        &crate::test_helpers::component_id(46),
+        &crate::test_fixtures::component_id(46),
         10,
         11,
     )
@@ -488,7 +488,7 @@ fn replay_identity_ignores_only_transport_and_immediate_query_completion_timings
     let mut live = original.reemit(20).unwrap();
     QueryChangeCodec::append_post_commit_profiling(
         &mut live,
-        &crate::test_helpers::component_id(46),
+        &crate::test_fixtures::component_id(46),
         100,
         110,
     )
@@ -500,7 +500,7 @@ fn replay_identity_ignores_only_transport_and_immediate_query_completion_timings
     let mut changed_input = input.clone();
     QueryChangeCodec::append_post_commit_profiling(
         &mut changed_input,
-        &crate::test_helpers::component_id(46),
+        &crate::test_fixtures::component_id(46),
         12,
         13,
     )
@@ -514,7 +514,7 @@ fn replay_identity_ignores_only_transport_and_immediate_query_completion_timings
     let ancestor = GraphProducerIdentity::new(
         "scope".into(),
         "graph".into(),
-        crate::test_helpers::component_id(77),
+        crate::test_fixtures::component_id(77),
         StreamId::try_new("source").unwrap(),
         true,
     )
@@ -563,7 +563,7 @@ async fn replay_rejects_unstable_missing_foreign_and_recovery_only_output_identi
     let volatile = GraphProducerIdentity::volatile(
         "scope".into(),
         "graph".into(),
-        crate::test_helpers::component_id(749),
+        crate::test_fixtures::component_id(749),
         StreamId::try_new("out").unwrap(),
     )
     .unwrap();
@@ -586,7 +586,7 @@ async fn replay_rejects_unstable_missing_foreign_and_recovery_only_output_identi
     channel.enable_replay(options(2)).await.unwrap();
     let stable = query_output(None, 1);
     channel.publish(&stable).await.unwrap();
-    let component = crate::test_helpers::component_id(46);
+    let component = crate::test_fixtures::component_id(46);
     let mut changed = stable.clone();
     QueryChangeCodec::set_generation(&mut changed, &component, 1).unwrap();
     rejected(
@@ -691,7 +691,7 @@ async fn replay_configuration_is_opt_in_immutable_and_durability_checked() {
                 .enable_admission(AdmissionOptions {
                     construction_scope: "scope".into(),
                     graph_id: "graph".into(),
-                    component_id: crate::test_helpers::component_id(77),
+                    component_id: crate::test_fixtures::component_id(77),
                     failure_scope: FailureMode::ProcessRestart,
                     max_producers: NonZeroUsize::new(1).unwrap(),
                     receipts_per_producer: NonZeroUsize::new(1).unwrap(),

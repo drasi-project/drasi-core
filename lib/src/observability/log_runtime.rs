@@ -576,7 +576,7 @@ mod tests {
     use tracing_subscriber::filter::filter_fn;
 
     fn component() -> crate::graph::ComponentId {
-        crate::test_helpers::named_component_id("component")
+        crate::test_fixtures::named_component_id("component")
     }
 
     fn emit(instance: &str) {

@@ -12,7 +12,7 @@ use std::{
 use tokio::sync::Notify;
 
 fn component(value: u128) -> ComponentId {
-    crate::test_helpers::component_id(value)
+    crate::test_fixtures::component_id(value)
 }
 fn resource(name: &str) -> ResourceId {
     ResourceId::try_new(name).expect("resource")

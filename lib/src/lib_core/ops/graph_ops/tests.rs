@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::test_helpers::creation::BuilderFixtures;
+use crate::test_fixtures::creation::BuilderFixtures;
 use crate::ComponentSemanticKind;
 use crate::{DrasiLib, Query};
 

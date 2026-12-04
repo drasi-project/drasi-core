@@ -308,7 +308,7 @@ mod tests {
         ComponentState::open(
             &InMemoryIndexProvider,
             "graph",
-            &crate::test_helpers::component_id(1),
+            &crate::test_fixtures::component_id(1),
         )
         .await
         .unwrap()

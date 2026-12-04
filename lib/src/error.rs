@@ -559,7 +559,7 @@ mod tests {
         use crate::graph::GraphError;
 
         let graph_error = GraphError::Component {
-            component: crate::test_helpers::component_id(113),
+            component: crate::test_fixtures::component_id(113),
             operation: "stop",
             source: std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied").into(),
         };

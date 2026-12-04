@@ -25,8 +25,8 @@ impl SubscriberBootstrapProvider for HeldScan {
 }
 
 async fn interrupt_provider(replace: bool) -> anyhow::Result<()> {
-    let producer = crate::test_helpers::component_id(1);
-    let consumer = crate::test_helpers::component_id(2);
+    let producer = crate::test_fixtures::component_id(1);
+    let consumer = crate::test_fixtures::component_id(2);
     let scan = Arc::new(HeldScan::default());
     let node = BootstrapProviderComponent::shared(producer.clone(), scan.clone())?;
     let ports = lock(&node.server.ports).clone();
@@ -114,7 +114,7 @@ async fn abandoned_session_cannot_consume_a_replacement_bindings_reply() -> anyh
     let ports = BootstrapPorts::default();
     let edge = BootstrapInputEdge {
         producer: OutputEndpoint::new(
-            crate::test_helpers::component_id(1),
+            crate::test_fixtures::component_id(1),
             PortId::try_new("out")?,
         ),
         input_port: PortId::try_new("bootstrap")?,
@@ -126,7 +126,7 @@ async fn abandoned_session_cannot_consume_a_replacement_bindings_reply() -> anyh
             0,
             BootstrapOutputEdge {
                 output_port: edge.producer.port.clone(),
-                consumer: crate::test_helpers::component_id(2),
+                consumer: crate::test_fixtures::component_id(2),
                 input_port: edge.input_port.clone(),
             },
             edge.clone(),
@@ -201,8 +201,8 @@ impl ReplayProvider for ExpiredHistory {
 
 #[tokio::test]
 async fn output_replay_reports_typed_gap_and_epoch_change_across_the_edge() -> anyhow::Result<()> {
-    let producer = crate::test_helpers::component_id(1);
-    let consumer = crate::test_helpers::component_id(2);
+    let producer = crate::test_fixtures::component_id(1);
+    let consumer = crate::test_fixtures::component_id(2);
     let cursor = |epoch, sequence| -> anyhow::Result<_> {
         Ok(OutputCursor::try_new(
             GraphProducerIdentity::for_epoch(

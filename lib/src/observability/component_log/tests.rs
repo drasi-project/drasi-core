@@ -29,7 +29,7 @@ async fn drain_ownership(cancel_waiter: bool) {
             LogLevel::Info,
             format!("message {index}"),
             "instance",
-            crate::test_helpers::named_component_id("component"),
+            crate::test_fixtures::named_component_id("component"),
             ComponentSemanticKind::Source,
         )));
     }
@@ -47,14 +47,14 @@ async fn drain_ownership(cancel_waiter: bool) {
     let key = ComponentLogKey::new(
         "instance",
         ComponentSemanticKind::Source,
-        crate::test_helpers::named_component_id("component"),
+        crate::test_fixtures::named_component_id("component"),
     );
     assert_eq!(registry.log_count_by_key(&key).await, accepted);
     assert!(!runtime.try_log(LogMessage::with_instance(
         LogLevel::Info,
         "late",
         "instance",
-        crate::test_helpers::named_component_id("component"),
+        crate::test_fixtures::named_component_id("component"),
         ComponentSemanticKind::Source,
     )));
     assert_eq!(runtime.losses().closed, 1);
@@ -84,14 +84,14 @@ async fn removal_is_ordered_after_accepted_log_messages() {
     let key = ComponentLogKey::new(
         "instance",
         ComponentSemanticKind::Source,
-        crate::test_helpers::named_component_id("component"),
+        crate::test_fixtures::named_component_id("component"),
     );
     for _ in 0..32 {
         assert!(runtime.try_log(LogMessage::with_instance(
             LogLevel::Info,
             "stopping",
             "instance",
-            crate::test_helpers::named_component_id("component"),
+            crate::test_fixtures::named_component_id("component"),
             ComponentSemanticKind::Source,
         )));
     }

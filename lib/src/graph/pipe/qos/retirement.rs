@@ -78,8 +78,8 @@ mod tests {
     async fn standalone_retirement_resolves_waiting_writers_and_receivers() {
         for resolution in ["resume", "retire", "abandon"] {
             let directory = tempfile::tempdir().unwrap();
-            let journal_id = crate::test_helpers::component_id(295);
-            let indexes = crate::test_helpers::rocks_provider(directory.path())
+            let journal_id = crate::test_fixtures::component_id(295);
+            let indexes = crate::test_fixtures::rocks_provider(directory.path())
                 .create_indexes("retirement", &journal_id)
                 .await
                 .unwrap();
@@ -94,7 +94,7 @@ mod tests {
                 },
                 indexes,
                 codec,
-                crate::test_helpers::component_id(295).to_string(),
+                crate::test_fixtures::component_id(295).to_string(),
             )
             .await
             .unwrap();

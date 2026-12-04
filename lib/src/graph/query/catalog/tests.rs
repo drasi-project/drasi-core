@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use super::*;
-use crate::test_helpers::lifecycle_contexts;
+use crate::test_fixtures::lifecycle_contexts;
 use drasi_contracts::{QueryDescription, QueryOutputView, QueryViewProvider};
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -77,7 +77,7 @@ async fn asynchronous_catalog() -> anyhow::Result<(
 )> {
     let definition = ContinuousQueryDefinition {
         graph_id: "asynchronous-reader".into(),
-        id: crate::test_helpers::component_id(46),
+        id: crate::test_fixtures::component_id(46),
         query: "MATCH (n:Item) RETURN n.value AS value".into(),
         language: GraphQueryLanguage::Cypher,
         output_stream: StreamId::try_new("query/out")?,
@@ -115,7 +115,7 @@ async fn asynchronous_catalog() -> anyhow::Result<(
         release: tokio::sync::Notify::new(),
     });
     let api = QueryApi::from_reader(
-        crate::test_helpers::component_id(46),
+        crate::test_fixtures::component_id(46),
         provider.clone(),
         None,
     )?
@@ -181,7 +181,7 @@ async fn asynchronous_subscription_attaches_before_sampling_its_head() -> anyhow
 async fn released_observers_lag_a_full_subscriber_in_order() -> anyhow::Result<()> {
     let (mut query, catalog, _api, provider) = asynchronous_catalog().await?;
     provider.pause_head.store(false, Ordering::Release);
-    let query_id = crate::test_helpers::component_id(46);
+    let query_id = crate::test_fixtures::component_id(46);
     let (mut full, _) = catalog.subscribe_query_at_head(&query_id).await?;
     let (mut reading, _) = catalog.subscribe_query_at_head(&query_id).await?;
     let observers = ObserverGate::new();
@@ -487,7 +487,7 @@ async fn outbox_head_lookup_preserves_catalog_head_and_gap_checks() {
     let mut query = ContinuousQueryTransformer::new(
         ContinuousQueryDefinition {
             graph_id: "outbox-head".into(),
-            id: crate::test_helpers::component_id(46),
+            id: crate::test_fixtures::component_id(46),
             query: "MATCH (n:Item) RETURN n.value AS value".into(),
             language: GraphQueryLanguage::Cypher,
             output_stream: StreamId::try_new("query/out").unwrap(),
@@ -583,7 +583,7 @@ async fn outbox_head_lookup_preserves_catalog_head_and_gap_checks() {
 #[tokio::test]
 async fn output_generation_reader_survives_retirement_without_defaulting_to_zero() {
     let catalog = QueryResultsCatalog::new("generation-reader").unwrap();
-    let id = crate::test_helpers::component_id(46);
+    let id = crate::test_fixtures::component_id(46);
     let mut query = ContinuousQueryTransformer::new(
         ContinuousQueryDefinition {
             graph_id: "generation-reader".into(),

@@ -54,7 +54,7 @@ fn view(count: u8) -> (OutputSnapshot, Arc<Schema>) {
     let producer = GraphProducerIdentity::volatile(
         "host".into(),
         "graph".into(),
-        crate::test_helpers::component_id(1),
+        crate::test_fixtures::component_id(1),
         StreamId::try_new("live").unwrap(),
     )
     .unwrap();

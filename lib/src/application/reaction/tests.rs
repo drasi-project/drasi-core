@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::graph::*;
-use crate::test_helpers::lifecycle_contexts;
+use crate::test_fixtures::lifecycle_contexts;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,

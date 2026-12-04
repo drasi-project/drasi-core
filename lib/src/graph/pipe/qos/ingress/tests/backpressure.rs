@@ -11,7 +11,7 @@ use std::sync::atomic::AtomicU8;
 use tokio::sync::watch;
 
 fn source_id() -> ComponentId {
-    crate::test_helpers::component_id(1)
+    crate::test_fixtures::component_id(1)
 }
 
 #[derive(Default)]
@@ -78,7 +78,7 @@ impl Fixture {
     }
 
     async fn open(path: &std::path::Path, gate: Arc<CommitGate>) -> Arc<QosChannel> {
-        let original = crate::test_helpers::rocks_provider(path)
+        let original = crate::test_fixtures::rocks_provider(path)
             .create_indexes("graph", &source_id())
             .await
             .unwrap();

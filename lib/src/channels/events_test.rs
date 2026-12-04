@@ -284,7 +284,7 @@ mod tests {
 
         for i in 1..=5 {
             let event = ComponentEvent {
-                component_id: crate::test_helpers::component_id(i),
+                component_id: crate::test_fixtures::component_id(i),
                 semantic_kind: ComponentSemanticKind::Source,
                 status: ComponentStatus::Running,
                 timestamp: chrono::Utc::now(),
@@ -295,7 +295,7 @@ mod tests {
 
         for i in 1..=5 {
             let received = rx.recv().await.unwrap();
-            assert_eq!(received.component_id, crate::test_helpers::component_id(i));
+            assert_eq!(received.component_id, crate::test_fixtures::component_id(i));
         }
     }
 }

@@ -88,7 +88,7 @@ impl EnvelopeReaction for TestService {
 
 fn service() -> TestService {
     TestService {
-        descriptor: ComponentDescriptor::try_new(crate::test_helpers::component_id(432), vec![])
+        descriptor: ComponentDescriptor::try_new(crate::test_fixtures::component_id(432), vec![])
             .unwrap(),
         starts: Arc::new(AtomicUsize::new(0)),
         stops: Arc::new(AtomicUsize::new(0)),
@@ -275,11 +275,11 @@ async fn stop_during_failure_cleanup() {
     )
     .unwrap();
     let from = Endpoint::new(
-        crate::test_helpers::component_id(77),
+        crate::test_fixtures::component_id(77),
         PortId::try_new("out").unwrap(),
     );
     let to = Endpoint::new(
-        crate::test_helpers::component_id(101),
+        crate::test_fixtures::component_id(101),
         PortId::try_new("in").unwrap(),
     );
     source.descriptor = ComponentDescriptor::try_new(

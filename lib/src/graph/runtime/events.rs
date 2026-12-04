@@ -265,7 +265,7 @@ mod publication_tests {
     }
 
     fn id(index: usize) -> ComponentId {
-        crate::test_helpers::component_id(index as u128 + 1)
+        crate::test_fixtures::component_id(index as u128 + 1)
     }
 
     fn graph(count: usize) -> Graph {

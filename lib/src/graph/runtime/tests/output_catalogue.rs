@@ -38,7 +38,7 @@ fn fixture_id(name: &str) -> ComponentId {
         "feed-transformer" => 1_004,
         other => panic!("missing explicit fixture component ID for {other}"),
     };
-    crate::test_helpers::component_id(value)
+    crate::test_fixtures::component_id(value)
 }
 
 struct MarkInputFactory;
@@ -535,7 +535,7 @@ async fn reaction(core: &DrasiLib) -> ComponentHandle {
             ComponentName::try_new("reaction").unwrap(),
             ConstructedComponent::reaction(Box::new(FixtureReaction(
                 ComponentDescriptor::try_new(
-                    crate::test_helpers::component_id(101),
+                    crate::test_fixtures::component_id(101),
                     vec![port("in", PortDirection::Input)],
                 )
                 .unwrap(),
@@ -874,7 +874,7 @@ async fn providers_report_typed_not_ready_gap_epoch_and_contract_errors() {
         GraphProducerIdentity::for_epoch(
             "output-tests".into(),
             "output-tests".into(),
-            crate::test_helpers::component_id(77),
+            crate::test_fixtures::component_id(77),
             StreamId::try_new("source/out").unwrap(),
             uuid::Uuid::from_u128(2),
             false,

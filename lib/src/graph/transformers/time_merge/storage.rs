@@ -230,7 +230,7 @@ mod tests {
             let storage = SourceTimeMergeStorage::new(
                 "instance",
                 "graph",
-                crate::test_helpers::component_id(459),
+                crate::test_fixtures::component_id(459),
                 provider.clone(),
             )?;
             let mut opening = Box::pin(storage.open());
@@ -260,7 +260,7 @@ mod tests {
             let storage = SourceTimeMergeStorage::new(
                 "instance",
                 "graph",
-                crate::test_helpers::component_id(459),
+                crate::test_fixtures::component_id(459),
                 provider.clone(),
             )?;
             let lease = storage.claim()?;

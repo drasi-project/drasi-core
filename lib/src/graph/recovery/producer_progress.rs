@@ -681,7 +681,7 @@ mod tests {
             let identity = GraphProducerIdentity::new(
                 "scope".into(),
                 "graph".into(),
-                crate::test_helpers::component_id(749),
+                crate::test_fixtures::component_id(749),
                 stream.clone(),
                 persistent,
             )
@@ -691,7 +691,7 @@ mod tests {
                 .expect("stateless relay");
             let owner = crate::graph::QuerySourceProgress::new(
                 "graph",
-                crate::test_helpers::component_id(718),
+                crate::test_fixtures::component_id(718),
             )
             .expect("progress owner");
             owner
@@ -738,7 +738,7 @@ mod tests {
         let identity = GraphProducerIdentity::volatile(
             "scope".into(),
             "graph".into(),
-            crate::test_helpers::component_id(749),
+            crate::test_fixtures::component_id(749),
             stream.clone(),
         )
         .unwrap();
@@ -750,7 +750,7 @@ mod tests {
         let replacement = GraphProducerIdentity::volatile(
             "scope".into(),
             "graph".into(),
-            crate::test_helpers::component_id(749),
+            crate::test_fixtures::component_id(749),
             stream,
         )
         .unwrap();
@@ -765,7 +765,7 @@ mod tests {
         use crate::graph::{SourceTransactionBuilder, SourceTransactionLimits};
         use drasi_core::models::{ElementMetadata, ElementReference, SourceChange};
         use std::num::{NonZeroU64, NonZeroUsize};
-        let source_id = crate::test_helpers::component_id(77);
+        let source_id = crate::test_fixtures::component_id(77);
         for sequence in [1, 2] {
             let mut builder = SourceTransactionBuilder::new(
                 &source_id,
@@ -819,7 +819,7 @@ mod tests {
         let identity = GraphProducerIdentity::volatile(
             "scope".into(),
             "graph".into(),
-            crate::test_helpers::component_id(451),
+            crate::test_fixtures::component_id(451),
             stream,
         )
         .unwrap();

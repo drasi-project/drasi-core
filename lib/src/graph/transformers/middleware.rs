@@ -1036,7 +1036,7 @@ impl ComponentFactory for MiddlewareTransformerFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_helpers::lifecycle_contexts;
+    use crate::test_fixtures::lifecycle_contexts;
     use drasi_core::{
         interface::{
             MiddlewareError, MiddlewareSetupError, SourceMiddleware, SourceMiddlewareFactory,
@@ -1047,7 +1047,7 @@ mod tests {
 
     fn definition() -> MiddlewareTransformerDefinition {
         MiddlewareTransformerDefinition {
-            id: crate::test_helpers::component_id(731),
+            id: crate::test_fixtures::component_id(731),
             output_stream: StreamId::try_new("middleware/out").expect("stream"),
             middleware: Vec::new(),
             pipeline: Vec::new(),

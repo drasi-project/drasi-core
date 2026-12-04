@@ -41,7 +41,7 @@ fn confirmation_span_names_follow_component_identity() {
                         .unwrap();
                 let owner = graph
                     .observations(
-                        crate::test_helpers::named_component_id("component"),
+                        crate::test_fixtures::named_component_id("component"),
                         role,
                         kind,
                         1,
@@ -92,7 +92,7 @@ fn processing_span_names_follow_component_identity() {
                             .unwrap();
                     let owner = graph
                         .observations(
-                            crate::test_helpers::named_component_id("component"),
+                            crate::test_fixtures::named_component_id("component"),
                             role,
                             kind,
                             1,
@@ -141,7 +141,7 @@ fn implementation_identity_is_owned_by_the_component_generation() {
     let owner = |generation| {
         graph
             .observations(
-                crate::test_helpers::named_component_id("transformer"),
+                crate::test_fixtures::named_component_id("transformer"),
                 ComponentRole::Transformer,
                 ComponentSemanticKind::Transformer,
                 generation,
@@ -211,7 +211,7 @@ fn operation_span_replacement_preserves_the_original_timing_lease() {
             .unwrap();
             let owner = graph
                 .observations(
-                    crate::test_helpers::named_component_id("source"),
+                    crate::test_fixtures::named_component_id("source"),
                     ComponentRole::Source,
                     ComponentSemanticKind::Source,
                     1,
@@ -253,7 +253,7 @@ fn query_hooks_stay_unbound_when_detail_collection_is_disabled() {
             .unwrap();
             let owner = graph
                 .observations(
-                    crate::test_helpers::named_component_id("query"),
+                    crate::test_fixtures::named_component_id("query"),
                     ComponentRole::Transformer,
                     ComponentSemanticKind::Query,
                     1,

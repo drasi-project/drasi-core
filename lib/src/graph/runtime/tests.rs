@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use super::*;
-use crate::test_helpers::creation::{BuilderFixtures, CoreFixtures};
+use crate::test_fixtures::creation::{BuilderFixtures, CoreFixtures};
 use async_trait::async_trait;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
@@ -532,7 +532,7 @@ async fn a_cloned_instance_shares_its_graph_backed_query() {
             .count(),
         1
     );
-    let query = crate::test_helpers::instance::query_instance(
+    let query = crate::test_fixtures::instance::query_instance(
         &clone,
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
@@ -561,7 +561,7 @@ async fn detached_snapshot_status_and_membership_cannot_change_public_inspection
     .unwrap();
     let mut snapshot = core.graph().await.expect("graph snapshot");
     snapshot.nodes.push(crate::component_graph::ComponentNode {
-        id: GraphEntityId::Component(crate::test_helpers::component_id(999)),
+        id: GraphEntityId::Component(crate::test_fixtures::component_id(999)),
         name: Some(crate::ComponentName::try_new("phantom").expect("fixture component name")),
         kind: Some(crate::ComponentSemanticKind::Query),
         status: ComponentStatus::Running,
@@ -626,7 +626,7 @@ async fn detached_snapshot_cannot_veto_a_graph_addition() {
     let runtime = core.graph_runtime.as_ref();
     let mut detached = core.graph().await.expect("graph snapshot");
     detached.nodes.push(crate::component_graph::ComponentNode {
-        id: GraphEntityId::Component(crate::test_helpers::component_id(998)),
+        id: GraphEntityId::Component(crate::test_fixtures::component_id(998)),
         name: Some(crate::ComponentName::try_new("source").expect("fixture component name")),
         kind: Some(crate::ComponentSemanticKind::Query),
         status: ComponentStatus::Running,
@@ -984,7 +984,7 @@ impl ControlledSourceFixture {
         )
     }
 }
-impl crate::test_helpers::creation::ComponentFixture for ControlledSourceFixture {
+impl crate::test_fixtures::creation::ComponentFixture for ControlledSourceFixture {
     fn batch(self) -> crate::graph::ComponentBatch {
         let (name, source, port, stream, auto_start) = self.parts();
         let output = Endpoint::new(source.descriptor.id().clone(), port);
@@ -1120,7 +1120,7 @@ async fn insert_person(
     id: &str,
     name: &str,
 ) {
-    if let Some(handle) = crate::test_helpers::creation::graph_source_handle(source) {
+    if let Some(handle) = crate::test_fixtures::creation::graph_source_handle(source) {
         handle
             .send(SourceChange::Insert {
                 element: Element::Node {
@@ -1959,7 +1959,7 @@ async fn configured_index_providers_are_borrowed_resources_with_the_original_han
         index_providers: vec![primary, secondary],
     });
     let spec = ComponentSpecification {
-        descriptor: ComponentDescriptor::try_new(crate::test_helpers::component_id(779), vec![])
+        descriptor: ComponentDescriptor::try_new(crate::test_fixtures::component_id(779), vec![])
             .unwrap(),
         role: ComponentRole::Service,
         completion: None,
@@ -2087,7 +2087,7 @@ async fn index_aliases_share_one_node_and_query_dependencies_follow_reconfigurat
 
 #[tokio::test]
 async fn inventory_includes_all_scopes_without_aliasing_names_or_retaining_removed_queries() {
-    let independent_query_id = crate::test_helpers::component_id(46);
+    let independent_query_id = crate::test_fixtures::component_id(46);
     let extra_id = "lib-query/7175657279";
     let extra = ComponentBatch::builder()
         .service(
@@ -2341,8 +2341,8 @@ async fn components_share_instance_lifecycle_without_starting_manual_components(
         .unwrap();
     let mut counts = Vec::new();
     for (id, component_id, auto_start) in [
-        ("automatic", crate::test_helpers::component_id(1), true),
-        ("manual", crate::test_helpers::component_id(2), false),
+        ("automatic", crate::test_fixtures::component_id(1), true),
+        ("manual", crate::test_fixtures::component_id(2), false),
     ] {
         let starts = Arc::new(AtomicUsize::new(0));
         let stops = Arc::new(AtomicUsize::new(0));
@@ -2404,8 +2404,8 @@ async fn startup_starts_an_unconnected_source_and_reports_only_real_failures() {
         index_providers: Vec::new(),
     });
     for (id, component_id, fail) in [
-        ("plugin-ready", crate::test_helpers::component_id(1), false),
-        ("plugin-failed", crate::test_helpers::component_id(2), true),
+        ("plugin-ready", crate::test_fixtures::component_id(1), false),
+        ("plugin-failed", crate::test_fixtures::component_id(2), true),
     ] {
         let spec = ComponentSpecification {
             descriptor: ComponentDescriptor::try_new(component_id, vec![]).unwrap(),
@@ -2436,7 +2436,7 @@ async fn startup_starts_an_unconnected_source_and_reports_only_real_failures() {
                 ComponentName::try_new("plugin-unconnected").unwrap(),
                 ConstructedComponent::source(Box::new(UnboundPluginSource {
                     descriptor: ComponentDescriptor::try_new(
-                        crate::test_helpers::component_id(780),
+                        crate::test_fixtures::component_id(780),
                         vec![PortDescriptor::new(
                             PortId::try_new("out").unwrap(),
                             PortDirection::Output,
@@ -3121,7 +3121,7 @@ async fn retired_query_handles_cannot_operate_on_the_replacement_and_unbound_que
         .build()
         .await
         .unwrap();
-    let old = crate::test_helpers::instance::query_instance(
+    let old = crate::test_fixtures::instance::query_instance(
         &core,
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
@@ -3145,7 +3145,7 @@ async fn retired_query_handles_cannot_operate_on_the_replacement_and_unbound_que
     )
     .await
     .unwrap();
-    crate::test_helpers::wait_for_component_status_by_name(
+    crate::test_fixtures::wait_for_component_status_by_name(
         &mut events,
         &core.component_graph(),
         &crate::ComponentName::try_new("query").expect("fixture component name"),
@@ -3251,7 +3251,7 @@ async fn early_query_activation_failure_is_visible_and_bulk_stop_allows_another_
         .downcast_ref::<crate::error::PartialStartError>()
         .is_some());
     assert!(core.is_running().await);
-    let query = crate::test_helpers::instance::query_instance(
+    let query = crate::test_fixtures::instance::query_instance(
         &core,
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )

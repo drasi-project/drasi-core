@@ -135,7 +135,7 @@ mod snapshot_tests {
     use crate::builder::Query;
     use crate::config::snapshot::ConfigurationSnapshot;
     use crate::graph::ComponentBatch;
-    use crate::test_helpers::creation::{BuilderFixtures, CoreFixtures};
+    use crate::test_fixtures::creation::{BuilderFixtures, CoreFixtures};
 
     /// A graph component of plugin `kind` whose configuration is `properties`.
     struct ConfiguredComponent {

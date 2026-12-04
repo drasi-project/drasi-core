@@ -215,7 +215,7 @@ async fn paged_retained_reconstruction_restores_current_depth_not_historical_cou
         let indexes = provider
             .create_indexes(
                 "graph",
-                &crate::test_helpers::named_component_id("retained"),
+                &crate::test_fixtures::named_component_id("retained"),
             )
             .await
             .unwrap();

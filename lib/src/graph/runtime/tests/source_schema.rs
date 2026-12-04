@@ -218,7 +218,7 @@ async fn fixture() -> Fixture {
             ComponentAddition::new(
                 ComponentName::try_new("reaction").unwrap(),
                 ConstructedComponent::reaction(Box::new(Reaction(descriptor(
-                    crate::test_helpers::component_id(100),
+                    crate::test_fixtures::component_id(100),
                     false,
                 )))),
             )
@@ -317,10 +317,10 @@ async fn discovery() {
         ));
     }
     for (name, id, capability) in [
-        ("absent", crate::test_helpers::component_id(467), None),
+        ("absent", crate::test_fixtures::component_id(467), None),
         (
             "unsupported",
-            crate::test_helpers::component_id(468),
+            crate::test_fixtures::component_id(468),
             Some(None),
         ),
     ] {
@@ -530,7 +530,7 @@ async fn replacement_fences_reads() {
 async fn aggregate_fences_earlier_reads() {
     let fixture = fixture().await;
     let (later, probe, _) = source(
-        crate::test_helpers::component_id(469),
+        crate::test_fixtures::component_id(469),
         Some(Some(schema("Later"))),
     );
     probe.blocked.store(true, Ordering::Release);
@@ -615,7 +615,7 @@ async fn complete_schema_probe_creation(
             ComponentAddition::new(
                 ComponentName::try_new("schema-policy-reaction")?,
                 ConstructedComponent::reaction(Box::new(Reaction(descriptor(
-                    crate::test_helpers::component_id(100),
+                    crate::test_fixtures::component_id(100),
                     false,
                 )))),
             )
@@ -657,7 +657,7 @@ async fn preinitialized_schema_capture_remains_readable() {
         let name = ComponentName::try_new(name).unwrap();
         let has_reader = capability.is_some();
         let (graph_source, probe, _) =
-            source(crate::test_helpers::component_id(number), capability);
+            source(crate::test_fixtures::component_id(number), capability);
         probe.hold_initialization.store(true, Ordering::Release);
         let core = builder()
             .with_allow_external_component_ids(true)
@@ -766,7 +766,7 @@ async fn source_schema_preinitialized_capture_remains_readable_multi_thread() {
 
 async fn schema_missing_factory_remains_explicit() {
     let name = ComponentName::try_new("missing-schema-factory").unwrap();
-    let id = crate::test_helpers::component_id(470);
+    let id = crate::test_fixtures::component_id(470);
     let addition = ComponentAddition::declaration(
         name.clone(),
         ComponentSpecification {
@@ -821,7 +821,7 @@ async fn schema_missing_factory_remains_explicit() {
 
 async fn schema_failed_initialization_retains_cause() {
     let failed_name = ComponentName::try_new("failed-schema-initialization").unwrap();
-    let (graph_source, probe, _) = source(crate::test_helpers::component_id(471), Some(None));
+    let (graph_source, probe, _) = source(crate::test_fixtures::component_id(471), Some(None));
     probe.fail_initialization.store(true, Ordering::Release);
     let core = builder()
         .with_allow_external_component_ids(true)
@@ -940,7 +940,7 @@ async fn fresh_schema_reads_join_real_deferred_construction() {
     ] {
         let name = ComponentName::try_new(name).unwrap();
         let has_reader = capability.is_some();
-        let id = crate::test_helpers::component_id(number);
+        let id = crate::test_fixtures::component_id(number);
         let (graph_source, probe, _) = source(id.clone(), capability);
         probe.hold_initialization.store(true, Ordering::Release);
         let factory = Arc::new(DeferredSchemaFactory {
@@ -1131,7 +1131,7 @@ async fn fresh_schema_initial_creation_capture() {
         .build()
         .await
         .unwrap();
-    let id = crate::test_helpers::component_id(467);
+    let id = crate::test_fixtures::component_id(467);
     let name = ComponentName::try_new("absent").unwrap();
     let (graph_source, probe, _) = source(id.clone(), None);
     probe.hold_initialization.store(true, Ordering::Release);
@@ -1239,7 +1239,7 @@ async fn fresh_schema_initial_creation_capture() {
                         ComponentAddition::new(
                             ComponentName::try_new("schema-seam-reaction")?,
                             ConstructedComponent::reaction(Box::new(Reaction(descriptor(
-                                crate::test_helpers::component_id(100),
+                                crate::test_fixtures::component_id(100),
                                 false,
                             )))),
                         )
@@ -1408,7 +1408,7 @@ async fn graph_schema_merges_source_and_query_context() {
         description: None,
     };
     let (source, _, _) = source(
-        crate::test_helpers::component_id(790),
+        crate::test_fixtures::component_id(790),
         Some(Some(SourceSchema {
             nodes: vec![
                 NodeSchema {

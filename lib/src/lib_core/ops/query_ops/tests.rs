@@ -14,7 +14,7 @@
 
 use crate::component_events::ComponentStatus;
 use crate::error::DrasiError;
-use crate::test_helpers::creation::BuilderFixtures;
+use crate::test_fixtures::creation::BuilderFixtures;
 use crate::{DrasiLib, Query};
 
 /// Build a DrasiLib with a single mock source, started and ready for queries.
@@ -279,7 +279,7 @@ async fn start_and_stop_query_lifecycle() {
     .await
     .unwrap();
 
-    crate::test_helpers::wait_for_component_status_by_name(
+    crate::test_fixtures::wait_for_component_status_by_name(
         &mut event_rx,
         &core.component_graph(),
         &crate::ComponentName::try_new("q-lifecycle").expect("fixture component name"),
@@ -303,7 +303,7 @@ async fn start_and_stop_query_lifecycle() {
     .await
     .unwrap();
 
-    crate::test_helpers::wait_for_component_status_by_name(
+    crate::test_fixtures::wait_for_component_status_by_name(
         &mut event_rx,
         &core.component_graph(),
         &crate::ComponentName::try_new("q-lifecycle").expect("fixture component name"),

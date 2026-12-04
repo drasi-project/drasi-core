@@ -60,7 +60,7 @@ fn scope() -> DeliveryScope {
     DeliveryScope::new(
         "scope".into(),
         "graph".into(),
-        crate::test_helpers::component_id(101),
+        crate::test_fixtures::component_id(101),
     )
     .expect("scope")
 }
@@ -77,7 +77,7 @@ fn producer(stream: &str) -> GraphProducerIdentity {
     GraphProducerIdentity::new(
         "scope".into(),
         "graph".into(),
-        crate::test_helpers::component_id(749),
+        crate::test_fixtures::component_id(749),
         StreamId::try_new(stream).expect("stream"),
         true,
     )
@@ -122,9 +122,9 @@ fn input(producer: &GraphProducerIdentity, sequence: u64, count: usize) -> Input
 }
 
 async fn indexes(path: &Path) -> IndexBundle {
-    let consumer_id = crate::test_helpers::component_id(423);
+    let consumer_id = crate::test_fixtures::component_id(423);
     // Crash-test inputs and effects must stay outside the versioned database directory.
-    crate::test_helpers::rocks_provider(path.join("indexes"))
+    crate::test_fixtures::rocks_provider(path.join("indexes"))
         .create_indexes("delivery", &consumer_id)
         .await
         .expect("indexes")
@@ -233,7 +233,7 @@ fn query_output(generation: u64, sequence: u64) -> InputEnvelope {
     use drasi_core::evaluation::{
         context::QueryPartEvaluationContext, variable_value::VariableValue,
     };
-    let query = crate::test_helpers::component_id(611);
+    let query = crate::test_fixtures::component_id(611);
     let mut envelope = QueryChangeCodec::encode_evaluation(
         None,
         &query,
@@ -305,10 +305,10 @@ async fn retirement_requires_loaded_completion_and_excludes_reopening() -> anyho
     {
         let directory = tempfile::tempdir()?;
         let provider: Arc<dyn IndexProvider> =
-            crate::test_helpers::rocks_provider(directory.path().join("indexes"));
+            crate::test_fixtures::rocks_provider(directory.path().join("indexes"));
         let foreign: Arc<dyn IndexProvider> =
-            crate::test_helpers::rocks_provider(directory.path().join("indexes"));
-        let consumer_id = crate::test_helpers::component_id(423);
+            crate::test_fixtures::rocks_provider(directory.path().join("indexes"));
+        let consumer_id = crate::test_fixtures::component_id(423);
         let mut delivery = DeliveryRunner::new(
             scope(),
             provider.create_indexes("delivery", &consumer_id).await?,
@@ -587,8 +587,8 @@ async fn uncertain_progress_commits_reconstruct_without_skipping_unfinished_effe
     for after in [false, true] {
         let directory = tempfile::tempdir()?;
         let provider: Arc<dyn IndexProvider> =
-            crate::test_helpers::rocks_provider(directory.path().join("indexes"));
-        let consumer_id = crate::test_helpers::component_id(423);
+            crate::test_fixtures::rocks_provider(directory.path().join("indexes"));
+        let consumer_id = crate::test_fixtures::component_id(423);
         let original = provider.create_indexes("delivery", &consumer_id).await?;
         let armed = Arc::new(AtomicBool::new(false));
         let control = Arc::new(CommitFailure {
@@ -763,8 +763,8 @@ fn descriptor(
     direction: PortDirection,
 ) -> anyhow::Result<ComponentDescriptor> {
     let component_id = match id {
-        "reaction" => crate::test_helpers::component_id(101),
-        "producer" => crate::test_helpers::component_id(749),
+        "reaction" => crate::test_fixtures::component_id(101),
+        "producer" => crate::test_fixtures::component_id(749),
         other => anyhow::bail!("missing explicit fixture component ID for {other}"),
     };
     Ok(ComponentDescriptor::try_new(
@@ -800,15 +800,15 @@ async fn graph(
         durable: true,
         retention: RetentionPolicy::Backpressure,
     };
-    let pipe_id = crate::test_helpers::component_id(777);
-    let pipe_indexes = crate::test_helpers::rocks_provider(path.join("indexes"))
+    let pipe_id = crate::test_fixtures::component_id(777);
+    let pipe_indexes = crate::test_fixtures::rocks_provider(path.join("indexes"))
         .create_indexes("delivery", &pipe_id)
         .await?;
     let channel =
         QosChannel::persistent(definition.clone(), pipe_indexes, codec(), "journal").await?;
     let resource = ResourceId::try_new("pipe")?;
     let source = Endpoint::new(
-        crate::test_helpers::component_id(749),
+        crate::test_fixtures::component_id(749),
         PortId::try_new("out")?,
     );
     let graph = Graph::builder("graph")
@@ -832,7 +832,7 @@ async fn graph(
             EdgeDefinition::new(
                 source,
                 Endpoint::new(
-                    crate::test_helpers::component_id(101),
+                    crate::test_fixtures::component_id(101),
                     PortId::try_new("in")?,
                 ),
             ),
@@ -846,7 +846,7 @@ async fn stop_after_consumer_failure(graph: &mut Graph) -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(5), async {
         let run = graph.start()?;
         let control = run.control();
-        let reaction = crate::test_helpers::component_id(101);
+        let reaction = crate::test_fixtures::component_id(101);
         let (result, ()) = tokio::join!(run, async {
             let mut observed = control.subscribe_observed();
             observed
@@ -1038,17 +1038,17 @@ fn operation_keys_cover_scope_port_producer_sequence_and_ordinal_not_transport(
         DeliveryScope::new(
             "different".into(),
             "graph".into(),
-            crate::test_helpers::component_id(101),
+            crate::test_fixtures::component_id(101),
         )?,
         DeliveryScope::new(
             "scope".into(),
             "different".into(),
-            crate::test_helpers::component_id(101),
+            crate::test_fixtures::component_id(101),
         )?,
         DeliveryScope::new(
             "scope".into(),
             "graph".into(),
-            crate::test_helpers::component_id(766),
+            crate::test_fixtures::component_id(766),
         )?,
     ] {
         assert_ne!(operation_id(&changed, &input, &candidate, 0)?, key);
@@ -1210,7 +1210,7 @@ async fn delivery_stream_keys_separate_consumer_scope_port_and_persistent_produc
             DeliveryScope::new(
                 "different".into(),
                 "graph".into(),
-                crate::test_helpers::component_id(101),
+                crate::test_fixtures::component_id(101),
             )?,
             original.clone(),
         ),
@@ -1218,7 +1218,7 @@ async fn delivery_stream_keys_separate_consumer_scope_port_and_persistent_produc
             DeliveryScope::new(
                 "scope".into(),
                 "different".into(),
-                crate::test_helpers::component_id(101),
+                crate::test_fixtures::component_id(101),
             )?,
             original.clone(),
         ),
@@ -1226,7 +1226,7 @@ async fn delivery_stream_keys_separate_consumer_scope_port_and_persistent_produc
             DeliveryScope::new(
                 "scope".into(),
                 "graph".into(),
-                crate::test_helpers::component_id(766),
+                crate::test_fixtures::component_id(766),
             )?,
             original,
         ),

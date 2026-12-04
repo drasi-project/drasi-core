@@ -18,7 +18,7 @@
 //! while subscribing to `subscribe_all_component_events()` to validate that all expected
 //! `ComponentEvent`s are correctly generated, propagated, and received.
 
-use crate::test_helpers::creation::{BuilderFixtures, CoreFixtures};
+use crate::test_fixtures::creation::{BuilderFixtures, CoreFixtures};
 use std::time::Duration;
 
 use tokio::sync::broadcast;

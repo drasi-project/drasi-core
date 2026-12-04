@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::test_helpers::query_result_value as convert_variable_value_to_json;
+use crate::test_fixtures::query_result_value as convert_variable_value_to_json;
 use chrono::{Duration as ChronoDuration, FixedOffset, NaiveDate, NaiveTime, TimeZone};
 use drasi_core::evaluation::variable_value::{
     duration::Duration as VarDuration, zoned_datetime::ZonedDateTime as VarZonedDateTime,

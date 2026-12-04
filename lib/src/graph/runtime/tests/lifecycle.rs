@@ -615,7 +615,7 @@ async fn quiesced_queries_keep_generation_fenced_snapshot_and_history_reads() {
     .wait_started()
     .await
     .unwrap();
-    let query = crate::test_helpers::instance::query_instance(
+    let query = crate::test_fixtures::instance::query_instance(
         &core,
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
@@ -668,7 +668,7 @@ async fn source_core(id: &str, auto_start: bool) -> DrasiLib {
 
 #[tokio::test]
 async fn empty_instance_accepts_node_first_additions_without_placeholder() {
-    let core = crate::test_helpers::instance::empty_core().await;
+    let core = crate::test_fixtures::instance::empty_core().await;
     let control = core.graph_control().unwrap();
     assert!(control.desired_snapshot().nodes.is_empty());
     assert!(control.observed().components.is_empty());
@@ -793,7 +793,7 @@ async fn clean_restart_preserves_query_generation_and_snapshot() {
                 sequence
             );
         }
-        let query = crate::test_helpers::instance::query_instance(
+        let query = crate::test_fixtures::instance::query_instance(
             &core,
             &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         )
@@ -1131,7 +1131,7 @@ async fn many_queries_share_one_graph() {
                     .expect("fixture component name");
                 let handle = core.component_by_name(&name).unwrap();
                 handle.wait_started().await.unwrap();
-                let query = crate::test_helpers::instance::query_instance(&core, &name)
+                let query = crate::test_fixtures::instance::query_instance(&core, &name)
                     .await
                     .unwrap();
                 receivers.push((
@@ -1244,7 +1244,7 @@ async fn direct_and_factory_additions_preserve_one_root_and_existing_query_compo
         });
         for (name, id) in [("before-start", 1), ("after-start", 2)] {
             let descriptor =
-                ComponentDescriptor::try_new(crate::test_helpers::component_id(id), vec![])
+                ComponentDescriptor::try_new(crate::test_fixtures::component_id(id), vec![])
                     .unwrap();
             let addition = if name == "before-start" {
                 ComponentAddition::new(
@@ -1335,7 +1335,7 @@ async fn start_components_starts_auto_start_sources() {
     let core = source_core("auto-src", true).await;
     let mut events = core.subscribe_all_component_events();
     core.start().await.unwrap();
-    crate::test_helpers::wait_for_component_status_by_name(
+    crate::test_fixtures::wait_for_component_status_by_name(
         &mut events,
         &core.component_graph(),
         &crate::ComponentName::try_new("auto-src").expect("fixture component name"),
@@ -1375,7 +1375,7 @@ async fn stop_all_components_stops_running() {
     let core = source_core("stop-src", true).await;
     let mut events = core.subscribe_all_component_events();
     core.start().await.unwrap();
-    crate::test_helpers::wait_for_component_status_by_name(
+    crate::test_fixtures::wait_for_component_status_by_name(
         &mut events,
         &core.component_graph(),
         &crate::ComponentName::try_new("stop-src").expect("fixture component name"),
@@ -1384,7 +1384,7 @@ async fn stop_all_components_stops_running() {
     )
     .await;
     core.stop().await.unwrap();
-    crate::test_helpers::wait_for_component_status_by_name(
+    crate::test_fixtures::wait_for_component_status_by_name(
         &mut events,
         &core.component_graph(),
         &crate::ComponentName::try_new("stop-src").expect("fixture component name"),
@@ -1536,7 +1536,7 @@ async fn test_start_component_success() {
     )
     .await
     .unwrap();
-    crate::test_helpers::wait_for_component_status_by_name(
+    crate::test_fixtures::wait_for_component_status_by_name(
         &mut events,
         &core.component_graph(),
         &crate::ComponentName::try_new("source").expect("fixture component name"),
@@ -1611,7 +1611,7 @@ async fn test_stop_component_success() {
     )
     .await
     .unwrap();
-    crate::test_helpers::wait_for_component_status_by_name(
+    crate::test_fixtures::wait_for_component_status_by_name(
         &mut events,
         &core.component_graph(),
         &crate::ComponentName::try_new("source").expect("fixture component name"),

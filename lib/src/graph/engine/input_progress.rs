@@ -296,7 +296,7 @@ mod tests {
 
     fn owner() -> Arc<QuerySourceProgress> {
         Arc::new(
-            QuerySourceProgress::new("test", crate::test_helpers::component_id(101))
+            QuerySourceProgress::new("test", crate::test_fixtures::component_id(101))
                 .expect("owner"),
         )
     }
@@ -380,7 +380,7 @@ mod tests {
     fn batch_preflight_does_not_publish_and_duplicates_only_advance_transport() {
         let owner = owner();
         let stream = StreamId::try_new("source/out").expect("stream");
-        let producer = crate::test_helpers::component_id(77);
+        let producer = crate::test_fixtures::component_id(77);
         let rule = Arc::new(InputPositionPolicy::new(
             SourceProgressKey::Stream(stream.clone()),
             Arc::new(Positions),

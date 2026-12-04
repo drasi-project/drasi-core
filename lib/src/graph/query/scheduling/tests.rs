@@ -14,7 +14,7 @@
 
 use super::*;
 use crate::channels::{ResultDiff, SourceEvent, SourceEventWrapper};
-use crate::test_helpers::lifecycle_contexts;
+use crate::test_fixtures::lifecycle_contexts;
 use drasi_core::{
     evaluation::{context::QueryPartEvaluationContext, functions::FunctionRegistry},
     interface::PushType,
@@ -40,7 +40,7 @@ async fn scheduled_source_rechecks_forward_and_backward_wall_clock_jumps() -> an
     let scheduling = Arc::new(QuerySchedulingResource::default());
     scheduling.ready(queue.clone());
     let mut source = QueryScheduledSource::new(
-        crate::test_helpers::component_id(751),
+        crate::test_fixtures::component_id(751),
         StreamId::try_new("clock/out")?,
         scheduling.clone(),
     )?;
@@ -111,7 +111,7 @@ async fn scheduled_source_reports_due_time_and_maintains_its_own_sequence() {
     let scheduling = Arc::new(QuerySchedulingResource::default());
     scheduling.ready(queue.clone());
     let mut source = QueryScheduledSource {
-        descriptor: ComponentDescriptor::try_new(crate::test_helpers::component_id(773), vec![])
+        descriptor: ComponentDescriptor::try_new(crate::test_fixtures::component_id(773), vec![])
             .unwrap(),
         stream: StreamId::try_new("scheduled/out").unwrap(),
         scheduling: scheduling.clone(),
@@ -195,7 +195,7 @@ async fn queued_source_updates_and_scheduled_batches_share_the_same_order_in_bot
     let mut query_transformer = ContinuousQueryTransformer::new(
         ContinuousQueryDefinition {
             graph_id: "scheduled-order".into(),
-            id: crate::test_helpers::component_id(46),
+            id: crate::test_fixtures::component_id(46),
             query: text.into(),
             language: GraphQueryLanguage::Cypher,
             output_stream: StreamId::try_new("query/out").unwrap(),
@@ -231,7 +231,7 @@ async fn queued_source_updates_and_scheduled_batches_share_the_same_order_in_bot
                         sequence as u64 + 1,
                         None,
                     )),
-                    &crate::test_helpers::component_id(721),
+                    &crate::test_fixtures::component_id(721),
                     StreamId::try_new("input").unwrap(),
                     sequence as u64 + 10,
                     None
@@ -266,7 +266,7 @@ async fn queued_source_updates_and_scheduled_batches_share_the_same_order_in_bot
     }
     .create_with_resources(&resources)
     .unwrap();
-    let scheduled_source_id = crate::test_helpers::component_id(722);
+    let scheduled_source_id = crate::test_fixtures::component_id(722);
     let input_id = drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
         .expect("fixture UUID");
     let encode_change = |name: &str, time: i64, sequence: u64, envelope_sequence: u64| {
@@ -278,7 +278,7 @@ async fn queued_source_updates_and_scheduled_batches_share_the_same_order_in_bot
                 sequence,
                 None,
             )),
-            &crate::test_helpers::component_id(721),
+            &crate::test_fixtures::component_id(721),
             StreamId::try_new("input").unwrap(),
             envelope_sequence,
             None,
@@ -295,7 +295,7 @@ async fn queued_source_updates_and_scheduled_batches_share_the_same_order_in_bot
             profiling: None,
             schema: None,
         },
-        &crate::test_helpers::component_id(721),
+        &crate::test_fixtures::component_id(721),
         StreamId::try_new("future/input").unwrap(),
         21,
     )

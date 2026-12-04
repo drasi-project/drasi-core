@@ -36,7 +36,7 @@ fn source_id(source: &str) -> ComponentId {
         "scheduled" => 7,
         other => panic!("missing explicit fixture component ID for {other}"),
     };
-    crate::test_helpers::component_id(value)
+    crate::test_fixtures::component_id(value)
 }
 
 fn event(source: &str, sequence: u64, time: i64) -> Arc<SourceEventWrapper> {
@@ -106,7 +106,7 @@ fn scheduled_event(source: ComponentId, sequence: u64, time: i64) -> SourceChang
 fn encode_scheduled(metadata: &SourceChangeMetadata, sequence: u64) -> ChangeEnvelope {
     GraphChangeCodec::encode_futures_due_with_metadata(
         metadata,
-        &crate::test_helpers::component_id(721),
+        &crate::test_fixtures::component_id(721),
         StreamId::try_new(format!("plugin/{}", metadata.source_id)).unwrap(),
         sequence,
     )
@@ -125,7 +125,7 @@ fn config(queue: &ResourceId, rank: usize, source: &str, capacity: usize) -> Ran
 fn encode(event: Arc<SourceEventWrapper>, sequence: u64) -> ChangeEnvelope {
     GraphChangeCodec::encode_source_event(
         event.clone(),
-        &crate::test_helpers::component_id(721),
+        &crate::test_fixtures::component_id(721),
         StreamId::try_new(format!("plugin/{}", event.source_id)).unwrap(),
         sequence,
         None,
@@ -490,7 +490,7 @@ async fn lossy_admission_and_missing_source_sequence_are_explicit() {
     missing
         .append_annotation(
             ContextEntry::try_new(
-                crate::test_helpers::component_id(77),
+                crate::test_fixtures::component_id(77),
                 "drasi.source-change.v1",
                 ContextValue::Bytes(serde_json::to_vec(&metadata).unwrap().into()),
             )
@@ -504,7 +504,7 @@ async fn lossy_admission_and_missing_source_sequence_are_explicit() {
 #[tokio::test]
 async fn ranked_queues_distinguish_colliding_source_from_scheduled_work() {
     let colliding_name = drasi_core_types::ComponentName::try_new("__future_queue__").unwrap();
-    let data_source_id = crate::test_helpers::component_id(8);
+    let data_source_id = crate::test_fixtures::component_id(8);
     let scheduled_source_id = source_id("scheduled");
     let config = crate::Query::cypher(
         drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),

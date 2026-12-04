@@ -14,8 +14,8 @@ use crate::graph::{
     QosChannel, QosChannelDefinition, ReactionCompletion, RelationshipPolicy, ResourceOwnership,
     ResourceSpecification, StreamId, SubscriptionStart,
 };
-use crate::test_helpers::eventually;
-use crate::test_helpers::replayable_source::{position_value, ReplayLog, ReplayableSource};
+use crate::test_fixtures::eventually;
+use crate::test_fixtures::replayable_source::{position_value, ReplayLog, ReplayableSource};
 use std::time::Duration;
 
 const GRAPH: &str = "qos-subscription";

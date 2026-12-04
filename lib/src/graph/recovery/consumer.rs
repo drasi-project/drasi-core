@@ -119,7 +119,7 @@ impl ConsumerRecoveryDecision {
 #[cfg(test)]
 mod capability_tests {
     use super::*;
-    use crate::test_helpers::lifecycle_contexts;
+    use crate::test_fixtures::lifecycle_contexts;
 
     struct Reaction {
         descriptor: ComponentDescriptor,
@@ -185,7 +185,7 @@ mod capability_tests {
 
     #[tokio::test]
     async fn wrapper_preserves_input_control_readiness_configuration_and_batch_policy() {
-        let id = crate::test_helpers::component_id(726);
+        let id = crate::test_fixtures::component_id(726);
         let plane = crate::graph::ControlPlane::new(4).unwrap();
         let generation = crate::graph::ComponentGeneration(1);
         let (control, _receiver) = plane.attach(id.clone(), generation).unwrap();

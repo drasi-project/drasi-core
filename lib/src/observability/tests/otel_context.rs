@@ -42,7 +42,7 @@ async fn record_filtered(
         .unwrap();
     let owner = config
         .observations(
-            crate::test_helpers::named_component_id("query"),
+            crate::test_fixtures::named_component_id("query"),
             ComponentRole::Transformer,
             ComponentSemanticKind::Query,
             1,
@@ -54,7 +54,7 @@ async fn record_filtered(
                 TelemetryScope::graph("async-tests", "async-tests")
                     .unwrap()
                     .component(
-                        crate::test_helpers::named_component_id("query"),
+                        crate::test_fixtures::named_component_id("query"),
                         ComponentRole::Transformer,
                         ComponentSemanticKind::Query,
                     ),
@@ -85,12 +85,12 @@ async fn record_filtered(
     spans
 }
 
-use crate::test_helpers::lifecycle_contexts;
+use crate::test_fixtures::lifecycle_contexts;
 
 fn definition(text: &str) -> ContinuousQueryDefinition {
     ContinuousQueryDefinition {
         graph_id: "async-tests".into(),
-        id: crate::test_helpers::named_component_id("query"),
+        id: crate::test_fixtures::named_component_id("query"),
         query: text.into(),
         language: GraphQueryLanguage::Cypher,
         output_stream: StreamId::try_new("query/out").unwrap(),
@@ -763,7 +763,7 @@ async fn worker_handling_keeps_parentage_and_batch_links_without_metrics_or_star
                         .component_id()
                         .unwrap()
                         .as_str(),
-                    crate::test_helpers::named_component_id("query").as_str()
+                    crate::test_fixtures::named_component_id("query").as_str()
                 );
                 Ok::<_, anyhow::Error>(())
             })

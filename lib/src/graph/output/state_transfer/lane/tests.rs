@@ -68,10 +68,10 @@ fn addressed(
 )> {
     let mut lane = file_lane(4, quota(bytes), GraphChangeCodec::schema())?;
     let ports = BootstrapPorts::default();
-    let consumer = crate::test_helpers::component_id(2);
+    let consumer = crate::test_fixtures::component_id(2);
     let input = BootstrapInputEdge {
         producer: OutputEndpoint::new(
-            crate::test_helpers::component_id(1),
+            crate::test_fixtures::component_id(1),
             PortId::try_new("snapshot")?,
         ),
         input_port: PortId::try_new("bootstrap")?,
@@ -136,7 +136,7 @@ impl SubscriberBootstrapProvider for Provider {
             .boxed(),
             watermarks: vec![BootstrapWatermark {
                 stream: StreamId::try_new("orders/out")?,
-                source_id: Some(crate::test_helpers::component_id(1)),
+                source_id: Some(crate::test_fixtures::component_id(1)),
                 sequence: 40,
                 position: Some(Bytes::from_static(b"at-40")),
                 producer: None,
@@ -208,7 +208,7 @@ async fn an_intent_can_commit_while_baseline_rows_are_still_spooling() -> anyhow
     rx.receive().await?.unwrap();
     let mut first = framed(id, 1)?;
     first.append_annotation(ContextEntry::try_new(
-        crate::test_helpers::component_id(1),
+        crate::test_fixtures::component_id(1),
         "tag",
         ContextValue::Unsigned(17),
     )?)?;

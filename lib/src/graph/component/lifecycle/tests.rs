@@ -27,7 +27,7 @@ fn fixture_id(name: &str) -> ComponentId {
         }
         other => panic!("missing explicit fixture component ID for {other}"),
     };
-    crate::test_helpers::component_id(value)
+    crate::test_fixtures::component_id(value)
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn outgoing_relationship_ranges_select_exact_producers_without_scanning_the_grap
         }
     }
     let comparisons = std::cell::Cell::new(0);
-    let id = crate::test_helpers::component_id(774);
+    let id = crate::test_fixtures::component_id(774);
     let matches = observed
         .relationships
         .range((
@@ -156,7 +156,7 @@ fn failure_policy_preserves_classification_through_context_and_reporting() {
         ))
         .context("operation");
         let error = GraphError::Component {
-            component: crate::test_helpers::component_id(46),
+            component: crate::test_fixtures::component_id(46),
             operation: "process",
             source,
         };
@@ -220,7 +220,7 @@ fn structural_failure_policy_precedes_nested_transient_causes() {
         }),
         anyhow::Error::new(GraphError::Cleanup {
             primary: Some(Box::new(GraphError::Component {
-                component: crate::test_helpers::component_id(46),
+                component: crate::test_fixtures::component_id(46),
                 operation: "process",
                 source: IndexError::IoError.into(),
             })),
@@ -274,7 +274,7 @@ fn uncertain_pipe_effects_and_mixed_cleanup_failures_are_terminal() {
         );
     }
     let transient = || GraphError::StopTimeout {
-        component: crate::test_helpers::component_id(46),
+        component: crate::test_fixtures::component_id(46),
     };
     assert_eq!(
         GraphError::Cleanup {

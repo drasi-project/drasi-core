@@ -83,7 +83,7 @@ pub async fn wait_for_status_by_name(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{test_helpers::creation::BuilderFixtures, DrasiLib};
+    use crate::{test_fixtures::creation::BuilderFixtures, DrasiLib};
     use std::time::Duration;
 
     async fn instance() -> DrasiLib {

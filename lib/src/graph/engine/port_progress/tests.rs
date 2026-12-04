@@ -7,8 +7,8 @@ use crate::graph::{
     GraphChangeCodec, GraphControl, GraphError, GraphSelection, InputEnvelope,
     InputPositionComparator, PipeRequirements, PortDescriptor, PortDirection, ReactionCompletion,
 };
-use crate::test_helpers::eventually;
-use crate::test_helpers::replayable_source::{
+use crate::test_fixtures::eventually;
+use crate::test_fixtures::replayable_source::{
     position, position_value, ReplayLog, ReplayableSource,
 };
 use drasi_core::{
@@ -379,7 +379,7 @@ fn emission(transport: u64, logical: u64, at: u64) -> OutputEnvelope {
     let event = drasi_contracts::graph::exchange::SourceEventWrapper::new(
         id(SOURCE),
         drasi_contracts::graph::exchange::SourceEvent::Change(
-            crate::test_helpers::replayable_source::change(&id(SOURCE), at),
+            crate::test_fixtures::replayable_source::change(&id(SOURCE), at),
         ),
         chrono::Utc::now(),
         logical,

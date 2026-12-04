@@ -284,8 +284,9 @@ pub mod metrics;
 
 pub mod observability;
 
+/// Fixtures shared by the unit tests.
 #[cfg(test)]
-pub(crate) mod test_helpers;
+pub(crate) mod test_fixtures;
 
 // ============================================================================
 // Clean Public API - Everything Users Need

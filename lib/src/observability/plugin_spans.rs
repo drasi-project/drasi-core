@@ -438,7 +438,7 @@ mod tests {
             scope: TelemetryScope::graph("instance", "graph")
                 .unwrap()
                 .component(
-                    crate::test_helpers::named_component_id("component"),
+                    crate::test_fixtures::named_component_id("component"),
                     ComponentRole::Service,
                     ComponentSemanticKind::Service,
                 ),

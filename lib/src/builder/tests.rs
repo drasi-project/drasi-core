@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use super::*;
-use crate::test_helpers::creation::BuilderFixtures;
+use crate::test_fixtures::creation::BuilderFixtures;
 use crate::DrasiLib;
 
 // ==========================================================================

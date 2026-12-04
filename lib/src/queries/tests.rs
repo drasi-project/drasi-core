@@ -17,8 +17,8 @@ mod query_api_tests {
     use crate::component_events::*;
     use crate::config::{QueryConfig, QueryInputConfig, QueryLanguage};
 
-    use crate::test_helpers::creation::CoreFixtures;
-    use crate::test_helpers::instance::{query_instance, start_query_and_wait_by_name};
+    use crate::test_fixtures::creation::CoreFixtures;
+    use crate::test_fixtures::instance::{query_instance, start_query_and_wait_by_name};
     use crate::DrasiLib;
 
     use std::sync::Arc;
@@ -113,7 +113,7 @@ mod query_api_tests {
     }
 
     async fn create_test_core() -> (Arc<DrasiLib>, crate::component_graph::ComponentGraphView) {
-        let core = crate::test_helpers::instance::empty_core().await;
+        let core = crate::test_fixtures::instance::empty_core().await;
         (core.clone(), core.component_graph())
     }
 
@@ -286,7 +286,7 @@ mod query_api_tests {
         .unwrap();
 
         // Wait for query to reach Running state
-        crate::test_helpers::wait_for_component_status_by_name(
+        crate::test_fixtures::wait_for_component_status_by_name(
             &mut event_rx,
             &graph,
             &crate::ComponentName::try_new("test-query").expect("fixture component name"),
@@ -598,7 +598,7 @@ mod query_api_tests {
         .unwrap();
 
         // Verify query is running
-        crate::test_helpers::wait_for_component_status_by_name(
+        crate::test_fixtures::wait_for_component_status_by_name(
             &mut event_rx,
             &graph,
             &crate::ComponentName::try_new("test-query").expect("fixture component name"),
@@ -624,7 +624,7 @@ mod query_api_tests {
         .unwrap();
 
         // Verify query is stopped
-        crate::test_helpers::wait_for_component_status_by_name(
+        crate::test_fixtures::wait_for_component_status_by_name(
             &mut event_rx,
             &graph,
             &crate::ComponentName::try_new("test-query").expect("fixture component name"),
@@ -729,7 +729,7 @@ mod query_api_tests {
         .unwrap();
 
         // Wait for query to reach Running state
-        crate::test_helpers::wait_for_component_status_by_name(
+        crate::test_fixtures::wait_for_component_status_by_name(
             &mut event_rx,
             &graph,
             &crate::ComponentName::try_new("manual-query").expect("fixture component name"),
@@ -960,8 +960,8 @@ mod output_state_integration_tests {
     use crate::component_events::*;
     use crate::config::{QueryConfig, QueryInputConfig, QueryLanguage};
     use crate::query_results::FetchError;
-    use crate::test_helpers::creation::CoreFixtures;
-    use crate::test_helpers::instance::query_instance;
+    use crate::test_fixtures::creation::CoreFixtures;
+    use crate::test_fixtures::instance::query_instance;
     use crate::DrasiLib;
     use drasi_core::models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
@@ -1012,7 +1012,7 @@ mod output_state_integration_tests {
     }
 
     async fn create_test_core() -> (Arc<DrasiLib>, crate::component_graph::ComponentGraphView) {
-        let core = crate::test_helpers::instance::empty_core().await;
+        let core = crate::test_fixtures::instance::empty_core().await;
         (core.clone(), core.component_graph())
     }
 
@@ -1060,7 +1060,7 @@ mod output_state_integration_tests {
         core.start().await.unwrap();
 
         // Wait for Running
-        crate::test_helpers::wait_for_component_status_by_name(
+        crate::test_fixtures::wait_for_component_status_by_name(
             &mut event_rx,
             &graph,
             &crate::ComponentName::try_new("live-query").expect("fixture component name"),
@@ -1164,7 +1164,7 @@ mod output_state_integration_tests {
         // Graph inputs deliver data once the instance runs.
         core.start().await.unwrap();
 
-        crate::test_helpers::wait_for_component_status_by_name(
+        crate::test_fixtures::wait_for_component_status_by_name(
             &mut event_rx,
             &graph,
             &crate::ComponentName::try_new("gap-query").expect("fixture component name"),
@@ -1243,7 +1243,7 @@ mod output_state_integration_tests {
         .unwrap();
 
         // Wait for Running
-        crate::test_helpers::wait_for_component_status_by_name(
+        crate::test_fixtures::wait_for_component_status_by_name(
             &mut event_rx,
             &graph,
             &crate::ComponentName::try_new("err-query").expect("fixture component name"),
@@ -1259,7 +1259,7 @@ mod output_state_integration_tests {
         .await
         .unwrap();
 
-        crate::test_helpers::wait_for_component_status_by_name(
+        crate::test_fixtures::wait_for_component_status_by_name(
             &mut event_rx,
             &graph,
             &crate::ComponentName::try_new("err-query").expect("fixture component name"),
@@ -1335,7 +1335,7 @@ mod output_state_integration_tests {
         // Graph inputs deliver data once the instance runs.
         core.start().await.unwrap();
 
-        crate::test_helpers::wait_for_component_status_by_name(
+        crate::test_fixtures::wait_for_component_status_by_name(
             &mut event_rx,
             &graph,
             &crate::ComponentName::try_new("noop-query").expect("fixture component name"),

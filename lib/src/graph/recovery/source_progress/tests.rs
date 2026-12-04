@@ -33,7 +33,7 @@ impl SourceProgressProvider for External {
 }
 
 fn owner() -> Arc<QuerySourceProgress> {
-    Arc::new(QuerySourceProgress::new("graph", crate::test_helpers::component_id(46)).unwrap())
+    Arc::new(QuerySourceProgress::new("graph", crate::test_fixtures::component_id(46)).unwrap())
 }
 
 #[test]
@@ -64,7 +64,7 @@ fn committed_progress_suspension_preserves_state_and_fences_old_generations() ->
         ..Default::default()
     };
     snapshot.checkpoints.insert(
-        SourceProgressKey::Source(crate::test_helpers::component_id(77)),
+        SourceProgressKey::Source(crate::test_fixtures::component_id(77)),
         SourceCheckpoint::new(7, None),
     );
     reader.publish(snapshot.clone());
@@ -103,7 +103,7 @@ fn completed_close_retains_only_durable_progress_without_readiness() -> anyhow::
             ..Default::default()
         };
         snapshot.checkpoints.insert(
-            SourceProgressKey::Source(crate::test_helpers::component_id(77)),
+            SourceProgressKey::Source(crate::test_fixtures::component_id(77)),
             SourceCheckpoint::new(7, None),
         );
         reader.publish(snapshot.clone());
@@ -416,7 +416,7 @@ async fn progress_subscription_reports_owner_closure_after_last_observation() {
 #[test]
 fn ranked_admission_is_fenced_until_all_resume_preparation_completes() {
     let progress =
-        QuerySourceProgress::new("graph", crate::test_helpers::component_id(46)).unwrap();
+        QuerySourceProgress::new("graph", crate::test_fixtures::component_id(46)).unwrap();
     progress.publish(SourceProgressSnapshot {
         recovered: true,
         reset_generation: 4,

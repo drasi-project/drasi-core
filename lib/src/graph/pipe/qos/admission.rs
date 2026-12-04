@@ -618,7 +618,7 @@ mod tests {
         AdmissionOptions {
             construction_scope: "scope".into(),
             graph_id: "graph".into(),
-            component_id: crate::test_helpers::component_id(1),
+            component_id: crate::test_fixtures::component_id(1),
             failure_scope: FailureMode::ProcessRestart,
             max_producers: NonZeroUsize::new(producers).unwrap(),
             receipts_per_producer: NonZeroUsize::new(receipts).unwrap(),
@@ -650,7 +650,7 @@ mod tests {
         let identity = GraphProducerIdentity::new(
             "scope".into(),
             "graph".into(),
-            crate::test_helpers::component_id(1),
+            crate::test_fixtures::component_id(1),
             definition.stream.clone(),
             true,
         )
@@ -660,7 +660,7 @@ mod tests {
                 let head = u64::MAX / 1024;
                 let last_position = u64::MAX - (1023 - index) * 16;
                 (
-                    crate::test_helpers::component_id(u128::from(index) + 1),
+                    crate::test_fixtures::component_id(u128::from(index) + 1),
                     Producer {
                         epoch: index + 1,
                         head,
