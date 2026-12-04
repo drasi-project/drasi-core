@@ -164,18 +164,13 @@ delayed:
   input; the graph refuses one that cannot reach it when its edge binds
   (`CatchUpUnavailable`).
 
-Pre-migration completed positions without the managed-slot ownership field are
-not silently upgraded. They fail explicitly; this is not a state-transparent
-rollout onto an existing installation. Preserve its slot and durable data until
-an explicit transition is selected, rather than deleting state to force startup.
-
 The source uses `coordinatedSnapshot: true`. On its first start it waits for
 the first completed snapshot's position; later starts resume at once from its
 port view. It verifies the position's binding against PostgreSQL before
 starting replication or sending feedback.
 
 For queries of `drasi.postgres/changes`, select `drasi.postgres/coordinated-changes-bootstrap`
-with `drasi.postgres/changes` and `persistent=true`. The initial row-sequence
+with `drasi.postgres/changes` and `persistent=true`. The initial sequence
 watermark is zero with the **real exported snapshot LSN in its position**;
 subsequent change positions preserve that slot and carry their offset/count.
 This is cursor-bearing initialization, not a sequence-zero checkpoint fabricated
