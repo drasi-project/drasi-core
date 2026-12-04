@@ -67,6 +67,9 @@ pub(crate) fn retryable(error: &anyhow::Error) -> bool {
         .downcast_ref::<StatusError>()
         .is_some_and(|error| error.retryable)
         || error
+            .downcast_ref::<crate::delivery::HttpDeliveryError>()
+            .is_some_and(crate::delivery::HttpDeliveryError::retryable)
+        || error
             .downcast_ref::<reqwest::Error>()
             .is_some_and(transport_retryable)
 }
@@ -101,9 +104,11 @@ pub(crate) fn requested_delay(response: &reqwest::Response) -> Option<Duration> 
     .flatten()
 }
 
-/// Classifies a failed delivery for the graph: a retryable status or
-/// transport failure is transient (with the destination's requested delay),
-/// anything else rejects this request and is permanent.
+/// Classifies a failed delivery for the graph, for the HTTP reaction and the
+/// delivery handler alike: a retryable status (a [`StatusError`] or a
+/// delivery rejection) or transport failure is transient (with the
+/// destination's requested delay); anything else, including an unknown
+/// error, rejects this request and is permanent.
 pub(crate) fn classify(error: anyhow::Error, requested: Option<Duration>) -> anyhow::Error {
     let failure = if retryable(&error) {
         match requested {
@@ -201,5 +206,32 @@ mod tests {
                 "{code} should not be transient"
             );
         }
+    }
+
+    #[test]
+    fn the_reaction_and_the_delivery_handler_classify_alike() {
+        use crate::delivery::HttpDeliveryError;
+        use drasi_plugin_sdk::contracts::{delivery_failure_class, DeliveryFailureClass};
+        let class = |error: anyhow::Error| delivery_failure_class(&classify(error, None));
+        let rejected = |status| HttpDeliveryError::Rejected {
+            status,
+            message: String::new(),
+        };
+        assert!(matches!(
+            class(rejected(StatusCode::SERVICE_UNAVAILABLE).into()),
+            Some(DeliveryFailureClass::Transient { .. })
+        ));
+        assert_eq!(
+            class(rejected(StatusCode::BAD_REQUEST).into()),
+            Some(DeliveryFailureClass::Permanent)
+        );
+        assert_eq!(
+            class(HttpDeliveryError::ConfirmationMismatch.into()),
+            Some(DeliveryFailureClass::Permanent)
+        );
+        assert_eq!(
+            class(anyhow::anyhow!("an unknown failure")),
+            Some(DeliveryFailureClass::Permanent)
+        );
     }
 }

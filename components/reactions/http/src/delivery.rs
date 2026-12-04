@@ -61,6 +61,18 @@ pub enum HttpDeliveryError {
     ConfirmationMismatch,
 }
 
+impl HttpDeliveryError {
+    /// Whether a later attempt may succeed: a rejection with a transient
+    /// status ([`crate::transport::transient_status`]); a confirmation
+    /// mismatch is permanent.
+    pub fn retryable(&self) -> bool {
+        match self {
+            Self::Rejected { status, .. } => crate::transport::transient_status(*status),
+            Self::ConfirmationMismatch => false,
+        }
+    }
+}
+
 /// Sends the full batch once, not once per operation. Only an exact whole-batch
 /// confirmation lets subsequent local operations complete without another request.
 pub struct HttpDeliveryHandler {
@@ -150,28 +162,6 @@ impl HttpDeliveryHandler {
     }
 }
 
-/// Classifies a failed batch delivery with the same rules as the HTTP reaction
-/// ([`crate::transport::transient_status`]): transport failures and 5xx, 408,
-/// 409, 425 and 429 rejections are transient, honouring `Retry-After`;
-/// another rejection or a confirmation mismatch is permanent.
-fn classify(error: anyhow::Error, requested: Option<Duration>) -> anyhow::Error {
-    let transient = match error.downcast_ref::<HttpDeliveryError>() {
-        Some(HttpDeliveryError::Rejected { status, .. }) => {
-            crate::transport::transient_status(*status)
-        }
-        Some(HttpDeliveryError::ConfirmationMismatch) => false,
-        None => error
-            .downcast_ref::<reqwest::Error>()
-            .is_none_or(crate::transport::transport_retryable),
-    };
-    let failure = match (transient, requested) {
-        (true, Some(delay)) => DeliveryFailure::transient_after(error, delay),
-        (true, None) => DeliveryFailure::transient(error),
-        (false, _) => DeliveryFailure::permanent(error),
-    };
-    failure.into()
-}
-
 #[async_trait]
 impl DeliveryHandler for HttpDeliveryHandler {
     async fn handle(&mut self, item: DeliveryItem<'_>) -> Result<()> {
@@ -244,12 +234,12 @@ impl HttpDeliveryHandler {
             .body(bytes)
             .send()
             .await
-            .map_err(|error| classify(error.without_url().into(), None))?;
+            .map_err(|error| crate::transport::classify(error.without_url().into(), None))?;
         let status = response.status();
         if status != StatusCode::OK {
             let requested = crate::transport::requested_delay(&response);
             let body = crate::transport::read_capped(response, MAX_RESPONSE_BYTES).await;
-            return Err(classify(
+            return Err(crate::transport::classify(
                 HttpDeliveryError::Rejected {
                     status,
                     message: sanitize(&String::from_utf8_lossy(&body)),
@@ -270,10 +260,11 @@ impl HttpDeliveryHandler {
             );
             bytes.extend_from_slice(&chunk);
         }
-        let confirmed: DeliveryBatchIdentity = serde_json::from_slice(&bytes)
-            .map_err(|_| classify(HttpDeliveryError::ConfirmationMismatch.into(), None))?;
+        let confirmed: DeliveryBatchIdentity = serde_json::from_slice(&bytes).map_err(|_| {
+            crate::transport::classify(HttpDeliveryError::ConfirmationMismatch.into(), None)
+        })?;
         if confirmed != identity {
-            return Err(classify(
+            return Err(crate::transport::classify(
                 HttpDeliveryError::ConfirmationMismatch.into(),
                 None,
             ));
