@@ -1,8 +1,0 @@
-# Reaction Plugin Contract
-
-Authoritative trait signatures and helpers live in `drasi_lib::reactions::{Reaction, common::base::ReactionBase}` and `drasi_plugin_sdk`. This file records non-type behavioral invariants:
-
-- **Lifecycle & subscriptions**: `DrasiLib` manages query subscriptions and pushes results via `enqueue_query_result` (always delegate to `self.base.enqueue_query_result(result)`). `start()` must spawn its processing loop using `tokio::select! { biased; _ = &mut shutdown_rx => break, ... }`, store the handle via `set_processing_task`, and return without blocking. `stop()` delegates to `stop_common()`.
-- **Config persistence (`properties()`)**: `properties()` is the host's configuration serialization hook, not a redacted display view. Preserve raw `ConfigValue` references in descriptors via `reaction.base.set_raw_config(config_json.clone())` and serialize full configuration (including secrets, routes, and templates) via `self.base.properties_or_serialize(&dto)`.
-- **Templating & fallback**: Compile Handlebars templates and validate route query IDs at construction time. Populate standard context keys (`query_id`, `query_name`, `operation`, `timestamp`, `metadata`, plus `before`/`after`/`data` per diff variant) and register the `json` helper. On a runtime body-template render error, log the error and fall back to default serialized output for that row rather than dropping it or aborting the batch.
-- **Durable recovery**: Reactions with `is_durable() == true` require a durable state store and non-volatile query indexes, and must write checkpoints only after target delivery succeeds. Never retain `BootstrapContext` after `bootstrap()` returns.
