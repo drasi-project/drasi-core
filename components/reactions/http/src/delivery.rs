@@ -63,8 +63,8 @@ pub enum HttpDeliveryError {
 
 impl HttpDeliveryError {
     /// Whether a later attempt may succeed: a rejection with a transient
-    /// status ([`crate::transport::transient_status`]); a confirmation
-    /// mismatch is permanent.
+    /// status (5xx, 408, 409, 425 or 429, as for the HTTP reaction); a
+    /// confirmation mismatch is permanent.
     pub fn retryable(&self) -> bool {
         match self {
             Self::Rejected { status, .. } => crate::transport::transient_status(*status),
