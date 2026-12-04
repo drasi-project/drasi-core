@@ -63,7 +63,7 @@ async fn build_instance(reaction: ApplicationReaction) -> (DrasiLib, Application
                 drasi_lib::ComponentName::try_new("q1").expect("fixture component name"),
             )
             .query("MATCH (p:Person) RETURN p.name AS name")
-            .from_input_by_id(source_id)
+            .with_input_by_id(source_id)
             .enable_bootstrap(false)
             .build();
             config.with_assigned_id(query_output().component)

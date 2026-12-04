@@ -8,7 +8,7 @@ use drasi_plugin_sdk::wire::Scope;
 use futures::{StreamExt, TryStreamExt};
 use std::collections::BTreeMap;
 
-const SQLITE_SNAPSHOT: &str = "drasi.sqlite/snapshot";
+use drasi_bootstrap_sqlite::SQLITE_SNAPSHOT;
 const INSTANCE: &str = "plugin-file-bootstrap";
 const REST_TOKEN: &str = "sqlite-bootstrap-rest-token";
 
@@ -79,7 +79,7 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
     let expected = BTreeMap::from([
         (SQLITE_SNAPSHOT.to_owned(), (false, false)),
         (
-            "drasi.sqlite/coordinated-bootstrap".to_owned(),
+            drasi_bootstrap_sqlite::SQLITE_COORDINATED_BOOTSTRAP.to_owned(),
             (true, true),
         ),
     ]);
@@ -350,7 +350,7 @@ async fn hosted_file_snapshot() -> Result<()> {
             pipeline = pipeline.query(
                 drasi_lib::Query::cypher(query_name)
                     .query("MATCH (n:items) RETURN n.id AS id,n.value AS value")
-                    .from_input_port_by_id(output.component.clone(), output.port.clone())
+                    .with_input_port_by_id(output.component.clone(), output.port.clone())
                     .enable_bootstrap(true)
                     .with_bootstrap_provider(drasi_lib::config::ComponentReference::by_id(
                         provider.clone(),

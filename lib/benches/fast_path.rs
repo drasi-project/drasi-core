@@ -157,7 +157,7 @@ async fn main() -> Result<()> {
             drasi_core_types::ComponentName::try_new("projection").expect("fixture component name"),
         )
         .query("MATCH (n:Bench) RETURN n.value AS value")
-        .from_input_by_name(
+        .with_input_by_name(
             drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
         )
         .enable_bootstrap(false)

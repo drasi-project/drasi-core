@@ -86,7 +86,7 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
                 drasi_core::ComponentName::try_new("late-query").expect("fixture component name"),
             )
             .query("MATCH (s:Sensor) RETURN s.temperature AS temperature")
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core::ComponentName::try_new("late-source").expect("fixture component name"),
             )
             .enable_bootstrap(false)
@@ -325,7 +325,7 @@ async fn test_aggregation_results_stored_in_current_results() {
                 "MATCH (p:Product)<-[:REVIEWED]-(r:Review) \
                      RETURN p.name AS product_name, count(r) AS review_count",
             )
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core::ComponentName::try_new("agg-src").expect("fixture component name"),
             )
             .enable_bootstrap(false)

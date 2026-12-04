@@ -14,7 +14,7 @@ fn update() -> Result<(DesiredInstance, DesiredInstance, AcceptedComponentUpdate
         Ok(QueryDefinition::new(
             Query::cypher(ComponentName::try_new("query")?)
                 .query(text)
-                .from_input_by_name(ComponentName::try_new("source")?)
+                .with_input_by_name(ComponentName::try_new("source")?)
                 .build(),
         )?
         .with_assigned_id(id.clone()))

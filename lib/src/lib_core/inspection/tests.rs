@@ -45,7 +45,7 @@ async fn build_with_source_and_query() -> DrasiLib {
             )
             .query("MATCH (n:Test) RETURN n")
             .enable_bootstrap(false)
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core_types::ComponentName::try_new("test-source")
                     .expect("fixture component name"),
             )

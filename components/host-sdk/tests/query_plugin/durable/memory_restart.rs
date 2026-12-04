@@ -107,7 +107,7 @@ async fn restart_continues_output_numbering() -> Result<()> {
             .query(
                 drasi_lib::Query::cypher(name("names")?)
                     .query("MATCH (p:Person) RETURN p.name AS name")
-                    .from_input_port_by_id(
+                    .with_input_port_by_id(
                         source_output.component.clone(),
                         source_output.port.clone(),
                     )

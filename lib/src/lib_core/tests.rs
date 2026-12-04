@@ -279,7 +279,7 @@ mod snapshot_tests {
                 )
                 .query("MATCH (n:Person) RETURN n.name")
                 .enable_bootstrap(false)
-                .from_input_by_name(
+                .with_input_by_name(
                     drasi_core_types::ComponentName::try_new("app-source")
                         .expect("fixture component name"),
                 )
@@ -540,7 +540,7 @@ mod snapshot_tests {
                 )
                 .query("MATCH (n:Person) RETURN n.name")
                 .enable_bootstrap(false)
-                .from_input_by_id(source_id.clone())
+                .with_input_by_id(source_id.clone())
                 .auto_start(false)
                 .build()
                 .with_assigned_id(query_id.clone()),
@@ -666,7 +666,7 @@ mod snapshot_tests {
                 )
                 .query("MATCH (n:A) RETURN n")
                 .enable_bootstrap(false)
-                .from_input_by_name(
+                .with_input_by_name(
                     drasi_core_types::ComponentName::try_new("src-b")
                         .expect("fixture component name"),
                 )
@@ -679,7 +679,7 @@ mod snapshot_tests {
                 )
                 .query("MATCH (n:B) RETURN n")
                 .enable_bootstrap(false)
-                .from_input_by_name(
+                .with_input_by_name(
                     drasi_core_types::ComponentName::try_new("src-b")
                         .expect("fixture component name"),
                 )
@@ -755,7 +755,7 @@ mod snapshot_tests {
                     drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
                 )
                 .query("MATCH (n) RETURN n")
-                .from_input_by_name(
+                .with_input_by_name(
                     drasi_core_types::ComponentName::try_new("pg-source")
                         .expect("fixture component name"),
                 )
@@ -817,7 +817,7 @@ mod snapshot_tests {
                 )
                 .query("MATCH (n) RETURN n")
                 .enable_bootstrap(false)
-                .from_input_by_name(
+                .with_input_by_name(
                     drasi_core_types::ComponentName::try_new("pg-source")
                         .expect("fixture component name"),
                 )
@@ -882,7 +882,7 @@ mod snapshot_tests {
                     drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
                 )
                 .query("MATCH (n) RETURN n")
-                .from_input_by_name(
+                .with_input_by_name(
                     drasi_core_types::ComponentName::try_new("pg-source")
                         .expect("fixture component name"),
                 )
@@ -941,7 +941,7 @@ mod snapshot_tests {
                     drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
                 )
                 .query("MATCH (n) RETURN n")
-                .from_input_by_name(
+                .with_input_by_name(
                     drasi_core_types::ComponentName::try_new("pg-source")
                         .expect("fixture component name"),
                 )

@@ -292,7 +292,7 @@ async fn build_feed_core(
             Query::cypher(drasi_core::ComponentName::try_new(QUERY_ID)?)
                 .with_id(drasi_core::ComponentId::try_new(QUERY_UUID)?)
                 .query(QUERY_TEXT)
-                .from_input_by_name(drasi_core::ComponentName::try_new(SOURCE_ID)?)
+                .with_input_by_name(drasi_core::ComponentName::try_new(SOURCE_ID)?)
                 .auto_start(true)
                 .enable_bootstrap(false)
                 .with_outbox_capacity(32)

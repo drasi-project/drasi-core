@@ -45,7 +45,7 @@
 //!     .with_query(
 //!         Query::cypher(drasi_lib::ComponentName::try_new("my-query")?)
 //!             .query("MATCH (n:Person) RETURN n")
-//!             .from_input_by_name(drasi_lib::ComponentName::try_new("events")?)
+//!             .with_input_by_name(drasi_lib::ComponentName::try_new("events")?)
 //!             .build()
 //!     )
 //!     .build()
@@ -117,7 +117,7 @@ use drasi_core::models::SourceMiddlewareConfig;
 ///     .with_query(
 ///         Query::cypher(drasi_lib::ComponentName::try_new("my-query")?)
 ///             .query("MATCH (n) RETURN n")
-///             .from_input_by_name(drasi_lib::ComponentName::try_new("my-source")?)
+///             .with_input_by_name(drasi_lib::ComponentName::try_new("my-source")?)
 ///             .build()
 ///     )
 ///     .build()
@@ -665,7 +665,7 @@ impl DrasiLibBuilder {
 ///
 /// let query_config = Query::cypher(drasi_lib::ComponentName::try_new("my-query")?)
 ///     .query("MATCH (n:Person) RETURN n.name, n.age")
-///     .from_input_by_name(drasi_lib::ComponentName::try_new("my-source")?)
+///     .with_input_by_name(drasi_lib::ComponentName::try_new("my-source")?)
 ///     .auto_start(true)
 ///     .build();
 /// # Ok::<(), anyhow::Error>(())
@@ -762,27 +762,27 @@ impl Query {
     /// ordered by sequence within each input. This merge policy can affect
     /// intermediate join results; it is not arrival ordering. The queue does not
     /// wait for other inputs or reorder events already processed.
-    pub fn from_input_by_name(mut self, component: ComponentName) -> Self {
+    pub fn with_input_by_name(mut self, component: ComponentName) -> Self {
         self.inputs.push(QueryInputConfig::by_name(component));
         self
     }
 
     /// Adds the primary output of the upstream component with this UUID as an input.
     ///
-    /// Ordering follows [`Self::from_input_by_name`].
-    pub fn from_input_by_id(self, component: ComponentId) -> Self {
+    /// Ordering follows [`Self::with_input_by_name`].
+    pub fn with_input_by_id(self, component: ComponentId) -> Self {
         self.with_input(QueryInputConfig::by_id(component))
     }
 
     /// Adds an output port of the named upstream component as an input.
-    pub fn from_input_port_by_name(mut self, component: ComponentName, port: PortId) -> Self {
+    pub fn with_input_port_by_name(mut self, component: ComponentName, port: PortId) -> Self {
         self.inputs
             .push(QueryInputConfig::by_name(component).with_port(port));
         self
     }
 
     /// Adds an output port of the upstream component with this UUID as an input.
-    pub fn from_input_port_by_id(self, component: ComponentId, port: PortId) -> Self {
+    pub fn with_input_port_by_id(self, component: ComponentId, port: PortId) -> Self {
         self.with_input(QueryInputConfig::by_id(component).with_port(port))
     }
 
@@ -791,8 +791,8 @@ impl Query {
     /// The pipeline lists the names of middleware declared with
     /// [`with_middleware`](Self::with_middleware), applied in order to this
     /// input's data before it reaches the query.
-    /// Input ordering follows the same merge policy as [`Self::from_input_by_name`].
-    pub fn from_input_with_pipeline_by_name(
+    /// Input ordering follows the same merge policy as [`Self::with_input_by_name`].
+    pub fn with_input_pipeline_by_name(
         mut self,
         component: ComponentName,
         pipeline: Vec<String>,
@@ -804,11 +804,7 @@ impl Query {
 
     /// Adds the upstream component with this UUID as an input with a
     /// middleware pipeline.
-    pub fn from_input_with_pipeline_by_id(
-        self,
-        component: ComponentId,
-        pipeline: Vec<String>,
-    ) -> Self {
+    pub fn with_input_pipeline_by_id(self, component: ComponentId, pipeline: Vec<String>) -> Self {
         self.with_input(QueryInputConfig::by_id(component).with_pipeline(pipeline))
     }
 

@@ -561,7 +561,7 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
                 .query(
                     drasi_lib::Query::cypher(drasi_core_types::ComponentName::try_new("q").expect("fixture component name"))
                         .query("MATCH (r:Room) RETURN elementId(r) AS id,r.value AS value")
-                        .from_input_by_id(source_id.clone())
+                        .with_input_by_id(source_id.clone())
                         .enable_bootstrap(true)
                         .build()
                         .with_assigned_id(query_id.clone()),

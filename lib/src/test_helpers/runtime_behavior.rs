@@ -58,7 +58,7 @@ async fn pipeline(
                         .expect("fixture component name"),
                 )
                 .query(text)
-                .from_input_by_name(
+                .with_input_by_name(
                     drasi_core_types::ComponentName::try_new("source")
                         .expect("fixture component name"),
                 )
@@ -532,7 +532,7 @@ async fn partially_started_instance_can_stop_its_successful_components() {
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             )
             .query("MATCH (n:Person) RETURN n.name AS name")
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core_types::ComponentName::try_new("good").expect("fixture component name"),
             )
             .enable_bootstrap(false)

@@ -150,7 +150,7 @@ fn config(text: &str, capacity: usize) -> QueryConfig {
 fn config_named(name: drasi_core::ComponentName, text: &str, capacity: usize) -> QueryConfig {
     Query::cypher(name)
         .query(text)
-        .from_input_by_name(
+        .with_input_by_name(
             drasi_core::ComponentName::try_new("people").expect("fixture component name"),
         )
         .enable_bootstrap(false)

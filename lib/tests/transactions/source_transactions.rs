@@ -660,7 +660,7 @@ async fn transaction_deadline_fences_cancelled_evaluation_and_retry_uses_the_who
         drasi_lib::config::ComponentName::try_new("query").expect("query name"),
     )
     .query(definition().query)
-    .from_input_with_pipeline_by_id(fixture_support::component_id(77), vec!["waiting".into()])
+    .with_input_pipeline_by_id(fixture_support::component_id(77), vec!["waiting".into()])
     .with_middleware(SourceMiddlewareConfig::new(
         "wait",
         "waiting",

@@ -766,7 +766,7 @@ async fn clean_restart_preserves_query_generation_and_snapshot() {
                 )
                 .query("MATCH (n:Person) RETURN n.name AS name")
                 .enable_bootstrap(false)
-                .from_input_by_name(
+                .with_input_by_name(
                     drasi_core_types::ComponentName::try_new("source")
                         .expect("fixture component name"),
                 )
@@ -858,7 +858,7 @@ async fn query_component_ownership() {
     let query = |id| {
         crate::Query::cypher(id)
             .query("MATCH (n:Person) RETURN n.name AS name")
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
             )
             .enable_bootstrap(false)

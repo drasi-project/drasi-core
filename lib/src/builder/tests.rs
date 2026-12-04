@@ -26,7 +26,7 @@ fn test_query_builder_cypher() {
         drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("source1").expect("fixture component name"),
     )
     .auto_start(false)
@@ -53,7 +53,7 @@ fn test_query_builder_gql() {
         drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
     )
     .query("MATCH (n:Person) RETURN n.name")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("source1").expect("fixture component name"),
     )
     .build();
@@ -67,10 +67,10 @@ fn test_query_builder_multiple_sources() {
         drasi_core_types::ComponentName::try_new("test-query").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("source1").expect("fixture component name"),
     )
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("source2").expect("fixture component name"),
     )
     .build();
@@ -159,7 +159,7 @@ async fn test_builder_with_query() {
                 drasi_core_types::ComponentName::try_new("query1").expect("fixture component name"),
             )
             .query("MATCH (n) RETURN n")
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core_types::ComponentName::try_new("source1")
                     .expect("fixture component name"),
             )
@@ -453,7 +453,7 @@ fn test_query_from_source_adds_source() {
     let q = Query::cypher(
         drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
     )
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
     );
     assert_eq!(q.inputs.len(), 1);
@@ -465,13 +465,13 @@ fn test_query_from_source_chaining() {
     let q = Query::cypher(
         drasi_core_types::ComponentName::try_new("q").expect("fixture component name"),
     )
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
     )
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("src2").expect("fixture component name"),
     )
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("src3").expect("fixture component name"),
     );
     assert_eq!(q.inputs.len(), 3);
@@ -580,10 +580,10 @@ fn test_query_build_propagates_all_fields() {
         drasi_core_types::ComponentName::try_new("full-query").expect("fixture component name"),
     )
     .query("MATCH (n:Person) RETURN n.name")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("source-a").expect("fixture component name"),
     )
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("source-b").expect("fixture component name"),
     )
     .auto_start(false)
@@ -625,7 +625,7 @@ fn test_query_build_gql_propagates_language() {
         drasi_core_types::ComponentName::try_new("gql-full").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("src").expect("fixture component name"),
     )
     .build();

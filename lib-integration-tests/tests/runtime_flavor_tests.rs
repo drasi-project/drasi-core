@@ -100,7 +100,7 @@ async fn run_source_query_diff_cycle(instance_id: &str) {
         drasi_core::ComponentName::try_new("flavor-query").expect("fixture component name"),
     )
     .query("MATCH (i:Item) RETURN i.name AS name")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core::ComponentName::try_new("flavor-source").expect("fixture component name"),
     )
     .auto_start(true)
@@ -203,7 +203,7 @@ async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
         let query = |id| {
             Query::cypher(id)
                 .query("MATCH (i:Item) RETURN i.name AS name")
-                .from_input_by_name(
+                .with_input_by_name(
                     drasi_core::ComponentName::try_new("source").expect("fixture component name"),
                 )
                 .auto_start(true)

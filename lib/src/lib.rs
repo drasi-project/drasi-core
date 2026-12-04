@@ -94,7 +94,7 @@
 //!     .with_query(
 //!         Query::cypher(ComponentName::try_new("my-query")?)
 //!             .query("MATCH (n:Person) RETURN n.name")
-//!             .from_input_by_name(ComponentName::try_new("events")?)
+//!             .with_input_by_name(ComponentName::try_new("events")?)
 //!             .build(),
 //!     )
 //!     .build()

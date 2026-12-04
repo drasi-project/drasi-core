@@ -108,8 +108,8 @@ fn config() -> drasi_lib::config::AssignedQueryConfig {
         drasi_core_types::ComponentName::try_new("joined").expect("fixture component name"),
     )
     .query("MATCH (o:Order)-[:PLACED_BY]->(c:Customer) RETURN o.name AS item, c.name AS customer")
-    .from_input_with_pipeline_by_id(fixture_support::component_id(1), vec!["normalize".into()])
-    .from_input_by_id(fixture_support::component_id(2))
+    .with_input_pipeline_by_id(fixture_support::component_id(1), vec!["normalize".into()])
+    .with_input_by_id(fixture_support::component_id(2))
     .with_middleware(SourceMiddlewareConfig::new(
         "prefix",
         "normalize",

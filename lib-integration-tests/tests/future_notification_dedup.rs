@@ -88,7 +88,7 @@ async fn run_future_notification_dedup(runtime: &str) {
                      datetime({epochMillis: item.deadline})
                  ) THEN true ELSE false END AS due",
         )
-        .from_input_by_name(source_name.clone())
+        .with_input_by_name(source_name.clone())
         .auto_start(true)
         .enable_bootstrap(false)
         .build();

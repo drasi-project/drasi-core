@@ -1434,7 +1434,7 @@ async fn graph_schema_merges_source_and_query_context() {
         .add_query_with_handle(
             crate::Query::cypher(ComponentName::try_new("schema-query").unwrap())
                 .query("MATCH (s:Sensor)-[r:CONNECTS_TO]->(c:Counter) RETURN s, r, c")
-                .from_input_by_name(ComponentName::try_new("schema-src").unwrap())
+                .with_input_by_name(ComponentName::try_new("schema-src").unwrap())
                 .enable_bootstrap(false)
                 .build(),
         )

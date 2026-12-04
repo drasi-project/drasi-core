@@ -664,7 +664,7 @@ mod construction_scopes {
                 Query::cypher(ComponentName::try_new("query")?)
                     .with_id(id("query"))
                     .query(TEXT)
-                    .from_input_by_name(ComponentName::try_new("people")?)
+                    .with_input_by_name(ComponentName::try_new("people")?)
                     .enable_bootstrap(false)
                     .with_storage_backend(StorageBackendRef::Named("rocks".into()))
                     .build(),

@@ -152,7 +152,7 @@ fn persistent_query(text: &str) -> drasi_lib::config::QueryConfig {
         drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
     .query(text)
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("test-source").expect("fixture component name"),
     )
     .auto_start(true)
@@ -463,7 +463,7 @@ async fn rejected_change_followed_by_unchanged_query_does_not_lock() -> Result<(
 fn volatile_query(text: &str) -> drasi_lib::config::QueryConfig {
     Query::cypher(drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"))
         .query(text)
-        .from_input_by_name(
+        .with_input_by_name(
             drasi_core_types::ComponentName::try_new("test-source")
                 .expect("fixture component name"),
         )

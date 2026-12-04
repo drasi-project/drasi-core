@@ -194,8 +194,8 @@ fn portfolio_config() -> QueryConfig {
             .expect("fixture component name"),
     )
     .query(PORTFOLIO_SUMMARY)
-    .from_input_by_id(drasi_lib::ComponentId::try_new(POSTGRES_ID).expect("fixture UUID"))
-    .from_input_by_id(drasi_lib::ComponentId::try_new(PRICES_ID).expect("fixture UUID"))
+    .with_input_by_id(drasi_lib::ComponentId::try_new(POSTGRES_ID).expect("fixture UUID"))
+    .with_input_by_id(drasi_lib::ComponentId::try_new(PRICES_ID).expect("fixture UUID"))
     .with_joins(vec![
         join(
             "OWNS_STOCK",
@@ -523,7 +523,7 @@ async fn aggregate_snapshot_floor_comfort_keeps_independent_equal_valued_groups(
             drasi_core_types::ComponentName::try_new("comfort").expect("fixture component name"),
         )
         .query(query_text)
-        .from_input_by_id(drasi_lib::ComponentId::try_new(BUILDING_ID)?)
+        .with_input_by_id(drasi_lib::ComponentId::try_new(BUILDING_ID)?)
         .with_joins(vec![join(
             "PART_OF_FLOOR",
             &[("Room", "floor_id"), ("Floor", "id")],
@@ -596,7 +596,7 @@ async fn grouping_numeric_public_snapshot_updates_one_row() -> Result<()> {
         .with_components(source)
         .with_query(Query::cypher(drasi_core_types::ComponentName::try_new("numeric-summary").expect("fixture component name"))
             .query("MATCH (p:Position) WITH p.group AS groupKey, sum(p.value) AS totalValue RETURN groupKey, totalValue")
-            .from_input_by_name(drasi_core_types::ComponentName::try_new("numeric").expect("fixture component name"))
+            .with_input_by_name(drasi_core_types::ComponentName::try_new("numeric").expect("fixture component name"))
             .enable_bootstrap(false)
             .build())
         .build().await?;
@@ -688,7 +688,7 @@ async fn terminal_aggregate_public_notifications_skip_unchanged_zero() -> Result
                     .expect("fixture component name"),
             )
             .query("MATCH (p:Position) RETURN sum(p.value) AS totalValue")
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core_types::ComponentName::try_new("terminal")
                     .expect("fixture component name"),
             )

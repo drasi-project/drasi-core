@@ -598,7 +598,7 @@ async fn grpc_source_query_and_batched_reaction_execute_in_one_drasi_instance() 
             let pipeline = core.pipeline()?.graph_source(output)?.query(
                 drasi_lib::Query::cypher(drasi_core_types::ComponentName::try_new("q").expect("fixture component name"))
                     .query("MATCH (r:Room) RETURN r.value AS value")
-                    .from_input_by_id(source_id)
+                    .with_input_by_id(source_id)
                     .enable_bootstrap(false)
                     .build()
                     .with_assigned_id(query_id.clone()),

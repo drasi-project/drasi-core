@@ -307,7 +307,7 @@ pub fn optional_join() -> Result<Case> {
         id: ComponentId::generate(),
         config: Query::cypher(drasi_core_types::ComponentName::try_new("decision").expect("fixture component name"))
             .query("MATCH (d:DecisionExplanation) OPTIONAL MATCH (d)-[:DECISION_WRITE]->(w:PlanWriteOutcome) RETURN d.decision_id AS decision_id, w.outcome AS outcome")
-            .from_input_by_id(ComponentId::generate()).from_input_by_id(ComponentId::generate())
+            .with_input_by_id(ComponentId::generate()).with_input_by_id(ComponentId::generate())
             .with_joins(vec![QueryJoinConfig {
                 id: "DECISION_WRITE".into(),
                 keys: ["DecisionExplanation", "PlanWriteOutcome"].into_iter()

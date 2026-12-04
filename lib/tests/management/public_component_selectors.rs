@@ -226,7 +226,7 @@ async fn exact_names_include_uuid_looking_text_and_ids_are_explicit() -> anyhow:
                 drasi_core_types::ComponentName::try_new("view").expect("fixture component name"),
             )
             .query("MATCH (n) RETURN n")
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core_types::ComponentName::try_new("plain").expect("fixture component name"),
             )
             .enable_bootstrap(false)
@@ -259,7 +259,7 @@ async fn query_reaction_and_graph_selectors_support_names_and_ids() -> anyhow::R
         drasi_core_types::ComponentName::try_new("view").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
     )
     .enable_bootstrap(false)

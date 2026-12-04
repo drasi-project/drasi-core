@@ -177,7 +177,7 @@ async fn run(
                    sp.volume AS volume
         "#,
         )
-        .from_input_by_id(source_id)
+        .with_input_by_id(source_id)
         .auto_start(true)
         .enable_bootstrap(true)
         .build()?

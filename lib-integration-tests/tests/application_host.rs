@@ -137,7 +137,7 @@ impl Application {
             .query(
                 drasi_lib::Query::cypher(name.clone())
                     .query(text)
-                    .from_input_port_by_id(self.output.component.clone(), self.output.port.clone())
+                    .with_input_port_by_id(self.output.component.clone(), self.output.port.clone())
                     .auto_start(false)
                     .enable_bootstrap(enable_bootstrap)
                     .with_outbox_capacity(16)
@@ -487,7 +487,7 @@ async fn query_reconfiguration() -> Result<()> {
         let generation = names.generation();
         let unsupported = drasi_lib::Query::cypher(component_name("names")?)
             .query("MATCH (p:Person) RETURN p.name AS name")
-            .from_input_by_id(component_id(778))
+            .with_input_by_id(component_id(778))
             .enable_bootstrap(false)
             .with_outbox_capacity(16)
             .build();
@@ -504,7 +504,7 @@ async fn query_reconfiguration() -> Result<()> {
                     drasi_core::ComponentName::try_new("names").expect("fixture component name"),
                 )
                 .query("MATCH (p:Person) RETURN p.name AS name, true AS updated")
-                .from_input_port_by_id(app.output.component.clone(), app.output.port.clone())
+                .with_input_port_by_id(app.output.component.clone(), app.output.port.clone())
                 .enable_bootstrap(false)
                 .with_outbox_capacity(16)
                 .build(),
@@ -591,7 +591,7 @@ async fn query_reconfiguration() -> Result<()> {
         app.core.update_query_by_name(&component_name("names")?,
             drasi_lib::Query::cypher(component_name("names")?)
                 .query("MATCH (p:Person) WHERE p.name <> 'Bob' RETURN p.name AS name, true AS updated")
-                .from_input_port_by_id(app.output.component.clone(), app.output.port.clone())
+                .with_input_port_by_id(app.output.component.clone(), app.output.port.clone())
                 .enable_bootstrap(false)
                 .with_outbox_capacity(16)
                 .build(),
@@ -708,7 +708,7 @@ async fn late_source_case(
                     drasi_core::ComponentName::try_new("waiting").expect("fixture component name"),
                 )
                 .query("MATCH (p:Person) RETURN p.name AS name")
-                .from_input_port_by_id(initial_source_id.clone(), PortId::try_new("out")?)
+                .with_input_port_by_id(initial_source_id.clone(), PortId::try_new("out")?)
                 .auto_start(auto_start)
                 .enable_bootstrap(false)
                 .build()
@@ -753,7 +753,7 @@ async fn late_source_case(
                 drasi_core::ComponentName::try_new("waiting").expect("fixture component name"),
             )
             .query("MATCH (p:Person) RETURN p.name AS name, true AS updated")
-            .from_input_by_id(component_id(778))
+            .with_input_by_id(component_id(778))
             .auto_start(auto_start)
             .enable_bootstrap(false)
             .build();
@@ -993,7 +993,7 @@ async fn deferred_primary_preserves_resources() -> Result<()> {
             .query(
                 drasi_lib::Query::cypher(component_name("names")?)
                     .query("MATCH (p:Person) RETURN p.name AS name")
-                    .from_input_port_by_id(later_id.clone(), PortId::try_new("data")?)
+                    .with_input_port_by_id(later_id.clone(), PortId::try_new("data")?)
                     .enable_bootstrap(true)
                     .with_outbox_capacity(16)
                     .build()
@@ -1030,7 +1030,7 @@ async fn deferred_primary_preserves_resources() -> Result<()> {
             drasi_core::ComponentName::try_new("names").expect("fixture component name"),
         )
         .query("MATCH (p:Person) RETURN p.name AS name, true AS updated")
-        .from_input_port_by_id(component_id(778), PortId::try_new("data")?)
+        .with_input_port_by_id(component_id(778), PortId::try_new("data")?)
         .enable_bootstrap(true)
         .with_outbox_capacity(16)
         .build();
@@ -1286,7 +1286,7 @@ async fn bootstrap_survives_query_replacement() -> Result<()> {
                     drasi_core::ComponentName::try_new("seeded").expect("fixture component name"),
                 )
                 .query("MATCH (p:Person) RETURN p.name AS name, true AS updated")
-                .from_input_port_by_id(app.output.component.clone(), app.output.port.clone())
+                .with_input_port_by_id(app.output.component.clone(), app.output.port.clone())
                 .with_outbox_capacity(16)
                 .build(),
             );
@@ -1369,7 +1369,7 @@ async fn bootstrap_survives_query_replacement() -> Result<()> {
         let error = app.core.update_query_by_name(&name,
             drasi_lib::Query::cypher(name.clone())
                 .query("MATCH (p:Person) RETURN p.name AS name, false AS updated")
-                .from_input_port_by_id(app.output.component.clone(), app.output.port.clone())
+                .with_input_port_by_id(app.output.component.clone(), app.output.port.clone())
                 .with_outbox_capacity(16).build()).await
             .expect_err("failed rebuilding must not complete the accepted operation");
         assert!(error.to_string().contains("bootstrap"), "{error}");
@@ -1420,7 +1420,7 @@ async fn custom_inputs_are_not_replaced() -> Result<()> {
                     drasi_core::ComponentName::try_new("names").expect("fixture component name"),
                 )
                 .query("MATCH (p:Person) RETURN p.name AS name, true AS updated")
-                .from_input_port_by_id(app.output.component.clone(), app.output.port.clone())
+                .with_input_port_by_id(app.output.component.clone(), app.output.port.clone())
                 .build(),
             )
             .await
@@ -1505,7 +1505,7 @@ async fn pipeline_validates_configuration() -> Result<()> {
                             .expect("fixture component name"),
                     )
                     .query("MATCH (p:Person) RETURN p.name AS name")
-                    .from_input_by_id(source)
+                    .with_input_by_id(source)
                     .enable_bootstrap(enabled)
                     .build()
                     .with_assigned_id(component_id(782)),
@@ -1519,7 +1519,7 @@ async fn pipeline_validates_configuration() -> Result<()> {
             drasi_core::ComponentName::try_new("names").expect("fixture component name"),
         )
         .query("MATCH (p:Person) RETURN p.name AS name")
-        .from_input_port_by_id(output.component.clone(), output.port.clone())
+        .with_input_port_by_id(output.component.clone(), output.port.clone())
         .build()
         .with_assigned_id(component_id(782));
         query.inputs[0].nodes.push("Person".into());
@@ -1539,7 +1539,7 @@ async fn pipeline_validates_configuration() -> Result<()> {
                     drasi_core::ComponentName::try_new("names").expect("fixture component name"),
                 )
                 .query("MATCH (p:Person) RETURN p.name AS name")
-                .from_input_port_by_id(output.component.clone(), output.port.clone())
+                .with_input_port_by_id(output.component.clone(), output.port.clone())
                 .build()
                 .with_assigned_id(component_id(782)),
             )
@@ -1638,7 +1638,7 @@ fn configured_graph_seed_is_preserved_when_a_query_is_replaced() -> Result<()> {
             let definition = |text| {
                 drasi_lib::Query::cypher(name.clone())
                     .query(text)
-                    .from_input_by_id(app.output.component.clone())
+                    .with_input_by_id(app.output.component.clone())
                     .with_bootstrap_provider(drasi_lib::config::ComponentReference::by_id(
                         seed_id.clone(),
                     ))

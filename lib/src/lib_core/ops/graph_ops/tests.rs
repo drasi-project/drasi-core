@@ -64,7 +64,7 @@ async fn get_graph_with_components() {
                 drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             )
             .query("MATCH (n:Test) RETURN n")
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
             )
             .auto_start(false)
@@ -105,7 +105,7 @@ async fn get_dependents_source_with_query() {
                 drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             )
             .query("MATCH (n:Test) RETURN n")
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
             )
             .auto_start(false)
@@ -148,7 +148,7 @@ async fn get_dependents_leaf_returns_empty() {
                 drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             )
             .query("MATCH (n:Test) RETURN n")
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
             )
             .auto_start(false)
@@ -184,7 +184,7 @@ async fn get_dependencies_query_depends_on_source() {
                 drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             )
             .query("MATCH (n:Test) RETURN n")
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
             )
             .auto_start(false)
@@ -250,7 +250,7 @@ async fn can_remove_component_safe() {
                 drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             )
             .query("MATCH (n:Test) RETURN n")
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
             )
             .auto_start(false)
@@ -281,7 +281,7 @@ async fn can_remove_component_unsafe_has_dependents() {
                 drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             )
             .query("MATCH (n:Test) RETURN n")
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
             )
             .auto_start(false)

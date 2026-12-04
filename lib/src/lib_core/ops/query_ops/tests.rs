@@ -40,7 +40,7 @@ async fn add_query_happy_path() {
         drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
     .query("MATCH (n:Test) RETURN n")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("test-source").expect("fixture component name"),
     )
     .enable_bootstrap(false)
@@ -64,7 +64,7 @@ async fn add_query_missing_source_is_retained_as_waiting() {
         drasi_core_types::ComponentName::try_new("q-bad").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("nonexistent-source")
             .expect("fixture component name"),
     )
@@ -102,7 +102,7 @@ async fn remove_query_happy_path() {
         drasi_core_types::ComponentName::try_new("q-remove").expect("fixture component name"),
     )
     .query("MATCH (n:Test) RETURN n")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("test-source").expect("fixture component name"),
     )
     .enable_bootstrap(false)
@@ -175,7 +175,7 @@ async fn list_queries_empty_then_populated() {
         drasi_core_types::ComponentName::try_new("q-list-1").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("test-source").expect("fixture component name"),
     )
     .enable_bootstrap(false)
@@ -185,7 +185,7 @@ async fn list_queries_empty_then_populated() {
         drasi_core_types::ComponentName::try_new("q-list-2").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("test-source").expect("fixture component name"),
     )
     .enable_bootstrap(false)
@@ -213,7 +213,7 @@ async fn get_query_status_returns_correct_status() {
         drasi_core_types::ComponentName::try_new("q-status").expect("fixture component name"),
     )
     .query("MATCH (n:Test) RETURN n")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("test-source").expect("fixture component name"),
     )
     .enable_bootstrap(false)
@@ -261,7 +261,7 @@ async fn start_and_stop_query_lifecycle() {
         drasi_core_types::ComponentName::try_new("q-lifecycle").expect("fixture component name"),
     )
     .query("MATCH (n:Test) RETURN n")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("test-source").expect("fixture component name"),
     )
     .enable_bootstrap(false)
@@ -333,7 +333,7 @@ async fn get_query_config_returns_correct_fields() {
         drasi_core_types::ComponentName::try_new("q-config").expect("fixture component name"),
     )
     .query("MATCH (n:Person) RETURN n.name")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("test-source").expect("fixture component name"),
     )
     .enable_bootstrap(false)

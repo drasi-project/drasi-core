@@ -1529,7 +1529,7 @@ fn query_config(capacity: usize) -> crate::config::QueryConfig {
         drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .query("MATCH (n:Person) RETURN n.name AS name")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
     )
     .auto_start(false)
@@ -1772,7 +1772,7 @@ async fn query_input_middleware_uses_the_upstream_component_for_snapshot_and_liv
             drasi_core_types::ComponentName::try_new("normalized").expect("fixture component name"),
         )
         .query("MATCH (r:Result) RETURN r.name AS name, r.normalized AS normalized")
-        .from_input_with_pipeline_by_name(
+        .with_input_pipeline_by_name(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             vec!["mark".into()],
         )
@@ -1869,7 +1869,7 @@ async fn configured_query_inputs_bootstrap_from_query_outputs_and_follow_live_ch
             drasi_core_types::ComponentName::try_new("derived").expect("fixture component name"),
         )
         .query("MATCH (r:Result) RETURN r.name AS name")
-        .from_input_by_name(
+        .with_input_by_name(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         )
         .auto_start(false)
@@ -1949,7 +1949,7 @@ async fn configured_query_inputs_bootstrap_from_query_outputs_and_follow_live_ch
                     .expect("fixture component name"),
             )
             .query("MATCH (r:Result) WHERE r.name = 'Carol' RETURN r.name AS name")
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             )
             .auto_start(false)
@@ -1995,7 +1995,7 @@ async fn configured_query_inputs_can_be_declared_before_the_upstream_query() {
                     .expect("fixture component name"),
             )
             .query("MATCH (r:Result) RETURN r.name AS name")
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             )
             .auto_start(false)
@@ -2144,7 +2144,7 @@ async fn persistent_query_inputs_replay_missed_changes_and_report_retention_gaps
         drasi_core_types::ComponentName::try_new("derived").expect("fixture component name"),
     )
     .query("MATCH (n:Item) WHERE n.normalized = true RETURN n.count AS count")
-    .from_input_with_pipeline_by_name(
+    .with_input_pipeline_by_name(
         drasi_core_types::ComponentName::try_new("inventory").expect("fixture component name"),
         vec!["mark".into()],
     )

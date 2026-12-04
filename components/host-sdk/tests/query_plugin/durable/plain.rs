@@ -169,7 +169,7 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
     let (source, sender) = source()?;
     let mut config = drasi_lib::Query::cypher(component_name()?)
         .query("MATCH (n:PluginItem) RETURN sum(n.value) AS total")
-        .from_input_with_pipeline_by_name(
+        .with_input_pipeline_by_name(
             drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
             vec!["labels".into()],
         )
@@ -411,7 +411,7 @@ async fn configured_queries_transfer_large_results_and_retained_history() -> Res
         .with_query(
             drasi_lib::Query::cypher(component_name()?)
                 .query("MATCH (n:Item) RETURN n.value AS id, n.payload AS payload")
-                .from_input_by_name(
+                .with_input_by_name(
                     drasi_core_types::ComponentName::try_new("source")
                         .expect("fixture component name"),
                 )
@@ -524,7 +524,7 @@ async fn configured_non_atomic_query() -> Result<()> {
             .clone();
         let query = drasi_lib::Query::cypher(component_name()?)
             .query(QUERY)
-            .from_input_by_id(source_id.clone())
+            .with_input_by_id(source_id.clone())
             .enable_bootstrap(false)
             .build();
         let pipeline = core.pipeline()?;
@@ -629,7 +629,7 @@ async fn configured_query_clock(volatile: bool) -> Result<()> {
     let clock = drasi_lib::test_support::QueryTestControl::new(1000);
     let config = drasi_lib::Query::cypher(component_name()?)
         .query(super::scheduling::TEMPORAL)
-        .from_input_by_name(ComponentName::try_new("source")?)
+        .with_input_by_name(ComponentName::try_new("source")?)
         .enable_bootstrap(false)
         .with_outbox_capacity(8)
         .build();

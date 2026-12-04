@@ -182,7 +182,7 @@ async fn main() -> anyhow::Result<()> {
         .with_query(
             Query::cypher(ComponentName::try_new("high-temp")?)
                 .query("MATCH (s:Sensor) WHERE s.temperature > 75 RETURN s.id, s.temperature")
-                .from_input_by_name(ComponentName::try_new("sensors")?)
+                .with_input_by_name(ComponentName::try_new("sensors")?)
                 .build(),
         )
         .build()
@@ -295,7 +295,7 @@ let config = Query::cypher(ComponentName::try_new("active-orders")?)
         WHERE o.status = 'active' AND o.total > 100
         RETURN o.id, o.customer, o.total
     "#)
-    .from_input_by_name(ComponentName::try_new("orders-db")?)
+    .with_input_by_name(ComponentName::try_new("orders-db")?)
     .build();
 ```
 
@@ -304,7 +304,7 @@ For GQL (ISO 9074:2024 graph query language — not GraphQL):
 ```rust
 let config = Query::gql(ComponentName::try_new("active-orders")?)
     .query("MATCH (o:Order) WHERE o.status = 'active' RETURN o.id, o.total")
-    .from_input_by_name(ComponentName::try_new("orders-db")?)
+    .with_input_by_name(ComponentName::try_new("orders-db")?)
     .build();
 ```
 
@@ -313,10 +313,10 @@ let config = Query::gql(ComponentName::try_new("active-orders")?)
 | Method | Description | Default |
 |--------|-------------|---------|
 | `query(impl Into<String>)` | Cypher or GQL query string | **Required** |
-| `from_input_by_name(ComponentName)` | Consume an upstream component (a source, another query or a transformer) by name | **Required** (at least one input) |
-| `from_input_by_id(ComponentId)` | Consume an upstream component by its UUID | — |
-| `from_input_port_by_name(ComponentName, PortId)` / `from_input_port_by_id(ComponentId, PortId)` | Consume a named output port of an upstream component | — |
-| `from_input_with_pipeline_by_name(ComponentName, Vec<String>)` / `from_input_with_pipeline_by_id(ComponentId, Vec<String>)` | Consume with a named middleware pipeline | — |
+| `with_input_by_name(ComponentName)` | Consume an upstream component (a source, another query or a transformer) by name | **Required** (at least one input) |
+| `with_input_by_id(ComponentId)` | Consume an upstream component by its UUID | — |
+| `with_input_port_by_name(ComponentName, PortId)` / `with_input_port_by_id(ComponentId, PortId)` | Consume a named output port of an upstream component | — |
+| `with_input_pipeline_by_name(ComponentName, Vec<String>)` / `with_input_pipeline_by_id(ComponentId, Vec<String>)` | Consume with a named middleware pipeline | — |
 | `with_input(QueryInputConfig)` | Add a fully specified input (port, label selectors, pipeline) | — |
 | `with_id(ComponentId)` | Choose the query's UUID; requires external component IDs | Assigned by DrasiLib |
 | `with_result_label(impl Into<String>)` | Label published result nodes (the output schema is unchanged) | `Result` |
@@ -349,8 +349,8 @@ let config = Query::cypher(ComponentName::try_new("orders-with-customers")?)
         WHERE o.status = 'pending'
         RETURN o.id, c.name, c.email, o.total
     "#)
-    .from_input_by_name(ComponentName::try_new("orders-db")?)
-    .from_input_by_name(ComponentName::try_new("customers-db")?)
+    .with_input_by_name(ComponentName::try_new("orders-db")?)
+    .with_input_by_name(ComponentName::try_new("customers-db")?)
     .with_joins(vec![QueryJoinConfig {
         id: "PLACED_BY".to_string(),
         keys: vec![
@@ -705,7 +705,7 @@ let core = DrasiLib::builder()
     .with_query(
         Query::cypher(ComponentName::try_new("my-query")?)
             .query("MATCH (n:Sensor) RETURN n")
-            .from_input_by_name(ComponentName::try_new("sensors")?)
+            .with_input_by_name(ComponentName::try_new("sensors")?)
             // 2. Select it for a specific query by name
             .with_storage_backend(StorageBackendRef::Named("rocks".to_string()))
             .build(),
@@ -1271,7 +1271,7 @@ use serde_json::json;
 
 let config = Query::cypher(ComponentName::try_new("my-query")?)
     .query("MATCH (n:Device) RETURN n")
-    .from_input_by_name(ComponentName::try_new("iot-source")?)
+    .with_input_by_name(ComponentName::try_new("iot-source")?)
     .with_middleware(SourceMiddlewareConfig {
         kind: "promote".into(),
         name: "extract-location".into(),
@@ -1343,7 +1343,7 @@ The outbox is a bounded ring buffer on the query side:
 ```rust
 let query = Query::cypher(ComponentName::try_new("q1")?)
     .query("MATCH (n:Sensor) RETURN n.id, n.value")
-    .from_input_by_name(ComponentName::try_new("sensors")?)
+    .with_input_by_name(ComponentName::try_new("sensors")?)
     .with_outbox_capacity(5000)   // retain last 5000 results (default: 1000)
     .build();
 ```

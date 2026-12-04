@@ -24,7 +24,7 @@ fn configuration(mode: DispatchMode, retention: usize) -> QueryConfig {
         Query::cypher(drasi_core::ComponentName::try_new("query").expect("fixture component name"))
             .with_id(drasi_core::ComponentId::try_new(QUERY_UUID).expect("fixture UUID"))
             .query("MATCH (n:Item) RETURN n.value AS value")
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core::ComponentName::try_new("input").expect("fixture component name"),
             )
             .enable_bootstrap(false)

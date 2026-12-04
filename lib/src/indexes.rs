@@ -65,7 +65,7 @@
 //! );
 //! let query = Query::cypher(drasi_lib::ComponentName::try_new("my_query")?)
 //!     .query("MATCH (n) RETURN n")
-//!     .from_input_by_name(drasi_lib::ComponentName::try_new("my_source")?)
+//!     .with_input_by_name(drasi_lib::ComponentName::try_new("my_source")?)
 //!     .with_storage_backend(StorageBackendRef::Named("rocks".to_string()))
 //!     .build();
 //! let core = DrasiLib::builder()

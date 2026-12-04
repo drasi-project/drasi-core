@@ -49,7 +49,7 @@ async fn separately_assembled_pipelines_share_one_root_without_helper_collisions
         let query = |id| {
             drasi_lib::Query::cypher(name(id))
                 .query("MATCH (n:Item) RETURN n.value AS value")
-                .from_input_by_name(name("input"))
+                .with_input_by_name(name("input"))
                 .enable_bootstrap(false)
                 .build()
         };

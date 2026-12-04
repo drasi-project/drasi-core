@@ -70,7 +70,7 @@ async fn graph_snapshots_and_events_follow_the_controller_without_a_mutable_shad
                         .expect("fixture component name"),
                 )
                 .query("MATCH (n:Item) RETURN n.name AS name")
-                .from_input_by_name(
+                .with_input_by_name(
                     drasi_core_types::ComponentName::try_new("source")
                         .expect("fixture component name"),
                 )
@@ -278,11 +278,11 @@ async fn full_pipeline_preserves_main_ownership_subscription_and_removal_results
                         .expect("fixture component name"),
                 )
                 .query("MATCH (n:Item) RETURN n.name AS name")
-                .from_input_by_name(
+                .with_input_by_name(
                     drasi_core_types::ComponentName::try_new("source-1")
                         .expect("fixture component name"),
                 )
-                .from_input_by_name(
+                .with_input_by_name(
                     drasi_core_types::ComponentName::try_new("source-2")
                         .expect("fixture component name"),
                 )
@@ -295,7 +295,7 @@ async fn full_pipeline_preserves_main_ownership_subscription_and_removal_results
                         .expect("fixture component name"),
                 )
                 .query("MATCH (n:Item) RETURN n")
-                .from_input_by_name(
+                .with_input_by_name(
                     drasi_core_types::ComponentName::try_new("source-1")
                         .expect("fixture component name"),
                 )

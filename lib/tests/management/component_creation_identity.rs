@@ -310,7 +310,7 @@ async fn owned_admission_resolves_named_inputs_without_a_background_mirror() -> 
                         .expect("fixture component name"),
                 )
                 .query("MATCH (n) RETURN n")
-                .from_input_by_name(
+                .with_input_by_name(
                     drasi_core_types::ComponentName::try_new("plugin")
                         .expect("fixture component name"),
                 )
@@ -538,7 +538,7 @@ async fn named_query_inputs_wait_then_bind_once_across_rename_and_name_reuse() -
                 drasi_core_types::ComponentName::try_new("view").expect("fixture component name"),
             )
             .query("MATCH (n:Item) RETURN n")
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core_types::ComponentName::try_new("orders").expect("fixture component name"),
             )
             .enable_bootstrap(false)
@@ -615,7 +615,7 @@ async fn fresh_instances_allocate_new_ids_and_explicit_query_ids_require_opt_in(
                         .expect("fixture component name"),
                 )
                 .query("MATCH (n) RETURN n")
-                .from_input_by_name(
+                .with_input_by_name(
                     drasi_core_types::ComponentName::try_new("orders")
                         .expect("fixture component name"),
                 )
@@ -674,7 +674,7 @@ async fn processing_continues_under_the_same_uuid_after_rename() -> anyhow::Resu
                         .expect("fixture component name"),
                 )
                 .query("MATCH (n:Item) RETURN n.value AS value")
-                .from_input_by_name(
+                .with_input_by_name(
                     drasi_core_types::ComponentName::try_new("events")
                         .expect("fixture component name"),
                 )

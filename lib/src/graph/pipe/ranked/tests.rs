@@ -510,7 +510,7 @@ async fn ranked_queues_distinguish_colliding_source_from_scheduled_work() {
         drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
-    .from_input_by_id(data_source_id.clone())
+    .with_input_by_id(data_source_id.clone())
     .build()
     .with_assigned_id(ComponentId::generate());
     let settings = QueryExecutionSettings::from_configuration(&config).expect("fixture settings");

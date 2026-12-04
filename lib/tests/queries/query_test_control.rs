@@ -159,7 +159,7 @@ impl Input {
 fn query(id: drasi_core_types::ComponentName, text: &str) -> Query {
     Query::cypher(id)
         .query(text)
-        .from_input_by_name(
+        .with_input_by_name(
             drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
         )
         .enable_bootstrap(false)

@@ -106,7 +106,7 @@ pub struct ShutdownOutcome {
 ///     .with_query(
 ///         Query::cypher(drasi_lib::ComponentName::try_new("my-query")?)
 ///             .query("MATCH (n:Person) RETURN n.name, n.age")
-///             .from_input_by_name(drasi_lib::ComponentName::try_new("events")?)
+///             .with_input_by_name(drasi_lib::ComponentName::try_new("events")?)
 ///             .auto_start(true)
 ///             .build()
 ///     )
@@ -151,7 +151,7 @@ pub struct ShutdownOutcome {
 /// core.add_query(
 ///     Query::cypher(drasi_lib::ComponentName::try_new("new-query")?)
 ///         .query("MATCH (n) RETURN n")
-///         .from_input_by_name(drasi_lib::ComponentName::try_new("new-source")?)
+///         .with_input_by_name(drasi_lib::ComponentName::try_new("new-source")?)
 ///         .auto_start(true)
 ///         .build()
 /// ).await?;
@@ -1060,7 +1060,7 @@ impl DrasiLib {
     ///     .with_query(
     ///         Query::cypher(drasi_lib::ComponentName::try_new("my-query")?)
     ///             .query("MATCH (n) RETURN n")
-    ///             .from_input_by_name(drasi_lib::ComponentName::try_new("events")?)
+    ///             .with_input_by_name(drasi_lib::ComponentName::try_new("events")?)
     ///             .build()
     ///     )
     ///     .build()

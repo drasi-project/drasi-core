@@ -676,7 +676,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
                     .expect("fixture component name"),
                 "Item",
             )
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
             )
             .build(),
@@ -685,7 +685,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
                     .expect("fixture component name"),
                 "Audit",
             )
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
             )
             .build(),
@@ -694,7 +694,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
                     .expect("fixture component name"),
                 "Audit",
             )
-            .from_input_port_by_name(
+            .with_input_port_by_name(
                 drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
                 drasi_contracts::PortId::try_new("audit").expect("fixture PortId"),
             )
@@ -704,7 +704,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
                     .expect("fixture component name"),
                 "Item",
             )
-            .from_input_port_by_name(
+            .with_input_port_by_name(
                 drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
                 drasi_contracts::PortId::try_new("audit").expect("fixture PortId"),
             )
@@ -714,7 +714,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
                     .expect("fixture component name"),
                 "Item",
             )
-            .from_input_port_by_name(
+            .with_input_port_by_name(
                 drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"),
                 drasi_contracts::PortId::try_new("data").expect("fixture PortId"),
             )
@@ -878,7 +878,7 @@ async fn two_outputs_without_a_primary_require_an_explicit_port() {
                         .expect("fixture component name"),
                     "Item",
                 )
-                .from_input_by_name(
+                .with_input_by_name(
                     drasi_core_types::ComponentName::try_new("plugin")
                         .expect("fixture component name"),
                 )
@@ -901,7 +901,7 @@ async fn two_outputs_without_a_primary_require_an_explicit_port() {
                         .expect("fixture component name"),
                     "Item",
                 )
-                .from_input_port_by_name(
+                .with_input_port_by_name(
                     drasi_core_types::ComponentName::try_new("plugin")
                         .expect("fixture component name"),
                     drasi_contracts::PortId::try_new("data").expect("fixture PortId"),
@@ -949,7 +949,7 @@ async fn unknown_and_wrong_direction_ports_fail_before_processing() {
         let installed = install(primary("data")).await;
         installed
             .core
-            .add_query_with_handle(query(drasi_core_types::ComponentName::try_new("upstream").expect("fixture component name"), "Item").from_input_by_name(drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name")).build())
+            .add_query_with_handle(query(drasi_core_types::ComponentName::try_new("upstream").expect("fixture component name"), "Item").with_input_by_name(drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name")).build())
             .await
             .expect("add upstream query")
             .wait_created().await.expect("query construction");
@@ -961,19 +961,19 @@ async fn unknown_and_wrong_direction_ports_fail_before_processing() {
         for (config, needle) in [
             (
                 query(drasi_core_types::ComponentName::try_new("unknown").expect("fixture component name"), "Item")
-                    .from_input_port_by_name(drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"), drasi_contracts::PortId::try_new("missing").expect("fixture PortId"))
+                    .with_input_port_by_name(drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"), drasi_contracts::PortId::try_new("missing").expect("fixture PortId"))
                     .build(),
                 r#"no Output port PortId("missing") is declared (declared Output ports: [PortId("audit"), PortId("data")])"#,
             ),
             (
                 query(drasi_core_types::ComponentName::try_new("source-input").expect("fixture component name"), "Item")
-                    .from_input_port_by_name(drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"), drasi_contracts::PortId::try_new("in").expect("fixture PortId"))
+                    .with_input_port_by_name(drasi_core_types::ComponentName::try_new("plugin").expect("fixture component name"), drasi_contracts::PortId::try_new("in").expect("fixture PortId"))
                     .build(),
                 r#"no Output port PortId("in") is declared (declared Output ports: [PortId("audit"), PortId("data")])"#,
             ),
             (
                 query(drasi_core_types::ComponentName::try_new("wrong-direction").expect("fixture component name"), "Item")
-                    .from_input_port_by_name(drasi_core_types::ComponentName::try_new("upstream").expect("fixture component name"), drasi_contracts::PortId::try_new("in").expect("fixture PortId"))
+                    .with_input_port_by_name(drasi_core_types::ComponentName::try_new("upstream").expect("fixture component name"), drasi_contracts::PortId::try_new("in").expect("fixture PortId"))
                     .build(),
                 r#"no Output port PortId("in") is declared (declared Output ports: [PortId("out"), PortId("snapshot")])"#,
             ),
@@ -1009,7 +1009,7 @@ async fn untimed_input_is_processed_after_the_snapshot() {
                         .expect("fixture component name"),
                     "Item",
                 )
-                .from_input_by_name(
+                .with_input_by_name(
                     drasi_core_types::ComponentName::try_new("plugin")
                         .expect("fixture component name"),
                 )

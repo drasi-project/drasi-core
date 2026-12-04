@@ -148,7 +148,7 @@ impl Options {
         let mut query = Query::cypher(query_name(index))
             .with_id(query_component_id(index))
             .query(self.query())
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
             )
             .enable_bootstrap(false);

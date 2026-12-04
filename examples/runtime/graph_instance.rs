@@ -78,7 +78,7 @@ async fn run(drasi: &DrasiLib) -> Result<()> {
         Ok::<_, anyhow::Error>(
             Query::cypher(name)
                 .query("MATCH (o:Order) RETURN o.name AS name")
-                .from_input_by_id(component_id(227))
+                .with_input_by_id(component_id(227))
                 .enable_bootstrap(false)
                 .build()
                 .with_assigned_id(component_id(id)),

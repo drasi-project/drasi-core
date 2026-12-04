@@ -751,7 +751,7 @@ async fn query_processes_sequential_inputs(instance: &str) -> Result<()> {
         .with_query(
             drasi_lib::Query::cypher(ComponentName::try_new(NAME)?)
                 .query("MATCH (n:Item) RETURN n.value AS value")
-                .from_input_by_name(ComponentName::try_new("source")?)
+                .with_input_by_name(ComponentName::try_new("source")?)
                 .enable_bootstrap(false)
                 .build(),
         )

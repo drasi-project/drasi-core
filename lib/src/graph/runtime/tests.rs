@@ -1107,7 +1107,7 @@ fn config(
         .auto_start(false)
         .enable_bootstrap(false);
     match source {
-        Some(source) => query.from_input_by_name(source).build(),
+        Some(source) => query.with_input_by_name(source).build(),
         None => query.build(),
     }
 }
@@ -1611,10 +1611,10 @@ async fn pending_initialization_does_not_block_addition_or_removal() {
             .expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("pending").expect("fixture component name"),
     )
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("missing").expect("fixture component name"),
     )
     .auto_start(false)

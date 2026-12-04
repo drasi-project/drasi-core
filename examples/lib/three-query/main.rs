@@ -215,7 +215,7 @@ async fn run(
             .query(
                 Query::cypher(ComponentName::try_new(name)?)
                     .query(text)
-                    .from_input_by_id(source_id.clone())
+                    .with_input_by_id(source_id.clone())
                     .auto_start(true)
                     .enable_bootstrap(true)
                     .build()?

@@ -170,7 +170,7 @@ async fn query_mutations(plugin: bool) -> Result<()> {
     let config =
         Query::cypher(drasi_core::ComponentName::try_new("items").expect("fixture component name"))
             .query("MATCH (n:Item) RETURN n.value AS value")
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core::ComponentName::try_new("left").expect("fixture component name"),
             )
             .enable_bootstrap(false)
@@ -179,7 +179,7 @@ async fn query_mutations(plugin: bool) -> Result<()> {
         drasi_core::ComponentName::try_new("sibling").expect("fixture component name"),
     )
     .query("MATCH (n:Item) RETURN n.value AS value")
-    .from_input_by_name(drasi_core::ComponentName::try_new("left").expect("fixture component name"))
+    .with_input_by_name(drasi_core::ComponentName::try_new("left").expect("fixture component name"))
     .enable_bootstrap(false)
     .build();
     core.add_query(config).await?;
@@ -232,7 +232,7 @@ async fn query_mutations(plugin: bool) -> Result<()> {
     let replacement =
         Query::cypher(drasi_core::ComponentName::try_new("items").expect("fixture component name"))
             .query("MATCH (n:Item) RETURN n.value * 2 AS value")
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core::ComponentName::try_new("right").expect("fixture component name"),
             )
             .enable_bootstrap(false)

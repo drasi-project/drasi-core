@@ -379,7 +379,7 @@ async fn test_query_event_streaming() {
     let query = Query::cypher(
         drasi_core::ComponentName::try_new("test-query-events").expect("fixture component name"),
     )
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core::ComponentName::try_new("query-event-source").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
@@ -462,7 +462,7 @@ async fn test_query_log_streaming() {
     let query = Query::cypher(
         drasi_core::ComponentName::try_new("test-query-logs").expect("fixture component name"),
     )
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core::ComponentName::try_new("query-log-source").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
@@ -527,7 +527,7 @@ async fn test_reaction_event_streaming() {
     )
     .with_id(query_id.clone())
     .enable_bootstrap(false)
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core::ComponentName::try_new("reaction-event-source")
             .expect("fixture component name"),
     )
@@ -618,7 +618,7 @@ async fn test_reaction_log_streaming() {
     )
     .with_id(query_id.clone())
     .enable_bootstrap(false)
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core::ComponentName::try_new("reaction-log-source").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
@@ -695,7 +695,7 @@ async fn test_full_lifecycle_streaming() {
     )
     .with_id(query_id.clone())
     .enable_bootstrap(false)
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core::ComponentName::try_new("full-lifecycle-source")
             .expect("fixture component name"),
     )

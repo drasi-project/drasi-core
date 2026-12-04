@@ -85,7 +85,10 @@ async fn snapshot_then_live(
     let file_bootstrap = bootstrap_plugin
         .bootstrap_factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.sqlite/snapshot")
+        .find(|factory| {
+            factory.metadata().implementation.name.as_ref()
+                == drasi_bootstrap_sqlite::SQLITE_SNAPSHOT
+        })
         .context("missing SQLite file bootstrap factory")?;
     let instance = format!("sqlite-file-{name}");
     let core = lib_integration_tests::query_builder()
@@ -148,7 +151,7 @@ async fn snapshot_then_live(
             )?;
             let mut query_config = Query::cypher(query_name)
                 .query("MATCH (n:items) RETURN n.id AS id,n.value AS value")
-                .from_input_by_name(
+                .with_input_by_name(
                     drasi_core::ComponentName::try_new("source").expect("fixture component name"),
                 )
                 .enable_bootstrap(true)

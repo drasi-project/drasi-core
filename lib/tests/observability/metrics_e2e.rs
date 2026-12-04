@@ -87,7 +87,7 @@ async fn query_progress_tracks_commits_not_output_counts() -> Result<()> {
         drasi_core_types::ComponentName::try_new("progress-query").expect("fixture component name"),
     )
     .query("MATCH (p:Person) RETURN p.name AS name")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("progress-source")
             .expect("fixture component name"),
     )
@@ -98,7 +98,7 @@ async fn query_progress_tracks_commits_not_output_counts() -> Result<()> {
         drasi_core_types::ComponentName::try_new("waiting-query").expect("fixture component name"),
     )
     .query("MATCH (p:Person) RETURN p.name AS name")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("missing-source").expect("fixture component name"),
     )
     .auto_start(true)
@@ -238,7 +238,7 @@ async fn query_output_metrics_updated_after_events() -> Result<()> {
         drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
     .query("MATCH (p:Person) RETURN p.name AS name, p.age AS age")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("test-source").expect("fixture component name"),
     )
     .with_outbox_capacity(100)
@@ -321,7 +321,7 @@ async fn query_output_metrics_error_for_nonexistent() -> Result<()> {
         drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
     .query("MATCH (p:Person) RETURN p.name AS name")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("test-source").expect("fixture component name"),
     )
     .auto_start(true)

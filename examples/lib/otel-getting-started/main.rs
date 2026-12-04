@@ -86,7 +86,7 @@ async fn main() -> Result<()> {
                 "MATCH (s:Service)-[:REPORTS]->(m:Metric) \
                  RETURN s.name AS service, m.value AS latencyMs",
             )
-            .from_input_by_id(source_id)
+            .with_input_by_id(source_id)
             .auto_start(true)
             // The OTel source projects live telemetry; it has no snapshot.
             .enable_bootstrap(false)

@@ -109,7 +109,7 @@ async fn core_with_failed_bootstrap_query() -> Result<DrasiLib> {
         drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
     )
     .query("MATCH (p:Person) RETURN p.name AS name")
-    .from_input_by_id(ComponentId::try_new(SOURCE_ID)?)
+    .with_input_by_id(ComponentId::try_new(SOURCE_ID)?)
     .auto_start(true)
     .build()
     .with_assigned_id(query_id.clone());
@@ -291,10 +291,10 @@ async fn core_with_conflicting_query() -> Result<DrasiLib> {
             .expect("fixture component name"),
     )
     .query("MATCH (n:Sensor) RETURN n")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("source-a").expect("fixture component name"),
     )
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("source-b").expect("fixture component name"),
     )
     .auto_start(false)
@@ -430,7 +430,7 @@ async fn query_runtime_stop_preserves_successful_restart() -> Result<()> {
                     .expect("fixture component name"),
             )
             .query("MATCH (n:Sensor) RETURN n")
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core_types::ComponentName::try_new("test-source")
                     .expect("fixture component name"),
             )
@@ -530,7 +530,7 @@ async fn core_with_gated_bootstrap_query() -> Result<(DrasiLib, Arc<tokio::sync:
         drasi_core_types::ComponentName::try_new("gated").expect("fixture component name"),
     )
     .query("MATCH (p:Person) RETURN p.name AS name")
-    .from_input_by_id(ComponentId::try_new(GATED_SOURCE_ID)?)
+    .with_input_by_id(ComponentId::try_new(GATED_SOURCE_ID)?)
     .auto_start(true)
     .build()
     .with_assigned_id(query_id.clone());

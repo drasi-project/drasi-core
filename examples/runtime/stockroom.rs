@@ -158,7 +158,7 @@ async fn basic() -> anyhow::Result<()> {
             drasi_core_types::ComponentName::try_new("low-stock").expect("fixture component name"),
         )
         .query(LOW_STOCK)
-        .from_input_by_name(
+        .with_input_by_name(
             drasi_core_types::ComponentName::try_new("inventory").expect("fixture component name"),
         )
         .enable_bootstrap(false)

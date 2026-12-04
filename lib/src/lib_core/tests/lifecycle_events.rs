@@ -258,7 +258,7 @@ async fn test_query_full_lifecycle_events() {
     )
     .query("MATCH (n) RETURN n")
     .enable_bootstrap(false)
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("q-src").expect("fixture component name"),
     )
     .auto_start(false)
@@ -376,7 +376,7 @@ async fn test_reaction_full_lifecycle_events() {
             )
             .query("MATCH (n) RETURN n")
             .enable_bootstrap(false)
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core_types::ComponentName::try_new("r-src").expect("fixture component name"),
             )
             .auto_start(false)
@@ -519,7 +519,7 @@ async fn test_multi_component_full_lifecycle_events() {
     )
     .query("MATCH (n) RETURN n")
     .enable_bootstrap(false)
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("mc-src").expect("fixture component name"),
     )
     .auto_start(false)
@@ -760,7 +760,7 @@ async fn test_add_duplicate_query_fails() {
         drasi_core_types::ComponentName::try_new("dup-q").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("dup-q-src").expect("fixture component name"),
     )
     .auto_start(false)
@@ -771,7 +771,7 @@ async fn test_add_duplicate_query_fails() {
         drasi_core_types::ComponentName::try_new("dup-q").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("dup-q-src").expect("fixture component name"),
     )
     .auto_start(false)
@@ -853,7 +853,7 @@ async fn test_remove_source_with_dependent_query_fails() {
         drasi_core_types::ComponentName::try_new("dep-query").expect("fixture component name"),
     )
     .query("MATCH (n) RETURN n")
-    .from_input_by_name(
+    .with_input_by_name(
         drasi_core_types::ComponentName::try_new("dep-src").expect("fixture component name"),
     )
     .auto_start(false)
@@ -885,7 +885,7 @@ async fn test_remove_query_with_dependent_reaction_fails() {
                     .expect("fixture component name"),
             )
             .query("MATCH (n) RETURN n")
-            .from_input_by_name(
+            .with_input_by_name(
                 drasi_core_types::ComponentName::try_new("dep2-src")
                     .expect("fixture component name"),
             )

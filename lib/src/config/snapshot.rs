@@ -156,7 +156,7 @@ mod tests {
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         )
         .query("MATCH (n:Item) RETURN n.name AS name")
-        .from_input_by_name(
+        .with_input_by_name(
             drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
         )
         .build()

@@ -148,7 +148,7 @@ async fn durable_query_semantic_update_completes_and_reopens_without_repeating_r
         .clone();
     let mut query = drasi_lib::Query::cypher(component_name("query"))
         .query("MATCH (n:Item) RETURN n.value AS value")
-        .from_input_by_id(source)
+        .with_input_by_id(source)
         .enable_bootstrap(false)
         .with_storage_backend(drasi_lib::StorageBackendRef::Named("rocks".into()))
         .build();

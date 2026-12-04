@@ -525,7 +525,7 @@ mod retained_subscription {
             .with_query(
                 drasi_lib::Query::cypher(query_name.clone())
                     .query("MATCH (n:Item) RETURN n.value AS value")
-                    .from_input_by_name(
+                    .with_input_by_name(
                         ComponentName::try_new("input").expect("fixture component name"),
                     )
                     .enable_bootstrap(false)
