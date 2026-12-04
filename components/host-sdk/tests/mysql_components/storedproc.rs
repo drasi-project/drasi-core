@@ -95,7 +95,7 @@ pub(crate) async fn consumer(
             inputs,
         )
         .await?;
-    consumer.initialize(&crate::hooks::initialize_ctx()).await?;
+    consumer.initialize(&crate::hooks::initialize()).await?;
     Ok(consumer)
 }
 
@@ -184,7 +184,7 @@ pub(crate) async fn procedure_lifecycle(
         &directory.path().join("held"),
     )
     .await?;
-    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.start(&crate::hooks::start()).await?;
     {
         let mut pending = Box::pin(reaction.handle(wait.clone()));
         tokio::time::timeout(Duration::from_secs(5), async {
@@ -229,9 +229,9 @@ pub(crate) async fn procedure_lifecycle(
         "0",
         "the KILLed CALL rolled back"
     );
-    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.start(&crate::hooks::start()).await?;
     reaction.handle(wait.clone()).await?;
-    reaction.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.stop(&crate::hooks::stop()).await?;
     assert_eq!(
         database
             .sql("SELECT COUNT(*) FROM audit WHERE operation='wait'")
@@ -246,12 +246,12 @@ pub(crate) async fn procedure_lifecycle(
     )
     .await?;
     let failing = input("left", 2, &[item(901, "fails")])?;
-    failed.start(&crate::hooks::start_ctx()).await?;
+    failed.start(&crate::hooks::start()).await?;
     assert!(failed.handle(failing.clone()).await.is_err());
-    failed.stop(&crate::hooks::stop_ctx()).await?;
-    failed.start(&crate::hooks::start_ctx()).await?;
+    failed.stop(&crate::hooks::stop()).await?;
+    failed.start(&crate::hooks::start()).await?;
     assert!(failed.handle(failing).await.is_err());
-    failed.stop(&crate::hooks::stop_ctx()).await?;
+    failed.stop(&crate::hooks::stop()).await?;
     assert_eq!(
         database
             .sql("SELECT COUNT(*) FROM audit WHERE operation='failed'")
@@ -275,10 +275,10 @@ async fn large_input(database: &Database, factory: &plugins::PluginComponentFact
         directory.path(),
     )
     .await?;
-    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.start(&crate::hooks::start()).await?;
     tokio::time::timeout(Duration::from_secs(600), reaction.handle(large)).await??;
     assert_eq!(reaction.progress().await?[0].completed_operations, 5000);
-    reaction.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.stop(&crate::hooks::stop()).await?;
     assert_eq!(
         database
             .sql("SELECT COUNT(*) FROM effects WHERE value='bulk'")
@@ -332,7 +332,7 @@ async fn partial_failure_replay(
         &directory.path().join("ledger"),
     )
     .await?;
-    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.start(&crate::hooks::start()).await?;
     assert!(reaction.handle(batch.clone()).await.is_err());
     assert_eq!(reaction.progress().await?[0].completed_operations, 2);
     let audited = "SELECT COUNT(*) FROM audit WHERE id BETWEEN 7001 AND 7005";
@@ -348,7 +348,7 @@ async fn partial_failure_replay(
         .sql("UPDATE failure_gate SET enabled=false")
         .await?;
     reaction.handle(batch.clone()).await?;
-    reaction.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.stop(&crate::hooks::stop()).await?;
     assert_eq!(database.sql(audited).await?, "5");
     // A fresh local ledger models a crash after the destination commit but
     // before the host recorded completion: the cursor skips every effect.
@@ -359,9 +359,9 @@ async fn partial_failure_replay(
         &directory.path().join("lost-ledger"),
     )
     .await?;
-    replay.start(&crate::hooks::start_ctx()).await?;
+    replay.start(&crate::hooks::start()).await?;
     replay.handle(batch).await?;
-    replay.stop(&crate::hooks::stop_ctx()).await?;
+    replay.stop(&crate::hooks::stop()).await?;
     assert_eq!(database.sql(audited).await?, "5", "no effect repeated");
     Ok(())
 }
@@ -380,7 +380,7 @@ async fn reconnect_after_kill(
         directory.path(),
     )
     .await?;
-    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.start(&crate::hooks::start()).await?;
     reaction
         .handle(input("left", 30, &[item(8001, "before-kill")])?)
         .await?;
@@ -397,7 +397,7 @@ async fn reconnect_after_kill(
     reaction
         .handle(input("left", 31, &[item(8002, "after-kill")])?)
         .await?;
-    reaction.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.stop(&crate::hooks::stop()).await?;
     assert_eq!(
         database
             .sql("SELECT COUNT(*) FROM effects WHERE id IN (8001,8002)")
@@ -418,7 +418,7 @@ async fn erase_twice(database: &Database, factory: &plugins::PluginComponentFact
             &directory.path().join(component),
         )
         .await?;
-        reaction.start(&crate::hooks::start_ctx()).await?;
+        reaction.start(&crate::hooks::start()).await?;
         reaction
             .handle(input(
                 "left",
@@ -426,12 +426,12 @@ async fn erase_twice(database: &Database, factory: &plugins::PluginComponentFact
                 &[item(9000 + sequence as i64, "erase")],
             )?)
             .await?;
-        reaction.stop(&crate::hooks::stop_ctx()).await?;
+        reaction.stop(&crate::hooks::stop()).await?;
         assert_eq!(rows_of(database, component).await?, "1");
         if component == "erased-procedures" {
-            reaction.dispose(&crate::hooks::erase_ctx()).await?;
+            reaction.dispose(&crate::hooks::erase()).await?;
         } else {
-            reaction.dispose(&crate::hooks::dispose_ctx()).await?;
+            reaction.dispose(&crate::hooks::dispose()).await?;
         }
     }
     assert_eq!(rows_of(database, "erased-procedures").await?, "0");
@@ -442,7 +442,7 @@ async fn erase_twice(database: &Database, factory: &plugins::PluginComponentFact
         &directory.path().join("again"),
     )
     .await?;
-    again.dispose(&crate::hooks::erase_ctx()).await?;
+    again.dispose(&crate::hooks::erase()).await?;
     assert_eq!(rows_of(database, "erased-procedures").await?, "0");
     assert_eq!(rows_of(database, "kept-procedures").await?, "1");
     Ok(())
@@ -463,7 +463,7 @@ async fn stream_capacity(
         directory.path(),
     )
     .await?;
-    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.start(&crate::hooks::start()).await?;
     reaction
         .handle(input("left", 50, &[item(9501, "cap")])?)
         .await?;
@@ -472,7 +472,7 @@ async fn stream_capacity(
         .await
         .expect_err("a second stream exceeds maxStreams");
     assert!(format!("{error:#}").contains("maxStreams"), "{error:#}");
-    reaction.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.stop(&crate::hooks::stop()).await?;
     assert_eq!(rows_of(database, "capped-procedures").await?, "1");
     Ok(())
 }
@@ -525,7 +525,7 @@ async fn plugin_retry_without_restart(database: &Database) -> Result<()> {
         input("left", 60, &[item(9601, "retry")])?,
         &codec,
     )?;
-    reaction.start(&mut crate::hooks::sdk::start_ctx()).await?;
+    reaction.start(&mut crate::hooks::sdk::start()).await?;
     let first = reaction.handle(batch.item(0)?).await;
     assert!(first.is_err());
     assert_eq!(
@@ -536,7 +536,7 @@ async fn plugin_retry_without_restart(database: &Database) -> Result<()> {
     database.sql("UPDATE retry_gate SET enabled=false").await?;
     reaction.handle(batch.item(0)?).await?;
     reaction.handle(batch.item(0)?).await?;
-    reaction.stop(&crate::hooks::sdk::stop_ctx()).await?;
+    reaction.stop(&crate::hooks::sdk::stop()).await?;
     assert_eq!(
         database
             .sql("SELECT COUNT(*) FROM effects WHERE id=9601")
@@ -606,7 +606,7 @@ async fn volatile_queries(
         &directory.path().join("strict"),
     )
     .await?;
-    strict.start(&crate::hooks::start_ctx()).await?;
+    strict.start(&crate::hooks::start()).await?;
     // The graph refuses this pairing when it binds the edge (checked by
     // `graph_refuses_volatile_queries`); driven directly, the host refuses
     // the envelope as a permanent typed failure instead of degrading it.
@@ -624,7 +624,7 @@ async fn volatile_queries(
         "{error:#}"
     );
     assert_eq!(database.sql(audited).await?, "0");
-    strict.stop(&crate::hooks::stop_ctx()).await?;
+    strict.stop(&crate::hooks::stop()).await?;
 
     let mut configuration = settings(database, CALL);
     configuration["deliveryGuarantee"] = json!("atLeastOnce");
@@ -635,7 +635,7 @@ async fn volatile_queries(
         &directory.path().join("volatile"),
     )
     .await?;
-    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.start(&crate::hooks::start()).await?;
     let first = volatile_input(FIRST, 1, 9701, "first")?;
     reaction.handle(first.clone()).await?;
     reaction.handle(first).await?;
@@ -662,7 +662,7 @@ async fn volatile_queries(
             .await?,
         "64\t4"
     );
-    reaction.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.stop(&crate::hooks::stop()).await?;
     graph_refuses_volatile_queries(database, factory).await?;
     Ok(())
 }

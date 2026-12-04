@@ -302,40 +302,40 @@ async fn reset_epochs_continue_above_the_floor() -> Result<()> {
         scope(1),
         Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(snapshot.clone())))?;
     // A replacement on the same stream: the port has already carried 40.
     query
         .start(
-            &crate::hooks::start_ctx()
+            &crate::hooks::start()
                 .with_output_sequence_floors(BTreeMap::from([(PortId::try_new("out")?, 40)])),
         )
         .await?;
     let first = transform_one(&mut query, 2, 2).await?;
     assert_eq!(first.envelope.system().sequence(), 41);
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
 
     // The restart takes a new snapshot into a new epoch. Without a host
     // floor, the object still continues its own numbering.
     snapshot.reset_next_start();
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.start(&crate::hooks::start()).await?;
     let second = transform_one(&mut query, 3, 3).await?;
     assert_ne!(epoch(&first)?, epoch(&second)?);
     assert_eq!(second.envelope.system().sequence(), 42);
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
 
     // A host floor above the object's own numbering wins.
     snapshot.reset_next_start();
     query
         .start(
-            &crate::hooks::start_ctx()
+            &crate::hooks::start()
                 .with_output_sequence_floors(BTreeMap::from([(PortId::try_new("out")?, 90)])),
         )
         .await?;
     let third = transform_one(&mut query, 4, 4).await?;
     assert_ne!(epoch(&second)?, epoch(&third)?);
     assert_eq!(third.envelope.system().sequence(), 91);
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 

@@ -51,7 +51,7 @@ async fn pair(settings: Value, owner: Arc<QuerySourceProgress>) -> Result<Paired
         ),
         Vec::new(),
     )?;
-    source.initialize(&hooks::initialize_ctx()).await?;
+    source.initialize(&hooks::initialize()).await?;
     let provider = bootstrap_factory(drasi_bootstrap_sqlite::SQLITE_COORDINATED_BOOTSTRAP)?
         .create_paired_subscriber_provider(
             owner.component_id().clone(),
@@ -139,12 +139,12 @@ async fn physical_rowids_match_snapshot_live_rekeys_and_recovery() -> Result<()>
     let mut consumer = query(directory.path(), owner)
         .await?
         .with_bootstrap(snapshot);
-    consumer.start(&hooks::start_ctx()).await?;
+    consumer.start(&hooks::start()).await?;
     assert_eq!(
         rows(&consumer),
         [serde_json::json!({"id":1,"value":"before"})]
     );
-    producer.start(&hooks::start_ctx()).await?;
+    producer.start(&hooks::start()).await?;
     sql.execute(&["UPDATE items SET oid=9,value='after'"])
         .await?;
     apply(&mut consumer, next(&mut producer).await?).await?;
@@ -152,8 +152,8 @@ async fn physical_rowids_match_snapshot_live_rekeys_and_recovery() -> Result<()>
         rows(&consumer),
         [serde_json::json!({"id":1,"value":"after"})]
     );
-    producer.stop(&hooks::stop_ctx()).await?;
-    consumer.stop(&hooks::stop_ctx()).await?;
+    producer.stop(&hooks::stop()).await?;
+    consumer.stop(&hooks::stop()).await?;
     drop(producer);
     drop(consumer);
     let owner = progress();
@@ -161,8 +161,8 @@ async fn physical_rowids_match_snapshot_live_rekeys_and_recovery() -> Result<()>
     let mut consumer = query(directory.path(), owner)
         .await?
         .with_bootstrap(snapshot);
-    consumer.start(&hooks::start_ctx()).await?;
-    producer.start(&hooks::start_ctx()).await?;
+    consumer.start(&hooks::start()).await?;
+    producer.start(&hooks::start()).await?;
     assert_eq!(
         rows(&consumer),
         [serde_json::json!({"id":1,"value":"after"})]
@@ -173,8 +173,8 @@ async fn physical_rowids_match_snapshot_live_rekeys_and_recovery() -> Result<()>
         rows(&consumer).is_empty(),
         "snapshot and live rowids must name the same element"
     );
-    producer.stop(&hooks::stop_ctx()).await?;
-    consumer.stop(&hooks::stop_ctx()).await?;
+    producer.stop(&hooks::stop()).await?;
+    consumer.stop(&hooks::stop()).await?;
     Ok(())
 }
 
@@ -195,12 +195,12 @@ async fn custom_snapshot_keys_match_live_rekeys_and_reopen() -> Result<()> {
     let mut consumer = query(directory.path(), owner)
         .await?
         .with_bootstrap(snapshot);
-    consumer.start(&hooks::start_ctx()).await?;
+    consumer.start(&hooks::start()).await?;
     assert_eq!(
         rows(&consumer),
         [serde_json::json!({"id":1,"value":"before"})]
     );
-    producer.start(&hooks::start_ctx()).await?;
+    producer.start(&hooks::start()).await?;
     sql.execute(&["UPDATE items SET code='changed:key',value='after'"])
         .await?;
     apply(&mut consumer, next(&mut producer).await?).await?;
@@ -208,8 +208,8 @@ async fn custom_snapshot_keys_match_live_rekeys_and_reopen() -> Result<()> {
         rows(&consumer),
         [serde_json::json!({"id":1,"value":"after"})]
     );
-    producer.stop(&hooks::stop_ctx()).await?;
-    consumer.stop(&hooks::stop_ctx()).await?;
+    producer.stop(&hooks::stop()).await?;
+    consumer.stop(&hooks::stop()).await?;
     drop(producer);
     drop(consumer);
 
@@ -218,8 +218,8 @@ async fn custom_snapshot_keys_match_live_rekeys_and_reopen() -> Result<()> {
     let mut consumer = query(directory.path(), owner)
         .await?
         .with_bootstrap(snapshot);
-    consumer.start(&hooks::start_ctx()).await?;
-    producer.start(&hooks::start_ctx()).await?;
+    consumer.start(&hooks::start()).await?;
+    producer.start(&hooks::start()).await?;
     assert_eq!(
         rows(&consumer),
         [serde_json::json!({"id":1,"value":"after"})]
@@ -231,8 +231,8 @@ async fn custom_snapshot_keys_match_live_rekeys_and_reopen() -> Result<()> {
         rows(&consumer),
         [serde_json::json!({"id":1,"value":"reopened"})]
     );
-    producer.stop(&hooks::stop_ctx()).await?;
-    consumer.stop(&hooks::stop_ctx()).await?;
+    producer.stop(&hooks::stop()).await?;
+    consumer.stop(&hooks::stop()).await?;
     Ok(())
 }
 
@@ -248,7 +248,7 @@ async fn empty_snapshot_commits_a_real_zero_boundary_before_the_first_live_trans
     let mut consumer = query(directory.path(), owner.clone())
         .await?
         .with_bootstrap(snapshot);
-    consumer.start(&hooks::start_ctx()).await?;
+    consumer.start(&hooks::start()).await?;
     assert!(rows(&consumer).is_empty());
     let checkpoint = &owner.snapshot().checkpoints[&SourceProgressKey::Source(
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
@@ -259,7 +259,7 @@ async fn empty_snapshot_commits_a_real_zero_boundary_before_the_first_live_trans
         checkpoint.source_position.is_some(),
         "zero is a real initialized journal position, not a fabricated cursor"
     );
-    producer.start(&hooks::start_ctx()).await?;
+    producer.start(&hooks::start()).await?;
     sql.execute(&[
         "CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT)",
         "INSERT INTO items VALUES(1,'first')",
@@ -278,8 +278,8 @@ async fn empty_snapshot_commits_a_real_zero_boundary_before_the_first_live_trans
             .sequence,
         1
     );
-    producer.stop(&hooks::stop_ctx()).await?;
-    consumer.stop(&hooks::stop_ctx()).await?;
+    producer.stop(&hooks::stop()).await?;
+    consumer.stop(&hooks::stop()).await?;
     Ok(())
 }
 
@@ -305,7 +305,7 @@ async fn snapshot_and_live_changes_share_keys_and_resume_without_reinitializing(
     {
         // The source waits for its query's initialization and admits no SQL
         // before it.
-        let start = producer.start(held(hooks::start_ctx()));
+        let start = producer.start(held(hooks::start()));
         tokio::pin!(start);
         assert!(timeout(Duration::from_millis(100), &mut start)
             .await
@@ -314,7 +314,7 @@ async fn snapshot_and_live_changes_share_keys_and_resume_without_reinitializing(
             sql.query("SELECT 1").await.is_err(),
             "SQL is admitted before initialization"
         );
-        tokio::try_join!(start, consumer.start(held(hooks::start_ctx())))?;
+        tokio::try_join!(start, consumer.start(held(hooks::start())))?;
     }
     assert_eq!(
         rows(&consumer).len(),
@@ -344,8 +344,8 @@ async fn snapshot_and_live_changes_share_keys_and_resume_without_reinitializing(
             serde_json::json!({"id":4,"value":"four"}),
         ]
     );
-    producer.stop(&hooks::stop_ctx()).await?;
-    consumer.stop(&hooks::stop_ctx()).await?;
+    producer.stop(&hooks::stop()).await?;
+    consumer.stop(&hooks::stop()).await?;
     drop(producer);
     drop(consumer);
 
@@ -354,8 +354,8 @@ async fn snapshot_and_live_changes_share_keys_and_resume_without_reinitializing(
     let mut consumer = query(directory.path(), owner)
         .await?
         .with_bootstrap(snapshot);
-    consumer.start(&hooks::start_ctx()).await?;
-    producer.start(&hooks::start_ctx()).await?;
+    consumer.start(&hooks::start()).await?;
+    producer.start(&hooks::start()).await?;
     assert_eq!(rows(&consumer).len(), 3);
     assert!(
         timeout(Duration::from_millis(30), producer.next())
@@ -368,8 +368,8 @@ async fn snapshot_and_live_changes_share_keys_and_resume_without_reinitializing(
     apply(&mut consumer, next(&mut producer).await?).await?;
     assert_eq!(rows(&consumer).len(), 3);
     assert!(rows(&consumer).contains(&serde_json::json!({"id":3,"value":"resumed"})));
-    producer.stop(&hooks::stop_ctx()).await?;
-    consumer.stop(&hooks::stop_ctx()).await?;
+    producer.stop(&hooks::stop()).await?;
+    consumer.stop(&hooks::stop()).await?;
     Ok(())
 }
 
@@ -388,13 +388,13 @@ async fn an_erased_subscriber_resubscribes_from_the_existing_journal() -> Result
     let mut consumer = query(directory.path(), owner.clone())
         .await?
         .with_bootstrap(snapshot);
-    consumer.start(&hooks::start_ctx()).await?;
-    producer.start(&hooks::start_ctx()).await?;
+    consumer.start(&hooks::start()).await?;
+    producer.start(&hooks::start()).await?;
     sql.execute(&["INSERT INTO items VALUES(2,'live')"]).await?;
     apply(&mut consumer, next(&mut producer).await?).await?;
-    producer.stop(&hooks::stop_ctx()).await?;
-    consumer.stop(&hooks::stop_ctx()).await?;
-    consumer.dispose(&hooks::erase_ctx()).await?;
+    producer.stop(&hooks::stop()).await?;
+    consumer.stop(&hooks::stop()).await?;
+    consumer.dispose(&hooks::erase()).await?;
     drop(producer);
     drop(consumer);
 
@@ -404,7 +404,7 @@ async fn an_erased_subscriber_resubscribes_from_the_existing_journal() -> Result
     let mut consumer = query(directory.path(), owner.clone())
         .await?
         .with_bootstrap(snapshot);
-    consumer.start(&hooks::start_ctx()).await?;
+    consumer.start(&hooks::start()).await?;
     assert_eq!(
         rows(&consumer),
         [
@@ -417,7 +417,7 @@ async fn an_erased_subscriber_resubscribes_from_the_existing_journal() -> Result
         1,
         "the new snapshot covers the journal head"
     );
-    producer.start(&hooks::start_ctx()).await?;
+    producer.start(&hooks::start()).await?;
     sql.execute(&["UPDATE items SET value='resumed' WHERE id=1"])
         .await?;
     apply(&mut consumer, next(&mut producer).await?).await?;
@@ -428,8 +428,8 @@ async fn an_erased_subscriber_resubscribes_from_the_existing_journal() -> Result
             serde_json::json!({"id":2,"value":"live"}),
         ]
     );
-    producer.stop(&hooks::stop_ctx()).await?;
-    consumer.stop(&hooks::stop_ctx()).await?;
+    producer.stop(&hooks::stop()).await?;
+    consumer.stop(&hooks::stop()).await?;
     Ok(())
 }
 
@@ -446,8 +446,8 @@ async fn coordinated_journals_reject_mode_changes_and_missing_initialization_ide
         let mut consumer = query(directory.path(), owner)
             .await?
             .with_bootstrap(snapshot);
-        consumer.start(&hooks::start_ctx()).await?;
-        consumer.stop(&hooks::stop_ctx()).await?;
+        consumer.start(&hooks::start()).await?;
+        consumer.stop(&hooks::stop()).await?;
         drop(producer);
         drop(consumer);
         match fault {
@@ -466,16 +466,16 @@ async fn coordinated_journals_reject_mode_changes_and_missing_initialization_ide
             .with_bootstrap(snapshot);
         let error = if fault == "binding" {
             consumer
-                .start(&hooks::start_ctx())
+                .start(&hooks::start())
                 .await
                 .expect_err("changed or missing initial source binding")
         } else {
-            consumer.start(&hooks::start_ctx()).await?;
+            consumer.start(&hooks::start()).await?;
             if fault == "plain" {
                 producer = replay_source(config(directory.path(), port), owner).await?;
             }
             producer
-                .start(&hooks::start_ctx())
+                .start(&hooks::start())
                 .await
                 .expect_err("lost initialization identity or mode change")
         };
@@ -488,8 +488,8 @@ async fn coordinated_journals_reject_mode_changes_and_missing_initialization_ide
             format!("{error:#}").contains(expected),
             "{fault}: {error:#}"
         );
-        producer.stop(&hooks::stop_ctx()).await?;
-        consumer.stop(&hooks::stop_ctx()).await?;
+        producer.stop(&hooks::stop()).await?;
+        consumer.stop(&hooks::stop()).await?;
         let connection = rusqlite::Connection::open(directory.path().join("source.db"))?;
         assert_eq!(
             connection.query_row("SELECT count(*) FROM items", [], |row| row
@@ -534,7 +534,7 @@ async fn cancelled_snapshot_keeps_its_source_until_blocked_sqlite_cleanup_finish
             observer: Opened(started.clone()),
         }));
     {
-        let start = consumer.start(held(hooks::start_ctx()));
+        let start = consumer.start(held(hooks::start()));
         tokio::pin!(start);
         tokio::select! {
             result = &mut start => anyhow::bail!("snapshot unexpectedly finished while database was locked: {result:?}"),
@@ -543,7 +543,7 @@ async fn cancelled_snapshot_keeps_its_source_until_blocked_sqlite_cleanup_finish
     }
     drop(producer);
     let error = consumer
-        .stop(&hooks::stop_ctx())
+        .stop(&hooks::stop())
         .await
         .expect_err("blocking SQLite still owns its worker");
     assert!(
@@ -575,7 +575,7 @@ async fn cancelled_snapshot_keeps_its_source_until_blocked_sqlite_cleanup_finish
     drop(blocker);
     timeout(Duration::from_secs(3), async {
         loop {
-            match consumer.stop(&hooks::stop_ctx()).await {
+            match consumer.stop(&hooks::stop()).await {
                 Ok(()) => return Ok(()),
                 Err(error) if format!("{error:#}").contains("ownership is retained") => {}
                 Err(error) => return Err(error),
@@ -637,16 +637,16 @@ async fn retained_old_snapshot_stream_cannot_cancel_read_from_or_join_its_replac
                 .await?
                 .with_bootstrap(provider.clone());
         {
-            let start = consumer.start(held(hooks::start_ctx()));
+            let start = consumer.start(held(hooks::start()));
             tokio::pin!(start);
             tokio::select! {
                 result = &mut start => anyhow::bail!("held initial snapshot unexpectedly completed: {result:?}"),
                 _ = provider.observer.started.notified() => {}
             }
         }
-        consumer.stop(&hooks::stop_ctx()).await?;
+        consumer.stop(&hooks::stop()).await?;
         {
-            let start = consumer.start(held(hooks::start_ctx()));
+            let start = consumer.start(held(hooks::start()));
             tokio::pin!(start);
             tokio::select! {
                 result = &mut start => anyhow::bail!("replacement snapshot unexpectedly completed: {result:?}"),
@@ -674,7 +674,7 @@ async fn retained_old_snapshot_stream_cannot_cancel_read_from_or_join_its_replac
             timeout(Duration::from_secs(5), start).await??;
         }
         assert_eq!(rows(&consumer).len(), 3);
-        consumer.stop(&hooks::stop_ctx()).await?;
+        consumer.stop(&hooks::stop()).await?;
     }
     Ok(())
 }

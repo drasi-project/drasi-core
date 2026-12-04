@@ -172,8 +172,8 @@ async fn reaction(plugin: &PluginLibrary, directory: &Path) -> Result<PluginComp
         },
         Vec::new(),
     )?;
-    reaction.initialize(&hooks::initialize_ctx()).await?;
-    reaction.start(&hooks::start_ctx()).await?;
+    reaction.initialize(&hooks::initialize()).await?;
+    reaction.start(&hooks::start()).await?;
     Ok(reaction)
 }
 
@@ -189,11 +189,11 @@ async fn reaction_state_survives_reconstruction_and_an_erasing_disposal_removes_
     for (sequence, erase) in [(1, false), (2, false), (3, true)] {
         let mut reaction = reaction(&plugin, directory.path()).await?;
         reaction.handle(input(sequence)?).await?;
-        reaction.stop(&hooks::stop_ctx()).await?;
+        reaction.stop(&hooks::stop()).await?;
         let context = if erase {
-            hooks::erase_ctx()
+            hooks::erase()
         } else {
-            hooks::dispose_ctx()
+            hooks::dispose()
         };
         reaction.dispose(&context).await?;
     }

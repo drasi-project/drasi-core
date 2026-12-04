@@ -207,8 +207,8 @@ async fn loaded_view_case() -> Result<()> {
         snapshots.snapshot().await,
         Err(OutputReadError::NotReady(_))
     ));
-    view.initialize(&crate::hooks::initialize_ctx()).await?;
-    view.start(&crate::hooks::start_ctx()).await?;
+    view.initialize(&crate::hooks::initialize()).await?;
+    view.start(&crate::hooks::start()).await?;
     assert_snapshot(&snapshots.snapshot().await?, &[], 0)?;
 
     let full_input = node(
@@ -293,12 +293,12 @@ async fn loaded_view_case() -> Result<()> {
             effective_from: 3,
         },
     };
-    view.stop(&crate::hooks::stop_ctx()).await?;
+    view.stop(&crate::hooks::stop()).await?;
     assert!(matches!(
         snapshots.snapshot().await,
         Err(OutputReadError::NotReady(_))
     ));
-    view.start(&crate::hooks::start_ctx()).await?;
+    view.start(&crate::hooks::start()).await?;
     let resumed = snapshots.snapshot().await?;
     assert_snapshot(&resumed, &next_rows, 2)?;
     assert_eq!(resumed.cursor(), second.cursor());
@@ -330,20 +330,20 @@ async fn loaded_view_case() -> Result<()> {
     .await?;
     let retained = snapshots.snapshot().await?;
     assert_eq!(retained.records().len(), 2);
-    assert!(view.dispose(&crate::hooks::erase_ctx()).await.is_err());
+    assert!(view.dispose(&crate::hooks::erase()).await.is_err());
     assert_eq!(snapshots.snapshot().await?.cursor(), retained.cursor());
-    view.stop(&crate::hooks::stop_ctx()).await?;
+    view.stop(&crate::hooks::stop()).await?;
     assert!(matches!(
         snapshots.snapshot().await,
         Err(OutputReadError::NotReady(_))
     ));
-    view.dispose(&crate::hooks::erase_ctx()).await?;
-    view.dispose(&crate::hooks::erase_ctx()).await?;
+    view.dispose(&crate::hooks::erase()).await?;
+    view.dispose(&crate::hooks::erase()).await?;
     assert!(matches!(
         snapshots.snapshot().await,
         Err(OutputReadError::Retired)
     ));
-    assert!(view.start(&crate::hooks::start_ctx()).await.is_err());
+    assert!(view.start(&crate::hooks::start()).await.is_err());
     assert!(view
         .transform(input(
             SourceChange::Insert {
@@ -353,7 +353,7 @@ async fn loaded_view_case() -> Result<()> {
         )?)
         .await
         .is_err());
-    view.dispose(&crate::hooks::dispose_ctx()).await?;
+    view.dispose(&crate::hooks::dispose()).await?;
     drop(view);
     assert!(matches!(
         snapshots.snapshot().await,
@@ -362,12 +362,12 @@ async fn loaded_view_case() -> Result<()> {
 
     let mut fresh = create(factory, configuration)?;
     let fresh_snapshots = snapshot_provider(&fresh)?;
-    fresh.initialize(&crate::hooks::initialize_ctx()).await?;
-    fresh.start(&crate::hooks::start_ctx()).await?;
+    fresh.initialize(&crate::hooks::initialize()).await?;
+    fresh.start(&crate::hooks::start()).await?;
     let cold = fresh_snapshots.snapshot().await?;
     assert_snapshot(&cold, &[], 0)?;
     assert_ne!(cold.cursor().epoch(), first_cursor.epoch());
-    fresh.stop(&crate::hooks::stop_ctx()).await?;
+    fresh.stop(&crate::hooks::stop()).await?;
     // A rejected input fences the component's committed progress, so this
     // check runs last: a stopped view does not accept input.
     assert!(fresh
@@ -379,8 +379,8 @@ async fn loaded_view_case() -> Result<()> {
         )?)
         .await
         .is_err());
-    fresh.dispose(&crate::hooks::erase_ctx()).await?;
-    fresh.dispose(&crate::hooks::dispose_ctx()).await?;
+    fresh.dispose(&crate::hooks::erase()).await?;
+    fresh.dispose(&crate::hooks::dispose()).await?;
     Ok(())
 }
 

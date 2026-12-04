@@ -53,7 +53,7 @@ async fn relabels_scope_and_aliases() -> Result<()> {
             provider(&directory.path().join("plugin"))?,
         )?;
         query_component
-            .initialize(&crate::hooks::initialize_ctx())
+            .initialize(&crate::hooks::initialize())
             .await?;
         let source = if alias {
             drasi_contracts::query_source_component_id(
@@ -71,7 +71,7 @@ async fn relabels_scope_and_aliases() -> Result<()> {
             )?,
         ];
         query_component.bind_inputs(&bindings).await?;
-        query_component.start(&crate::hooks::start_ctx()).await?;
+        query_component.start(&crate::hooks::start()).await?;
         let ignored = InputEnvelope {
             execution_context: Default::default(),
             port: PortId::try_new("in")?,
@@ -121,7 +121,7 @@ async fn relabels_scope_and_aliases() -> Result<()> {
             }
             query_component.delivery_completed(&actual).await?;
         }
-        query_component.stop(&crate::hooks::stop_ctx()).await?;
+        query_component.stop(&crate::hooks::stop()).await?;
     }
     Ok(())
 }
@@ -147,12 +147,10 @@ async fn derived_input_scope() -> Result<()> {
             "upstream/out",
         )?])
         .await?;
-    upstream.initialize(&crate::hooks::initialize_ctx()).await?;
-    downstream
-        .initialize(&crate::hooks::initialize_ctx())
-        .await?;
-    upstream.start(&crate::hooks::start_ctx()).await?;
-    downstream.start(&crate::hooks::start_ctx()).await?;
+    upstream.initialize(&crate::hooks::initialize()).await?;
+    downstream.initialize(&crate::hooks::initialize()).await?;
+    upstream.start(&crate::hooks::start()).await?;
+    downstream.start(&crate::hooks::start()).await?;
     for sequence in 1..=2 {
         let output = upstream
             .transform(input(
@@ -190,8 +188,8 @@ async fn derived_input_scope() -> Result<()> {
         );
         downstream.delivery_completed(&converted).await?;
     }
-    downstream.stop(&crate::hooks::stop_ctx()).await?;
-    upstream.stop(&crate::hooks::stop_ctx()).await?;
+    downstream.stop(&crate::hooks::stop()).await?;
+    upstream.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -276,7 +274,7 @@ async fn bootstrap_origin_and_live_binding() -> Result<()> {
         scope(1),
         Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
     query.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(Arc::new(
         ScopedBootstrap,
     ))))?;
@@ -286,7 +284,7 @@ async fn bootstrap_origin_and_live_binding() -> Result<()> {
             "source/out",
         )?])
         .await?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.start(&crate::hooks::start()).await?;
     let readers = query.output_readers();
     let snapshot = readers
         .ports()
@@ -330,7 +328,7 @@ async fn bootstrap_origin_and_live_binding() -> Result<()> {
     query
         .delivery_completed(std::slice::from_ref(output))
         .await?;
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -383,14 +381,14 @@ async fn unscoped_bootstrap_uses_input_pipeline() -> Result<()> {
         scope(1),
         Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
     query.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(Arc::new(
         UnscopedBootstrap,
     ))))?;
     query
         .bind_inputs(&[binding(ComponentId::try_new(SOURCE_ID)?, "source/out")?])
         .await?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.start(&crate::hooks::start()).await?;
     let snapshot = query
         .output_readers()
         .ports()
@@ -404,7 +402,7 @@ async fn unscoped_bootstrap_uses_input_pipeline() -> Result<()> {
         1,
         "unscoped bootstrap records from an input must use that input's pipeline"
     );
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -459,14 +457,14 @@ async fn custom_factory_and_actual_index(persistent: bool) -> Result<()> {
             Arc::new(drasi_core::graph::InMemoryIndexProvider),
         )?
     };
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
     query
         .bind_inputs(&[binding(
             ComponentId::try_new("1386fd15-7c70-53b2-b727-5b28f3d05f3f")?,
             "source/out",
         )?])
         .await?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.start(&crate::hooks::start()).await?;
     let mut instance = None;
     for sequence in 1..=2 {
         let output = query
@@ -509,9 +507,9 @@ async fn custom_factory_and_actual_index(persistent: bool) -> Result<()> {
                 .and_then(|port| port.query())
                 .context("missing query reader")?;
             let before = reader.query_head().await?;
-            query.stop(&crate::hooks::stop_ctx()).await?;
+            query.stop(&crate::hooks::stop()).await?;
             assert!(reader.query_head().await.is_err());
-            query.start(&crate::hooks::start_ctx()).await?;
+            query.start(&crate::hooks::start()).await?;
             assert_eq!(
                 reader.query_head().await?,
                 before,
@@ -529,13 +527,13 @@ async fn custom_factory_and_actual_index(persistent: bool) -> Result<()> {
             .transform(input(SourceChange::Replace { element: bad }, 3)?)
             .await
             .is_err());
-        query.stop(&crate::hooks::stop_ctx()).await?;
+        query.stop(&crate::hooks::stop()).await?;
         assert!(
-            query.start(&crate::hooks::start_ctx()).await.is_err(),
+            query.start(&crate::hooks::start()).await.is_err(),
             "failed volatile state must not restart empty"
         );
     }
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 

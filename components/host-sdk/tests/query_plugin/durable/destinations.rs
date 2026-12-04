@@ -388,19 +388,19 @@ async fn actual_destinations() -> Result<()> {
     stopped?;
     drop(second);
     let mut blocked = create(&root.join("query"), QUERY, 3)?;
-    blocked.initialize(&crate::hooks::initialize_ctx()).await?;
-    blocked.start(&crate::hooks::start_ctx()).await?;
-    blocked.stop(&crate::hooks::stop_ctx()).await?;
+    blocked.initialize(&crate::hooks::initialize()).await?;
+    blocked.start(&crate::hooks::start()).await?;
+    blocked.stop(&crate::hooks::stop()).await?;
     for _ in 0..2 {
         let failure = blocked
-            .dispose(&crate::hooks::erase_ctx())
+            .dispose(&crate::hooks::erase())
             .await
             .expect_err("bound destinations must protect their state");
         assert!(format!("{failure:#}").contains("destinations"));
     }
     let mut query = create(&root.join("query"), QUERY, 3)?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
+    query.start(&crate::hooks::start()).await?;
     assert!(
         query.continue_transform().await.is_err(),
         "retained destinations were not actually rebound"
@@ -409,8 +409,8 @@ async fn actual_destinations() -> Result<()> {
         .bind_output_destinations(&OutputBindings::default())
         .await?;
     assert!(query.continue_transform().await?.is_empty());
-    query.stop(&crate::hooks::stop_ctx()).await?;
-    query.dispose(&crate::hooks::erase_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
+    query.dispose(&crate::hooks::erase()).await?;
     drop(blocked);
     Ok(())
 }

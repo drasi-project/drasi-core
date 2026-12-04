@@ -116,9 +116,9 @@ async fn partial_fanout() -> Result<()> {
         provider(&root.join("query"))?,
     )?;
     rebuild.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(seed.clone())))?;
-    rebuild.initialize(&crate::hooks::initialize_ctx()).await?;
+    rebuild.initialize(&crate::hooks::initialize()).await?;
     let refusal = rebuild
-        .start(&crate::hooks::start_ctx())
+        .start(&crate::hooks::start())
         .await
         .expect_err("a rebuild must not discard partially delivered output");
     anyhow::ensure!(
@@ -129,12 +129,12 @@ async fn partial_fanout() -> Result<()> {
         !seed.0.load(Ordering::Acquire),
         "the refused rebuild opened the replacement seed"
     );
-    rebuild.stop(&crate::hooks::stop_ctx()).await?;
+    rebuild.stop(&crate::hooks::stop()).await?;
     drop(rebuild);
 
     let mut pending = create(&root.join("query"), QUERY, 2)?;
-    pending.initialize(&crate::hooks::initialize_ctx()).await?;
-    pending.start(&crate::hooks::start_ctx()).await?;
+    pending.initialize(&crate::hooks::initialize()).await?;
+    pending.start(&crate::hooks::start()).await?;
     assert!(
         pending
             .bind_output_destinations(&OutputBindings::try_new(
@@ -153,7 +153,7 @@ async fn partial_fanout() -> Result<()> {
             .is_err(),
         "matching names accepted a replacement journal while output was pending"
     );
-    pending.stop(&crate::hooks::stop_ctx()).await?;
+    pending.stop(&crate::hooks::stop()).await?;
     drop(pending);
     let mut recovered = Fixture::new(root, None).await?;
     let run = tokio::time::timeout(Duration::from_secs(15), recovered.graph.start()?).await;
@@ -182,15 +182,13 @@ async fn partial_fanout() -> Result<()> {
     stopped?;
     drop(recovered);
     let mut confirmed = create(&root.join("query"), QUERY, 3)?;
-    confirmed
-        .initialize(&crate::hooks::initialize_ctx())
-        .await?;
-    confirmed.start(&crate::hooks::start_ctx()).await?;
+    confirmed.initialize(&crate::hooks::initialize()).await?;
+    confirmed.start(&crate::hooks::start()).await?;
     confirmed
         .bind_output_destinations(&OutputBindings::default())
         .await?;
     assert!(confirmed.continue_transform().await?.is_empty());
-    confirmed.stop(&crate::hooks::stop_ctx()).await?;
+    confirmed.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 

@@ -22,8 +22,8 @@ async fn incoming_grpc_trace_context_survives_unary_streaming_and_transport() ->
             }),
             linked,
         )?;
-        source.initialize(&crate::hooks::initialize_ctx()).await?;
-        source.start(&crate::hooks::start_ctx()).await?;
+        source.initialize(&crate::hooks::initialize()).await?;
+        source.start(&crate::hooks::start()).await?;
         let mut client = source::source_service_client::SourceServiceClient::connect(format!(
             "http://127.0.0.1:{port}"
         ))
@@ -75,8 +75,8 @@ async fn incoming_grpc_trace_context_survives_unary_streaming_and_transport() ->
             );
         }
         assert!(responses.message().await?.is_none());
-        source.stop(&crate::hooks::stop_ctx()).await?;
-        source.dispose(&crate::hooks::dispose_ctx()).await?;
+        source.stop(&crate::hooks::stop()).await?;
+        source.dispose(&crate::hooks::dispose()).await?;
     }
     Ok(())
 }
@@ -232,8 +232,8 @@ async fn grpc_stream_totals_preserve_the_consumer_contract_and_failed_prefix() -
             }),
             linked,
         )?;
-        source.initialize(&crate::hooks::initialize_ctx()).await?;
-        source.start(&crate::hooks::start_ctx()).await?;
+        source.initialize(&crate::hooks::initialize()).await?;
+        source.start(&crate::hooks::start()).await?;
         let mut client = source::source_service_client::SourceServiceClient::connect(format!(
             "http://127.0.0.1:{port}"
         ))
@@ -277,8 +277,8 @@ async fn grpc_stream_totals_preserve_the_consumer_contract_and_failed_prefix() -
         for value in 3..=5 {
             assert_eq!(source_value(&next(&mut source).await?)?, value);
         }
-        source.stop(&crate::hooks::stop_ctx()).await?;
-        source.dispose(&crate::hooks::dispose_ctx()).await?;
+        source.stop(&crate::hooks::stop()).await?;
+        source.dispose(&crate::hooks::dispose()).await?;
     }
     Ok(())
 }
@@ -300,8 +300,8 @@ async fn grpc_batches_preserve_templates_metadata_boundaries_and_typed_rows() ->
             }),
             linked,
         )?;
-        reaction.initialize(&crate::hooks::initialize_ctx()).await?;
-        reaction.start(&crate::hooks::start_ctx()).await?;
+        reaction.initialize(&crate::hooks::initialize()).await?;
+        reaction.start(&crate::hooks::start()).await?;
         let before = receiver.state.requests.lock().unwrap().len();
         reaction
             .handle_batch(vec![
@@ -322,8 +322,8 @@ async fn grpc_batches_preserve_templates_metadata_boundaries_and_typed_rows() ->
                 &["left", "right"],
             )?)
             .await?;
-        reaction.stop(&crate::hooks::stop_ctx()).await?;
-        reaction.dispose(&crate::hooks::dispose_ctx()).await?;
+        reaction.stop(&crate::hooks::stop()).await?;
+        reaction.dispose(&crate::hooks::dispose()).await?;
         let requests = receiver.state.requests.lock().unwrap();
         let calls = &requests[before..];
         assert_eq!(
@@ -396,8 +396,8 @@ async fn grpc_retries_the_same_batch_and_requires_exact_acknowledgement() -> Res
             }),
             linked,
         )?;
-        reaction.initialize(&crate::hooks::initialize_ctx()).await?;
-        reaction.start(&crate::hooks::start_ctx()).await?;
+        reaction.initialize(&crate::hooks::initialize()).await?;
+        reaction.start(&crate::hooks::start()).await?;
         receiver.state.failures.store(1, Ordering::SeqCst);
         let start = receiver.state.requests.lock().unwrap().len();
         // One attempt per delivery: the graph retries the same batch.
@@ -441,8 +441,8 @@ async fn grpc_retries_the_same_batch_and_requires_exact_acknowledgement() -> Res
             receiver.state.release.notify_one();
             call.await?;
         }
-        reaction.stop(&crate::hooks::stop_ctx()).await?;
-        reaction.dispose(&crate::hooks::dispose_ctx()).await?;
+        reaction.stop(&crate::hooks::stop()).await?;
+        reaction.dispose(&crate::hooks::dispose()).await?;
     }
     receiver.stop().await
 }
@@ -469,8 +469,8 @@ async fn grpc_delivery_failures_cross_the_abi_classified() -> Result<()> {
             }),
             linked,
         )?;
-        reaction.initialize(&crate::hooks::initialize_ctx()).await?;
-        reaction.start(&crate::hooks::start_ctx()).await?;
+        reaction.initialize(&crate::hooks::initialize()).await?;
+        reaction.start(&crate::hooks::start()).await?;
         receiver.state.failures.store(1, Ordering::SeqCst);
         let start = receiver.state.requests.lock().unwrap().len();
         let error = reaction.handle(result_input(1)?).await.unwrap_err();
@@ -500,8 +500,8 @@ async fn grpc_delivery_failures_cross_the_abi_classified() -> Result<()> {
             Some(DeliveryFailureClass::Permanent),
             "linked={linked}: {error:#}"
         );
-        reaction.stop(&crate::hooks::stop_ctx()).await?;
-        reaction.dispose(&crate::hooks::dispose_ctx()).await?;
+        reaction.stop(&crate::hooks::stop()).await?;
+        reaction.dispose(&crate::hooks::dispose()).await?;
     }
     receiver.stop().await
 }
@@ -520,8 +520,8 @@ async fn grpc_adaptive_and_request_byte_limits_split_without_losing_items() -> R
             }),
             linked,
         )?;
-        reaction.initialize(&crate::hooks::initialize_ctx()).await?;
-        reaction.start(&crate::hooks::start_ctx()).await?;
+        reaction.initialize(&crate::hooks::initialize()).await?;
+        reaction.start(&crate::hooks::start()).await?;
         assert_eq!(reaction.batching()?.unwrap().max_operations, 10);
         let before = receiver.state.requests.lock().unwrap().len();
         reaction
@@ -532,8 +532,8 @@ async fn grpc_adaptive_and_request_byte_limits_split_without_losing_items() -> R
                 &["route"; 10],
             )?)
             .await?;
-        reaction.stop(&crate::hooks::stop_ctx()).await?;
-        reaction.dispose(&crate::hooks::dispose_ctx()).await?;
+        reaction.stop(&crate::hooks::stop()).await?;
+        reaction.dispose(&crate::hooks::dispose()).await?;
         let requests = receiver.state.requests.lock().unwrap();
         let calls = &requests[before..];
         assert!(

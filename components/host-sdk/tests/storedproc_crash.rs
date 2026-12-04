@@ -249,8 +249,8 @@ async fn consumer(
             reaction_inputs::inputs_for(&case.configuration),
         )
         .await?;
-    consumer.initialize(&hooks::initialize_ctx()).await?;
-    consumer.start(&hooks::start_ctx()).await?;
+    consumer.initialize(&hooks::initialize()).await?;
+    consumer.start(&hooks::start()).await?;
     Ok(consumer)
 }
 
@@ -655,7 +655,7 @@ async fn qualify(
     reaction.handle(case.input()?).await?;
     // A repeat after acknowledgement changes nothing.
     reaction.handle(case.input()?).await?;
-    reaction.stop(&hooks::stop_ctx()).await?;
+    reaction.stop(&hooks::stop()).await?;
     let applied = destination.applied(&case).await?;
     let epochs = destination.epochs(&case).await?;
     assert_eq!(epochs.len(), 1, "one cursor row per stream: {epochs:?}");

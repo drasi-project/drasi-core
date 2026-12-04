@@ -38,7 +38,7 @@ async fn shared_source_progress() -> Result<()> {
         &drasi_host_sdk::plugins::PluginProcessingResource::new(provider(directory.path())?),
         Some(owner.clone()),
     )?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
     assert!(Arc::ptr_eq(
         &owner,
         &query.processing_progress_owner().context("actual owner")?
@@ -57,7 +57,7 @@ async fn shared_source_progress() -> Result<()> {
             .is_err(),
         "a second constructor cannot claim this actual progress resource"
     );
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.start(&crate::hooks::start()).await?;
     let first = query
         .transform(plain_input(5, 20, 10, &[0, 255, 5])?)
         .await?;
@@ -92,7 +92,7 @@ async fn shared_source_progress() -> Result<()> {
     aggregate(&next, Some(10.0), 12.0, 2)?;
     query.delivery_completed(&next).await?;
     assert_eq!(owner.snapshot().transport_sequences[&stream], 50);
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     drop(query);
     let mut query = factory()?.create_component_with_processing_resource(
         component_id()?,
@@ -101,8 +101,8 @@ async fn shared_source_progress() -> Result<()> {
         &drasi_host_sdk::plugins::PluginProcessingResource::new(provider(directory.path())?),
         Some(owner.clone()),
     )?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
+    query.start(&crate::hooks::start()).await?;
     assert_eq!(owner.snapshot().checkpoints[&key].sequence, 6);
     assert_eq!(owner.snapshot().transport_sequences[&stream], 50);
     let next = query
@@ -110,7 +110,7 @@ async fn shared_source_progress() -> Result<()> {
         .await?;
     aggregate(&next, Some(12.0), 15.0, 3)?;
     query.delivery_completed(&next).await?;
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -128,9 +128,9 @@ async fn loaded_query_reuses_source_progress_multi_thread() -> Result<()> {
 async fn loaded_query_reuses_core_persistent_producer_gap_checks() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let mut query = create(directory.path(), QUERY, 1)?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
     let owner = query.processing_progress_owner().context("actual owner")?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.start(&crate::hooks::start()).await?;
     let identity = GraphProducerIdentity::new(
         GRAPH.into(),
         GRAPH.into(),
@@ -161,11 +161,11 @@ async fn loaded_query_reuses_core_persistent_producer_gap_checks() -> Result<()>
     assert!(format!("{error:#}").contains("gap"));
     let key = SourceProgressKey::Stream(identity.stream().clone());
     assert_eq!(owner.snapshot().checkpoints[&key].sequence, 1);
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     drop(query);
     let mut query = create(directory.path(), QUERY, 2)?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
+    query.start(&crate::hooks::start()).await?;
     let mut next = input(
         SourceChange::Replace {
             element: item(2, 2),
@@ -176,7 +176,7 @@ async fn loaded_query_reuses_core_persistent_producer_gap_checks() -> Result<()>
     let output = query.transform(next).await?;
     aggregate(&output, Some(1.0), 2.0, 2)?;
     query.delivery_completed(&output).await?;
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -194,9 +194,9 @@ async fn loaded_query_complete_transaction_mode_requires_framed_input() -> Resul
         scope(1),
         provider(directory.path())?,
     )?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
     let owner = query.processing_progress_owner().context("actual owner")?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.start(&crate::hooks::start()).await?;
     assert!(query
         .transform(input(
             SourceChange::Replace {
@@ -207,7 +207,7 @@ async fn loaded_query_complete_transaction_mode_requires_framed_input() -> Resul
         .await
         .is_err());
     assert!(owner.snapshot().checkpoints.is_empty());
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -246,7 +246,7 @@ async fn actual_loaded_progress() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let text = "MATCH (n:Item) RETURN abs(n.value) AS value";
     let mut query = create(directory.path(), text, 1)?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
     let view = query
         .committed_input_progress()?
         .context("actual indexed progress reader")?;
@@ -254,7 +254,7 @@ async fn actual_loaded_progress() -> Result<()> {
     assert_eq!(view.graph_id(), GRAPH);
     assert_eq!(view.component_id(), &component_id()?);
     assert!(!view.snapshot()?.recovered);
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.start(&crate::hooks::start()).await?;
     let ready = view.wait_ready().await?;
     assert!(ready.recovered && ready.persistent && ready.admitting);
     // This query has no configured bootstrap, so it reports none as complete.
@@ -296,15 +296,15 @@ async fn actual_loaded_progress() -> Result<()> {
     let failed = view.snapshot()?;
     assert!(!failed.ready && !failed.admitting && failed.failure.is_some());
     assert_eq!(failed.checkpoints, current.checkpoints);
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     assert!(view.snapshot().is_err());
     drop(query);
     let mut query = create(directory.path(), text, 2)?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
     let restored = query
         .committed_input_progress()?
         .context("restored progress")?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.start(&crate::hooks::start()).await?;
     let recovered = restored.wait_ready().await?;
     assert_eq!(recovered.checkpoints, current.checkpoints);
     assert_eq!(recovered.transport_sequences, current.transport_sequences);
@@ -339,7 +339,7 @@ async fn actual_loaded_progress() -> Result<()> {
         "outer component failure must fence its progress view"
     );
     assert_eq!(rejected.checkpoints[&key].sequence, 1);
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     assert!(restored.snapshot().is_err());
     Ok(())
 }

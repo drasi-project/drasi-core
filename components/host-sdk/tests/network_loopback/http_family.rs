@@ -73,8 +73,8 @@ async fn incoming_http_trace_context_survives_requests_batches_and_transport() -
             }),
             linked,
         )?;
-        source.initialize(&crate::hooks::initialize_ctx()).await?;
-        source.start(&crate::hooks::start_ctx()).await?;
+        source.initialize(&crate::hooks::initialize()).await?;
+        source.start(&crate::hooks::start()).await?;
         let client = drasi_http_common::client::builder()?.build()?;
         let url = format!("http://127.0.0.1:{port}/sources/{NETWORK_SOURCE_ID}/events");
         for parent in [
@@ -114,8 +114,8 @@ async fn incoming_http_trace_context_survives_requests_batches_and_transport() -
                 ExecutionContext::from_w3c_headers(Some(parent.as_bytes()), None),
             );
         }
-        source.stop(&crate::hooks::stop_ctx()).await?;
-        source.dispose(&crate::hooks::dispose_ctx()).await?;
+        source.stop(&crate::hooks::stop()).await?;
+        source.dispose(&crate::hooks::dispose()).await?;
     }
     Ok(())
 }
@@ -149,8 +149,8 @@ async fn webhooks_reuse_auth_mapping_timestamps_content_types_and_cors() -> Resu
             }
         });
         let mut source = family_component(NETWORK_HTTP_SOURCE, NETWORK_SOURCE_ID, config, linked)?;
-        source.initialize(&crate::hooks::initialize_ctx()).await?;
-        source.start(&crate::hooks::start_ctx()).await?;
+        source.initialize(&crate::hooks::initialize()).await?;
+        source.start(&crate::hooks::start()).await?;
         let client = drasi_http_common::client::builder()?.build()?;
         let url = format!("http://127.0.0.1:{port}/hooks/acme?region=west%20coast");
         assert_eq!(
@@ -249,8 +249,8 @@ async fn webhooks_reuse_auth_mapping_timestamps_content_types_and_cors() -> Resu
             cors.headers()["access-control-allow-origin"],
             "https://example.test"
         );
-        source.stop(&crate::hooks::stop_ctx()).await?;
-        source.dispose(&crate::hooks::dispose_ctx()).await?;
+        source.stop(&crate::hooks::stop()).await?;
+        source.dispose(&crate::hooks::dispose()).await?;
         drop(TcpListener::bind(("127.0.0.1", port)).await?);
     }
     Ok(())
@@ -269,8 +269,8 @@ async fn http_adaptive_prefetch_keeps_the_first_event_when_next_is_cancelled() -
             }),
             linked,
         )?;
-        source.initialize(&crate::hooks::initialize_ctx()).await?;
-        source.start(&crate::hooks::start_ctx()).await?;
+        source.initialize(&crate::hooks::initialize()).await?;
+        source.start(&crate::hooks::start()).await?;
         let client = drasi_http_common::client::builder()?.build()?;
         let url = format!("http://127.0.0.1:{port}/sources/{NETWORK_SOURCE_ID}/events");
         client
@@ -297,8 +297,8 @@ async fn http_adaptive_prefetch_keeps_the_first_event_when_next_is_cancelled() -
             assert_eq!(source_value(&envelope)?, value);
             assert_eq!(envelope.system().sequence(), value as u64);
         }
-        source.stop(&crate::hooks::stop_ctx()).await?;
-        source.dispose(&crate::hooks::dispose_ctx()).await?;
+        source.stop(&crate::hooks::stop()).await?;
+        source.dispose(&crate::hooks::dispose()).await?;
     }
     Ok(())
 }
@@ -445,11 +445,11 @@ async fn http_templates_and_coalesced_bodies_keep_the_established_wire_contract(
             }),
             linked,
         )?;
-        reaction.initialize(&crate::hooks::initialize_ctx()).await?;
-        reaction.start(&crate::hooks::start_ctx()).await?;
+        reaction.initialize(&crate::hooks::initialize()).await?;
+        reaction.start(&crate::hooks::start()).await?;
         reaction.handle(result_input(1)?).await?;
-        reaction.stop(&crate::hooks::stop_ctx()).await?;
-        reaction.dispose(&crate::hooks::dispose_ctx()).await?;
+        reaction.stop(&crate::hooks::stop()).await?;
+        reaction.dispose(&crate::hooks::dispose()).await?;
         let request = server
             .state
             .requests
@@ -480,13 +480,13 @@ async fn http_templates_and_coalesced_bodies_keep_the_established_wire_contract(
             }),
             linked,
         )?;
-        batch.initialize(&crate::hooks::initialize_ctx()).await?;
-        batch.start(&crate::hooks::start_ctx()).await?;
+        batch.initialize(&crate::hooks::initialize()).await?;
+        batch.start(&crate::hooks::start()).await?;
         batch
             .handle_batch(vec![result_input(2)?, result_input(3)?])
             .await?;
-        batch.stop(&crate::hooks::stop_ctx()).await?;
-        batch.dispose(&crate::hooks::dispose_ctx()).await?;
+        batch.stop(&crate::hooks::stop()).await?;
+        batch.dispose(&crate::hooks::dispose()).await?;
         let request = server
             .state
             .requests

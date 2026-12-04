@@ -72,12 +72,12 @@ async fn sqlite_snapshot() -> Result<()> {
     let indexes = directory.path().join("indexes");
     sqlite::create_database(&database)?;
     let mut query = file_query(&database, &indexes, 1)?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
     let progress = query
         .processing_progress_owner()
         .context("missing actual progress owner")?;
     assert!(!progress.snapshot().recovered);
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.start(&crate::hooks::start()).await?;
     assert!(query.continue_transform().await?.is_empty());
     let snapshot = reader(&query)?.snapshot().await?;
     assert_eq!(total(&snapshot)?, 30.0);
@@ -94,13 +94,13 @@ async fn sqlite_snapshot() -> Result<()> {
         "row ordinals are not source checkpoints"
     );
     let producer = snapshot.cursor().producer().clone();
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     drop(query);
 
     rusqlite::Connection::open(&database)?.execute("INSERT INTO items VALUES (3, 30)", [])?;
     let mut query = file_query(&database, &indexes, 2)?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
+    query.start(&crate::hooks::start()).await?;
     let reopened = reader(&query)?.snapshot().await?;
     assert_eq!(
         total(&reopened)?,
@@ -113,7 +113,7 @@ async fn sqlite_snapshot() -> Result<()> {
     assert_eq!(observed.live_results, 1);
     assert_eq!(observed.outbox_size, 0);
     assert!(query.continue_transform().await?.is_empty());
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -137,11 +137,11 @@ async fn volatile_file_bootstrap() -> Result<()> {
         scope(1),
         Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(file_provider(
         &database, 1,
     )?)))?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.start(&crate::hooks::start()).await?;
     let original = reader(&query)?.snapshot().await?;
     assert_eq!(total(&original)?, 30.0);
     assert!(!original.cursor().producer().persistent());
@@ -152,14 +152,14 @@ async fn volatile_file_bootstrap() -> Result<()> {
             .snapshot()
             .persistent
     );
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     rusqlite::Connection::open(&database)?.execute("INSERT INTO items VALUES (3, 30)", [])?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.start(&crate::hooks::start()).await?;
     let retained = reader(&query)?.snapshot().await?;
     assert_eq!(total(&retained)?, 30.0);
     assert_eq!(retained.cursor().producer(), original.cursor().producer());
-    query.stop(&crate::hooks::stop_ctx()).await?;
-    query.dispose(&crate::hooks::erase_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
+    query.dispose(&crate::hooks::erase()).await?;
     assert_eq!(
         rusqlite::Connection::open(&database)?.query_row(
             "SELECT count(*) FROM items",
@@ -213,12 +213,12 @@ async fn volatile_bootstrap_recovery() -> Result<()> {
         scope(1),
         Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(provider.clone())))?;
     let owner = query
         .processing_progress_owner()
         .context("actual progress owner")?;
-    assert!(query.start(&crate::hooks::start_ctx()).await.is_err());
+    assert!(query.start(&crate::hooks::start()).await.is_err());
     assert!(reader(&query)?.snapshot().await.is_err());
     // The failed start stays visible, so a reader waiting for this query to
     // become ready fails instead of waiting for an activation that ended.
@@ -227,10 +227,10 @@ async fn volatile_bootstrap_recovery() -> Result<()> {
     provider
         .0
         .store(false, std::sync::atomic::Ordering::Release);
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.start(&crate::hooks::start()).await?;
     assert!(owner.wait_ready().await?.failure.is_none());
     assert_eq!(total(&reader(&query)?.snapshot().await?)?, 7.0);
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -258,9 +258,7 @@ async fn memory_file_query(
         scope(1),
         Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )?;
-    component
-        .initialize(&crate::hooks::initialize_ctx())
-        .await?;
+    component.initialize(&crate::hooks::initialize()).await?;
     component.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(provider.clone())))?;
     Ok((component, provider))
 }
@@ -271,16 +269,16 @@ async fn missing_sqlite_file_is_an_error_and_cleanup_allows_retry() -> Result<()
     let path = directory.path().join("missing.db");
     let (mut query, provider) = memory_file_query(&path, TEXT).await?;
     let exercise = async {
-        assert!(query.start(&crate::hooks::start_ctx()).await.is_err());
+        assert!(query.start(&crate::hooks::start()).await.is_err());
         assert!(!path.exists());
         assert!(reader(&query)?.snapshot().await.is_err());
         provider.freeze_for_retirement()?.resume();
-        query.stop(&crate::hooks::stop_ctx()).await?;
+        query.stop(&crate::hooks::stop()).await?;
         sqlite::create_database(&path)?;
-        query.start(&crate::hooks::start_ctx()).await?;
+        query.start(&crate::hooks::start()).await?;
         assert_eq!(total(&reader(&query)?.snapshot().await?)?, 30.0);
         provider.freeze_for_retirement()?.resume();
-        query.stop(&crate::hooks::stop_ctx()).await?;
+        query.stop(&crate::hooks::stop()).await?;
         Ok::<(), anyhow::Error>(())
     };
     tokio::time::timeout(Duration::from_secs(15), exercise).await?
@@ -303,16 +301,16 @@ async fn failed_consumer_cancels_and_stops_the_real_sqlite_stream() -> Result<()
     let (mut query, provider) =
         memory_file_query(&path, "MATCH (n:items) RETURN abs(n.amount) AS value").await?;
     let exercise = async {
-        assert!(query.start(&crate::hooks::start_ctx()).await.is_err());
+        assert!(query.start(&crate::hooks::start()).await.is_err());
         assert!(reader(&query)?.snapshot().await.is_err());
         provider.freeze_for_retirement()?.resume();
-        query.stop(&crate::hooks::stop_ctx()).await?;
+        query.stop(&crate::hooks::stop()).await?;
         rusqlite::Connection::open(&path)?
             .execute("UPDATE items SET amount = 20 WHERE id = 2", [])?;
-        query.start(&crate::hooks::start_ctx()).await?;
+        query.start(&crate::hooks::start()).await?;
         assert_eq!(reader(&query)?.snapshot().await?.records().len(), 128);
         provider.freeze_for_retirement()?.resume();
-        query.stop(&crate::hooks::stop_ctx()).await?;
+        query.stop(&crate::hooks::stop()).await?;
         Ok::<(), anyhow::Error>(())
     };
     tokio::time::timeout(Duration::from_secs(15), exercise).await?

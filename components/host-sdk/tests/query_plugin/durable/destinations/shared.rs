@@ -22,10 +22,10 @@ impl Component for ReleasedSource {
         self.source.descriptor()
     }
     async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> Result<()> {
-        self.source.start(&crate::hooks::start_ctx()).await
+        self.source.start(&crate::hooks::start()).await
     }
     async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> Result<()> {
-        self.source.stop(&crate::hooks::stop_ctx()).await
+        self.source.stop(&crate::hooks::stop()).await
     }
     drasi_lib::passive_component_lifecycle!(initialize, pause, resume, dispose);
 }
@@ -72,10 +72,10 @@ impl Component for HeldReaction {
         self.reaction.descriptor()
     }
     async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> Result<()> {
-        self.reaction.start(&crate::hooks::start_ctx()).await
+        self.reaction.start(&crate::hooks::start()).await
     }
     async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> Result<()> {
-        self.reaction.stop(&crate::hooks::stop_ctx()).await
+        self.reaction.stop(&crate::hooks::stop()).await
     }
     drasi_lib::passive_component_lifecycle!(initialize, pause, resume, dispose);
 }

@@ -20,7 +20,7 @@ fn volatile(path: &Path, port: u16) -> Value {
 }
 async fn create(kind: &str, configuration: Value) -> Result<PluginComponentProxy> {
     let mut source = factory(kind)?.create_component(id(SOURCE_ID), configuration)?;
-    source.initialize(&hooks::initialize_ctx()).await?;
+    source.initialize(&hooks::initialize()).await?;
     Ok(source)
 }
 fn changes(output: OutputEnvelope, kind: &str) -> Result<Vec<SourceChange>> {
@@ -50,7 +50,7 @@ async fn rest_crud_batches_and_rowids_use_the_source_connection() -> Result<()> 
         )?;
         let port = free_port();
         let mut source = create(kind, volatile(directory.path(), port)).await?;
-        source.start(&hooks::start_ctx()).await?;
+        source.start(&hooks::start()).await?;
         let result = async {
             let base = format!("http://127.0.0.1:{port}");
             let client = client()?;
@@ -190,7 +190,7 @@ async fn rest_crud_batches_and_rowids_use_the_source_connection() -> Result<()> 
             Ok::<_, anyhow::Error>(())
         }
         .await;
-        let cleanup = source.stop(&hooks::stop_ctx()).await;
+        let cleanup = source.stop(&hooks::stop()).await;
         result.context(kind)?;
         cleanup?;
     }
@@ -209,7 +209,7 @@ async fn rest_honors_configured_keys_and_table_filters() -> Result<()> {
     settings["tables"] = json!(["items"]);
     settings["tableKeys"] = json!([{"table": "items", "keyColumns": ["code"]}]);
     let mut source = create(drasi_source_sqlite::SQLITE_CHANGES, settings).await?;
-    source.start(&hooks::start_ctx()).await?;
+    source.start(&hooks::start()).await?;
     let result = async {
         let base = format!("http://127.0.0.1:{port}");
         let client = client()?;
@@ -275,7 +275,7 @@ async fn rest_honors_configured_keys_and_table_filters() -> Result<()> {
         Ok::<_, anyhow::Error>(())
     }
     .await;
-    let cleanup = source.stop(&hooks::stop_ctx()).await;
+    let cleanup = source.stop(&hooks::stop()).await;
     result?;
     cleanup
 }
@@ -286,9 +286,9 @@ async fn rest_writes_feed_the_actual_persistent_query_and_hide_journals() -> Res
     let port = free_port();
     let owner = progress();
     let mut consumer = query(directory.path(), owner.clone()).await?;
-    consumer.start(&hooks::start_ctx()).await?;
+    consumer.start(&hooks::start()).await?;
     let mut producer = source(config(directory.path(), Some(port)), owner).await?;
-    producer.start(&hooks::start_ctx()).await?;
+    producer.start(&hooks::start()).await?;
     execute(
         port,
         &["CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT)"],
@@ -318,8 +318,8 @@ async fn rest_writes_feed_the_actual_persistent_query_and_hide_journals() -> Res
     );
     apply(&mut consumer, next(&mut producer).await?).await?;
     assert_eq!(rows(&consumer).await, [json!({"id":1,"value":"durable"})]);
-    producer.stop(&hooks::stop_ctx()).await?;
-    consumer.stop(&hooks::stop_ctx()).await?;
+    producer.stop(&hooks::stop()).await?;
+    consumer.stop(&hooks::stop()).await?;
     Ok(())
 }
 
@@ -334,13 +334,13 @@ async fn rest_bind_failure_does_not_create_or_admit_sql_work() -> Result<()> {
         volatile(directory.path(), port),
     )
     .await?;
-    assert!(source.start(&hooks::start_ctx()).await.is_err());
+    assert!(source.start(&hooks::start()).await.is_err());
     assert!(!path.exists());
-    assert!(source.start(&hooks::start_ctx()).await.is_err());
+    assert!(source.start(&hooks::start()).await.is_err());
     assert!(!path.exists());
-    source.stop(&hooks::stop_ctx()).await?;
+    source.stop(&hooks::stop()).await?;
     drop(occupied);
-    source.start(&hooks::start_ctx()).await?;
+    source.start(&hooks::start()).await?;
     assert!(path.exists());
     assert_eq!(
         client()?
@@ -350,6 +350,6 @@ async fn rest_bind_failure_does_not_create_or_admit_sql_work() -> Result<()> {
             .status(),
         StatusCode::OK
     );
-    source.stop(&hooks::stop_ctx()).await?;
+    source.stop(&hooks::stop()).await?;
     Ok(())
 }

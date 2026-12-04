@@ -123,8 +123,8 @@ async fn a_loaded_library_follows_host_level_changes_after_load() -> Result<()> 
         json!({"outputs": {"items": {"component": SOURCE_ID, "port": "out"}}}),
         inputs,
     )?;
-    reaction.initialize(&hooks::initialize_ctx()).await?;
-    reaction.start(&hooks::start_ctx()).await?;
+    reaction.initialize(&hooks::initialize()).await?;
+    reaction.start(&hooks::start()).await?;
 
     // Loaded at Warn: the reaction's Info output is filtered inside the library.
     reaction.handle(input(1)?).await?;
@@ -142,6 +142,6 @@ async fn a_loaded_library_follows_host_level_changes_after_load() -> Result<()> 
     reaction.handle(input(3)?).await?;
     assert!(take_records().is_empty());
 
-    reaction.stop(&hooks::stop_ctx()).await?;
+    reaction.stop(&hooks::stop()).await?;
     Ok(())
 }

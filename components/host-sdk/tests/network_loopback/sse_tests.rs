@@ -28,8 +28,8 @@ async fn roundtrip(statically_linked: bool) -> Result<()> {
     };
     assert_eq!(reaction.completion(), ReactionCompletion::Accepted);
     assert!(reaction.handle(result_input(1)?).await.is_err());
-    reaction.initialize(&crate::hooks::initialize_ctx()).await?;
-    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.initialize(&crate::hooks::initialize()).await?;
+    reaction.start(&crate::hooks::start()).await?;
     let original = reaction.configuration()?;
     let client = drasi_http_common::client::builder()?.build()?;
     assert_eq!(
@@ -109,17 +109,17 @@ async fn roundtrip(statically_linked: bool) -> Result<()> {
     assert_eq!(frame["changes"][0]["operation"], "ADD");
     assert_eq!(frame["changes"][0]["after"], json!({"value": 42}));
     assert_eq!(reaction.configuration()?, original);
-    reaction.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.stop(&crate::hooks::stop()).await?;
     tokio::time::timeout(DEADLINE, async {
         while response.chunk().await?.is_some() {}
         Ok::<_, anyhow::Error>(())
     })
     .await??;
     assert!(reaction.handle(result_input(43)?).await.is_err());
-    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.start(&crate::hooks::start()).await?;
     reaction.handle(result_input(44)?).await?;
-    reaction.stop(&crate::hooks::stop_ctx()).await?;
-    reaction.dispose(&crate::hooks::dispose_ctx()).await?;
+    reaction.stop(&crate::hooks::stop()).await?;
+    reaction.dispose(&crate::hooks::dispose()).await?;
     let _released = TcpListener::bind(("127.0.0.1", port)).await?;
     Ok(())
 }
@@ -160,8 +160,8 @@ async fn sse_dynamic_routes_are_bounded_and_recreated_only_after_cleanup() -> Re
         } else {
             component(NETWORK_SSE_REACTION, NETWORK_REACTION_ID, config)?
         };
-        reaction.initialize(&crate::hooks::initialize_ctx()).await?;
-        reaction.start(&crate::hooks::start_ctx()).await?;
+        reaction.initialize(&crate::hooks::initialize()).await?;
+        reaction.start(&crate::hooks::start()).await?;
         let client = drasi_http_common::client::builder()?.build()?;
         let path = format!("http://127.0.0.1:{port}/events/values/42");
         assert_eq!(
@@ -190,7 +190,7 @@ async fn sse_dynamic_routes_are_bounded_and_recreated_only_after_cleanup() -> Re
                 .status(),
             StatusCode::NOT_FOUND,
         );
-        reaction.stop(&crate::hooks::stop_ctx()).await?;
+        reaction.stop(&crate::hooks::stop()).await?;
         tokio::time::timeout(DEADLINE, async {
             while events.response.chunk().await?.is_some() {}
             Ok::<_, anyhow::Error>(())
@@ -198,7 +198,7 @@ async fn sse_dynamic_routes_are_bounded_and_recreated_only_after_cleanup() -> Re
         .await??;
         drop(events);
         drop(client);
-        reaction.start(&crate::hooks::start_ctx()).await?;
+        reaction.start(&crate::hooks::start()).await?;
         // Route reconstruction must use a connection to the new listener.
         let client = drasi_http_common::client::builder()?.build()?;
         assert_eq!(
@@ -207,8 +207,8 @@ async fn sse_dynamic_routes_are_bounded_and_recreated_only_after_cleanup() -> Re
         );
         reaction.handle(result_input(4)?).await?;
         assert_eq!(client.get(&path).send().await?.status(), StatusCode::OK);
-        reaction.stop(&crate::hooks::stop_ctx()).await?;
-        reaction.dispose(&crate::hooks::dispose_ctx()).await?;
+        reaction.stop(&crate::hooks::stop()).await?;
+        reaction.dispose(&crate::hooks::dispose()).await?;
         let _released = TcpListener::bind(("127.0.0.1", port)).await?;
     }
     Ok(())

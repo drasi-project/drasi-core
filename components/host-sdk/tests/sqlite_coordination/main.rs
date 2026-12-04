@@ -146,7 +146,7 @@ async fn replay_source(
             },
             Vec::new(),
         )?;
-    source.initialize(&hooks::initialize_ctx()).await?;
+    source.initialize(&hooks::initialize()).await?;
     Ok(source)
 }
 
@@ -229,9 +229,7 @@ impl Query {
             self.proxy = Some(self.create()?);
         }
         if !self.initialized {
-            self.proxy_mut()
-                .initialize(&hooks::initialize_ctx())
-                .await?;
+            self.proxy_mut().initialize(&hooks::initialize()).await?;
             self.initialized = true;
         }
         self.proxy_mut().start(context).await?;

@@ -225,8 +225,8 @@ async fn otlp_exports_reach_the_graph_through_the_loaded_library() -> Result<()>
         "grpcPort": grpc_port, "httpPort": http_port, "authToken": TOKEN,
         "metricAllowlist": ["latency_*"], "dependencyTtlMs": 1000
     }))?;
-    source.initialize(&hooks::initialize_ctx()).await?;
-    source.start(&hooks::start_ctx()).await?;
+    source.initialize(&hooks::initialize()).await?;
+    source.start(&hooks::start()).await?;
 
     let endpoint = format!("http://127.0.0.1:{grpc_port}");
     let unauthenticated = MetricsServiceClient::connect(endpoint.clone())
@@ -280,7 +280,7 @@ async fn otlp_exports_reach_the_graph_through_the_loaded_library() -> Result<()>
     );
 
     // Pause refuses exports on both transports.
-    source.pause(&hooks::pause_ctx()).await?;
+    source.pause(&hooks::pause()).await?;
     let paused = MetricsServiceClient::connect(endpoint.clone())
         .await?
         .export(bearer(latency(1.0)))
@@ -296,14 +296,14 @@ async fn otlp_exports_reach_the_graph_through_the_loaded_library() -> Result<()>
         .send()
         .await?;
     assert_eq!(paused.status().as_u16(), 503);
-    source.resume(&hooks::resume_ctx()).await?;
+    source.resume(&hooks::resume()).await?;
 
-    source.stop(&hooks::stop_ctx()).await?;
+    source.stop(&hooks::stop()).await?;
     assert!(
         MetricsServiceClient::connect(endpoint).await.is_err(),
         "the listener closed on stop"
     );
-    source.dispose(&hooks::erase_ctx()).await?;
+    source.dispose(&hooks::erase()).await?;
     Ok(())
 }
 

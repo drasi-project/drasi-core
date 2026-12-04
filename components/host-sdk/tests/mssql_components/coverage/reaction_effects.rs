@@ -110,8 +110,8 @@ pub(super) async fn parameters_and_failure(dynamic: bool) -> Result<()> {
         ),
     )
     .await?;
-    reaction.initialize(&crate::hooks::initialize_ctx()).await?;
-    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.initialize(&crate::hooks::initialize()).await?;
+    reaction.start(&crate::hooks::start()).await?;
     let proof = async {
         for (index,query) in ["source.q","other.q","unmatched"].into_iter().enumerate() {
             reaction.handle(added(query,index as u64+1,data.clone())?).await?;
@@ -154,7 +154,7 @@ pub(super) async fn parameters_and_failure(dynamic: bool) -> Result<()> {
             "the completed operation prefix was not committed exactly once");
         Ok::<_,anyhow::Error>(())
     }.await;
-    let cleanup = reaction.stop(&crate::hooks::stop_ctx()).await;
+    let cleanup = reaction.stop(&crate::hooks::stop()).await;
     proof?;
     cleanup?;
 
@@ -167,8 +167,8 @@ pub(super) async fn parameters_and_failure(dynamic: bool) -> Result<()> {
         })),
     )
     .await?;
-    scalar.initialize(&crate::hooks::initialize_ctx()).await?;
-    scalar.start(&crate::hooks::start_ctx()).await?;
+    scalar.initialize(&crate::hooks::initialize()).await?;
+    scalar.start(&crate::hooks::start()).await?;
     let proof = async {
         scalar.handle(added("scalars",1,json!({
             "flag":true,"signed":i64::MIN,"floating":1.25,"payload":[null,{"unicode":"雪"}],
@@ -181,7 +181,7 @@ pub(super) async fn parameters_and_failure(dynamic: bool) -> Result<()> {
             "array JSON parameter changed");
         Ok::<_,anyhow::Error>(())
     }.await;
-    let cleanup = scalar.stop(&crate::hooks::stop_ctx()).await;
+    let cleanup = scalar.stop(&crate::hooks::stop()).await;
     proof?;
     cleanup?;
 
@@ -194,8 +194,8 @@ pub(super) async fn parameters_and_failure(dynamic: bool) -> Result<()> {
         })),
     )
     .await?;
-    failing.initialize(&crate::hooks::initialize_ctx()).await?;
-    failing.start(&crate::hooks::start_ctx()).await?;
+    failing.initialize(&crate::hooks::initialize()).await?;
+    failing.start(&crate::hooks::start()).await?;
     ensure!(
         failing
             .handle(input(
@@ -227,7 +227,7 @@ pub(super) async fn parameters_and_failure(dynamic: bool) -> Result<()> {
         db.sql("SET NOCOUNT ON; SELECT COUNT(*) FROM {{schema}}.drasi_delivery_progress WHERE completed > 0")? == "0",
         "the cursor advanced for a failed operation"
     );
-    failing.stop(&crate::hooks::stop_ctx()).await?;
+    failing.stop(&crate::hooks::stop()).await?;
     db.remove()
 }
 
@@ -250,8 +250,8 @@ pub(super) async fn retained_work(dynamic: bool) -> Result<()> {
         })),
     )
     .await?;
-    reaction.initialize(&crate::hooks::initialize_ctx()).await?;
-    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.initialize(&crate::hooks::initialize()).await?;
+    reaction.start(&crate::hooks::start()).await?;
     let proof = async {
         let mut handle = Box::pin(reaction.handle(added("q",1,json!({"id":row}))?));
         // The uncommitted ENTERED row is visible only to a dirty read.
@@ -261,7 +261,7 @@ pub(super) async fn retained_work(dynamic: bool) -> Result<()> {
             observation=db.wait_sql(&entered,"1") => observation?,
         }
         drop(handle);
-        tokio::time::timeout(Duration::from_secs(2),reaction.stop(&crate::hooks::stop_ctx())).await??;
+        tokio::time::timeout(Duration::from_secs(2),reaction.stop(&crate::hooks::stop())).await??;
         Ok::<_,anyhow::Error>(())
     }.await;
     db.sql("INSERT INTO {{schema}}.Signals VALUES(N'release-procedure')")?;
@@ -272,9 +272,9 @@ pub(super) async fn retained_work(dynamic: bool) -> Result<()> {
     )
     .await?;
     proof?;
-    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.start(&crate::hooks::start()).await?;
     reaction.handle(added("q", 1, json!({"id":row}))?).await?;
-    reaction.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.stop(&crate::hooks::stop()).await?;
     ensure!(
         db.sql(&format!(
             "SET NOCOUNT ON; SELECT COUNT(*) FROM {{{{schema}}}}.Effects WHERE id={row}"

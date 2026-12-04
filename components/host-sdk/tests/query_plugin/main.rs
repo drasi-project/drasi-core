@@ -119,8 +119,8 @@ async fn run_query() -> Result<()> {
         },
         Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
+    query.start(&crate::hooks::start()).await?;
     let changes = [
         SourceChange::Insert {
             element: item(1, 1),
@@ -155,7 +155,7 @@ async fn run_query() -> Result<()> {
         }
         query.delivery_completed(&output).await?;
     }
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -204,8 +204,8 @@ async fn separately_loaded_query_supports_gql() -> Result<()> {
         scope,
         provider,
     )?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
+    query.start(&crate::hooks::start()).await?;
     let output = query
         .transform(input(
             SourceChange::Insert {
@@ -222,7 +222,7 @@ async fn separately_loaded_query_supports_gql() -> Result<()> {
         }
         _ => anyhow::bail!("unexpected GQL query result: {results:?}"),
     }
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -257,8 +257,8 @@ async fn separately_loaded_query_reuses_host_indexes_after_recreation() -> Resul
         )
     };
     let mut query = create()?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
+    query.start(&crate::hooks::start()).await?;
     let output = query
         .transform(input(
             SourceChange::Insert {
@@ -269,12 +269,12 @@ async fn separately_loaded_query_reuses_host_indexes_after_recreation() -> Resul
         .await?;
     assert_eq!(output.len(), 1);
     query.delivery_completed(&output).await?;
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     drop(query);
 
     let mut query = create()?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
+    query.start(&crate::hooks::start()).await?;
     let output = query
         .transform(input(
             SourceChange::Replace {
@@ -309,7 +309,7 @@ async fn separately_loaded_query_reuses_host_indexes_after_recreation() -> Resul
         }
         _ => anyhow::bail!("unexpected query result after deletion: {results:?}"),
     }
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -343,8 +343,8 @@ async fn separately_loaded_aggregate_reuses_host_result_index() -> Result<()> {
         )
     };
     let mut query = create()?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
+    query.start(&crate::hooks::start()).await?;
     let output = query
         .transform(input(
             SourceChange::Insert {
@@ -355,12 +355,12 @@ async fn separately_loaded_aggregate_reuses_host_result_index() -> Result<()> {
         .await?;
     assert_eq!(output.len(), 1);
     query.delivery_completed(&output).await?;
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     drop(query);
 
     let mut query = create()?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
+    query.start(&crate::hooks::start()).await?;
     let output = query
         .transform(input(
             SourceChange::Replace {
@@ -381,7 +381,7 @@ async fn separately_loaded_aggregate_reuses_host_result_index() -> Result<()> {
         }
         _ => anyhow::bail!("unexpected aggregate result after recreation: {results:?}"),
     }
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -415,8 +415,8 @@ async fn separately_loaded_grouped_query_reuses_host_result_index() -> Result<()
         )
     };
     let mut query = create()?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
+    query.start(&crate::hooks::start()).await?;
     let output = query
         .transform(input(
             SourceChange::Insert {
@@ -427,12 +427,12 @@ async fn separately_loaded_grouped_query_reuses_host_result_index() -> Result<()
         .await?;
     assert_eq!(output.len(), 1);
     query.delivery_completed(&output).await?;
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     drop(query);
 
     let mut query = create()?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
+    query.start(&crate::hooks::start()).await?;
     let output = query
         .transform(input(
             SourceChange::Insert {
@@ -454,7 +454,7 @@ async fn separately_loaded_grouped_query_reuses_host_result_index() -> Result<()
         }
         _ => anyhow::bail!("unexpected grouped result after recreation: {results:?}"),
     }
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -488,8 +488,8 @@ async fn separately_loaded_min_query_reuses_sorted_index() -> Result<()> {
         )
     };
     let mut query = create()?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
+    query.start(&crate::hooks::start()).await?;
     let output = query
         .transform(input(
             SourceChange::Insert {
@@ -508,12 +508,12 @@ async fn separately_loaded_min_query_reuses_sorted_index() -> Result<()> {
         )?)
         .await?;
     query.delivery_completed(&output).await?;
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     drop(query);
 
     let mut query = create()?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
+    query.start(&crate::hooks::start()).await?;
     let output = query
         .transform(input(
             SourceChange::Delete {
@@ -534,7 +534,7 @@ async fn separately_loaded_min_query_reuses_sorted_index() -> Result<()> {
         }
         _ => anyhow::bail!("unexpected minimum result after recreation: {results:?}"),
     }
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -564,8 +564,8 @@ async fn separately_loaded_indexed_query_matches_relationships() -> Result<()> {
         },
         provider,
     )?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
+    query.start(&crate::hooks::start()).await?;
     for (sequence, element) in [
         item_with_id("one", 1, 1),
         item_with_id("two", 2, 2),
@@ -641,7 +641,7 @@ async fn separately_loaded_indexed_query_matches_relationships() -> Result<()> {
         results.as_slice(),
         [QueryPartEvaluationContext::Removing { .. }]
     ));
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 

@@ -437,8 +437,8 @@ async fn start_reaction(
         },
         reaction_inputs::inputs_for(&reaction_configuration),
     )?;
-    reaction.initialize(&crate::hooks::initialize_ctx()).await?;
-    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.initialize(&crate::hooks::initialize()).await?;
+    reaction.start(&crate::hooks::start()).await?;
     Ok(reaction)
 }
 
@@ -614,7 +614,7 @@ async fn source_transformer_and_second_port_snapshots_use_one_generic_path() -> 
         world.main.ready.store(true, Ordering::Release);
         assert_eq!(get(&client, sse_port, "main").await?.status(), 200);
 
-        reaction.stop(&crate::hooks::stop_ctx()).await?;
+        reaction.stop(&crate::hooks::stop()).await?;
         Ok::<_, anyhow::Error>(())
     }
     .await;
@@ -644,7 +644,7 @@ async fn snapshot_readers_are_bounded_and_a_reaction_without_the_capability_answ
         world.main.release.notify_one();
         assert_eq!(first.await??.status(), 200);
         assert_eq!(get(&client, sse_port, "main").await?.status(), 200);
-        reaction.stop(&crate::hooks::stop_ctx()).await?;
+        reaction.stop(&crate::hooks::stop()).await?;
 
         // Without the capability bound there is no snapshot, and no empty one.
         let bare_port = free_port();
@@ -654,10 +654,10 @@ async fn snapshot_readers_are_bounded_and_a_reaction_without_the_capability_answ
             component_id("unbound"),
             json!({"outputs": {"main": binding("multi", "out")}, "host": "127.0.0.1", "port": bare_port}),
         )?;
-        unbound.initialize(&crate::hooks::initialize_ctx()).await?;
-        unbound.start(&crate::hooks::start_ctx()).await?;
+        unbound.initialize(&crate::hooks::initialize()).await?;
+        unbound.start(&crate::hooks::start()).await?;
         assert_eq!(get(&client, bare_port, "main").await?.status(), 501);
-        unbound.stop(&crate::hooks::stop_ctx()).await?;
+        unbound.stop(&crate::hooks::stop()).await?;
         Ok::<_, anyhow::Error>(())
     }
     .await;

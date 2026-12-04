@@ -767,14 +767,12 @@ async fn loader_and_registry_execute_factories() -> Result<()> {
         storage(&directory.path().join("registered-transactions")),
     )
     .await?;
-    transaction
-        .initialize(&crate::hooks::initialize_ctx())
-        .await?;
-    transaction.start(&crate::hooks::start_ctx()).await?;
+    transaction.initialize(&crate::hooks::initialize()).await?;
+    transaction.start(&crate::hooks::start()).await?;
     let output = transaction.transform(insert(1, 3)?).await?;
     assert_eq!(transaction_row(&output)?, (20, 1, 1));
     transaction.delivery_completed(&output).await?;
-    transaction.stop(&crate::hooks::stop_ctx()).await?;
+    transaction.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -1058,19 +1056,19 @@ async fn actual_library_rejects_bad_configuration_ports_schemas_and_failed_lifec
     let bad_path = directory.path().join("missing-parent/capture.jsonl");
     let mut failed = reaction.create_component(id("failed"), json!({"path":bad_path}))?;
     assert!(!bad_path.exists(), "constructor must not open files");
-    failed.initialize(&crate::hooks::initialize_ctx()).await?;
-    assert!(failed.start(&crate::hooks::start_ctx()).await.is_err());
+    failed.initialize(&crate::hooks::initialize()).await?;
+    assert!(failed.start(&crate::hooks::start()).await.is_err());
     assert_eq!(
         failed.configuration()?,
         json!({"path":bad_path,"append":false,"onPermanentFailure":"stall"})
     );
     assert!(failed.handle(insert(1, 3)?).await.is_err());
-    failed.stop(&crate::hooks::stop_ctx()).await?;
+    failed.stop(&crate::hooks::stop()).await?;
     let path = directory.path().join("reaction.jsonl");
     let mut capture = reaction.create_component(id("reaction"), json!({"path":path}))?;
     assert!(capture.handle(insert(1, 3)?).await.is_err());
-    capture.initialize(&crate::hooks::initialize_ctx()).await?;
-    capture.start(&crate::hooks::start_ctx()).await?;
+    capture.initialize(&crate::hooks::initialize()).await?;
+    capture.start(&crate::hooks::start()).await?;
     let mut bad_port = insert(1, 3)?;
     bad_port.port = PortId::try_new("not-in")?;
     assert!(capture.handle(bad_port).await.is_err());
@@ -1099,7 +1097,7 @@ async fn actual_library_rejects_bad_configuration_ports_schemas_and_failed_lifec
         .await
         .is_err());
     capture.handle(insert(1, 3)?).await?;
-    capture.stop(&crate::hooks::stop_ctx()).await?;
+    capture.stop(&crate::hooks::stop()).await?;
     assert!(capture.handle(insert(2, 4)?).await.is_err());
     assert_eq!(values(&captured(&path)?)?, [3]);
     let mut invalid = reaction.specification(id("reaction"), json!({"path":path}))?;
@@ -1257,8 +1255,8 @@ async fn transaction(plugin: &[Arc<PluginLibrary>], root: &Path) -> Result<Trans
         storage(root),
     )
     .await?;
-    value.initialize(&crate::hooks::initialize_ctx()).await?;
-    value.start(&crate::hooks::start_ctx()).await?;
+    value.initialize(&crate::hooks::initialize()).await?;
+    value.start(&crate::hooks::start()).await?;
     Ok(value)
 }
 fn transaction_row(output: &[OutputEnvelope]) -> Result<(i64, i64, i64)> {
@@ -1287,7 +1285,7 @@ async fn transaction_state_is_isolated_and_committed_output_replays_without_reru
         .context("durable producer")?
         .identity()
         .persistent());
-    subject.stop(&crate::hooks::stop_ctx()).await?;
+    subject.stop(&crate::hooks::stop()).await?;
     drop(subject);
     let mut subject = transaction(&plugin, &root).await?;
     assert!(subject.has_pending_emissions());
@@ -1349,14 +1347,14 @@ async fn transaction_state_is_isolated_and_committed_output_replays_without_reru
         "replay and duplicate input must not increment either participant"
     );
     subject.delivery_completed(&next).await?;
-    subject.stop(&crate::hooks::stop_ctx()).await?;
+    subject.stop(&crate::hooks::stop()).await?;
     drop(subject);
     let mut reconstructed = transaction(&plugin, &root).await?;
     assert!(!reconstructed.has_pending_emissions());
     let next = reconstructed.transform(insert(5, 5)?).await?;
     assert_eq!(transaction_row(&next)?, (28, 5, 5));
     reconstructed.delivery_completed(&next).await?;
-    reconstructed.stop(&crate::hooks::stop_ctx()).await?;
+    reconstructed.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -1532,8 +1530,8 @@ async fn fault_transaction(
         provider,
     )
     .await?;
-    subject.initialize(&crate::hooks::initialize_ctx()).await?;
-    subject.start(&crate::hooks::start_ctx()).await?;
+    subject.initialize(&crate::hooks::initialize()).await?;
+    subject.start(&crate::hooks::start()).await?;
     Ok(subject)
 }
 
@@ -1556,7 +1554,7 @@ async fn failed_foreign_state_rpc_rolls_back_every_step_and_preserves_exact_retr
         subject.transform(input.clone()).await.is_err(),
         "failed container requires reconstruction"
     );
-    subject.stop(&crate::hooks::stop_ctx()).await?;
+    subject.stop(&crate::hooks::stop()).await?;
     drop(subject);
     let mut subject = transaction(&plugin, &root).await?;
     assert!(
@@ -1570,7 +1568,7 @@ async fn failed_foreign_state_rpc_rolls_back_every_step_and_preserves_exact_retr
         "both already-staged per-step counters rolled back"
     );
     subject.delivery_completed(&output).await?;
-    subject.stop(&crate::hooks::stop_ctx()).await?;
+    subject.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -1597,7 +1595,7 @@ async fn cancelling_borrowed_transaction_rpc_revokes_plugin_work_and_rolls_back_
         // borrowed RPC scope. The storage adapter still owns any submitted I/O.
     }
     gate.release.notify_one();
-    tokio::time::timeout(TIMEOUT, subject.stop(&crate::hooks::stop_ctx())).await??;
+    tokio::time::timeout(TIMEOUT, subject.stop(&crate::hooks::stop())).await??;
     assert_eq!(
         gate.active.load(Ordering::Acquire),
         0,
@@ -1614,7 +1612,7 @@ async fn cancelling_borrowed_transaction_rpc_revokes_plugin_work_and_rolls_back_
     let output = subject.transform(input).await?;
     assert_eq!(transaction_row(&output)?, (20, 1, 1));
     subject.delivery_completed(&output).await?;
-    subject.stop(&crate::hooks::stop_ctx()).await?;
+    subject.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -1922,10 +1920,10 @@ async fn managed_qos_recipes_replay_real_records_and_isolate_instances() -> Resu
         id("counter"),
         json!({"stream":"counter/out","count":1,"start":7,"step":1,"intervalMs":1}),
     )?;
-    source.initialize(&crate::hooks::initialize_ctx()).await?;
-    source.start(&crate::hooks::start_ctx()).await?;
+    source.initialize(&crate::hooks::initialize()).await?;
+    source.start(&crate::hooks::start()).await?;
     let envelope = source.next().await?.context("source event")?.envelope;
-    source.stop(&crate::hooks::stop_ctx()).await?;
+    source.stop(&crate::hooks::stop()).await?;
     {
         let handle = resources
             .resolve("first", "graph", &specification, &recipe)

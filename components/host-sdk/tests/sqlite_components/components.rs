@@ -1178,8 +1178,8 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
         progress()?,
         Vec::new(),
     )?;
-    source.initialize(&crate::hooks::initialize_ctx()).await?;
-    tokio::time::timeout(DEADLINE, source.dispose(&crate::hooks::erase_ctx())).await??;
+    source.initialize(&crate::hooks::initialize()).await?;
+    tokio::time::timeout(DEADLINE, source.dispose(&crate::hooks::erase())).await??;
     anyhow::ensure!(journal_tables(path)? == 0, "erase left journal tables");
     anyhow::ensure!(
         rusqlite::Connection::open(path)?.query_row(
@@ -1200,8 +1200,8 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
         progress()?,
         Vec::new(),
     )?;
-    retry.initialize(&crate::hooks::initialize_ctx()).await?;
-    tokio::time::timeout(DEADLINE, retry.dispose(&crate::hooks::erase_ctx())).await??;
+    retry.initialize(&crate::hooks::initialize()).await?;
+    tokio::time::timeout(DEADLINE, retry.dispose(&crate::hooks::erase())).await??;
     let changes = plugins
         .source
         .factories()
@@ -1211,11 +1211,11 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
         })
         .context("SQLite changes factory")?;
     let mut reuse = changes.create_component(id("source"), flat(&settings(path), None, false))?;
-    reuse.initialize(&crate::hooks::initialize_ctx()).await?;
-    tokio::time::timeout(DEADLINE, reuse.start(&crate::hooks::start_ctx()))
+    reuse.initialize(&crate::hooks::initialize()).await?;
+    tokio::time::timeout(DEADLINE, reuse.start(&crate::hooks::start()))
         .await?
         .context("a source without a journal must start on the erased file")?;
-    tokio::time::timeout(DEADLINE, reuse.stop(&crate::hooks::stop_ctx())).await??;
+    tokio::time::timeout(DEADLINE, reuse.stop(&crate::hooks::stop())).await??;
     Ok(())
 }
 
@@ -1271,8 +1271,8 @@ async fn loaded_security_pause_and_memory() -> Result<()> {
                 "maxRequestBytes":512,
             }),
         )?;
-        source.initialize(&crate::hooks::initialize_ctx()).await?;
-        tokio::time::timeout(DEADLINE, source.start(&crate::hooks::start_ctx())).await??;
+        source.initialize(&crate::hooks::initialize()).await?;
+        tokio::time::timeout(DEADLINE, source.start(&crate::hooks::start())).await??;
         let result = async {
             let insert = |id: i64, token: Option<&str>| {
                 let mut request = client
@@ -1325,7 +1325,7 @@ async fn loaded_security_pause_and_memory() -> Result<()> {
                 denied.status() == reqwest::StatusCode::BAD_REQUEST,
                 "DROP TABLE passed the authorizer"
             );
-            tokio::time::timeout(DEADLINE, source.pause(&crate::hooks::pause_ctx())).await??;
+            tokio::time::timeout(DEADLINE, source.pause(&crate::hooks::pause())).await??;
             let paused = insert(2, Some(TOKEN)).await?;
             anyhow::ensure!(
                 paused.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE
@@ -1333,7 +1333,7 @@ async fn loaded_security_pause_and_memory() -> Result<()> {
                 "paused write was not refused with Retry-After: {}",
                 paused.status()
             );
-            tokio::time::timeout(DEADLINE, source.resume(&crate::hooks::resume_ctx())).await??;
+            tokio::time::timeout(DEADLINE, source.resume(&crate::hooks::resume())).await??;
             insert(2, Some(TOKEN)).await?.error_for_status()?;
             anyhow::ensure!(
                 tokio::time::timeout(DEADLINE, source.next())
@@ -1344,7 +1344,7 @@ async fn loaded_security_pause_and_memory() -> Result<()> {
             Ok::<_, anyhow::Error>(())
         }
         .await;
-        let stopped = tokio::time::timeout(DEADLINE, source.stop(&crate::hooks::stop_ctx())).await;
+        let stopped = tokio::time::timeout(DEADLINE, source.stop(&crate::hooks::stop())).await;
         result.with_context(|| format!("dynamic={dynamic}"))?;
         stopped??;
     }
@@ -1562,8 +1562,8 @@ async fn cancelled_rest_cleanup() -> Result<()> {
             .context("SQLite changes factory")?;
         let mut source =
             factory.create_component(id("source"), flat(&config, Some(port), false))?;
-        source.initialize(&crate::hooks::initialize_ctx()).await?;
-        source.start(&crate::hooks::start_ctx()).await?;
+        source.initialize(&crate::hooks::initialize()).await?;
+        source.start(&crate::hooks::start()).await?;
         let mut request = tokio::net::TcpStream::connect(&address).await?;
         let body = r#"{"id":1,"value":"accepted"}"#;
         request.write_all(format!(
@@ -1580,7 +1580,7 @@ async fn cancelled_rest_cleanup() -> Result<()> {
             anyhow::ensure!(
                 tokio::time::timeout(
                     Duration::from_millis(20),
-                    source.stop(&crate::hooks::stop_ctx())
+                    source.stop(&crate::hooks::stop())
                 )
                 .await
                 .is_err(),
@@ -1589,7 +1589,7 @@ async fn cancelled_rest_cleanup() -> Result<()> {
         } else {
             let start = tokio::time::Instant::now();
             source
-                .stop(&crate::hooks::stop_ctx())
+                .stop(&crate::hooks::stop())
                 .await
                 .expect_err("unfinished request must retain cleanup");
             anyhow::ensure!(
@@ -1598,7 +1598,7 @@ async fn cancelled_rest_cleanup() -> Result<()> {
             );
         }
         anyhow::ensure!(
-            source.start(&crate::hooks::start_ctx()).await.is_err(),
+            source.start(&crate::hooks::start()).await.is_err(),
             "failed/cancelled cleanup permitted replacement"
         );
         request.write_all(body.as_bytes()).await?;
@@ -1609,10 +1609,10 @@ async fn cancelled_rest_cleanup() -> Result<()> {
             response.starts_with("HTTP/1.1 200 OK"),
             "accepted REST request failed: {response}"
         );
-        source.stop(&crate::hooks::stop_ctx()).await?;
+        source.stop(&crate::hooks::stop()).await?;
         let released = tokio::net::TcpListener::bind(&address).await?;
         drop(released);
-        source.start(&crate::hooks::start_ctx()).await?;
+        source.start(&crate::hooks::start()).await?;
         let rows: Value = drasi_http_common::client::builder()?
             .timeout(DEADLINE)
             .build()?
@@ -1626,7 +1626,7 @@ async fn cancelled_rest_cleanup() -> Result<()> {
             rows == json!([{"id":1,"value":"accepted"}]),
             "accepted SQL was lost after cleanup/restart"
         );
-        source.stop(&crate::hooks::stop_ctx()).await?;
+        source.stop(&crate::hooks::stop()).await?;
     }
     Ok(())
 }
@@ -1657,7 +1657,7 @@ async fn schema_reader_lifecycle() -> Result<()> {
         reader.describe_schema().await.is_err(),
         "schema read opened an unstarted source"
     );
-    source.start(&mut crate::hooks::sdk::start_ctx()).await?;
+    source.start(&mut crate::hooks::sdk::start()).await?;
     anyhow::ensure!(
         Arc::ptr_eq(
             &reader,
@@ -1704,7 +1704,7 @@ async fn schema_reader_lifecycle() -> Result<()> {
             .is_err(),
         "plain metadata entered an active transaction"
     );
-    source.stop(&crate::hooks::sdk::stop_ctx()).await?;
+    source.stop(&crate::hooks::sdk::stop()).await?;
     anyhow::ensure!(
         transaction.await?.is_err(),
         "source stop did not abort its active SQL scope"
@@ -1714,7 +1714,7 @@ async fn schema_reader_lifecycle() -> Result<()> {
         reader.describe_schema().await.is_err(),
         "stopped schema reader stayed active"
     );
-    source.start(&mut crate::hooks::sdk::start_ctx()).await?;
+    source.start(&mut crate::hooks::sdk::start()).await?;
     anyhow::ensure!(
         pending.await.is_err(),
         "old schema request silently moved to a replacement worker"
@@ -1723,7 +1723,7 @@ async fn schema_reader_lifecycle() -> Result<()> {
         reader.describe_schema().await? == Some(schema),
         "fresh schema generation was not activated"
     );
-    source.stop(&crate::hooks::sdk::stop_ctx()).await?;
+    source.stop(&crate::hooks::sdk::stop()).await?;
     drop(source);
     anyhow::ensure!(
         reader.describe_schema().await.is_err(),

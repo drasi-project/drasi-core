@@ -114,10 +114,10 @@ impl Component for ReleasedSource {
         self.inner.descriptor()
     }
     async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> Result<()> {
-        self.inner.start(&crate::hooks::start_ctx()).await
+        self.inner.start(&crate::hooks::start()).await
     }
     async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> Result<()> {
-        self.inner.stop(&crate::hooks::stop_ctx()).await
+        self.inner.stop(&crate::hooks::stop()).await
     }
     drasi_lib::passive_component_lifecycle!(initialize, pause, resume, dispose);
 }
@@ -282,22 +282,17 @@ async fn separately_loaded_transformer_removes_only_its_owned_state_case() -> Re
 
     let mut transformer =
         factory.create_component(id("stateful"), json!({"state_file": state_file}))?;
-    transformer
-        .initialize(&crate::hooks::initialize_ctx())
-        .await?;
-    transformer.start(&crate::hooks::start_ctx()).await?;
-    assert!(transformer
-        .dispose(&crate::hooks::erase_ctx())
-        .await
-        .is_err());
+    transformer.initialize(&crate::hooks::initialize()).await?;
+    transformer.start(&crate::hooks::start()).await?;
+    assert!(transformer.dispose(&crate::hooks::erase()).await.is_err());
     assert!(state_file.exists());
-    transformer.stop(&crate::hooks::stop_ctx()).await?;
+    transformer.stop(&crate::hooks::stop()).await?;
     assert!(state_file.exists(), "plain stop must preserve state");
-    transformer.dispose(&crate::hooks::erase_ctx()).await?;
+    transformer.dispose(&crate::hooks::erase()).await?;
     assert!(!state_file.exists());
     assert_eq!(std::fs::read(&unrelated)?, b"unrelated");
-    transformer.dispose(&crate::hooks::erase_ctx()).await?;
-    assert!(transformer.start(&crate::hooks::start_ctx()).await.is_err());
+    transformer.dispose(&crate::hooks::erase()).await?;
+    assert!(transformer.start(&crate::hooks::start()).await.is_err());
     Ok(())
 }
 

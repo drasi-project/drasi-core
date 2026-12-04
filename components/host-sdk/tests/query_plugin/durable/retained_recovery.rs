@@ -211,7 +211,7 @@ async fn retained_consumers() -> Result<()> {
     for profile in ["memory", "atomic", "nonAtomic"] {
         let directory = tempfile::tempdir()?;
         let mut query = create_profile(directory.path(), profile)?;
-        query.initialize(&crate::hooks::initialize_ctx()).await?;
+        query.initialize(&crate::hooks::initialize()).await?;
         let reader = Arc::new(CountedReader {
             inner: query
                 .query_api()
@@ -224,7 +224,7 @@ async fn retained_consumers() -> Result<()> {
             reader.recovery_head().await,
             Err(OutputReadError::NotReady(_))
         ));
-        query.start(&crate::hooks::start_ctx()).await?;
+        query.start(&crate::hooks::start()).await?;
         query.continue_transform().await?;
         let first = query
             .transform(input(
@@ -243,7 +243,7 @@ async fn retained_consumers() -> Result<()> {
             ConsumerRecoveryPolicy::Strict,
         )?;
         let mut destination = reaction(progress.clone())?;
-        consumer.start(&crate::hooks::start_ctx()).await?;
+        consumer.start(&crate::hooks::start()).await?;
         let initial = consumer.on_wakeup().await?;
         assert_eq!(initial.len(), 1);
         assert!(QueryChangeCodec::is_snapshot(&initial[0].envelope));
@@ -266,7 +266,7 @@ async fn retained_consumers() -> Result<()> {
             .await
             .is_err());
 
-        query.stop(&crate::hooks::stop_ctx()).await?;
+        query.stop(&crate::hooks::stop()).await?;
         assert_eq!(reader.recovery_head().await?, head);
         let retained = reader.recovery_view(Some(0)).await?;
         assert_eq!(retained.snapshot.rows.len(), 1);
@@ -289,10 +289,10 @@ async fn retained_consumers() -> Result<()> {
             progress.clone(),
             ConsumerRecoveryPolicy::Strict,
         )?;
-        resumed.start(&crate::hooks::start_ctx()).await?;
+        resumed.start(&crate::hooks::start()).await?;
         assert!(resumed.on_wakeup().await?.is_empty());
         let views = reader.views.load(Ordering::Acquire);
-        query.start(&crate::hooks::start_ctx()).await?;
+        query.start(&crate::hooks::start()).await?;
         query.continue_transform().await?;
         for sequence in 2..=4 {
             let output = query
@@ -332,7 +332,7 @@ async fn retained_consumers() -> Result<()> {
                 .sequence,
             4
         );
-        query.stop(&crate::hooks::stop_ctx()).await?;
+        query.stop(&crate::hooks::stop()).await?;
         let retained = reader.recovery_view(Some(0)).await?;
         assert_eq!(retained.oldest_sequence, Some(3));
         assert_eq!(retained.snapshot.as_of_sequence, 4);
@@ -354,7 +354,7 @@ async fn retained_consumers() -> Result<()> {
                 )
                 .await?;
             let mut recovering = replay(reader.clone(), stale.clone(), policy)?;
-            recovering.start(&crate::hooks::start_ctx()).await?;
+            recovering.start(&crate::hooks::start()).await?;
             let output = recovering.on_wakeup().await;
             if policy == ConsumerRecoveryPolicy::Strict {
                 assert!(output
@@ -390,7 +390,7 @@ async fn retained_consumers() -> Result<()> {
                 );
             }
         }
-        query.dispose(&crate::hooks::erase_ctx()).await?;
+        query.dispose(&crate::hooks::erase()).await?;
         assert!(matches!(
             reader.recovery_head().await,
             Err(OutputReadError::Retired)
@@ -417,13 +417,13 @@ async fn failed_query_does_not_expose_uncertain_retained_state() -> Result<()> {
         "MATCH (n:Item) RETURN abs(n.value) AS value",
         1,
     )?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
     let reader = query
         .query_api()
         .context("query API")?
         .recovery_reader()
         .context("recovery reader")?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.start(&crate::hooks::start()).await?;
     let output = query
         .transform(input(
             SourceChange::Insert {
@@ -442,14 +442,14 @@ async fn failed_query_does_not_expose_uncertain_retained_state() -> Result<()> {
         .transform(input(SourceChange::Replace { element: invalid }, 2)?)
         .await
         .is_err());
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     assert!(matches!(
         reader.recovery_head().await,
         Err(OutputReadError::NotReady(_))
     ));
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.start(&crate::hooks::start()).await?;
     assert_eq!(reader.recovery_head().await?, committed);
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -470,13 +470,13 @@ async fn retained_query_reads_require_completed_host_cleanup_after_plugin_stop()
             gate: gate.clone(),
         }),
     )?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
     let recovery = query
         .query_api()
         .context("query API")?
         .recovery_reader()
         .context("recovery reader")?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.start(&crate::hooks::start()).await?;
     let output = query
         .transform(input(
             SourceChange::Insert {
@@ -489,7 +489,7 @@ async fn retained_query_reads_require_completed_host_cleanup_after_plugin_stop()
     let head = recovery.recovery_head().await?;
     gate.held.store(true, Ordering::Release);
     {
-        let stop_context = crate::hooks::stop_ctx();
+        let stop_context = crate::hooks::stop();
         let mut stop = Box::pin(query.stop(&stop_context));
         tokio::select! {
             result = &mut stop => anyhow::bail!("cleanup finished before release: {result:?}"),
@@ -506,16 +506,12 @@ async fn retained_query_reads_require_completed_host_cleanup_after_plugin_stop()
         ));
     }
     assert!(
-        query.start(&crate::hooks::start_ctx()).await.is_err(),
+        query.start(&crate::hooks::start()).await.is_err(),
         "cancelled cleanup cannot permit restart"
     );
     gate.held.store(false, Ordering::Release);
     gate.resume.notify_one();
-    tokio::time::timeout(
-        Duration::from_secs(10),
-        query.stop(&crate::hooks::stop_ctx()),
-    )
-    .await??;
+    tokio::time::timeout(Duration::from_secs(10), query.stop(&crate::hooks::stop())).await??;
     assert_eq!(recovery.recovery_head().await?, head);
     assert_eq!(recovery.recovery_view(None).await?.snapshot.rows.len(), 1);
     Ok(())

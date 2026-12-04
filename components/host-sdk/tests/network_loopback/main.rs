@@ -324,8 +324,8 @@ async fn http_source_order_batch_backpressure_cancel_and_awaited_stop() -> Resul
         TcpListener::bind(("127.0.0.1", port)).await.is_ok(),
         "factory must not bind"
     );
-    source.initialize(&crate::hooks::initialize_ctx()).await?;
-    source.start(&crate::hooks::start_ctx()).await?;
+    source.initialize(&crate::hooks::initialize()).await?;
+    source.start(&crate::hooks::start()).await?;
     assert_eq!(source.configuration()?, before);
     let client = drasi_http_common::client::builder()?
         .timeout(DEADLINE)
@@ -340,13 +340,13 @@ async fn http_source_order_batch_backpressure_cancel_and_awaited_stop() -> Resul
         "00000000-0000-0000-0000-000000000605",
         before.clone(),
     )?;
-    occupied.initialize(&crate::hooks::initialize_ctx()).await?;
+    occupied.initialize(&crate::hooks::initialize()).await?;
     assert!(
-        occupied.start(&crate::hooks::start_ctx()).await.is_err(),
+        occupied.start(&crate::hooks::start()).await.is_err(),
         "bind conflict must reach the host"
     );
-    occupied.stop(&crate::hooks::stop_ctx()).await?;
-    occupied.dispose(&crate::hooks::dispose_ctx()).await?;
+    occupied.stop(&crate::hooks::stop()).await?;
+    occupied.dispose(&crate::hooks::dispose()).await?;
     let url = format!("{base}/sources/{NETWORK_SOURCE_ID}/events");
     let bad = client
         .post(format!(
@@ -474,7 +474,7 @@ async fn http_source_order_batch_backpressure_cancel_and_awaited_stop() -> Resul
             .is_err()
     );
     let (stop, response) = {
-        let stop_ctx = crate::hooks::stop_ctx();
+        let stop_ctx = crate::hooks::stop();
         tokio::time::timeout(DEADLINE, async {
             tokio::join!(source.stop(&stop_ctx), blocked)
         })
@@ -483,7 +483,7 @@ async fn http_source_order_batch_backpressure_cancel_and_awaited_stop() -> Resul
     stop?;
     assert_eq!(response?.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert!(source.next().await.is_err());
-    source.dispose(&crate::hooks::dispose_ctx()).await?;
+    source.dispose(&crate::hooks::dispose()).await?;
     let rebound = TcpListener::bind(("127.0.0.1", port)).await?;
     drop(rebound);
     Ok(())
@@ -499,8 +499,8 @@ async fn grpc_source_unary_stream_cumulative_accounting_and_stop_own_open_stream
             "stream":"facilities-db/out","host":"127.0.0.1","port":port,"ingressCapacity":2,"timeoutMs":1000,"maxMessageBytes":1024
         }),
     )?;
-    source.initialize(&crate::hooks::initialize_ctx()).await?;
-    source.start(&crate::hooks::start_ctx()).await?;
+    source.initialize(&crate::hooks::initialize()).await?;
+    source.start(&crate::hooks::start()).await?;
     let mut client = source::source_service_client::SourceServiceClient::connect(format!(
         "http://127.0.0.1:{port}"
     ))
@@ -654,7 +654,7 @@ async fn grpc_source_unary_stream_cumulative_accounting_and_stop_own_open_stream
             .is_err()
     );
     let (stop, message) = {
-        let stop_ctx = crate::hooks::stop_ctx();
+        let stop_ctx = crate::hooks::stop();
         tokio::time::timeout(DEADLINE, async {
             tokio::join!(source.stop(&stop_ctx), pending)
         })
@@ -665,7 +665,7 @@ async fn grpc_source_unary_stream_cumulative_accounting_and_stop_own_open_stream
     drop(send);
     drop(client);
     assert!(source.next().await.is_err());
-    source.dispose(&crate::hooks::dispose_ctx()).await?;
+    source.dispose(&crate::hooks::dispose()).await?;
     drop(TcpListener::bind(("127.0.0.1", port)).await?);
     Ok(())
 }
@@ -878,8 +878,8 @@ async fn http_reaction_awaits_delivery_retries_exact_body_and_reports_explicit_s
     let base = json!({"outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"url":format!("http://{}/reaction", receiver.address),"timeoutMs":1000});
     let mut reaction = component(NETWORK_HTTP_REACTION, NETWORK_REACTION_ID, base.clone())?;
     assert!(reaction.handle(result_input(1)?).await.is_err());
-    reaction.initialize(&crate::hooks::initialize_ctx()).await?;
-    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.initialize(&crate::hooks::initialize()).await?;
+    reaction.start(&crate::hooks::start()).await?;
     let transient = |error: &anyhow::Error| {
         matches!(
             drasi_contracts::delivery_failure_class(error),
@@ -913,7 +913,7 @@ async fn http_reaction_awaits_delivery_retries_exact_body_and_reports_explicit_s
     receiver.state.failures.store(10, Ordering::Release);
     let error = reaction.handle(result_input(2)?).await.unwrap_err();
     assert!(transient(&error), "an outage is transient: {error:#}");
-    reaction.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.stop(&crate::hooks::stop()).await?;
     // `skip` applies only to permanent failures: an outage is never skipped.
     let mut config = base;
     config["onPermanentFailure"] = json!("skip");
@@ -922,24 +922,24 @@ async fn http_reaction_awaits_delivery_retries_exact_body_and_reports_explicit_s
         "00000000-0000-0000-0000-000000000604",
         config,
     )?;
-    skip.initialize(&crate::hooks::initialize_ctx()).await?;
-    skip.start(&crate::hooks::start_ctx()).await?;
+    skip.initialize(&crate::hooks::initialize()).await?;
+    skip.start(&crate::hooks::start()).await?;
     let error = skip.handle(result_input(3)?).await.unwrap_err();
     assert!(transient(&error), "{error:#}");
-    skip.stop(&crate::hooks::stop_ctx()).await?;
-    skip.dispose(&crate::hooks::dispose_ctx()).await?;
+    skip.stop(&crate::hooks::stop()).await?;
+    skip.dispose(&crate::hooks::dispose()).await?;
     receiver.state.failures.store(0, Ordering::Release);
     receiver.state.delay.store(1, Ordering::Release);
-    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.start(&crate::hooks::start()).await?;
     assert!(
         tokio::time::timeout(Duration::from_millis(50), reaction.handle(result_input(4)?))
             .await
             .is_err(),
         "pending delivery cannot be early Handled success"
     );
-    reaction.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.stop(&crate::hooks::stop()).await?;
     assert!(reaction.handle(result_input(5)?).await.is_err());
-    reaction.dispose(&crate::hooks::dispose_ctx()).await?;
+    reaction.dispose(&crate::hooks::dispose()).await?;
     receiver.stop().await?;
     Ok(())
 }
@@ -997,8 +997,8 @@ async fn http_and_grpc_reactions_accept_source_graph_changes_without_query_metad
         json!({"outputs":{"facilities-db":{"component":NETWORK_SOURCE_ID,"port":"out"}},"url":format!("http://{}/reaction", http.address),
             "timeoutMs":1000}),
     )?;
-    reaction.initialize(&crate::hooks::initialize_ctx()).await?;
-    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.initialize(&crate::hooks::initialize()).await?;
+    reaction.start(&crate::hooks::start()).await?;
     reaction.handle(source_graph_input(7)?).await?;
     {
         let delivered = http.state.http.lock().expect("capture");
@@ -1046,8 +1046,8 @@ async fn http_and_grpc_reactions_accept_source_graph_changes_without_query_metad
         )?,
     };
     assert!(reaction.handle(due).await.is_err());
-    reaction.stop(&crate::hooks::stop_ctx()).await?;
-    reaction.dispose(&crate::hooks::dispose_ctx()).await?;
+    reaction.stop(&crate::hooks::stop()).await?;
+    reaction.dispose(&crate::hooks::dispose()).await?;
     http.stop().await?;
 
     let mut grpc = grpc_receiver().await?;
@@ -1057,8 +1057,8 @@ async fn http_and_grpc_reactions_accept_source_graph_changes_without_query_metad
         json!({"outputs":{"facilities-db":{"component":NETWORK_SOURCE_ID,"port":"out"}},"endpoint":format!("grpc://{}", grpc.address),
             "timeoutMs":1000,"connectTimeoutMs":1000}),
     )?;
-    reaction.initialize(&crate::hooks::initialize_ctx()).await?;
-    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.initialize(&crate::hooks::initialize()).await?;
+    reaction.start(&crate::hooks::start()).await?;
     reaction.handle(source_graph_input(7)?).await?;
     {
         let delivered = grpc.state.grpc.lock().expect("capture");
@@ -1099,8 +1099,8 @@ async fn http_and_grpc_reactions_accept_source_graph_changes_without_query_metad
         // An identity-only delete carries neither image.
         assert!(items[2].before.is_none() && items[2].after.is_none());
     }
-    reaction.stop(&crate::hooks::stop_ctx()).await?;
-    reaction.dispose(&crate::hooks::dispose_ctx()).await?;
+    reaction.stop(&crate::hooks::stop()).await?;
+    reaction.dispose(&crate::hooks::dispose()).await?;
     grpc.stop().await?;
     Ok(())
 }
@@ -1113,8 +1113,8 @@ async fn grpc_reaction_delivers_item_metadata_headers_retries_and_never_early_su
         "timeoutMs":1000,"connectTimeoutMs":1000,
         "metadata":{"x-custom":"custom"}});
     let mut reaction = component(NETWORK_GRPC_REACTION, NETWORK_REACTION_ID, config)?;
-    reaction.initialize(&crate::hooks::initialize_ctx()).await?;
-    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.initialize(&crate::hooks::initialize()).await?;
+    reaction.start(&crate::hooks::start()).await?;
     // One attempt per delivery: the graph retries the same input.
     receiver.state.failures.store(1, Ordering::Release);
     assert!(reaction.handle(result_input(1)?).await.is_err());
@@ -1165,9 +1165,9 @@ async fn grpc_reaction_delivers_item_metadata_headers_retries_and_never_early_su
             .await
             .is_err()
     );
-    reaction.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.stop(&crate::hooks::stop()).await?;
     assert!(reaction.handle(result_input(4)?).await.is_err());
-    reaction.dispose(&crate::hooks::dispose_ctx()).await?;
+    reaction.dispose(&crate::hooks::dispose()).await?;
     receiver.stop().await?;
     let mut failed = component(
         NETWORK_GRPC_REACTION,
@@ -1177,13 +1177,13 @@ async fn grpc_reaction_delivers_item_metadata_headers_retries_and_never_early_su
             "requireConnectedAtStart":true,"connectTimeoutMs":50,"timeoutMs":50
         }),
     )?;
-    failed.initialize(&crate::hooks::initialize_ctx()).await?;
+    failed.initialize(&crate::hooks::initialize()).await?;
     assert!(
-        failed.start(&crate::hooks::start_ctx()).await.is_err(),
+        failed.start(&crate::hooks::start()).await.is_err(),
         "a required connection that fails must fail start"
     );
-    failed.stop(&crate::hooks::stop_ctx()).await?;
-    failed.dispose(&crate::hooks::dispose_ctx()).await?;
+    failed.stop(&crate::hooks::stop()).await?;
+    failed.dispose(&crate::hooks::dispose()).await?;
     Ok(())
 }
 

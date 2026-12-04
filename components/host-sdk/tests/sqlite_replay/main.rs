@@ -118,7 +118,7 @@ async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<Plugin
         &drasi_host_sdk::plugins::PluginProcessingResource::new(provider),
         Some(progress),
     )?;
-    query.initialize(&hooks::initialize_ctx()).await?;
+    query.initialize(&hooks::initialize()).await?;
     Ok(query)
 }
 /// An initialized replay source bound to the query's actual progress.
@@ -137,7 +137,7 @@ async fn source(
             },
             Vec::new(),
         )?;
-    source.initialize(&hooks::initialize_ctx()).await?;
+    source.initialize(&hooks::initialize()).await?;
     Ok(source)
 }
 async fn next(source: &mut PluginComponentProxy) -> Result<OutputEnvelope> {
@@ -249,11 +249,11 @@ async fn journal_capacity_and_failed_commit_roll_back_both_sql_and_replay_record
     let port = free_port();
     let progress = progress();
     let mut query = query(directory.path(), progress.clone()).await?;
-    query.start(&hooks::start_ctx()).await?;
+    query.start(&hooks::start()).await?;
     let mut settings = config(directory.path(), Some(port));
     settings["maxJournalTransactions"] = 1.into();
     let mut source = source(settings, progress).await?;
-    source.start(&hooks::start_ctx()).await?;
+    source.start(&hooks::start()).await?;
     execute(
         port,
         &[
@@ -273,10 +273,10 @@ async fn journal_capacity_and_failed_commit_roll_back_both_sql_and_replay_record
     execute(port, &["INSERT INTO items VALUES(2,'second')"]).await?;
     apply(&mut query, next(&mut source).await?).await?;
     read(port, "SELECT 1").await?;
-    source.stop(&hooks::stop_ctx()).await?;
+    source.stop(&hooks::stop()).await?;
     assert_eq!(journal_state(directory.path())?, (2, 2, 0));
     assert_eq!(rows(&query).await.len(), 2);
-    query.stop(&hooks::stop_ctx()).await?;
+    query.stop(&hooks::stop()).await?;
     Ok(())
 }
 
@@ -287,9 +287,9 @@ async fn application_sql_cannot_shadow_or_attach_side_effects_to_the_replay_jour
     let port = free_port();
     let progress = progress();
     let mut query = query(directory.path(), progress.clone()).await?;
-    query.start(&hooks::start_ctx()).await?;
+    query.start(&hooks::start()).await?;
     let mut source = source(config(directory.path(), Some(port)), progress).await?;
-    source.start(&hooks::start_ctx()).await?;
+    source.start(&hooks::start()).await?;
     execute(
         port,
         &["CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT)"],
@@ -317,10 +317,10 @@ async fn application_sql_cannot_shadow_or_attach_side_effects_to_the_replay_jour
     execute(port, &["INSERT INTO items VALUES(2,'valid')"]).await?;
     apply(&mut query, next(&mut source).await?).await?;
     read(port, "SELECT 1").await?;
-    source.stop(&hooks::stop_ctx()).await?;
+    source.stop(&hooks::stop()).await?;
     assert_eq!(journal_state(directory.path())?, (1, 1, 0));
     assert_eq!(rows(&query).await, [json!({"id":2,"value":"valid"})]);
-    query.stop(&hooks::stop_ctx()).await?;
+    query.stop(&hooks::stop()).await?;
     Ok(())
 }
 
@@ -329,34 +329,34 @@ async fn replay_requires_real_file_storage_and_never_adopts_existing_data() -> R
     let directory = tempfile::tempdir()?;
     let progress = progress();
     let mut query = query(directory.path(), progress.clone()).await?;
-    query.start(&hooks::start_ctx()).await?;
+    query.start(&hooks::start()).await?;
     for alias in [":memory:", "file::memory:?cache=shared"] {
         let mut settings = config(directory.path(), None);
         settings["path"] = alias.into();
         let mut source = source(settings, progress.clone()).await?;
         let error = source
-            .start(&hooks::start_ctx())
+            .start(&hooks::start())
             .await
             .expect_err("in-memory replay");
         assert!(
             format!("{error:#}").contains("persistent database file"),
             "{alias}: {error:#}"
         );
-        source.stop(&hooks::stop_ctx()).await?;
+        source.stop(&hooks::stop()).await?;
     }
     rusqlite::Connection::open(directory.path().join("source.db"))?.execute_batch(
         "CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT); INSERT INTO items VALUES(1,'existing');",
     )?;
     let mut source = source(config(directory.path(), None), progress).await?;
     let error = source
-        .start(&hooks::start_ctx())
+        .start(&hooks::start())
         .await
         .expect_err("existing rows without a coordinated snapshot");
     assert!(
         format!("{error:#}").contains("coordinated bootstrap"),
         "{error:#}"
     );
-    source.stop(&hooks::stop_ctx()).await?;
+    source.stop(&hooks::stop()).await?;
     let connection = rusqlite::Connection::open(directory.path().join("source.db"))?;
     assert_eq!(
         connection.query_row("SELECT count(*) FROM items", [], |row| row
@@ -371,7 +371,7 @@ async fn replay_requires_real_file_storage_and_never_adopts_existing_data() -> R
         )?,
         0
     );
-    query.stop(&hooks::stop_ctx()).await?;
+    query.stop(&hooks::stop()).await?;
     Ok(())
 }
 
@@ -382,16 +382,16 @@ async fn durable_start_refuses_rebinding_missing_history_and_key_changes() -> Re
         let port = free_port();
         let progress = progress();
         let mut query = query(directory.path(), progress.clone()).await?;
-        query.start(&hooks::start_ctx()).await?;
+        query.start(&hooks::start()).await?;
         let mut first = source(config(directory.path(), Some(port)), progress.clone()).await?;
-        first.start(&hooks::start_ctx()).await?;
+        first.start(&hooks::start()).await?;
         execute(
             port,
             &["CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT)"],
         )
         .await?;
         execute(port, &["INSERT INTO items VALUES(1,'first')"]).await?;
-        first.stop(&hooks::stop_ctx()).await?;
+        first.stop(&hooks::stop()).await?;
         drop(first);
         let connection = rusqlite::Connection::open(directory.path().join("source.db"))?;
         match fault {
@@ -420,7 +420,7 @@ async fn durable_start_refuses_rebinding_missing_history_and_key_changes() -> Re
                 }
                 let mut second = factory(drasi_source_sqlite::SQLITE_TRANSACTIONS)?
                     .create_component(id(SOURCE_ID), settings)?;
-                second.initialize(&hooks::initialize_ctx()).await?;
+                second.initialize(&hooks::initialize()).await?;
                 second
             }
             "binding" => {
@@ -433,7 +433,7 @@ async fn durable_start_refuses_rebinding_missing_history_and_key_changes() -> Re
             }
             _ => source(settings, progress).await?,
         };
-        let error = second.start(&hooks::start_ctx()).await.expect_err(fault);
+        let error = second.start(&hooks::start()).await.expect_err(fault);
         let expected = match fault {
             "binding" | "keys" => "journal belongs to a different source",
             "missing" => "journal has missing or damaged records",
@@ -444,8 +444,8 @@ async fn durable_start_refuses_rebinding_missing_history_and_key_changes() -> Re
             format!("{error:#}").contains(expected),
             "{fault}: {error:#}"
         );
-        second.stop(&hooks::stop_ctx()).await?;
-        query.stop(&hooks::stop_ctx()).await?;
+        second.stop(&hooks::stop()).await?;
+        query.stop(&hooks::stop()).await?;
     }
     Ok(())
 }
@@ -461,11 +461,11 @@ async fn durable_journal_survives_additive_ddl_and_refuses_orphaning_element_ids
         let port = free_port();
         let owner = progress();
         let mut consumer = query(directory.path(), owner.clone()).await?;
-        consumer.start(&hooks::start_ctx()).await?;
+        consumer.start(&hooks::start()).await?;
         let mut settings = config(directory.path(), Some(port));
         settings["tables"] = selected.clone();
         let mut producer = source(settings.clone(), owner.clone()).await?;
-        producer.start(&hooks::start_ctx()).await?;
+        producer.start(&hooks::start()).await?;
         execute(
             port,
             &[
@@ -475,7 +475,7 @@ async fn durable_journal_survives_additive_ddl_and_refuses_orphaning_element_ids
         )
         .await?;
         apply(&mut consumer, next(&mut producer).await?).await?;
-        producer.stop(&hooks::stop_ctx()).await?;
+        producer.stop(&hooks::stop()).await?;
         drop(producer);
 
         // External DDL while stopped: an uncaptured (or newly captured)
@@ -486,7 +486,7 @@ async fn durable_journal_survives_additive_ddl_and_refuses_orphaning_element_ids
              ALTER TABLE items ADD COLUMN extra TEXT;",
         )?;
         let mut producer = source(settings, owner.clone()).await?;
-        producer.start(&hooks::start_ctx()).await?;
+        producer.start(&hooks::start()).await?;
         // DDL through the source in its own transaction, then a write that
         // uses it.
         execute(port, &["ALTER TABLE items ADD COLUMN more TEXT"]).await?;
@@ -520,8 +520,8 @@ async fn durable_journal_survives_additive_ddl_and_refuses_orphaning_element_ids
             .await?;
             execute(port, &["DROP TABLE audit"]).await?;
         }
-        producer.stop(&hooks::stop_ctx()).await?;
-        consumer.stop(&hooks::stop_ctx()).await?;
+        producer.stop(&hooks::stop()).await?;
+        consumer.stop(&hooks::stop()).await?;
     }
     Ok(())
 }
@@ -532,9 +532,9 @@ async fn query_deprovision_cannot_silently_resume_after_sqlite_history_retiremen
     let port = free_port();
     let owner = progress();
     let mut consumer = query(directory.path(), owner.clone()).await?;
-    consumer.start(&hooks::start_ctx()).await?;
+    consumer.start(&hooks::start()).await?;
     let mut producer = source(config(directory.path(), Some(port)), owner).await?;
-    producer.start(&hooks::start_ctx()).await?;
+    producer.start(&hooks::start()).await?;
     execute(
         port,
         &[
@@ -545,27 +545,27 @@ async fn query_deprovision_cannot_silently_resume_after_sqlite_history_retiremen
     .await?;
     apply(&mut consumer, next(&mut producer).await?).await?;
     read(port, "SELECT 1").await?;
-    producer.stop(&hooks::stop_ctx()).await?;
+    producer.stop(&hooks::stop()).await?;
     assert_eq!(journal_state(directory.path())?, (1, 1, 0));
-    consumer.stop(&hooks::stop_ctx()).await?;
-    consumer.dispose(&hooks::erase_ctx()).await?;
+    consumer.stop(&hooks::stop()).await?;
+    consumer.dispose(&hooks::erase()).await?;
     drop(consumer);
     drop(producer);
 
     let owner = progress();
     let mut consumer = query(directory.path(), owner.clone()).await?;
-    consumer.start(&hooks::start_ctx()).await?;
+    consumer.start(&hooks::start()).await?;
     let mut producer = source(config(directory.path(), None), owner).await?;
     let error = producer
-        .start(&hooks::start_ctx())
+        .start(&hooks::start())
         .await
         .expect_err("missing retired cursor");
     assert!(
         format!("{error:#}").contains("no cursor for already retired history"),
         "{error:#}"
     );
-    producer.stop(&hooks::stop_ctx()).await?;
-    consumer.stop(&hooks::stop_ctx()).await?;
+    producer.stop(&hooks::stop()).await?;
+    consumer.stop(&hooks::stop()).await?;
     assert_eq!(journal_state(directory.path())?, (1, 1, 0));
     Ok(())
 }
@@ -578,9 +578,9 @@ async fn reduced_limits_and_corrupt_records_never_discard_or_publish_retained_tr
         let port = free_port();
         let owner = progress();
         let mut consumer = query(directory.path(), owner.clone()).await?;
-        consumer.start(&hooks::start_ctx()).await?;
+        consumer.start(&hooks::start()).await?;
         let mut producer = source(config(directory.path(), Some(port)), owner.clone()).await?;
-        producer.start(&hooks::start_ctx()).await?;
+        producer.start(&hooks::start()).await?;
         execute(
             port,
             &["CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT)"],
@@ -588,7 +588,7 @@ async fn reduced_limits_and_corrupt_records_never_discard_or_publish_retained_tr
         .await?;
         execute(port, &["INSERT INTO items VALUES(1,'first')"]).await?;
         execute(port, &["INSERT INTO items VALUES(2,'second')"]).await?;
-        producer.stop(&hooks::stop_ctx()).await?;
+        producer.stop(&hooks::stop()).await?;
         drop(producer);
         let before = journal_state(directory.path())?;
         let mut settings = config(directory.path(), None);
@@ -609,7 +609,7 @@ async fn reduced_limits_and_corrupt_records_never_discard_or_publish_retained_tr
             _ => unreachable!(),
         }
         let mut producer = source(settings, owner).await?;
-        match producer.start(&hooks::start_ctx()).await {
+        match producer.start(&hooks::start()).await {
             Err(error) => assert!(
                 format!("{error:#}").contains("exceeds configured limits"),
                 "{fault}: {error:#}"
@@ -626,10 +626,10 @@ async fn reduced_limits_and_corrupt_records_never_discard_or_publish_retained_tr
                 }
             }
         }
-        producer.stop(&hooks::stop_ctx()).await?;
+        producer.stop(&hooks::stop()).await?;
         // A stopped plugin query serves no result snapshot.
         assert!(rows(&consumer).await.is_empty(), "{fault}");
-        consumer.stop(&hooks::stop_ctx()).await?;
+        consumer.stop(&hooks::stop()).await?;
         assert_eq!(journal_state(directory.path())?, before, "{fault}");
     }
     Ok(())
@@ -651,9 +651,9 @@ async fn sqlite_process_exit_child() -> Result<()> {
     let port: u16 = std::env::var(EXIT_PORT)?.parse()?;
     let progress = progress();
     let mut query = query(path, progress.clone()).await?;
-    query.start(&hooks::start_ctx()).await?;
+    query.start(&hooks::start()).await?;
     let mut source = source(config(path, Some(port)), progress).await?;
-    source.start(&hooks::start_ctx()).await?;
+    source.start(&hooks::start()).await?;
     execute(
         port,
         &["CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT)"],
@@ -715,9 +715,9 @@ async fn actual_process_exits_recover_sql_and_replay_at_each_commit_boundary() -
         );
         let progress = progress();
         let mut query = query(directory.path(), progress.clone()).await?;
-        query.start(&hooks::start_ctx()).await?;
+        query.start(&hooks::start()).await?;
         let mut source = source(config(directory.path(), Some(port)), progress).await?;
-        source.start(&hooks::start_ctx()).await?;
+        source.start(&hooks::start()).await?;
         if mode == "committed" {
             apply(&mut query, next(&mut source).await?).await?;
         } else {
@@ -729,7 +729,7 @@ async fn actual_process_exits_recover_sql_and_replay_at_each_commit_boundary() -
             );
         }
         let stored = read(port, "SELECT id FROM items").await?;
-        source.stop(&hooks::stop_ctx()).await?;
+        source.stop(&hooks::stop()).await?;
         if mode == "uncommitted" {
             assert!(stored.is_empty(), "{stored:?}");
             assert!(rows(&query).await.is_empty());
@@ -739,7 +739,7 @@ async fn actual_process_exits_recover_sql_and_replay_at_each_commit_boundary() -
             assert_eq!(rows(&query).await, [json!({"id":1,"value":"final"})]);
             assert_eq!(journal_state(directory.path())?, (1, 1, 0));
         }
-        query.stop(&hooks::stop_ctx()).await?;
+        query.stop(&hooks::stop()).await?;
     }
     Ok(())
 }

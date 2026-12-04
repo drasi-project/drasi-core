@@ -53,14 +53,14 @@ async fn query(capacity: usize, generation: u64) -> Result<PluginComponentProxy>
         scope(generation),
         Arc::new(InMemoryIndexProvider),
     )?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
     start(&mut query).await?;
     Ok(query)
 }
 
 /// Start `query` and complete its activation continuation.
 async fn start(query: &mut PluginComponentProxy) -> Result<()> {
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.start(&crate::hooks::start()).await?;
     while query.has_pending_emissions() {
         let output = query.continue_transform().await?;
         query.delivery_completed(&output).await?;
@@ -249,7 +249,7 @@ async fn initial(
     replay: &mut QueryReplayTransformer,
     reaction: &mut CheckpointedReaction,
 ) -> Result<ChangeEnvelope> {
-    replay.start(&crate::hooks::start_ctx()).await?;
+    replay.start(&crate::hooks::start()).await?;
     let snapshot = replay
         .on_wakeup()
         .await?
@@ -279,7 +279,7 @@ async fn recreated_volatile_producers_require_explicit_recovery_even_at_identica
             let mut first = replay(reader(&old)?, progress.clone(), policy)?;
             let old_snapshot = initial(&mut first, &mut reaction).await?;
             let old_checkpoint = progress.load(&component_id()?).await?.context("handled")?;
-            old.stop(&crate::hooks::stop_ctx()).await?;
+            old.stop(&crate::hooks::stop()).await?;
             drop(old);
 
             let mut new = query(4, 2).await?;
@@ -289,7 +289,7 @@ async fn recreated_volatile_producers_require_explicit_recovery_even_at_identica
             let identity = reader(&new)?.recovery_view(None).await?.identity;
             assert_ne!(identity, old_checkpoint.identity);
             let mut restored = replay(reader(&new)?, progress.clone(), policy)?;
-            restored.start(&crate::hooks::start_ctx()).await?;
+            restored.start(&crate::hooks::start()).await?;
             let output = restored.on_wakeup().await;
             if policy == ConsumerRecoveryPolicy::Strict {
                 assert!(output
@@ -334,7 +334,7 @@ async fn recreated_volatile_producers_require_explicit_recovery_even_at_identica
                 assert!(restored.transform(envelope(alice)).await.is_err());
                 assert_eq!(progress.load(&component_id()?).await?, Some(saved));
             }
-            new.stop(&crate::hooks::stop_ctx()).await?;
+            new.stop(&crate::hooks::stop()).await?;
         }
     }
     Ok(())
@@ -383,7 +383,7 @@ async fn a_dropped_live_event_is_replayed_before_the_later_event_and_duplicates_
     );
     assert!(replay.transform(envelope(second)).await?.is_empty());
     assert!(replay.transform(envelope(third)).await?.is_empty());
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -445,7 +445,7 @@ async fn live_retention_gaps_fail_reset_or_emit_an_explicit_skip_before_retained
                 3
             );
         }
-        query.stop(&crate::hooks::stop_ctx()).await?;
+        query.stop(&crate::hooks::stop()).await?;
     }
     Ok(())
 }
@@ -483,15 +483,15 @@ async fn partial_handling_failure_restarts_from_the_last_successfully_handled_de
             .sequence,
         2
     );
-    replay.stop(&crate::hooks::stop_ctx()).await?;
-    replay.start(&crate::hooks::start_ctx()).await?;
+    replay.stop(&crate::hooks::stop()).await?;
+    replay.start(&crate::hooks::start()).await?;
     let retry = replay.on_wakeup().await?;
     assert_eq!(retry.len(), 1);
     assert_eq!(QueryChangeCodec::query_sequence(&retry[0].envelope)?, 3);
     deliver(&mut reaction, retry).await?;
     assert_eq!(handled.names(), ["Charlie"]);
     assert_eq!(handled.sequences(), [2, 3]);
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -510,7 +510,7 @@ async fn failed_or_cancelled_replacement_never_adopts_the_new_producer_checkpoin
         )?;
         initial(&mut first, &mut reaction).await?;
         let saved = progress.load(&component_id()?).await?;
-        old.stop(&crate::hooks::stop_ctx()).await?;
+        old.stop(&crate::hooks::stop()).await?;
         drop(old);
         let mut replacement = query(2, 2).await?;
         emit(&mut replacement, 1, "Bob").await?;
@@ -519,7 +519,7 @@ async fn failed_or_cancelled_replacement_never_adopts_the_new_producer_checkpoin
             progress.clone(),
             ConsumerRecoveryPolicy::AutoReset,
         )?;
-        restored.start(&crate::hooks::start_ctx()).await?;
+        restored.start(&crate::hooks::start()).await?;
         let reset = restored
             .on_wakeup()
             .await?
@@ -542,15 +542,15 @@ async fn failed_or_cancelled_replacement_never_adopts_the_new_producer_checkpoin
             assert!(reaction.handle(envelope(reset)).await.is_err());
         }
         assert_eq!(progress.load(&component_id()?).await?, saved);
-        restored.stop(&crate::hooks::stop_ctx()).await?;
-        restored.start(&crate::hooks::start_ctx()).await?;
+        restored.stop(&crate::hooks::stop()).await?;
+        restored.start(&crate::hooks::start()).await?;
         deliver(&mut reaction, restored.on_wakeup().await?).await?;
         assert_eq!(handled.names(), ["Bob"]);
         assert_eq!(
             progress.load(&component_id()?).await?,
             Some(checkpoint(&reader(&replacement)?, 1).await?)
         );
-        replacement.stop(&crate::hooks::stop_ctx()).await?;
+        replacement.stop(&crate::hooks::stop()).await?;
     }
     Ok(())
 }
@@ -583,7 +583,7 @@ async fn live_query_reset_wakes_recovery_and_replaces_with_an_empty_snapshot() -
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(Arc::new(
         MutableBootstrap(rows.clone()),
     ))))?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
     start(&mut query).await?;
     let reader = reader(&query)?;
     let progress = Arc::new(MemoryDeliveryProgress::default());
@@ -606,7 +606,7 @@ async fn live_query_reset_wakes_recovery_and_replaces_with_an_empty_snapshot() -
     // A query-result envelope is not a valid query input: the query fails and
     // AutoReset rebuilds it from the now empty bootstrap on restart.
     assert!(query.transform(envelope(initial)).await.is_err());
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     start(&mut query).await?;
     let wakeup = replay.wakeup_source().context("replay wakeup")?;
     assert!(wakeup.has_pending().await?);
@@ -631,7 +631,7 @@ async fn live_query_reset_wakes_recovery_and_replaces_with_an_empty_snapshot() -
     );
     assert!(handled.names().is_empty());
     assert!(reaction.handle(envelope(old)).await.is_err());
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -665,18 +665,18 @@ async fn persistent_reopen_keeps_identity_and_rejects_unidentified_output_withou
     };
     let identity = {
         let mut first = persistent(1)?;
-        first.initialize(&crate::hooks::initialize_ctx()).await?;
+        first.initialize(&crate::hooks::initialize()).await?;
         start(&mut first).await?;
         let output = emit(&mut first, 1, "Alice").await?;
         let identity = reader(&first)?.recovery_view(None).await?.identity;
         assert!(identity.incarnation().is_none());
         assert_eq!(QueryRecoveryIdentity::from_envelope(&output)?, identity);
-        first.stop(&crate::hooks::stop_ctx()).await?;
+        first.stop(&crate::hooks::stop()).await?;
         identity
     };
     {
         let mut reopened = persistent(2)?;
-        reopened.initialize(&crate::hooks::initialize_ctx()).await?;
+        reopened.initialize(&crate::hooks::initialize()).await?;
         start(&mut reopened).await?;
         let view = reader(&reopened)?.recovery_view(Some(0)).await?;
         assert_eq!(view.identity, identity);
@@ -685,7 +685,7 @@ async fn persistent_reopen_keeps_identity_and_rejects_unidentified_output_withou
             QueryRecoveryIdentity::from_envelope(&view.retained.context("retained output")?[0])?,
             identity
         );
-        reopened.stop(&crate::hooks::stop_ctx()).await?;
+        reopened.stop(&crate::hooks::stop()).await?;
     }
     let codec = drasi_plugin_sdk::wire::codec(&[QueryChangeCodec::schema()])?;
     let storage = provider(directory.path())?;
@@ -713,12 +713,12 @@ async fn persistent_reopen_keeps_identity_and_rejects_unidentified_output_withou
     };
     for generation in [3, 4] {
         let mut rejected = persistent(generation)?;
-        rejected.initialize(&crate::hooks::initialize_ctx()).await?;
+        rejected.initialize(&crate::hooks::initialize()).await?;
         assert!(
-            rejected.start(&crate::hooks::start_ctx()).await.is_err(),
+            rejected.start(&crate::hooks::start()).await.is_err(),
             "Strict adopted output without a producer identity"
         );
-        rejected.stop(&crate::hooks::stop_ctx()).await?;
+        rejected.stop(&crate::hooks::stop()).await?;
     }
     let owner = drasi_core::graph::Transaction::try_new(
         drasi_core::graph::IndexProvider::create_indexes(storage.as_ref(), GRAPH, &component_id()?)
@@ -752,7 +752,7 @@ async fn checkpointed_snapshot_handler_is_port_scoped_and_keeps_the_checkpointed
         progress.clone(),
         ConsumerRecoveryPolicy::Strict,
     )?;
-    replay.start(&crate::hooks::start_ctx()).await?;
+    replay.start(&crate::hooks::start()).await?;
     let snapshot = replay
         .on_wakeup()
         .await?
@@ -785,7 +785,7 @@ async fn checkpointed_snapshot_handler_is_port_scoped_and_keeps_the_checkpointed
         progress.load(&component_id()?).await?,
         Some(checkpoint(&reader, 1).await?)
     );
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -820,7 +820,7 @@ async fn seeded() -> Result<PluginComponentProxy> {
         Arc::new(InMemoryIndexProvider),
     )?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(Arc::new(Seeded))))?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
     Ok(query)
 }
 
@@ -839,7 +839,7 @@ async fn failed_consumer_snapshot_does_not_seed_checkpoint_and_replay_handoff_is
         progress.clone(),
         ConsumerRecoveryPolicy::Strict,
     )?;
-    replay.start(&crate::hooks::start_ctx()).await?;
+    replay.start(&crate::hooks::start()).await?;
     let snapshot = replay
         .on_wakeup()
         .await?
@@ -848,8 +848,8 @@ async fn failed_consumer_snapshot_does_not_seed_checkpoint_and_replay_handoff_is
         .envelope;
     assert!(reaction.handle(envelope(snapshot)).await.is_err());
     assert_eq!(progress.load(&component_id()?).await?, None);
-    replay.stop(&crate::hooks::stop_ctx()).await?;
-    replay.start(&crate::hooks::start_ctx()).await?;
+    replay.stop(&crate::hooks::stop()).await?;
+    replay.start(&crate::hooks::start()).await?;
     let snapshot = replay
         .on_wakeup()
         .await?
@@ -875,7 +875,7 @@ async fn failed_consumer_snapshot_does_not_seed_checkpoint_and_replay_handoff_is
     );
     assert_eq!(handled.replacements.load(Ordering::Acquire), 1);
     assert_eq!(handled.names(), ["Alicia"]);
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -895,7 +895,7 @@ async fn retained_history_gap_policies_are_explicit_and_do_not_persist_staged_pr
             .commit_handled(&component_id()?, handled.clone())
             .await?;
         let mut replay = replay(reader.clone(), progress.clone(), policy)?;
-        replay.start(&crate::hooks::start_ctx()).await?;
+        replay.start(&crate::hooks::start()).await?;
         let output = replay.on_wakeup().await;
         match policy {
             ConsumerRecoveryPolicy::Strict => assert!(output.is_err()),
@@ -914,7 +914,7 @@ async fn retained_history_gap_policies_are_explicit_and_do_not_persist_staged_pr
             "reading never persists staged progress"
         );
     }
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 

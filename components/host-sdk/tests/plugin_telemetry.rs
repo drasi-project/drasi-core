@@ -37,8 +37,8 @@ async fn real_library_spans_preserve_context_and_share_host_processing() -> anyh
     )?;
     let bound = binding(&graph, "plugin-spans", 1, logging.clone())?;
     let mut component = create(&plugin, &bound, 5)?;
-    component.initialize(&hooks::initialize_ctx()).await?;
-    component.start(&hooks::start_ctx()).await?;
+    component.initialize(&hooks::initialize()).await?;
+    component.start(&hooks::start()).await?;
     let dispatch = tracing::Dispatch::new(
         tracing_subscriber::registry()
             .with(tracing_opentelemetry::layer().with_tracer(provider.tracer("host-test"))),
@@ -116,8 +116,8 @@ async fn real_library_spans_preserve_context_and_share_host_processing() -> anyh
         metrics.histogram("drasi.plugin.test-telemetry.decode.duration", &[]),
         vec![0.25, 0.25]
     );
-    component.stop(&hooks::stop_ctx()).await?;
-    component.dispose(&hooks::dispose_ctx()).await?;
+    component.stop(&hooks::stop()).await?;
+    component.dispose(&hooks::dispose()).await?;
     drop(component);
     clear()?;
     drop(graph);
@@ -203,8 +203,8 @@ async fn real_library_span_overflow_never_drops_metrics_logs_or_propagated_conte
     )?;
     let bound = binding(&graph, "saturation", 1, logging.clone())?;
     let mut component = create(&plugin, &bound, 5)?;
-    component.initialize(&hooks::initialize_ctx()).await?;
-    component.start(&hooks::start_ctx()).await?;
+    component.initialize(&hooks::initialize()).await?;
+    component.start(&hooks::start()).await?;
     for _ in 0..8 {
         run(&mut component, Default::default()).await?;
     }
@@ -243,8 +243,8 @@ async fn real_library_span_overflow_never_drops_metrics_logs_or_propagated_conte
             .count(),
         8
     );
-    component.stop(&hooks::stop_ctx()).await?;
-    component.dispose(&hooks::dispose_ctx()).await?;
+    component.stop(&hooks::stop()).await?;
+    component.dispose(&hooks::dispose()).await?;
     drop(component);
     assert!(matches!(
         collector.shutdown(Duration::from_millis(10)).await,

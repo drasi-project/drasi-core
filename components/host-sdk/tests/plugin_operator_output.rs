@@ -144,8 +144,8 @@ async fn loaded_log_reaction_default_output_reaches_the_host_logger() -> Result<
         &plugin,
         json!({"outputs": {"items": {"component": SOURCE_ID, "port": "out"}}}),
     )?;
-    reaction.initialize(&hooks::initialize_ctx()).await?;
-    reaction.start(&hooks::start_ctx()).await?;
+    reaction.initialize(&hooks::initialize()).await?;
+    reaction.start(&hooks::start()).await?;
     reaction.handle(input(1)?).await?;
     let lines = records("drasi.log");
     assert_eq!(lines.len(), 1, "{lines:?}");
@@ -154,7 +154,7 @@ async fn loaded_log_reaction_default_output_reaches_the_host_logger() -> Result<
         lines[0].1.contains("visible-change") && lines[0].1.contains("Alice"),
         "{lines:?}"
     );
-    reaction.stop(&hooks::stop_ctx()).await?;
+    reaction.stop(&hooks::stop()).await?;
     Ok(())
 }
 
@@ -162,8 +162,8 @@ async fn loaded_log_reaction_default_output_reaches_the_host_logger() -> Result<
 async fn loaded_profiler_reports_reach_the_host_logger() -> Result<()> {
     let plugin = library("drasi-reaction-profiler")?;
     let mut reaction = create(&plugin, json!({"reportIntervalMs": 1000}))?;
-    reaction.initialize(&hooks::initialize_ctx()).await?;
-    reaction.start(&hooks::start_ctx()).await?;
+    reaction.initialize(&hooks::initialize()).await?;
+    reaction.start(&hooks::start()).await?;
     let report = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             if let Some(report) = records("drasi.profiler").into_iter().next() {
@@ -176,6 +176,6 @@ async fn loaded_profiler_reports_reach_the_host_logger() -> Result<()> {
     .context("no profiler report reached the host logger")?;
     assert_eq!(report.0, log::Level::Info);
     assert!(report.1.contains(REACTION_ID), "{report:?}");
-    reaction.stop(&hooks::stop_ctx()).await?;
+    reaction.stop(&hooks::stop()).await?;
     Ok(())
 }

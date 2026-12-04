@@ -169,8 +169,8 @@ async fn counts_and_idle_work(instance: &str, profile: TelemetryProfile) -> Resu
         Arc::new(InMemoryIndexProvider),
         true,
     )?;
-    query.initialize(&hooks::initialize_ctx()).await?;
-    query.start(&hooks::start_ctx()).await?;
+    query.initialize(&hooks::initialize()).await?;
+    query.start(&hooks::start()).await?;
     assert!(query.on_wakeup().await?.is_empty());
     assert_eq!(metrics.count("drasi.query.events_processed", &[]), 0);
     assert!(metrics
@@ -234,8 +234,8 @@ async fn counts_and_idle_work(instance: &str, profile: TelemetryProfile) -> Resu
         metrics.histogram("drasi.query.engine.duration", &[]).len(),
         2 * usize::from(enabled)
     );
-    query.stop(&hooks::stop_ctx()).await?;
-    query.dispose(&hooks::dispose_ctx()).await?;
+    query.stop(&hooks::stop()).await?;
+    query.dispose(&hooks::dispose()).await?;
     if !enabled {
         assert!(metrics.is_empty());
     }
@@ -284,8 +284,8 @@ async fn standalone_volatile_evaluation_does_not_invent_storage_commit() -> Resu
         Arc::new(InMemoryIndexProvider),
         true,
     )?;
-    query.initialize(&hooks::initialize_ctx()).await?;
-    query.start(&hooks::start_ctx()).await?;
+    query.initialize(&hooks::initialize()).await?;
+    query.start(&hooks::start()).await?;
     let output = execution
         .scope(query.transform(input(1, &["Item"], 1)?))
         .await?;
@@ -299,8 +299,8 @@ async fn standalone_volatile_evaluation_does_not_invent_storage_commit() -> Resu
         .histogram("drasi.query.commit.duration", &[])
         .is_empty());
     query.delivery_completed(&output).await?;
-    query.stop(&hooks::stop_ctx()).await?;
-    query.dispose(&hooks::dispose_ctx()).await?;
+    query.stop(&hooks::stop()).await?;
+    query.dispose(&hooks::dispose()).await?;
     Ok(())
 }
 
@@ -341,8 +341,8 @@ async fn bootstrap_metrics(instance: &str) -> Result<()> {
     query.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(
         bootstrap.clone(),
     )))?;
-    query.initialize(&hooks::initialize_ctx()).await?;
-    execution.scope(query.start(&hooks::start_ctx())).await?;
+    query.initialize(&hooks::initialize()).await?;
+    execution.scope(query.start(&hooks::start())).await?;
     assert_eq!(
         metrics.count("drasi.query.events_processed", &[("phase", "bootstrap")]),
         3
@@ -358,8 +358,8 @@ async fn bootstrap_metrics(instance: &str) -> Result<()> {
         3
     );
     assert_eq!(metrics.count("drasi.query.results_emitted", &[]), 0);
-    query.stop(&hooks::stop_ctx()).await?;
-    execution.scope(query.start(&hooks::start_ctx())).await?;
+    query.stop(&hooks::stop()).await?;
+    execution.scope(query.start(&hooks::start())).await?;
     assert_eq!(
         bootstrap.0.load(std::sync::atomic::Ordering::SeqCst),
         1,
@@ -379,8 +379,8 @@ async fn bootstrap_metrics(instance: &str) -> Result<()> {
     );
     assert_eq!(metrics.count("drasi.query.results_emitted", &[]), 1);
     query.delivery_completed(&output).await?;
-    query.stop(&hooks::stop_ctx()).await?;
-    query.dispose(&hooks::dispose_ctx()).await?;
+    query.stop(&hooks::stop()).await?;
+    query.dispose(&hooks::dispose()).await?;
     Ok(())
 }
 
@@ -411,8 +411,8 @@ async fn real_scheduled_work(instance: &str) -> Result<()> {
         &plugin, &execution, instance, Arc::new(InMemoryIndexProvider), true,
         "MATCH (n:Item) WHERE drasi.trueFor(n.ready, duration({seconds: 1})) RETURN n.value AS value",
     )?;
-    query.initialize(&hooks::initialize_ctx()).await?;
-    query.start(&hooks::start_ctx()).await?;
+    query.initialize(&hooks::initialize()).await?;
+    query.start(&hooks::start()).await?;
     assert!(query.on_wakeup().await?.is_empty());
     let change = SourceChange::Insert {
         element: Element::Node {
@@ -458,8 +458,8 @@ async fn real_scheduled_work(instance: &str) -> Result<()> {
         metrics.histogram("drasi.query.commit.duration", &[]).len(),
         commits
     );
-    query.stop(&hooks::stop_ctx()).await?;
-    query.dispose(&hooks::dispose_ctx()).await?;
+    query.stop(&hooks::stop()).await?;
+    query.dispose(&hooks::dispose()).await?;
     Ok(())
 }
 
@@ -499,14 +499,14 @@ async fn replay_does_not_evaluate(instance: &str) -> Result<()> {
     let graph = graph(&metrics, instance, TelemetryProfile::Debug)?;
     let execution = binding(&graph, instance)?;
     let mut query = create(&plugin, &execution, instance, provider, false)?;
-    query.initialize(&hooks::initialize_ctx()).await?;
-    query.start(&hooks::start_ctx()).await?;
+    query.initialize(&hooks::initialize()).await?;
+    query.start(&hooks::start()).await?;
     let original = execution
         .scope(query.transform(input(1, &["Item"], 1)?))
         .await?;
     assert_eq!(original.len(), 1);
-    query.stop(&hooks::stop_ctx()).await?;
-    query.start(&hooks::start_ctx()).await?;
+    query.stop(&hooks::stop()).await?;
+    query.start(&hooks::start()).await?;
     let evaluations = metrics.histogram("drasi.query.engine.duration", &[]).len();
     let inputs = metrics.count("drasi.query.events_processed", &[]);
     let results = metrics.count("drasi.query.results_emitted", &[]);
@@ -526,8 +526,8 @@ async fn replay_does_not_evaluate(instance: &str) -> Result<()> {
     assert_eq!(metrics.count("drasi.query.results_emitted", &[]), results);
     assert_eq!(inputs, 1);
     assert_eq!(results, 1);
-    query.stop(&hooks::stop_ctx()).await?;
-    query.dispose(&hooks::dispose_ctx()).await?;
+    query.stop(&hooks::stop()).await?;
+    query.dispose(&hooks::dispose()).await?;
     Ok(())
 }
 
@@ -579,8 +579,8 @@ async fn non_atomic_evaluation_and_publication_keep_one_input_and_result_count()
         ComponentId::try_new(QUERY_ID)?,
         serde_json::json!({"query": "MATCH (n:Item) RETURN n.value AS value", "publication": "nonAtomic"}),
         drasi_plugin_sdk::wire::Scope { instance_id: "non-atomic".into(), graph_id: "query-observations".into(), generation: 1 }, &drasi_host_sdk::plugins::PluginProcessingResource::new(provider).with_publication(QueryPublicationMode::NonAtomic), None))?;
-    query.initialize(&hooks::initialize_ctx()).await?;
-    query.start(&hooks::start_ctx()).await?;
+    query.initialize(&hooks::initialize()).await?;
+    query.start(&hooks::start()).await?;
     let original = input(1, &["Item"], 2)?;
     let output = execution.scope(query.transform(original.clone())).await?;
     assert_eq!(output.len(), 1);
@@ -607,8 +607,8 @@ async fn non_atomic_evaluation_and_publication_keep_one_input_and_result_count()
         metrics.histogram("drasi.query.commit.duration", &[]).len(),
         commits
     );
-    query.stop(&hooks::stop_ctx()).await?;
-    query.dispose(&hooks::dispose_ctx()).await?;
+    query.stop(&hooks::stop()).await?;
+    query.dispose(&hooks::dispose()).await?;
     Ok(())
 }
 
@@ -842,10 +842,10 @@ mod traces {
             query.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(Arc::new(
                 Bootstrap(std::sync::atomic::AtomicUsize::new(0)),
             ))))?;
-            query.initialize(&hooks::initialize_ctx()).await?;
-            execution.scope(query.start(&hooks::start_ctx())).await?;
-            query.stop(&hooks::stop_ctx()).await?;
-            query.dispose(&hooks::dispose_ctx()).await?;
+            query.initialize(&hooks::initialize()).await?;
+            execution.scope(query.start(&hooks::start())).await?;
+            query.stop(&hooks::stop()).await?;
+            query.dispose(&hooks::dispose()).await?;
             Ok::<_, anyhow::Error>(())
         }.with_subscriber(subscriber).await?;
         provider.force_flush()?;
@@ -1133,8 +1133,8 @@ mod traces {
                 Arc::new(InMemoryIndexProvider),
                 true,
             )?;
-            query.initialize(&hooks::initialize_ctx()).await?;
-            query.start(&hooks::start_ctx()).await?;
+            query.initialize(&hooks::initialize()).await?;
+            query.start(&hooks::start()).await?;
             let parent = TraceContext::new([1; 16], [2; 8], u8::from(sampled), None)?;
             let input = input(1, &["Item"], 1)?
                 .with_execution_context(ExecutionContext::new(parent.clone()));
@@ -1180,8 +1180,8 @@ mod traces {
                 "Debug tracing must not enable Persistence-only commit metrics"
             );
             query.delivery_completed(&output).await?;
-            query.stop(&hooks::stop_ctx()).await?;
-            query.dispose(&hooks::dispose_ctx()).await?;
+            query.stop(&hooks::stop()).await?;
+            query.dispose(&hooks::dispose()).await?;
             drop(query);
             drop(graph);
             Ok::<_, anyhow::Error>(())

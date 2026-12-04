@@ -132,18 +132,18 @@ pub async fn metrics_contract() -> Result<()> {
     let graph = graph("plugin-metrics", &metrics, logging.clone(), None, false)?;
     let old = binding(&graph, "plugin-metrics", 1, logging.clone())?;
     let mut a = create(&plugin, &old, 100)?;
-    a.initialize(&hooks::initialize_ctx()).await?;
-    a.start(&hooks::start_ctx()).await?;
+    a.initialize(&hooks::initialize()).await?;
+    a.start(&hooks::start()).await?;
     run(&mut a, Default::default()).await?;
     assert_eq!(
         metrics.count("drasi.plugin.test-telemetry.frames_received", &[]),
         100
     );
-    a.stop(&hooks::stop_ctx()).await?;
+    a.stop(&hooks::stop()).await?;
     let new = binding(&graph, "plugin-metrics", 2, logging.clone())?;
     let mut b = create(&plugin, &new, 10)?;
-    b.initialize(&hooks::initialize_ctx()).await?;
-    b.start(&hooks::start_ctx()).await?;
+    b.initialize(&hooks::initialize()).await?;
+    b.start(&hooks::start()).await?;
     run(&mut b, Default::default()).await?;
     update("plugin-metrics", 2, true, 10)?;
     update("plugin-metrics", 2, true, 8)?;
@@ -193,9 +193,9 @@ pub async fn metrics_contract() -> Result<()> {
     assert!(logging.registry().log_count_by_key(&key).await >= 7);
     let values = observations()?;
     assert_eq!(values.as_array().context("observations")?.len(), 2);
-    b.stop(&hooks::stop_ctx()).await?;
-    a.dispose(&hooks::dispose_ctx()).await?;
-    b.dispose(&hooks::dispose_ctx()).await?;
+    b.stop(&hooks::stop()).await?;
+    a.dispose(&hooks::dispose()).await?;
+    b.dispose(&hooks::dispose()).await?;
     drop(a);
     drop(b);
     assert_eq!(
@@ -212,15 +212,15 @@ pub async fn metrics_contract() -> Result<()> {
     clear()?;
     let renewed = binding(&graph, "plugin-metrics", 2, logging.clone())?;
     let mut restarted = create(&plugin, &renewed, 3)?;
-    restarted.initialize(&hooks::initialize_ctx()).await?;
-    restarted.start(&hooks::start_ctx()).await?;
+    restarted.initialize(&hooks::initialize()).await?;
+    restarted.start(&hooks::start()).await?;
     run(&mut restarted, Default::default()).await?;
     assert_eq!(
         metrics.count("drasi.plugin.test-telemetry.frames_received", &[]),
         223
     );
-    restarted.stop(&hooks::stop_ctx()).await?;
-    restarted.dispose(&hooks::dispose_ctx()).await?;
+    restarted.stop(&hooks::stop()).await?;
+    restarted.dispose(&hooks::dispose()).await?;
     drop(restarted);
     clear()?;
     drop(graph);

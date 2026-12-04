@@ -62,7 +62,7 @@ async fn semantics() -> Result<()> {
                     },
                     provider,
                 )?;
-                query.initialize(&crate::hooks::initialize_ctx()).await?;
+                query.initialize(&crate::hooks::initialize()).await?;
                 let reader = query
                     .output_readers()
                     .ports()

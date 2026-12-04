@@ -236,13 +236,13 @@ async fn batch_and_cancellation(plugin: &PluginLibrary) -> Result<()> {
             json!({"trace": true}),
         )
     })?;
-    reaction.initialize(&hooks::initialize_ctx()).await?;
-    reaction.start(&hooks::start_ctx()).await?;
+    reaction.initialize(&hooks::initialize()).await?;
+    reaction.start(&hooks::start()).await?;
     scope
         .scope(reaction.handle_batch(vec![input(52), input(53)]))
         .await?;
-    reaction.stop(&hooks::stop_ctx()).await?;
-    reaction.dispose(&hooks::dispose_ctx()).await?;
+    reaction.stop(&hooks::stop()).await?;
+    reaction.dispose(&hooks::dispose()).await?;
 
     let mut middle = scope.in_scope(|| {
         factory(plugin, "transformer").create_component(
@@ -250,8 +250,8 @@ async fn batch_and_cancellation(plugin: &PluginLibrary) -> Result<()> {
             json!({"trace": true, "block": true}),
         )
     })?;
-    middle.initialize(&hooks::initialize_ctx()).await?;
-    middle.start(&hooks::start_ctx()).await?;
+    middle.initialize(&hooks::initialize()).await?;
+    middle.start(&hooks::start()).await?;
     let result = tokio::time::timeout(
         Duration::from_millis(100),
         scope.scope(middle.transform(input(54))),
@@ -261,8 +261,8 @@ async fn batch_and_cancellation(plugin: &PluginLibrary) -> Result<()> {
         result.is_err(),
         "pending callback should be cancelled by its owner"
     );
-    middle.stop(&hooks::stop_ctx()).await?;
-    middle.dispose(&hooks::dispose_ctx()).await?;
+    middle.stop(&hooks::stop()).await?;
+    middle.dispose(&hooks::dispose()).await?;
     assert!(ExecutionContext::current().is_empty());
     let observed = observations()?;
     assert!(

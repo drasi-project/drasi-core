@@ -98,8 +98,8 @@ async fn joins_rows() -> Result<()> {
                 scope(1),
                 Arc::new(InMemoryIndexProvider),
             )?;
-        query.initialize(&crate::hooks::initialize_ctx()).await?;
-        query.start(&crate::hooks::start_ctx()).await?;
+        query.initialize(&crate::hooks::initialize()).await?;
+        query.start(&crate::hooks::start()).await?;
         for (index, (change, expected)) in [
             (
                 SourceChange::Insert {
@@ -179,7 +179,7 @@ async fn joins_rows() -> Result<()> {
             query.delivery_completed(&actual).await?;
             assert_eq!(component_rows(&query).await?, expected);
         }
-        query.stop(&crate::hooks::stop_ctx()).await?;
+        query.stop(&crate::hooks::stop()).await?;
     }
     Ok(())
 }
@@ -443,16 +443,16 @@ async fn synthetic_join_file_provider_uses_the_same_core_builder() -> Result<()>
             scope(1),
             Arc::new(InMemoryIndexProvider),
         )?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(sqlite_snapshot(
         &database, 1,
     )?)))?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.start(&crate::hooks::start()).await?;
     assert_eq!(
         component_rows(&query).await?,
         expected(&[(10, 100, "Ada"), (20, 200, "Bea")])
     );
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -469,17 +469,17 @@ async fn synthetic_join_changed_settings_auto_reset_rebuilds_from_file() -> Resu
         scope(1),
         provider(&indexes)?,
     )?;
-    original.initialize(&crate::hooks::initialize_ctx()).await?;
+    original.initialize(&crate::hooks::initialize()).await?;
     original.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(sqlite_snapshot(
         &database, 1,
     )?)))?;
-    original.start(&crate::hooks::start_ctx()).await?;
+    original.start(&crate::hooks::start()).await?;
     let saved = reader(&original)?.snapshot().await?;
     assert_eq!(
         rows(&saved)?,
         expected(&[(10, 100, "Ada"), (20, 200, "Bea")])
     );
-    original.stop(&crate::hooks::stop_ctx()).await?;
+    original.stop(&crate::hooks::stop()).await?;
     drop(original);
 
     let mut changed = join_settings();
@@ -493,11 +493,11 @@ async fn synthetic_join_changed_settings_auto_reset_rebuilds_from_file() -> Resu
         scope(2),
         provider(&indexes)?,
     )?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(sqlite_snapshot(
         &database, 2,
     )?)))?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.start(&crate::hooks::start()).await?;
     let snapshot = reader(&query)?.snapshot().await?;
     assert!(rows(&snapshot)?.is_empty());
     assert_ne!(snapshot.cursor().producer(), saved.cursor().producer());
@@ -519,7 +519,7 @@ async fn synthetic_join_changed_settings_auto_reset_rebuilds_from_file() -> Resu
     assert_eq!(output.len(), 1);
     query.delivery_completed(&output).await?;
     assert_eq!(component_rows(&query).await?, expected(&[(30, 1, "Ada")]));
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
 
@@ -583,8 +583,8 @@ async fn synthetic_join_empty_and_omitted_settings_share_retained_identity() -> 
         scope(1),
         provider(directory.path())?,
     )?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
+    query.start(&crate::hooks::start()).await?;
     let output = query
         .transform(input(
             SourceChange::Insert {
@@ -597,7 +597,7 @@ async fn synthetic_join_empty_and_omitted_settings_share_retained_identity() -> 
     let producer = GraphProducerProgress::from_envelope(&output[0].envelope)?
         .context("missing output producer")?;
     query.delivery_completed(&output).await?;
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     drop(query);
 
     configuration["joins"] = json!([]);
@@ -607,8 +607,8 @@ async fn synthetic_join_empty_and_omitted_settings_share_retained_identity() -> 
         scope(2),
         provider(directory.path())?,
     )?;
-    query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.start(&crate::hooks::start_ctx()).await?;
+    query.initialize(&crate::hooks::initialize()).await?;
+    query.start(&crate::hooks::start()).await?;
     assert!(query.continue_transform().await?.is_empty());
     let output = query
         .transform(input(
@@ -633,6 +633,6 @@ async fn synthetic_join_empty_and_omitted_settings_share_retained_identity() -> 
         other => anyhow::bail!("unexpected reopened result: {other:?}"),
     }
     query.delivery_completed(&output).await?;
-    query.stop(&crate::hooks::stop_ctx()).await?;
+    query.stop(&crate::hooks::stop()).await?;
     Ok(())
 }
