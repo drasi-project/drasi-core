@@ -1,14 +1,14 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Row outputs: one envelope per change, each carrying a [`ChangePosition`].
+//! Changes outputs: one envelope per change, each carrying a [`ChangePosition`].
 //!
 //! A transaction is buffered until its commit while it fits within
-//! `maxTransactionChanges` and `maxTransactionBytes`, so each row knows the
-//! transaction's change count and the last row confirms the commit. A larger
-//! transaction is streamed instead: its rows are emitted as they decode with
+//! `maxTransactionChanges` and `maxTransactionBytes`, so each change knows the
+//! transaction's change count and the last change confirms the commit. A larger
+//! transaction is streamed instead: its changes are emitted as they decode with
 //! an unknown count, and the commit emits a progress record that completes
-//! it. Row outputs promise no transaction atomicity, so no size stops them.
+//! it. Changes outputs promise no transaction atomicity, so no size stops them.
 //! Progress records (no row) also mark commits without selected rows and
 //! quiet WAL ranges, so committed cursors follow the WAL.
 
@@ -49,7 +49,7 @@ impl drasi_plugin_sdk::contracts::InputPositionComparator for ChangePositionComp
     }
 }
 
-/// The row source's ordering rule, which every subscriber receives when its
+/// The changes source's ordering rule, which every subscriber receives when its
 /// edge is installed.
 pub(crate) fn position_policy(
     source: &drasi_plugin_sdk::contracts::ComponentId,
@@ -543,7 +543,7 @@ impl ChangeEmission {
     ) -> Result<OutputEnvelope> {
         position.validate()?;
         if let Some(live) = &self.live {
-            live.row(&position);
+            live.change(&position);
         }
         if self.bound.is_some() {
             self.last = Some(position.clone());

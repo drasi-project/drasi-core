@@ -163,7 +163,7 @@ pub fn definition(mode: Mode) -> Schema {
                 PERSISTENT,
                 ValueType::Boolean,
                 false,
-                "Committed rows survive a process restart: the progress binding must be durable, which the graph checks when wiring.",
+                "Committed changes survive a process restart: the progress binding must be durable, which the graph checks when wiring.",
             )
             .default(false),
         );

@@ -661,7 +661,7 @@ impl<K: PostgresKind> PluginComponent for PostgresSource<K> {
     fn configuration(&self) -> Result<serde_json::Value> {
         self.source_config().to_value()
     }
-    /// Returns the row mode's ordering rule; whole transactions declare none.
+    /// Returns the changes kind's ordering rule; whole transactions declare none.
     fn input_position_policy(
         &self,
     ) -> Option<Arc<drasi_plugin_sdk::contracts::InputPositionPolicy>> {

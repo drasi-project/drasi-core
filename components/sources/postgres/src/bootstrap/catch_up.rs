@@ -129,9 +129,9 @@ impl After {
     /// Whether the live source emitted anything after this position.
     fn behind(&self, emitted: &Emitted) -> Result<bool> {
         Ok(match self {
-            Self::Changes(position) => match &emitted.row {
-                Some(row) => {
-                    compare_change_positions(row, position)? == std::cmp::Ordering::Greater
+            Self::Changes(position) => match &emitted.change {
+                Some(change) => {
+                    compare_change_positions(change, position)? == std::cmp::Ordering::Greater
                 }
                 None => false,
             },
@@ -237,14 +237,14 @@ impl PostgresCatchUp {
                     .unwrap_or(0),
             );
         Ok(if self.rows {
-            change_position(&progress, &self.source)?.map(|row| Emitted {
-                lsn: row.commit_lsn,
-                sequence: row.sequence.max(floor),
-                row: Some(row),
+            change_position(&progress, &self.source)?.map(|change| Emitted {
+                lsn: change.commit_lsn,
+                sequence: change.sequence.max(floor),
+                change: Some(change),
             })
         } else {
             read_position(&progress, &self.source)?.map(|position| Emitted {
-                row: None,
+                change: None,
                 lsn: position.commit_lsn,
                 sequence: position.commit_lsn,
             })
@@ -350,9 +350,9 @@ impl PostgresCatchUp {
         let output = match after {
             After::Changes(position) => {
                 let bound = emitted
-                    .row
+                    .change
                     .clone()
-                    .context("the live PostgreSQL source recorded no row position")?;
+                    .context("the live PostgreSQL source recorded no change position")?;
                 Output::Changes(
                     ChangeEmission::new(
                         self.stream.clone(),

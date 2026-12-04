@@ -20,8 +20,8 @@ use std::sync::Mutex;
 /// number it used.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Emitted {
-    /// The furthest row position (row outputs only).
-    pub row: Option<ChangePosition>,
+    /// The furthest change position (changes output only).
+    pub change: Option<ChangePosition>,
     /// The furthest commit LSN covered (both outputs).
     pub lsn: u64,
     /// The last change number used. Every later emission is numbered above.
@@ -37,10 +37,14 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
-    /// A started worker: it emits after `row` (or `lsn`) and numbers above
+    /// A started worker: it emits after `change` (or `lsn`) and numbers above
     /// `sequence`.
-    pub(crate) fn start(&self, row: Option<ChangePosition>, lsn: u64, sequence: u64) {
-        *self.lock() = Some(Emitted { row, lsn, sequence });
+    pub(crate) fn start(&self, change: Option<ChangePosition>, lsn: u64, sequence: u64) {
+        *self.lock() = Some(Emitted {
+            change,
+            lsn,
+            sequence,
+        });
     }
 
     /// The worker stopped; nothing is emitted until it starts again.
@@ -52,17 +56,17 @@ impl Shared {
         self.lock().clone()
     }
 
-    /// A row output emitted `position`.
-    pub(crate) fn row(&self, position: &ChangePosition) {
+    /// A changes output emitted `position`.
+    pub(crate) fn change(&self, position: &ChangePosition) {
         if let Some(emitted) = self.lock().as_mut() {
             emitted.sequence = emitted.sequence.max(position.sequence);
-            let further = emitted.row.as_ref().is_none_or(|row| {
-                compare_change_positions(position, row)
+            let further = emitted.change.as_ref().is_none_or(|change| {
+                compare_change_positions(position, change)
                     .map_or(true, |order| order == std::cmp::Ordering::Greater)
             });
             if further {
                 emitted.lsn = emitted.lsn.max(position.commit_lsn);
-                emitted.row = Some(position.clone());
+                emitted.change = Some(position.clone());
             }
         }
     }
@@ -85,7 +89,7 @@ impl Shared {
 mod tests {
     use super::*;
 
-    fn row(commit: u64, offset: Option<usize>, count: usize, sequence: u64) -> ChangePosition {
+    fn position(commit: u64, offset: Option<usize>, count: usize, sequence: u64) -> ChangePosition {
         ChangePosition {
             version: 1,
             binding: [3; 32],
@@ -101,15 +105,15 @@ mod tests {
     #[test]
     fn the_furthest_emission_survives_a_rewind_and_numbers_only_rise() {
         let shared = Shared::default();
-        shared.row(&row(10, Some(0), 1, 5));
+        shared.change(&position(10, Some(0), 1, 5));
         assert_eq!(shared.emitted(), None, "a stopped source records nothing");
         shared.start(None, 0, 4);
-        shared.row(&row(10, Some(0), 2, 5));
-        shared.row(&row(10, Some(1), 2, 6));
+        shared.change(&position(10, Some(0), 2, 5));
+        shared.change(&position(10, Some(1), 2, 6));
         // A rewound stream sends an older position with a higher number.
-        shared.row(&row(10, Some(0), 2, 7));
+        shared.change(&position(10, Some(0), 2, 7));
         let emitted = shared.emitted().expect("running");
-        assert_eq!(emitted.row, Some(row(10, Some(1), 2, 6)));
+        assert_eq!(emitted.change, Some(position(10, Some(1), 2, 6)));
         assert_eq!((emitted.lsn, emitted.sequence), (10, 7));
         shared.stop();
         assert_eq!(shared.emitted(), None);
@@ -119,7 +123,7 @@ mod tests {
         assert_eq!(
             shared.emitted(),
             Some(Emitted {
-                row: None,
+                change: None,
                 lsn: 30,
                 sequence: 30
             })
