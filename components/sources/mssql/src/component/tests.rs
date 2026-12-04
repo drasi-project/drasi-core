@@ -14,7 +14,6 @@ use drasi_plugin_sdk::contracts::{
     FailureKind, SourceProgressKey, SourceProgressProvider, SourceProgressSnapshot,
     SourceProgressUpdates,
 };
-use drasi_plugin_sdk::lifecycle::CancellationToken;
 use drasi_plugin_sdk::lifecycle::StopMode;
 use drasi_plugin_sdk::lifecycle::{DisposeReason, OperationScope, StateIntent};
 use drasi_plugin_sdk::types::interface::SourceCheckpoint;
@@ -122,13 +121,7 @@ fn fixture() -> Fixture {
 }
 
 fn scope(deadline: Option<Duration>) -> OperationScope {
-    OperationScope::new(
-        "test",
-        "component",
-        1,
-        deadline.map(|d| Instant::now() + d),
-        CancellationToken::new(),
-    )
+    drasi_plugin_sdk::testing::contexts::scope_with_deadline("test", deadline)
 }
 fn start_ctx() -> StartContext {
     StartContext::new(scope(Some(STEP)), None)

@@ -282,13 +282,18 @@ pub mod contexts {
     /// Returns a fresh operation scope named after `operation`, with a
     /// [`STEP_TIMEOUT`] deadline.
     pub fn scope(operation: &str) -> OperationScope {
+        scope_with_deadline(operation, Some(STEP_TIMEOUT))
+    }
+    /// Returns a fresh operation scope named after `operation` whose deadline
+    /// is `deadline` from now, or none.
+    pub fn scope_with_deadline(operation: &str, deadline: Option<Duration>) -> OperationScope {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         OperationScope::new(
             format!("{operation}-{id}"),
             "conformance",
             1,
-            Some(tokio::time::Instant::now() + STEP_TIMEOUT),
+            deadline.map(|deadline| tokio::time::Instant::now() + deadline),
             CancellationToken::new(),
         )
     }

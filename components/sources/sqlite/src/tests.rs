@@ -3,16 +3,16 @@
 
 use super::*;
 use drasi_plugin_sdk::contracts::{
-    component::lifecycle::{CancellationToken, OperationScope, StopMode},
-    ComponentId, FailureKind, PortDirection, StreamId,
+    component::lifecycle::StopMode, ComponentId, FailureKind, PortDirection, StreamId,
 };
 use drasi_plugin_sdk::contracts::{ComponentRole, ImplementationIdentity};
+use drasi_plugin_sdk::testing::contexts;
 use drasi_plugin_sdk::testing::network::free_port;
 use drasi_plugin_sdk::{
     __host::ExportedPlugin,
     lifecycle::{
-        DisposeContext, DisposeReason, InitializeContext, PauseContext, ResumeContext,
-        StartContext, StateIntent, StopContext, UpdateBoundary,
+        DisposeContext, DisposeReason, InitializeContext, PauseContext, ResumeContext, StateIntent,
+        StopContext, UpdateBoundary,
     },
     testing::{create_source, Offer, SourceConformance, SourceProbe},
     PluginComponent, PluginSource,
@@ -44,22 +44,8 @@ fn database(path: &Path) {
         .expect("test database");
 }
 
-fn scope(name: &str, deadline: Option<Duration>) -> OperationScope {
-    OperationScope::new(
-        name,
-        "sqlite-test",
-        1,
-        deadline.map(|deadline| tokio::time::Instant::now() + deadline),
-        CancellationToken::new(),
-    )
-}
-
 fn stop_ctx(mode: StopMode, deadline: Duration) -> StopContext {
-    StopContext::new(scope("stop", Some(deadline)), mode)
-}
-
-fn start_ctx() -> StartContext {
-    StartContext::new(scope("start", Some(Duration::from_secs(10))), None)
+    StopContext::new(contexts::scope_with_deadline("stop", Some(deadline)), mode)
 }
 
 fn rest_config(path: &Path, port: u16) -> Value {
@@ -260,7 +246,7 @@ async fn stop_with_full_output_and_accepted_write() {
     config["outputCapacity"] = json!(1);
     config["shutdownTimeoutMs"] = json!(30_000);
     let mut source = create(Mode::Changes, config);
-    step("start", source.start(&mut start_ctx()))
+    step("start", source.start(&mut contexts::start()))
         .await
         .expect("start");
     let url = format!("http://127.0.0.1:{port}/api/tables/items");
@@ -352,7 +338,7 @@ async fn drain_timeout_keeps_ownership_and_abort_rolls_back() {
         config,
     )
     .expect("source");
-    step("start", source.start(&mut start_ctx()))
+    step("start", source.start(&mut contexts::start()))
         .await
         .expect("start");
     let handle = source.handle();
@@ -401,7 +387,7 @@ async fn pause_gates_rest_and_handle_writes() {
     database(&path);
     let port = free_port();
     let mut source = create(Mode::Changes, rest_config(&path, port));
-    step("start", source.start(&mut start_ctx()))
+    step("start", source.start(&mut contexts::start()))
         .await
         .expect("start");
     let url = format!("http://127.0.0.1:{port}");
@@ -419,7 +405,7 @@ async fn pause_gates_rest_and_handle_writes() {
     assert!(step("next", source.next()).await.expect("next").is_some());
     step(
         "pause",
-        source.pause(&PauseContext::new(scope(
+        source.pause(&PauseContext::new(contexts::scope_with_deadline(
             "pause",
             Some(Duration::from_secs(5)),
         ))),
@@ -451,7 +437,9 @@ async fn pause_gates_rest_and_handle_writes() {
     );
     step(
         "resume",
-        source.resume(&ResumeContext::new(scope("resume", None))),
+        source.resume(&ResumeContext::new(contexts::scope_with_deadline(
+            "resume", None,
+        ))),
     )
     .await
     .expect("resume");
@@ -481,13 +469,13 @@ async fn paused_handle_writes_fail_typed_and_resume() {
     )
     .expect("config");
     let mut source = SqliteSource::build(id, config, component::Progress::None).expect("source");
-    step("start", source.start(&mut start_ctx()))
+    step("start", source.start(&mut contexts::start()))
         .await
         .expect("start");
     let handle = source.handle();
     step(
         "pause",
-        source.pause(&PauseContext::new(scope(
+        source.pause(&PauseContext::new(contexts::scope_with_deadline(
             "pause",
             Some(Duration::from_secs(5)),
         ))),
@@ -513,7 +501,9 @@ async fn paused_handle_writes_fail_typed_and_resume() {
     assert_eq!(rows[0]["n"], 0);
     step(
         "resume",
-        source.resume(&ResumeContext::new(scope("resume", None))),
+        source.resume(&ResumeContext::new(contexts::scope_with_deadline(
+            "resume", None,
+        ))),
     )
     .await
     .expect("resume");
@@ -537,10 +527,10 @@ async fn cancelled_pause_reopens_admission() {
     database(&path);
     let port = free_port();
     let mut source = create(Mode::Changes, rest_config(&path, port));
-    step("start", source.start(&mut start_ctx()))
+    step("start", source.start(&mut contexts::start()))
         .await
         .expect("start");
-    let cancelled = scope("pause", Some(Duration::from_secs(5)));
+    let cancelled = contexts::scope_with_deadline("pause", Some(Duration::from_secs(5)));
     cancelled.cancellation().cancel();
     let error = step("pause", source.pause(&PauseContext::new(cancelled)))
         .await
@@ -580,11 +570,14 @@ async fn init_sql_prepares_an_in_memory_source() {
     );
     step(
         "initialize",
-        source.initialize(&InitializeContext::new(scope("initialize", None))),
+        source.initialize(&InitializeContext::new(contexts::scope_with_deadline(
+            "initialize",
+            None,
+        ))),
     )
     .await
     .expect("initialize");
-    step("start", source.start(&mut start_ctx()))
+    step("start", source.start(&mut contexts::start()))
         .await
         .expect("start");
     let response = step(
@@ -606,7 +599,7 @@ async fn init_sql_prepares_an_in_memory_source() {
     .expect("stop");
 
     let mut reserved = source_without_rest("CREATE TABLE __drasi_journal_state_v1(x)");
-    let error = step("start", reserved.start(&mut start_ctx()))
+    let error = step("start", reserved.start(&mut contexts::start()))
         .await
         .expect_err("initSql may not create journal objects");
     assert!(format!("{error:#}").contains("initSql"), "{error:#}");
@@ -641,7 +634,7 @@ async fn sql_route_requires_authentication_and_the_authorizer() {
             "authToken": TOKEN,
         }),
     );
-    step("start", source.start(&mut start_ctx()))
+    step("start", source.start(&mut contexts::start()))
         .await
         .expect("start");
     let url = format!("http://127.0.0.1:{port}/api/sql");
@@ -765,7 +758,7 @@ async fn sql_route_requires_authentication_and_the_authorizer() {
     database(&path);
     let port = free_port();
     let mut plain = create(Mode::Changes, rest_config(&path, port));
-    step("start", plain.start(&mut start_ctx()))
+    step("start", plain.start(&mut contexts::start()))
         .await
         .expect("start");
     let missing = step(
@@ -807,7 +800,7 @@ async fn rest_limits_and_paging() {
     config["pageSize"] = json!(10);
     config["maxRequestBytes"] = json!(256);
     let mut source = create(Mode::Changes, config);
-    step("start", source.start(&mut start_ctx()))
+    step("start", source.start(&mut contexts::start()))
         .await
         .expect("start");
     let url = format!("http://127.0.0.1:{port}/api/tables/items");
@@ -873,7 +866,7 @@ async fn token_rotation_applies_in_place() {
     let factory = factory(Mode::Changes);
     let id = ComponentId::try_new(SOURCE_ID).expect("id");
     let mut source = create(Mode::Changes, current.clone());
-    step("start", source.start(&mut start_ctx()))
+    step("start", source.start(&mut contexts::start()))
         .await
         .expect("start");
     let request = drasi_plugin_sdk::testing::update_request(&*factory, &id, current, proposed);
@@ -889,7 +882,7 @@ async fn token_rotation_applies_in_place() {
     let refused = management
         .apply(
             &drasi_plugin_sdk::lifecycle::ApplyContext::new(
-                scope("apply", None),
+                contexts::scope_with_deadline("apply", None),
                 UpdateBoundary::Pause,
             ),
             &update,
@@ -901,7 +894,7 @@ async fn token_rotation_applies_in_place() {
     );
     step(
         "pause",
-        source.pause(&PauseContext::new(scope(
+        source.pause(&PauseContext::new(contexts::scope_with_deadline(
             "pause",
             Some(Duration::from_secs(5)),
         ))),
@@ -913,7 +906,7 @@ async fn token_rotation_applies_in_place() {
         .expect("management")
         .apply(
             &drasi_plugin_sdk::lifecycle::ApplyContext::new(
-                scope("apply", None),
+                contexts::scope_with_deadline("apply", None),
                 UpdateBoundary::Pause,
             ),
             &update,
@@ -922,7 +915,9 @@ async fn token_rotation_applies_in_place() {
         .expect("apply");
     step(
         "resume",
-        source.resume(&ResumeContext::new(scope("resume", None))),
+        source.resume(&ResumeContext::new(contexts::scope_with_deadline(
+            "resume", None,
+        ))),
     )
     .await
     .expect("resume");
@@ -963,12 +958,12 @@ async fn erase_is_a_no_op_for_volatile_sources() {
     let path = directory.path().join("app.db");
     database(&path);
     let mut source = create(Mode::Changes, json!({"stream": "sqlite/out", "path": path}));
-    step("start", source.start(&mut start_ctx()))
+    step("start", source.start(&mut contexts::start()))
         .await
         .expect("start");
     let erase = |attempt| {
         DisposeContext::new(
-            scope("erase", Some(Duration::from_secs(5))),
+            contexts::scope_with_deadline("erase", Some(Duration::from_secs(5))),
             DisposeReason::Removal,
             StateIntent::Erase,
             attempt,

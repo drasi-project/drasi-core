@@ -7,17 +7,13 @@
 
 use crate::*;
 use drasi_plugin_sdk::contracts::{
-    component::lifecycle::{CancellationToken, OperationScope, StopMode},
-    runtime::workers::WorkerCleanupError,
-    ComponentId, FailureKind, OutputEnvelope, SourceProgressProvider, SourceProgressSnapshot,
-    SourceProgressUpdates, SourceProgressView, SourceTransactionCodec, SourceTransactionLimits,
-    StreamId,
+    component::lifecycle::StopMode, runtime::workers::WorkerCleanupError, ComponentId, FailureKind,
+    OutputEnvelope, SourceProgressProvider, SourceProgressSnapshot, SourceProgressUpdates,
+    SourceProgressView, SourceTransactionCodec, SourceTransactionLimits, StreamId,
 };
+use drasi_plugin_sdk::testing::contexts;
 use drasi_plugin_sdk::types::models::SourceChange;
-use drasi_plugin_sdk::{
-    lifecycle::{StartContext, StopContext},
-    PluginComponent, PluginSource,
-};
+use drasi_plugin_sdk::{lifecycle::StopContext, PluginComponent, PluginSource};
 use drasi_sqlite_common::capture::journal;
 use std::{
     num::{NonZeroU64, NonZeroUsize},
@@ -66,23 +62,9 @@ impl SourceProgressProvider for Owner {
     }
 }
 
-fn scope(name: &str, deadline: Option<Duration>) -> OperationScope {
-    OperationScope::new(
-        name,
-        "sqlite-engine-test",
-        1,
-        deadline.map(|deadline| tokio::time::Instant::now() + deadline),
-        CancellationToken::new(),
-    )
-}
-
-fn start_ctx() -> StartContext {
-    StartContext::new(scope("start", Some(Duration::from_secs(10))), None)
-}
-
 /// A Drain without a host deadline, so the configured shutdown timeout bounds it.
 fn stop_ctx() -> StopContext {
-    StopContext::new(scope("stop", None), StopMode::Drain)
+    StopContext::new(contexts::scope_with_deadline("stop", None), StopMode::Drain)
 }
 
 fn config(output: SqliteOutput) -> SqliteConfig {
@@ -147,7 +129,7 @@ async fn worker_schema_is_actual_bounded_and_generation_scoped() -> Result<()> {
         sql.describe_schema().await.is_err(),
         "constructor must not open SQLite"
     );
-    source.start(&mut start_ctx()).await?;
+    source.start(&mut contexts::start()).await?;
     assert!(sql.describe_schema().await?.is_empty());
     sql.execute(
         "CREATE TABLE items(id INTEGER PRIMARY KEY,code TEXT NOT NULL,value REAL,raw BLOB)",
@@ -179,7 +161,7 @@ async fn worker_schema_is_actual_bounded_and_generation_scoped() -> Result<()> {
         .is_some_and(|description| description.contains("element key")));
     let old_worker = sql.bind_to_current_worker().await?;
     source.stop(&stop_ctx()).await?;
-    source.start(&mut start_ctx()).await?;
+    source.start(&mut contexts::start()).await?;
     assert!(
         old_worker.describe_schema().await.is_err(),
         "retired schema client cannot rebind"
@@ -293,14 +275,14 @@ async fn rest_sql_handles_are_fenced_to_their_original_database_worker() -> Resu
     let mut settings = config(SqliteOutput::Changes);
     settings.path = Some(directory.path().join("source.db"));
     let mut source = source(settings)?;
-    source.start(&mut start_ctx()).await?;
+    source.start(&mut contexts::start()).await?;
     let live = source.handle();
     let bound = live.bind_to_current_worker().await?;
     bound
         .execute("CREATE TABLE items(id INTEGER PRIMARY KEY)")
         .await?;
     source.stop(&stop_ctx()).await?;
-    source.start(&mut start_ctx()).await?;
+    source.start(&mut contexts::start()).await?;
     assert!(bound.execute("INSERT INTO items VALUES(1)").await.is_err());
     live.execute("INSERT INTO items VALUES(2)").await?;
     assert_eq!(
@@ -381,7 +363,7 @@ async fn configured_keys() -> Result<()> {
             }];
             let limits = settings.transactions;
             let mut source = source(settings)?;
-            source.start(&mut start_ctx()).await?;
+            source.start(&mut contexts::start()).await?;
             let handle = source.handle();
             let result = async {
                 let primary_key = if primary_key { "PRIMARY KEY" } else { "" };
@@ -445,7 +427,7 @@ async fn all_shadowed_rowid_aliases_require_explicit_keys() -> Result<()> {
     settings.path = Some(path);
     let mut rejected = source(settings.clone())?;
     let error = rejected
-        .start(&mut start_ctx())
+        .start(&mut contexts::start())
         .await
         .expect_err("rowid must not be confused with a user column");
     assert!(
@@ -458,7 +440,7 @@ async fn all_shadowed_rowid_aliases_require_explicit_keys() -> Result<()> {
         key_columns: vec!["id".into()],
     }];
     let mut source = source(settings)?;
-    source.start(&mut start_ctx()).await?;
+    source.start(&mut contexts::start()).await?;
     source
         .handle()
         .execute("INSERT INTO items VALUES(1,'rowid','_rowid_','oid')")
@@ -476,7 +458,7 @@ async fn keyless_rowids() -> Result<()> {
         let settings = config(mode);
         let limits = settings.transactions;
         let mut source = source(settings)?;
-        source.start(&mut start_ctx()).await?;
+        source.start(&mut contexts::start()).await?;
         let handle = source.handle();
         let result = async {
             handle.execute_batch(
@@ -543,7 +525,7 @@ async fn configured_keys_validate_actual_columns_before_admission() -> Result<()
     }];
     let mut source = source(settings)?;
     let error = source
-        .start(&mut start_ctx())
+        .start(&mut contexts::start())
         .await
         .expect_err("unknown key column cannot be ignored");
     assert!(
@@ -581,7 +563,7 @@ async fn both_modes_publish_only_after_the_isolated_scope_commits() -> Result<()
         let config = config(mode);
         let limits = config.transactions;
         let mut source = source(config)?;
-        source.start(&mut start_ctx()).await?;
+        source.start(&mut contexts::start()).await?;
         let handle = source.handle();
         handle
             .execute("CREATE TABLE items(id INTEGER PRIMARY KEY, value TEXT)")
@@ -620,7 +602,7 @@ async fn both_modes_publish_only_after_the_isolated_scope_commits() -> Result<()
 #[tokio::test(flavor = "current_thread")]
 async fn cancellation_rolls_back_and_revokes_escaped_handles_before_other_work() -> Result<()> {
     let mut source = source(config(SqliteOutput::Transactions))?;
-    source.start(&mut start_ctx()).await?;
+    source.start(&mut contexts::start()).await?;
     let handle = source.handle();
     handle
         .execute("CREATE TABLE items(id INTEGER PRIMARY KEY)")
@@ -650,7 +632,7 @@ async fn cancellation_rolls_back_and_revokes_escaped_handles_before_other_work()
 #[tokio::test(flavor = "current_thread")]
 async fn caught_statement_errors_and_failed_commits_never_publish_or_leave_rows() -> Result<()> {
     let mut source = source(config(SqliteOutput::Transactions))?;
-    source.start(&mut start_ctx()).await?;
+    source.start(&mut contexts::start()).await?;
     let handle = source.handle();
     handle.execute_batch(
         "CREATE TABLE items(id INTEGER PRIMARY KEY);
@@ -685,7 +667,7 @@ async fn parsed_savepoints_and_key_changes_preserve_exact_committed_changes() ->
     let config = config(SqliteOutput::Transactions);
     let limits = config.transactions;
     let mut source = source(config)?;
-    source.start(&mut start_ctx()).await?;
+    source.start(&mut contexts::start()).await?;
     let handle = source.handle();
     handle
         .execute("CREATE TABLE items(id TEXT PRIMARY KEY, value TEXT)")
@@ -722,7 +704,7 @@ async fn parsed_savepoints_and_key_changes_preserve_exact_committed_changes() ->
 #[tokio::test(flavor = "current_thread")]
 async fn authorizer_denies_raw_boundaries_and_query_mutations() -> Result<()> {
     let mut source = source(config(SqliteOutput::Changes))?;
-    source.start(&mut start_ctx()).await?;
+    source.start(&mut contexts::start()).await?;
     let handle = source.handle();
     handle
         .execute("CREATE TABLE items(id INTEGER PRIMARY KEY)")
@@ -774,7 +756,7 @@ async fn stop_rolls_back_a_scope_and_old_handles_cannot_reach_replacement() -> R
     let mut config = config(SqliteOutput::Transactions);
     config.path = Some(directory.path().join("source.db"));
     let mut source = source(config)?;
-    source.start(&mut start_ctx()).await?;
+    source.start(&mut contexts::start()).await?;
     let handle = source.handle();
     handle
         .execute("CREATE TABLE items(id INTEGER PRIMARY KEY)")
@@ -791,9 +773,12 @@ async fn stop_rolls_back_a_scope_and_old_handles_cannot_reach_replacement() -> R
     let tx = tokio::select! { result = &mut transaction => panic!("{result:?}"), result = captured => result? };
     // Drain would let the open scope finish; Abort rolls it back.
     source
-        .stop(&StopContext::new(scope("abort", None), StopMode::Abort))
+        .stop(&StopContext::new(
+            contexts::scope_with_deadline("abort", None),
+            StopMode::Abort,
+        ))
         .await?;
-    source.start(&mut start_ctx()).await?;
+    source.start(&mut contexts::start()).await?;
     assert!(tx.execute("INSERT INTO items VALUES(3)").await.is_err());
     finish.send(()).unwrap();
     assert!(transaction.await.is_err());
@@ -811,7 +796,7 @@ async fn oversized_capture_is_rejected_atomically_and_increased_limits_allow_ret
     config.path = Some(directory.path().join("source.db"));
     config.transactions.max_changes = NonZeroUsize::new(1).unwrap();
     let mut first = source(config.clone())?;
-    first.start(&mut start_ctx()).await?;
+    first.start(&mut contexts::start()).await?;
     first
         .handle()
         .execute("CREATE TABLE items(id INTEGER PRIMARY KEY)")
@@ -830,7 +815,7 @@ async fn oversized_capture_is_rejected_atomically_and_increased_limits_allow_ret
     first.stop(&stop_ctx()).await?;
     config.transactions.max_changes = NonZeroUsize::new(2).unwrap();
     let mut second = source(config)?;
-    second.start(&mut start_ctx()).await?;
+    second.start(&mut contexts::start()).await?;
     second
         .handle()
         .execute("INSERT INTO items VALUES(1),(2)")
@@ -843,7 +828,7 @@ async fn oversized_capture_is_rejected_atomically_and_increased_limits_allow_ret
 #[tokio::test(flavor = "current_thread")]
 async fn local_validation_errors_also_abort_a_scope_even_when_caught() -> Result<()> {
     let mut source = source(config(SqliteOutput::Transactions))?;
-    source.start(&mut start_ctx()).await?;
+    source.start(&mut contexts::start()).await?;
     let handle = source.handle();
     handle
         .execute("CREATE TABLE items(id INTEGER PRIMARY KEY)")
@@ -869,7 +854,7 @@ async fn idle_scopes_and_expensive_queries_obey_real_execution_deadlines() -> Re
     let mut config = config(SqliteOutput::Transactions);
     config.transactions.max_duration_ms = NonZeroU64::new(60).unwrap();
     let mut source = source(config)?;
-    source.start(&mut start_ctx()).await?;
+    source.start(&mut contexts::start()).await?;
     let handle = source.handle();
     handle
         .execute("CREATE TABLE items(id INTEGER PRIMARY KEY)")
@@ -915,7 +900,7 @@ async fn keys_cover_without_rowid_composites_blobs_and_cascades() -> Result<()> 
     let config = config(SqliteOutput::Transactions);
     let limits = config.transactions;
     let mut source = source(config)?;
-    source.start(&mut start_ctx()).await?;
+    source.start(&mut contexts::start()).await?;
     let handle = source.handle();
     handle.execute_batch(
         "CREATE TABLE items(a TEXT,b TEXT,PRIMARY KEY(a,b)) WITHOUT ROWID;
@@ -961,7 +946,7 @@ async fn keys_cover_without_rowid_composites_blobs_and_cascades() -> Result<()> 
 #[tokio::test(flavor = "current_thread")]
 async fn panicked_callback_rolls_back_before_the_next_handle_operation() -> Result<()> {
     let mut source = source(config(SqliteOutput::Transactions))?;
-    source.start(&mut start_ctx()).await?;
+    source.start(&mut contexts::start()).await?;
     let handle = source.handle();
     handle
         .execute("CREATE TABLE items(id INTEGER PRIMARY KEY)")
@@ -991,7 +976,7 @@ async fn cancelled_and_timed_out_stop_retains_a_submitted_commit() -> Result<()>
     config.path = Some(directory.path().join("source.db"));
     config.shutdown_timeout_ms = NonZeroU64::new(30).unwrap();
     let mut source = source(config)?;
-    source.start(&mut start_ctx()).await?;
+    source.start(&mut contexts::start()).await?;
     let handle = source.handle();
     handle
         .execute("CREATE TABLE items(id INTEGER PRIMARY KEY)")
@@ -1020,7 +1005,7 @@ async fn cancelled_and_timed_out_stop_retains_a_submitted_commit() -> Result<()>
     );
     assert!(began.elapsed() >= Duration::from_millis(30));
     assert!(
-        source.start(&mut start_ctx()).await.is_err(),
+        source.start(&mut contexts::start()).await.is_err(),
         "a retained worker must be joined before restart"
     );
     reader.execute_batch("COMMIT")?;
@@ -1031,7 +1016,7 @@ async fn cancelled_and_timed_out_stop_retains_a_submitted_commit() -> Result<()>
             .get::<_, usize>(0))?,
         1
     );
-    source.start(&mut start_ctx()).await?;
+    source.start(&mut contexts::start()).await?;
     assert_eq!(handle.query("SELECT * FROM items").await?.len(), 1);
     source.stop(&stop_ctx()).await?;
     Ok(())
@@ -1075,7 +1060,7 @@ async fn a_journal_source_re_reads_for_a_returning_subscriber() -> Result<()> {
         crate::component::Progress::Single(SourceProgressView::new(owner.clone())),
     )?;
     let check = PluginSource::reread_check(&source).context("journal re-read check")?;
-    source.start(&mut start_ctx()).await?;
+    source.start(&mut contexts::start()).await?;
     let result = async {
         let handle = source.handle();
         let mut sent = Vec::new();
