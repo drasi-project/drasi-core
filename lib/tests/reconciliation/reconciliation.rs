@@ -477,6 +477,9 @@ async fn sustained_multihop_fanout_churn() {
     let stable = Arc::new(Calls::default());
     let (source, input) = source(upstream.clone());
     let (received, mut outputs) = mpsc::channel(8);
+    // The middle relay reports each input it transforms and forwards every
+    // input except a probe (a multiple of three), which it drops.
+    let (transformed, mut transforms) = mpsc::unbounded_channel();
     let mut graph = Graph::builder("sustained-fanout")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
@@ -487,7 +490,12 @@ async fn sustained_multihop_fanout_churn() {
             Box::new(PluginTransform::new(
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001c0")
                     .expect("fixture UUID"),
-                |input| {
+                move |input| {
+                    let sequence = input.envelope.system().sequence();
+                    let _ = transformed.send(sequence);
+                    if sequence.is_multiple_of(3) {
+                        return Ok(Vec::new());
+                    }
                     Ok(vec![output(derived(
                         &input.envelope,
                         &drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-0000000001c0")
@@ -594,7 +602,7 @@ async fn sustained_multihop_fanout_churn() {
             let added = control.reconcile(preview, bindings).await.expect("add");
             assert_eq!(added.summary, OperationSummary::Completed);
             revision = added.revision;
-            let first = cycle * 2 + 1;
+            let first = cycle * 3 + 1;
             input
                 .send(output(root(
                     &drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
@@ -628,16 +636,26 @@ async fn sustained_multihop_fanout_churn() {
                     .expect("handling boundary");
                 assert_eq!(old.stops.load(Ordering::SeqCst), 0);
                 assert_eq!(old.drops.load(Ordering::SeqCst), 0);
-                input
-                    .send(output(root(
-                        &drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
+                for (sequence, readings) in [(first + 1, [2]), (first + 2, [3])] {
+                    input
+                        .send(output(root(
+                            &drasi_lib::ComponentId::try_new(
+                                "00000000-0000-0000-0000-00000000004d",
+                            )
                             .expect("fixture UUID"),
-                        "source",
-                        first + 1,
-                        &[2],
-                    )))
-                    .await
-                    .expect("queued input");
+                            "source",
+                            sequence,
+                            &readings,
+                        )))
+                        .await
+                        .expect("queued input");
+                }
+                // A volatile edge skips what its producer emits while the
+                // subscriber is stopped, so `first + 1` must be queued for the
+                // transient subscriber before the old one finishes. The relay
+                // transforms the probe only after forwarding `first + 1` on
+                // every edge.
+                while transforms.recv().await.expect("relay") != first + 2 {}
                 gate.release.notify_one();
             });
             let report = report.expect("replacement");
