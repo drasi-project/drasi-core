@@ -126,9 +126,7 @@ impl QueryView {
 impl QueryViewProvider for QueryView {
     fn description(&self) -> QueryDescription {
         let mut description = self.description.clone();
-        if let Ok(state) = self.output.read() {
-            description.outbox_capacity = state.capacity;
-        }
+        description.outbox_capacity = self.output.capacity();
         description
     }
 

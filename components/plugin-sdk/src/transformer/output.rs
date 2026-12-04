@@ -379,6 +379,12 @@ impl TransformerOutput {
         &self.stream
     }
 
+    /// The outbox capacity. A single value that stays valid after a panic,
+    /// so it is read even from a poisoned state.
+    pub fn capacity(&self) -> NonZeroUsize {
+        self.state.read_recover().capacity
+    }
+
     /// Reads the current state. Hold the guard only briefly.
     pub fn read(&self) -> Result<RwLockReadGuard<'_, OutputState>> {
         self.state
