@@ -5,8 +5,6 @@
 
 use super::*;
 
-// INVARIANT: validated role
-#[allow(clippy::unreachable)]
 pub(super) async fn execute_payload(
     instance: Arc<Instance>,
     call: Call,
@@ -372,7 +370,7 @@ pub(super) async fn execute_payload(
         }
         NEXT => {
             let Component::Source(source) = &mut *component else {
-                unreachable!("validated role")
+                anyhow::bail!("operation {code} does not apply to the component's role")
             };
             let output = source.next().await?;
             if let Some(coordinator) = &instance.coordinator {
@@ -598,13 +596,13 @@ pub(super) async fn execute_payload(
         }
         RUN => {
             let Component::Service(service) = &mut *component else {
-                unreachable!("validated role")
+                anyhow::bail!("operation {code} does not apply to the component's role")
             };
             service.run().await?;
         }
         TRANSACT => {
             let Component::Transactional(step) = &*component else {
-                unreachable!("validated role")
+                anyhow::bail!("operation {code} does not apply to the component's role")
             };
             let input = instance.codec.decode(input)?;
             anyhow::ensure!(

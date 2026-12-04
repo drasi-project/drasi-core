@@ -77,8 +77,6 @@ pub async fn apply_inputs<S: StateStore + ?Sized>(
     apply_inputs_where(store, changes, |_| true).await
 }
 
-// INVARIANT: rejected above
-#[allow(clippy::unreachable)]
 /// [`apply_inputs`] for a transformer that retains only the inputs it reads.
 /// An image `retain` rejects is forgotten as if it were deleted, and a patch
 /// for an input that is not retained fails only when `retain` accepts the
@@ -124,6 +122,8 @@ where
             SourceChange::Insert { element } | SourceChange::Replace { element } => {
                 retain(element).then(|| element.clone())
             }
+            // INVARIANT: rejected above
+            #[allow(clippy::unreachable)]
             SourceChange::Update {
                 element,
                 removed_properties,
