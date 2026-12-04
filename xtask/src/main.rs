@@ -778,7 +778,12 @@ fn build_plugins(args: &[String]) {
         let dst = plugins_dir.join(format!("{lib_name}.{lib_ext}"));
 
         if src.exists() {
-            if let Err(e) = fs::copy(&src, &dst) {
+            // Rename a new file over the staged library instead of writing
+            // into it: macOS kills any process that later loads a signed
+            // library whose file changed in place while another process had
+            // it loaded ("Code Signature Invalid").
+            let staging = dst.with_extension(format!("{lib_ext}.staging"));
+            if let Err(e) = fs::copy(&src, &staging).and_then(|_| fs::rename(&staging, &dst)) {
                 eprintln!("Failed to copy {lib_name} to plugins/: {e}");
                 missing_binaries.push(name.clone());
                 continue;

@@ -43,7 +43,12 @@ stage() {
         echo "Expected plugin not found or empty: $source" >&2
         exit 1
     fi
-    cp "$source" "$destination"
+    # Replace the library by renaming a new file over it, never by writing
+    # into it: macOS kills any process that later loads a signed library
+    # whose file changed in place while another process had it loaded
+    # ("Code Signature Invalid").
+    cp "$source" "$destination.staging"
+    mv -f "$destination.staging" "$destination"
     echo "Verified $destination"
 }
 
