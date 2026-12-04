@@ -94,7 +94,7 @@ fn captured_metadata_is_published_without_a_topology_or_status_change() {
         .unwrap();
     let before = graph.registry.borrow().clone();
     let slot = &graph.components[graph.ids[&id]];
-    let value = super::super::super::super::CapturedComponentConfiguration::Available {
+    let value = super::super::super::CapturedComponentConfiguration::Available {
         values: serde_json::json!({"updated": true}),
     };
     {
