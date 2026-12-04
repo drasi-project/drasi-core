@@ -211,8 +211,7 @@ async fn a_stop_abandons_a_blocked_query_at_once_multi_thread() -> Result<()> {
 }
 
 /// A cleanup whose attempts stall while the server does not answer, and
-/// keep stalling after it answers again (the request was lost), as the
-/// MySQL `standalone_cleanup` case showed.
+/// keep stalling after it answers again (the request was lost).
 struct Stalling {
     answering: Arc<AtomicBool>,
     attempts: Arc<std::sync::atomic::AtomicUsize>,

@@ -858,8 +858,7 @@ async fn returning_subscriber(answer: Answer, pipe: fn() -> Box<dyn PipeProvider
     assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
 }
 
-/// Rebuilds `bootstrap_and_live_sequences_remain_independent_of_source_cursor_on_restart`
-/// and `test_e2e_stop_releases_position_handles`: the paired provider replays
+/// The paired provider replays
 /// the missed changes from history, the source's own cursor is untouched, the
 /// stopped subscriber released the source's history, and the siblings see
 /// every change once.
@@ -867,9 +866,7 @@ async fn a_returning_subscriber_catches_up_from_its_providers_history() {
     returning_subscriber(Answer::History, capacity_two).await;
 }
 
-/// Rebuilds `runtime_replays_uncheckpointed_changes_without_reset_in_both_dispatch_modes`
-/// (bounded) and `test_e2e_resume_sequence_carried_back`: without a provider
-/// that answers, the subscriber's saved position is carried back to the
+/// Over bounded pipes, without a provider that answers, the subscriber's saved position is carried back to the
 /// source through its view, the source re-reads, and the siblings see no
 /// repeats.
 async fn a_returning_subscriber_catches_up_through_a_reread() {
@@ -881,8 +878,7 @@ async fn a_returning_subscriber_catches_up_through_a_reread_over_broadcast_pipes
     returning_subscriber(Answer::Reread, broadcast).await;
 }
 
-/// Rebuilds `real_retention_gaps_remain_strict_or_rebootstrap_under_the_requested_policy`:
-/// when the history after a returning subscriber's position is gone, only
+/// When the history after a returning subscriber's position is gone, only
 /// that subscriber resets with a new snapshot (AutoReset) or fails (Strict).
 async fn history_gone(answer: Answer, policy: QueryRecoveryPolicy) {
     let source = SourceSetup::new(SOURCE, PROVIDER, None);
@@ -1107,7 +1103,7 @@ async fn a_crash_during_catch_up_recovers_cleanly() {
 /// up by the producer re-reading: no change is lost although no edge of the
 /// new process skipped any.
 ///
-/// Open (stage 8b): a re-read is requested only for edges that skipped
+/// Open: a re-read is requested only for edges that skipped
 /// changes in this process, so today the subscriber silently misses the
 /// changes between its saved position and the producer's recorded one.
 /// Producers that catch up from history are not affected.

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Test-only reaction whose owned worker panics on request (RCA-8).
+//! Test-only reaction whose owned worker panics on request.
 //!
 //! `handle` records every input in the configured file before it returns, so
 //! the reaction's `Handled` completion is honest. For the input whose sequence is

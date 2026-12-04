@@ -371,7 +371,7 @@ pub async fn source_binding(
         )
         .into());
     }
-    // Decision D-9: a TRUNCATE cannot be represented as row changes, so a
+    // A TRUNCATE cannot be represented as row changes, so a
     // publication that publishes it is refused before any cursor is used.
     if flags[3] {
         return Err(SourceFailure::Unsupported(format!(

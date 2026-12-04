@@ -434,7 +434,7 @@ async fn durable_link_preserves_complete_transactions(link: Link) -> Result<()> 
 /// A durable sender keys its persisted mapping on the producer's durable
 /// identity, so the graph refuses a volatile producer when it binds the edge:
 /// the sender node carries a terminal binding failure and never receives
-/// input, instead of failing on the first delivery (BSA-1).
+/// input, instead of failing on the first delivery.
 #[tokio::test(flavor = "current_thread")]
 async fn durable_sender_refuses_a_volatile_producer_when_wired() -> Result<()> {
     for link in Link::ALL {

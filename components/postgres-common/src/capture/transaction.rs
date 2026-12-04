@@ -241,7 +241,7 @@ impl Transactions {
                 if self.skipping()? {
                     return Ok(None);
                 }
-                // Decision D-9: a TRUNCATE removes rows without row changes,
+                // A TRUNCATE removes rows without row changes,
                 // and no source reset can be expressed, so a TRUNCATE of a
                 // selected table is a typed permanent failure. Truncating
                 // only unselected tables changes nothing this source emits.

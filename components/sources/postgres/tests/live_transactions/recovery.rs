@@ -271,7 +271,7 @@ async fn postgres_runtime_truncate_fails_typed_without_partial_publication() -> 
 }
 
 /// A commit beyond `maxTransactionChanges` streams in rows mode instead of
-/// stopping the source, as the legacy source streamed any size. A crash in
+/// stopping the source. A crash in
 /// the middle of it resumes after the last committed row, and the commit's
 /// progress record completes the transaction so feedback reaches it.
 #[tokio::test(flavor = "current_thread")]

@@ -46,8 +46,8 @@ pub(crate) fn storage_directory(base: &Path, identifier: &str) -> PathBuf {
     if identifier.len() <= MAX_STORAGE_SEGMENT_BYTES {
         base.join(identifier)
     } else {
-        // Keep every previously representable directory unchanged. The extra
-        // level cannot collide with a valid single-segment short identifier.
+        // An identifier that fits in one segment keeps its plain directory. The
+        // extra level cannot collide with a valid single-segment identifier.
         base.join(".drasi-long-identifiers-v1")
             .join(format!("{:x}", Sha256::digest(identifier.as_bytes())))
     }

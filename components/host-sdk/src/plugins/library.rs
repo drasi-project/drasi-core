@@ -469,8 +469,8 @@ pub fn load(path: impl AsRef<Path>) -> Result<Arc<PluginLibrary>, crate::HostErr
 /// Loads the plugin library at `path`, or returns `None` if it is not a plugin.
 ///
 /// `None` means the library exports neither the plugin entry point nor any
-/// plugin table. A library of the retired plugin model is also `None`: its
-/// own `drasi_plugin_metadata` symbol is never called.
+/// plugin table. A library exporting only a `drasi_plugin_metadata` symbol is
+/// also `None`; that symbol is never called.
 ///
 /// # Errors
 ///

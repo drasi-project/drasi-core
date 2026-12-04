@@ -342,7 +342,7 @@ impl CanonicalEncoder {
         value: &ElementPropertyMap,
     ) -> Result<(), CanonicalEncodingError> {
         self.length(value.map_iter(|_, _| ()).count());
-        // The legacy map exposes owned projections, not a borrowing iterator.
+        // The map exposes owned projections, not a borrowing iterator.
         for bytes in value.map_iter(|key, value| {
             let mut field = CanonicalEncoder::default();
             field.string(key);

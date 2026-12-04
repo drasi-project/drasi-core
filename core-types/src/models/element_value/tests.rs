@@ -24,7 +24,7 @@ fn external_json_keeps_large_integers_exact_and_never_decodes_envelopes() {
     let ElementValue::Object(external) = ElementValue::from_external_json(&payload).unwrap() else {
         panic!("object");
     };
-    // Before CW-127 the HTTP and mapping converters rounded this to a float.
+    // A u64 above i64::MAX stays an unsigned integer, not a rounded float.
     assert_eq!(external.get("big"), Some(&unsigned));
     assert_eq!(external.get("max"), Some(&ElementValue::Integer(i64::MAX)));
     assert_eq!(external.get("min"), Some(&ElementValue::Integer(i64::MIN)));

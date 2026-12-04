@@ -1607,7 +1607,7 @@ async fn admitted(
     Ok(ack.expect("QoS deliveries are explicitly acknowledged"))
 }
 
-/// Durable but lossy ingress (the WAL's `OverwriteOldest`): a full lossy
+/// Durable but lossy ingress: a full lossy
 /// admission journal accepts new input by pruning its oldest records instead
 /// of refusing it. A lagging strict subscriber is told exactly which positions
 /// it lost; only an explicit skip policy continues past them. Pruned input does

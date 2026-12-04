@@ -251,8 +251,7 @@ mod serde_roundtrip_tests {
 
     #[test]
     fn float_nan_and_infinity_roundtrip_losslessly() {
-        // The legacy ElementValue -> serde_json projection panics on NaN/Inf
-        // (Number::from_f64(..).unwrap()). The binary codec must preserve them.
+        // JSON has no NaN or infinity; the binary codec must preserve them.
         for special in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             let mut props = ElementPropertyMap::new();
             props.insert("f", ElementValue::Float(OrderedFloat(special)));

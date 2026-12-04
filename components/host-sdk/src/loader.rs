@@ -250,7 +250,7 @@ pub fn plugin_path(dir: &Path, name: &str) -> PathBuf {
 /// These match the shared `drasi_` prefix generically rather than enumerating
 /// each plugin type. Every Drasi plugin follows the `drasi_<type>_<kind>`
 /// naming convention (`libdrasi_source_postgres`, `libdrasi_secret_store_file`,
-/// `libdrasi_identity_azure`, …), so any plugin — including types added in the
+/// `libdrasi_identity_test_fixture`, …), so any plugin — including types added in the
 /// future — is discovered without ever revisiting this list. The final say on a
 /// candidate's type comes from the FFI descriptors it registers at load time,
 /// not from its filename; a file that matches but does not export the plugin

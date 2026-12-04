@@ -43,7 +43,7 @@ pub fn stop_ctx() -> StopContext {
     StopContext::new(scope("test-stop"), StopMode::Drain)
 }
 
-/// The former `dispose()`: release in-memory state, preserving owned state.
+/// A shutdown disposal: releases in-memory state and preserves owned state.
 pub fn dispose_ctx() -> DisposeContext {
     DisposeContext::new(
         scope("test-dispose"),
@@ -54,7 +54,7 @@ pub fn dispose_ctx() -> DisposeContext {
     .expect("valid dispose context")
 }
 
-/// The former `delete_owned_resources()`: removal that erases owned state.
+/// A removal disposal that erases owned state.
 pub fn erase_ctx() -> DisposeContext {
     DisposeContext::new(
         scope("test-erase"),

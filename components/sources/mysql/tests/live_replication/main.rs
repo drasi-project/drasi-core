@@ -679,9 +679,8 @@ struct LiveQuerySettings {
     graph_bootstrap: bool,
 }
 
-/// A continuous query from the query plugin's indexed query factory,
-/// configured like the former in-process query: its settings are applied
-/// before first use, and starting it directly initializes it first. Other
+/// A continuous query from the query plugin's indexed query factory: its
+/// settings are applied before first use, and starting it directly initializes it first. Other
 /// component operations reach the plugin component itself.
 pub(crate) struct LiveQuery {
     settings: LiveQuerySettings,
@@ -810,8 +809,8 @@ impl LiveQuery {
         self.reconfigure(|settings| settings.progress = Some(progress))
     }
 
-    /// Bind the query's bootstrap provider. As with the former in-process
-    /// query, a provider the query rejects fails its start.
+    /// Bind the query's bootstrap provider. A provider the query rejects fails
+    /// its start.
     pub(crate) fn with_bootstrap(
         mut self,
         bootstrap: std::sync::Arc<dyn drasi_lib::graph::SubscriberBootstrapProvider>,

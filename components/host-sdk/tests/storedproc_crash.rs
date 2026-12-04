@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! RCA-5: a process dies between the destination effect and the graph's
+//! A process dies between the destination effect and the graph's
 //! acknowledgement of a loaded stored-procedure consumer.
 //!
 //! A child process loads the real `storedproc-{mysql,postgres}` library and

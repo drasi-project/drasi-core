@@ -19,10 +19,9 @@
 //! `metadata` (two fixed string keys). None of them has a prefix extractor,
 //! and none is ever scanned.
 //!
-//! They previously took their options from RocksDB's
-//! `Options::optimize_for_point_lookup` convenience preset. The preset is
-//! unrolled here so every setting it bundles is explicit and reviewable, and
-//! so the block cache is a handle this crate constructs rather than one the
+//! Their options unroll RocksDB's `Options::optimize_for_point_lookup`
+//! convenience preset, so every setting it bundles is explicit and reviewable,
+//! and so the block cache is a handle this crate constructs rather than one the
 //! preset builds internally from a size argument. The preset's signature
 //! accepts only a size, which is what prevents a shared cache from being
 //! injected through it (see #634).

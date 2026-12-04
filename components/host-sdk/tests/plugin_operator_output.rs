@@ -3,7 +3,7 @@
 
 //! Operator-visible output from loaded plugin libraries reaches the host's
 //! logger through the logging extension: the log reaction's default
-//! `output: log` and the profiler's reports (LGA-1, PFA-1).
+//! `output: log` and the profiler's reports.
 //!
 //! This target installs its own process-wide logger, so it is a separate
 //! test binary.
