@@ -45,7 +45,7 @@ pub(super) fn plan_update(request: &UpdateRequest) -> anyhow::Result<ComponentUp
     })
 }
 
-pub(super) struct Counter {
+pub(super) struct CounterSource {
     descriptor: ComponentDescriptor,
     configuration: Configuration,
     paused: watch::Receiver<bool>,
@@ -53,7 +53,7 @@ pub(super) struct Counter {
     running: bool,
 }
 pub(super) struct CounterControl(watch::Sender<bool>);
-impl Counter {
+impl CounterSource {
     pub(super) fn new(
         descriptor: ComponentDescriptor,
         configuration: serde_json::Value,
@@ -73,7 +73,7 @@ impl Counter {
     }
 }
 #[async_trait]
-impl PluginComponent for Counter {
+impl PluginComponent for CounterSource {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -100,7 +100,7 @@ impl PluginComponent for Counter {
     drasi_plugin_sdk::passive_lifecycle!(dispose);
 }
 #[async_trait]
-impl PluginManagement for Counter {
+impl PluginManagement for CounterSource {
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
         plan_update(request).map(Assessment::from)
     }
@@ -112,7 +112,7 @@ impl PluginManagement for Counter {
         Ok(self.apply_update(update)?)
     }
 }
-impl Counter {
+impl CounterSource {
     fn apply_update(&mut self, update: &ApplyUpdateRequest) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.running,
@@ -134,7 +134,7 @@ impl Counter {
     }
 }
 #[async_trait]
-impl PluginSource for Counter {
+impl PluginSource for CounterSource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         anyhow::ensure!(self.running, "counter is not running");
         if self.emitted == self.configuration.count {

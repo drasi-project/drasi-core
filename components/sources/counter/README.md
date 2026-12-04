@@ -1,6 +1,6 @@
 # Volatile counter source
 
-`drasi-source-counter` provides only `drasi.standard/volatile-counter`
+`drasi-source-counter` provides only `drasi.standard/counter`
 (implementation `"1"`, configuration `1`). Build its standalone plugin from the
 workspace:
 

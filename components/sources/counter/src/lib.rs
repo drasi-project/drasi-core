@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Volatile counter source (`drasi.standard/volatile-counter`, factory
+//! Volatile counter source (`drasi.standard/counter`, factory
 //! [`CounterSourceFactory`]).
 //!
 //! A finite example source: the Host pulls `count` inserts of `Counter`
@@ -37,9 +37,9 @@ use std::sync::Arc;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The source's factory kind.
-pub const STANDARD_VOLATILE_COUNTER: &str = "drasi.standard/volatile-counter";
+pub const STANDARD_COUNTER: &str = "drasi.standard/counter";
 
-/// Creates [`STANDARD_VOLATILE_COUNTER`] sources.
+/// Creates [`STANDARD_COUNTER`] sources.
 pub struct CounterSourceFactory;
 
 /// Returns the plugin definition, for static registration or the dynamic
@@ -74,22 +74,20 @@ impl Factory for CounterSourceFactory {
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        config::configuration_definition()
+        config::definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(
-            STANDARD_VOLATILE_COUNTER,
-            &config::configuration_definition(),
+        FactoryMetadata::source(STANDARD_COUNTER, &config::definition()).with_capabilities(
+            Capabilities {
+                control: true,
+                management: true,
+                update_modes: vec![ComponentUpdateMode::InPlace],
+                // Outputs carry source replay progress, not a producer identity of their
+                // own (Host admission, when bound, publishes under its durable identity).
+                ..Capabilities::default()
+            },
         )
-        .with_capabilities(Capabilities {
-            control: true,
-            management: true,
-            update_modes: vec![ComponentUpdateMode::InPlace],
-            // Outputs carry source replay progress, not a producer identity of their
-            // own (Host admission, when bound, publishes under its durable identity).
-            ..Capabilities::default()
-        })
     }
 
     fn create(
@@ -98,7 +96,7 @@ impl Factory for CounterSourceFactory {
         _control: ControlSender,
         _services: drasi_plugin_sdk::ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
-        let (counter, handler) = component::Counter::new(
+        let (counter, handler) = component::CounterSource::new(
             self.metadata().descriptor(request.id.clone())?,
             request.configuration.clone(),
         )?;

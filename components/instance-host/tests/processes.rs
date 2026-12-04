@@ -787,7 +787,7 @@ async fn cancelling_embedded_host_retains_independent_child_reaping() -> Result<
 
 fn standard_plugin(implementation: &str) -> Result<(&'static str, PathBuf)> {
     let package = match implementation {
-        "drasi.standard/volatile-counter" => "drasi-source-counter",
+        "drasi.standard/counter" => "drasi-source-counter",
         "drasi.standard/middleware" => "drasi-transformer-middleware",
         "drasi.standard/arithmetic" => "drasi-transformer-arithmetic",
         "drasi.standard/capture" => "drasi-reaction-capture",
@@ -1006,7 +1006,7 @@ fn real_bidirectional_data_drains_through_cuts_before_process_exit() -> Result<(
         &mut parent_config,
         ComponentId::try_new("00000000-0000-0000-0000-0000000003c2")?,
         ComponentName::try_new("parent/input")?,
-        "drasi.standard/volatile-counter",
+        "drasi.standard/counter",
         ComponentRole::Source,
         json!({"stream":"p/input","count":64,"intervalMs":20}),
     )?;

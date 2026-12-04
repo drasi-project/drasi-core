@@ -1080,7 +1080,7 @@ topology:
       role: Source
       completion: null
       implementation:
-        name: drasi.standard/volatile-counter
+        name: drasi.standard/counter
         version: '1'
         plugin:
           id: drasi-source-counter

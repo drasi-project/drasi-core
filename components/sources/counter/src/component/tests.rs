@@ -54,7 +54,7 @@ async fn interval_update_retains_identity_sequence_and_emitted_values() -> anyho
         .ok_or_else(|| anyhow::anyhow!("counter update unsupported"))?;
     assert_eq!(plan.mode, ComponentUpdateMode::InPlace);
     assert_eq!(plan.data, ComponentUpdateData::Preserve);
-    let (mut counter, control) = Counter::new(
+    let (mut counter, control) = CounterSource::new(
         CounterSourceFactory
             .metadata()
             .descriptor(current.id.clone())?,
@@ -153,7 +153,7 @@ async fn stale_or_forged_update_does_not_change_the_counter() -> anyhow::Result<
     let current = request(json!({"stream": "counter-stream"}))?;
     let mut proposed = current.clone();
     proposed.configuration["intervalMs"] = json!(1);
-    let (mut counter, _control) = Counter::new(
+    let (mut counter, _control) = CounterSource::new(
         CounterSourceFactory
             .metadata()
             .descriptor(current.id.clone())?,
@@ -202,9 +202,7 @@ async fn stale_or_forged_update_does_not_change_the_counter() -> anyhow::Result<
 
 #[test]
 fn configuration_keys_are_camel_case() -> anyhow::Result<()> {
-    drasi_plugin_sdk::config::ensure_camel_case(
-        &crate::config::configuration_definition().published(),
-    )?;
+    drasi_plugin_sdk::config::ensure_camel_case(&crate::config::definition().published())?;
     let parsed = Configuration::parse(json!({"stream": "counter/out", "intervalMs": 7}))?;
     assert_eq!(parsed.interval_ms, 7);
     assert!(Configuration::parse(json!({"stream": "counter/out", "interval_ms": 7})).is_err());
