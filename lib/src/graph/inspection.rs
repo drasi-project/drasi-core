@@ -481,11 +481,6 @@ impl TopologySource {
                     "USES_RESOURCE",
                     serde_json::json!({}),
                 ),
-                GraphEntityLinkKind::UsesComponent => (
-                    format!("v1:uses-component:{from}:{to}"),
-                    "USES_COMPONENT",
-                    serde_json::json!({}),
-                ),
                 GraphEntityLinkKind::DependsOnData => {
                     if !topology.nodes.contains_key(&link.from)
                         || !topology.nodes.contains_key(&link.to)

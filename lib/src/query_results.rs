@@ -21,7 +21,6 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use async_trait::async_trait;
-use serde::{Deserialize, Serialize};
 use tokio_stream::Stream;
 
 pub use drasi_contracts::graph::exchange::{QueryResult, ResultDiff};
@@ -80,18 +79,6 @@ pub struct QuerySubscriptionResponse {
     /// as the skip cutoff so later live results already in `receiver` are not
     /// dropped by a subsequent head sample.
     pub as_of_sequence: u64,
-}
-
-/// Wire envelope pairing a row's engine-stamped `row_signature` with its data.
-///
-/// Used as the per-row serialization format when snapshot rows cross the FFI
-/// boundary, so the canonical row identity survives instead of being dropped.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct KeyedSnapshotRow {
-    /// The row's `row_signature` (engine-computed identity). `0` means unknown.
-    pub k: u64,
-    /// The row's data payload as a JSON object (the query result columns and values).
-    pub v: serde_json::Value,
 }
 
 /// Default outbox capacity if not configured.

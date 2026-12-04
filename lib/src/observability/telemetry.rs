@@ -61,10 +61,6 @@ impl TelemetryOptions {
         self
     }
 
-    pub fn with_plugin_telemetry_limits(mut self, limits: TelemetryLimits) -> Self {
-        self.plugin_limits = limits;
-        self
-    }
     pub fn new(settings: impl Into<Self>) -> Self {
         settings.into()
     }

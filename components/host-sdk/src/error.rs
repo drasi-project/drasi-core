@@ -73,11 +73,6 @@ impl HostError {
     {
         self.cause.downcast_ref()
     }
-
-    /// Returns the cause, consuming the error.
-    pub fn into_cause(self) -> anyhow::Error {
-        self.cause
-    }
 }
 
 impl fmt::Display for HostError {

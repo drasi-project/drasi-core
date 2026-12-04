@@ -40,8 +40,6 @@ pub(crate) enum ObservedOperation {
     FinalizeQuery,
     Control,
     Bootstrap,
-    // Only the unit-test query evaluator uses this.
-    #[cfg_attr(not(test), allow(dead_code))]
     Snapshot,
     Scheduled,
     Reaction,

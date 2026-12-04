@@ -25,9 +25,6 @@ use crate::{
     StreamId, SystemMetadata, MAX_BOOTSTRAP_STATE_BYTES, MAX_CONTROL_PAYLOAD_BYTES,
 };
 
-/// Control kind used where a bootstrap request crosses a boundary without a
-/// typed notification variant.
-pub const BOOTSTRAP_REQUEST: &str = "bootstrap/request";
 /// Control kind of the marker that begins a session reply.
 pub const BOOTSTRAP_BEGIN: &str = "bootstrap/begin";
 /// Control kind of a snapshot record within a session reply.

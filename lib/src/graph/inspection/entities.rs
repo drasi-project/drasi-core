@@ -373,8 +373,6 @@ impl GraphEntity {
 pub enum GraphEntityLinkKind {
     /// A declared resource, component-provider, configuration or pipe dependency.
     UsesResource,
-    /// A host adapter refers to the actual component in an owning graph scope.
-    UsesComponent,
     /// Component -> the plugin version it comes from.
     DependsOnPlugin,
     /// Plugin version -> unversioned plugin family, without lifecycle coupling.
@@ -401,13 +399,12 @@ pub enum GraphEntityLinkKind {
 }
 
 impl GraphEntityLinkKind {
-    /// Returns whether the link is a dependency (resource, component, plugin
-    /// or data), rather than an adjacency or pipe endpoint.
+    /// Returns whether the link is a dependency (resource, plugin or data),
+    /// rather than an adjacency or pipe endpoint.
     pub fn is_dependency(&self) -> bool {
         matches!(
             self,
             Self::UsesResource
-                | Self::UsesComponent
                 | Self::DependsOnPlugin
                 | Self::VersionOfPlugin
                 | Self::DependsOnData
