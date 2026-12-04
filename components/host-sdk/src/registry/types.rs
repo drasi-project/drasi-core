@@ -264,13 +264,13 @@ impl PluginSourceKind {
         Self::Oci(value.to_string())
     }
 
-    /// Returns `true` if this is a local directory source.
-    pub fn is_local(&self) -> bool {
+    #[cfg(test)]
+    fn is_local(&self) -> bool {
         matches!(self, Self::LocalDir(_))
     }
 
-    /// Returns `true` if this is an OCI registry source.
-    pub fn is_oci(&self) -> bool {
+    #[cfg(test)]
+    fn is_oci(&self) -> bool {
         matches!(self, Self::Oci(_))
     }
 }

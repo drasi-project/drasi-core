@@ -121,23 +121,6 @@ impl PluginLifecycleManager {
         result.map_err(crate::HostError::load)
     }
 
-    /// Update a plugin's status (for use by the orchestrator layer).
-    pub async fn set_plugin_status(&self, plugin_id: &str, status: PluginStatus) {
-        let mut plugins = self.loaded_plugins.write().await;
-        if let Some(state) = plugins.get_mut(plugin_id) {
-            state.status = status;
-        }
-    }
-
-    /// Get the status of a loaded plugin.
-    pub async fn get_plugin_status(&self, plugin_id: &str) -> Option<PluginStatus> {
-        self.loaded_plugins
-            .read()
-            .await
-            .get(plugin_id)
-            .map(|s| s.status)
-    }
-
     /// List all loaded plugins and their states.
     pub async fn list_plugins(&self) -> Vec<(String, PluginStatus, Vec<PluginKindEntry>)> {
         self.loaded_plugins
@@ -167,61 +150,5 @@ mod tests {
         let manager = PluginLifecycleManager::new(registry);
 
         let _rx = manager.subscribe();
-    }
-
-    #[tokio::test]
-    async fn test_set_plugin_status() {
-        let registry = Arc::new(RwLock::new(PluginRegistry::new()));
-        let manager = PluginLifecycleManager::new(registry);
-
-        // Insert a fake plugin state directly for testing
-        {
-            let mut plugins = manager.loaded_plugins.write().await;
-            plugins.insert(
-                "test-plugin".to_string(),
-                LoadedPluginState {
-                    plugin_id: "test-plugin".to_string(),
-                    status: PluginStatus::Loaded,
-                    kinds: vec![],
-                    metadata_info: None,
-                },
-            );
-        }
-
-        assert_eq!(
-            manager.get_plugin_status("test-plugin").await,
-            Some(PluginStatus::Loaded)
-        );
-
-        manager
-            .set_plugin_status("test-plugin", PluginStatus::Active)
-            .await;
-
-        assert_eq!(
-            manager.get_plugin_status("test-plugin").await,
-            Some(PluginStatus::Active)
-        );
-    }
-
-    #[tokio::test]
-    async fn test_get_plugin_status_nonexistent() {
-        let registry = Arc::new(RwLock::new(PluginRegistry::new()));
-        let manager = PluginLifecycleManager::new(registry);
-
-        assert_eq!(manager.get_plugin_status("nonexistent").await, None);
-    }
-
-    #[tokio::test]
-    async fn test_set_plugin_status_nonexistent_is_noop() {
-        let registry = Arc::new(RwLock::new(PluginRegistry::new()));
-        let manager = PluginLifecycleManager::new(registry);
-
-        // Setting status on a nonexistent plugin should not panic
-        manager
-            .set_plugin_status("nonexistent", PluginStatus::Active)
-            .await;
-
-        // Still no plugins
-        assert!(manager.list_plugins().await.is_empty());
     }
 }

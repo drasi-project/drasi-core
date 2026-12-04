@@ -88,6 +88,7 @@
 //! `anyhow::Result`, keeping a plugin failure's
 //! [`FailureKind`](drasi_contracts::FailureKind) as a typed cause.
 
+#![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
 #![cfg_attr(
     not(test),
