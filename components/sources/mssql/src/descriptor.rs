@@ -217,7 +217,7 @@ impl SourcePluginDescriptor for MsSqlSourceDescriptor {
         &self,
         id: &str,
         config_json: &serde_json::Value,
-        _auto_start: bool,
+        auto_start: bool,
     ) -> anyhow::Result<Box<dyn drasi_lib::sources::Source>> {
         let dto: MsSqlSourceConfigDto = serde_json::from_value(config_json.clone())?;
         let mapper = DtoMapper::new();
@@ -254,7 +254,8 @@ impl SourcePluginDescriptor for MsSqlSourceDescriptor {
             .with_poll_interval_ms(poll_interval_ms)
             .with_encryption(encryption)
             .with_trust_server_certificate(trust_server_certificate)
-            .with_start_position(start_position);
+            .with_start_position(start_position)
+            .with_auto_start(auto_start);
 
         for tk in &dto.table_keys {
             builder = builder.with_table_key(tk.table.clone(), tk.key_columns.clone());

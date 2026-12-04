@@ -837,3 +837,16 @@ mod checkpoint_tests {
         assert!(hash.is_none());
     }
 }
+
+mod steps_happen_in_any_order {
+    use super::RocksDbQueryConfig;
+    use serial_test::serial;
+    use shared_tests::use_cases::*;
+
+    #[tokio::test]
+    #[serial]
+    async fn steps_happen_in_any_order() {
+        let test_config = RocksDbQueryConfig::new();
+        steps_happen_in_any_order::steps_happen_in_any_order(&test_config).await;
+    }
+}

@@ -57,7 +57,13 @@ union ElementValue {
   list: ElementValue[],
 
   /** Map of string keys to ElementValues (recursive) */
-  object: Record<ElementValue>
+  object: Record<ElementValue>,
+
+  /** ISO-8601 local date-time without timezone offset */
+  localDateTime: plainDateTime,
+
+  /** ISO-8601 zoned date-time with fixed offset */
+  zonedDateTime: utcDateTime
 }
 
 /**
@@ -89,9 +95,9 @@ model ElementReference {
 /**
  * Timestamp type used for element effective times.
  *
- * Represents nanoseconds since Unix epoch (u64 in Rust).
+ * Represents milliseconds since Unix epoch (u64 in Rust).
  *
- * Based on: core/src/models/element.rs (line 45)
+ * Based on: core/src/models/element.rs
  */
 @jsonSchema
 scalar ElementTimestamp extends uint64;
@@ -101,7 +107,7 @@ scalar ElementTimestamp extends uint64;
  *
  * Contains identification, labels, and temporal information.
  *
- * Based on: core/src/models/element.rs (lines 47-52)
+ * Based on: core/src/models/element.rs
  */
 @jsonSchema
 model ElementMetadata {
@@ -111,7 +117,7 @@ model ElementMetadata {
   /** Labels/types assigned to this element (e.g., ["User", "Person"]) */
   labels: string[];
 
-  /** Timestamp when this element version became effective (nanoseconds) */
+  /** Timestamp when this element version became effective (milliseconds since Unix epoch) */
   effective_from: ElementTimestamp;
 }
 

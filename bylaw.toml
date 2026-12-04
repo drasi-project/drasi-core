@@ -37,10 +37,10 @@ external_crates = ["drasi_query_cypher", "drasi_query_gql"]
 external_crates = ["drasi_core", "drasi_functions_cypher", "drasi_functions_gql", "drasi_lib"]
 
 [selectors.indexes]
-packages = ["drasi-index-garnet", "drasi-index-rocksdb"]
+packages = ["drasi-index-garnet", "drasi-index-rocksdb", "drasi-state-store-redb", "drasi-wal-redb"]
 
 [selectors.external-indexes]
-external_crates = ["drasi_index_garnet", "drasi_index_rocksdb"]
+external_crates = ["drasi_index_garnet", "drasi_index_rocksdb", "drasi_state_store_redb", "drasi_wal_redb"]
 
 # Include static implementations and test plugins, but not shared helpers or SDKs.
 [selectors.plugins]

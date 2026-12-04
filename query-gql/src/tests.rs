@@ -5083,3 +5083,19 @@ fn contains_relationship_label_no_conflict() {
 
     assert_eq!(query.parts[0].match_clauses.len(), 1);
 }
+
+#[test]
+fn rejects_unsupported_ordered_result_clauses() {
+    // Continuous queries emit incremental diffs rather than ordered snapshots.
+    for unsupported in [
+        "MATCH (a:Item) RETURN a.name ORDER BY a.name",
+        "MATCH (a:Item) RETURN a.name LIMIT 10",
+        "MATCH (a:Item) RETURN a.name SKIP 5",
+        "MATCH (a:Item) RETURN a.name OFFSET 5",
+    ] {
+        assert!(
+            gql::query(unsupported, &TEST_CONFIG).is_err(),
+            "GQL parser must reject unsupported ordered/paginated clause: {unsupported}"
+        );
+    }
+}

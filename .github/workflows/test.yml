@@ -46,6 +46,8 @@ jobs:
         python3 .github/scripts/build-test-plugins.test.py
         python3 ci/scripts/install-protoc.test.py
         cargo run -p xtask -- check-publish-dependency-cycles
+        cargo run -p xtask -- check-workspace-contracts
         cargo test --workspace --exclude drasi-host-sdk
+        cargo test -p drasi-core --features parallel_solver
         make test-host-sdk
         make test-salesforce-ffi

@@ -44,6 +44,9 @@ pub mod vtable_gen;
 pub mod vtables;
 pub mod wal_provider_proxy;
 
+#[cfg(test)]
+mod abi_contract_tests;
+
 // Re-export commonly used types at the ffi module level
 pub use callbacks::{
     ConfigResolverFn, FfiLifecycleEvent, FfiLifecycleEventType, FfiLogEntry, FfiLogLevel,

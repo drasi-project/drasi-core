@@ -25,6 +25,8 @@ pub mod use_cases;
 
 #[cfg(test)]
 mod in_memory;
+#[cfg(test)]
+mod wiring_parity_tests;
 
 #[async_trait]
 pub trait QueryTestConfig {

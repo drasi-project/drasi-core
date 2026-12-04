@@ -325,4 +325,71 @@ mod tests {
             assert!(anyhow_err.to_string().contains("Failed to read config"));
         }
     }
+
+    #[test]
+    fn public_drasi_error_variants_remain_semver_compatible() {
+        // `DrasiError` is public and intentionally NOT `#[non_exhaustive]`.
+        // Adding a variant is a breaking public-API change; carry new typed errors
+        // inside `anyhow::Error` (`DrasiError::Internal`) and downcast at boundaries.
+        fn variant_tag(err: &DrasiError) -> &'static str {
+            match err {
+                DrasiError::ComponentNotFound { .. } => "ComponentNotFound",
+                DrasiError::AlreadyExists { .. } => "AlreadyExists",
+                DrasiError::InvalidConfig { .. } => "InvalidConfig",
+                DrasiError::InvalidState { .. } => "InvalidState",
+                DrasiError::Validation { .. } => "Validation",
+                DrasiError::OperationFailed { .. } => "OperationFailed",
+                DrasiError::Internal(_) => "Internal",
+            }
+        }
+        assert_eq!(
+            variant_tag(&DrasiError::invalid_state("check")),
+            "InvalidState"
+        );
+    }
+
+    #[test]
+    fn public_api_modules_respect_error_and_runtime_boundaries() {
+        let src_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+        let public_api_files = [
+            src_dir.join("lib_core.rs"),
+            src_dir.join("inspection.rs"),
+            src_dir.join("lib_core_ops/mod.rs"),
+            src_dir.join("lib_core_ops/graph_ops.rs"),
+            src_dir.join("lib_core_ops/metrics_ops.rs"),
+            src_dir.join("lib_core_ops/query_ops.rs"),
+            src_dir.join("lib_core_ops/reaction_ops.rs"),
+            src_dir.join("lib_core_ops/source_ops.rs"),
+        ];
+
+        for file in &public_api_files {
+            let content = std::fs::read_to_string(file)
+                .unwrap_or_else(|e| panic!("Failed to read {}: {e}", file.display()));
+            let prod_code = content.split("#[cfg(test)]").next().unwrap_or(&content);
+            assert!(
+                !prod_code.contains("anyhow!("),
+                "Public API module {} must construct `DrasiError` variants, never `anyhow!(...)`",
+                file.display()
+            );
+        }
+
+        // Guard current_thread runtime compatibility across all production modules in drasi-lib.
+        fn check_no_block_in_place(dir: &std::path::Path) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    check_no_block_in_place(&path);
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    let content = std::fs::read_to_string(&path).unwrap();
+                    let prod_code = content.split("#[cfg(test)]").next().unwrap_or(&content);
+                    assert!(
+                        !prod_code.contains("block_in_place"),
+                        "drasi-lib must support current_thread tokio runtimes; forbidden `block_in_place` in {}",
+                        path.display()
+                    );
+                }
+            }
+        }
+        check_no_block_in_place(&src_dir);
+    }
 }

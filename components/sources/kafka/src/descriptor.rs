@@ -166,7 +166,7 @@ impl SourcePluginDescriptor for KafkaSourceDescriptor {
         &self,
         id: &str,
         config_json: &serde_json::Value,
-        _auto_start: bool,
+        auto_start: bool,
     ) -> anyhow::Result<Box<dyn drasi_lib::sources::Source>> {
         let dto: KafkaSourceConfigDto = serde_json::from_value(config_json.clone())?;
         let mapper = DtoMapper::new();
@@ -185,7 +185,8 @@ impl SourcePluginDescriptor for KafkaSourceDescriptor {
             .topic(topic)
             .group_id(group_id)
             .node_label(node_label)
-            .auto_offset_reset(auto_offset_reset);
+            .auto_offset_reset(auto_offset_reset)
+            .with_auto_start(auto_start);
 
         if let Some(mapping_dtos) = dto.mappings {
             let mappings = mapping_dtos.into_iter().map(Into::into).collect();
