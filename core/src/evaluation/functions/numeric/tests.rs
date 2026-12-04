@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-mod abs_tests;
-mod ceil_tests;
-mod floor_tests;
-mod random_tests;
-mod round_tests;
-mod sign_tests;
+mod abs;
+mod ceil;
+mod floor;
+mod random;
+mod round;
+mod sign;

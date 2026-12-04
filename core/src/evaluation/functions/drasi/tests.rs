@@ -12,6 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-mod max_tests;
-mod min_tests;
-mod stdevp_tests;
+mod max;
+mod min;
+mod stdevp;

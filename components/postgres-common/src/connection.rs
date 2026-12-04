@@ -637,7 +637,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ReplicationConnection<S> {
 }
 
 #[cfg(test)]
-mod io_tests;
+mod tests;
 
 /// Formats a WAL LSN `u64` as the PostgreSQL `"high/low"` hex notation (e.g. `"0/1A3F00"`).
 pub fn format_lsn(lsn: u64) -> String {

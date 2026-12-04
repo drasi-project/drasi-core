@@ -39,10 +39,6 @@ const UUID_EXPIRING_CONFIGURATION_FORMAT: u32 = 10;
 
 mod housekeeping;
 pub use housekeeping::ConfigurationStoreOptions;
-#[cfg(test)]
-mod reliability_tests;
-#[cfg(test)]
-mod update_tests;
 
 struct DatabaseOwner {
     database: Database,

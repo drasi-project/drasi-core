@@ -71,3 +71,6 @@ impl ScalarFunction for Cast {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

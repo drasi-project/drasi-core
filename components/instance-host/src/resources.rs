@@ -101,5 +101,4 @@ impl ManagementResourceResolver for InstanceResources {
 }
 
 #[cfg(test)]
-#[path = "resource_tests.rs"]
 mod tests;

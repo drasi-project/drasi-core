@@ -126,16 +126,17 @@ To create a new middleware, you need to:
 
 ### 1. Create a Middleware Module
 
-Create a new directory under the `middleware/src` path with a descriptive name for your middleware:
+Create a module file under `middleware/src` with a descriptive name for your middleware, and put its tests beside it in a directory of the same name:
 ```
-middleware/src/my_middleware/
-├── mod.rs
-└── tests.rs
+middleware/src/
+├── my_middleware.rs
+└── my_middleware/
+    └── tests.rs
 ```
 
 ### 2. Implement the SourceMiddleware Trait
 
-In your `mod.rs` file, implement the `SourceMiddleware` trait:
+In `my_middleware.rs`, implement the `SourceMiddleware` trait:
 
 ```rust
 use std::sync::Arc;

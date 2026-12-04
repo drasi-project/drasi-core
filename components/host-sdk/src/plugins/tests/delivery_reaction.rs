@@ -61,7 +61,7 @@ async fn disposing_an_unstarted_delivery_reaction_releases_constructor_owned_sto
     Ok(())
 }
 
-mod handoff_tests;
+mod handoff;
 
 struct BatchSource {
     descriptor: ComponentDescriptor,

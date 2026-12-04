@@ -1,0 +1,167 @@
+// Copyright 2024 The Drasi Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+use drasi_core_types::sync::RwLockExt;
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Debug,
+    sync::{Arc, RwLock},
+};
+
+pub use async_trait::async_trait;
+
+pub use drasi_query_ast::api::QueryConfiguration;
+pub use drasi_query_ast::ast;
+
+use super::{ExpressionEvaluationContext, FunctionError};
+use crate::evaluation::variable_value::{float::Float, VariableValue};
+use crate::interface::LazySortedSetStore;
+
+pub mod aggregation;
+pub mod context_mutators;
+pub mod cypher_scalar;
+pub mod drasi;
+pub mod future;
+pub mod list;
+pub mod metadata;
+pub mod numeric;
+pub mod past;
+pub mod temporal_duration;
+pub mod temporal_instant;
+pub mod text;
+pub mod trigonometric;
+mod unary_float;
+
+pub use self::{
+    aggregation::*, context_mutators::*, cypher_scalar::*, drasi::*, list::*, metadata::*,
+    numeric::*, temporal_duration::*, temporal_instant::*, text::*, trigonometric::*,
+};
+pub use aggregation::Accumulator;
+
+/// Converts `value` to a [`Float`], reporting an overflow of `function_name`
+/// when it is not finite.
+pub(crate) fn checked_float(function_name: &str, value: f64) -> Result<Float, FunctionError> {
+    Float::from_f64(value).ok_or_else(|| FunctionError::overflow(function_name))
+}
+
+pub enum Function {
+    Scalar(Arc<dyn ScalarFunction>),
+    LazyScalar(Arc<dyn LazyScalarFunction>),
+    Aggregating(Arc<dyn AggregatingFunction>),
+    ContextMutator(Arc<dyn ContextMutatorFunction>),
+}
+
+#[async_trait]
+pub trait ScalarFunction: Send + Sync {
+    async fn call(
+        &self,
+        context: &ExpressionEvaluationContext,
+        expression: &ast::FunctionExpression,
+        args: Vec<VariableValue>,
+    ) -> Result<VariableValue, FunctionError>;
+}
+
+#[async_trait]
+pub trait LazyScalarFunction: Send + Sync {
+    async fn call(
+        &self,
+        context: &ExpressionEvaluationContext,
+        expression: &ast::FunctionExpression,
+        args: &Vec<ast::Expression>,
+    ) -> Result<VariableValue, FunctionError>;
+}
+
+#[async_trait]
+pub trait AggregatingFunction: Debug + Send + Sync {
+    fn initialize_accumulator(
+        &self,
+        context: &ExpressionEvaluationContext,
+        expression: &ast::FunctionExpression,
+        grouping_keys: &Vec<VariableValue>,
+        index: Arc<dyn LazySortedSetStore>,
+    ) -> Accumulator;
+    async fn apply(
+        &self,
+        context: &ExpressionEvaluationContext,
+        args: Vec<VariableValue>,
+        accumulator: &mut Accumulator,
+    ) -> Result<VariableValue, FunctionError>;
+    async fn revert(
+        &self,
+        context: &ExpressionEvaluationContext,
+        args: Vec<VariableValue>,
+        accumulator: &mut Accumulator,
+    ) -> Result<VariableValue, FunctionError>;
+    async fn snapshot(
+        &self,
+        context: &ExpressionEvaluationContext,
+        args: Vec<VariableValue>,
+        accumulator: &Accumulator,
+    ) -> Result<VariableValue, FunctionError>;
+    fn accumulator_is_lazy(&self) -> bool;
+}
+
+#[async_trait]
+pub trait ContextMutatorFunction: Send + Sync {
+    async fn call<'a>(
+        &self,
+        context: &ExpressionEvaluationContext<'a>,
+        expression: &ast::FunctionExpression,
+    ) -> Result<ExpressionEvaluationContext<'a>, FunctionError>;
+}
+
+pub struct FunctionRegistry {
+    functions: Arc<RwLock<HashMap<String, Arc<Function>>>>,
+}
+
+impl Default for FunctionRegistry {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FunctionRegistry {
+    pub fn new() -> FunctionRegistry {
+        FunctionRegistry {
+            functions: Arc::new(RwLock::new(HashMap::new())),
+        }
+    }
+
+    pub fn register_function(&self, name: &str, function: Function) {
+        // Each update is one insert, so the map stays valid after a panic.
+        let mut lock = self.functions.write_recover();
+        lock.insert(name.to_string(), Arc::new(function));
+    }
+
+    pub fn get_function(&self, name: &str) -> Option<Arc<Function>> {
+        let lock = self.functions.read_recover();
+        lock.get(name).cloned()
+    }
+
+    pub fn aggregating_function_names(&self) -> HashSet<String> {
+        let lock = self.functions.read_recover();
+        lock.iter()
+            .filter_map(|(name, function)| match function.as_ref() {
+                Function::Aggregating(_) => Some(name.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+impl QueryConfiguration for FunctionRegistry {
+    fn aggregating_function_names(&self) -> HashSet<String> {
+        self.aggregating_function_names()
+    }
+}

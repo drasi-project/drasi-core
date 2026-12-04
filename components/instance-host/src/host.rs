@@ -1241,5 +1241,4 @@ pub(crate) fn main_entry() -> Result<()> {
 }
 
 #[cfg(test)]
-#[path = "provider_tests.rs"]
-mod provider_tests;
+mod tests;

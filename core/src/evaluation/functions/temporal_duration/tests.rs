@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-mod between_tests;
-mod indays_tests;
-mod inmonths_tests;
-mod inseconds_tests;
+mod between;
+mod indays;
+mod inmonths;
+mod inseconds;

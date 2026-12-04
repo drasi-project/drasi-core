@@ -490,7 +490,7 @@ model DeleteChange {
  * Synthetic relationship definition used when configuring an element index.
  * The native indexed-state transport is not yet implemented.
  *
- * Based on: core-types/src/models/mod.rs
+ * Based on: core-types/src/models.rs
  */
 @jsonSchema
 model QueryJoinKey {

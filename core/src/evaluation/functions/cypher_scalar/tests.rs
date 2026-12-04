@@ -12,14 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-mod char_length_tests;
-mod head_tests;
-mod is_empty_tests;
-mod last_tests;
-mod null_if_tests;
-mod size_tests;
-mod to_boolean_tests;
-mod to_float_tests;
-mod to_integer_tests;
+mod char_length;
+mod head;
+mod is_empty;
+mod last;
+mod null_if;
+mod size;
+mod to_boolean;
+mod to_float;
+mod to_integer;
 
-mod timestamp_tests;
+mod timestamp;

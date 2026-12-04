@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-mod cos_tests;
-mod degrees_tests;
-mod pi_tests;
-mod radians_tests;
-mod sin_tests;
-mod tan_tests;
+mod cos;
+mod degrees;
+mod pi;
+mod radians;
+mod sin;
+mod tan;

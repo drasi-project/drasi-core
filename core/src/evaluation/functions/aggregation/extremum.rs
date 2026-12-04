@@ -294,3 +294,6 @@ extremum_function!(
     "Max",
     -1.0
 );
+
+#[cfg(test)]
+mod tests;
