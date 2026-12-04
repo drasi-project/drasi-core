@@ -220,8 +220,8 @@ In-place effects:
 
 ## Security model
 
-The legacy reaction served every result to anyone who could reach its port,
-on all interfaces, to any web origin. The reaction is closed by default.
+The reaction is closed by default: it binds loopback, requires a token or
+`allowUnauthenticated` on other interfaces, and sends no CORS headers.
 
 | Threat | Mitigation |
 |---|---|
@@ -255,17 +255,3 @@ metrics yet.
   connections.
 - The rate limit sees the proxy address behind a proxy.
 - Incoming recovery snapshot/progress control envelopes are unsupported.
-
-## Differences from the legacy SSE reaction
-
-| Legacy | Plugin |
-|---|---|
-| Default host `0.0.0.0` | `127.0.0.1`; non-loopback needs a token or `allowUnauthenticated` |
-| CORS `Any` on every route | No CORS unless `corsAllowedOrigins` is set |
-| No authentication, TLS or limits | Bearer token (header or query), TLS/mTLS, connection, subscriber and rate limits |
-| Keep-alive comment every 30 s, fixed | `keepAliveIntervalMs` (default 15 s) |
-| Heartbeat frame | Kept, suspended while paused |
-| `/snapshot/:query_id` via a query snapshot fetcher | `/snapshot/:alias` via output snapshots of any output |
-| Template context with `query_id`, `query_name`, `data` | Truthful change notification context (`output`, `sequence`, `operation`, `identity`, images) |
-| Render failure falls back to the default payload or the configured path; templates trial-rendered against `{}`; HTML escaping | Render failure is permanent under `onPermanentFailure`; templates compiled once and checked statically by the shared template engine; strict, no escaping |
-| Pause not applicable | Real pause gate |

@@ -65,8 +65,7 @@ object does not repeat `initialize`; final `dispose` does not delete other
 components' state. Factory registration and an accepted factory-backed recipe
 are required for managed updates.
 
-The middleware factory reuses `MiddlewareTransformer`, not a legacy Source or
-Reaction wrapper. For example:
+The middleware factory reuses `MiddlewareTransformer`. For example:
 
 ```json
 {

@@ -242,22 +242,3 @@ rejections cannot flood the logs.
   returns once the socket is bound.
 - An HTTP listener configured with port `0` exposes its bound port only in the
   startup log.
-
-## Differences from the legacy HTTP source
-
-These are deliberate changes; nothing working was removed:
-
-- **Network defaults:**
-  - binds `127.0.0.1` instead of `0.0.0.0`;
-  - non-loopback listeners need authentication or an explicit opt-in.
-- **Authentication and transport:** standard routes can require bearer tokens,
-  and TLS and mutual TLS are supported.
-- **Responses:**
-  - webhook authentication failures are always 401 (legacy could return 200
-    under `acceptAndLog`);
-  - router and body errors use the JSON error shape.
-- **Durability:** uses the host QoS admission service instead of a
-  source-owned WAL. Standard and webhook routes remain transparently durable
-  through the server-sequenced producer.
-- **Adaptive prefetch:** disabled by default; configured with the shared nested `adaptive` object (the legacy flat `adaptive*` keys are rejected).
-- **Pause:** gates admission instead of having no effect.

@@ -252,27 +252,3 @@ refuses a stale plan or the wrong boundary and leaves the object unchanged.
   | Construction fails naming a header | A reserved header, a duplicate, or `authorization` with `token` |
   | Construction fails naming a helper | Only the listed helpers exist |
   | TLS errors | Missing `tlsCaPem` for a private CA, or a required client certificate |
-
-## Legacy configuration mapping
-
-From `drasi-reaction-http` (breaking; no automatic migration):
-
-| Legacy | Plugin | Notes |
-|---|---|---|
-| `baseUrl` (default `http://localhost`) | `baseUrl` or `url` | No default; one is required. |
-| `token` (`ConfigValue`) | `token` (secret field) | Use a host secret reference. |
-| `timeoutMs` (default 5000) | `timeoutMs` (default 60000) | Per attempt. |
-| fixed 3 attempts, 100 ms backoff | one attempt per delivery; the graph retries with backoff and `Retry-After` | Same retryable statuses. |
-| any 2xx is success | `successStatusCodes` (default excludes 202) | |
-| redirects followed | never followed | |
-| `outputTemplates.routes` keyed by query ID | keyed by output alias | Unaliased outputs are named after their component. |
-| template context `query_id`, `query_name`, `data`, `metadata` | `output.*`, `sequence`, `identity`, `before`, `after`, … | See [Templates](#templates). |
-| render failure falls back to the default body/URL | permanent failure of that change under `onPermanentFailure` | |
-| missing field renders empty; `{{x}}` HTML-escaped | missing field is a render failure; no escaping | The shared template engine. Guard optional images with `{{#if …}}`; use `{{json x}}` inside JSON bodies. |
-| static headers in templates rendered | `headers` are static; use template `headers` | |
-| `adaptive` (`adaptiveMinBatchSize`, `adaptiveMaxBatchSize`, `adaptiveWindowSize` in 100 ms units, `adaptiveBatchTimeoutMs`), `batchEndpoint` | `adaptive` (`minBatchSize`, `maxBatchSize`, `minWaitMs`, `maxWaitMs`, `windowMs`), `batchEndpoint` | The shared adaptive object; the old keys are rejected. Host-owned collection; `maxBatchBytes`, `maxRequestBytes`. |
-| `priorityQueueCapacity` | removed | Host pipes bound queuing. |
-| `recoveryPolicy` (strict / auto-skip-gap), poison drop | `onPermanentFailure` (`stall` / `skip`); outages are retried in place by the graph | `stall` never drops; `skip` drops only permanently rejected changes (4xx other than 408/409/425/429). |
-| pool idle 90 s, 10 per host | `poolIdleTimeoutMs`, `poolMaxIdlePerHost` | Same defaults. |
-| — | `secretHeaders`, TLS fields, `connectTimeoutMs`, `x-drasi-delivery-id` | New. |
-| durable delivery | `drasi.network/http-delivery` | Requires a confirming endpoint. |

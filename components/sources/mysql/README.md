@@ -34,11 +34,9 @@ cargo build -p drasi-source-mysql --features dynamic-plugin
 
 - **[DESIGN.md](DESIGN.md)**: capture, element identity and types, cursors and
   binding, snapshot handover (FTWRL), positional profile, retention checks, DDL
-  policy, pause, reconnection, lifecycle, erase, management, security and
-  differences from the legacy source.
+  policy, pause, reconnection, lifecycle, erase, management and security.
 - **[CONFIGURATION.md](CONFIGURATION.md)**: every field with defaults, ranges,
-  secrets and update boundaries; server prerequisites; failures and runbook;
-  migration from the previous `settings` configuration.
+  secrets and update boundaries; server prerequisites; failures and runbook.
 
 Minimal configuration:
 

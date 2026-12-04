@@ -14,7 +14,7 @@ The build script compiles `admission.proto` against the shared source messages
 in `drasi-grpc-common`; there is no local copy of `common.proto`.
 
 - **[DESIGN.md](DESIGN.md)**: services, admission modes, streaming semantics,
-  lifecycle, management, security model and differences from the legacy source.
+  lifecycle, management and security model.
 - **[CONFIGURATION.md](CONFIGURATION.md)**: every field with defaults, ranges
   and update boundaries, services and status codes, durable admission, exposure
   and operations.

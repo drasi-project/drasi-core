@@ -476,15 +476,3 @@ through a loaded library.
   in-memory message; omit `path` instead.
 - Cold reconstruction with undrained persistent input-pipe frames is not a
   qualified guarantee.
-
-## Differences from the legacy source
-
-| Legacy (`drasi-source-sqlite`) | Plugin |
-|---|---|
-| Legacy Source-plugin ABI; hostname allowed for REST host | ComputationGraph ABI 0.1.0; literal IP |
-| Nested snake_case configuration | Flat camelCase, defaults for every bound |
-| Unauthenticated REST, unbounded `GET /api/tables/{table}` | Optional bearer/TLS, body and time limits, paging |
-| Arbitrary SQL, DDL and transaction callbacks through Rust APIs | REST, `/api/sql` (authorizer applies) and `initSql`; Rust handle when linked |
-| Legacy element IDs | Versioned typed IDs (`sqlite:v1:`, `sqlite:rowid:v1:`) |
-| No pause | Pause gates writes and output at a transaction boundary |
-| No erase | Erase drops the journal tables |

@@ -424,7 +424,7 @@ spans; Basic/Persistence omit Debug spans and have four. The unchanged direct
 latency pipeline has two reactions and thirteen Debug spans; optional PostgreSQL has
 eleven Debug spans and no arithmetic transformer.
 
-This follows [graph_runtime](../graph_runtime.rs), statically hosting
+This follows [graph_runtime](../../runtime/graph_runtime.rs), statically hosting
 the plugin SDK sources. There is no separately loaded demo inspector or synthetic
 inspection work. The final application callback records actual handling and logs
 safe result-change counts.

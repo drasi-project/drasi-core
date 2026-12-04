@@ -1,7 +1,7 @@
 # Handled-branch ownership gate
 
-This isolated, unpublished workspace implements the ownership proof in Phase 0
-of the [Item 7 plan](../../../item7-implementation-plan.md). It is **not the
+This isolated, unpublished workspace implements the handled-branch ownership
+proof. It is **not the
 production latency feature** and does not change the telemetry catalogue,
 runtime behavior, event encoding, or any production ABI.
 

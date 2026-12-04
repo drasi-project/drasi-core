@@ -11,7 +11,7 @@ cargo build -p drasi-source-http --features dynamic-plugin
 
 - **[DESIGN.md](DESIGN.md)**: architecture, admission modes (volatile,
   server-sequenced durable, session protocol), lifecycle, management, security
-  model, failure model and differences from the legacy source.
+  model and failure model.
 - **[CONFIGURATION.md](CONFIGURATION.md)**: every field with defaults, ranges
   and update boundaries, request formats, webhooks, durable admission,
   exposure rules and operations.

@@ -33,7 +33,7 @@ effect exactly once when the procedure does not commit on its own.
 * [`DESIGN.md`](DESIGN.md): delivery profile, cursor protocol, exactly-once
   conditions, retry classification, lifecycle, security.
 * [`CONFIGURATION.md`](CONFIGURATION.md): every field, templates, grants,
-  authentication, update matrix, Erase, runbook and the legacy mapping.
+  authentication, update matrix, Erase and runbook.
 
 ## Capabilities
 

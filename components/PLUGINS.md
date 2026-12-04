@@ -65,8 +65,6 @@ real-library and Server qualification; SQL Server remains explicitly incomplete
 under the user-approved database-test deferral. See the
 [remaining-work inventory](../lib/docs/computation-graph-remaining-work.md#cw-44)
 and each family guide for the tested scope and operating restrictions.
-SQLite has no legacy reaction to migrate; no new SQLite reaction is implied by this
-inventory.
 
 The query plugin is the normal explicitly selected Host/Server query
 implementation; its factories use the `drasi.query` family. The separate view component maintains middleware projections and
@@ -112,8 +110,8 @@ Each dynamic component publishes descriptions, defaults and supported values fro
 its own configuration declaration. With the plugins loaded in Drasi Server,
 `GET /api/v1/plugins/computation` returns their version-qualified
 `configurationSchemas`. The kind-schema endpoint and OpenAPI use the same schema.
-`detailsAvailable` distinguishes these descriptions from an older binary's
-field/type-only metadata.
+`detailsAvailable` is false for a factory that publishes only field and type
+metadata.
 
 For example, gRPC reaction `maxBatchSize` is bounded to `1..=65536`, and the network
 sources mark `authToken` and `tlsPrivateKeyPem` as secret fields. These
@@ -146,8 +144,7 @@ separate management (assess/apply). Batching, query-snapshot, position-policy,
 source-schema, source/bootstrap coordination and activation credentials remain
 separately negotiated extensions.
 Source/bootstrap coordination exposes no application SQL API. The plugin ABI
-version is independent of the workspace package version and the legacy
-Source/Reaction ABI.
+version is independent of the workspace package version.
 
 Lifecycle hooks do not automatically make a component updateable. A factory
 must opt into update planning, and the host must validate the requested data
@@ -166,7 +163,7 @@ own pipe and saved position, so subscribing, stopping or unsubscribing one
 never affects the others. A producer reads its own port view through
 `source_progress` (the oldest position its running subscribers saved, kept by
 the graph), never a subscriber's progress, and may export the optional
-`position_policy_v1` extension to declare how its positions compare. A
+`position_policy` extension to declare how its positions compare. A
 returning persistent subscriber catches up through its bootstrap request: a
 paired provider answers from the source's history (`open_catch_up`), or a
 source that re-reads its live stream declares `reread_check`. The
@@ -178,24 +175,3 @@ participation remains a separate mode and does not make that tracker persistent.
 The [Host resource guide](host-sdk/README.md#handled-input-progress-and-position-policy)
 describes the slot and the position policy. Neither is needed for non-replay
 graph fan-out.
-
-## Migrating from the bundled libraries
-
-The [migration note](../lib/docs/plugin-model-migration.md) maps the earlier
-crate names, types and recipes to the current ones. Replace each old `drasi-computation-standard` or `drasi-computation-network`
-artifact with the particular component libraries your graph uses. Remove the
-obsolete bundle from the plugin directory so discovery cannot register both its
-factories and their replacements.
-
-Rust bridge hosts replace `drasi_computation_bridge::factories()` with the
-individual endpoint crates' `factory()` calls. Their re-exported configuration
-and resource types come from the same shared bridge crate, preserving host
-resource type identity.
-
-Each new dynamic plugin's identity is its package name, for example
-`drasi-reaction-sse`. Readable `kind`/version references stay the same.
-Expanded topology and transaction recipes also contain plugin provenance, so
-they must be re-exported using the new factories. The new libraries deliberately
-do not impersonate the old bundle identities. Do not rewrite processing state,
-discard retained obligations or weaken provenance checks to bypass an
-incompatible persisted definition.

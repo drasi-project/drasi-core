@@ -56,8 +56,8 @@ stored-procedure reactions. The following are rejected:
 
 * plain interpolation `{{x}}`, anywhere in the SQL text;
 * raw output `{{{x}}}` and `{{& x}}`;
-* inline value helpers such as `{{json x}}` (the legacy reaction allowed
-  `EXEC p '{{json after}}'`, which wrote row data into the SQL text);
+* inline value helpers such as `{{json x}}` (`EXEC p '{{json after}}'` would
+  write row data into the SQL text);
 * partials, decorators and block helpers other than `if`, `unless`, `each`
   and `with`;
 * `{{param}}` with no value.
@@ -232,8 +232,8 @@ counts as success, and a second Erase deletes nothing. The factory declares `era
   identity binding supplies credentials at each start, overriding literals
   for that activation only. `UsernamePassword` is SQL authentication.
   `Token` is a **Microsoft Entra ID access token** sent with Tiberius
-  `AuthMethod::AADToken` (the username is ignored). This replaces the old
-  behaviour that turned a token into a SQL password.
+  `AuthMethod::AADToken` (the username is ignored); it is never sent as a SQL
+  password.
 * Certificates are rejected by the host.
 
 > **Host gap.** The Host SDK does not yet bind identity resources to
@@ -292,21 +292,6 @@ match an at-least-once row, nor the reverse (a permanent receipt conflict).
 * Identity bindings for external delivery reactions need a Host change (see above).
 * A statement cannot be cancelled in place (no ATTENTION); see above.
 * No metrics yet (X-11).
-
-## Differences from the legacy reaction
-
-| Legacy (`reactions/storedproc-mssql`) | Plugin |
-|---|---|
-| Inline `{{json}}` and `{{x}}` in SQL text allowed | Rejected: parameter-only templates (intentional tightening) |
-| Command retry with backoff, no transaction | Per-operation transaction with cursor; one classified attempt, retried by the graph |
-| Shared client | One persistent connection per activation, reconnected on demand |
-| `trust_cert()` always | Certificate verification by default |
-| Identity providers (password; token as SQL password) | Activation credentials; token is an Entra ID access token |
-| Per-command timeout | Per-round-trip timeout |
-| Log-and-continue on errors | `onPermanentFailure: stall` (default) or `skip`, which records the operation in the dead-letter table atomically with the cursor; nothing is silently dropped |
-| Context `query_id`, `query_name`, `data` | Truthful change context (see `CONFIGURATION.md`) |
-
-The retired legacy reaction accepted inline `{{json}}`.
 
 ## Delivery failures in the graph
 

@@ -6,7 +6,7 @@ configuration version `1`, plugin ABI 0.1, delivery-reaction extension). Its `in
 accepts standard graph-change envelopes from any source, transformer or query
 ([reaction input contract](../REACTION-INPUT.md)). It runs inside the hosting graph,
 statically or as a separately loaded library, and does not depend on
-`drasi-lib`, the query engine or the legacy SDK.
+`drasi-lib` or the query engine.
 
 It is an external delivery reaction for the host `DeliveryRunner`: each operation's
 procedure call commits in one PostgreSQL transaction together with a
@@ -26,11 +26,11 @@ cargo build -p drasi-reaction-storedproc-postgres --features dynamic-plugin
 - **[DESIGN.md](DESIGN.md)**: architecture, delivery profile with exact
   duplicate and loss windows, the format-4 cursor protocol and exactly-once
   conditions, retry and classification, lifecycle per hook, management,
-  security model and differences from the legacy reaction.
+  and security model.
 - **[CONFIGURATION.md](CONFIGURATION.md)**: every field with defaults, ranges,
   secrecy and update boundaries, examples, the template reference, procedures
   and grants (including a pre-created progress table for least-privilege
-  roles), Erase, an operations runbook and the legacy mapping.
+  roles), Erase and an operations runbook.
 
 Minimal configuration (supply `password` as a secret reference):
 

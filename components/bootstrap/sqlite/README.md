@@ -44,8 +44,8 @@ processing-factory list is not an empty bootstrap catalogue.
 | `outputCapacity` | integer ≥ 1 | `16` | rows buffered ahead of the query |
 | `shutdownTimeoutMs` | integer ≥ 1 | `10000` | worker stop bound |
 
-The previous nested `settings` object (snake_case) and the former `source` and
-`stream` fields are rejected.
+Unknown fields, including a nested `settings` object or `source` and `stream`
+fields, are rejected.
 
 The provider declares a quiescent completion in its served source's namespace
 and its element identities (the selected tables and keys). The served source
@@ -92,7 +92,7 @@ watermark or persisted handover state, and never fabricates a sequence-zero
 checkpoint.
 
 The production dependency graph contains no query evaluator, parser, graph
-runtime or legacy SDK. The Host publishes this factory as a bootstrap provider
+runtime. The Host publishes this factory as a bootstrap provider
 graph node. Connect its `snapshot` output to a source's `bootstrap` input, or to
 a query's `bootstrap` input as the local provider of a query that reads one
 SQLite source; it needs no `source_progress` dependency. Catalogue discovery, YAML/configuration

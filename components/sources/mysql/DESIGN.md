@@ -243,8 +243,8 @@ explicit `@N` offsets. There is no coordinated snapshot.
 
 Startup and every reconnect check that the binlog file at the resume offset
 is still listed by `SHOW BINARY LOGS`; otherwise the source fails with the
-typed `SourceFailure::PositionUnavailable` (and the legacy
-`SourceError::PositionUnavailable` for the in-process wrapper). A dump refused
+typed `SourceFailure::PositionUnavailable`, caused by the capture's
+`SourceError::PositionUnavailable`. A dump refused
 with error 1236 is also `PositionUnavailable`. `retention: untilProcessed`
 additionally requires automatic expiry disabled
 (`binlog_expire_logs_seconds=0` and `expire_logs_days=0`, or
@@ -392,20 +392,3 @@ SDK has no metric facility yet (Source X-07).
   compressed transaction payloads (`binlog_transaction_compression`).
 
 - Inferring identity from a column name: a keyless table needs `tableKeys`.
-
-## Differences from the legacy source
-
-- One flat camelCase configuration; secrets only for `password` and the TLS
-  client key; managed updates; activation credentials.
-- Typed element IDs (`mysql:v1:`) and cursors; the legacy string IDs and
-  checkpoints are not read.
-- A whole-transaction mode with query-owned progress, coordinated snapshots,
-  and retained-history verification.
-- The legacy source ignored DDL entirely; the source ignores unrelated
-  DDL and fences only changes to bound facts.
-- The legacy heartbeat default (30 s) and automatic `serverId` are kept; the
-  source derives `serverId` from a SHA-256 of the component ID.
-- Values are decoded strictly (invalid text in a column's character set
-  fails instead of being replaced).
-- A keyless table no longer falls back to a column named `id`; it needs
-  `tableKeys`.

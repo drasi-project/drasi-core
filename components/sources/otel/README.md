@@ -24,7 +24,7 @@ vendored; building needs no system protobuf compiler.
 
 - **[DESIGN.md](DESIGN.md)**: architecture, projection rules and graph schema,
   state and expiry, ordering, lifecycle, management, security model, failure
-  model and differences from the legacy `drasi-source-otel`.
+  model.
 - **[CONFIGURATION.md](CONFIGURATION.md)**: every field with defaults, ranges
   and update boundaries, the OTLP wire behaviour and status codes, examples and
   an operations runbook.

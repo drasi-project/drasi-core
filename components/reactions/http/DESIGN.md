@@ -203,8 +203,7 @@ Rendering a change never falls back (D-5): a failing body, URL or header
 template, a rendered URL off the base origin, an invalid rendered header value,
 a batch item that does not render JSON, or an oversized body is a per-change
 error for the failure policy. Rendering is strict, as in every reaction: a
-missing field is a render failure, not empty text as in the legacy reaction.
-Values are not HTML-escaped (the legacy reaction escaped `{{x}}`); use
+missing field is a render failure. Values are not HTML-escaped; use
 `{{json x}}` for a JSON value.
 
 ## Delivery reaction (`drasi.network/http-delivery`)
@@ -321,28 +320,3 @@ sanitized error.
 - Response bodies are read only up to 4 KiB; a larger success body is
   discarded with its connection.
 - The delivery reaction has no headers option and uses the default pool settings.
-
-## Differences from the legacy HTTP reaction
-
-Deliberate changes (D-9, breaking; no migration of existing deployments):
-
-- **Defaults:** `timeoutMs` 5000 → 60000; no default base URL
-  (`http://localhost` before), `url` or `baseUrl` is required; redirects are no
-  longer followed.
-- **Completion:** 202 is not success unless configured; any status outside
-  `successStatusCodes` fails.
-- **Failure handling:** legacy dropped permanent "poison" events and advanced
-  its checkpoint, and fell back to the default body when a template failed.
-  The plugin's `strict` fails the input for every undelivered change; only `skip`
-  drops, and it logs each drop.
-- **Retries:** one attempt per delivery; the graph retries with backoff and
-  honours `Retry-After`, instead of three fixed attempts.
-- **Templates:** routes are keyed by output alias, not query ID; the context
-  is the truthful change notification (no `query_id`, `query_name`, `data` or
-  `metadata`); configured static headers are no longer rendered as templates;
-  an empty template `url` uses the default destination.
-- **Idempotency:** every request carries `x-drasi-delivery-id`.
-- **Secrets and TLS:** secret fields, `secretHeaders`, private CAs and mutual
-  TLS are new.
-- **Recovery:** the legacy checkpoint/recovery policy is replaced by host
-  progress; durable delivery is available through `drasi.network/http-delivery`.

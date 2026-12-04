@@ -28,8 +28,6 @@ shared truthful change projection of [REACTION-INPUT.md](../REACTION-INPUT.md); 
 annotation is read, so source, transformer and query outputs are sent the same
 way.
 
-The legacy `drasi.v1.ReactionService` is not used.
-
 ## Architecture
 
 ```
@@ -282,19 +280,3 @@ metrics yet (X-11).
   enabled (otherwise every call fails with `UNIMPLEMENTED`, a permanent error).
 - No readiness status or metrics are published.
 - The adaptive batching throughput window restarts at an in-place update.
-
-## Differences from the legacy gRPC reaction
-
-- `ChangeService.ProcessChanges` with typed changes from any producer, instead
-  of `ReactionService` query-result items (D-9).
-- Lazy connection by default, like the legacy reaction, but bounded and
-  cancellable when `requireConnectedAtStart` is set.
-- TLS and mutual TLS.
-- Status classification by code; permanent codes are no longer retried; the
-  fixed 5 s `RESOURCE_EXHAUSTED` delay is replaced by the graph's backoff with
-  receiver hints; `GOAWAY` and broken connections are handled by rebuilding the
-  channel.
-- Exact acknowledgement and an idempotency key on every request.
-- Template render failures are permanent failures under
-  `onPermanentFailure` instead of falling back to the canonical payload (D-5).
-- Different defaults; see the migration section of CONFIGURATION.md.

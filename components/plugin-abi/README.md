@@ -12,7 +12,7 @@ The extension tables are listed once, with their symbols and table types, in
 `extensions!`: the plugin SDK generates its exported entry points from that list
 and the Host its symbol resolution and validation (each table implements
 `Extension::is_well_formed`).
-Do not call a legacy registration function to interpret metadata.
+Metadata is interpreted only through these tables.
 The payload contract is **wire version 1**: UUID component identities,
 bounded MessagePack with bulk binary buffers and binary computation envelopes.
 Other wire versions are rejected. The family magic is `DRASICG0` and the header
@@ -184,7 +184,7 @@ active wait. Reads mark only the encoded observation; cancellation never consume
 an observation. Revocation wakes pending waits and rejects subsequent calls.
 There is no storage I/O, forwarding worker, writable progress object or commit
 operation. Admission and separate replay progress are contradictory declarations.
-An extension without base entry points is malformed, not a legacy fallback.
+An extension without base entry points is malformed.
 
 ## Position policy
 

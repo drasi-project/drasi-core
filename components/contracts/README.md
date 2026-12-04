@@ -18,7 +18,6 @@ the runtime; `drasi_lib::error` re-exports that same type. `SourceProgressView`
 exposes the actual provider's read-only publication and subscriptions, never local
 transaction ownership or a copied progress registry.
 `QueryResultSnapshot` is a snapshot of result rows, not query configuration.
-The former `QuerySnapshot` alias has been removed.
 
 The runtime remains responsible for graph membership, actual storage ownership,
 query processing and recovery. Plugins use explicit host capabilities,
@@ -53,7 +52,7 @@ The host owns one `MetricRegistrationContext` per recorder and shares its clones
 across instances. Incompatible same-name definitions fail atomically before
 recorder calls; identity values are not part of schema identity. Definitions and
 series are bounded and retained rather than silently evicted. The default limits
-and migration contract are documented in the
+are documented in the
 [library guide](../../lib/README.md#telemetry-foundations).
 
 `ExecutionContext` carries an optional validated `TraceContext`: trace/span IDs,
@@ -130,13 +129,13 @@ align their count/byte limits with their tracing backend. The optional
 while always inheriting valid parent decisions. This is host composition, not
 an automatically installed provider or exporter.
 
-Rust callers must migrate input/output struct literals to include
-`execution_context`, or use the new context-free constructors. Forward the input
+Input/output struct literals include `execution_context`; the context-free
+constructors leave it empty. Forward the input
 context explicitly, or use `OutputEnvelope::with_current_context()` when producing
 work inside a restored scope. Raw constructors remain context-free; the host
 fills missing processing-output context from the actual producing operation.
 Query replay explicitly chooses a new attempt context, never a persisted or
-unrelated caller's trace. See the [runtime migration guide](../../lib/README.md#portable-execution-context).
+unrelated caller's trace. See [portable execution context](../../lib/README.md#portable-execution-context).
 
 `ComponentId` is a validated UUID, serialized as canonical UUID text.
 `ComponentName` is separate, case-sensitive graph-owned metadata; renaming does
@@ -146,9 +145,7 @@ selects an existing identity explicitly. Plugin IDs, implementation versions,
 graph/instance IDs and business-record namespaces remain their own identifiers.
 
 JSON `EnvelopeCodec` and MessagePack `BinaryEnvelopeCodec` use format **3**.
-Both reject previous formats, including envelopes without component annotations.
-Use fresh persisted state and matching plugin libraries; there is no name-to-ID
-conversion or migration reader.
+Both reject other formats, including envelopes without component annotations.
 
 `ConfigurationConstraint` supplies validated, inline JSON Schema constraints for
 identity-bearing nested settings. Configuration admission, graph admission,

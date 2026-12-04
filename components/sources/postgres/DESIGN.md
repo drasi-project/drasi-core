@@ -215,8 +215,7 @@ while buffering a commit).
   published or acknowledged, so the slot retains its WAL from that commit.
   Raising the limit and restarting replays it whole.
 - **Change outputs** stream a commit beyond the size limits (see Cursors); size
-  never stops them, as the legacy source streamed transactions of any
-  size.
+  never stops them.
 
 ### Reconnection
 
@@ -297,32 +296,3 @@ timestamps; dates, times, JSON, UUID and bytea as strings; arrays untyped).
   failover slots and timeline changes.
 - Automatic recovery from a lost slot or a schema change: both need removal
   with erase and re-addition.
-
-## Differences from the legacy source
-
-| Legacy | Plugin |
-|---|---|
-| Per-field `ConfigValue` references | One secret field (`password`) plus activation credentials |
-| Create-or-reuse slot by name, default `drasi_slot` | Explicit managed or external ownership; managed names are derived |
-| Reconnect on any error, fixed delay | Transport failures only, jittered backoff within a budget, every mode |
-| TRUNCATE logged and ignored | Refused at start; a runtime TRUNCATE of a selected table fails typed |
-| Transactions of any size | Change outputs stream any size; whole-transaction outputs are bounded and fail typed |
-| Label `table` in every schema | `schema.table` outside `public` |
-| DDL tolerated | Non-key changes tolerated; key, identity and publication changes fail typed |
-| Keyless tables got random IDs | Rejected |
-| Element ID `table:k1_k2` | `pg:v1:[…]` |
-| Plaintext replication stream | Verified TLS |
-| PostgreSQL 10+ | 13+ |
-
-## Consumers to convert
-
-These configurations outside this crate still use the legacy PostgreSQL source
-and need converting to a factory and its progress binding (Drasi Server and its
-tutorials move in phase 2):
-
-- Server `examples/configs/02-sources/postgres-cdc-complete.yaml` (one source
-  feeding three queries).
-- Server Getting Started steps 3 to 6.
-- Server Trading `trading-sources-only.yaml`, including queries created after
-  the source starts.
-- Server `order-exception-handling.yaml` (mixed families).

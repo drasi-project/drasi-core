@@ -76,8 +76,7 @@ for the process.
 | `reconnectBudgetMs` | integer | `300000` | 0..=86400000. Total time to keep reconnecting with jittered exponential backoff (250 ms doubling to 30 s) after a transport failure. `0` disables reconnection. | | InPlace |
 | `stoppedHistoryLimitBytes` | integer | `1073741824` (1 GiB) | ≥ 0. While every subscriber is stopped, the WAL the source's slot keeps behind the server's WAL end. Beyond it the source releases the oldest WAL it has handled; a subscriber that returns behind the release takes a new snapshot (AutoReset) or fails (Strict). While any subscriber runs, its position bounds the slot instead. See [DESIGN.md](DESIGN.md#stopped-subscribers). | | Restart |
 
-Unknown fields are rejected, including the removed fields listed in
-[Migrating from the previous configuration](#migrating-from-the-previous-configuration).
+Unknown fields are rejected.
 
 ## Subscribers
 
@@ -192,26 +191,3 @@ and the host stops it.
   labels the source emits (`table` in `public`, otherwise `schema.table`) and
   property types matching the emitted values (dates, times and JSON as
   strings).
-
-## Migrating from the previous configuration
-
-This is a breaking change with no automatic migration.
-
-| Previous | Now |
-|---|---|
-| `settings: {connection: {...}, ...}` nested, whole object secret | Flat fields; only `password` is secret. |
-| `connection.publication_name` | `publication` (no default; was `drasi_publication`) |
-| `connection.slot_name` (default `drasi_slot`) | `slotOwnership` + `slotName`; managed slots are named by the source. |
-| `connection.ssl_mode`, `table_keys[].key_columns` | `sslMode`, `tableKeys[].keyColumns` |
-| `drasi.postgres/shared-changes`, `drasi.postgres/shared-transactions` and their shared bootstrap providers | `drasi.postgres/changes` or `drasi.postgres/transactions` with `drasi.postgres/coordinated-changes-bootstrap` or `drasi.postgres/coordinated-bootstrap`, which serve any number of subscribers |
-| `start_lsn` (required) | `startLsn` (optional) |
-| `transactions: {max_changes, max_bytes, max_duration_ms}` | `maxTransactionChanges`, `maxTransactionBytes`, `maxTransactionDurationMs` (defaults added) |
-| `max_protocol_bytes`, `io_timeout_ms`, `feedback_interval_ms` (required) | camelCase, with defaults |
-| `coordinated_snapshot` | `coordinatedSnapshot` |
-| `auto_create_slot`, `start_from_slot` | Removed: managed slots are created when absent before the first checkpoint, and streaming starts at the slot's confirmed position unless `startLsn` is set. |
-| `reconnect_attempts`, `reconnect_delay_ms` (rows only) | `reconnectBudgetMs`, every mode. |
-
-Committed cursors from the previous release do not match the new binding (it
-now covers only key columns) and are reported as `SchemaChanged`; remove and
-re-add existing sources. Saved progress of the removed shared kinds is not
-read, so their queries take a new snapshot once.

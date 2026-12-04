@@ -43,10 +43,10 @@ Minimal configuration:
 
 - **[DESIGN.md](DESIGN.md)**: architecture, delivery profile with exact
   duplicate and loss windows, cursor protocol, retry classification,
-  lifecycle, management, security model, limitations and legacy differences.
+  lifecycle, management, security model and limitations.
 - **[CONFIGURATION.md](CONFIGURATION.md)**: every field with defaults, ranges,
   secrecy and update boundaries, examples, template reference, grants and the
-  pre-created table, update matrix, Erase runbook and the legacy mapping.
+  pre-created table, update matrix and Erase runbook.
 
 Live tests (Podman): `make test-mysql-plugins` and
 `cargo test -p drasi-reaction-storedproc-mysql --test live -- --ignored --test-threads=1`

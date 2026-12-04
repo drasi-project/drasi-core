@@ -5,7 +5,7 @@ ComputationGraph reaction.
 
 It reads profiling metadata from query envelopes, keeps a bounded sample
 window, and periodically reports latency statistics. Inputs complete with
-`Handled`; the reaction has no legacy reaction checkpoint or migration behavior.
+`Handled`; the reaction keeps no checkpoint.
 
 Reports are `info` records with the `log` target `drasi.profiler`. Loaded as a
 plugin library, the SDK's logging bridge forwards them to the host's logger, so

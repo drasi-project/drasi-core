@@ -1,8 +1,7 @@
 # SQLite source: configuration
 
 Every factory takes one flat camelCase object. Unknown fields, nested
-objects from the previous format and fields of another factory's mode are
-rejected. Every bound has a default, so a minimal configuration is:
+objects and fields of another factory's mode are rejected. Every bound has a default, so a minimal configuration is:
 
 ```json
 {"stream": "sqlite/out", "path": "/var/lib/app/app.db", "tables": ["orders"]}
@@ -248,30 +247,3 @@ journal-owned database".
 | Writes fail with "SQLite journal is full" | A running subscriber has not handled the retained transactions: let it catch up, stop it, or raise `maxJournalTransactions`/`maxJournalBytes`. While every subscriber is stopped the journal never refuses a write. |
 | Stop returns "did not drain within its deadline" | An HTTP request or open transaction is still running; Stop again (or Stop with Abort). |
 | Erase fails with "could not lock the database" | Another connection holds the file; close it and retry. |
-
-## Migrating from the previous configuration
-
-| Previous (nested) | Now (flat) |
-|---|---|
-| `settings.path` | `path` (omit for in-memory) |
-| `settings.tables` | `tables` |
-| `settings.table_keys[].key_columns` | `tableKeys[].keyColumns` |
-| `settings.output` | implied by the factory; removed |
-| `settings.replay.max_transactions` / `max_bytes` | `maxJournalTransactions` / `maxJournalBytes` (journal factories) |
-| `settings.transactions.max_changes` / `max_bytes` / `max_duration_ms` | `maxTransactionChanges` / `maxTransactionBytes` / `maxTransactionDurationMs` |
-| `settings.max_sql_bytes` | `maxSqlBytes` |
-| `settings.command_capacity` / `output_capacity` | `commandCapacity` / `outputCapacity` |
-| `settings.shutdown_timeout_ms` | `shutdownTimeoutMs` |
-| `rest_api: {"host", "port"}` | `restApi: true`, `restHost` (literal IP), `restPort` |
-| `coordinated_snapshot` | `coordinatedSnapshot` |
-| — | new: `walMode`, `initSql`, `authToken`, `authTokenSecondary`, `allowUnauthenticated`, `tls*`, `maxRequestBytes`, `requestTimeoutMs`, `maxConnections`, `pageSize`, `sqlApi` |
-
-The `drasi.sqlite/shared-transactions` source and the
-`drasi.sqlite/shared-bootstrap` provider are removed. Use
-`drasi.sqlite/replay-transactions` with `coordinatedSnapshot: true` and
-`drasi.sqlite/coordinated-bootstrap`, which serve any number of queries.
-Saved progress of the removed kinds is not read, so their queries take a new
-snapshot once.
-
-Persisted journals, positions and element IDs are unchanged, so a journal
-created before the change is adopted when the identity fields are the same.

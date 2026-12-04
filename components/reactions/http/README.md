@@ -22,11 +22,10 @@ cargo build -p drasi-reaction-http --features dynamic-plugin
 
 - **[DESIGN.md](DESIGN.md)**: architecture, delivery profiles with exact
   duplicate and loss windows, idempotency key, classification,
-  templates, lifecycle, management, security model and differences from the
-  legacy reaction.
+  templates, lifecycle, management and security model.
 - **[CONFIGURATION.md](CONFIGURATION.md)**: every field with defaults, ranges,
   secrecy and update boundaries, examples, request formats, template
-  reference, destination prerequisites, operations and the legacy mapping.
+  reference, destination prerequisites and operations.
 
 Minimal configuration: `{"url": "https://hooks.example/drasi"}`.
 

@@ -19,7 +19,7 @@ create/update/describe requests in `wire`, and conformance helpers in
 `testing` (feature `test-support`). `use drasi_plugin_sdk::prelude::*;`
 imports the items most plugins use. The `__host` module is the Host SDK's
 internal marshalling, not plugin API. None requires the graph runtime, query
-evaluator, query parsers or legacy plugin SDK.
+evaluator or query parsers.
 
 1. Implement `PluginComponent` and the appropriate processing trait, including
    the real `PluginComponent::configuration()` persistence hook.
@@ -110,8 +110,8 @@ required. Graph-local control handlers, admission owners,
 query APIs and construction contexts are intentionally absent from these
 plugin-side traits.
 
-The Host SDK adapts the existing binary operations to graph-owned interfaces.
-No second executor or legacy compatibility layer is introduced. Build the host
+The Host SDK adapts the binary operations to graph-owned interfaces; there is
+no second executor. Build the host
 and plugin libraries from matching sources; the ABI layout version alone does
 not establish compatibility with the current data definitions.
 
@@ -324,7 +324,7 @@ unsampled propagation, operation/input separation, cancellation and compatibilit
 It does not build the network/database plugin families.
 
 Declare the dynamic library feature and explicit family metadata in the
-plugin manifest so `xtask` can discover it independently of legacy crate categories:
+plugin manifest so `xtask` can discover it:
 
 ```toml
 [lib]
@@ -911,7 +911,7 @@ compatibility.
 ```rust,ignore
 PluginDefinition::new(PLUGIN_ID, VERSION, factories, schemas)?
     .with_presentation(Presentation::new().with_display_name("PostgreSQL").with_icon("postgres"))?
-    .with_factory_presentation("drasi.standard/postgres", Presentation::new().with_description("..."))?
+    .with_factory_presentation("drasi.postgres/changes", Presentation::new().with_description("..."))?
 ```
 
 `with_factory_presentation` selects a factory by unambiguous implementation name or
@@ -1235,12 +1235,12 @@ hot-unload promise. Plugins are trusted in-process code, not a sandbox.
 
 Metadata and configuration are UTF-8 JSON. Wire version 1 uses named
 MessagePack records and bulk MessagePack binary buffers, not JSON envelopes or
-per-byte integer arrays. Its binary envelope format is also 2.
+per-byte integer arrays. Its binary envelope format is 3.
 `BinaryEnvelopeCodec` encodes the full schema descriptor, typed images, sequence,
 stream, source position, optional event-local control, context identity,
 annotations and lineage. Component identities are UUIDs, not names. The separate
-persisted JSON `EnvelopeCodec` also uses format 2. Both reject previous formats;
-use fresh storage rather than migrating old data. Transaction-transform inputs/outputs are directly
+persisted JSON `EnvelopeCodec` also uses format 3. Both reject other formats.
+Transaction-transform inputs/outputs are directly
 encoded binary envelopes. Transaction derivation and record-validation RPCs also
 use bulk binary buffers.
 
@@ -1889,7 +1889,7 @@ plugin I/O drivers service timers/I/O, but the host polls all bootstrap operatio
 Current-thread Host tests include a separately built fixture, real RocksDB
 snapshot/handover commits, reconstruction without resnapshotting, and preserved
 initialization intent after cancelled startup. These coordinated-recovery cases
-are framework fixtures, not a migrated production live database source.
+are framework fixtures, not a production live database source.
 The independent
 [`drasi-bootstrap-sqlite`](../bootstrap/sqlite)
 library now provides ordinary read-only file snapshots and is exercised through

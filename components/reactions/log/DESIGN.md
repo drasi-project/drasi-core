@@ -2,7 +2,7 @@
 
 `drasi.standard/log` writes each graph change it receives as one text line. This
 document describes how it works. [CONFIGURATION.md](CONFIGURATION.md) lists
-every setting, the template reference and the legacy mapping.
+every setting and the template reference.
 
 ## Purpose and scope
 
@@ -10,7 +10,7 @@ The reaction is for development, demos and operational tracing. It accepts the
 standard graph-change schema on its `in` port, so it works directly behind a
 source, a transformer or a continuous query. For each change it either renders
 a Handlebars template chosen by output and operation, or formats the change as
-JSON or as the legacy compact form. It then sends the line to the host's
+JSON or as a compact one-line form. It then sends the line to the host's
 logger (through the `log` facade), stdout or stderr.
 
 The reaction stores nothing. It has no checkpoint and no buffer; stdout and stderr
@@ -53,13 +53,13 @@ A walk is used instead of a trial render because a trial render only visits the
 branches that one sample context selects. The helper list is fixed in the
 shared engine, so a Handlebars feature enabled elsewhere in the build (for
 example `string_helpers`) never changes which templates are accepted. Strict
-mode is enabled, as in every reaction: a missing value is a render failure
-(the legacy reaction rendered an empty string), handled by
+mode is enabled, as in every reaction: a missing value is a render failure,
+handled by
 `renderFailurePolicy`. A template that serves operations with and without a
 `before` image tests it with `{{#if before}}`.
 
 **No HTML escaping.** Log lines are not HTML, so `{{after.name}}` renders the
-value unchanged (the legacy reaction escaped `"`, `<`, `&` and so on).
+value unchanged.
 
 **Routing.** The shared rule of every templating reaction
 (`drasi_template_common::routing`), resolved once per output alias at
@@ -73,7 +73,7 @@ the full alias or last dotted segment of at least one bound output.
 time (for example `{{lookup after}}` with a missing argument). The
 `renderFailurePolicy` decides:
 
-- `fallback` (default, legacy behaviour): the change is emitted in the
+- `fallback` (default): the change is emitted in the
   configured `format` and a `warn` record names the output, sequence, operation
   and error. The input completes. A failure is never retried.
 - `strict`: `handle` fails, and nothing from that input is emitted, because
@@ -145,18 +145,3 @@ only then swaps it in. A refused apply leaves the reaction unchanged.
 Templates and configuration are trusted operator input. Lines contain change
 data verbatim, including any sensitive property values; the reaction performs no
 redaction. Choose `output` and the host logger accordingly.
-
-## Differences from the legacy log reaction
-
-| Legacy (`reactions/log`) | Plugin |
-|---|---|
-| Always `println!` to stdout | `output`: `log` (default, with `level` and `target`), `stdout` or `stderr` |
-| Header line per query result | Optional `includeHeader` |
-| Context: `query_id`, `query_name`, `input_alias`, `operation`, `before`, `after`, `data` | Truthful-change context (see CONFIGURATION.md) |
-| Operations `ADD`, `UPDATE`, `DELETE` | `ADD`, `REPLACE`, `PATCH`, `DELETE`; `updated` templates serve `REPLACE` and `PATCH` |
-| Dotted-suffix routes accepted by validation, never applied | One shared rule (full alias, last dotted segment, default) in validation and lookup |
-| Templates parsed per message | Compiled once at construction |
-| Unknown helpers failed only at render | Rejected at construction |
-| Render error: debug log, compact fallback | `renderFailurePolicy` (`fallback` default with a warning, or `strict`) |
-| HTML-escaped values | No escaping |
-| Durable reaction checkpoint | None: the graph pipe owns retry and replay |

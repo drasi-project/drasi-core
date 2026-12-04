@@ -182,9 +182,7 @@ Cursor rejections are permanent and never skipped, even under
 digest) is rejected.
 
 The `owner` column lets many reactions share one table: each owner's stream
-limit counts only its own rows, and Erase deletes only its own rows. The
-retired legacy reaction used a separate format-1 table
-(`public.drasi_delivery_stream_v1`); the formats never share a table.
+limit counts only its own rows, and Erase deletes only its own rows.
 
 ## Retry and classification
 
@@ -354,17 +352,6 @@ is the host runner's progress plus its destination cursor rows. Metrics (X-11) a
   the edge when it binds it.
 - The SDK conformance kit (`ReactionConformance`) targets plain `PluginReaction`s; this
   reaction's lifecycle is covered by its unit and live tests instead.
-
-## Differences from the legacy reaction
-
-| Legacy `reactions/storedproc-postgres` | Reaction |
-|---|---|
-| Whole-command retry with fixed backoff; log-and-skip errors | One classified attempt per operation, retried by the graph; permanent failures stall, or with `onPermanentFailure: skip` are recorded in the dead-letter table atomically with the cursor |
-| Optional transactional delivery on `public.drasi_delivery_stream_v1` (format 1, one global 4,096-stream limit, no owner) | Always transactional; configurable format-4 table with an owner column, per-owner `maxStreams`, real Erase |
-| Template context `query_id`, `query_name`, `operation` (`ADD`/`UPDATE`/`DELETE`), `before`/`after`/`data` | Truthful change context (`REPLACE`, `PATCH`; a patch's `after` holds only the properties it sets; no `data`) |
-| Identity providers including certificate mTLS | Activation credentials (password/token) and static PEM client certificates |
-| `ConfigValue` per field | Flat configuration with top-level secret fields |
-| Any block helper allowed in templates | Only `if`, `unless`, `each`, `with` |
 
 ## Delivery failures in the graph
 

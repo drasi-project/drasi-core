@@ -21,12 +21,10 @@ cargo build -p drasi-source-mssql --features dynamic-plugin
 
 - **[DESIGN.md](DESIGN.md)**: the CDC polling model, cursor and binding,
   grouping, commit times, value mapping, snapshot handover and owned markers,
-  pause, stop, reconnect, erase, replay retention, management, security and
-  differences from the legacy source.
+  pause, stop, reconnect, erase, replay retention, management and security.
 - **[CONFIGURATION.md](CONFIGURATION.md)**: every field with defaults, ranges,
   the secret and update boundaries; server prerequisites and permissions;
-  encryption and authentication; erase, failures, operations and migration
-  from the previous nested configuration.
+  encryption and authentication; erase, failures and operations.
 
 Minimal configuration (flat; `password` is the only secret):
 

@@ -338,32 +338,3 @@ Useful query:
 SELECT owner, stream_key, sequence, operations, completed
 FROM dbo.drasi_delivery_progress ORDER BY owner, stream_key;
 ```
-
-## Mapping from the legacy reaction
-
-| Legacy `reactions/storedproc-mssql` | Plugin |
-|---|---|
-| `connection.host`, `port`, `database` | `host`, `port`, `database` |
-| `connection.user`, `password` | `user`, `password` (secret) |
-| `encryption: on / off / not_supported` | `encryption: required / loginOnly / disabled` (default `required`) |
-| `trust_server_certificate` (always trusted in legacy) | `trustServerCertificate` (default `false`), or `trustedCaPem` |
-| `routes`, `default_template` | `routes`, `defaultTemplate` |
-| `command_timeout_ms` (per command) | `commandTimeoutMs` (per round trip) |
-| `retry_attempts` (blind command retry) | none: classified, cursor-protected retries by the graph |
-| log-and-continue on errors | `onPermanentFailure: skip` (recorded in the dead-letter table) |
-| `identity_provider` | Host activation identity binding |
-| — | `progressTable`, `maxStreams`, `deliveryGuarantee`, `connectTimeoutMs`, `outputs` |
-| Query names in `routes` | Output aliases in `routes` (full alias or last dotted segment) |
-
-Template changes:
-
-* **Inline `{{json x}}` and `{{x}}` in SQL text are rejected.** This is an
-  intentional tightening: legacy accepted `EXEC p '{{json after}}'`, which
-  wrote row data into the SQL text. Use `{{param (json after)}}`.
-* `query_id`, `query_name`, `input_alias` and `metadata` are gone; use
-  `output.alias`, `output.component` and `output.port`.
-* `data` (legacy update payload) is gone; use `before` and `after`.
-* Legacy `operation` was `ADD`, `UPDATE`, `DELETE`. The plugin uses `ADD`,
-  `REPLACE`, `PATCH`, `DELETE`; a PATCH's `after` holds only the properties
-  it sets. Templates under `updated` receive both REPLACE and PATCH.
-* New: `identity`, `element`, `sequence`, `deliveryId`.

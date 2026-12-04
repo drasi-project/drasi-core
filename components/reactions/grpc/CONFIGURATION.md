@@ -218,25 +218,3 @@ data is never touched.
   by `x-drasi-delivery-id`.
 - **Credential rotation:** update `secretMetadata` in place; the TLS client
   key and certificate need a restart.
-
-## Migration from the legacy gRPC reaction
-
-This is a breaking change (D-9); there is no compatibility mode.
-
-| Legacy (`reactions/grpc`) | Plugin | Note |
-|---|---|---|
-| `drasi.v1.ReactionService/ProcessResults` with query-result items | `drasi.v1.ChangeService/ProcessChanges` with typed changes | Receivers must implement `ChangeService`. |
-| `endpoint` | `endpoint` | `grpcs://`/`https://` now select TLS. |
-| `metadata` (plain or secret `ConfigValue`) | `metadata`, or `secretMetadata` for credentials | Reserved `x-drasi-*` names are rejected. |
-| `timeoutMs` default 5000 | `timeoutMs` default **60000** | One per-call deadline. |
-| `maxRetries` default 3 | none: one attempt per request; the graph retries with backoff | Permanent codes are no longer retried; `maxRetries` is rejected. |
-| `connectionRetryAttempts` (5), `initialConnectionTimeoutMs` (10000) | `connectTimeoutMs` (10000); `requireConnectedAtStart` | Removed fields are rejected. |
-| fixed batching default `batchSize` 100, `batchFlushTimeoutMs` 1000 | default `maxBatchSize` **1**, `batchFlushTimeoutMs` **100** | Set `maxBatchSize: 100, batchFlushTimeoutMs: 1000` for the legacy behaviour. |
-| `batching` object (`{"mode":"fixed",…}` or `{"mode":"adaptive","adaptiveMinBatchSize",…,"adaptiveWindowSize" in 100 ms units,"adaptiveBatchTimeoutMs"}`) | fixed: `maxBatchSize`/`batchFlushTimeoutMs`; adaptive: the shared `adaptive` object (`minBatchSize`, `maxBatchSize`, `minWaitMs`, `maxWaitMs`, `windowMs`) | The `batching` key is rejected. Idle adaptive batches now wait `minWaitMs` (default 1 ms) instead of 100 ms, the same as the HTTP reaction. |
-| `outputFormat` | `outputFormat` | Unchanged values. |
-| `outputTemplates` keyed by query id; context `query_id`, `query_name`, `data`, `row_signature`, `before`/`after` | keyed by output alias; truthful change context (`operation`, `output`, `identity`, `before`, `after`, …) | `query_id` → `output.component`, `query_name` → `output.alias`, `data`/`row` → `after` (or `before` for deletes); a `PATCH`'s `after` holds only the changed properties. |
-| render failure falls back to the canonical payload | render failure is permanent, under `onPermanentFailure` | |
-| `{{x}}` HTML-escaped; helpers not checked until render | no escaping; every helper call checked at construction | The shared template engine. |
-| `GOAWAY`/connection errors matched by text; 5 s `RESOURCE_EXHAUSTED` sleep | classification by status code; channel rebuilt; jittered backoff with receiver hints | |
-| no TLS | TLS and mutual TLS | |
-| no idempotency key | `x-drasi-delivery-id` | |

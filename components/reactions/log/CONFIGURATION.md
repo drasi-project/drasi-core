@@ -142,7 +142,7 @@ Log every change as JSON at `info` on target `drasi.log`:
 {}
 ```
 
-Legacy-style output on stdout, with a header per input:
+Compact output on stdout, with a header per input:
 
 ```json
 { "output": "stdout", "format": "compact", "includeHeader": true }
@@ -183,28 +183,3 @@ next input.
 
 The reaction owns no state. Removal with `Erase` succeeds and is idempotent; lines
 already written stay in the destination.
-
-## Legacy configuration mapping
-
-This is a breaking change; existing legacy log reactions are not migrated.
-
-| Legacy (`reactions/log`) | Plugin |
-|---|---|
-| `routes` keyed by query name | `routes` keyed by output alias (or its last dotted segment); declare `outputs` aliases to keep readable names |
-| `defaultTemplate` | `defaultTemplate` (same shape; `template` is now required in each present operation) |
-| Always stdout | `output: "stdout"` |
-| Header line | `includeHeader: true` |
-| No-template `[ADD] …` / `[UPDATE] … -> …` / `[DELETE] …` | `format: "compact"` |
-| Render error falls back | `renderFailurePolicy: "fallback"` (default) |
-
-Template context:
-
-| Legacy key | Plugin equivalent |
-|---|---|
-| `query_id` | `output.component` (the producing component UUID) |
-| `query_name`, `input_alias` | `output.alias` |
-| `operation` `ADD` / `UPDATE` / `DELETE` | `ADD` / `REPLACE` or `PATCH` / `DELETE` |
-| `after` | `after` (for `PATCH`, only the changed properties; see `removedProperties`) |
-| `before` | `before` (absent when the record carries no before image) |
-| `data` (update only) | No equivalent; use `before`/`after` |
-| none | `identity`, `element`, `sequence`, `timestamp`, `effectiveFrom`, `output.port` |

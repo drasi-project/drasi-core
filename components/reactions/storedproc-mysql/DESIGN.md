@@ -44,7 +44,7 @@ host DeliveryRunner ──item──▶ MySqlStoredProcReaction (plugin, Deliver
 ```
 
 - **One activation-owned session** (SP-06/SMY-03). Start opens it; every
-  operation reuses it. The legacy two-connections-per-input design is gone.
+  operation reuses it.
 - **Session retirement with ownership proof.** Every session is opened with a
   random connection-attribute nonce and proves it owns its connection ID. A
   session whose command did not finish (command timeout, cancelled `handle`,
@@ -276,18 +276,6 @@ and the proposed-output check are shared by the three stored-procedure reactions
   account, kept in memory only; a never-started object with bound credentials
   cannot erase and reports the owner so rows can be deleted manually.
 - No metrics yet (X-11); failures are logged.
-
-## Differences from the legacy reaction
-
-| Legacy (`reactions/storedproc-mysql`) | Plugin |
-|---|---|
-| Connection pool | One persistent activation session plus a control session only for KILL |
-| Command retry with backoff | Deadlocks, lock waits and lost connections are transient and the graph retries the input in place with backoff; the cursor makes retries idempotent |
-| Log and skip failed commands | `onPermanentFailure: stall` (default) stalls the node; `skip` records the operation in the dead-letter table atomically with the cursor advance |
-| `query_id`, `query_name`, `data` context | Truthful change context (`output.alias`, `operation`, `before`/`after`, …) |
-| `{{json …}}` inline | Rejected; bind with `{{param …}}` |
-| Nested `ConfigValue` settings | Flat camelCase fields, `password` secret |
-| Unbounded input, no receipts | Per-operation transactions with a destination cursor |
 
 ## Delivery failures in the graph
 

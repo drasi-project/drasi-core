@@ -20,6 +20,3 @@ Like every secret store, its own configuration may reference only the
 environment (`env:NAME`, `env-json:NAME`), for example
 `{"path": {"Reference": {"resource": "environment", "key": "env:SECRETS_FILE", "secret": false}}}`
 for a host instance.
-
-This ports the legacy `drasi-secret-store-file` plugin
-(`components/legacy/secret_stores/file`).

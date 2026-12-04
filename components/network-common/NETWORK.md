@@ -9,9 +9,7 @@ Plugin ABI is **0.1.0**, independently of the workspace package version.
 Wire version is **1**, using binary computation envelopes
 and bulk MessagePack buffers. Rebuild libraries built for another plugin ABI
 major or minor.
-Each implementation has version `"1"` and configuration version `1`. The legacy
-Source/Reaction/Bootstrap ABI **0.19** is independently versioned; earlier
-ordinary layouts are rejected.
+Each implementation has version `"1"` and configuration version `1`.
 
 | Factory | Role | Port/schema |
 |---|---|---|
@@ -153,15 +151,6 @@ requests and finish progress-store cleanup; stop and join the HTTP server, then
 join the destination driver before reconstruction. Configure authentication and
 TLS outside this reference router before exposing it to untrusted clients.
 
-Six real HTTP cases cover lost replies, two-sided reconstruction, partial SQL
-effects, forged input/confirmations, exact limits, full-width sequences, bounded
-admission and shutdown cancellation. A nontransactional fixture explicitly
-demonstrates repeated effects. Run them with:
-
-```sh
-CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3 cargo test -p drasi-reaction-storedproc-postgres --test delivery http:: -- --test-threads=1
-```
-
 ## Source configuration
 
 The authoritative per-source references are the HTTP source
@@ -215,26 +204,25 @@ prefix count. Retrying that batch can duplicate already accepted events.
 HTTP also supports the published webhook configuration: custom routes, HMAC and
 bearer checks, JSON/XML/YAML/text parsing, conditions, node/relation mappings,
 explicit timestamps and CORS. Its canonical camelCase DTO is converted through
-the existing mapping engine, not a legacy source adapter. Webhook authentication
+the shared mapping engine (`drasi-http-common`). Webhook authentication
 failures always return 401. In volatile mode, the `adaptive` object enables bounded,
 cancellation-safe prefetch; each prefetched event remains a separate graph
 envelope. Durable admission stays host-scheduled and does not allocate an
 adaptive local queue.
 
-gRPC uses the unchanged `drasi.v1.SourceService` definition from
-`drasi-source-grpc`. It implements `SubmitEvent`, bidirectional `StreamEvents`
+gRPC uses the `drasi.v1.SourceService` definition from
+`drasi-grpc-common`. It implements `SubmitEvent`, bidirectional `StreamEvents`
 and `HealthCheck`; `RequestBootstrap` explicitly returns `Unimplemented`.
 Each accepted streamed input yields `success=true` and a **cumulative**
-`events_processed` total. This preserves the legacy SourceService contract and
-both test-run-host dispatchers' exact-final-total checks. Clients must not sum
-these counts. Invalid streamed input yields a failed response with the accepted
+`events_processed` total, which test-run-host dispatchers check as the exact
+final total. Clients must not sum these counts. Invalid streamed input yields a failed response with the accepted
 prefix count and terminates the stream;
 admission/transport failures are gRPC errors, not successful EOF.
 
 The gRPC mapping preserves nanosecond-to-millisecond effective timestamps, scalar
 integer/float distinctions and cross-source relation endpoints. Nested protobuf
-list/object properties retain the legacy gRPC source's JSON-**string** mapping,
-which is deliberately different from HTTP. Event and element source IDs must
+list/object properties become JSON **strings**, which is deliberately different
+from HTTP. Event and element source IDs must
 match the source component UUID; relation endpoint source IDs may differ. Missing/invalid IDs,
 unsupported change types and nonfinite protobuf numeric properties reject.
 
@@ -438,10 +426,9 @@ and TLS `grpcs://` and `https://` endpoints are supported, with an optional
 private CA, client certificate (mutual TLS) and `tlsDomainName`. Credentials go
 in the secret `secretMetadata` field.
 
-The new `drasi.v1.ChangeService/ProcessChanges` protocol carries an
-`OutputIdentity` (`alias`, `component`, `port`) and ordered `Change` items; the
-legacy `ReactionService/ProcessResults` query-result protocol is not used by the
-reaction. It supports fixed and adaptive batches: the flat
+The `drasi.v1.ChangeService/ProcessChanges` protocol carries an
+`OutputIdentity` (`alias`, `component`, `port`) and ordered `Change` items. The
+reaction supports fixed and adaptive batches: the flat
 `maxBatchSize`/`batchFlushTimeoutMs` settings or the `adaptive` object.
 Count, byte and timeout limits flush real batches; output or rendered-metadata
 changes split RPCs without reordering items.
@@ -455,7 +442,7 @@ There is no `row_signature`. The batch timestamp is the latest item timestamp, i
 Configured metadata is sent in both the request body and actual gRPC headers
 together with `x-drasi-component` and `x-drasi-port`.
 `canonicalJson` includes the canonical JSON `payload`; `proto` omits it unless a
-body template is configured. `outputTemplates` uses the legacy template routing and
+body template is configured. `outputTemplates` uses the shared template routing and
 the shared template engine for body and metadata templates without changing typed images. Every request also carries
 `x-drasi-delivery-id`. See [DESIGN.md](../reactions/grpc/DESIGN.md) and
 [CONFIGURATION.md](../reactions/grpc/CONFIGURATION.md).
@@ -523,7 +510,7 @@ handling instead of becoming an unsendable multi-input request.
 ## HTTP bootstrap
 
 The [HTTP bootstrap](../bootstrap/http/README.md) is a bootstrap-only
-library using the shared legacy REST reader, authentication/OAuth, pagination,
+library with its own REST reader, authentication/OAuth, pagination,
 parsing and response mapping. Bind a provider to a query in the hosting DrasiLib
 graph, with the same source/element identity as its live source. Bounded output,
 response and duration limits, owned cancellation and explicit incomplete-snapshot
@@ -558,7 +545,7 @@ Use `.dylib` on macOS, `.so` on Linux or `.dll` on Windows. These loopback
 tests validate correctness; the parent paired runner owns 100k-event performance
 measurement and its scheduling/queue-path interpretation.
 
-Tests cover legacy source DTO/protobuf mapping, numeric/temporal values,
+Tests cover source DTO/protobuf mapping, numeric/temporal values,
 truthful add/replace/patch/delete projection, untimed identity-only deletion,
 multi-port output identity and Noop semantics, actual loopback HTTP/gRPC, cumulative stream counts,
 individual batch evaluation, backpressure, errors, retries/skips, independent

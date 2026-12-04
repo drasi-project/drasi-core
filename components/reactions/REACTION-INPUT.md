@@ -145,9 +145,6 @@ element is a no-op.
 | `drasi.postgres/storedproc`, `drasi.mysql/storedproc`, `drasi.mssql/storedproc` | Each change selects the output alias's `added`/`updated`/`deleted` template | `Handled` after the commands complete; PostgreSQL may also use transactional delivery |
 | `drasi.bridge/reaction` | Forwards graph records unchanged, including patches and removals | Per its transport contract |
 
-Reactions do not use the query-result wire of the retired legacy reactions
-(`ReactionService`, query-only SSE/HTTP reactions).
-
 PostgreSQL and MySQL live qualification against the new shapes is pending final
 qualification. SQL Server is compile- and unit-tested only; its live
 qualification is explicitly deferred.

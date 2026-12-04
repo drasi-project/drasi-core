@@ -174,7 +174,7 @@ The protobuf mapping comes from `network-common::wire::grpc_change`:
 - nanosecond timestamps become millisecond `effective_from`;
 - integer and float values stay distinct;
 - relation endpoints may reference other sources;
-- nested `Struct` and `List` properties keep the legacy JSON-string mapping;
+- nested `Struct` and `List` properties become JSON strings;
 - non-finite numbers and missing IDs are rejected;
 - event source IDs must equal the source's component UUID.
 
@@ -190,17 +190,5 @@ Per-request rejections are logged at debug level.
   the health endpoint, and it requires the token when one is configured.
 - Server reflection is not provided.
 - There are no metrics beyond logs.
-- `StreamEvents` reports progress for every event, not every 100 events as the
-  legacy source did, and sends no extra final summary message.
-
-## Differences from the legacy gRPC source
-
-- Binds `127.0.0.1` by default, with authentication, TLS and mutual TLS
-  available.
-- Durability uses the host QoS admission service. `SubmitEvent` and
-  `StreamEvents` remain transparently durable through the server-sequenced
-  producer.
-- `RequestBootstrap` returns `UNIMPLEMENTED` instead of an empty stream.
-- Invalid streamed input ends the stream instead of being skipped.
-- Streams have their own concurrency limit and an idle timeout.
-- The unused `adaptiveEnabled` option has been removed.
+- `StreamEvents` reports progress for every event and sends no extra final
+  summary message.

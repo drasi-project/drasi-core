@@ -12,7 +12,7 @@ subscribers receive only what is broadcast while they are connected.
 - [DESIGN.md](DESIGN.md): broadcast model, delivery profile, snapshot
   handover, pause and stop semantics, management, security model.
 - [CONFIGURATION.md](CONFIGURATION.md): every field with default, range,
-  secrecy and update boundary; templates; exposure guidance; legacy mapping.
+  secrecy and update boundary; templates; exposure guidance.
 
 ## Build and load
 

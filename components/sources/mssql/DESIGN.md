@@ -59,7 +59,7 @@ stop, reconnect and erase are all written against the trait.
 
 ## CDC polling model
 
-A poll reads one page (`cdc/paging.rs`):
+A poll reads one page (`drasi_mssql_common::capture::paging`):
 
 1. If the catalog fingerprint changed (a cheap query over
    `cdc.change_tables` and the source tables' `modify_date`), reread the
@@ -72,7 +72,7 @@ A poll reads one page (`cdc/paging.rs`):
    the cursor with one query: per-table `TOP` branches merged by a global
    `TOP`, so no table can hide an earlier key.
 4. Fetch each table's rows for its keys with **one range query per table**
-   (MS-09; previously one query per group, at most 32 groups a page),
+   rather than one query per group,
    decode the groups and fill the page until `maxRows` changes or `maxBytes`
    of record payload.
 5. Recheck retention. Only then is the page's boundary returned.
@@ -125,8 +125,8 @@ SQL Server emits split updates or several `__$command_id` rows for one
 `effective_from` is the commit time in UTC. The range query converts with
 `sys.fn_cdc_map_lsn_to_time(__$start_lsn) AT TIME ZONE @zone`, which yields
 a `datetimeoffset` carrying the offset **in force at that commit**, so
-historical commits across a DST change are correct (the previous release
-shifted every commit by today's offset). The zone is `serverTimeZone` (checked
+historical commits across a DST change are correct, not shifted by today's
+offset. The zone is `serverTimeZone` (checked
 against `sys.time_zone_info`) or, when absent, `CURRENT_TIMEZONE_ID()`
 (SQL Server 2022 and Azure SQL). An older server without `serverTimeZone`
 fails at start with an actionable `Unsupported` error rather than guessing.
@@ -135,9 +135,9 @@ fails at start with an actionable `Unsupported` error rather than guessing.
 
 Labels are the table name; element IDs are `schema.table:key` (multiple key
 values joined by `_`, with `%` and `_` escaped), shared with the bootstrap
-providers through the shared CDC engine (`cdc/engine.rs`). Primary keys come from the catalog for
-the selected tables only (MS-08: the previous release read every primary key
-in the database on every poll); `tableKeys` overrides them. Key columns must
+providers through the shared CDC engine (`drasi_mssql_common::capture::engine`). Primary keys come
+from the catalog for the selected tables only, not for every table in the
+database; `tableKeys` overrides them. Key columns must
 be captured and of a keyable type.
 
 Values (MS-06, MS-20) are converted in SQL so no type rejects a table:
@@ -386,17 +386,3 @@ worker failure. Errors keep their causes and typed `SourceFailure` variants.
 - No column-exclusion list; bulky columns are always read.
 - Tiberius has no ATTENTION; see Lifecycle.
 - Windows integrated authentication is not supported.
-
-## Differences from the legacy source
-
-| Legacy (`drasi-source-mssql`) | Plugin |
-|---|---|
-| `fn_cdc_get_all_changes_*` | Direct change-table reads; SELECT on each change table is checked at start (MS-07) |
-| Nested `MsSqlSourceConfig`, `encryption` default `not_supported` | Flat camelCase settings, `encryption` default `required` |
-| Any error fell back to the current LSN on an invalid position | Typed `PositionUnavailable`, never a silent fallback |
-| Retry on any error with fixed backoff | Transport failures only, jittered backoff within a budget |
-| Decimals and money as floats | Exact decimal text above 15 digits |
-| Unsupported column types NULL with a warning | Converted to text where possible; schema type `None` |
-| Commit times not converted | UTC with the historical offset |
-| Dynamic subscribers | Any number of subscribers through the port view; a returning subscriber catches up from the CDC change tables on its own session |
-| SQL authentication only | SQL authentication and Entra ID access tokens via activation credentials |

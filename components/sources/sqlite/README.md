@@ -18,12 +18,11 @@ cargo build -p drasi-source-sqlite --features dynamic-plugin
 
 - **[DESIGN.md](DESIGN.md)**: modes, journal tables and their ownership,
   authorizer, `initSql` and `/api/sql`, pause, two-phase stop, erase,
-  management, REST security, WAL mode, the DDL restriction, external changes
-  and differences from the legacy source.
+  management, REST security, WAL mode, the DDL restriction and external
+  changes.
 - **[CONFIGURATION.md](CONFIGURATION.md)**: every field with defaults, ranges,
   secrets and update boundaries; REST routes and status codes; examples;
-  erase; operations runbook; migration from the previous nested
-  configuration.
+  erase; operations runbook.
 
 Minimal configuration:
 

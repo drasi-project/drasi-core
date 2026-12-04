@@ -26,11 +26,10 @@ cargo build -p drasi-source-postgres --features dynamic-plugin
 ```
 
 - **[DESIGN.md](DESIGN.md)**: modes, cursors and feedback, the source
-  binding, slot ownership, reconnection, lifecycle, management, security and
-  differences from the legacy source.
+  binding, slot ownership, reconnection, lifecycle, management and security.
 - **[CONFIGURATION.md](CONFIGURATION.md)**: every field with defaults,
   ranges, secrets and update boundaries; server prerequisites; erase and
-  failure runbook; migration from the previous configuration.
+  failure runbook.
 
 Minimal configuration (a managed slot, created by the source on first start):
 

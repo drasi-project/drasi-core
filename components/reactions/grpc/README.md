@@ -16,8 +16,8 @@ cargo build -p drasi-reaction-grpc --features dynamic-plugin
   classification, idempotency key, lifecycle, management, security and known
   limitations.
 - **[CONFIGURATION.md](CONFIGURATION.md)**: every field with its default,
-  range, secrecy and update boundary; TLS; templates; examples; the update
-  matrix; and the migration from the legacy gRPC reaction.
+  range, secrecy and update boundary; TLS; templates; examples; and the update
+  matrix.
 
 Minimal configuration: `{"endpoint": "grpc://receiver:50052"}`. Use
 `grpcs://` or `https://` for TLS. Start does not contact the receiver unless
@@ -25,6 +25,4 @@ Minimal configuration: `{"endpoint": "grpc://receiver:50052"}`. Use
 receiver returns `success=true` with an exact `items_processed` count. Every
 request carries an `x-drasi-delivery-id` for deduplication.
 
-This is a breaking replacement for the legacy gRPC reaction: it uses
-`ChangeService`, not `ReactionService`, and has different defaults. See the
-[migration section](CONFIGURATION.md#migration-from-the-legacy-grpc-reaction).
+Receivers implement `drasi.v1.ChangeService/ProcessChanges`.

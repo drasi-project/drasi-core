@@ -52,9 +52,7 @@ cargo build -p drasi-bootstrap-http --features dynamic-plugin
   `auth.token` (`bearer`), `auth.value` (`apiKey`), `auth.password` (`basic`)
   and `auth.clientSecret` (`oauth2ClientCredentials`) are secret positions of
   the published schema, so under a Host they are secret references the Host
-  resolves; `username`, `clientId` and `tokenUrl` are ordinary fields. The
-  former `tokenEnv`, `valueEnv`, `usernameEnv`, `passwordEnv`, `clientIdEnv`
-  and `clientSecretEnv` are refused as unknown keys.
+  resolves; `username`, `clientId` and `tokenUrl` are ordinary fields.
 - **TLS:** `tlsCaPem` (CAs trusted in addition to the bundled Mozilla roots),
   `tlsClientCertificatePem` and the secret `tlsClientPrivateKeyPem` (mutual
   TLS), the same settings as the HTTP reaction (`drasi_network_common::client_tls`).
@@ -80,16 +78,14 @@ provider node is connected to, or the single source a query reads when the
 provider is that query's local provider. An edge that gives the provider no
 single served source is refused when it binds. See the
 [bootstrap provider standard](../BOOTSTRAP-PROVIDER-GUIDE.md).
-`settings` uses the existing [HTTP bootstrap configuration](../../legacy/bootstrappers/http/README.md):
-multiple endpoints, GET/POST/PUT, headers/body, bearer/API-key/basic/OAuth2 client
-credentials, offset/page/cursor/Link/next-URL pagination, JSON/XML/YAML parsing
-and node/relation response mapping. Unlike the legacy provider's descriptor, every
-key is camelCase at every level (`tokenUrl`, `clientId`, `clientSecret`,
+`settings` (`rest::config::HttpBootstrapSettings`) covers multiple endpoints,
+GET/POST/PUT, headers/body, bearer/API-key/basic/OAuth2 client credentials,
+offset/page/cursor/Link/next-URL pagination, JSON/XML/YAML parsing and
+node/relation response mapping. Every key is camelCase at every level (`tokenUrl`, `clientId`, `clientSecret`,
 `offsetParam`, `pageSizeParam`, `pageSize`, `cursorPath`, `nextUrlPath`, ...)
 and an unknown key at any level is refused when the graph asks for the
 provider's description, before any I/O. The published schema comes from
-the same types (`definition()`), with the defaults shown above. The actual mapping and REST reader are
-shared with the legacy provider, not copied into another transport.
+the same types (`definition()`), with the defaults shown above.
 
 Response bodies are parsed by the same content parser as the HTTP source's
 webhook routes (`drasi_http_common::content`), and item templates render with

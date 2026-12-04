@@ -133,8 +133,7 @@ or 503 once the source is stopping.
 
 ## Webhooks
 
-`webhooks` uses the published webhook contract shared with the legacy HTTP
-source. Error-policy values are snake_case.
+`webhooks` uses the published webhook contract.
 
 | Field | Meaning |
 |---|---|
@@ -159,9 +158,7 @@ Templates use Handlebars syntax and can reference `payload`, `route`, `query`,
 - `secret` and `token` are secret positions of the published `webhooks`
   schema: under a Host they must be secret references, which the Host
   resolves before the source sees the configuration. An empty value refuses
-  the configuration or update. They replace the former `secretEnv` and
-  `tokenEnv`, which named environment variables and are now refused as
-  unknown keys.
+  the configuration or update.
 
 ## Durable admission
 

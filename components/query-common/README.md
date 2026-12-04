@@ -1,8 +1,7 @@
 # Shared query implementation
 
-Query-specific behavior shared by the library's linked transformer and the
-query transformer belongs here. It is extracted from the existing query
-implementation, not a second query engine.
+Query-specific behavior shared by DrasiLib and the query transformer belongs
+here. It is not a second query engine.
 
 The shared implementation provides the existing query definition and semantic
 fingerprint, parser/function construction, execution-setting validation and Core

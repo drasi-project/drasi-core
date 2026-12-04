@@ -58,10 +58,8 @@ parallel. Sources, queries, transformers and reactions are graph components buil
 by plugins (see [Plugin Architecture](#plugin-architecture)); there
 is no second execution engine.
 
-`QueryBase`, `SequenceDedup` and the old JSON query-output cache have been removed;
-there is no compatibility module or second query executor. Snapshot/outbox
-response and stream types remain supported. Use the graph-owned construction,
-result and recovery APIs described below.
+Snapshot/outbox response and stream types live in `query_results`. Use the
+graph-owned construction, result and recovery APIs described below.
 
 **Queries require an explicitly registered query factory.** Supply it
 with `DrasiLibBuilder::with_query_factory`, or register it once on an existing
@@ -110,8 +108,7 @@ cargo run --locked -p drasi-examples --example graph_runtime
 
 Use `DrasiLib::builder()` directly: no engine-selection call is needed or
 supported. The [usage guide](docs/computation-graph-usage.md#use-the-library-in-an-application)
-shows the dependency setup for this branch. There is no `computation` feature
-or runtime-selection switch.
+shows the dependency setup.
 
 The main behaviour to understand before using it:
 
@@ -790,7 +787,7 @@ cannot be replaced, and subsequent automatic setup returns `LoggingError::Closed
 Full/closed transport losses are exposed by `logging.losses()` and non-recursive,
 rate-limited stderr diagnostics. These logs are not a durable audit ledger.
 
-Migration notes:
+Notes:
 
 - `get_or_init_global_registry()` is passive; use a logging initializer when
   setup is intended. Plain library construction still initializes defaults.
@@ -801,7 +798,7 @@ Migration notes:
   Stockroom's explicitly composed host.
 - `ComponentLogLayer::new` takes a runtime, not a registry. Prefer
   `ComponentLogRuntime::layer()` for the independently filtered layer.
-- Log-history removal now returns a result and is ordered after accepted capture
+- Log-history removal returns a result and is ordered after accepted capture
   messages, so queued stop logs do not recreate history that was just removed.
 - Plugin log callbacks use log-only policy, never the subscriber's maximum
   span level. Callbacks enforce target/level policy before history admission.
@@ -878,12 +875,10 @@ Query input processing and input-driven continuations use `query.process`;
 transformers use `transformer.process`, and bounded service work retains
 `component.process`.
 `query.evaluate` measures the evaluator-only boundary, not the full query
-callback. Query and transformer processing were previously named `component.process`:
-update span-name filters and saved searches accordingly. Component identities, causal
-parentage, timing boundaries and metric names/labels are unchanged.
+callback.
 Debug output confirmation similarly uses `query.confirm_outputs` or
-`transformer.confirm_outputs`, with `component.confirm_outputs` retained for
-unclassified components. Update filters that used the generic confirmation name.
+`transformer.confirm_outputs`, and `component.confirm_outputs` for
+unclassified components.
 This is the producing component's hook after outgoing acceptance, not proof
 that downstream reactions have completed. The metric operation label remains
 `confirm_outputs`.
@@ -1131,7 +1126,7 @@ capability before construction. See the [plugin SDK guide](../components/plugin-
 for API and compatibility details.
 
 For a runnable HTTP source -> arithmetic transformer -> query -> handled
-callback trace, see the [observability demonstration](examples/observability/README.md).
+callback trace, see the [observability demonstration](../examples/lib/observability/README.md).
 The current demo statically registers plugin SDK components and includes a live
 metrics/correlated-log dashboard, local Jaeger, and an exact trace-shape verifier.
 PostgreSQL CDC is a separate optional scenario. `TRACE_SAMPLING=never`
@@ -1202,9 +1197,9 @@ replay-only preparation would create a false bootstrap trace. The
 `SubscriberBootstrapProvider::bind_bootstrap_trace` hook passes the same lazy
 run to subscription-owned initialization; it is host-local, not an ABI frame.
 
-### Rust API migration
+### Execution context in the Rust API
 
-- `InputEnvelope` and `OutputEnvelope` now have `execution_context`. Prefer
+- `InputEnvelope` and `OutputEnvelope` have `execution_context`. Prefer
   `new(port, envelope)` and `with_execution_context(...)` to two-field literals.
 - Constructors are context-free. Forward an input's context explicitly, or use
   `OutputEnvelope::with_current_context()` inside a restored producing scope.
@@ -1294,8 +1289,7 @@ let config = Query::cypher(ComponentName::try_new("my-query")?)
 ## Plugin Architecture
 
 Sources, transformers (including the continuous query), reactions, bootstrap
-providers and secret-store, identity and index providers are **computation
-plugins**. A plugin publishes factories with
+providers and secret-store, identity and index providers are **plugins**. A plugin publishes factories with
 [`drasi-plugin-sdk`](../components/plugin-sdk/README.md);
 a host loads it as a shared library or links it statically
 (`PluginLibrary::from_definition`) through the
@@ -1336,8 +1330,8 @@ Query -> Outbox -> Delivery -> Reaction handler -> External effect
 3. On restart, the runtime replays missed results from the outbox starting after that position.
 4. If the position falls behind the outbox (gap), the query's recovery policy and the reaction's declared recovery decide what happens.
 
-The [Host SDK guide](../components/host-sdk/README.md#consumer-completion)
-describes consumer completion and
+The [Host SDK guide](../components/host-sdk/README.md#delivery-reaction-completion)
+describes delivery-reaction completion and
 [handled input progress and position policy](../components/host-sdk/README.md#handled-input-progress-and-position-policy);
 the [reaction guide](../components/reactions/REACTION-GUIDE.md)
 how a reaction declares its recovery.
@@ -1362,12 +1356,11 @@ Retained query output uses the ComputationGraph binary envelope codec, which
 writes named-field MessagePack. Omitted optional fields, such as
 `Update.grouping_keys`, therefore cannot shift later values.
 
-ComputationGraph does not read outbox records written by the earlier runtime.
 A retained record that cannot be decoded makes query recovery report an
 inconsistent history; it is not dropped or reconstructed. Under `Strict` the
 query fails visibly. `AutoReset`, with a declared bootstrap provider, rebuilds
 the output **and** the indexes and checkpoints. Clearing only the outbox is not
-a safe migration.
+safe.
 
 ### Result Format
 
@@ -1581,7 +1574,7 @@ runs the tests in parallel with [cargo-nextest](https://nexte.st)
 (`cargo install cargo-nextest --locked`), one process per test; the serial
 test groups, timeouts and CI retries are in
 [`.config/nextest.toml`](../.config/nextest.toml), and `make test-serial` is
-the previous serial run. Cargo discovers the tests; no test-name ledger is
+a serial libtest run, for ruling out parallelism. Cargo discovers the tests; no test-name ledger is
 required.
 
 For focused library or loaded-plugin development:

@@ -53,8 +53,7 @@ credentials then replace `user` and `password` for each activation.
 | `maxBytes` | integer | `67108864` | 1024..=268435456. Record payload bytes per page (both images of an update count); one change must fit. | | InPlace |
 | `reconnectBudgetMs` | integer | `300000` | 0..=86400000. Total time to keep reconnecting after a transport failure, with jittered backoff from 250 ms doubling to 30 s. `0` disables reconnection. | | InPlace |
 
-Unknown fields are rejected, including every field of the previous nested
-format (see [Migrating](#migrating-from-the-previous-configuration)).
+Unknown fields are rejected.
 
 ## Server prerequisites
 
@@ -181,24 +180,3 @@ and the host stops it.
   (`CatchUpUnavailable`).
 - **Schema discovery** describes the selected tables with the labels and
   property types the source emits.
-
-## Migrating from the previous configuration
-
-This is a breaking change with no automatic migration. Committed cursors of
-the previous release used a binding that included host and port; they are
-reported as `SchemaChanged`, so remove and re-add existing sources.
-
-| Previous | Now |
-|---|---|
-| `settings: {connection: {...}, ...}`, the whole object secret | Flat fields; only `password` is secret. |
-| `connection.host`, `port`, `database`, `user`, `password` | Same names, top level. |
-| `connection.auth_mode` | Removed: SQL authentication, or activation credentials (including Entra ID tokens). |
-| `connection.encryption` (`off`/`on`/`not_supported`, default `not_supported`) | `encryption`: `disabled`/`required`/`loginOnly`, default `required`. |
-| `connection.trust_server_certificate` | `trustServerCertificate`; new `tlsCaPem`, `hostNameInCertificate`. |
-| `connection.tables`, `connection.table_keys[].key_columns` | `tables`, `tableKeys[].keyColumns`; bracket-quoted names allowed. |
-| `connection.start_position` | `startPosition`. |
-| `connection.poll_interval_ms` | `pollIntervalMs`. |
-| `barrier_table`, `max_rows`, `max_bytes` | `barrierTable`, `maxRows` (now the real page size, default 10000), `maxBytes`. |
-| `operation_timeout_ms` | `commandTimeoutMs` (per round trip) and `connectTimeoutMs`. |
-| `shutdown_timeout_ms` | Removed: Stop uses the host deadline. |
-| (none) | `serverTimeZone`, `reconnectBudgetMs`. |

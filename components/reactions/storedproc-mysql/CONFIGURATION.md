@@ -5,10 +5,6 @@ Implementation `drasi.mysql/storedproc`, version `1`, configuration version
 rejected. The factory publishes every field with its default through its
 configuration schema (`Factory::configuration`). See [DESIGN.md](DESIGN.md) for the delivery model.
 
-This is a breaking change from the earlier reaction: the nested secret
-`settings` object, snake_case keys, `retry_attempts` and the whole-input
-limits are gone. There is no migration path; re-create the component.
-
 ## Fields
 
 | Field | Type | Default | Range / rule | Secret | Update |
@@ -269,19 +265,3 @@ Reconstruction accepts only `Recreate` with `Preserve`.
 - **Stuck Stop:** a retryable Stop error means a retired session could not be
   proven gone in time; retry Stop. Check `information_schema.PROCESSLIST` for
   the account's sessions.
-
-## Legacy configuration mapping
-
-| Legacy reaction field | Field |
-|---|---|
-| `hostname` | `host` |
-| `port`, `database`, `user`, `password` | same names (`password` is a secret field) |
-| `ssl` | `sslMode` (`require` is the default; `disable` only to loopback unless `allowRemotePlaintext`) |
-| `identityProvider` | activation credentials (identity resource) |
-| `routes`, `defaultTemplate` | same, keyed by **output alias** instead of query ID |
-| `commandTimeoutMs` | `commandTimeoutMs` (per statement) |
-| `retryAttempts` (command retries) | none: the graph retries transient failures (including connection failures) in place with backoff |
-| log-and-skip of failed commands | `onPermanentFailure: skip` (recorded in the dead-letter table) |
-| template context `query_id`, `query_name` | `output.alias`, `output.component` |
-| template context `data` | `after` / `before` |
-| `{{json x}}` inline | not allowed; use `{{param x}}` (objects bind as JSON text) |
