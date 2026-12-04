@@ -187,10 +187,15 @@ fn query_configuration_schema(middleware: &MiddlewareTypeRegistry) -> Schema {
             "outboxCapacity",
             Integer,
             false,
-            "Retained output capacity; a positive count, one by default.",
+            "Retained output capacity; a positive count, 1000 by default.",
         ),
     ])
 }
+
+/// The retained output capacity of a query whose configuration sets none; the
+/// same default as DrasiLib's declared queries.
+const DEFAULT_OUTBOX_CAPACITY: NonZeroUsize =
+    const { NonZeroUsize::new(1000).expect("nonzero constant") };
 
 /// Creates `drasi.query/indexed` continuous queries.
 pub struct IndexedQueryFactory {
@@ -289,7 +294,7 @@ fn query_configuration(
         .map(|value| serde_json::from_value::<NonZeroUsize>(value.clone()))
         .transpose()
         .context("invalid query output retention capacity")?
-        .unwrap_or(NonZeroUsize::MIN);
+        .unwrap_or(DEFAULT_OUTBOX_CAPACITY);
     let definition = ContinuousQueryDefinition {
         graph_id: request
             .scope
@@ -422,5 +427,21 @@ mod declared_middleware_tests {
             .configuration;
         assert!(narrowed.validate(&configuration("relabel")).is_ok());
         assert!(narrowed.validate(&configuration("map")).is_err());
+    }
+
+    #[test]
+    fn retention_defaults_to_drasi_libs_declared_query_default() -> anyhow::Result<()> {
+        let factory = IndexedQueryFactory::default();
+        let id = drasi_plugin_sdk::contracts::ComponentId::try_new(
+            "b42ba71c-93dc-40ce-bb84-a191fb06bbf3",
+        )?;
+        let request = drasi_plugin_sdk::testing::create_request(
+            &factory,
+            &id,
+            json!({"query": "MATCH (n) RETURN n"}),
+        );
+        let (definition, _) = query_configuration(&request, &default_middleware_registry())?;
+        assert_eq!(definition.outbox_capacity.get(), 1000);
+        Ok(())
     }
 }

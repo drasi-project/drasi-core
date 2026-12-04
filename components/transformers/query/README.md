@@ -94,7 +94,7 @@ does not depend on the Host SDK or bundle a query plugin.
 
 The factory accepts optional `stream`, `result: {"label": "..."}` and positive
 `outboxCapacity` settings. Every key is camelCase and unknown keys are refused. The default stream is `<component>/out`;
-retention defaults to one output. Result datasets use the existing
+retention defaults to 1000 outputs, the same as a query declared through DrasiLib. Result datasets use the existing
 instance/graph/component/output identity calculation. Retention capacity is an
 operational setting and does not change the query's semantic fingerprint.
 
