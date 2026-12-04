@@ -139,10 +139,13 @@ Admission allows one active request per endpoint and rejects excess requests
 before parsing their bodies. Message limits are explicit and at most **16 MiB**;
 confirmation/error replies are limited to **4,096 bytes**. Sender timeouts must be
 positive and at most 60 seconds; the endpoint also bounds active requests to
-60 seconds. Transport errors (connect, timeout, in flight) and HTTP 408, 425, 429
-and 5xx responses are retryable only through the runner's configured bounded
-policy. Permanent handler failures return 422; conflicting identity/history
-returns 409. Error replies carry only a generic message; internal causes are
+60 seconds. The sender makes one attempt per delivery. Transport errors
+(connect, timeout, in flight) and HTTP 408, 409, 425, 429 and 5xx responses are
+transient: the graph retries the input with its backoff, no sooner than a
+`Retry-After` the endpoint sends with 429 or 503 (see
+[reaction completion and retry](#reaction-completion-retry-skip-and-cancellation)).
+Other statuses and a confirmation mismatch are permanent. Permanent handler
+failures return 422; conflicting identity/history returns 409. Error replies carry only a generic message; internal causes are
 logged. Nothing silently skips a failed operation.
 
 Construction spawns no workers or listener. The application owns the HTTP server
