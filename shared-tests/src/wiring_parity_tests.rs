@@ -103,7 +103,7 @@ fn shared_use_cases_stay_wired_across_all_index_backends() {
     );
 
     let in_memory_only: BTreeSet<&str> = IN_MEMORY_ONLY_USE_CASES.iter().copied().collect();
-    for unknown in in_memory_only.difference(&all_refs) {
+    if let Some(unknown) = in_memory_only.difference(&all_refs).next() {
         panic!("Stale entry in IN_MEMORY_ONLY_USE_CASES: {unknown}");
     }
 

@@ -671,8 +671,62 @@ fn check_function_implementation_boundaries(workspace_root: &Path) -> Vec<String
     violations
 }
 
+/// Shrink-only legacy ratchet of pre-existing descriptors that do not yet call `set_raw_config`.
+/// New or updated dynamic plugin descriptors MUST call `set_raw_config` (and remove themselves here).
+const LEGACY_DESCRIPTORS_WITHOUT_RAW_CONFIG: &[&str] = &[
+    "components/reactions/application/src/descriptor.rs",
+    "components/reactions/aws-sqs/src/descriptor.rs",
+    "components/reactions/azure-storage/src/descriptor.rs",
+    "components/reactions/platform/src/descriptor.rs",
+    "components/reactions/profiler/src/descriptor.rs",
+    "components/reactions/rabbitmq/src/descriptor.rs",
+    "components/sources/cloudflare-radar/src/descriptor.rs",
+    "components/sources/dataverse/src/descriptor.rs",
+    "components/sources/here-traffic/src/descriptor.rs",
+    "components/sources/hyperliquid/src/descriptor.rs",
+    "components/sources/neo4j/src/descriptor.rs",
+    "components/sources/platform/src/descriptor.rs",
+    "components/sources/ris-live/src/descriptor.rs",
+    "components/sources/sui-deepbook/src/descriptor.rs",
+];
+
+fn extract_registered_namespaced_functions(src: &str) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for line in src.lines() {
+        if let Some((_, after)) = line.split_once("register_function(\"") {
+            if let Some((name, _)) = after.split_once('"') {
+                if name.starts_with("drasi.") || name.starts_with("coll.") {
+                    names.insert(name.to_string());
+                }
+            }
+        }
+    }
+    names
+}
+
 fn check_reaction_and_descriptor_contracts(workspace_root: &Path) -> Vec<String> {
     let mut violations = Vec::new();
+
+    // Enforce drasi.* and coll.* function parity and parser-dependency isolation across function crates
+    let cypher_fn_src =
+        fs::read_to_string(workspace_root.join("functions-cypher/src/lib.rs")).unwrap_or_default();
+    let gql_fn_src =
+        fs::read_to_string(workspace_root.join("functions-gql/src/lib.rs")).unwrap_or_default();
+    let cypher_ext = extract_registered_namespaced_functions(&cypher_fn_src);
+    let gql_ext = extract_registered_namespaced_functions(&gql_fn_src);
+    if cypher_ext != gql_ext {
+        violations.push(format!(
+            "`drasi.*` / `coll.*` function registrations diverged between functions-cypher ({cypher_ext:?}) and functions-gql ({gql_ext:?})"
+        ));
+    }
+    for fn_manifest in ["functions-cypher/Cargo.toml", "functions-gql/Cargo.toml"] {
+        let m_src = fs::read_to_string(workspace_root.join(fn_manifest)).unwrap_or_default();
+        if m_src.contains("drasi-query-cypher") || m_src.contains("drasi-query-gql") {
+            violations.push(format!(
+                "{fn_manifest}: function binding crates must not depend on query parser crates (`drasi-query-*`)"
+            ));
+        }
+    }
 
     let mut reaction_files = Vec::new();
     walk_rs_files(
@@ -690,6 +744,12 @@ fn check_reaction_and_descriptor_contracts(workspace_root: &Path) -> Vec<String>
         }
     }
 
+    let legacy_missing: BTreeSet<&str> = LEGACY_DESCRIPTORS_WITHOUT_RAW_CONFIG
+        .iter()
+        .copied()
+        .collect();
+    let mut observed_missing = BTreeSet::new();
+
     let mut component_files = Vec::new();
     walk_rs_files(&workspace_root.join("components"), &mut component_files);
     for file in component_files {
@@ -705,14 +765,36 @@ fn check_reaction_and_descriptor_contracts(workspace_root: &Path) -> Vec<String>
         }
         let src = fs::read_to_string(&file).unwrap_or_default();
         let prod = src.split("#[cfg(test)]").next().unwrap_or(&src);
-        if (prod.contains("impl SourcePluginDescriptor for")
-            || prod.contains("impl ReactionPluginDescriptor for"))
-            && prod.contains("_auto_start: bool")
-        {
+        let is_src_or_rx_desc = prod.contains("impl SourcePluginDescriptor for")
+            || prod.contains("impl ReactionPluginDescriptor for");
+        if is_src_or_rx_desc && prod.contains("_auto_start: bool") {
             violations.push(format!(
                 "{rel}: plugin descriptor ignores `auto_start` (`_auto_start: bool`); forward it to `.with_auto_start(auto_start)`"
             ));
         }
+        if is_src_or_rx_desc && !prod.contains("set_raw_config") {
+            observed_missing.insert(rel.clone());
+            if !legacy_missing.contains(rel.as_str()) {
+                violations.push(format!(
+                    "{rel}: plugin descriptor must call `set_raw_config(config_json.clone())` to preserve `ConfigValue` envelopes"
+                ));
+            }
+        }
+        // Prevent unserialized global `register_secret_resolver` mutations in parallel component tests
+        if rel != "components/sources/postgres/src/lib.rs"
+            && src.contains("register_secret_resolver(")
+            && !src.contains("#[serial]")
+        {
+            violations.push(format!(
+                "{rel}: `register_secret_resolver` mutates process-global state; use `DtoMapper::with_resolver` or `#[serial]`"
+            ));
+        }
+    }
+
+    for fixed in legacy_missing.difference(&observed_missing.iter().map(String::as_str).collect()) {
+        violations.push(format!(
+            "Remove `{fixed}` from LEGACY_DESCRIPTORS_WITHOUT_RAW_CONFIG now that it calls `set_raw_config`"
+        ));
     }
 
     violations
@@ -728,6 +810,23 @@ fn check_typespec_and_gh_aw_lockfiles(workspace_root: &Path) -> Vec<String> {
             _ => violations.push(format!(
                 "Required TypeSpec wire-format spec `{rel}` is missing or empty"
             )),
+        }
+    }
+
+    // Ensure `.github/agents/*.md` workflow imports never inject passive interactive tool bloat
+    let agents_dir = workspace_root.join(".github/agents");
+    if let Ok(entries) = fs::read_dir(&agents_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|e| e == "md") {
+                let src = fs::read_to_string(&path).unwrap_or_default();
+                if !src.contains("disable-model-invocation: true") {
+                    violations.push(format!(
+                        "{}: must set `disable-model-invocation: true` to avoid passive agent context bloat",
+                        path.display()
+                    ));
+                }
+            }
         }
     }
 
@@ -766,9 +865,7 @@ fn check_typespec_and_gh_aw_lockfiles(workspace_root: &Path) -> Vec<String> {
                             if in_imports {
                                 if let Some(imp) = t.strip_prefix("- ") {
                                     let imp_path = workflows_dir.join(imp.trim());
-                                    if workspace_root.join(".github/agents").is_dir()
-                                        && !imp_path.is_file()
-                                    {
+                                    if !imp_path.is_file() {
                                         violations.push(format!(
                                             ".github/workflows/{stem}.md imports missing file `{}`",
                                             imp.trim()

@@ -89,6 +89,9 @@ fn register_gql_scalar_functions(registry: &FunctionRegistry) {
 
 fn register_list_functions(registry: &FunctionRegistry) {
     registry.register_function("reduce", Function::LazyScalar(Arc::new(Reduce::new())));
+    registry.register_function("coll.distinct", Function::Scalar(Arc::new(Distinct {})));
+    registry.register_function("coll.indexOf", Function::Scalar(Arc::new(IndexOf {})));
+    registry.register_function("coll.insert", Function::Scalar(Arc::new(Insert {})));
 }
 
 fn register_metadata_functions(registry: &FunctionRegistry) {
