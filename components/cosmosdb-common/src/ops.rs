@@ -1,0 +1,302 @@
+// Copyright 2026 The Drasi Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Shared single-partition point-op, query, and chunked `TransactionalBatch` helpers.
+
+use azure_core::http::StatusCode;
+use azure_data_cosmos::clients::ContainerClient;
+use azure_data_cosmos::{CosmosError, FeedScope, PartitionKey, Query, TransactionalBatch};
+use futures::TryStreamExt;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+/// Cosmos DB hard limit on operations per `TransactionalBatch`.
+pub const MAX_BATCH_OPS: usize = 100;
+
+/// Conservative byte budget per `TransactionalBatch` (leaving headroom under
+/// Cosmos DB's 2 MiB batch request payload ceiling for envelope overhead).
+pub const MAX_BATCH_BYTES: usize = 1_800_000;
+
+/// Minimal projection for `SELECT c.id FROM c ...` queries.
+#[derive(Debug, Clone, Deserialize)]
+pub struct IdOnly {
+    pub id: String,
+}
+
+/// A resolved mutation ready for single-partition `TransactionalBatch` execution.
+#[derive(Debug, Clone)]
+pub enum BatchOp {
+    Upsert {
+        body: serde_json::Value,
+        approx_bytes: usize,
+    },
+    Delete {
+        id: String,
+    },
+}
+
+impl BatchOp {
+    pub fn upsert<T: Serialize>(doc: &T) -> Result<Self, String> {
+        let body = serde_json::to_value(doc).map_err(|e| e.to_string())?;
+        let approx_bytes = serde_json::to_vec(&body)
+            .map_err(|e| e.to_string())?
+            .len()
+            .saturating_add(128);
+        Ok(Self::Upsert { body, approx_bytes })
+    }
+
+    pub fn delete(id: impl Into<String>) -> Self {
+        Self::Delete { id: id.into() }
+    }
+
+    pub fn estimated_bytes(&self) -> usize {
+        match self {
+            BatchOp::Upsert { approx_bytes, .. } => *approx_bytes,
+            BatchOp::Delete { id } => id.len().saturating_add(128),
+        }
+    }
+}
+
+pub fn is_not_found(err: &CosmosError) -> bool {
+    err.status().status_code() == StatusCode::NotFound
+}
+
+pub fn is_conflict(err: &CosmosError) -> bool {
+    err.status().status_code() == StatusCode::Conflict
+}
+
+/// Point-read a document from a partition, returning `Ok(None)` on 404.
+pub async fn read_item_opt<T: DeserializeOwned>(
+    container: &ContainerClient,
+    pk: &PartitionKey,
+    id: &str,
+) -> Result<Option<T>, String> {
+    match container.read_item(pk.clone(), id, None).await {
+        Ok(resp) => {
+            let model: T = resp.into_model().map_err(|e| e.to_string())?;
+            Ok(Some(model))
+        }
+        Err(err) if is_not_found(&err) => Ok(None),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+/// Check whether an item ID exists in a partition.
+pub async fn exists_item(
+    container: &ContainerClient,
+    pk: &PartitionKey,
+    id: &str,
+) -> Result<bool, String> {
+    match container.read_item(pk.clone(), id, None).await {
+        Ok(_) => Ok(true),
+        Err(err) if is_not_found(&err) => Ok(false),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+/// Delete a single item, returning `Ok(true)` if deleted and `Ok(false)` on 404.
+pub async fn delete_item_ignore_missing(
+    container: &ContainerClient,
+    pk: &PartitionKey,
+    id: &str,
+) -> Result<bool, String> {
+    match container.delete_item(pk.clone(), id, None).await {
+        Ok(_) => Ok(true),
+        Err(err) if is_not_found(&err) => Ok(false),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+/// Run a single-partition SQL query and collect all items across pages.
+pub async fn query_partition<T: DeserializeOwned + Send + 'static>(
+    container: &ContainerClient,
+    pk: &PartitionKey,
+    query: Query,
+) -> Result<Vec<T>, String> {
+    let mut stream = container
+        .query_items::<T>(query, FeedScope::partition(pk.clone()), None)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut results = Vec::new();
+    while let Some(item) = stream.try_next().await.map_err(|e| e.to_string())? {
+        results.push(item);
+    }
+    Ok(results)
+}
+
+/// Partition a list of `BatchOp`s into chunks satisfying both `max_ops` and `max_bytes`.
+pub fn chunk_batch_ops(ops: Vec<BatchOp>, max_ops: usize, max_bytes: usize) -> Vec<Vec<BatchOp>> {
+    let max_ops = max_ops.max(1);
+    let mut chunks: Vec<Vec<BatchOp>> = Vec::new();
+    let mut current: Vec<BatchOp> = Vec::new();
+    let mut current_bytes: usize = 0;
+
+    for op in ops {
+        let op_bytes = op.estimated_bytes();
+        let would_exceed_ops = current.len() >= max_ops;
+        let would_exceed_bytes =
+            !current.is_empty() && current_bytes.saturating_add(op_bytes) > max_bytes;
+
+        if would_exceed_ops || would_exceed_bytes {
+            chunks.push(std::mem::take(&mut current));
+            current_bytes = 0;
+        }
+
+        current_bytes = current_bytes.saturating_add(op_bytes);
+        current.push(op);
+    }
+
+    if !current.is_empty() {
+        chunks.push(current);
+    }
+
+    chunks
+}
+
+/// Execute resolved mutations using single-partition `TransactionalBatch`es,
+/// chunking sequentially with a warning log when exceeding Cosmos DB limits.
+pub async fn execute_batch_ops(
+    container: &ContainerClient,
+    pk: &PartitionKey,
+    ops: Vec<BatchOp>,
+    log_context: &str,
+) -> Result<(), String> {
+    if ops.is_empty() {
+        return Ok(());
+    }
+
+    let chunks = chunk_batch_ops(ops, MAX_BATCH_OPS, MAX_BATCH_BYTES);
+    if chunks.len() > 1 {
+        tracing::warn!(
+            context = %log_context,
+            chunk_count = chunks.len(),
+            "Cosmos DB batch exceeded single TransactionalBatch limit (100 ops / ~1.8 MB); executing in sequential chunks"
+        );
+    }
+
+    for chunk in chunks {
+        execute_single_batch(container, pk, chunk).await?;
+    }
+    Ok(())
+}
+
+/// Execute delete batches where concurrent/missing 404 items are tolerated.
+/// Returns the number of items actually deleted (exact even on fallback).
+pub async fn execute_batch_ops_lenient_deletes(
+    container: &ContainerClient,
+    pk: &PartitionKey,
+    ops: Vec<BatchOp>,
+    log_context: &str,
+) -> Result<usize, String> {
+    let mut deleted = 0usize;
+    let chunks = chunk_batch_ops(ops, MAX_BATCH_OPS, MAX_BATCH_BYTES);
+    for chunk in chunks {
+        let chunk_len = chunk.len();
+        if let Err(err) = execute_single_batch(container, pk, chunk.clone()).await {
+            log::debug!("Cosmos lenient delete fallback ({log_context}): {err}");
+            for op in chunk {
+                if let BatchOp::Delete { id } = op {
+                    if delete_item_ignore_missing(container, pk, &id).await? {
+                        deleted += 1;
+                    }
+                }
+            }
+        } else {
+            deleted += chunk_len;
+        }
+    }
+    Ok(deleted)
+}
+
+async fn execute_single_batch(
+    container: &ContainerClient,
+    pk: &PartitionKey,
+    ops: Vec<BatchOp>,
+) -> Result<(), String> {
+    if ops.is_empty() {
+        return Ok(());
+    }
+
+    let mut batch = TransactionalBatch::new(pk.clone());
+    for op in ops {
+        batch = match op {
+            BatchOp::Upsert { body, .. } => {
+                batch.upsert_item(body, None).map_err(|e| e.to_string())?
+            }
+            BatchOp::Delete { id } => batch.delete_item(id, None),
+        };
+    }
+
+    let response = container
+        .execute_transactional_batch(batch, None)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // Cosmos DB returns 200 OK only when every sub-operation in the batch committed.
+    // 207 Multi-Status is in the 2xx range (`is_success() == true`), yet signals that
+    // the entire TransactionalBatch was rolled back due to a sub-operation failure.
+    if response.status() == StatusCode::Ok {
+        return Ok(());
+    }
+
+    let status = response.status();
+    let details = match response.into_model() {
+        Ok(model) => {
+            if let Some((idx, culprit)) = model
+                .results()
+                .iter()
+                .enumerate()
+                .find(|(_, r)| !r.is_success() && r.status_code() != 424)
+            {
+                format!(
+                    "batch failed (status={status:?}) at op[{idx}]: status_code={}, substatus={:?}",
+                    culprit.status_code(),
+                    culprit.substatus_code()
+                )
+            } else {
+                format!("batch failed with status={status:?}")
+            }
+        }
+        Err(_) => format!("batch failed with status={status:?}"),
+    };
+
+    Err(details)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn chunk_batch_ops_respects_count_and_byte_limits() {
+        let ops: Vec<BatchOp> = (0..250)
+            .map(|i| BatchOp::delete(format!("doc-{i}")))
+            .collect();
+        let chunks = chunk_batch_ops(ops, 100, MAX_BATCH_BYTES);
+        assert_eq!(chunks.len(), 3);
+        assert_eq!(chunks[0].len(), 100);
+        assert_eq!(chunks[1].len(), 100);
+        assert_eq!(chunks[2].len(), 50);
+
+        let large_val = "a".repeat(500);
+        let ops: Vec<BatchOp> = (0..5)
+            .map(|i| BatchOp::upsert(&json!({"id": format!("d{i}"), "v": large_val})).expect("ok"))
+            .collect();
+        let chunks = chunk_batch_ops(ops, 100, 1_200);
+        assert!(chunks.len() >= 3);
+        assert_eq!(chunks.iter().map(Vec::len).sum::<usize>(), 5);
+    }
+}

@@ -185,6 +185,7 @@ fn uses_containers(src: &str) -> bool {
     src.contains("testcontainers")
         || src.contains("testcontainers_modules")
         || src.contains("redis_helpers")
+        || src.contains("cosmos_helpers")
         || src.contains("k3s_helpers")
 }
 

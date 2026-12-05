@@ -9,6 +9,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8b5ace29ee3216de37c0546865ad08edef58b0f9e76838ed8959a84a990e58c5"
 
 [[package]]
+name = "addr2line"
+version = "0.27.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e567177890eb1617b1f774005b66b26b2377afd138a2ca37aae7d8f0c81429d4"
+dependencies = [
+ "gimli",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -205,7 +214,7 @@ version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "73cd58deff2140a0a8eae87e417bd01db68a33e148aa93d1e8cd837e55e312b6"
 dependencies = [
- "object",
+ "object 0.39.1",
 ]
 
 [[package]]
@@ -1239,7 +1248,7 @@ checksum = "dfe45c6bd7ce3a592327ee4e35b5bd16681714c4443c8a9884abb5731cc4d833"
 dependencies = [
  "async-lock 3.4.2",
  "async-trait",
- "azure_core_macros",
+ "azure_core_macros 0.5.0",
  "bytes",
  "futures",
  "pin-project",
@@ -1248,8 +1257,31 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
- "typespec",
- "typespec_client_core",
+ "typespec 0.11.0",
+ "typespec_client_core 0.10.0",
+]
+
+[[package]]
+name = "azure_core"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4e41cbd819986ba41904c207d8ffc4106f8f8352a548d773e9554906379bb2fb"
+dependencies = [
+ "async-lock 3.4.2",
+ "async-trait",
+ "azure_core_macros 1.0.0",
+ "bytes",
+ "futures",
+ "hmac 0.12.1",
+ "pin-project",
+ "rustc_version",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tracing",
+ "typespec 1.1.0",
+ "typespec_client_core 1.1.0",
 ]
 
 [[package]]
@@ -1262,6 +1294,132 @@ dependencies = [
  "quote",
  "syn 2.0.119",
  "tracing",
+]
+
+[[package]]
+name = "azure_core_macros"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b9b52dba6a345f3ad2d42ff8d0d63df9d0994cfa29657bf18ffdbf149f78a4f5"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+ "tracing",
+]
+
+[[package]]
+name = "azure_cosmos_queryplan_linux_arm64"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "84703891cde635debec49b66dc90b8af16079ffc1a6c8b6d7043927a0b5e4313"
+
+[[package]]
+name = "azure_cosmos_queryplan_linux_x64"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "de2167df63d12de5456ad569c3380a03946829e6f799b7fd7d66d4b051cab548"
+
+[[package]]
+name = "azure_cosmos_queryplan_macos_arm64"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a86a88b259f8eacd95c5227c5c5ac98e8f73bf74bcd42b7db04867fdcd5e204e"
+
+[[package]]
+name = "azure_cosmos_queryplan_macos_x64"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cd510ac0de2090ad41506e1ba3a8cbd13917dd22852ddb03b23dfb52e5d67d80"
+
+[[package]]
+name = "azure_cosmos_queryplan_sys"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc2cd8a37999914f66a6f143087d3d317763b095ff12e5bb56dc6c49a0c18619"
+dependencies = [
+ "azure_cosmos_queryplan_linux_arm64",
+ "azure_cosmos_queryplan_linux_x64",
+ "azure_cosmos_queryplan_macos_arm64",
+ "azure_cosmos_queryplan_macos_x64",
+ "azure_cosmos_queryplan_win_arm64",
+ "azure_cosmos_queryplan_win_x64",
+]
+
+[[package]]
+name = "azure_cosmos_queryplan_win_arm64"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6201b0649e3110016a1dcbd5fa30cbb9416c91c5191cd781cd1edc275fb778c3"
+
+[[package]]
+name = "azure_cosmos_queryplan_win_x64"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "faf54882c19904c70df88db5b346ae80b2cbad49cf37ea76bc43f318cbeacb2e"
+
+[[package]]
+name = "azure_data_cosmos"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c1ceeba2e12333ec7b8e0e9a0a6543ad7fe4ab208972f51a54e550ace1d7ac06"
+dependencies = [
+ "async-lock 3.4.2",
+ "async-trait",
+ "azure_core 1.1.0",
+ "azure_data_cosmos_driver",
+ "base64 0.22.1",
+ "futures",
+ "pin-project",
+ "reqwest 0.13.5",
+ "serde",
+ "serde_json",
+ "time",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "azure_data_cosmos_driver"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2df9102e5c37286e235ab866f857cc77baeeaa421df5bc2a7c40c713a41ea604"
+dependencies = [
+ "arc-swap",
+ "async-lock 3.4.2",
+ "async-trait",
+ "azure_core 1.1.0",
+ "azure_cosmos_queryplan_sys",
+ "azure_data_cosmos_macros",
+ "backtrace",
+ "base64 0.22.1",
+ "bytes",
+ "crossbeam-epoch",
+ "futures",
+ "getrandom 0.4.3",
+ "h2",
+ "rand 0.10.3",
+ "reqwest 0.13.5",
+ "rustc_version",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid 1.28.0",
+ "windows 0.62.2",
+]
+
+[[package]]
+name = "azure_data_cosmos_macros"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "25ec32d98a14f628477102081dfe64269374f5aaceba13636a12e754d80d9fab"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1289,6 +1447,25 @@ dependencies = [
  "async-lock 3.4.2",
  "async-trait",
  "azure_core 0.31.0",
+ "futures",
+ "pin-project",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "azure_identity"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32edf96b356ca7c51d7590c4925cc36efc3947a5da4468e8e0b25c56ecbb3de5"
+dependencies = [
+ "async-lock 3.4.2",
+ "async-trait",
+ "azure_core 1.1.0",
  "futures",
  "pin-project",
  "serde",
@@ -1391,6 +1568,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cffb0e931875b666fc4fcb20fee52e9bbd1ef836fd9e9e04ec21555f9f85f7ef"
 dependencies = [
  "fastrand 2.5.0",
+]
+
+[[package]]
+name = "backtrace"
+version = "0.3.77"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "42f4220217f3288537b83684130f42fad43320b1c3b805f1910d683d52ded24f"
+dependencies = [
+ "addr2line",
+ "cfg-if",
+ "libc",
+ "miniz_oxide 0.9.1",
+ "object 0.40.0",
+ "rustc-demangle",
+ "windows-link",
 ]
 
 [[package]]
@@ -3135,6 +3327,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-cosmosdb-common"
+version = "0.1.0"
+dependencies = [
+ "azure_core 1.1.0",
+ "azure_data_cosmos",
+ "base64 0.22.1",
+ "futures",
+ "hashers",
+ "log",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "drasi-ffi-primitives"
 version = "0.12.0"
 
@@ -3225,7 +3433,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "azure_core 0.31.0",
- "azure_identity",
+ "azure_identity 0.31.0",
  "drasi-lib",
  "drasi-plugin-sdk",
  "log",
@@ -3247,6 +3455,38 @@ dependencies = [
  "serde",
  "serde_json",
  "utoipa",
+]
+
+[[package]]
+name = "drasi-index-cosmosdb"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-recursion",
+ "async-trait",
+ "azure_core 1.1.0",
+ "azure_data_cosmos",
+ "azure_identity 1.0.0",
+ "bit-set",
+ "bytes",
+ "chrono",
+ "drasi-core",
+ "drasi-cosmosdb-common",
+ "drasi-plugin-sdk",
+ "drasi-query-ast",
+ "futures",
+ "hashers",
+ "log",
+ "ordered-float 3.9.2",
+ "prost 0.12.6",
+ "serde",
+ "serde_json",
+ "serial_test",
+ "shared-tests",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid 1.28.0",
 ]
 
 [[package]]
@@ -4116,7 +4356,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "azure_core 0.31.0",
- "azure_identity",
+ "azure_identity 0.31.0",
  "drasi-lib",
  "drasi-plugin-sdk",
  "log",
@@ -4886,6 +5126,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-state-store-cosmosdb"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "azure_core 1.1.0",
+ "azure_data_cosmos",
+ "drasi-cosmosdb-common",
+ "drasi-lib",
+ "serde",
+ "serde_json",
+ "shared-tests",
+ "tokio",
+ "uuid 1.28.0",
+]
+
+[[package]]
 name = "drasi-state-store-redb"
 version = "0.2.9"
 dependencies = [
@@ -4896,6 +5152,25 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "drasi-wal-cosmosdb"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "azure_core 1.1.0",
+ "azure_data_cosmos",
+ "bincode",
+ "drasi-core",
+ "drasi-cosmosdb-common",
+ "drasi-lib",
+ "log",
+ "ordered-float 3.9.2",
+ "serde",
+ "shared-tests",
+ "tokio",
+ "uuid 1.28.0",
 ]
 
 [[package]]
@@ -5358,9 +5633,9 @@ checksum = "00b0228411908ca8685dba7fc2cdd70ec9990a6e753e89b6ac91a84c40fbaf4b"
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -5633,6 +5908,12 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "gimli"
+version = "0.34.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10"
 
 [[package]]
 name = "glob"
@@ -6873,6 +7154,7 @@ dependencies = [
  "chrono",
  "drasi-bootstrap-noop",
  "drasi-core",
+ "drasi-index-cosmosdb",
  "drasi-index-rocksdb",
  "drasi-lib",
  "drasi-plugin-sdk",
@@ -6882,12 +7164,15 @@ dependencies = [
  "drasi-source-http",
  "drasi-source-otel",
  "drasi-source-postgres",
+ "drasi-state-store-cosmosdb",
  "drasi-state-store-redb",
+ "drasi-wal-cosmosdb",
  "drasi-wal-redb",
  "rmp-serde",
  "serde",
  "serde_json",
  "serial_test",
+ "shared-tests",
  "tempfile",
  "testcontainers",
  "testcontainers-modules",
@@ -7665,6 +7950,15 @@ name = "object"
 version = "0.39.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
+name = "object"
+version = "0.40.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dd229a0361b9d0d4396176e02d65897f487eebeab7caa6d443855ee152ca0b9c"
 dependencies = [
  "memchr",
 ]
@@ -9564,6 +9858,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-util",
+ "h2",
  "http 1.5.0",
  "http-body 1.1.0",
  "http-body-util",
@@ -9778,6 +10073,12 @@ dependencies = [
  "serde_json",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "rustc-demangle"
+version = "0.1.28"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb"
 
 [[package]]
 name = "rustc-hash"
@@ -11890,6 +12191,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "typespec"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "753a2fe021e407d4fc9ee6f4f0a33403cc306d5c54c4e4ebe1b8cbde0ca052b9"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "futures",
+ "serde",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "typespec_client_core"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11908,8 +12223,33 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
- "typespec",
- "typespec_macros",
+ "typespec 0.11.0",
+ "typespec_macros 0.10.0",
+ "url",
+ "uuid 1.28.0",
+]
+
+[[package]]
+name = "typespec_client_core"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0373af0f9d4f580b3a1a9d9639cedaabe015ed262b35bfbe13941bfb14fe1ea6"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "bytes",
+ "dyn-clone",
+ "futures",
+ "pin-project",
+ "rand 0.10.3",
+ "reqwest 0.13.5",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+ "tracing",
+ "typespec 1.1.0",
+ "typespec_macros 1.0.0",
  "url",
  "uuid 1.28.0",
 ]
@@ -11919,6 +12259,18 @@ name = "typespec_macros"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7048df3b053daa72e8ea91894ebcb2f0511ba52737379834524d82074a94a458"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "rustc_version",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "typespec_macros"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2c608f4427943f8adb211abc95c87672b1b98847152783507d54e3246e502f60"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -12042,9 +12394,9 @@ dependencies = [
 
 [[package]]
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",
@@ -12125,6 +12477,7 @@ checksum = "7cc1186384beb7dd8eedea376413fd654937285ea6c9cfbb928dc3043ea4b606"
 dependencies = [
  "getrandom 0.4.3",
  "js-sys",
+ "rand 0.10.3",
  "serde_core",
  "sha1_smol",
  "wasm-bindgen",
