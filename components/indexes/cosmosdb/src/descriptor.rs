@@ -27,10 +27,10 @@ use azure_identity::{
     UserAssignedId, WorkloadIdentityCredential,
 };
 use drasi_core::interface::IndexBackendPlugin;
+use drasi_cosmosdb_common::{parse_connection_string, validate_endpoint};
 use drasi_plugin_sdk::prelude::*;
 use utoipa::OpenApi;
 
-use crate::plugin::parse_connection_string;
 use crate::CosmosDbIndexProvider;
 
 fn default_false() -> ConfigValueBool {
@@ -97,6 +97,12 @@ pub struct CosmosDbIndexConfigDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<ConfigValueString>)]
     pub region: Option<ConfigValue<String>>,
+
+    /// Optional prefix prepended to logical partition keys (e.g. `"idx:"`) when sharing
+    /// one Cosmos DB container across indexes, state store, and WAL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<ConfigValueString>)]
+    pub partition_key_prefix: Option<ConfigValue<String>>,
 
     /// Enable the archive index for `past()` point-in-time queries.
     #[serde(default = "default_false")]
@@ -165,6 +171,10 @@ impl CosmosDbIndexDescriptor {
             .resolve_optional_string(&dto.region)
             .await
             .context("Failed to resolve Cosmos DB index 'region'")?;
+        let partition_key_prefix = mapper
+            .resolve_optional_string(&dto.partition_key_prefix)
+            .await
+            .context("Failed to resolve Cosmos DB index 'partitionKeyPrefix'")?;
         let enable_archive = mapper
             .resolve_typed(&dto.enable_archive)
             .await
@@ -210,7 +220,7 @@ impl CosmosDbIndexDescriptor {
                 CosmosDbIndexProvider::with_connection_string(cs, database, container)
             }
             CosmosDbAuthMethod::AccountKey => {
-                let ep = validate_endpoint(endpoint)?;
+                let ep = validate_endpoint_anyhow(endpoint)?;
                 let key = account_key
                     .filter(|s| !s.trim().is_empty())
                     .ok_or_else(|| {
@@ -221,13 +231,13 @@ impl CosmosDbIndexDescriptor {
                 CosmosDbIndexProvider::with_account_key(ep, key, database, container)
             }
             CosmosDbAuthMethod::ManagedIdentity => {
-                let ep = validate_endpoint(endpoint)?;
+                let ep = validate_endpoint_anyhow(endpoint)?;
                 let cred: Arc<dyn TokenCredential> = ManagedIdentityCredential::new(None)
                     .context("Failed to create ManagedIdentityCredential")?;
                 CosmosDbIndexProvider::with_credential(ep, cred, database, container)
             }
             CosmosDbAuthMethod::ManagedIdentityUserAssigned => {
-                let ep = validate_endpoint(endpoint)?;
+                let ep = validate_endpoint_anyhow(endpoint)?;
                 let cid = client_id
                     .filter(|s| !s.trim().is_empty())
                     .ok_or_else(|| {
@@ -244,13 +254,13 @@ impl CosmosDbIndexDescriptor {
                 CosmosDbIndexProvider::with_credential(ep, cred, database, container)
             }
             CosmosDbAuthMethod::WorkloadIdentity => {
-                let ep = validate_endpoint(endpoint)?;
+                let ep = validate_endpoint_anyhow(endpoint)?;
                 let cred: Arc<dyn TokenCredential> = WorkloadIdentityCredential::new(None)
                     .context("Failed to create WorkloadIdentityCredential")?;
                 CosmosDbIndexProvider::with_credential(ep, cred, database, container)
             }
             CosmosDbAuthMethod::DeveloperTools => {
-                let ep = validate_endpoint(endpoint)?;
+                let ep = validate_endpoint_anyhow(endpoint)?;
                 let cred: Arc<dyn TokenCredential> = DeveloperToolsCredential::new(None)
                     .context("Failed to create DeveloperToolsCredential")?;
                 CosmosDbIndexProvider::with_credential(ep, cred, database, container)
@@ -268,21 +278,16 @@ impl CosmosDbIndexDescriptor {
         if let Some(r) = region.filter(|s| !s.trim().is_empty()) {
             provider = provider.with_region(r);
         }
+        if let Some(prefix) = partition_key_prefix.filter(|s| !s.is_empty()) {
+            provider = provider.with_partition_key_prefix(prefix);
+        }
 
         Ok(provider)
     }
 }
 
-fn validate_endpoint(endpoint: Option<String>) -> anyhow::Result<String> {
-    let ep = endpoint
-        .filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| anyhow::anyhow!("Cosmos DB index 'endpoint' is required"))?;
-    if !ep.starts_with("https://") && !ep.starts_with("http://") {
-        anyhow::bail!(
-            "Cosmos DB index 'endpoint' must start with 'https://' or 'http://', got: {ep}"
-        );
-    }
-    Ok(ep)
+fn validate_endpoint_anyhow(endpoint: Option<String>) -> anyhow::Result<String> {
+    validate_endpoint(endpoint).map_err(|e| anyhow::anyhow!(e))
 }
 
 #[async_trait]

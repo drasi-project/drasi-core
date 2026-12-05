@@ -24,21 +24,16 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use async_trait::async_trait;
-use azure_core::http::StatusCode;
 use azure_data_cosmos::clients::ContainerClient;
-use azure_data_cosmos::{FeedScope, PartitionKey, Query, TransactionalBatch};
+use azure_data_cosmos::{PartitionKey, Query};
 use drasi_core::interface::{IndexError, SessionControl};
-use futures::TryStreamExt;
+use drasi_cosmosdb_common::{
+    delete_item_ignore_missing, execute_batch_ops, execute_batch_ops_lenient_deletes, exists_item,
+    query_partition, read_item_opt, BatchOp,
+};
 use serde::de::DeserializeOwned;
 
 use crate::document::{CosmosDoc, IdOnly};
-
-/// Cosmos DB hard limit on operations per `TransactionalBatch`.
-pub(crate) const MAX_BATCH_OPS: usize = 100;
-
-/// Conservative byte budget per `TransactionalBatch` (leaving headroom under
-/// Cosmos DB's 2 MiB batch request payload ceiling for envelope overhead).
-pub(crate) const MAX_BATCH_BYTES: usize = 1_800_000;
 
 /// Three-state result of looking up a document ID in the session write buffer.
 #[derive(Debug, PartialEq, Eq)]
@@ -72,29 +67,17 @@ pub(crate) enum BufferedOp {
 
 /// A resolved mutation ready for Cosmos DB `TransactionalBatch` execution.
 #[derive(Debug, Clone)]
-pub(crate) enum CommitOp {
-    Upsert { doc: CosmosDoc, approx_bytes: usize },
-    Delete { id: String },
-}
+pub(crate) struct CommitOp(BatchOp);
 
 impl CommitOp {
     pub(crate) fn upsert(doc: CosmosDoc) -> Result<Self, IndexError> {
-        let approx_bytes = serde_json::to_vec(&doc)
-            .map_err(IndexError::other)?
-            .len()
-            .saturating_add(128);
-        Ok(Self::Upsert { doc, approx_bytes })
+        BatchOp::upsert(&doc)
+            .map(Self)
+            .map_err(|e| IndexError::other(SessionStateError(e)))
     }
 
     pub(crate) fn delete(id: String) -> Self {
-        Self::Delete { id }
-    }
-
-    fn estimated_bytes(&self) -> usize {
-        match self {
-            CommitOp::Upsert { approx_bytes, .. } => *approx_bytes,
-            CommitOp::Delete { id } => id.len().saturating_add(128),
-        }
+        Self(BatchOp::delete(id))
     }
 }
 
@@ -368,31 +351,16 @@ impl CosmosSessionState {
 
     /// Point-read a committed document from Cosmos DB, returning `Ok(None)` on 404.
     pub(crate) async fn read_committed(&self, id: &str) -> Result<Option<CosmosDoc>, IndexError> {
-        match self
-            .container
-            .read_item(self.partition_key.clone(), id, None)
+        read_item_opt(&self.container, &self.partition_key, id)
             .await
-        {
-            Ok(resp) => {
-                let doc: CosmosDoc = resp.into_model().map_err(IndexError::other)?;
-                Ok(Some(doc))
-            }
-            Err(err) if is_not_found(&err) => Ok(None),
-            Err(err) => Err(IndexError::other(err)),
-        }
+            .map_err(|e| IndexError::other(SessionStateError(e)))
     }
 
     /// Check whether a document ID currently exists in committed Cosmos DB state.
     pub(crate) async fn exists_committed(&self, id: &str) -> Result<bool, IndexError> {
-        match self
-            .container
-            .read_item(self.partition_key.clone(), id, None)
+        exists_item(&self.container, &self.partition_key, id)
             .await
-        {
-            Ok(_) => Ok(true),
-            Err(err) if is_not_found(&err) => Ok(false),
-            Err(err) => Err(IndexError::other(err)),
-        }
+            .map_err(|e| IndexError::other(SessionStateError(e)))
     }
 
     /// Point-read with read-your-own-writes against the required active session buffer.
@@ -428,21 +396,9 @@ impl CosmosSessionState {
         &self,
         query: Query,
     ) -> Result<Vec<T>, IndexError> {
-        let mut stream = self
-            .container
-            .query_items::<T>(
-                query,
-                FeedScope::partition(self.partition_key.clone()),
-                None,
-            )
+        query_partition(&self.container, &self.partition_key, query)
             .await
-            .map_err(IndexError::other)?;
-
-        let mut results = Vec::new();
-        while let Some(item) = stream.try_next().await.map_err(IndexError::other)? {
-            results.push(item);
-        }
-        Ok(results)
+            .map_err(|e| IndexError::other(SessionStateError(e)))
     }
 
     /// Query committed documents and merge with the required active session buffer.
@@ -480,15 +436,10 @@ impl CosmosSessionState {
 
     /// Standalone delete of a single document outside a session (ignores 404).
     pub(crate) async fn delete_committed_ignore_missing(&self, id: &str) -> Result<(), IndexError> {
-        match self
-            .container
-            .delete_item(self.partition_key.clone(), id, None)
+        delete_item_ignore_missing(&self.container, &self.partition_key, id)
             .await
-        {
-            Ok(_) => Ok(()),
-            Err(err) if is_not_found(&err) => Ok(()),
-            Err(err) => Err(IndexError::other(err)),
-        }
+            .map(|_| ())
+            .map_err(|e| IndexError::other(SessionStateError(e)))
     }
 
     /// Delete all documents in this query's partition whose `docType` is in `doc_types`.
@@ -522,28 +473,16 @@ impl CosmosSessionState {
     }
 
     /// Execute a list of resolved operations using single-partition `TransactionalBatch`es.
-    ///
-    /// When the operation count or estimated payload exceeds Cosmos DB's per-batch
-    /// limits (100 ops / ~1.8 MB), operations are split into sequential chunks
-    /// with a warning log.
     pub(crate) async fn execute_commit_ops(&self, ops: Vec<CommitOp>) -> Result<(), IndexError> {
-        if ops.is_empty() {
-            return Ok(());
-        }
-
-        let chunks = chunk_commit_ops(ops, MAX_BATCH_OPS, MAX_BATCH_BYTES);
-        if chunks.len() > 1 {
-            tracing::warn!(
-                query_id = %self.query_id,
-                chunk_count = chunks.len(),
-                "Cosmos DB session exceeded single TransactionalBatch limit (100 ops / ~1.8 MB); committing in sequential chunks"
-            );
-        }
-
-        for chunk in chunks {
-            self.execute_single_batch(chunk).await?;
-        }
-        Ok(())
+        let batch_ops: Vec<BatchOp> = ops.into_iter().map(|op| op.0).collect();
+        execute_batch_ops(
+            &self.container,
+            &self.partition_key,
+            batch_ops,
+            self.query_id.as_ref(),
+        )
+        .await
+        .map_err(|e| IndexError::other(SessionStateError(e)))
     }
 
     /// Execute delete/clear batches where concurrent/missing 404 items are tolerated.
@@ -551,71 +490,16 @@ impl CosmosSessionState {
         &self,
         ops: Vec<CommitOp>,
     ) -> Result<(), IndexError> {
-        let chunks = chunk_commit_ops(ops, MAX_BATCH_OPS, MAX_BATCH_BYTES);
-        for chunk in chunks {
-            if let Err(err) = self.execute_single_batch(chunk.clone()).await {
-                // Fall back to individual 404-tolerant deletes if any item disappeared mid-clear.
-                log::debug!(
-                    "Cosmos batch delete fallback for query '{}': {err}",
-                    self.query_id
-                );
-                for op in chunk {
-                    if let CommitOp::Delete { id } = op {
-                        self.delete_committed_ignore_missing(&id).await?;
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    async fn execute_single_batch(&self, ops: Vec<CommitOp>) -> Result<(), IndexError> {
-        if ops.is_empty() {
-            return Ok(());
-        }
-
-        let mut batch = TransactionalBatch::new(self.partition_key.clone());
-        for op in ops {
-            batch = match op {
-                CommitOp::Upsert { doc, .. } => {
-                    batch.upsert_item(doc, None).map_err(IndexError::other)?
-                }
-                CommitOp::Delete { id } => batch.delete_item(id, None),
-            };
-        }
-
-        let response = self
-            .container
-            .execute_transactional_batch(batch, None)
-            .await
-            .map_err(IndexError::other)?;
-
-        if response.status().is_success() {
-            return Ok(());
-        }
-
-        let status = response.status();
-        let details = match response.into_model() {
-            Ok(model) => {
-                if let Some((idx, culprit)) = model
-                    .results()
-                    .iter()
-                    .enumerate()
-                    .find(|(_, r)| !r.is_success() && r.status_code() != 424)
-                {
-                    format!(
-                        "batch failed (status={status:?}) at op[{idx}]: status_code={}, substatus={:?}",
-                        culprit.status_code(),
-                        culprit.substatus_code()
-                    )
-                } else {
-                    format!("batch failed with status={status:?}")
-                }
-            }
-            Err(_) => format!("batch failed with status={status:?}"),
-        };
-
-        Err(IndexError::other(SessionStateError(details)))
+        let batch_ops: Vec<BatchOp> = ops.into_iter().map(|op| op.0).collect();
+        execute_batch_ops_lenient_deletes(
+            &self.container,
+            &self.partition_key,
+            batch_ops,
+            self.query_id.as_ref(),
+        )
+        .await
+        .map(|_| ())
+        .map_err(|e| IndexError::other(SessionStateError(e)))
     }
 }
 
@@ -635,47 +519,6 @@ impl Drop for CosmosSessionState {
             let _ = inner.buffer.take();
         }
     }
-}
-
-/// Partition a list of `CommitOp`s into chunks satisfying both `max_ops` and `max_bytes`.
-pub(crate) fn chunk_commit_ops(
-    ops: Vec<CommitOp>,
-    max_ops: usize,
-    max_bytes: usize,
-) -> Vec<Vec<CommitOp>> {
-    let max_ops = max_ops.max(1);
-    let mut chunks: Vec<Vec<CommitOp>> = Vec::new();
-    let mut current: Vec<CommitOp> = Vec::new();
-    let mut current_bytes: usize = 0;
-
-    for op in ops {
-        let op_bytes = op.estimated_bytes();
-        let would_exceed_ops = current.len() >= max_ops;
-        let would_exceed_bytes =
-            !current.is_empty() && current_bytes.saturating_add(op_bytes) > max_bytes;
-
-        if would_exceed_ops || would_exceed_bytes {
-            chunks.push(std::mem::take(&mut current));
-            current_bytes = 0;
-        }
-
-        current_bytes = current_bytes.saturating_add(op_bytes);
-        current.push(op);
-    }
-
-    if !current.is_empty() {
-        chunks.push(current);
-    }
-
-    chunks
-}
-
-pub(crate) fn is_not_found(err: &azure_data_cosmos::CosmosError) -> bool {
-    err.status().status_code() == StatusCode::NotFound
-}
-
-pub(crate) fn is_conflict(err: &azure_data_cosmos::CosmosError) -> bool {
-    err.status().status_code() == StatusCode::Conflict
 }
 
 /// `SessionControl` implementation backed by [`CosmosSessionState`].
@@ -804,27 +647,5 @@ mod tests {
             ops[0].1,
             BufferedOp::Delete(DeletePersistence::ConfirmedPersisted)
         ));
-    }
-
-    #[test]
-    fn chunk_commit_ops_respects_count_and_byte_limits() {
-        // 250 deletes with max_ops=100 -> 3 chunks (100, 100, 50)
-        let ops: Vec<CommitOp> = (0..250)
-            .map(|i| CommitOp::delete(format!("doc-{i}")))
-            .collect();
-        let chunks = chunk_commit_ops(ops, 100, MAX_BATCH_BYTES);
-        assert_eq!(chunks.len(), 3);
-        assert_eq!(chunks[0].len(), 100);
-        assert_eq!(chunks[1].len(), 100);
-        assert_eq!(chunks[2].len(), 50);
-
-        // Byte-limit chunking: 5 ops of ~600 bytes each with max_bytes=1200 -> chunks of <=2
-        let large_val = "a".repeat(500);
-        let ops: Vec<CommitOp> = (0..5)
-            .map(|i| CommitOp::upsert(sample_doc(&format!("d{i}"), &large_val)).expect("upsert"))
-            .collect();
-        let chunks = chunk_commit_ops(ops, 100, 1_200);
-        assert!(chunks.len() >= 3);
-        assert_eq!(chunks.iter().map(Vec::len).sum::<usize>(), 5);
     }
 }

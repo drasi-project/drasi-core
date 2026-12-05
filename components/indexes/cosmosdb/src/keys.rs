@@ -50,19 +50,7 @@ pub(crate) fn hash_stored_element_ref(element_ref: &StoredElementReference) -> S
     hash_element_ref_parts(&element_ref.source_id, &element_ref.element_id)
 }
 
-pub(crate) fn hash_str_128(value: &str) -> String {
-    let mut hasher = SpookyHasher::default();
-    value.hash(&mut hasher);
-    let (h0, h1) = hasher.finish128();
-    format!("{h0:016x}{h1:016x}")
-}
-
-pub(crate) fn hash_bytes_128(bytes: &[u8]) -> String {
-    let mut hasher = SpookyHasher::default();
-    bytes.hash(&mut hasher);
-    let (h0, h1) = hasher.finish128();
-    format!("{h0:016x}{h1:016x}")
-}
+pub(crate) use drasi_cosmosdb_common::{hash_bytes_128, hash_str_128, u64_sort_key};
 
 pub(crate) fn hash_partial_join_key(
     join_label: &str,
@@ -80,13 +68,6 @@ pub(crate) fn hash_partial_join_key(
     property.hash(&mut hasher);
     let (h0, h1) = hasher.finish128();
     format!("{h0:016x}{h1:016x}")
-}
-
-/// Format a `u64` as a fixed-width 20-digit zero-padded decimal string so
-/// lexicographic string ordering in Cosmos DB matches numeric `u64` ordering
-/// across the full `0..=u64::MAX` range (avoiding IEEE-754 `2^53` precision loss).
-pub(crate) fn u64_sort_key(value: u64) -> String {
-    format!("{value:020}")
 }
 
 /// Encode an `OrderedFloat<f64>` into a 16-character lowercase hex string whose

@@ -1810,6 +1810,9 @@ mod tests {
             ("drasi-index-cosmosdb", "outbox_live_results_tests"),
             ("drasi-index-cosmosdb", "scenario_tests"),
             ("drasi-index-cosmosdb", "session_atomicity_tests"),
+            ("drasi-state-store-cosmosdb", "integration_tests"),
+            ("drasi-wal-cosmosdb", "integration_tests"),
+            ("lib-integration-tests", "cosmos_full_durability_e2e"),
         ] {
             assert!(
                 keys.contains(&(expected.0.to_string(), expected.1.to_string())),

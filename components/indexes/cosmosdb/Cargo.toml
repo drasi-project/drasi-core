@@ -28,13 +28,13 @@ workspace = true
 
 [dependencies]
 drasi-core.workspace = true
+drasi-cosmosdb-common.workspace = true
 drasi-query-ast.workspace = true
 azure_core = { version = "1.1", default-features = false }
 azure_data_cosmos = { version = "1.1", features = ["key_auth", "control_plane"] }
 azure_identity = { version = "1.0", default-features = false, features = ["tokio"] }
 async-trait = "0.1.68"
 async-recursion = "1.0.4"
-base64 = "0.22"
 bit-set = "0.5.3"
 bytes = "1"
 chrono = "0.4"

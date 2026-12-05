@@ -124,6 +124,10 @@ let provider = CosmosDbIndexProvider::with_connection_string(
 
 Enable the `plugin-descriptor` feature to use `CosmosDbIndexDescriptor` (`kind = "cosmosdb"`) and `CosmosDbIndexConfigDto` with `ConfigValue` environment-variable / secret resolution and OpenAPI schema generation.
 
+## Full Zero-Disk Durability with Cosmos DB
+
+Pair `drasi-index-cosmosdb` with `drasi-state-store-cosmosdb` (durable reactions & plugin state) and `drasi-wal-cosmosdb` (durable transient source ingress) to run Drasi with no local `redb` disk files. Each crate defaults to its own container (`indexes`, `state`, `wal`) or can share a single Cosmos DB container using `.with_partition_key_prefix("idx:")` / `"state:"` / `"wal:"`.
+
 ## Local Testing with Dockerized Emulator
 
 Integration tests run automatically against the Dockerized Azure Cosmos DB Linux vNext emulator (`mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-latest`) via `testcontainers` (using `shared_tests::cosmos_helpers`).

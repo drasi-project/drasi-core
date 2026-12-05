@@ -17,9 +17,14 @@
 //! Every item for a query resides in the same logical partition (`pk = query_id`)
 //! and is discriminated by `docType`.
 
-use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use drasi_core::interface::IndexError;
 use serde::{Deserialize, Serialize};
+
+pub(crate) use drasi_cosmosdb_common::{encode_b64, IdOnly};
+
+pub(crate) fn decode_b64(encoded: &str) -> Result<Vec<u8>, IndexError> {
+    drasi_cosmosdb_common::decode_b64(encoded).map_err(IndexError::other)
+}
 
 /// Discriminator constants matching the serialized `docType` JSON values.
 pub(crate) mod doc_type {
@@ -160,20 +165,6 @@ pub(crate) enum DocBody {
         row_signature: String,
         data: String,
     },
-}
-
-/// Minimal projection used for `SELECT c.id FROM c ...` cleanup queries.
-#[derive(Debug, Clone, Deserialize)]
-pub(crate) struct IdOnly {
-    pub id: String,
-}
-
-pub(crate) fn encode_b64(bytes: &[u8]) -> String {
-    BASE64.encode(bytes)
-}
-
-pub(crate) fn decode_b64(encoded: &str) -> Result<Vec<u8>, IndexError> {
-    BASE64.decode(encoded).map_err(IndexError::other)
 }
 
 #[cfg(test)]

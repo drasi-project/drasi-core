@@ -3327,6 +3327,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-cosmosdb-common"
+version = "0.1.0"
+dependencies = [
+ "azure_core 1.1.0",
+ "azure_data_cosmos",
+ "base64 0.22.1",
+ "futures",
+ "hashers",
+ "log",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "drasi-ffi-primitives"
 version = "0.12.0"
 
@@ -3451,11 +3467,11 @@ dependencies = [
  "azure_core 1.1.0",
  "azure_data_cosmos",
  "azure_identity 1.0.0",
- "base64 0.22.1",
  "bit-set",
  "bytes",
  "chrono",
  "drasi-core",
+ "drasi-cosmosdb-common",
  "drasi-plugin-sdk",
  "drasi-query-ast",
  "futures",
@@ -5110,6 +5126,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-state-store-cosmosdb"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "azure_core 1.1.0",
+ "azure_data_cosmos",
+ "drasi-cosmosdb-common",
+ "drasi-lib",
+ "serde",
+ "serde_json",
+ "shared-tests",
+ "tokio",
+ "uuid 1.28.0",
+]
+
+[[package]]
 name = "drasi-state-store-redb"
 version = "0.2.9"
 dependencies = [
@@ -5120,6 +5152,25 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "drasi-wal-cosmosdb"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "azure_core 1.1.0",
+ "azure_data_cosmos",
+ "bincode",
+ "drasi-core",
+ "drasi-cosmosdb-common",
+ "drasi-lib",
+ "log",
+ "ordered-float 3.9.2",
+ "serde",
+ "shared-tests",
+ "tokio",
+ "uuid 1.28.0",
 ]
 
 [[package]]
@@ -7103,6 +7154,7 @@ dependencies = [
  "chrono",
  "drasi-bootstrap-noop",
  "drasi-core",
+ "drasi-index-cosmosdb",
  "drasi-index-rocksdb",
  "drasi-lib",
  "drasi-plugin-sdk",
@@ -7112,12 +7164,15 @@ dependencies = [
  "drasi-source-http",
  "drasi-source-otel",
  "drasi-source-postgres",
+ "drasi-state-store-cosmosdb",
  "drasi-state-store-redb",
+ "drasi-wal-cosmosdb",
  "drasi-wal-redb",
  "rmp-serde",
  "serde",
  "serde_json",
  "serial_test",
+ "shared-tests",
  "tempfile",
  "testcontainers",
  "testcontainers-modules",
