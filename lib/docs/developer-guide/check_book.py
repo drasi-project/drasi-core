@@ -58,16 +58,25 @@ def sync_excerpts():
     path.write_text(RUST_BLOCK.sub(replace, text))
 
 
-def anchors(path):
-    text = path.read_text()
-    found = set(re.findall(r'<a\s+id="([^"]+)"', text))
-    occurrences = {}
+def outside_fences(text):
+    """The text with fenced code blanked, keeping one line per original line."""
+    lines = []
     fenced = False
     for line in text.splitlines():
         if line.startswith("```"):
             fenced = not fenced
-            continue
-        if fenced or not re.match(r"^#{1,6} ", line):
+            lines.append("")
+        else:
+            lines.append("" if fenced else line)
+    return "\n".join(lines)
+
+
+def anchors(path):
+    text = path.read_text()
+    found = set(re.findall(r'<a\s+id="([^"]+)"', text))
+    occurrences = {}
+    for line in outside_fences(text).splitlines():
+        if not re.match(r"^#{1,6} ", line):
             continue
         title = re.sub(r"^#+ ", "", line).strip().lower()
         title = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", title)
@@ -99,11 +108,7 @@ def check_book():
             failures.append(f"missing local link: {link}")
         elif fragment and target.suffix == ".md" and fragment not in anchors(target):
             failures.append(f"missing local anchor: {link}")
-    chapters = re.findall(r"^### (\d+)\. ", text, re.M)
-    if chapters != [str(index) for index in range(1, 19)]:
-        failures.append(f"unexpected chapter sequence: {chapters}")
-    if text.count("**Summary.**") != 18:
-        failures.append("each numbered chapter must have one summary")
+    chapters = check_shape(outside_fences(text), failures)
     for index, value in enumerate(re.findall(r"^```json\n(.*?)\n```", text, re.M | re.S), 1):
         try:
             json.loads(value)
@@ -118,7 +123,35 @@ def check_book():
             failures.append(f"excerpt drift: {block[2]}; run with --sync-excerpts")
     if failures:
         raise SystemExit("\n".join(failures))
-    print(f"Checked {links} local links, 18 chapters, and {len(excerpts)} source-linked excerpts.", flush=True)
+    print(f"Checked {links} local links, {chapters} chapters, and {len(excerpts)} source-linked excerpts.", flush=True)
+
+
+def check_shape(prose, failures):
+    """Chapters are numbered 1, 2, 3, ... in order, each is listed in the
+    Contents and each ends with one summary; their number can grow."""
+    headings = list(re.finditer(r"^### (\d+)\. (.+)$", prose, re.M))
+    chapters = [(int(match[1]), match[2].strip()) for match in headings]
+    numbers = [number for number, _ in chapters]
+    if not numbers or numbers != list(range(1, len(numbers) + 1)):
+        failures.append(f"chapters must be numbered 1, 2, 3, ... in order: {numbers}")
+    inside = 0
+    for index, match in enumerate(headings):
+        end = headings[index + 1].start() if index + 1 < len(headings) else len(prose)
+        body = prose[match.end():end]
+        section = re.search(r"^## ", body, re.M)
+        if section:
+            body = body[:section.start()]
+        summaries = body.count("**Summary.**")
+        inside += summaries
+        if summaries != 1:
+            failures.append(f"chapter {match[1]} needs exactly one **Summary.** paragraph")
+    if prose.count("**Summary.**") != inside:
+        failures.append("**Summary.** paragraphs belong only in numbered chapters")
+    contents = re.search(r"^## Contents$(.*?)^## ", prose, re.M | re.S)
+    listed = re.findall(r"^(\d+)\. \[([^\]]+)\]\(#[^)]+\)$", contents[1], re.M) if contents else []
+    if [(int(number), title) for number, title in listed] != chapters:
+        failures.append("the Contents must list every numbered chapter, in order, with its heading's title")
+    return len(chapters)
 
 
 def compile_contexts(project):
