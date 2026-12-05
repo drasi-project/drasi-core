@@ -362,10 +362,29 @@ mod tests {
             src_dir.join("lib_core_ops/source_ops.rs"),
         ];
 
+        fn strip_line_comments(code: &str) -> String {
+            code.lines()
+                .map(|line| {
+                    let trimmed = line.trim_start();
+                    if trimmed.starts_with("//") {
+                        ""
+                    } else {
+                        line.split("//").next().unwrap_or(line)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+
         for file in &public_api_files {
             let content = std::fs::read_to_string(file)
                 .unwrap_or_else(|e| panic!("Failed to read {}: {e}", file.display()));
-            let prod_code = content.split("#[cfg(test)]").next().unwrap_or(&content);
+            let prod_code = strip_line_comments(
+                content
+                    .split("\n#[cfg(test)]\nmod ")
+                    .next()
+                    .unwrap_or(&content),
+            );
             assert!(
                 !prod_code.contains("anyhow!("),
                 "Public API module {} must construct `DrasiError` variants, never `anyhow!(...)`",
@@ -379,9 +398,20 @@ mod tests {
                 let path = entry.path();
                 if path.is_dir() {
                     check_no_block_in_place(&path);
-                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                } else if path.extension().is_some_and(|ext| ext == "rs")
+                    && !path.file_name().is_some_and(|n| {
+                        n.to_string_lossy().ends_with("tests.rs")
+                            || n.to_string_lossy().ends_with("test.rs")
+                            || n == "test_helpers.rs"
+                    })
+                {
                     let content = std::fs::read_to_string(&path).unwrap();
-                    let prod_code = content.split("#[cfg(test)]").next().unwrap_or(&content);
+                    let prod_code = strip_line_comments(
+                        content
+                            .split("\n#[cfg(test)]\nmod ")
+                            .next()
+                            .unwrap_or(&content),
+                    );
                     assert!(
                         !prod_code.contains("block_in_place"),
                         "drasi-lib must support current_thread tokio runtimes; forbidden `block_in_place` in {}",

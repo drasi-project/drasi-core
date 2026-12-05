@@ -70,10 +70,15 @@ fn typespec_field_for_source_change(change: &SourceChange) -> &'static str {
 
 #[test]
 fn core_models_stay_in_sync_with_typespec_contract() {
-    let tsp_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    let Some(tsp_path) = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .expect("core sits in workspace root")
-        .join("typespec/core-types.tsp");
+        .map(|root| root.join("typespec/core-types.tsp"))
+        .filter(|path| path.is_file())
+    else {
+        // Extracted `.crate` package verification builds `drasi-core` in isolation
+        // without workspace-level `typespec/`; workspace CI enforces file presence via `xtask`.
+        return;
+    };
     let tsp = fs::read_to_string(&tsp_path)
         .unwrap_or_else(|e| panic!("Failed to read {}: {e}", tsp_path.display()));
 
@@ -225,8 +230,8 @@ fn persisted_spooky_hash_signatures_remain_stable() {
     ]));
     assert_ne!(spooky_hash(&compound_key), spooky_hash(&int_group));
 
-    // Pin exact 64-bit golden constants on 64-bit platforms so hashers/seed changes fail loudly.
-    #[cfg(target_pointer_width = "64")]
+    // Pin exact 64-bit little-endian golden constants so hashers/seed changes fail loudly.
+    #[cfg(all(target_pointer_width = "64", target_endian = "little"))]
     {
         assert_eq!(
             (

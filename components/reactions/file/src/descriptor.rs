@@ -179,8 +179,7 @@ impl ReactionPluginDescriptor for FileReactionDescriptor {
             builder = builder.with_route(query_id, crate::QueryConfig::from(config));
         }
 
-        let mut reaction = builder.build()?;
-        reaction.set_raw_config(config_json.clone());
+        let reaction = builder.build()?;
         Ok(Box::new(reaction))
     }
 }

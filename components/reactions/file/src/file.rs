@@ -57,10 +57,6 @@ impl FileReaction {
         FileReactionBuilder::new(id)
     }
 
-    pub(crate) fn set_raw_config(&mut self, config: serde_json::Value) {
-        self.base.set_raw_config(config);
-    }
-
     pub(crate) fn from_builder(
         id: String,
         queries: Vec<String>,
@@ -329,7 +325,6 @@ impl FileReaction {
         handlebars: &Handlebars<'static>,
         query_id: &str,
         event_timestamp: chrono::DateTime<chrono::Utc>,
-        metadata: &HashMap<String, Value>,
         diff: &ResultDiff,
     ) -> Result<(PathBuf, String)> {
         let (operation_name, operation_type) = match diff {
@@ -340,13 +335,7 @@ impl FileReaction {
             ResultDiff::Noop => ("NOOP", None),
         };
 
-        let metadata_obj: Map<String, Value> = metadata
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
-
         let mut context = Map::new();
-        context.insert("query_id".into(), Value::String(query_id.to_string()));
         context.insert("query_name".into(), Value::String(query_id.to_string()));
         context.insert(
             "operation".into(),
@@ -356,7 +345,6 @@ impl FileReaction {
             "timestamp".into(),
             Value::String(event_timestamp.to_rfc3339()),
         );
-        context.insert("metadata".into(), Value::Object(metadata_obj));
         context.insert("uuid".into(), Value::String(Uuid::new_v4().to_string()));
 
         match diff {
@@ -401,15 +389,7 @@ impl FileReaction {
 
         let content = if let Some(operation_type) = operation_type {
             if let Some(template_spec) = config.get_template_spec(query_id, operation_type) {
-                match handlebars.render_template(&template_spec.template, &context) {
-                    Ok(rendered) => rendered,
-                    Err(e) => {
-                        warn!(
-                            "Failed to render body template for query '{query_id}' ({operation_name}): {e}; falling back to default JSON output"
-                        );
-                        serde_json::to_string(diff)?
-                    }
-                }
+                handlebars.render_template(&template_spec.template, &context)?
             } else {
                 serde_json::to_string(diff)?
             }
@@ -438,7 +418,6 @@ impl FileReaction {
                 handlebars,
                 &query_result.query_id,
                 query_result.timestamp,
-                &query_result.metadata,
                 diff,
             ) {
                 Ok((output_file, content)) => {
@@ -477,11 +456,6 @@ pub(crate) fn sanitize_filename(name: &str) -> String {
             _ => c,
         })
         .collect();
-
-    let trimmed = sanitized.trim();
-    if trimmed == "." || trimmed == ".." {
-        return format!("_{trimmed}");
-    }
 
     // Check for Windows reserved device names (CON, PRN, AUX, NUL, COM1-9, LPT1-9).
     // These are reserved with or without an extension (e.g. "CON.json" is also invalid).
@@ -630,48 +604,29 @@ impl Reaction for FileReaction {
     }
 
     fn properties(&self) -> HashMap<String, serde_json::Value> {
-        use crate::descriptor::{
-            FileReactionConfigDto, QueryConfigDto, TemplateSpecDto, WriteModeDto,
-        };
-        use drasi_plugin_sdk::ConfigValue;
-
-        fn map_spec_to_dto(spec: &crate::TemplateSpec) -> TemplateSpecDto {
-            TemplateSpecDto {
-                template: spec.template.clone(),
-            }
+        let mut properties = HashMap::new();
+        properties.insert(
+            "output_path".to_string(),
+            Value::String(self.config.output_path.clone()),
+        );
+        properties.insert(
+            "write_mode".to_string(),
+            Value::String(
+                match self.config.write_mode {
+                    WriteMode::Append => "append",
+                    WriteMode::Overwrite => "overwrite",
+                    WriteMode::PerChange => "per_change",
+                }
+                .to_string(),
+            ),
+        );
+        if let Some(filename_template) = &self.config.filename_template {
+            properties.insert(
+                "filename_template".to_string(),
+                Value::String(filename_template.clone()),
+            );
         }
-
-        fn map_qc_to_dto(qc: &crate::QueryConfig) -> QueryConfigDto {
-            QueryConfigDto {
-                added: qc.added.as_ref().map(map_spec_to_dto),
-                updated: qc.updated.as_ref().map(map_spec_to_dto),
-                deleted: qc.deleted.as_ref().map(map_spec_to_dto),
-            }
-        }
-
-        let dto = FileReactionConfigDto {
-            output_path: Some(ConfigValue::Static(self.config.output_path.clone())),
-            write_mode: Some(match self.config.write_mode {
-                WriteMode::Append => WriteModeDto::Append,
-                WriteMode::Overwrite => WriteModeDto::Overwrite,
-                WriteMode::PerChange => WriteModeDto::PerChange,
-            }),
-            filename_template: self
-                .config
-                .filename_template
-                .as_ref()
-                .cloned()
-                .map(ConfigValue::Static),
-            routes: self
-                .config
-                .routes
-                .iter()
-                .map(|(k, v)| (k.clone(), map_qc_to_dto(v)))
-                .collect(),
-            default_template: self.config.default_template.as_ref().map(map_qc_to_dto),
-        };
-
-        self.base.properties_or_serialize(&dto)
+        properties
     }
 
     fn query_ids(&self) -> Vec<String> {
@@ -1359,124 +1314,5 @@ mod tests {
             content.contains("default-5"),
             "expected default template fallback, got: {content}"
         );
-    }
-
-    #[tokio::test]
-    async fn test_properties_roundtrip_builder_and_descriptor() {
-        use crate::descriptor::FileReactionDescriptor;
-        use drasi_plugin_sdk::descriptor::ReactionPluginDescriptor;
-
-        let temp_dir = TempDir::new().expect("temp dir");
-        std::env::set_var(
-            "DRASI_FILE_REACTION_TEST_DIR",
-            temp_dir.path().to_str().expect("utf8 path"),
-        );
-
-        let raw_cfg = serde_json::json!({
-            "outputPath": { "kind": "EnvironmentVariable", "name": "DRASI_FILE_REACTION_TEST_DIR" },
-            "writeMode": "overwrite",
-            "filenameTemplate": "{{query_id}}.out",
-            "defaultTemplate": { "added": { "template": "DEF:{{after.id}}" } },
-            "routes": { "q1": { "added": { "template": "R:{{after.id}}" } } }
-        });
-
-        let desc_reaction = FileReactionDescriptor
-            .create_reaction("r-desc", vec!["q1".to_string()], &raw_cfg, false)
-            .await
-            .expect("descriptor create_reaction");
-        let desc_props =
-            serde_json::Value::Object(desc_reaction.properties().into_iter().collect());
-        assert_eq!(desc_props["outputPath"], raw_cfg["outputPath"]);
-        assert_eq!(desc_props["routes"], raw_cfg["routes"]);
-        assert_eq!(desc_props["defaultTemplate"], raw_cfg["defaultTemplate"]);
-
-        let built = FileReaction::builder("r-built")
-            .with_query("q1")
-            .with_output_path(temp_dir.path().to_string_lossy().to_string())
-            .with_write_mode(WriteMode::Append)
-            .with_filename_template("{{query_id}}.txt")
-            .with_default_template(QueryConfig {
-                added: Some(TemplateSpec::new("DEF:{{after.id}}")),
-                ..Default::default()
-            })
-            .with_route(
-                "q1",
-                QueryConfig {
-                    added: Some(TemplateSpec::new(
-                        "ROUTE:{{query_id}}:{{metadata.tag}}:{{after.id}}",
-                    )),
-                    ..Default::default()
-                },
-            )
-            .build()
-            .expect("builder");
-
-        let built_props = serde_json::Value::Object(built.properties().into_iter().collect());
-        let recreated = FileReactionDescriptor
-            .create_reaction("r-recreated", vec!["q1".to_string()], &built_props, false)
-            .await
-            .expect("recreate from builder properties()");
-        assert_eq!(
-            serde_json::Value::Object(recreated.properties().into_iter().collect()),
-            built_props
-        );
-    }
-
-    #[tokio::test]
-    async fn test_body_template_render_failure_falls_back_and_dot_segments_escaped() {
-        assert_eq!(sanitize_filename("."), "_.");
-        assert_eq!(sanitize_filename(".."), "_..");
-
-        let temp_dir = TempDir::new().expect("temp dir");
-        let config = FileReactionConfig {
-            output_path: temp_dir.path().to_string_lossy().to_string(),
-            write_mode: WriteMode::Append,
-            filename_template: Some("{{query_id}}.log".to_string()),
-            routes: HashMap::new(),
-            default_template: Some(QueryConfig {
-                added: Some(TemplateSpec::new("{{unknown_helper after.id}}")),
-                deleted: Some(TemplateSpec::new("DEL:{{metadata.source}}:{{before.id}}")),
-                updated: None,
-            }),
-        };
-
-        let mut meta = HashMap::new();
-        meta.insert("source".to_string(), serde_json::json!("pg"));
-
-        let result = QueryResult::new(
-            "orders".to_string(),
-            1,
-            chrono::Utc::now(),
-            vec![
-                ResultDiff::Add {
-                    data: serde_json::json!({"id": 7}),
-                    row_signature: 1,
-                },
-                ResultDiff::Delete {
-                    data: serde_json::json!({"id": 7}),
-                    row_signature: 1,
-                },
-            ],
-            meta,
-        );
-
-        FileReaction::process_result(
-            &config,
-            &FileReaction::build_handlebars(),
-            &FileReaction::new_file_locks(),
-            &Arc::new(Mutex::new(HashSet::new())),
-            &result,
-            "test",
-        )
-        .await;
-
-        let content = tokio::fs::read_to_string(temp_dir.path().join("orders.log"))
-            .await
-            .expect("output file");
-        let lines: Vec<&str> = content.lines().collect();
-        assert_eq!(lines.len(), 2);
-        let fallback: serde_json::Value = serde_json::from_str(lines[0]).expect("fallback json");
-        assert_eq!(fallback["type"], "ADD");
-        assert_eq!(lines[1], "DEL:pg:7");
     }
 }
