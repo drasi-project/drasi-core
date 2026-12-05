@@ -1806,6 +1806,10 @@ mod tests {
             ("drasi-reaction-azure-storage", "integration_tests"),
             ("drasi-index-garnet", "outbox_live_results_tests"),
             ("drasi-index-garnet", "scenario_tests"),
+            ("drasi-index-cosmosdb", "archive_disabled"),
+            ("drasi-index-cosmosdb", "outbox_live_results_tests"),
+            ("drasi-index-cosmosdb", "scenario_tests"),
+            ("drasi-index-cosmosdb", "session_atomicity_tests"),
         ] {
             assert!(
                 keys.contains(&(expected.0.to_string(), expected.1.to_string())),

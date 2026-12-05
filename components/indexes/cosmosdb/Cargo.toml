@@ -1,0 +1,63 @@
+# Copyright 2026 The Drasi Authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+[package]
+name = "drasi-index-cosmosdb"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Drasi Core Azure Cosmos DB Index Plugin"
+repository = "https://github.com/drasi-project/drasi-core"
+keywords = ["drasi", "index", "cosmosdb", "azure"]
+categories = ["database"]
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+drasi-core.workspace = true
+drasi-query-ast.workspace = true
+azure_core = { version = "1.1", default-features = false }
+azure_data_cosmos = { version = "1.1", features = ["key_auth", "control_plane"] }
+azure_identity = { version = "1.0", default-features = false, features = ["tokio"] }
+async-trait = "0.1.68"
+async-recursion = "1.0.4"
+base64 = "0.22"
+bit-set = "0.5.3"
+bytes = "1"
+chrono = "0.4"
+futures = "0.3"
+hashers = "1.0.1"
+log = "0.4"
+ordered-float = "3.7.0"
+prost = "0.12.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1.29.1", features = ["rt", "sync", "time", "macros"] }
+tracing = "0.1.37"
+drasi-plugin-sdk = { workspace = true, optional = true }
+utoipa = { workspace = true, optional = true }
+anyhow = { version = "1.0", optional = true }
+
+[features]
+# Enables the plugin descriptor + configuration DTO (env-var/secret resolution,
+# OpenAPI schema) so this backend can be driven by the Drasi plugin pipeline.
+# Off by default to keep core-only embedders lean.
+plugin-descriptor = ["dep:drasi-plugin-sdk", "dep:utoipa", "dep:anyhow"]
+
+[dev-dependencies]
+shared-tests = { path = "../../../shared-tests" }
+uuid = { version = "1", features = ["serde", "v4"] }
+serial_test = "3"
