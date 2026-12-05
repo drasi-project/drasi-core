@@ -15,6 +15,7 @@
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
 mod integration_matrix;
+mod workspace_contracts;
 
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -45,6 +46,14 @@ struct Package {
     publish: Option<Vec<String>>,
     #[serde(default)]
     dependencies: Vec<Dependency>,
+    #[serde(default)]
+    targets: Vec<TargetInfo>,
+}
+
+#[derive(Deserialize, Clone)]
+struct TargetInfo {
+    kind: Vec<String>,
+    crate_types: Vec<String>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -192,6 +201,18 @@ fn discover_dynamic_plugins() -> DiscoveryResult {
         .find(|p| p.name == "drasi-lib")
         .map(|p| p.version.clone())
         .unwrap_or_else(|| "unknown".to_string());
+
+    let discovery_errors = workspace_contracts::check_plugin_manifest_contracts(
+        &metadata.packages,
+        &metadata.workspace_root,
+    );
+    if !discovery_errors.is_empty() {
+        eprintln!("Plugin discovery contract violations:");
+        for err in discovery_errors {
+            eprintln!("  - {err}");
+        }
+        std::process::exit(1);
+    }
 
     let plugin_names: BTreeSet<String> = metadata
         .packages
@@ -387,6 +408,20 @@ fn check_publish_dependency_cycles() {
     std::process::exit(1);
 }
 
+fn check_workspace_contracts() {
+    let metadata = load_cargo_metadata(true);
+    let violations = workspace_contracts::check_all(&metadata.packages, &metadata.workspace_root);
+    if violations.is_empty() {
+        println!("All workspace contracts verified.");
+        return;
+    }
+    eprintln!("Workspace contract violations ({}):", violations.len());
+    for violation in violations {
+        eprintln!("  - {violation}");
+    }
+    std::process::exit(1);
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
 
@@ -395,6 +430,7 @@ fn main() {
     match subcommand {
         Some("build-plugins") => build_plugins(&args[2..]),
         Some("check-publish-dependency-cycles") => check_publish_dependency_cycles(),
+        Some("check-workspace-contracts") => check_workspace_contracts(),
         Some("list-plugins") => list_plugins(),
         Some("list-integration-test-matrix") => list_integration_test_matrix(),
         Some("publish-plugins") => publish_plugins(&args[2..]),
@@ -407,6 +443,9 @@ fn main() {
             );
             eprintln!(
                 "  check-publish-dependency-cycles  Check publishable packages for dev-dependency cycles"
+            );
+            eprintln!(
+                "  check-workspace-contracts  Verify plugin, bylaw, grammar, FFI, and example invariants"
             );
             eprintln!("  list-plugins               List all discovered dynamic plugin crates");
             eprintln!(
@@ -1844,6 +1883,7 @@ mod tests {
             license: None,
             publish: if publishable { None } else { Some(Vec::new()) },
             dependencies,
+            targets: Vec::new(),
         }
     }
 

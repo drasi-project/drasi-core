@@ -24,6 +24,9 @@ mod element_value;
 mod source_change;
 mod timestamp_range;
 
+#[cfg(test)]
+mod contract_tests;
+
 pub use element::{
     validate_effective_from, Element, ElementMetadata, ElementReference, ElementTimestamp,
     MAX_REASONABLE_MILLIS_TIMESTAMP,

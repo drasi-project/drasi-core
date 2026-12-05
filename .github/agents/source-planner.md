@@ -2,6 +2,7 @@
 name: source-planner
 description: Creates detailed implementation plans for new data source and bootstrap components in Drasi.
 model: claude-opus-4.6
+disable-model-invocation: true
 ---
 
 # source-planner

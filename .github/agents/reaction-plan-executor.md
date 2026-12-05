@@ -2,6 +2,7 @@
 name: reaction-plan-executor
 description: Executes implementation plans for reaction components in Drasi.
 model: gpt-5.3-codex
+disable-model-invocation: true
 ---
 
 # reaction-plan-executor

@@ -119,6 +119,7 @@ pub struct KafkaSourceBuilder {
     auto_offset_reset: AutoOffsetReset,
     additional_properties: HashMap<String, String>,
     bootstrap_provider: Option<Box<dyn drasi_lib::bootstrap::BootstrapProvider + 'static>>,
+    auto_start: bool,
 }
 
 impl KafkaSourceBuilder {
@@ -137,6 +138,7 @@ impl KafkaSourceBuilder {
             auto_offset_reset: AutoOffsetReset::Earliest,
             additional_properties: HashMap::new(),
             bootstrap_provider: None,
+            auto_start: true,
         }
     }
 
@@ -203,8 +205,14 @@ impl KafkaSourceBuilder {
         self
     }
 
+    pub fn with_auto_start(mut self, auto_start: bool) -> Self {
+        self.auto_start = auto_start;
+        self
+    }
+
     /// Build the KafkaSource.
     pub fn build(self) -> anyhow::Result<super::KafkaSource> {
+        let auto_start = self.auto_start;
         let config = KafkaSourceConfig {
             id: self.id,
             bootstrap_servers: self
@@ -230,8 +238,9 @@ impl KafkaSourceBuilder {
 
         config.validate()?;
 
-        let mut params =
-            SourceBaseParams::new(&config.id).with_dispatch_mode(DispatchMode::Channel);
+        let mut params = SourceBaseParams::new(&config.id)
+            .with_dispatch_mode(DispatchMode::Channel)
+            .with_auto_start(auto_start);
         if let Some(provider) = self.bootstrap_provider {
             params = params.with_bootstrap_provider(provider);
         }

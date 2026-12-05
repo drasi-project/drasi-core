@@ -2,6 +2,7 @@
 name: source-plan-executor
 description: Executes implementation plans for data source and bootstrap components in Drasi.
 model: gpt-5.3-codex
+disable-model-invocation: true
 ---
 
 # source-plan-executor

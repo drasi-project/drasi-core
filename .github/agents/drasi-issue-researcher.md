@@ -1,6 +1,7 @@
 ---
 name: drasi-issue-researcher
 description: A research-only engineering agent for the drasi project.
+disable-model-invocation: true
 ---
 
 # drasi-issue-researcher

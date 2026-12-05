@@ -44,6 +44,10 @@ pub async fn setup_redis() -> RedisGuard {
     RedisGuard::new().await
 }
 
+/// Minimum container start attempts used to work around sporadic Docker Desktop
+/// `PublishAllPorts` port-mapping failures.
+pub const REDIS_PORT_MAPPING_RETRY_ATTEMPTS: u32 = 5;
+
 /// Low-level setup function that returns raw container and URL
 ///
 /// Internal use only. Prefer using `setup_redis()` which returns a `RedisGuard`
@@ -56,7 +60,7 @@ async fn setup_redis_raw() -> (testcontainers::ContainerAsync<Redis>, String) {
     // fails to map exposed ports, returning an empty binding array even though the
     // container is running and the port is listed in ExposedPorts. Work around this
     // by retrying the entire container creation when port mapping fails.
-    for attempt in 0..5u32 {
+    for attempt in 0..REDIS_PORT_MAPPING_RETRY_ATTEMPTS {
         let container = Redis::default().with_tag("7-alpine").start().await.unwrap();
 
         match container.get_host_port_ipv4(6379).await {
@@ -66,7 +70,7 @@ async fn setup_redis_raw() -> (testcontainers::ContainerAsync<Redis>, String) {
             }
             Err(e) => {
                 log::warn!(
-                    "Redis container port mapping failed (attempt {}/5): {e}. Retrying...",
+                    "Redis container port mapping failed (attempt {}/{REDIS_PORT_MAPPING_RETRY_ATTEMPTS}): {e}. Retrying...",
                     attempt + 1
                 );
                 let _ = container.stop().await;
@@ -74,7 +78,9 @@ async fn setup_redis_raw() -> (testcontainers::ContainerAsync<Redis>, String) {
             }
         }
     }
-    panic!("Failed to start Redis container with mapped port after 5 attempts");
+    panic!(
+        "Failed to start Redis container with mapped port after {REDIS_PORT_MAPPING_RETRY_ATTEMPTS} attempts"
+    );
 }
 
 /// Guard wrapper for Redis container that ensures proper cleanup
@@ -623,5 +629,11 @@ mod tests {
         });
 
         assert!(verify_cloudevent_structure(&cloud_event).is_err());
+    }
+
+    #[test]
+    fn test_redis_port_mapping_retry_budget_preserved() {
+        const { assert!(REDIS_PORT_MAPPING_RETRY_ATTEMPTS >= 5) };
+        assert_eq!(REDIS_PORT_MAPPING_RETRY_ATTEMPTS, 5);
     }
 }

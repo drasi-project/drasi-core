@@ -5,7 +5,7 @@
 # RUSTFLAGS just ensures warnings are errors.
 RUSTFLAGS := -Dwarnings
 
-.PHONY: clippy clippy-fix help build-test-plugins test-host-sdk test-salesforce-ffi \
+.PHONY: clippy clippy-fix test help build-test-plugins test-host-sdk test-salesforce-ffi \
        build-plugins build-plugins-release list-plugins \
        publish-plugins publish-plugins-dry-run publish-plugins-release \
        publish-all publish-all-dry-run \
@@ -15,6 +15,7 @@ RUSTFLAGS := -Dwarnings
 help:
 	@echo "Available targets:"
 	@echo "  clippy                    - Run cargo clippy with same configuration as CI"
+	@echo "  test                      - Run workspace contract checks, unit tests, and FFI tests"
 	@echo "  build-test-plugins        - Build cdylib plugins needed for host-sdk integration tests"
 	@echo "  test-host-sdk             - Build test plugins and run host-sdk integration tests"
 	@echo "  test-salesforce-ffi       - Build the Salesforce plugin and run its FFI integration tests"
@@ -33,13 +34,20 @@ help:
 # Features to enable for clippy linting.
 # We avoid --all-features because bundled-jq triggers a flaky jq source build.
 # The jq feature (system libjq) covers the same Rust code.
-CLIPPY_FEATURES := drasi-middleware/all,drasi-host-sdk/registry,drasi-host-sdk/fetcher,drasi-host-sdk/watcher,drasi-lib/middleware-jq,drasi-source-salesforce/dynamic-plugin
+CLIPPY_FEATURES := drasi-core/parallel_solver,drasi-middleware/all,drasi-host-sdk/registry,drasi-host-sdk/fetcher,drasi-host-sdk/watcher,drasi-lib/middleware-jq,drasi-source-salesforce/dynamic-plugin
 
 clippy:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo clippy --workspace --all-targets --features "$(CLIPPY_FEATURES)"
 
 clippy-fix:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo clippy --workspace --all-targets --features "$(CLIPPY_FEATURES)" --fix
+
+test:
+	cargo run -p xtask -- check-workspace-contracts
+	cargo test --workspace --exclude drasi-host-sdk
+	cargo test -p drasi-core --features parallel_solver
+	$(MAKE) test-host-sdk
+	$(MAKE) test-salesforce-ffi
 
 # Build the cdylib plugins required by host-sdk integration tests.
 # These are built individually to avoid feature unification issues.

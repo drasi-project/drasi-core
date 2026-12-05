@@ -521,6 +521,7 @@ pub struct MsSqlSourceBuilder {
     id: String,
     config: MsSqlSourceConfig,
     bootstrap_provider: Option<Box<dyn drasi_lib::bootstrap::BootstrapProvider + 'static>>,
+    auto_start: bool,
 }
 
 impl MsSqlSourceBuilder {
@@ -530,6 +531,7 @@ impl MsSqlSourceBuilder {
             id: id.into(),
             config: MsSqlSourceConfig::default(),
             bootstrap_provider: None,
+            auto_start: true,
         }
     }
 
@@ -623,6 +625,12 @@ impl MsSqlSourceBuilder {
         self
     }
 
+    /// Set whether this source should auto-start when DrasiLib starts
+    pub fn with_auto_start(mut self, auto_start: bool) -> Self {
+        self.auto_start = auto_start;
+        self
+    }
+
     /// Build the MS SQL source
     ///
     /// # Errors
@@ -639,7 +647,7 @@ impl MsSqlSourceBuilder {
         let source_id = self.id.clone();
 
         // Create base source parameters
-        let mut params = SourceBaseParams::new(&source_id);
+        let mut params = SourceBaseParams::new(&source_id).with_auto_start(self.auto_start);
 
         // Add bootstrap provider if configured
         if let Some(provider) = self.bootstrap_provider {
@@ -838,6 +846,30 @@ mod tests {
         assert_eq!(mssql_type_to_property_type("geography"), None);
         assert_eq!(mssql_type_to_property_type("geometry"), None);
         assert_eq!(mssql_type_to_property_type("xml"), None);
+    }
+
+    #[tokio::test]
+    async fn test_descriptor_preserves_auto_start() {
+        use drasi_plugin_sdk::descriptor::SourcePluginDescriptor;
+
+        let descriptor = descriptor::MsSqlSourceDescriptor;
+        let cfg = serde_json::json!({
+            "host": "localhost",
+            "port": 1433,
+            "database": "testdb",
+            "user": "sa",
+            "password": "secret"
+        });
+        let paused = descriptor
+            .create_source("s-paused", &cfg, false)
+            .await
+            .unwrap();
+        assert!(!paused.auto_start());
+        let active = descriptor
+            .create_source("s-active", &cfg, true)
+            .await
+            .unwrap();
+        assert!(active.auto_start());
     }
 }
 

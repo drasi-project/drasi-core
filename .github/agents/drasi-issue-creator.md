@@ -1,6 +1,7 @@
 ---
 name: drasi-issue-creator
 description: Researches a problem in the current codebase and files a well-formed GitHub issue in the appropriate repository in the drasi project on github (https://github.com/drasi-project).
+disable-model-invocation: true
 ---
 
 # drasi-issue-creator
