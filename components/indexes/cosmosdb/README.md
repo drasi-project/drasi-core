@@ -29,7 +29,7 @@ Because all documents for a query share the same logical partition key (`/pk = q
 ### Limits & Operational Notes
 
 - **Logical partition size**: Cosmos DB caps each logical partition at **20 GB**, so each query's working set (including archive history, if enabled) must fit within 20 GB.
-- **TransactionalBatch overflow**: Cosmos DB limits each `TransactionalBatch` to **100 operations and 2 MB**. Typical single-change Drasi sessions touch ~3–20 documents and commit in a single atomic batch. If a high-fanout session exceeds 100 operations or ~1.8 MB, `CosmosSessionState::commit()` logs a `tracing::warn!` and commits in sequential batches.
+- **TransactionalBatch overflow**: Cosmos DB limits each `TransactionalBatch` to **100 operations and 2 MB**. Typical single-change Drasi sessions touch ~3–20 documents and commit in a single atomic batch. By default (`allow_chunked_commits = false`), commits exceeding 100 operations or ~1.8 MB fail fast **before writing anything** so partial state or premature checkpoints are never persisted. Callers that intentionally handle >100-op high-fanout changes can opt in via `.with_allow_chunked_commits(true)` (or `allowChunkedCommits: true`), which logs a `tracing::warn!` and commits in sequential batches with checkpoints/metadata ordered last.
 - **Resource provisioning & RBAC**: `auto_create_resources` defaults to `false`. Production deployments using Entra ID data-plane RBAC (`Cosmos DB Built-in Data Contributor`) must pre-provision the database and container with partition key `/pk` (data-plane Entra ID roles do not permit control-plane container creation).
 
 ### Recommended Container Indexing Policy

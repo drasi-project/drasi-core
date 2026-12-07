@@ -109,6 +109,12 @@ pub struct CosmosDbIndexConfigDto {
     #[schema(value_type = ConfigValueBool)]
     pub enable_archive: ConfigValue<bool>,
 
+    /// Opt in to sequential chunked commits when a session exceeds Cosmos DB's
+    /// 100-op / ~1.8 MB TransactionalBatch limit (default: `false`, fail fast).
+    #[serde(default = "default_false")]
+    #[schema(value_type = ConfigValueBool)]
+    pub allow_chunked_commits: ConfigValue<bool>,
+
     /// Auto-create the database and container (`/pk`) if they do not exist.
     /// Defaults to `false` (Entra ID data-plane RBAC does not permit creation).
     #[serde(default = "default_false")]
@@ -179,6 +185,10 @@ impl CosmosDbIndexDescriptor {
             .resolve_typed(&dto.enable_archive)
             .await
             .context("Failed to resolve Cosmos DB index 'enableArchive'")?;
+        let allow_chunked_commits = mapper
+            .resolve_typed(&dto.allow_chunked_commits)
+            .await
+            .context("Failed to resolve Cosmos DB index 'allowChunkedCommits'")?;
         let auto_create_resources = mapper
             .resolve_typed(&dto.auto_create_resources)
             .await
@@ -269,6 +279,7 @@ impl CosmosDbIndexDescriptor {
 
         provider = provider
             .with_enable_archive(enable_archive)
+            .with_allow_chunked_commits(allow_chunked_commits)
             .with_auto_create_resources(auto_create_resources)
             .with_binary_encoding(!disable_binary_encoding);
 

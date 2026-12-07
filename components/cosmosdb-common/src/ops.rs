@@ -165,6 +165,47 @@ pub fn chunk_batch_ops(ops: Vec<BatchOp>, max_ops: usize, max_bytes: usize) -> V
     chunks
 }
 
+/// Check whether `ops` can be executed atomically in a single Cosmos DB `TransactionalBatch`.
+pub fn fits_single_batch(ops: &[BatchOp]) -> bool {
+    if ops.len() > MAX_BATCH_OPS {
+        return false;
+    }
+    let total_bytes: usize = ops
+        .iter()
+        .fold(0usize, |acc, op| acc.saturating_add(op.estimated_bytes()));
+    total_bytes <= MAX_BATCH_BYTES
+}
+
+/// Execute resolved mutations atomically in a single Cosmos DB `TransactionalBatch`.
+///
+/// Rejects oversized commits (> 100 ops or > ~1.8 MB) **before** sending any
+/// writes to Cosmos DB so a commit never leaves partial persistence.
+pub async fn execute_atomic_batch_ops(
+    container: &ContainerClient,
+    pk: &PartitionKey,
+    ops: Vec<BatchOp>,
+    log_context: &str,
+) -> Result<(), String> {
+    if ops.is_empty() {
+        return Ok(());
+    }
+
+    if !fits_single_batch(&ops) {
+        let total_bytes: usize = ops
+            .iter()
+            .fold(0usize, |acc, op| acc.saturating_add(op.estimated_bytes()));
+        return Err(format!(
+            "Cosmos DB atomic commit for '{log_context}' exceeds single TransactionalBatch limit \
+             ({} ops / ~{} bytes; limit is {MAX_BATCH_OPS} ops / {MAX_BATCH_BYTES} bytes). \
+             No writes were persisted; enable allow_chunked_commits to opt into non-atomic chunking.",
+            ops.len(),
+            total_bytes
+        ));
+    }
+
+    execute_single_batch(container, pk, ops).await
+}
+
 /// Execute resolved mutations using single-partition `TransactionalBatch`es,
 /// chunking sequentially with a warning log when exceeding Cosmos DB limits.
 pub async fn execute_batch_ops(

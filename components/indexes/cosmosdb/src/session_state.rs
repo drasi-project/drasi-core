@@ -28,8 +28,8 @@ use azure_data_cosmos::clients::ContainerClient;
 use azure_data_cosmos::{PartitionKey, Query};
 use drasi_core::interface::{IndexError, SessionControl};
 use drasi_cosmosdb_common::{
-    delete_item_ignore_missing, execute_batch_ops, execute_batch_ops_lenient_deletes, exists_item,
-    query_partition, read_item_opt, BatchOp,
+    delete_item_ignore_missing, execute_atomic_batch_ops, execute_batch_ops,
+    execute_batch_ops_lenient_deletes, exists_item, query_partition, read_item_opt, BatchOp,
 };
 use serde::de::DeserializeOwned;
 
@@ -151,16 +151,57 @@ impl WriteBuffer {
         result
     }
 
+    /// Merge projected committed query results `(doc_id, value)` with buffered mutations.
+    ///
+    /// - Any committed item whose ID was deleted or replaced in this session is dropped.
+    /// - Any buffered upsert mapped to `Some(value)` by `extract` is included.
+    pub(crate) fn overlay_projected<T>(
+        &self,
+        committed: Vec<(String, T)>,
+        extract: impl Fn(&CosmosDoc) -> Option<T>,
+    ) -> Vec<T> {
+        let mut result: Vec<T> = committed
+            .into_iter()
+            .filter(|(id, _)| !self.ops.contains_key(id))
+            .map(|(_, value)| value)
+            .collect();
+
+        for op in self.ops.values() {
+            if let BufferedOp::Upsert(doc) = op {
+                if let Some(value) = extract(doc) {
+                    result.push(value);
+                }
+            }
+        }
+
+        result
+    }
+
     /// Return whether the buffer has any buffered mutations matching `predicate`.
     pub(crate) fn any_matching(&self, predicate: impl Fn(&str, &BufferedOp) -> bool) -> bool {
         self.ops.iter().any(|(id, op)| predicate(id, op))
     }
 
-    /// Drain all buffered operations into deterministic ID order.
+    /// Drain all buffered operations in deterministic commit-phase order:
+    /// index data first, then output rows/outbox, then checkpoints/metadata last.
     pub(crate) fn drain_ops(&mut self) -> Vec<(String, BufferedOp)> {
         let mut entries: Vec<(String, BufferedOp)> = self.ops.drain().collect();
-        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        entries.sort_by(|a, b| {
+            commit_phase(&a.0)
+                .cmp(&commit_phase(&b.0))
+                .then_with(|| a.0.cmp(&b.0))
+        });
         entries
+    }
+}
+
+fn commit_phase(doc_id: &str) -> u8 {
+    if doc_id.starts_with("cp:") || doc_id.starts_with("meta:") {
+        2
+    } else if doc_id.starts_with("lr:") || doc_id.starts_with("ob:") {
+        1
+    } else {
+        0
     }
 }
 
@@ -192,6 +233,7 @@ pub struct CosmosSessionState {
     query_id: Arc<str>,
     partition_key: PartitionKey,
     container: ContainerClient,
+    allow_chunked_commits: bool,
     inner: Mutex<SessionInner>,
 }
 
@@ -201,11 +243,20 @@ impl CosmosSessionState {
             query_id: Arc::from(query_id),
             partition_key: PartitionKey::from(query_id.to_string()),
             container,
+            allow_chunked_commits: false,
             inner: Mutex::new(SessionInner {
                 buffer: None,
                 depth: 0,
             }),
         }
+    }
+
+    /// Opt in to sequential chunked commits when a session exceeds Cosmos DB's
+    /// single `TransactionalBatch` limit (100 ops / ~1.8 MB). Defaults to `false`
+    /// (strict single-batch atomicity: oversized commits fail before writing).
+    pub fn with_allow_chunked_commits(mut self, allow: bool) -> Self {
+        self.allow_chunked_commits = allow;
+        self
     }
 
     pub(crate) fn query_id(&self) -> &str {
@@ -472,17 +523,32 @@ impl CosmosSessionState {
         self.execute_commit_ops_lenient_deletes(ops).await
     }
 
-    /// Execute a list of resolved operations using single-partition `TransactionalBatch`es.
+    /// Execute a list of resolved operations using single-partition `TransactionalBatch`.
+    ///
+    /// By default (`allow_chunked_commits == false`), rejects commits exceeding
+    /// 100 ops or ~1.8 MB before issuing any writes to preserve strict atomicity.
+    /// When `allow_chunked_commits == true`, splits into sequential batches with
+    /// a warning log (checkpoints/metadata are ordered in the final chunk).
     pub(crate) async fn execute_commit_ops(&self, ops: Vec<CommitOp>) -> Result<(), IndexError> {
         let batch_ops: Vec<BatchOp> = ops.into_iter().map(|op| op.0).collect();
-        execute_batch_ops(
-            &self.container,
-            &self.partition_key,
-            batch_ops,
-            self.query_id.as_ref(),
-        )
-        .await
-        .map_err(|e| IndexError::other(SessionStateError(e)))
+        let result = if self.allow_chunked_commits {
+            execute_batch_ops(
+                &self.container,
+                &self.partition_key,
+                batch_ops,
+                self.query_id.as_ref(),
+            )
+            .await
+        } else {
+            execute_atomic_batch_ops(
+                &self.container,
+                &self.partition_key,
+                batch_ops,
+                self.query_id.as_ref(),
+            )
+            .await
+        };
+        result.map_err(|e| IndexError::other(SessionStateError(e)))
     }
 
     /// Execute delete/clear batches where concurrent/missing 404 items are tolerated.
@@ -647,5 +713,29 @@ mod tests {
             ops[0].1,
             BufferedOp::Delete(DeletePersistence::ConfirmedPersisted)
         ));
+    }
+
+    #[test]
+    fn drain_ops_orders_checkpoints_after_index_and_output_writes() {
+        let mut buf = WriteBuffer::new();
+        buf.upsert(sample_doc("cp:src:abc", "1"));
+        buf.upsert(sample_doc("meta:result_seq", "2"));
+        buf.upsert(sample_doc("ob:00000000000000000001", "3"));
+        buf.upsert(sample_doc("lr:42", "4"));
+        buf.upsert(sample_doc("el:xyz", "5"));
+        buf.upsert(sample_doc("acc:1", "6"));
+
+        let ids: Vec<String> = buf.drain_ops().into_iter().map(|(id, _)| id).collect();
+        assert_eq!(
+            ids,
+            vec![
+                "acc:1",
+                "el:xyz",
+                "lr:42",
+                "ob:00000000000000000001",
+                "cp:src:abc",
+                "meta:result_seq",
+            ]
+        );
     }
 }

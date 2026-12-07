@@ -255,7 +255,9 @@ async fn session_delete_then_reinsert_and_relationship_edges() {
     ei.set_element(&rel, &vec![0]).await.unwrap();
     sc.commit().await.unwrap();
 
-    // Delete and reinsert in the same session, and check edge visibility.
+    // Delete and reinsert node a in the same session: relation rel1 is still
+    // stored, so its inbound adjacency edge must remain visible (matching
+    // InMemoryElementIndex::clear_slot_affinity).
     sc.begin().await.unwrap();
     ei.delete_element(&a_ref).await.unwrap();
     ei.set_element(&node("src", "a", 2000), &vec![0])
@@ -267,19 +269,31 @@ async fn session_delete_then_reinsert_and_relationship_edges() {
         .unwrap()
         .collect()
         .await;
-    // Deleting node a removed its inbound edge doc for slot 0.
-    assert!(in_edges.is_empty());
+    assert_eq!(
+        in_edges.len(),
+        1,
+        "stored relation rel1 must remain connected after node delete+reinsert"
+    );
     sc.commit().await.unwrap();
 
     sc.begin().await.unwrap();
     let elem = ei.get_element(&a_ref).await.unwrap().unwrap();
     assert_eq!(elem.get_effective_from(), 2000);
-    sc.rollback().unwrap();
+    // Deleting the relation itself removes the adjacency edge.
+    ei.delete_element(&rel_ref).await.unwrap();
+    let in_edges_after: Vec<_> = ei
+        .get_slot_elements_by_inbound(0, &a_ref)
+        .await
+        .unwrap()
+        .collect()
+        .await;
+    assert!(in_edges_after.is_empty());
+    sc.commit().await.unwrap();
 }
 
 #[tokio::test]
 #[ignore = "requires Docker for Cosmos DB emulator"]
-async fn session_overflow_over_100_ops_chunks_cleanly() {
+async fn session_overflow_over_100_ops_rejects_atomically_by_default() {
     let qid = format!("test-{}", Uuid::new_v4());
     let created = shared_cosmos()
         .await
@@ -287,6 +301,57 @@ async fn session_overflow_over_100_ops_chunks_cleanly() {
         .create_indexes(&qid)
         .await
         .unwrap();
+    let sc = created.set.session_control;
+    let ei = created.set.element_index;
+    let cp = created.checkpoint_store.unwrap();
+
+    // 60 elements with archive enabled = 120 docs + 1 checkpoint = 121 ops (> 100-op limit).
+    sc.begin().await.unwrap();
+    for i in 0..60 {
+        ei.set_element(&node("src", &format!("atomic-{i}"), 1000 + i), &vec![])
+            .await
+            .unwrap();
+    }
+    cp.stage_checkpoint("src", 60, None).await.unwrap();
+
+    let err = sc.commit().await;
+    assert!(
+        err.is_err(),
+        "default strict mode must reject commits exceeding 100 ops"
+    );
+
+    // Zero writes must have been persisted — neither elements nor checkpoint.
+    sc.begin().await.unwrap();
+    assert!(
+        ei.get_element(&ElementReference::new("src", "atomic-0"))
+            .await
+            .unwrap()
+            .is_none(),
+        "no element should persist when oversized atomic commit is rejected"
+    );
+    assert!(
+        cp.read_checkpoint("src").await.unwrap().is_none(),
+        "checkpoint must not advance when oversized atomic commit is rejected"
+    );
+    sc.rollback().unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires Docker for Cosmos DB emulator"]
+async fn session_overflow_over_100_ops_chunks_when_opted_in() {
+    let shared = shared_cosmos().await;
+    let chunked_provider = CosmosDbIndexProvider::with_account_key(
+        shared.guard.endpoint(),
+        shared.guard.key(),
+        "drasi_atomicity_tests",
+        "indexes",
+    )
+    .with_emulator_mode(true)
+    .with_enable_archive(true)
+    .with_allow_chunked_commits(true);
+
+    let qid = format!("test-{}", Uuid::new_v4());
+    let created = chunked_provider.create_indexes(&qid).await.unwrap();
     let sc = created.set.session_control;
     let ei = created.set.element_index;
 
@@ -501,5 +566,150 @@ async fn checkpoint_result_sequence_is_visible_in_session_and_preserved_by_resul
     let seq = ri.get_sequence().await.unwrap();
     assert_eq!(seq.sequence, 7);
     assert_eq!(seq.source_change_id.as_ref(), "change-7");
+    sc.rollback().unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires Docker for Cosmos DB emulator"]
+async fn source_join_updates_when_labels_are_added_or_removed() {
+    use drasi_core::models::{ElementValue, QueryJoin, QueryJoinKey};
+    use drasi_core::path_solver::match_path::MatchPath;
+    use drasi_query_ast::ast::{Annotation, MatchClause, NodeMatch, QueryPart, RelationMatch};
+
+    let qid = format!("test-{}", Uuid::new_v4());
+    let created = shared_cosmos()
+        .await
+        .provider
+        .create_indexes(&qid)
+        .await
+        .unwrap();
+    let sc = created.set.session_control;
+    let ei = created.set.element_index;
+
+    let join = Arc::new(QueryJoin {
+        id: "MATCHES".to_string(),
+        keys: vec![
+            QueryJoinKey {
+                label: "Order".to_string(),
+                property: "code".to_string(),
+            },
+            QueryJoinKey {
+                label: "Vehicle".to_string(),
+                property: "code".to_string(),
+            },
+        ],
+    });
+    let query_part = QueryPart {
+        match_clauses: vec![MatchClause {
+            start: NodeMatch::with_annotation(Annotation::new(Arc::from("o")), Arc::from("Order")),
+            path: vec![(
+                RelationMatch::right(
+                    Annotation::empty(),
+                    vec![Arc::from("MATCHES")],
+                    vec![],
+                    None,
+                ),
+                NodeMatch::with_annotation(Annotation::new(Arc::from("v")), Arc::from("Vehicle")),
+            )],
+            optional: false,
+        }],
+        ..Default::default()
+    };
+    let match_path = MatchPath::from_query(&query_part).unwrap();
+    // Slot 1 is the MATCHES relation in `(o:Order)-[:MATCHES]->(v:Vehicle)`.
+    let join_slot = 1;
+    ei.set_joins(&match_path, &vec![join]).await;
+
+    let order_ref = ElementReference::new("src_a", "o1");
+    let vehicle_ref = ElementReference::new("src_b", "v1");
+
+    let mut code_props = ElementPropertyMap::new();
+    code_props.insert("code", ElementValue::String(Arc::from("ABC")));
+
+    // Insert Order with code="ABC" and Vehicle WITHOUT the "Vehicle" label yet.
+    let order = Element::Node {
+        metadata: ElementMetadata {
+            reference: order_ref.clone(),
+            labels: Arc::new([Arc::from("Order")]),
+            effective_from: 1000,
+        },
+        properties: code_props.clone(),
+    };
+    let unlabeled_vehicle = Element::Node {
+        metadata: ElementMetadata {
+            reference: vehicle_ref.clone(),
+            labels: Arc::new([Arc::from("Pending")]),
+            effective_from: 1000,
+        },
+        properties: code_props.clone(),
+    };
+
+    sc.begin().await.unwrap();
+    ei.set_element(&order, &vec![0]).await.unwrap();
+    ei.set_element(&unlabeled_vehicle, &vec![]).await.unwrap();
+    sc.commit().await.unwrap();
+
+    // No join relation yet because vehicle lacks the "Vehicle" label.
+    sc.begin().await.unwrap();
+    let edges: Vec<_> = ei
+        .get_slot_elements_by_inbound(join_slot, &order_ref)
+        .await
+        .unwrap()
+        .collect()
+        .await;
+    assert!(edges.is_empty());
+    sc.rollback().unwrap();
+
+    // Vehicle GAINS the "Vehicle" label without changing its "code" property.
+    let labeled_vehicle = Element::Node {
+        metadata: ElementMetadata {
+            reference: vehicle_ref.clone(),
+            labels: Arc::new([Arc::from("Vehicle")]),
+            effective_from: 2000,
+        },
+        properties: code_props.clone(),
+    };
+    sc.begin().await.unwrap();
+    ei.set_element(&labeled_vehicle, &vec![2]).await.unwrap();
+    sc.commit().await.unwrap();
+
+    sc.begin().await.unwrap();
+    let edges: Vec<_> = ei
+        .get_slot_elements_by_inbound(join_slot, &order_ref)
+        .await
+        .unwrap()
+        .collect()
+        .await;
+    assert_eq!(
+        edges.len(),
+        1,
+        "gaining join label must create virtual join"
+    );
+    sc.rollback().unwrap();
+
+    // Vehicle LOSES the "Vehicle" label without changing its "code" property.
+    let relabeled_vehicle = Element::Node {
+        metadata: ElementMetadata {
+            reference: vehicle_ref,
+            labels: Arc::new([Arc::from("Archived")]),
+            effective_from: 3000,
+        },
+        properties: code_props,
+    };
+    sc.begin().await.unwrap();
+    ei.set_element(&relabeled_vehicle, &vec![]).await.unwrap();
+    sc.commit().await.unwrap();
+
+    sc.begin().await.unwrap();
+    let edges: Vec<_> = ei
+        .get_slot_elements_by_inbound(join_slot, &order_ref)
+        .await
+        .unwrap()
+        .collect()
+        .await;
+    assert!(
+        edges.is_empty(),
+        "losing join label must remove virtual join and partial membership"
+    );
     sc.rollback().unwrap();
 }

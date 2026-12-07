@@ -24,10 +24,22 @@ use async_trait::async_trait;
 use azure_data_cosmos::clients::ContainerClient;
 use azure_data_cosmos::Query;
 use drasi_core::interface::{IndexError, OutboxWriter};
+use serde::Deserialize;
 
 use crate::document::{decode_b64, doc_type, encode_b64, CosmosDoc, DocBody};
 use crate::keys::{outbox_doc_id, u64_sort_key};
 use crate::session_state::{CommitOp, CosmosSessionState, DeletePersistence};
+
+#[derive(Debug, Deserialize)]
+struct OutboxSeqProjection {
+    id: String,
+    sequence: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct OutboxLatestProjection {
+    sequence: String,
+}
 
 /// Cosmos DB-backed outbox writer.
 pub struct CosmosOutboxWriter {
@@ -54,28 +66,70 @@ impl CosmosOutboxWriter {
         self
     }
 
-    async fn effective_sequences(&self) -> Result<Vec<u64>, IndexError> {
-        let query = Query::from("SELECT * FROM c WHERE c.docType = @dt")
+    fn parse_sequence(sequence: &str) -> Result<u64, IndexError> {
+        sequence.parse::<u64>().map_err(|e| {
+            IndexError::other(std::io::Error::other(format!(
+                "Invalid sequence in outbox: {e}"
+            )))
+        })
+    }
+
+    async fn overlay_projected_sequences(
+        &self,
+        committed: Vec<OutboxSeqProjection>,
+        include_seq: impl Fn(u64) -> bool,
+    ) -> Result<Vec<u64>, IndexError> {
+        let mut committed_pairs = Vec::with_capacity(committed.len());
+        for row in committed {
+            let seq = Self::parse_sequence(&row.sequence)?;
+            committed_pairs.push((row.id, seq));
+        }
+
+        let merged: Vec<u64> = {
+            let guard = self.session_state.lock()?;
+            match guard.as_ref() {
+                Some(buf) => buf.overlay_projected(committed_pairs, |doc| match &doc.body {
+                    DocBody::Outbox { sequence, .. } => {
+                        let seq = sequence.parse::<u64>().ok()?;
+                        include_seq(seq).then_some(seq)
+                    }
+                    _ => None,
+                }),
+                None => committed_pairs.into_iter().map(|(_, seq)| seq).collect(),
+            }
+        };
+
+        let seqs: BTreeSet<u64> = merged.into_iter().collect();
+        Ok(seqs.into_iter().collect())
+    }
+
+    /// Query only committed outbox entries strictly below `retain_from` using a
+    /// lightweight ID/sequence projection (never downloading retained payloads),
+    /// then merge with any matching buffered mutations.
+    async fn expired_sequences_before(&self, retain_from: u64) -> Result<Vec<u64>, IndexError> {
+        let retain_key = u64_sort_key(retain_from);
+        let query = Query::from(
+            "SELECT c.id, c.sequence FROM c WHERE c.docType = @dt AND c.seqKey < @retain",
+        )
+        .with_parameter("@dt", doc_type::OUTBOX)
+        .map_err(IndexError::other)?
+        .with_parameter("@retain", &retain_key)
+        .map_err(IndexError::other)?;
+
+        let committed: Vec<OutboxSeqProjection> = self.session_state.query_committed(query).await?;
+        self.overlay_projected_sequences(committed, |seq| seq < retain_from)
+            .await
+    }
+
+    /// Query all committed outbox sequences using a lightweight ID/sequence projection
+    /// (for count-based `trim_to_capacity`), then merge with buffered mutations.
+    async fn all_effective_sequences(&self) -> Result<Vec<u64>, IndexError> {
+        let query = Query::from("SELECT c.id, c.sequence FROM c WHERE c.docType = @dt")
             .with_parameter("@dt", doc_type::OUTBOX)
             .map_err(IndexError::other)?;
 
-        let docs = self
-            .session_state
-            .query_docs_maybe_buffered(query, |doc| matches!(doc.body, DocBody::Outbox { .. }))
-            .await?;
-
-        let mut seqs = BTreeSet::new();
-        for doc in docs {
-            if let DocBody::Outbox { sequence, .. } = doc.body {
-                let seq = sequence.parse::<u64>().map_err(|e| {
-                    IndexError::other(std::io::Error::other(format!(
-                        "Invalid sequence in outbox: {e}"
-                    )))
-                })?;
-                seqs.insert(seq);
-            }
-        }
-        Ok(seqs.into_iter().collect())
+        let committed: Vec<OutboxSeqProjection> = self.session_state.query_committed(query).await?;
+        self.overlay_projected_sequences(committed, |_| true).await
     }
 
     async fn remove_sequences(&self, sequences: &[u64]) -> Result<(), IndexError> {
@@ -160,25 +214,15 @@ impl OutboxWriter for CosmosOutboxWriter {
     }
 
     async fn read_latest_sequence(&self, _query_id: &str) -> Result<Option<u64>, IndexError> {
-        let query =
-            Query::from("SELECT TOP 1 * FROM c WHERE c.docType = @dt ORDER BY c.seqKey DESC")
-                .with_parameter("@dt", doc_type::OUTBOX)
-                .map_err(IndexError::other)?;
+        let query = Query::from(
+            "SELECT TOP 1 c.sequence FROM c WHERE c.docType = @dt ORDER BY c.seqKey DESC",
+        )
+        .with_parameter("@dt", doc_type::OUTBOX)
+        .map_err(IndexError::other)?;
 
-        let docs: Vec<CosmosDoc> = self.session_state.query_committed(query).await?;
-        match docs.into_iter().next() {
-            Some(CosmosDoc {
-                body: DocBody::Outbox { sequence, .. },
-                ..
-            }) => {
-                let seq = sequence.parse::<u64>().map_err(|e| {
-                    IndexError::other(std::io::Error::other(format!(
-                        "Invalid sequence in outbox: {e}"
-                    )))
-                })?;
-                Ok(Some(seq))
-            }
-            Some(_) => Err(IndexError::CorruptedData),
+        let rows: Vec<OutboxLatestProjection> = self.session_state.query_committed(query).await?;
+        match rows.into_iter().next() {
+            Some(row) => Ok(Some(Self::parse_sequence(&row.sequence)?)),
             None => Ok(None),
         }
     }
@@ -190,12 +234,7 @@ impl OutboxWriter for CosmosOutboxWriter {
     }
 
     async fn trim_before(&self, _query_id: &str, retain_from: u64) -> Result<usize, IndexError> {
-        let sequences_to_remove: Vec<u64> = self
-            .effective_sequences()
-            .await?
-            .into_iter()
-            .filter(|seq| *seq < retain_from)
-            .collect();
+        let sequences_to_remove = self.expired_sequences_before(retain_from).await?;
         let removed = sequences_to_remove.len();
         self.remove_sequences(&sequences_to_remove).await?;
         Ok(removed)
@@ -206,7 +245,7 @@ impl OutboxWriter for CosmosOutboxWriter {
         _query_id: &str,
         capacity: usize,
     ) -> Result<usize, IndexError> {
-        let effective = self.effective_sequences().await?;
+        let effective = self.all_effective_sequences().await?;
         if effective.len() <= capacity {
             return Ok(0);
         }

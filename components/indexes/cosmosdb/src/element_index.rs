@@ -142,6 +142,9 @@ impl CosmosElementIndex {
         old_element: Option<&StoredElement>,
     ) -> Result<(), IndexError> {
         let StoredElement::Node(n) = new_element else {
+            if let Some(old) = old_element {
+                self.delete_source_joins(old).await?;
+            }
             return Ok(());
         };
 
@@ -154,7 +157,13 @@ impl CosmosElementIndex {
         let elem_key = hash_stored_element_ref(elem_ref);
 
         for (label, joins) in join_spec_by_label.iter() {
-            if !n.metadata.labels.contains(label) {
+            let new_has_label = n.metadata.labels.contains(label);
+            let old_node = match old_element {
+                Some(StoredElement::Node(old)) if old.metadata.labels.contains(label) => Some(old),
+                _ => None,
+            };
+
+            if !new_has_label && old_node.is_none() {
                 continue;
             }
 
@@ -164,88 +173,85 @@ impl CosmosElementIndex {
                         continue;
                     }
 
-                    let old_value = match old_element {
-                        Some(StoredElement::Node(old)) => old.properties.get(&qjk.property),
-                        _ => None,
+                    let old_value = old_node.and_then(|old| old.properties.get(&qjk.property));
+                    let new_value = if new_has_label {
+                        n.properties.get(&qjk.property)
+                    } else {
+                        None
                     };
 
-                    match n.properties.get(&qjk.property) {
-                        Some(new_value) => {
-                            if old_value == Some(new_value) {
-                                continue;
-                            }
+                    let old_join_key = old_value
+                        .map(|v| hash_partial_join_key(&qj.id, v, &qjk.label, &qjk.property));
+                    let new_join_key = new_value
+                        .map(|v| hash_partial_join_key(&qj.id, v, &qjk.label, &qjk.property));
 
-                            let join_key =
-                                hash_partial_join_key(&qj.id, new_value, &qjk.label, &qjk.property);
-                            let pj_id = partial_join_doc_id(&join_key, &elem_key);
+                    if old_join_key == new_join_key {
+                        continue;
+                    }
 
-                            let already_present =
-                                self.session_state.read_with_buffer(&pj_id).await?.is_some();
+                    if let Some(prev_val) = old_value {
+                        self.delete_source_join(elem_ref, qj, qjk, prev_val).await?;
+                    }
 
-                            if !already_present {
-                                let pj_doc = CosmosDoc::new(
-                                    pj_id,
-                                    self.query_id.as_ref(),
-                                    DocBody::PartialJoin {
-                                        join_key,
-                                        elem_source_id: elem_ref.source_id.clone(),
-                                        elem_element_id: elem_ref.element_id.clone(),
-                                    },
+                    if let (Some(new_val), Some(join_key)) = (new_value, new_join_key) {
+                        let pj_id = partial_join_doc_id(&join_key, &elem_key);
+
+                        let already_present =
+                            self.session_state.read_with_buffer(&pj_id).await?.is_some();
+
+                        if !already_present {
+                            let pj_doc = CosmosDoc::new(
+                                pj_id,
+                                self.query_id.as_ref(),
+                                DocBody::PartialJoin {
+                                    join_key,
+                                    elem_source_id: elem_ref.source_id.clone(),
+                                    elem_element_id: elem_ref.element_id.clone(),
+                                },
+                            );
+                            self.session_state.with_active_buffer_required(|buf| {
+                                buf.upsert(pj_doc);
+                            })?;
+
+                            for qjk2 in &qj.keys {
+                                if qjk == qjk2 {
+                                    continue;
+                                }
+
+                                let other_join_key = hash_partial_join_key(
+                                    &qj.id,
+                                    new_val,
+                                    &qjk2.label,
+                                    &qjk2.property,
                                 );
-                                self.session_state.with_active_buffer_required(|buf| {
-                                    buf.upsert(pj_doc);
-                                })?;
+                                let others = self.get_partial_join_members(&other_join_key).await?;
 
-                                if let Some(prev_val) = old_value {
-                                    self.delete_source_join(elem_ref, qj, qjk, prev_val).await?;
+                                for other in others {
+                                    let in_out = StoredElement::Relation(StoredRelation {
+                                        metadata: StoredElementMetadata {
+                                            reference: get_join_virtual_ref(elem_ref, &other),
+                                            labels: vec![qj.id.clone()],
+                                            effective_from: n.metadata.effective_from,
+                                        },
+                                        in_node: elem_ref.clone(),
+                                        out_node: other.clone(),
+                                        properties: StoredValueMap::new(),
+                                    });
+
+                                    let out_in = StoredElement::Relation(StoredRelation {
+                                        metadata: StoredElementMetadata {
+                                            reference: get_join_virtual_ref(&other, elem_ref),
+                                            labels: vec![qj.id.clone()],
+                                            effective_from: n.metadata.effective_from,
+                                        },
+                                        in_node: other.clone(),
+                                        out_node: elem_ref.clone(),
+                                        properties: StoredValueMap::new(),
+                                    });
+
+                                    self.set_element_internal(in_out, slots).await?;
+                                    self.set_element_internal(out_in, slots).await?;
                                 }
-
-                                for qjk2 in &qj.keys {
-                                    if qjk == qjk2 {
-                                        continue;
-                                    }
-
-                                    let other_join_key = hash_partial_join_key(
-                                        &qj.id,
-                                        new_value,
-                                        &qjk2.label,
-                                        &qjk2.property,
-                                    );
-                                    let others =
-                                        self.get_partial_join_members(&other_join_key).await?;
-
-                                    for other in others {
-                                        let in_out = StoredElement::Relation(StoredRelation {
-                                            metadata: StoredElementMetadata {
-                                                reference: get_join_virtual_ref(elem_ref, &other),
-                                                labels: vec![qj.id.clone()],
-                                                effective_from: n.metadata.effective_from,
-                                            },
-                                            in_node: elem_ref.clone(),
-                                            out_node: other.clone(),
-                                            properties: StoredValueMap::new(),
-                                        });
-
-                                        let out_in = StoredElement::Relation(StoredRelation {
-                                            metadata: StoredElementMetadata {
-                                                reference: get_join_virtual_ref(&other, elem_ref),
-                                                labels: vec![qj.id.clone()],
-                                                effective_from: n.metadata.effective_from,
-                                            },
-                                            in_node: other.clone(),
-                                            out_node: elem_ref.clone(),
-                                            properties: StoredValueMap::new(),
-                                        });
-
-                                        self.set_element_internal(in_out, slots).await?;
-                                        self.set_element_internal(out_in, slots).await?;
-                                    }
-                                }
-                            }
-                        }
-                        None => {
-                            if let Some(prev_val) = old_value {
-                                self.delete_source_join(elem_ref, qj, qjk, prev_val).await?;
                             }
                         }
                     }
@@ -451,54 +457,16 @@ impl CosmosElementIndex {
             None => (None, None),
         };
 
-        // If this is a node with slot affinities, find any inbound/outbound adjacency
-        // docs targeting this node so they are removed with the node.
+        // Only remove adjacency edges when deleting a Relation itself, matching
+        // InMemoryElementIndex::clear_slot_affinity so reinserting a node keeps
+        // still-stored relations connected.
         let mut edge_ids_to_delete: Vec<String> = Vec::new();
-        if let Some(ref slots) = prev_slots {
-            if !slots.is_empty() {
-                if let Some(StoredElement::Relation(rel)) = &old_element {
-                    let in_key = hash_stored_element_ref(&rel.in_node);
-                    let out_key = hash_stored_element_ref(&rel.out_node);
-                    for slot in slots.iter() {
-                        edge_ids_to_delete.push(slot_in_doc_id(slot, &in_key, &elem_key));
-                        edge_ids_to_delete.push(slot_out_doc_id(slot, &out_key, &elem_key));
-                    }
-                } else {
-                    let query = Query::from(
-                        "SELECT * FROM c WHERE c.docType IN (@in_dt, @out_dt) AND c.targetKey = @tk",
-                    )
-                    .with_parameter("@in_dt", doc_type::SLOT_IN)
-                    .map_err(IndexError::other)?
-                    .with_parameter("@out_dt", doc_type::SLOT_OUT)
-                    .map_err(IndexError::other)?
-                    .with_parameter("@tk", &elem_key)
-                    .map_err(IndexError::other)?;
-
-                    let tk = elem_key.clone();
-                    let edge_docs = self
-                        .session_state
-                        .query_docs_with_buffer(query, |doc| match &doc.body {
-                            DocBody::SlotIn {
-                                slot, target_key, ..
-                            }
-                            | DocBody::SlotOut {
-                                slot, target_key, ..
-                            } => target_key == &tk && slots.contains(*slot as usize),
-                            _ => false,
-                        })
-                        .await?;
-
-                    for edge in edge_docs {
-                        match &edge.body {
-                            DocBody::SlotIn { slot, .. } | DocBody::SlotOut { slot, .. }
-                                if slots.contains(*slot as usize) =>
-                            {
-                                edge_ids_to_delete.push(edge.id);
-                            }
-                            _ => {}
-                        }
-                    }
-                }
+        if let (Some(StoredElement::Relation(rel)), Some(ref slots)) = (&old_element, &prev_slots) {
+            let in_key = hash_stored_element_ref(&rel.in_node);
+            let out_key = hash_stored_element_ref(&rel.out_node);
+            for slot in slots.iter() {
+                edge_ids_to_delete.push(slot_in_doc_id(slot, &in_key, &elem_key));
+                edge_ids_to_delete.push(slot_out_doc_id(slot, &out_key, &elem_key));
             }
         }
 
@@ -737,9 +705,48 @@ fn get_join_virtual_ref(
     ref1: &StoredElementReference,
     ref2: &StoredElementReference,
 ) -> StoredElementReference {
-    let new_id = format!("{}:{}", ref1.element_id, ref2.element_id);
+    let new_id = format!(
+        "{}:{}",
+        hash_stored_element_ref(ref1),
+        hash_stored_element_ref(ref2)
+    );
     StoredElementReference {
         source_id: "$join".to_string(),
         element_id: new_id,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn virtual_join_ref_uses_complete_endpoint_hashes() {
+        let ab = StoredElementReference {
+            source_id: "src1".into(),
+            element_id: "a:b".into(),
+        };
+        let c = StoredElementReference {
+            source_id: "src2".into(),
+            element_id: "c".into(),
+        };
+        let a = StoredElementReference {
+            source_id: "src1".into(),
+            element_id: "a".into(),
+        };
+        let bc = StoredElementReference {
+            source_id: "src2".into(),
+            element_id: "b:c".into(),
+        };
+        let a_other_src = StoredElementReference {
+            source_id: "src3".into(),
+            element_id: "a".into(),
+        };
+
+        assert_ne!(get_join_virtual_ref(&ab, &c), get_join_virtual_ref(&a, &bc));
+        assert_ne!(
+            get_join_virtual_ref(&a, &bc),
+            get_join_virtual_ref(&a_other_src, &bc)
+        );
     }
 }

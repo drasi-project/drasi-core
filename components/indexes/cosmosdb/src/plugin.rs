@@ -50,6 +50,7 @@ use crate::session_state::{CosmosSessionControl, CosmosSessionState};
 pub struct CosmosDbIndexProvider {
     handle: CosmosContainerHandle,
     enable_archive: bool,
+    allow_chunked_commits: bool,
 }
 
 impl fmt::Debug for CosmosDbIndexProvider {
@@ -57,6 +58,7 @@ impl fmt::Debug for CosmosDbIndexProvider {
         f.debug_struct("CosmosDbIndexProvider")
             .field("handle", &self.handle)
             .field("enable_archive", &self.enable_archive)
+            .field("allow_chunked_commits", &self.allow_chunked_commits)
             .finish()
     }
 }
@@ -105,12 +107,24 @@ impl CosmosDbIndexProvider {
         Self {
             handle: CosmosContainerHandle::new(config, default_indexing_policy()),
             enable_archive: false,
+            allow_chunked_commits: false,
         }
     }
 
     /// Enable or disable the archive index for `past()` temporal queries (default: `false`).
     pub fn with_enable_archive(mut self, enable_archive: bool) -> Self {
         self.enable_archive = enable_archive;
+        self
+    }
+
+    /// Opt in to sequential chunked commits when a single session exceeds Cosmos DB's
+    /// 100-operation / ~1.8 MB `TransactionalBatch` limit (default: `false`).
+    ///
+    /// When `false` (default), oversized commits fail fast before issuing any writes
+    /// so partial state is never persisted. When `true`, writes split across sequential
+    /// batches (with checkpoints/metadata ordered last) and log a warning.
+    pub fn with_allow_chunked_commits(mut self, allow: bool) -> Self {
+        self.allow_chunked_commits = allow;
         self
     }
 
@@ -172,6 +186,10 @@ impl CosmosDbIndexProvider {
         self.enable_archive
     }
 
+    pub fn is_chunked_commits_allowed(&self) -> bool {
+        self.allow_chunked_commits
+    }
+
     pub fn is_auto_create_enabled(&self) -> bool {
         self.handle.config().auto_create_resources
     }
@@ -203,7 +221,10 @@ impl IndexBackendPlugin for CosmosDbIndexProvider {
         let container = self.container_client().await?;
         let pk = self.handle.config().format_partition_key(query_id);
 
-        let session_state = Arc::new(CosmosSessionState::new(&pk, container.clone()));
+        let session_state = Arc::new(
+            CosmosSessionState::new(&pk, container.clone())
+                .with_allow_chunked_commits(self.allow_chunked_commits),
+        );
         let session_control = Arc::new(CosmosSessionControl::new(session_state.clone()));
 
         let raw_element_index = Arc::new(CosmosElementIndex::new(
