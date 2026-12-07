@@ -20,7 +20,7 @@
 //! buffered in memory with full read-your-own-writes semantics and flushed
 //! atomically via Cosmos DB `TransactionalBatch` on outermost commit.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use async_trait::async_trait;
@@ -29,11 +29,14 @@ use azure_data_cosmos::{PartitionKey, Query};
 use drasi_core::interface::{IndexError, SessionControl};
 use drasi_cosmosdb_common::{
     delete_item_ignore_missing, execute_atomic_batch_ops, execute_batch_ops,
-    execute_batch_ops_lenient_deletes, exists_item, query_partition, read_item_opt, BatchOp,
+    execute_batch_ops_lenient_deletes, query_partition, read_item_opt, BatchOp,
 };
 use serde::de::DeserializeOwned;
 
-use crate::document::{CosmosDoc, IdOnly};
+use crate::document::{CosmosDoc, DocBody, IdOnly};
+
+/// Default per-query committed-document LRU cache capacity.
+pub const DEFAULT_CACHE_CAPACITY: usize = 4096;
 
 /// Three-state result of looking up a document ID in the session write buffer.
 #[derive(Debug, PartialEq, Eq)]
@@ -85,13 +88,29 @@ impl CommitOp {
 #[derive(Debug, Default)]
 pub(crate) struct WriteBuffer {
     ops: HashMap<String, BufferedOp>,
+    pending_outbox_floor: Option<u64>,
 }
 
 impl WriteBuffer {
     pub(crate) fn new() -> Self {
         Self {
             ops: HashMap::new(),
+            pending_outbox_floor: None,
         }
+    }
+
+    /// Record that all committed outbox entries strictly below `retain_from`
+    /// have been scheduled for deletion in this session. Applied to the
+    /// committed cache only if `commit()` succeeds.
+    pub(crate) fn record_outbox_floor(&mut self, retain_from: u64) {
+        self.pending_outbox_floor = Some(
+            self.pending_outbox_floor
+                .map_or(retain_from, |prev| prev.max(retain_from)),
+        );
+    }
+
+    pub(crate) fn take_pending_outbox_floor(&mut self) -> Option<u64> {
+        self.pending_outbox_floor.take()
     }
 
     /// Stage a document upsert.
@@ -225,6 +244,118 @@ impl SessionInner {
     }
 }
 
+/// Bounded LRU cache of **committed** Cosmos DB documents for a single query partition.
+///
+/// Rollback safety invariant:
+/// - Uncommitted session writes live strictly in [`WriteBuffer`] and NEVER touch this cache.
+/// - Entries are populated only from committed Cosmos DB reads or **after** a commit succeeds.
+/// - `rollback()` discards `WriteBuffer` without ever poisoning this cache.
+/// - Both positive (`Some(CosmosDoc)`) and negative (`None`, 404) hits are cached so new-key
+///   point reads and `exists_committed` probes avoid redundant Cosmos DB round-trips.
+struct CommittedDocCache {
+    capacity: usize,
+    tick: u64,
+    entries: HashMap<String, (Option<CosmosDoc>, u64)>,
+    order: BTreeMap<u64, String>,
+    /// Guaranteed lower bound: no committed outbox doc exists with `sequence < outbox_floor`.
+    outbox_floor: Option<u64>,
+}
+
+impl CommittedDocCache {
+    fn new(capacity: usize) -> Self {
+        Self {
+            capacity,
+            tick: 0,
+            entries: HashMap::new(),
+            order: BTreeMap::new(),
+            outbox_floor: None,
+        }
+    }
+
+    fn is_enabled(&self) -> bool {
+        self.capacity > 0
+    }
+
+    fn next_tick(&mut self) -> u64 {
+        self.tick = self.tick.wrapping_add(1);
+        self.tick
+    }
+
+    /// Look up `id` in the committed cache.
+    /// Returns `None` on cache miss, `Some(None)` on cached 404, `Some(Some(doc))` on hit.
+    fn get(&mut self, id: &str) -> Option<Option<CosmosDoc>> {
+        if !self.is_enabled() {
+            return None;
+        }
+        let old_tick = self.entries.get(id)?.1;
+        let new_tick = self.next_tick();
+        self.order.remove(&old_tick);
+        self.order.insert(new_tick, id.to_string());
+        let entry = self.entries.get_mut(id)?;
+        entry.1 = new_tick;
+        Some(entry.0.clone())
+    }
+
+    fn put(&mut self, id: String, value: Option<CosmosDoc>) {
+        if !self.is_enabled() {
+            return;
+        }
+        let new_tick = self.next_tick();
+        if let Some((old_val, old_tick)) = self.entries.get_mut(&id) {
+            let prev_tick = *old_tick;
+            *old_val = value;
+            *old_tick = new_tick;
+            self.order.remove(&prev_tick);
+            self.order.insert(new_tick, id);
+            return;
+        }
+
+        if self.entries.len() >= self.capacity {
+            if let Some((&oldest_tick, _)) = self.order.iter().next() {
+                if let Some(evicted_id) = self.order.remove(&oldest_tick) {
+                    self.entries.remove(&evicted_id);
+                }
+            }
+        }
+
+        self.order.insert(new_tick, id.clone());
+        self.entries.insert(id, (value, new_tick));
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.order.clear();
+        self.outbox_floor = None;
+    }
+
+    fn outbox_floor(&self) -> Option<u64> {
+        if self.is_enabled() {
+            self.outbox_floor
+        } else {
+            None
+        }
+    }
+
+    fn advance_outbox_floor(&mut self, retain_from: u64) {
+        if self.is_enabled() {
+            self.outbox_floor = Some(
+                self.outbox_floor
+                    .map_or(retain_from, |f| f.max(retain_from)),
+            );
+        }
+    }
+
+    fn note_outbox_committed_upsert(&mut self, sequence: u64) {
+        if self.is_enabled() {
+            if let Some(floor) = self.outbox_floor {
+                if sequence < floor {
+                    self.outbox_floor = Some(sequence);
+                }
+            }
+        }
+    }
+}
+
 /// Shared session state for Cosmos DB session-scoped transactions.
 ///
 /// Supports nested `begin()` / `commit()` calls via a depth counter so `drasi-lib`
@@ -234,6 +365,7 @@ pub struct CosmosSessionState {
     partition_key: PartitionKey,
     container: ContainerClient,
     allow_chunked_commits: bool,
+    cache: Mutex<CommittedDocCache>,
     inner: Mutex<SessionInner>,
 }
 
@@ -244,11 +376,19 @@ impl CosmosSessionState {
             partition_key: PartitionKey::from(query_id.to_string()),
             container,
             allow_chunked_commits: false,
+            cache: Mutex::new(CommittedDocCache::new(0)),
             inner: Mutex::new(SessionInner {
                 buffer: None,
                 depth: 0,
             }),
         }
+    }
+
+    /// Enable the rollback-safe committed-document LRU cache with `capacity` entries
+    /// (`0` disables caching).
+    pub fn with_cache_capacity(mut self, capacity: usize) -> Self {
+        self.cache = Mutex::new(CommittedDocCache::new(capacity));
+        self
     }
 
     /// Opt in to sequential chunked commits when a session exceeds Cosmos DB's
@@ -317,32 +457,51 @@ impl CosmosSessionState {
             }
         };
 
+        let pending_outbox_floor = buffer.take_pending_outbox_floor();
         let raw_ops = buffer.drain_ops();
         if raw_ops.is_empty() {
+            if let Some(floor) = pending_outbox_floor {
+                self.advance_outbox_floor(floor)?;
+            }
             return Ok(());
         }
 
         let mut commit_ops = Vec::with_capacity(raw_ops.len());
+        let mut cache_updates: Vec<(String, Option<CosmosDoc>)> = Vec::with_capacity(raw_ops.len());
+
         for (id, op) in raw_ops {
             match op {
                 BufferedOp::Upsert(doc) => {
-                    commit_ops.push(CommitOp::upsert(doc)?);
+                    commit_ops.push(CommitOp::upsert(doc.clone())?);
+                    cache_updates.push((id, Some(doc)));
                 }
                 BufferedOp::Delete(DeletePersistence::ConfirmedPersisted) => {
-                    commit_ops.push(CommitOp::delete(id));
+                    commit_ops.push(CommitOp::delete(id.clone()));
+                    cache_updates.push((id, None));
                 }
                 BufferedOp::Delete(DeletePersistence::NeverPersisted) => {
                     // Never existed in Cosmos DB — skip.
                 }
                 BufferedOp::Delete(DeletePersistence::CheckBeforeCommit) => {
                     if self.exists_committed(&id).await? {
-                        commit_ops.push(CommitOp::delete(id));
+                        commit_ops.push(CommitOp::delete(id.clone()));
+                        cache_updates.push((id, None));
                     }
                 }
             }
         }
 
-        self.execute_commit_ops(commit_ops).await
+        if let Err(err) = self.execute_commit_ops(commit_ops).await {
+            // In chunked mode a later chunk may have failed after earlier chunks committed;
+            // clear the cache so subsequent reads re-fetch authoritative state from Cosmos DB.
+            if self.allow_chunked_commits {
+                let _ = self.clear_cache();
+            }
+            return Err(err);
+        }
+
+        self.apply_committed_cache_updates(cache_updates, pending_outbox_floor)?;
+        Ok(())
     }
 
     /// Roll back the session-scoped transaction synchronously.
@@ -398,20 +557,93 @@ impl CosmosSessionState {
         Ok(f(buffer))
     }
 
+    // --- Committed-document cache helpers ---
+
+    pub(crate) fn clear_cache(&self) -> Result<(), IndexError> {
+        let mut cache = self
+            .cache
+            .lock()
+            .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+        cache.clear();
+        Ok(())
+    }
+
+    pub(crate) fn outbox_floor(&self) -> Result<Option<u64>, IndexError> {
+        let cache = self
+            .cache
+            .lock()
+            .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+        Ok(cache.outbox_floor())
+    }
+
+    pub(crate) fn advance_outbox_floor(&self, retain_from: u64) -> Result<(), IndexError> {
+        let mut cache = self
+            .cache
+            .lock()
+            .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+        cache.advance_outbox_floor(retain_from);
+        Ok(())
+    }
+
+    pub(crate) fn apply_committed_cache_updates(
+        &self,
+        updates: Vec<(String, Option<CosmosDoc>)>,
+        outbox_floor: Option<u64>,
+    ) -> Result<(), IndexError> {
+        let mut cache = self
+            .cache
+            .lock()
+            .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+        if let Some(floor) = outbox_floor {
+            cache.advance_outbox_floor(floor);
+        }
+        for (id, doc_opt) in updates {
+            if let Some(CosmosDoc {
+                body: DocBody::Outbox { sequence, .. },
+                ..
+            }) = &doc_opt
+            {
+                if let Ok(seq) = sequence.parse::<u64>() {
+                    cache.note_outbox_committed_upsert(seq);
+                }
+            }
+            cache.put(id, doc_opt);
+        }
+        Ok(())
+    }
+
     // --- Cosmos DB single-partition data helpers ---
 
-    /// Point-read a committed document from Cosmos DB, returning `Ok(None)` on 404.
+    /// Point-read a committed document (checking the committed LRU cache first), returning `Ok(None)` on 404.
     pub(crate) async fn read_committed(&self, id: &str) -> Result<Option<CosmosDoc>, IndexError> {
-        read_item_opt(&self.container, &self.partition_key, id)
+        {
+            let mut cache = self
+                .cache
+                .lock()
+                .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+            if let Some(hit) = cache.get(id) {
+                return Ok(hit);
+            }
+        }
+
+        let doc = read_item_opt::<CosmosDoc>(&self.container, &self.partition_key, id)
             .await
-            .map_err(|e| IndexError::other(SessionStateError(e)))
+            .map_err(|e| IndexError::other(SessionStateError(e)))?;
+
+        {
+            let mut cache = self
+                .cache
+                .lock()
+                .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+            cache.put(id.to_string(), doc.clone());
+        }
+
+        Ok(doc)
     }
 
     /// Check whether a document ID currently exists in committed Cosmos DB state.
     pub(crate) async fn exists_committed(&self, id: &str) -> Result<bool, IndexError> {
-        exists_item(&self.container, &self.partition_key, id)
-            .await
-            .map_err(|e| IndexError::other(SessionStateError(e)))
+        Ok(self.read_committed(id).await?.is_some())
     }
 
     /// Point-read with read-your-own-writes against the required active session buffer.
@@ -482,6 +714,7 @@ impl CosmosSessionState {
             .upsert_item(self.partition_key.clone(), &doc.id, doc, None)
             .await
             .map_err(IndexError::other)?;
+        self.apply_committed_cache_updates(vec![(doc.id.clone(), Some(doc.clone()))], None)?;
         Ok(())
     }
 
@@ -490,7 +723,9 @@ impl CosmosSessionState {
         delete_item_ignore_missing(&self.container, &self.partition_key, id)
             .await
             .map(|_| ())
-            .map_err(|e| IndexError::other(SessionStateError(e)))
+            .map_err(|e| IndexError::other(SessionStateError(e)))?;
+        self.apply_committed_cache_updates(vec![(id.to_string(), None)], None)?;
+        Ok(())
     }
 
     /// Delete all documents in this query's partition whose `docType` is in `doc_types`.
@@ -512,6 +747,7 @@ impl CosmosSessionState {
         }
 
         let ids: Vec<IdOnly> = self.query_committed(query).await?;
+        let _ = self.clear_cache();
         if ids.is_empty() {
             return Ok(());
         }
@@ -737,5 +973,36 @@ mod tests {
                 "meta:result_seq",
             ]
         );
+    }
+
+    #[test]
+    fn committed_doc_cache_lru_eviction_negative_hits_and_outbox_floor() {
+        let mut cache = CommittedDocCache::new(2);
+        assert_eq!(cache.get("a"), None);
+
+        cache.put("a".into(), Some(sample_doc("a", "1")));
+        cache.put("b".into(), None); // cached 404
+        assert_eq!(cache.get("a"), Some(Some(sample_doc("a", "1"))));
+        assert_eq!(cache.get("b"), Some(None));
+
+        // Touching "a" makes "b" the LRU entry; inserting "c" evicts "b".
+        assert_eq!(cache.get("a"), Some(Some(sample_doc("a", "1"))));
+        cache.put("c".into(), Some(sample_doc("c", "3")));
+        assert_eq!(cache.get("b"), None);
+        assert_eq!(cache.get("a"), Some(Some(sample_doc("a", "1"))));
+        assert_eq!(cache.get("c"), Some(Some(sample_doc("c", "3"))));
+
+        // Outbox floor advances monotonically and lowers if an older seq is committed.
+        assert_eq!(cache.outbox_floor(), None);
+        cache.advance_outbox_floor(10);
+        assert_eq!(cache.outbox_floor(), Some(10));
+        cache.advance_outbox_floor(5);
+        assert_eq!(cache.outbox_floor(), Some(10));
+        cache.note_outbox_committed_upsert(7);
+        assert_eq!(cache.outbox_floor(), Some(7));
+
+        cache.clear();
+        assert_eq!(cache.get("a"), None);
+        assert_eq!(cache.outbox_floor(), None);
     }
 }

@@ -106,17 +106,30 @@ impl CosmosOutboxWriter {
     /// Query only committed outbox entries strictly below `retain_from` using a
     /// lightweight ID/sequence projection (never downloading retained payloads),
     /// then merge with any matching buffered mutations.
+    ///
+    /// When the committed cache already guarantees no committed entry exists below
+    /// `retain_from`, skips the Cosmos DB query completely and inspects only the
+    /// active session buffer.
     async fn expired_sequences_before(&self, retain_from: u64) -> Result<Vec<u64>, IndexError> {
-        let retain_key = u64_sort_key(retain_from);
-        let query = Query::from(
-            "SELECT c.id, c.sequence FROM c WHERE c.docType = @dt AND c.seqKey < @retain",
-        )
-        .with_parameter("@dt", doc_type::OUTBOX)
-        .map_err(IndexError::other)?
-        .with_parameter("@retain", &retain_key)
-        .map_err(IndexError::other)?;
+        let skip_committed_query = self
+            .session_state
+            .outbox_floor()?
+            .is_some_and(|floor| retain_from <= floor);
 
-        let committed: Vec<OutboxSeqProjection> = self.session_state.query_committed(query).await?;
+        let committed: Vec<OutboxSeqProjection> = if skip_committed_query {
+            Vec::new()
+        } else {
+            let retain_key = u64_sort_key(retain_from);
+            let query = Query::from(
+                "SELECT c.id, c.sequence FROM c WHERE c.docType = @dt AND c.seqKey < @retain",
+            )
+            .with_parameter("@dt", doc_type::OUTBOX)
+            .map_err(IndexError::other)?
+            .with_parameter("@retain", &retain_key)
+            .map_err(IndexError::other)?;
+            self.session_state.query_committed(query).await?
+        };
+
         self.overlay_projected_sequences(committed, |seq| seq < retain_from)
             .await
     }
@@ -132,16 +145,19 @@ impl CosmosOutboxWriter {
         self.overlay_projected_sequences(committed, |_| true).await
     }
 
-    async fn remove_sequences(&self, sequences: &[u64]) -> Result<(), IndexError> {
-        if sequences.is_empty() {
-            return Ok(());
-        }
-
+    async fn remove_sequences(
+        &self,
+        sequences: &[u64],
+        advance_floor: Option<u64>,
+    ) -> Result<(), IndexError> {
         if self
             .session_state
             .with_active_buffer(|buf| {
                 for &seq in sequences {
                     buf.delete(outbox_doc_id(seq), DeletePersistence::CheckBeforeCommit);
+                }
+                if let Some(floor) = advance_floor {
+                    buf.record_outbox_floor(floor);
                 }
             })?
             .is_some()
@@ -149,13 +165,23 @@ impl CosmosOutboxWriter {
             return Ok(());
         }
 
-        let ops: Vec<CommitOp> = sequences
+        if !sequences.is_empty() {
+            let ops: Vec<CommitOp> = sequences
+                .iter()
+                .map(|&seq| CommitOp::delete(outbox_doc_id(seq)))
+                .collect();
+            self.session_state
+                .execute_commit_ops_lenient_deletes(ops)
+                .await?;
+        }
+
+        let cache_updates: Vec<(String, Option<CosmosDoc>)> = sequences
             .iter()
-            .map(|&seq| CommitOp::delete(outbox_doc_id(seq)))
+            .map(|&seq| (outbox_doc_id(seq), None))
             .collect();
         self.session_state
-            .execute_commit_ops_lenient_deletes(ops)
-            .await
+            .apply_committed_cache_updates(cache_updates, advance_floor)?;
+        Ok(())
     }
 }
 
@@ -236,7 +262,8 @@ impl OutboxWriter for CosmosOutboxWriter {
     async fn trim_before(&self, _query_id: &str, retain_from: u64) -> Result<usize, IndexError> {
         let sequences_to_remove = self.expired_sequences_before(retain_from).await?;
         let removed = sequences_to_remove.len();
-        self.remove_sequences(&sequences_to_remove).await?;
+        self.remove_sequences(&sequences_to_remove, Some(retain_from))
+            .await?;
         Ok(removed)
     }
 
@@ -251,7 +278,7 @@ impl OutboxWriter for CosmosOutboxWriter {
         }
         let to_remove = effective.len() - capacity;
         let sequences_to_remove: Vec<u64> = effective.into_iter().take(to_remove).collect();
-        self.remove_sequences(&sequences_to_remove).await?;
+        self.remove_sequences(&sequences_to_remove, None).await?;
         Ok(to_remove)
     }
 }

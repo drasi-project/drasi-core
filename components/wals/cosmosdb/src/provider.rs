@@ -22,7 +22,7 @@
 //! enforcement, oldest-entry eviction, event insertion, and counter update commit
 //! atomically in a single `TransactionalBatch`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -118,12 +118,71 @@ pub fn default_indexing_policy() -> IndexingPolicy {
     policy
 }
 
+const OLDEST_WINDOW_CAPACITY: usize = 64;
+
+/// In-memory per-source write state guarded by `SourceWalState::write_state`.
+///
+/// Tracks `event_count` and a small ascending prefix of the oldest retained
+/// sequence numbers (`oldest_window`) so steady-state `append()` and
+/// `OverwriteOldest` rollover avoid per-event `COUNT(1)` and `TOP 1` round-trips.
+struct WalWriteState {
+    event_count: u64,
+    oldest_window: VecDeque<u64>,
+    /// True when `oldest_window` holds all retained sequences in the WAL.
+    window_complete: bool,
+}
+
+impl WalWriteState {
+    fn new(event_count: u64) -> Self {
+        Self {
+            event_count,
+            oldest_window: VecDeque::new(),
+            window_complete: event_count == 0,
+        }
+    }
+
+    fn record_append(&mut self, evicted: usize, next_seq: u64) {
+        let actual_pop = evicted.min(self.oldest_window.len());
+        for _ in 0..actual_pop {
+            self.oldest_window.pop_front();
+        }
+        self.event_count = self.event_count.saturating_sub(evicted as u64) + 1;
+        if self.window_complete && self.oldest_window.len() < OLDEST_WINDOW_CAPACITY {
+            self.oldest_window.push_back(next_seq);
+        } else {
+            self.window_complete = false;
+        }
+    }
+
+    fn record_prune(&mut self, up_to_seq: u64, pruned: u64) {
+        self.event_count = self.event_count.saturating_sub(pruned);
+        while self
+            .oldest_window
+            .front()
+            .is_some_and(|&seq| seq <= up_to_seq)
+        {
+            self.oldest_window.pop_front();
+        }
+        if self.event_count == 0 {
+            self.oldest_window.clear();
+            self.window_complete = true;
+        } else if self.oldest_window.is_empty() {
+            self.window_complete = false;
+        }
+    }
+
+    fn set_refilled_window(&mut self, seqs: Vec<u64>) {
+        self.oldest_window = seqs.into_iter().collect();
+        self.window_complete = (self.oldest_window.len() as u64) >= self.event_count;
+    }
+}
+
 struct SourceWalState {
     config: WriteAheadLogConfig,
     pk_str: String,
     pk: PartitionKey,
     counter: AtomicU64,
-    write_lock: Mutex<()>,
+    write_state: Mutex<WalWriteState>,
 }
 
 /// Azure Cosmos DB-backed Write-Ahead Log provider.
@@ -281,27 +340,42 @@ impl CosmosDbWalProvider {
         Ok(counts.first().copied().unwrap_or(0))
     }
 
-    async fn query_oldest_sequence(
+    async fn query_oldest_sequences(
         container: &ContainerClient,
         pk: &PartitionKey,
-    ) -> Result<Option<u64>, WalError> {
-        let query = Query::from(
-            "SELECT TOP 1 c.sequence FROM c WHERE c.docType = @dt ORDER BY c.seqKey ASC",
-        )
+        limit: usize,
+    ) -> Result<Vec<u64>, WalError> {
+        let query = Query::from(format!(
+            "SELECT TOP {limit} c.sequence FROM c WHERE c.docType = @dt ORDER BY c.seqKey ASC"
+        ))
         .with_parameter("@dt", DOC_TYPE_WAL_EVENT)
         .map_err(|e| WalError::StorageError(e.to_string()))?;
         let rows: Vec<SeqOnly> = query_partition(container, pk, query)
             .await
             .map_err(WalError::StorageError)?;
-        match rows.into_iter().next() {
-            Some(row) => {
-                let seq = row.sequence.parse::<u64>().map_err(|e| {
-                    WalError::SerializationError(format!("invalid WAL sequence: {e}"))
-                })?;
-                Ok(Some(seq))
-            }
-            None => Ok(None),
+        let mut seqs = Vec::with_capacity(rows.len());
+        for row in rows {
+            let seq = row
+                .sequence
+                .parse::<u64>()
+                .map_err(|e| WalError::SerializationError(format!("invalid WAL sequence: {e}")))?;
+            seqs.push(seq);
         }
+        Ok(seqs)
+    }
+
+    /// Re-synchronize in-memory WAL tracking from Cosmos DB after a write error
+    /// so `event_count` and `oldest_window` never drift from persisted state.
+    async fn resync_write_state(
+        container: &ContainerClient,
+        pk: &PartitionKey,
+        ws: &mut WalWriteState,
+    ) {
+        if let Ok(count) = Self::count_events(container, pk).await {
+            ws.event_count = count;
+        }
+        ws.oldest_window.clear();
+        ws.window_complete = ws.event_count == 0;
     }
 
     async fn recover_counter(
@@ -358,17 +432,20 @@ impl WalProvider for CosmosDbWalProvider {
         let pk_str = self.handle.config().format_partition_key(source_id);
         let pk = PartitionKey::from(pk_str.clone());
         let counter_value = Self::recover_counter(&container, &pk).await?;
+        let event_count = Self::count_events(&container, &pk).await?;
 
         let state = Arc::new(SourceWalState {
             config,
             pk_str,
             pk,
             counter: AtomicU64::new(counter_value),
-            write_lock: Mutex::new(()),
+            write_state: Mutex::new(WalWriteState::new(event_count)),
         });
         states.insert(source_id.to_string(), state);
 
-        log::info!("Cosmos WAL registered for source '{source_id}' (counter={counter_value})");
+        log::info!(
+            "Cosmos WAL registered for source '{source_id}' (counter={counter_value}, events={event_count})"
+        );
         Ok(())
     }
 
@@ -390,9 +467,9 @@ impl WalProvider for CosmosDbWalProvider {
             .map_err(|e| WalError::SerializationError(format!("bincode serialize failed: {e}")))?;
         let data_b64 = encode_b64(&bytes);
 
-        let _guard = state.write_lock.lock().await;
+        let mut ws = state.write_state.lock().await;
 
-        let current_count = Self::count_events(&container, &state.pk).await?;
+        let current_count = ws.event_count;
         let mut eviction_ids: Vec<String> = Vec::new();
 
         if current_count >= state.config.max_events {
@@ -401,19 +478,25 @@ impl WalProvider for CosmosDbWalProvider {
                     return Err(WalError::CapacityExhausted(source_id.to_string()));
                 }
                 CapacityPolicy::OverwriteOldest => {
-                    let to_evict = (current_count - state.config.max_events) + 1;
-                    let query = Query::from(format!(
-                        "SELECT TOP {to_evict} c.id FROM c WHERE c.docType = @dt ORDER BY c.seqKey ASC"
-                    ))
-                    .with_parameter("@dt", DOC_TYPE_WAL_EVENT)
-                    .map_err(|e| WalError::StorageError(e.to_string()))?;
-                    let rows: Vec<IdOnly> = query_partition(&container, &state.pk, query)
-                        .await
-                        .map_err(WalError::StorageError)?;
-                    eviction_ids = rows.into_iter().map(|r| r.id).collect();
+                    let to_evict = ((current_count - state.config.max_events) + 1) as usize;
+                    if ws.oldest_window.len() < to_evict && !ws.window_complete {
+                        let fetch = to_evict.max(OLDEST_WINDOW_CAPACITY);
+                        let seqs =
+                            Self::query_oldest_sequences(&container, &state.pk, fetch).await?;
+                        ws.set_refilled_window(seqs);
+                    }
+                    let evict_count = to_evict.min(ws.oldest_window.len());
+                    eviction_ids = ws
+                        .oldest_window
+                        .iter()
+                        .take(evict_count)
+                        .map(|&s| event_doc_id(s))
+                        .collect();
                 }
             }
         }
+
+        let total_evicted = eviction_ids.len();
 
         // If max_events shrank dramatically across restarts, pre-evict excess beyond
         // what fits alongside the new event + counter inside a single 100-op TransactionalBatch.
@@ -424,9 +507,13 @@ impl WalProvider for CosmosDbWalProvider {
                 .drain(..overflow)
                 .map(BatchOp::delete)
                 .collect();
-            execute_batch_ops_lenient_deletes(&container, &state.pk, pre_evict, &state.pk_str)
-                .await
-                .map_err(WalError::StorageError)?;
+            if let Err(err) =
+                execute_batch_ops_lenient_deletes(&container, &state.pk, pre_evict, &state.pk_str)
+                    .await
+            {
+                Self::resync_write_state(&container, &state.pk, &mut ws).await;
+                return Err(WalError::StorageError(err));
+            }
         }
 
         let next_seq = state.counter.load(Ordering::SeqCst) + 1;
@@ -454,10 +541,12 @@ impl WalProvider for CosmosDbWalProvider {
         ops.push(BatchOp::upsert(&event_doc).map_err(WalError::SerializationError)?);
         ops.push(BatchOp::upsert(&meta_doc).map_err(WalError::SerializationError)?);
 
-        execute_batch_ops(&container, &state.pk, ops, &state.pk_str)
-            .await
-            .map_err(WalError::StorageError)?;
+        if let Err(err) = execute_batch_ops(&container, &state.pk, ops, &state.pk_str).await {
+            Self::resync_write_state(&container, &state.pk, &mut ws).await;
+            return Err(WalError::StorageError(err));
+        }
 
+        ws.record_append(total_evicted, next_seq);
         state.counter.store(next_seq, Ordering::SeqCst);
         Ok(next_seq)
     }
@@ -470,7 +559,7 @@ impl WalProvider for CosmosDbWalProvider {
         let state = self.get_state(source_id).await?;
         let container = self.container_client().await?;
 
-        if let Some(oldest) = Self::query_oldest_sequence(&container, &state.pk).await? {
+        if let Some(oldest) = self.oldest_sequence(source_id).await? {
             if sequence < oldest {
                 return Err(WalError::PositionUnavailable {
                     source_id: source_id.to_string(),
@@ -524,7 +613,16 @@ impl WalProvider for CosmosDbWalProvider {
     async fn prune_up_to(&self, source_id: &str, sequence: u64) -> Result<u64, WalError> {
         let state = self.get_state(source_id).await?;
         let container = self.container_client().await?;
-        let _guard = state.write_lock.lock().await;
+        let mut ws = state.write_state.lock().await;
+
+        if ws.event_count == 0
+            || ws
+                .oldest_window
+                .front()
+                .is_some_and(|&oldest| sequence < oldest)
+        {
+            return Ok(0);
+        }
 
         let seq_key = u64_sort_key(sequence);
         let query = Query::from("SELECT c.id FROM c WHERE c.docType = @dt AND c.seqKey <= @seq")
@@ -541,10 +639,23 @@ impl WalProvider for CosmosDbWalProvider {
         }
 
         let ops: Vec<BatchOp> = ids.into_iter().map(|r| BatchOp::delete(r.id)).collect();
-        let pruned = execute_batch_ops_lenient_deletes(&container, &state.pk, ops, &state.pk_str)
-            .await
-            .map_err(WalError::StorageError)?;
-        Ok(pruned as u64)
+        let pruned = match execute_batch_ops_lenient_deletes(
+            &container,
+            &state.pk,
+            ops,
+            &state.pk_str,
+        )
+        .await
+        {
+            Ok(n) => n as u64,
+            Err(err) => {
+                Self::resync_write_state(&container, &state.pk, &mut ws).await;
+                return Err(WalError::StorageError(err));
+            }
+        };
+
+        ws.record_prune(sequence, pruned);
+        Ok(pruned)
     }
 
     async fn head_sequence(&self, source_id: &str) -> Result<u64, WalError> {
@@ -554,14 +665,24 @@ impl WalProvider for CosmosDbWalProvider {
 
     async fn oldest_sequence(&self, source_id: &str) -> Result<Option<u64>, WalError> {
         let state = self.get_state(source_id).await?;
+        let mut ws = state.write_state.lock().await;
+        if ws.event_count == 0 {
+            return Ok(None);
+        }
+        if let Some(&seq) = ws.oldest_window.front() {
+            return Ok(Some(seq));
+        }
         let container = self.container_client().await?;
-        Self::query_oldest_sequence(&container, &state.pk).await
+        let seqs =
+            Self::query_oldest_sequences(&container, &state.pk, OLDEST_WINDOW_CAPACITY).await?;
+        ws.set_refilled_window(seqs);
+        Ok(ws.oldest_window.front().copied())
     }
 
     async fn event_count(&self, source_id: &str) -> Result<u64, WalError> {
         let state = self.get_state(source_id).await?;
-        let container = self.container_client().await?;
-        Self::count_events(&container, &state.pk).await
+        let ws = state.write_state.lock().await;
+        Ok(ws.event_count)
     }
 
     async fn delete_wal(&self, source_id: &str) -> Result<(), WalError> {
@@ -576,7 +697,7 @@ impl WalProvider for CosmosDbWalProvider {
         let (pk_str, pk) = match &removed {
             Some(state) => {
                 // Wait for any in-flight write to finish before wiping the partition.
-                let _guard = state.write_lock.lock().await;
+                let _guard = state.write_state.lock().await;
                 (state.pk_str.clone(), state.pk.clone())
             }
             None => {
@@ -640,5 +761,34 @@ mod tests {
         assert!(CosmosDbWalProvider::validate_source_id(".hidden").is_err());
         assert!(CosmosDbWalProvider::validate_source_id("..").is_err());
         assert!(CosmosDbWalProvider::validate_source_id("a/b").is_err());
+    }
+
+    #[test]
+    fn wal_write_state_tracks_count_and_oldest_window() {
+        let mut ws = WalWriteState::new(0);
+        assert!(ws.window_complete);
+
+        // Append 1..=5
+        for seq in 1..=5 {
+            ws.record_append(0, seq);
+        }
+        assert_eq!(ws.event_count, 5);
+        assert_eq!(ws.oldest_window.front(), Some(&1));
+
+        // Evict 1 and append 6
+        ws.record_append(1, 6);
+        assert_eq!(ws.event_count, 5);
+        assert_eq!(ws.oldest_window.front(), Some(&2));
+
+        // Prune <= 4
+        ws.record_prune(4, 3);
+        assert_eq!(ws.event_count, 2);
+        assert_eq!(ws.oldest_window.front(), Some(&5));
+
+        // Prune remaining
+        ws.record_prune(6, 2);
+        assert_eq!(ws.event_count, 0);
+        assert!(ws.oldest_window.is_empty());
+        assert!(ws.window_complete);
     }
 }

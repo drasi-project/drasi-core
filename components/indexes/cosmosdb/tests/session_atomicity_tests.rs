@@ -713,3 +713,87 @@ async fn source_join_updates_when_labels_are_added_or_removed() {
     );
     sc.rollback().unwrap();
 }
+
+#[tokio::test]
+#[ignore = "requires Docker for Cosmos DB emulator"]
+async fn committed_doc_cache_is_not_poisoned_by_rollback_or_rejected_commit() {
+    let qid = format!("test-{}", Uuid::new_v4());
+    // Default provider enables the 4096-entry rollback-safe committed-doc LRU cache.
+    let provider = &shared_cosmos().await.provider;
+    assert_eq!(provider.cache_size(), Some(4096));
+
+    let created = provider.create_indexes(&qid).await.unwrap();
+    let sc = created.set.session_control;
+    let ei = created.set.element_index;
+    let cp = created.checkpoint_store.unwrap();
+
+    let elem_ref = ElementReference::new("src", "cached-n1");
+
+    // 1. Prime negative cache hit (404), then write & rollback -> must remain None.
+    sc.begin().await.unwrap();
+    assert!(ei.get_element(&elem_ref).await.unwrap().is_none());
+    ei.set_element(&node("src", "cached-n1", 1000), &vec![])
+        .await
+        .unwrap();
+    cp.stage_checkpoint("src", 1, None).await.unwrap();
+    sc.rollback().unwrap();
+
+    sc.begin().await.unwrap();
+    assert!(ei.get_element(&elem_ref).await.unwrap().is_none());
+    assert!(cp.read_checkpoint("src").await.unwrap().is_none());
+    sc.rollback().unwrap();
+
+    // 2. Commit v1 -> cache updates to v1.
+    sc.begin().await.unwrap();
+    ei.set_element(&node("src", "cached-n1", 1000), &vec![])
+        .await
+        .unwrap();
+    cp.stage_checkpoint("src", 1, None).await.unwrap();
+    sc.commit().await.unwrap();
+
+    // 3. Overwrite with v2 & rollback -> cache must still serve v1, not v2.
+    sc.begin().await.unwrap();
+    ei.set_element(&node("src", "cached-n1", 2000), &vec![])
+        .await
+        .unwrap();
+    cp.stage_checkpoint("src", 2, None).await.unwrap();
+    sc.rollback().unwrap();
+
+    sc.begin().await.unwrap();
+    assert_eq!(
+        ei.get_element(&elem_ref)
+            .await
+            .unwrap()
+            .unwrap()
+            .get_effective_from(),
+        1000
+    );
+    assert_eq!(
+        cp.read_checkpoint("src").await.unwrap().unwrap().sequence,
+        1
+    );
+    sc.rollback().unwrap();
+
+    // 4. Oversized commit (>100 ops) rejected -> cache must still serve v1 (not v3).
+    sc.begin().await.unwrap();
+    ei.set_element(&node("src", "cached-n1", 3000), &vec![])
+        .await
+        .unwrap();
+    for i in 0..60u64 {
+        ei.set_element(&node("src", &format!("extra-{i}"), 3000 + i), &vec![])
+            .await
+            .unwrap();
+    }
+    assert!(sc.commit().await.is_err());
+
+    sc.begin().await.unwrap();
+    assert_eq!(
+        ei.get_element(&elem_ref)
+            .await
+            .unwrap()
+            .unwrap()
+            .get_effective_from(),
+        1000
+    );
+    sc.rollback().unwrap();
+}

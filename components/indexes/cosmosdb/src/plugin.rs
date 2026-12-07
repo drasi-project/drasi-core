@@ -35,7 +35,7 @@ use crate::future_queue::CosmosFutureQueue;
 use crate::live_results::CosmosLiveResultsWriter;
 use crate::outbox::CosmosOutboxWriter;
 use crate::result_index::CosmosResultIndex;
-use crate::session_state::{CosmosSessionControl, CosmosSessionState};
+use crate::session_state::{CosmosSessionControl, CosmosSessionState, DEFAULT_CACHE_CAPACITY};
 
 /// Azure Cosmos DB (NoSQL API) index backend provider.
 ///
@@ -51,6 +51,7 @@ pub struct CosmosDbIndexProvider {
     handle: CosmosContainerHandle,
     enable_archive: bool,
     allow_chunked_commits: bool,
+    cache_size: Option<usize>,
 }
 
 impl fmt::Debug for CosmosDbIndexProvider {
@@ -59,6 +60,7 @@ impl fmt::Debug for CosmosDbIndexProvider {
             .field("handle", &self.handle)
             .field("enable_archive", &self.enable_archive)
             .field("allow_chunked_commits", &self.allow_chunked_commits)
+            .field("cache_size", &self.cache_size)
             .finish()
     }
 }
@@ -108,7 +110,16 @@ impl CosmosDbIndexProvider {
             handle: CosmosContainerHandle::new(config, default_indexing_policy()),
             enable_archive: false,
             allow_chunked_commits: false,
+            cache_size: Some(DEFAULT_CACHE_CAPACITY),
         }
+    }
+
+    /// Configure the per-query rollback-safe committed-document LRU cache capacity.
+    ///
+    /// Defaults to `Some(4096)`. Pass `None` or `Some(0)` to disable in-process read caching.
+    pub fn with_cache_size(mut self, cache_size: Option<usize>) -> Self {
+        self.cache_size = cache_size.filter(|&c| c > 0);
+        self
     }
 
     /// Enable or disable the archive index for `past()` temporal queries (default: `false`).
@@ -190,6 +201,10 @@ impl CosmosDbIndexProvider {
         self.allow_chunked_commits
     }
 
+    pub fn cache_size(&self) -> Option<usize> {
+        self.cache_size
+    }
+
     pub fn is_auto_create_enabled(&self) -> bool {
         self.handle.config().auto_create_resources
     }
@@ -223,7 +238,8 @@ impl IndexBackendPlugin for CosmosDbIndexProvider {
 
         let session_state = Arc::new(
             CosmosSessionState::new(&pk, container.clone())
-                .with_allow_chunked_commits(self.allow_chunked_commits),
+                .with_allow_chunked_commits(self.allow_chunked_commits)
+                .with_cache_capacity(self.cache_size.unwrap_or(0)),
         );
         let session_control = Arc::new(CosmosSessionControl::new(session_state.clone()));
 

@@ -104,6 +104,12 @@ pub struct CosmosDbIndexConfigDto {
     #[schema(value_type = Option<ConfigValueString>)]
     pub partition_key_prefix: Option<ConfigValue<String>>,
 
+    /// Optional per-query rollback-safe committed-document LRU cache size.
+    /// Defaults to `4096`; set to `0` to disable in-process read caching.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<ConfigValueUsize>)]
+    pub cache_size: Option<ConfigValue<usize>>,
+
     /// Enable the archive index for `past()` point-in-time queries.
     #[serde(default = "default_false")]
     #[schema(value_type = ConfigValueBool)]
@@ -181,6 +187,10 @@ impl CosmosDbIndexDescriptor {
             .resolve_optional_string(&dto.partition_key_prefix)
             .await
             .context("Failed to resolve Cosmos DB index 'partitionKeyPrefix'")?;
+        let cache_size = mapper
+            .resolve_optional(&dto.cache_size)
+            .await
+            .context("Failed to resolve Cosmos DB index 'cacheSize'")?;
         let enable_archive = mapper
             .resolve_typed(&dto.enable_archive)
             .await
@@ -291,6 +301,9 @@ impl CosmosDbIndexDescriptor {
         }
         if let Some(prefix) = partition_key_prefix.filter(|s| !s.is_empty()) {
             provider = provider.with_partition_key_prefix(prefix);
+        }
+        if let Some(cap) = cache_size {
+            provider = provider.with_cache_size(Some(cap));
         }
 
         Ok(provider)

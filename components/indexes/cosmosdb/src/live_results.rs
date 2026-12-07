@@ -99,31 +99,38 @@ impl LiveResultsWriter for CosmosLiveResultsWriter {
         }
 
         let mut ops = Vec::with_capacity(collapsed.len());
+        let mut cache_updates: Vec<(String, Option<CosmosDoc>)> =
+            Vec::with_capacity(collapsed.len());
         for (sig, data) in collapsed {
             let doc_id = live_result_doc_id(sig);
             match data {
                 Some(bytes) => {
                     let doc = CosmosDoc::new(
-                        doc_id,
+                        doc_id.clone(),
                         &self.query_id,
                         DocBody::LiveResult {
                             row_signature: sig.to_string(),
                             data: encode_b64(bytes),
                         },
                     );
-                    ops.push(CommitOp::upsert(doc)?);
+                    ops.push(CommitOp::upsert(doc.clone())?);
+                    cache_updates.push((doc_id, Some(doc)));
                 }
                 None => {
                     // Only include delete_item if the row exists in Cosmos DB,
                     // preventing 404 from aborting the TransactionalBatch.
                     if self.session_state.exists_committed(&doc_id).await? {
-                        ops.push(CommitOp::delete(doc_id));
+                        ops.push(CommitOp::delete(doc_id.clone()));
+                        cache_updates.push((doc_id, None));
                     }
                 }
             }
         }
 
-        self.session_state.execute_commit_ops(ops).await
+        self.session_state.execute_commit_ops(ops).await?;
+        self.session_state
+            .apply_committed_cache_updates(cache_updates, None)?;
+        Ok(())
     }
 
     async fn read_snapshot(&self, _query_id: &str) -> Result<Vec<(u64, Vec<u8>)>, IndexError> {

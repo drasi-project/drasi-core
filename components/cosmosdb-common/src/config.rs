@@ -262,6 +262,7 @@ impl CosmosContainerHandle {
 
         if self.config.emulator_mode {
             let pool = ConnectionPoolOptions::builder()
+                .with_is_http2_allowed(false)
                 .with_gateway_v2_disabled(true)
                 .with_server_certificate_validation(
                     ServerCertificateValidation::RequiredUnlessEmulator,
