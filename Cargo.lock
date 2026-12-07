@@ -7168,6 +7168,8 @@ dependencies = [
  "drasi-state-store-redb",
  "drasi-wal-cosmosdb",
  "drasi-wal-redb",
+ "futures",
+ "ordered-float 3.9.2",
  "rmp-serde",
  "serde",
  "serde_json",
