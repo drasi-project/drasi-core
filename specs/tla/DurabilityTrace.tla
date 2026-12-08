@@ -54,8 +54,15 @@ MatchAction(entry) ==
             /\ qSourceCp' = entry.sourceSeq
             /\ qResultSeq' = entry.resultSeq
             /\ qOutbox' = SeqToSet(entry.outbox)
+            /\ qApplied' = SeqToSet(entry.appliedSeqs)
+            /\ Cardinality(qLiveResults') = entry.liveCount
       [] entry.action = "QueryRollback" ->
             /\ QueryRollback
+            /\ qSourceCp' = entry.sourceCp
+            /\ qResultSeq' = entry.resultSeq
+            /\ qOutbox' = SeqToSet(entry.outbox)
+            /\ qApplied' = SeqToSet(entry.appliedSeqs)
+            /\ Cardinality(qLiveResults') = entry.liveCount
       [] entry.action = "QueryDetectRunningWalGap" ->
             /\ QueryDetectRunningWalGap
             /\ qStatus' = entry.status
@@ -67,6 +74,9 @@ MatchAction(entry) ==
             /\ QueryRestart
             /\ qSourceCp' = entry.sourceCp
             /\ qResultSeq' = entry.resultSeq
+            /\ qOutbox' = SeqToSet(entry.outbox)
+            /\ qApplied' = SeqToSet(entry.appliedSeqs)
+            /\ Cardinality(qLiveResults') = entry.liveCount
             /\ qStatus' = entry.status
       [] entry.action = "ReactionDeliverSideEffect" ->
             /\ ReactionDeliverSideEffect

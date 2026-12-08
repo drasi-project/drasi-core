@@ -123,7 +123,7 @@ case "${1:-all}" in
 {"action":"WalStartAppend","seq":1}
 {"action":"WalCommitAppend","seq":1,"walPersisted":[1],"walCommittedMax":1,"walPrunedUpTo":0}
 {"action":"QueryBeginAndStage","seq":1}
-{"action":"QueryCommit","sourceSeq":1,"resultSeq":1,"outbox":[1]}
+{"action":"QueryCommit","sourceSeq":1,"resultSeq":1,"outbox":[1],"appliedSeqs":[1],"liveCount":1}
 {"action":"ReactionCommitCheckpoint","seq":1,"gen":0}
 EOF
         set +e

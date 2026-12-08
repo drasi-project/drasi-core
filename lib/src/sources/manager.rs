@@ -380,7 +380,12 @@ impl SourceManager {
                     )?;
                 }
 
+                // Signal managed startup before start() so WAL-backed sources
+                // hold their pruning fence until `subscriptions_complete()`.
+                source.on_startup_begin().await;
+
                 if let Err(e) = source.start().await {
+                    source.on_subscriptions_complete().await;
                     let mut graph = self.graph.write().await;
                     let _ = graph.validate_and_transition(
                         &id,
@@ -406,7 +411,10 @@ impl SourceManager {
             g.list_by_kind(&ComponentKind::Source)
                 .iter()
                 .filter_map(|(id, status)| {
-                    if *status == ComponentStatus::Running {
+                    if matches!(
+                        *status,
+                        ComponentStatus::Running | ComponentStatus::Starting
+                    ) {
                         g.get_runtime::<Arc<dyn Source>>(id).cloned()
                     } else {
                         None

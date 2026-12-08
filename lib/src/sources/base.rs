@@ -289,11 +289,16 @@ pub struct SourceBase {
     /// [`SourceBase::take_pending_initial_bootstrap`] to decide whether to wait
     /// for the snapshot boundary. Reset by `reset_bootstrap_boundary` on start.
     pending_initial_bootstrap: Arc<AtomicBool>,
-    /// When `true`, `compute_confirmed_position()` returns `None` so background
-    /// WAL pruning cannot advance past not-yet-subscribed persistent queries
-    /// during startup. Armed by WAL sources in `start()` (when no subscribers
-    /// have registered yet) and cleared by `on_subscriptions_complete()`, with a
-    /// 60-second timeout fallback matching Postgres's flush fence.
+    /// When `true`, managed `DrasiLib::start()` startup is in progress and
+    /// `compute_confirmed_position()` MUST return `None` until
+    /// `release_startup_prune_fence()` is called from `on_subscriptions_complete()`.
+    /// Unlike `startup_prune_fenced`, this fence has NO timeout so slow
+    /// sequential query startup cannot expose pending persistent queries to WAL pruning.
+    managed_startup_fenced: Arc<AtomicBool>,
+    /// Standalone startup pruning fence with a 60-second fallback timeout for
+    /// callers that invoke `source.start()` directly outside `DrasiLib::start()`
+    /// (e.g., standalone or FFI usage where `on_subscriptions_complete()` may not
+    /// be delivered).
     startup_prune_fenced: Arc<AtomicBool>,
     /// UNIX epoch seconds when `startup_prune_fenced` was armed.
     startup_prune_fence_epoch_secs: Arc<AtomicU64>,
@@ -381,6 +386,7 @@ impl SourceBase {
             bootstrap_boundary: Arc::new(tokio::sync::watch::channel(None).0),
             has_bootstrap_provider: Arc::new(AtomicBool::new(has_bootstrap_provider)),
             pending_initial_bootstrap: Arc::new(AtomicBool::new(false)),
+            managed_startup_fenced: Arc::new(AtomicBool::new(false)),
             startup_prune_fenced: Arc::new(AtomicBool::new(false)),
             startup_prune_fence_epoch_secs: Arc::new(AtomicU64::new(0)),
         })
@@ -526,14 +532,24 @@ impl SourceBase {
         handles.remove(query_id);
     }
 
-    /// Arm the startup pruning fence so `compute_confirmed_position()` returns
-    /// `None` until [`release_startup_prune_fence`](Self::release_startup_prune_fence)
-    /// is called (typically from `Source::on_subscriptions_complete()`).
+    /// Arm an untimed startup pruning fence for managed `DrasiLib::start()`
+    /// startup. Stays closed until [`release_startup_prune_fence`](Self::release_startup_prune_fence)
+    /// is called from `on_subscriptions_complete()`, regardless of how long
+    /// sequential query startup takes.
+    pub fn arm_managed_startup_prune_fence(&self) {
+        self.managed_startup_fenced.store(true, Ordering::Release);
+    }
+
+    /// Arm the standalone startup pruning fence so `compute_confirmed_position()`
+    /// returns `None` until [`release_startup_prune_fence`](Self::release_startup_prune_fence)
+    /// is called (or the 60-second standalone fallback timeout elapses).
     ///
-    /// Only arms when no position handles are registered yet (the standard
-    /// `DrasiLib::start()` ordering where sources start before queries subscribe).
-    /// Auto-clears after 60 seconds as a fallback for standalone/FFI usage.
+    /// No-op if the untimed managed startup fence is already active or if
+    /// position handles are already registered.
     pub async fn arm_startup_prune_fence(&self) {
+        if self.managed_startup_fenced.load(Ordering::Acquire) {
+            return;
+        }
         if !self.position_handles.read().await.is_empty() {
             return;
         }
@@ -546,15 +562,22 @@ impl SourceBase {
         self.startup_prune_fenced.store(true, Ordering::Release);
     }
 
-    /// Release the startup pruning fence, allowing `compute_confirmed_position()`
-    /// to return the natural min-watermark across all registered position handles.
+    /// Release both managed and standalone startup pruning fences, allowing
+    /// `compute_confirmed_position()` to return the natural min-watermark across
+    /// all registered position handles.
     pub fn release_startup_prune_fence(&self) {
+        self.managed_startup_fenced.store(false, Ordering::Release);
         self.startup_prune_fenced.store(false, Ordering::Release);
     }
 
-    /// Returns `true` if the startup pruning fence is currently active (and has
-    /// not exceeded the safety timeout).
+    /// Returns `true` if a startup pruning fence is currently active.
+    ///
+    /// The managed startup fence never times out; only the standalone fallback
+    /// fence auto-clears after [`STARTUP_PRUNE_FENCE_TIMEOUT_SECS`].
     pub fn is_startup_prune_fenced(&self) -> bool {
+        if self.managed_startup_fenced.load(Ordering::Acquire) {
+            return true;
+        }
         if !self.startup_prune_fenced.load(Ordering::Acquire) {
             return false;
         }
@@ -795,6 +818,7 @@ impl SourceBase {
             bootstrap_boundary: self.bootstrap_boundary.clone(),
             has_bootstrap_provider: self.has_bootstrap_provider.clone(),
             pending_initial_bootstrap: self.pending_initial_bootstrap.clone(),
+            managed_startup_fenced: self.managed_startup_fenced.clone(),
             startup_prune_fenced: self.startup_prune_fenced.clone(),
             startup_prune_fence_epoch_secs: self.startup_prune_fence_epoch_secs.clone(),
         }
@@ -2284,6 +2308,27 @@ mod tests {
         base.release_startup_prune_fence();
         assert!(!base.is_startup_prune_fenced());
         assert_eq!(base.compute_confirmed_position().await, Some(10));
+    }
+
+    #[tokio::test]
+    async fn test_managed_startup_prune_fence_never_times_out() {
+        let base = SourceBase::new(SourceBaseParams::new("ph-managed-fence")).unwrap();
+        base.arm_managed_startup_prune_fence();
+        // Backdate the standalone timestamp far beyond STARTUP_PRUNE_FENCE_TIMEOUT_SECS.
+        base.startup_prune_fence_epoch_secs
+            .store(0, Ordering::Release);
+        base.startup_prune_fenced.store(true, Ordering::Release);
+
+        let h1 = base.create_position_handle("q1").await;
+        h1.store(100, Ordering::Release);
+
+        // Managed fence must stay closed even after >60s until explicitly released.
+        assert!(base.is_startup_prune_fenced());
+        assert_eq!(base.compute_confirmed_position().await, None);
+
+        base.release_startup_prune_fence();
+        assert!(!base.is_startup_prune_fenced());
+        assert_eq!(base.compute_confirmed_position().await, Some(100));
     }
 
     #[tokio::test]

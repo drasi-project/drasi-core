@@ -10,12 +10,15 @@ on:
       - 'core/src/interface/live_results_writer.rs'
       - 'lib/src/wal/**'
       - 'lib/src/recovery.rs'
+      - 'lib/src/sources/**'
       - 'lib/src/queries/**'
       - 'lib/src/reactions/checkpoint.rs'
       - 'lib/src/reactions/common/checkpoint_state.rs'
+      - 'components/sources/**'
       - 'components/wals/**'
       - 'components/indexes/**'
       - 'components/state_stores/**'
+      - 'lib-integration-tests/tests/multi_query_wal_pruning.rs'
       - 'lib-integration-tests/tests/tla_trace_validation.rs'
       - '.github/workflows/tla-check.yml'
   workflow_dispatch:
@@ -53,7 +56,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            cmake clang libclang-dev pkg-config libssl-dev protobuf-compiler
+            cmake clang libclang-dev pkg-config libssl-dev protobuf-compiler libprotobuf-dev
 
       - name: Cache TLA+ tools
         uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4

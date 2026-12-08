@@ -33,10 +33,10 @@ use anyhow::{bail, Context, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::interface::{
-    CheckpointStore, CreatedIndexes, IndexBackendPlugin, IndexError, OutboxWriter, SessionControl,
-    SourceCheckpoint,
+    CheckpointStore, CreatedIndexes, ElementIndex, IndexBackendPlugin, IndexError,
+    LiveResultsWriter, OutboxWriter, SessionControl, SourceCheckpoint,
 };
-use drasi_core::models::SourceChange;
+use drasi_core::models::{ElementReference, SourceChange};
 use drasi_index_rocksdb::RocksDbIndexProvider;
 use drasi_lib::channels::{ComponentStatus, QueryResult};
 use drasi_lib::reactions::BootstrapContext;
@@ -137,13 +137,32 @@ enum TraceEvent {
         #[serde(rename = "resultSeq")]
         result_seq: u64,
         outbox: Vec<u64>,
+        #[serde(rename = "appliedSeqs")]
+        applied_seqs: Vec<u64>,
+        #[serde(rename = "liveCount")]
+        live_count: usize,
     },
-    QueryRollback,
+    QueryRollback {
+        #[serde(rename = "sourceCp")]
+        source_cp: u64,
+        #[serde(rename = "resultSeq")]
+        result_seq: u64,
+        outbox: Vec<u64>,
+        #[serde(rename = "appliedSeqs")]
+        applied_seqs: Vec<u64>,
+        #[serde(rename = "liveCount")]
+        live_count: usize,
+    },
     QueryRestart {
         #[serde(rename = "sourceCp")]
         source_cp: u64,
         #[serde(rename = "resultSeq")]
         result_seq: u64,
+        outbox: Vec<u64>,
+        #[serde(rename = "appliedSeqs")]
+        applied_seqs: Vec<u64>,
+        #[serde(rename = "liveCount")]
+        live_count: usize,
         status: &'static str,
     },
     ReactionDeliverSideEffect {
@@ -276,16 +295,80 @@ impl WalProvider for TracingWalProvider {
 struct SharedIndexTraceState {
     depth: AtomicU32,
     staged_source_seq: AtomicU64,
-    staged_result_seq: AtomicU64,
     emit_restart_pending: AtomicBool,
     fail_on_result_seq: AtomicU64,
     crash_after_rollback: AtomicBool,
     rollback_triggered: AtomicBool,
 }
 
+/// Persisted query storage snapshot read directly from committed RocksDB stores
+/// (never from cached staging values) so TLA+ trace validation catches partial
+/// persistence across checkpoints, outbox, element index, and live results.
+struct CommittedQuerySnapshot {
+    source_cp: u64,
+    result_seq: u64,
+    outbox: Vec<u64>,
+    applied_seqs: Vec<u64>,
+    live_count: usize,
+}
+
+async fn read_committed_query_snapshot(
+    session_control: &dyn SessionControl,
+    checkpoint_store: &dyn CheckpointStore,
+    outbox: &dyn OutboxWriter,
+    live_results: &dyn LiveResultsWriter,
+    element_index: &dyn ElementIndex,
+) -> Result<CommittedQuerySnapshot, IndexError> {
+    let source_cp = checkpoint_store
+        .read_checkpoint(SOURCE_ID)
+        .await?
+        .map(|cp| cp.sequence)
+        .unwrap_or(0);
+    let result_seq = checkpoint_store
+        .read_result_sequence(QUERY_ID)
+        .await?
+        .unwrap_or(0);
+    let outbox_seqs = outbox
+        .read_from(QUERY_ID, 0)
+        .await?
+        .into_iter()
+        .map(|(s, _)| s)
+        .collect();
+    let live_count = live_results.read_snapshot(QUERY_ID).await?.len();
+
+    let mut applied_seqs = Vec::new();
+    session_control.begin().await?;
+    let elem_res: Result<(), IndexError> = async {
+        for seq in 1..=WAL_CAPACITY {
+            let elem_ref = ElementReference::new(SOURCE_ID, &format!("p{seq}"));
+            if element_index.get_element(&elem_ref).await?.is_some() {
+                applied_seqs.push(seq);
+            }
+        }
+        Ok(())
+    }
+    .await;
+    if let Err(e) = elem_res {
+        let _ = session_control.rollback();
+        return Err(e);
+    }
+    session_control.commit().await?;
+
+    Ok(CommittedQuerySnapshot {
+        source_cp,
+        result_seq,
+        outbox: outbox_seqs,
+        applied_seqs,
+        live_count,
+    })
+}
+
 struct TracingSessionControl {
     inner: Arc<dyn SessionControl>,
+    checkpoint_store: Arc<dyn CheckpointStore>,
     outbox: Arc<dyn OutboxWriter>,
+    live_results: Arc<dyn LiveResultsWriter>,
+    element_index: Arc<dyn ElementIndex>,
     state: Arc<SharedIndexTraceState>,
     trace: TraceWriter,
 }
@@ -302,15 +385,22 @@ impl SessionControl for TracingSessionControl {
         self.inner.commit().await?;
         let prev = self.state.depth.fetch_sub(1, Ordering::SeqCst);
         if prev == 1 {
-            let source_seq = self.state.staged_source_seq.swap(0, Ordering::SeqCst);
-            let result_seq = self.state.staged_result_seq.swap(0, Ordering::SeqCst);
-            if source_seq > 0 {
-                let entries = self.outbox.read_from(QUERY_ID, 0).await?;
-                let outbox_seqs: Vec<u64> = entries.into_iter().map(|(s, _)| s).collect();
+            let had_staged = self.state.staged_source_seq.swap(0, Ordering::SeqCst) > 0;
+            if had_staged {
+                let snap = read_committed_query_snapshot(
+                    self.inner.as_ref(),
+                    self.checkpoint_store.as_ref(),
+                    self.outbox.as_ref(),
+                    self.live_results.as_ref(),
+                    self.element_index.as_ref(),
+                )
+                .await?;
                 self.trace.emit(&TraceEvent::QueryCommit {
-                    source_seq,
-                    result_seq,
-                    outbox: outbox_seqs,
+                    source_seq: snap.source_cp,
+                    result_seq: snap.result_seq,
+                    outbox: snap.outbox,
+                    applied_seqs: snap.applied_seqs,
+                    live_count: snap.live_count,
                 });
             }
         }
@@ -320,10 +410,37 @@ impl SessionControl for TracingSessionControl {
     fn rollback(&self) -> Result<(), IndexError> {
         let res = self.inner.rollback();
         self.state.depth.store(0, Ordering::SeqCst);
-        let source_seq = self.state.staged_source_seq.swap(0, Ordering::SeqCst);
-        self.state.staged_result_seq.store(0, Ordering::SeqCst);
-        if source_seq > 0 {
-            self.trace.emit(&TraceEvent::QueryRollback);
+        let had_staged = self.state.staged_source_seq.swap(0, Ordering::SeqCst) > 0;
+        if had_staged {
+            let sc = self.inner.clone();
+            let cp = self.checkpoint_store.clone();
+            let outbox = self.outbox.clone();
+            let live = self.live_results.clone();
+            let elem = self.element_index.clone();
+            // Observe committed post-rollback storage on a dedicated helper thread so
+            // synchronous Drop/rollback remains safe under current_thread tokio runtimes.
+            let snap = std::thread::spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .build()
+                    .expect("build rollback observation runtime");
+                rt.block_on(read_committed_query_snapshot(
+                    sc.as_ref(),
+                    cp.as_ref(),
+                    outbox.as_ref(),
+                    live.as_ref(),
+                    elem.as_ref(),
+                ))
+            })
+            .join()
+            .expect("join rollback observer thread")
+            .expect("read post-rollback committed query snapshot");
+            self.trace.emit(&TraceEvent::QueryRollback {
+                source_cp: snap.source_cp,
+                result_seq: snap.result_seq,
+                outbox: snap.outbox,
+                applied_seqs: snap.applied_seqs,
+                live_count: snap.live_count,
+            });
             if self.state.crash_after_rollback.load(Ordering::SeqCst) {
                 self.state.rollback_triggered.store(true, Ordering::SeqCst);
                 self.trace.emit(&TraceEvent::ProcessCrash);
@@ -336,6 +453,10 @@ impl SessionControl for TracingSessionControl {
 
 struct TracingCheckpointStore {
     inner: Arc<dyn CheckpointStore>,
+    session_control: Arc<dyn SessionControl>,
+    outbox: Arc<dyn OutboxWriter>,
+    live_results: Arc<dyn LiveResultsWriter>,
+    element_index: Arc<dyn ElementIndex>,
     state: Arc<SharedIndexTraceState>,
     trace: TraceWriter,
 }
@@ -379,18 +500,20 @@ impl CheckpointStore for TracingCheckpointStore {
             .emit_restart_pending
             .swap(false, Ordering::SeqCst)
         {
-            let source_cp = checkpoints
-                .get(SOURCE_ID)
-                .map(|cp| cp.sequence)
-                .unwrap_or(0);
-            let result_seq = self
-                .inner
-                .read_result_sequence(QUERY_ID)
-                .await?
-                .unwrap_or(0);
+            let snap = read_committed_query_snapshot(
+                self.session_control.as_ref(),
+                self.inner.as_ref(),
+                self.outbox.as_ref(),
+                self.live_results.as_ref(),
+                self.element_index.as_ref(),
+            )
+            .await?;
             self.trace.emit(&TraceEvent::QueryRestart {
-                source_cp,
-                result_seq,
+                source_cp: snap.source_cp,
+                result_seq: snap.result_seq,
+                outbox: snap.outbox,
+                applied_seqs: snap.applied_seqs,
+                live_count: snap.live_count,
                 status: "Running",
             });
         }
@@ -416,11 +539,7 @@ impl CheckpointStore for TracingCheckpointStore {
                 "injected stage_result_sequence failure at seq {sequence}"
             ))));
         }
-        self.inner.stage_result_sequence(query_id, sequence).await?;
-        self.state
-            .staged_result_seq
-            .store(sequence, Ordering::SeqCst);
-        Ok(())
+        self.inner.stage_result_sequence(query_id, sequence).await
     }
 
     async fn write_result_sequence(&self, query_id: &str, sequence: u64) -> Result<(), IndexError> {
@@ -474,19 +593,34 @@ impl IndexBackendPlugin for TracingIndexProvider {
             .outbox_writer
             .clone()
             .expect("RocksDbIndexProvider provides OutboxWriter");
+        let live_results = created
+            .live_results_writer
+            .clone()
+            .expect("RocksDbIndexProvider provides LiveResultsWriter");
+        let element_index = created.set.element_index.clone();
+        let raw_cp = created
+            .checkpoint_store
+            .clone()
+            .expect("RocksDbIndexProvider provides CheckpointStore");
+        let raw_session = created.set.session_control.clone();
         created.set.session_control = Arc::new(TracingSessionControl {
-            inner: created.set.session_control,
-            outbox,
+            inner: raw_session.clone(),
+            checkpoint_store: raw_cp.clone(),
+            outbox: outbox.clone(),
+            live_results: live_results.clone(),
+            element_index: element_index.clone(),
             state: self.state.clone(),
             trace: self.trace.clone(),
         });
-        if let Some(cp) = created.checkpoint_store {
-            created.checkpoint_store = Some(Arc::new(TracingCheckpointStore {
-                inner: cp,
-                state: self.state.clone(),
-                trace: self.trace.clone(),
-            }));
-        }
+        created.checkpoint_store = Some(Arc::new(TracingCheckpointStore {
+            inner: raw_cp,
+            session_control: raw_session,
+            outbox,
+            live_results,
+            element_index,
+            state: self.state.clone(),
+            trace: self.trace.clone(),
+        }));
         Ok(created)
     }
 
@@ -959,7 +1093,7 @@ async fn tla_trace_phase_worker() -> Result<()> {
 // Parent test orchestrator
 // ============================================================================
 
-fn run_scenario(scenario: &str) -> Result<PathBuf> {
+fn run_scenario(scenario: &str) -> Result<String> {
     let root = tempfile::tempdir()?;
     let trace_path = match std::env::var_os(TRACE_DIR_ENV) {
         Some(dir) => {
@@ -1000,17 +1134,18 @@ fn run_scenario(scenario: &str) -> Result<PathBuf> {
         "expected rich multi-step trace for '{scenario}', got {} lines:\n{content}",
         lines.len()
     );
-    Ok(trace_path)
+    Ok(content)
 }
 
 #[test]
 fn strict_crash_recovery_emits_tla_trace() -> Result<()> {
-    let trace_path = run_scenario("strict_crash")?;
-    let content = std::fs::read_to_string(&trace_path)?;
+    let content = run_scenario("strict_crash")?;
     assert!(content.contains("\"WalStartAppend\""));
     assert!(content.contains("\"WalCommitAppend\""));
     assert!(content.contains("\"WalPrune\""));
     assert!(content.contains("\"QueryCommit\""));
+    assert!(content.contains("\"appliedSeqs\""));
+    assert!(content.contains("\"liveCount\""));
     assert!(content.contains("\"ReactionDeliverSideEffect\""));
     assert!(content.contains("\"ReactionCommitCheckpoint\""));
     assert!(content.contains("\"ProcessCrash\""));
@@ -1021,9 +1156,10 @@ fn strict_crash_recovery_emits_tla_trace() -> Result<()> {
 
 #[test]
 fn rollback_crash_recovery_emits_tla_trace() -> Result<()> {
-    let trace_path = run_scenario("rollback_crash")?;
-    let content = std::fs::read_to_string(&trace_path)?;
+    let content = run_scenario("rollback_crash")?;
     assert!(content.contains("\"QueryRollback\""));
+    assert!(content.contains("\"appliedSeqs\""));
+    assert!(content.contains("\"liveCount\""));
     assert!(content.contains("\"ProcessCrash\""));
     assert!(content.contains("\"QueryRestart\""));
     Ok(())

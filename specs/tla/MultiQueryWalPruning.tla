@@ -86,8 +86,9 @@ HasBlockingUnconfirmedHandle ==
     /\ ~SKIP_U64_MAX_HANDLE
     /\ \E q \in QUERIES : posHandles[q] = U64_MAX
 
-\* Exact model of SourceBase::compute_confirmed_position() (lib/src/sources/base.rs:521-534)
-\* combined with optional startup fence / stopped-query floor.
+\* Exact model of SourceBase::compute_confirmed_position() (lib/src/sources/base.rs):
+\* depends solely on the startup prune fence and registered posHandles (QueryStop
+\* preserves posHandles[q] when REMOVE_HANDLE_ON_STOP = FALSE).
 PruneCeiling ==
     IF (~NO_STARTUP_PRUNE_FENCE) /\ (~fenceOpen)
     THEN 0
@@ -95,11 +96,7 @@ PruneCeiling ==
     THEN 0
     ELSE IF ConfirmedHandles = {}
     THEN 0
-    ELSE LET liveMin == MinOf(ConfirmedHandles) IN
-         IF REMOVE_HANDLE_ON_STOP
-         THEN liveMin
-         ELSE \* If stopped queries still protect their checkpoint:
-              MinOf({liveMin} \cup { qCp[q] : q \in { qq \in QUERIES : qPhase[qq] \in {"Stopped", "NotStarted"} } })
+    ELSE MinOf(ConfirmedHandles)
 
 -----------------------------------------------------------------------------
 (* Initial State: Source started, two persistent Strict queries configured *)

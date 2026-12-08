@@ -83,12 +83,19 @@ function Invoke-Tlc {
         $tlcFlags = @("-deadlock") + $tlcFlags
     }
 
+    # Resolve trace path before changing working directory so relative paths
+    # from the caller's cwd work identically under local Java and Docker.
+    $ResolvedTrace = ""
+    if ($JsonTracePath) {
+        $ResolvedTrace = (Resolve-Path $JsonTracePath).Path -replace '^\\\\\?\\', ''
+    }
+
     $exitCode = 0
     if ($HasJava) {
         Push-Location $ScriptDir
         try {
             $oldJson = $env:JSON
-            if ($JsonTracePath) { $env:JSON = $JsonTracePath }
+            if ($ResolvedTrace) { $env:JSON = $ResolvedTrace }
             & java -XX:+UseParallelGC -cp "$TlaJar;$CmJar" tlc2.TLC @tlcFlags
             $exitCode = $LASTEXITCODE
             if ($null -eq $oldJson) { Remove-Item Env:JSON -ErrorAction SilentlyContinue } else { $env:JSON = $oldJson }
@@ -102,8 +109,7 @@ function Invoke-Tlc {
             "-v", "${MountDir}:/specs",
             "-w", "/specs"
         )
-        if ($JsonTracePath) {
-            $ResolvedTrace = (Resolve-Path $JsonTracePath).Path -replace '^\\\\\?\\', ''
+        if ($ResolvedTrace) {
             $TraceParent = Split-Path -Parent $ResolvedTrace
             $TraceName   = Split-Path -Leaf $ResolvedTrace
             $dockerArgs += @("-v", "${TraceParent}:/traces:ro", "-e", "JSON=/traces/$TraceName")
@@ -167,7 +173,7 @@ if ($ValidateRustTraces) {
         '{"action":"WalStartAppend","seq":1}'
         '{"action":"WalCommitAppend","seq":1,"walPersisted":[1],"walCommittedMax":1,"walPrunedUpTo":0}'
         '{"action":"QueryBeginAndStage","seq":1}'
-        '{"action":"QueryCommit","sourceSeq":1,"resultSeq":1,"outbox":[1]}'
+        '{"action":"QueryCommit","sourceSeq":1,"resultSeq":1,"outbox":[1],"appliedSeqs":[1],"liveCount":1}'
         '{"action":"ReactionCommitCheckpoint","seq":1,"gen":0}'
     ) | Set-Content -Path $BadTrace -Encoding utf8NoBOM
     try {

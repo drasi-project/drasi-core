@@ -418,6 +418,7 @@ impl Source for OtelSource {
 
     async fn stop(&self) -> Result<()> {
         log_component_stop("OTel Source", &self.base.id);
+        self.base.release_startup_prune_fence();
         if let Some((shutdown_tx, handle)) = self.prune_task.write().await.take() {
             let _ = shutdown_tx.send(());
             if let Err(error) = handle.await {
@@ -524,6 +525,12 @@ impl Source for OtelSource {
 
     async fn remove_position_handle(&self, query_id: &str) {
         self.base.remove_position_handle(query_id).await;
+    }
+
+    async fn on_startup_begin(&self) {
+        if self.config.durability.as_ref().is_some_and(|d| d.enabled) {
+            self.base.arm_managed_startup_prune_fence();
+        }
     }
 
     async fn on_subscriptions_complete(&self) {
