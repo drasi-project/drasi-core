@@ -289,7 +289,20 @@ pub struct SourceBase {
     /// [`SourceBase::take_pending_initial_bootstrap`] to decide whether to wait
     /// for the snapshot boundary. Reset by `reset_bootstrap_boundary` on start.
     pending_initial_bootstrap: Arc<AtomicBool>,
+    /// When `true`, `compute_confirmed_position()` returns `None` so background
+    /// WAL pruning cannot advance past not-yet-subscribed persistent queries
+    /// during startup. Armed by WAL sources in `start()` (when no subscribers
+    /// have registered yet) and cleared by `on_subscriptions_complete()`, with a
+    /// 60-second timeout fallback matching Postgres's flush fence.
+    startup_prune_fenced: Arc<AtomicBool>,
+    /// UNIX epoch seconds when `startup_prune_fenced` was armed.
+    startup_prune_fence_epoch_secs: Arc<AtomicU64>,
 }
+
+/// Duration (in seconds) after which `startup_prune_fenced` auto-clears.
+/// Matches Postgres's `FENCE_TIMEOUT_SECS` as a safety fallback when no
+/// explicit `on_subscriptions_complete()` signal arrives (e.g., standalone or FFI usage).
+const STARTUP_PRUNE_FENCE_TIMEOUT_SECS: u64 = 60;
 
 /// Publish a bootstrap-to-CDC boundary token into a `watch` sender using the
 /// canonical "first non-`None` value wins" semantics. Shared by
@@ -368,6 +381,8 @@ impl SourceBase {
             bootstrap_boundary: Arc::new(tokio::sync::watch::channel(None).0),
             has_bootstrap_provider: Arc::new(AtomicBool::new(has_bootstrap_provider)),
             pending_initial_bootstrap: Arc::new(AtomicBool::new(false)),
+            startup_prune_fenced: Arc::new(AtomicBool::new(false)),
+            startup_prune_fence_epoch_secs: Arc::new(AtomicU64::new(0)),
         })
     }
 
@@ -511,29 +526,85 @@ impl SourceBase {
         handles.remove(query_id);
     }
 
+    /// Arm the startup pruning fence so `compute_confirmed_position()` returns
+    /// `None` until [`release_startup_prune_fence`](Self::release_startup_prune_fence)
+    /// is called (typically from `Source::on_subscriptions_complete()`).
+    ///
+    /// Only arms when no position handles are registered yet (the standard
+    /// `DrasiLib::start()` ordering where sources start before queries subscribe).
+    /// Auto-clears after 60 seconds as a fallback for standalone/FFI usage.
+    pub async fn arm_startup_prune_fence(&self) {
+        if !self.position_handles.read().await.is_empty() {
+            return;
+        }
+        let now_secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        self.startup_prune_fence_epoch_secs
+            .store(now_secs, Ordering::Release);
+        self.startup_prune_fenced.store(true, Ordering::Release);
+    }
+
+    /// Release the startup pruning fence, allowing `compute_confirmed_position()`
+    /// to return the natural min-watermark across all registered position handles.
+    pub fn release_startup_prune_fence(&self) {
+        self.startup_prune_fenced.store(false, Ordering::Release);
+    }
+
+    /// Returns `true` if the startup pruning fence is currently active (and has
+    /// not exceeded the safety timeout).
+    pub fn is_startup_prune_fenced(&self) -> bool {
+        if !self.startup_prune_fenced.load(Ordering::Acquire) {
+            return false;
+        }
+        let now_secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let set_secs = self.startup_prune_fence_epoch_secs.load(Ordering::Acquire);
+        if now_secs.saturating_sub(set_secs) > STARTUP_PRUNE_FENCE_TIMEOUT_SECS {
+            self.startup_prune_fenced.store(false, Ordering::Release);
+            false
+        } else {
+            true
+        }
+    }
+
     /// Compute the minimum confirmed position across all live subscribers.
     ///
-    /// Returns `None` if no handles are registered, or if every registered
-    /// handle is still `u64::MAX` (no subscriber has confirmed a position yet —
-    /// typically because they are still bootstrapping). Otherwise returns the
-    /// minimum non-`u64::MAX` value, suitable for advancing the source's
-    /// upstream cursor (Postgres `flush_lsn`, Kafka commit, transient WAL prune
-    /// threshold).
+    /// Returns `None` if:
+    /// - the startup pruning fence is active (`arm_startup_prune_fence` was
+    ///   called and `release_startup_prune_fence` has not been called yet),
+    /// - no handles are registered, or
+    /// - **any** registered handle is still `u64::MAX` (an unconfirmed or
+    ///   bootstrapping persistent subscriber has not confirmed any sequence yet,
+    ///   so pruning/advancing past any event could destroy events it still needs).
+    ///
+    /// Otherwise returns the minimum confirmed value across all registered
+    /// handles, suitable for advancing the source's upstream cursor (Postgres
+    /// `flush_lsn`, Kafka commit, transient WAL prune threshold).
     ///
     /// Piggy-backs `cleanup_stale_handles()` so dropped subscribers do not pin
     /// the watermark indefinitely.
     pub async fn compute_confirmed_position(&self) -> Option<u64> {
+        if self.is_startup_prune_fenced() {
+            return None;
+        }
         self.cleanup_stale_handles().await;
         let handles = self.position_handles.read().await;
-        let mut min: Option<u64> = None;
-        for handle in handles.values() {
-            let v = handle.load(Ordering::Relaxed);
-            if v == u64::MAX {
-                continue;
-            }
-            min = Some(min.map_or(v, |m| m.min(v)));
+        if handles.is_empty() {
+            return None;
         }
-        min
+        let mut min = u64::MAX;
+        for handle in handles.values() {
+            let v = handle.load(Ordering::Acquire);
+            if v == u64::MAX {
+                return None;
+            }
+            min = min.min(v);
+        }
+        Some(min)
     }
 
     /// Drop entries whose `Arc::strong_count == 1` (only `SourceBase` holds a
@@ -724,6 +795,8 @@ impl SourceBase {
             bootstrap_boundary: self.bootstrap_boundary.clone(),
             has_bootstrap_provider: self.has_bootstrap_provider.clone(),
             pending_initial_bootstrap: self.pending_initial_bootstrap.clone(),
+            startup_prune_fenced: self.startup_prune_fenced.clone(),
+            startup_prune_fence_epoch_secs: self.startup_prune_fence_epoch_secs.clone(),
         }
     }
 
@@ -1037,20 +1110,50 @@ impl SourceBase {
         // whichever floor is higher wins.
         self.raise_sequence_floor(settings);
 
+        // Register and seed the position handle BEFORE reading head / WAL so
+        // concurrent pruning cannot advance past `resume_seq` while `read_from`
+        // runs on disk. Removed below if setup fails.
+        let position_handle = if settings.request_position_handle {
+            let handle = self.create_position_handle(&settings.query_id).await;
+            handle.store(resume_seq, Ordering::Release);
+            Some(handle)
+        } else {
+            None
+        };
+
         // Hold dispatchers write lock to block live dispatch during setup.
         // This ensures no live events reach the new subscriber before replay.
         let mut dispatchers = self.dispatchers.write().await;
 
         // Capture WAL head while batcher is blocked (fast in-memory read)
-        let head = wal.head_sequence(&self.id).await.map_err(|e| {
-            anyhow::anyhow!("Failed to read WAL head for source '{}': {e}", self.id)
-        })?;
+        let head = match wal.head_sequence(&self.id).await {
+            Ok(h) => h,
+            Err(e) => {
+                drop(dispatchers);
+                if position_handle.is_some() {
+                    self.remove_position_handle(&settings.query_id).await;
+                }
+                return Err(anyhow::anyhow!(
+                    "Failed to read WAL head for source '{}': {e}",
+                    self.id
+                ));
+            }
+        };
 
         // Create dedicated channel for this subscriber
         let dispatcher = crate::channels::dispatcher::ChannelChangeDispatcher::<
             crate::channels::events::SourceEventWrapper,
         >::new(self.dispatch_buffer_capacity);
-        let live_receiver = dispatcher.create_receiver().await?;
+        let live_receiver = match dispatcher.create_receiver().await {
+            Ok(rx) => rx,
+            Err(e) => {
+                drop(dispatchers);
+                if position_handle.is_some() {
+                    self.remove_position_handle(&settings.query_id).await;
+                }
+                return Err(e);
+            }
+        };
 
         // Add dispatcher to live list — after lock release, live events flow to it
         dispatchers.push(Box::new(dispatcher));
@@ -1067,10 +1170,28 @@ impl SourceBase {
                     .into_iter()
                     .filter(|(seq, _)| *seq <= head)
                     .collect::<Vec<_>>(),
-                Err(e @ crate::wal::WalError::PositionUnavailable { .. }) => {
+                Err(crate::wal::WalError::PositionUnavailable {
+                    oldest_available, ..
+                }) => {
+                    if position_handle.is_some() {
+                        self.remove_position_handle(&settings.query_id).await;
+                    }
+                    return Err(crate::sources::SourceError::PositionUnavailable {
+                        source_id: self.id.clone(),
+                        requested: settings.resume_from.clone().unwrap_or_else(|| {
+                            bytes::Bytes::copy_from_slice(&resume_seq.to_be_bytes())
+                        }),
+                        earliest_available: oldest_available
+                            .map(|seq| bytes::Bytes::copy_from_slice(&seq.to_be_bytes())),
+                    }
+                    .into());
+                }
+                Err(e) => {
+                    if position_handle.is_some() {
+                        self.remove_position_handle(&settings.query_id).await;
+                    }
                     return Err(e.into());
                 }
-                Err(e) => return Err(e.into()),
             }
         } else {
             Vec::new()
@@ -1106,18 +1227,6 @@ impl SourceBase {
         let composite: Box<
             dyn crate::channels::ChangeReceiver<crate::channels::events::SourceEventWrapper>,
         > = Box::new(ReplayThenLiveReceiver::new(replay_wrappers, live_receiver));
-
-        // Position handle — initialize to the resume sequence so a resuming
-        // subscriber is included in the min-watermark from the start (without
-        // this, a handle left at u64::MAX would be invisible to the watermark,
-        // letting upstream advance past the subscriber's checkpoint).
-        let position_handle = if settings.request_position_handle {
-            let handle = self.create_position_handle(&settings.query_id).await;
-            handle.store(resume_seq, Ordering::Release);
-            Some(handle)
-        } else {
-            None
-        };
 
         Ok(SubscriptionResponse {
             query_id: settings.query_id.clone(),
@@ -2147,23 +2256,34 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_compute_confirmed_position_filters_max_returns_min() {
+    async fn test_compute_confirmed_position_blocks_while_any_handle_is_max() {
         let base = SourceBase::new(SourceBaseParams::new("ph-min")).unwrap();
         let h1 = base.create_position_handle("q1").await;
-        let _h2 = base.create_position_handle("q2").await; // stays u64::MAX
+        let h2 = base.create_position_handle("q2").await; // stays u64::MAX (bootstrapping/fresh)
         let h3 = base.create_position_handle("q3").await;
-        h1.store(100, Ordering::Relaxed);
-        h3.store(50, Ordering::Relaxed);
+        h1.store(100, Ordering::Release);
+        h3.store(50, Ordering::Release);
+        // Must return None while q2 has not yet confirmed any position.
+        assert_eq!(base.compute_confirmed_position().await, None);
+        // Once q2 confirms, min across all live handles is returned.
+        h2.store(75, Ordering::Release);
         assert_eq!(base.compute_confirmed_position().await, Some(50));
     }
 
     #[tokio::test]
-    async fn test_compute_confirmed_position_single_real_value() {
-        let base = SourceBase::new(SourceBaseParams::new("ph-single")).unwrap();
+    async fn test_compute_confirmed_position_startup_prune_fence() {
+        let base = SourceBase::new(SourceBaseParams::new("ph-fence")).unwrap();
+        base.arm_startup_prune_fence().await;
+        assert!(base.is_startup_prune_fenced());
+
         let h1 = base.create_position_handle("q1").await;
-        let _h2 = base.create_position_handle("q2").await;
-        h1.store(7, Ordering::Relaxed);
-        assert_eq!(base.compute_confirmed_position().await, Some(7));
+        h1.store(10, Ordering::Release);
+        // Fenced until all initial subscriptions complete.
+        assert_eq!(base.compute_confirmed_position().await, None);
+
+        base.release_startup_prune_fence();
+        assert!(!base.is_startup_prune_fenced());
+        assert_eq!(base.compute_confirmed_position().await, Some(10));
     }
 
     #[tokio::test]

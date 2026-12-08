@@ -155,7 +155,12 @@ pub struct GrpcSource {
     /// WAL provider for durable event persistence (if durability is enabled)
     wal: tokio::sync::RwLock<Option<Arc<dyn WalProvider>>>,
     /// Handle to the WAL pruning background task (if running)
-    prune_task: tokio::sync::RwLock<Option<tokio::task::JoinHandle<()>>>,
+    prune_task: tokio::sync::RwLock<
+        Option<(
+            tokio::sync::oneshot::Sender<()>,
+            tokio::task::JoinHandle<()>,
+        )>,
+    >,
 }
 
 impl GrpcSource {
@@ -412,12 +417,18 @@ impl Source for GrpcSource {
 
         // Spawn WAL pruning task if durability is enabled
         if let Some(wal) = wal_ref {
+            self.base.arm_startup_prune_fence().await;
             let base = self.base.clone_shared();
             let source_id = self.base.id.clone();
+            let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel();
             let prune_handle = tokio::spawn(async move {
                 let mut interval = tokio::time::interval(Duration::from_secs(30));
                 loop {
-                    interval.tick().await;
+                    tokio::select! {
+                        biased;
+                        _ = &mut shutdown_rx => break,
+                        _ = interval.tick() => {}
+                    }
                     if let Some(confirmed) = base.compute_confirmed_position().await {
                         if confirmed > 0 {
                             match wal.prune_up_to(&source_id, confirmed).await {
@@ -438,7 +449,7 @@ impl Source for GrpcSource {
                     }
                 }
             });
-            *self.prune_task.write().await = Some(prune_handle);
+            *self.prune_task.write().await = Some((shutdown_tx, prune_handle));
         }
 
         Ok(())
@@ -446,9 +457,15 @@ impl Source for GrpcSource {
 
     async fn stop(&self) -> Result<()> {
         log_component_stop("gRPC Source", &self.base.id);
-        // Cancel WAL pruning task
-        if let Some(handle) = self.prune_task.write().await.take() {
-            handle.abort();
+        // Wake the pruning loop and join any in-flight database work.
+        if let Some((shutdown_tx, handle)) = self.prune_task.write().await.take() {
+            let _ = shutdown_tx.send(());
+            if let Err(error) = handle.await {
+                error!(
+                    "[{}] gRPC source WAL pruning task failed during stop: {error}",
+                    self.base.id
+                );
+            }
         }
         self.base.stop_common().await
     }
@@ -513,6 +530,14 @@ impl Source for GrpcSource {
 
     async fn initialize(&self, context: drasi_lib::context::SourceRuntimeContext) {
         self.base.initialize(context).await;
+    }
+
+    async fn remove_position_handle(&self, query_id: &str) {
+        self.base.remove_position_handle(query_id).await;
+    }
+
+    async fn on_subscriptions_complete(&self) {
+        self.base.release_startup_prune_fence();
     }
 
     async fn set_bootstrap_provider(

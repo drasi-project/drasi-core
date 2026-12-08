@@ -604,6 +604,7 @@ impl Source for ApplicationSource {
 
         // Spawn WAL pruning task if durability is enabled
         if let Some(wal) = wal_ref {
+            self.base.arm_startup_prune_fence().await;
             let base = self.base.clone_shared();
             let source_id = self.base.id.clone();
             let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel();
@@ -762,6 +763,14 @@ impl Source for ApplicationSource {
 
     async fn initialize(&self, context: drasi_lib::context::SourceRuntimeContext) {
         self.base.initialize(context).await;
+    }
+
+    async fn remove_position_handle(&self, query_id: &str) {
+        self.base.remove_position_handle(query_id).await;
+    }
+
+    async fn on_subscriptions_complete(&self) {
+        self.base.release_startup_prune_fence();
     }
 
     async fn set_bootstrap_provider(

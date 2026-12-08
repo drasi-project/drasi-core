@@ -1867,7 +1867,8 @@ async fn test_e2e_remove_query_clears_persistent_state() {
     core.stop_query("rm-q").await.unwrap();
 }
 
-/// stop() releases position handles on the source.
+/// stop() retains position handles for persistent queries (protecting their WAL
+/// checkpoints from sibling pruning), and remove_query() releases them.
 #[tokio::test]
 #[serial]
 async fn test_e2e_stop_releases_position_handles() {
@@ -1892,12 +1893,21 @@ async fn test_e2e_stop_releases_position_handles() {
         "No position handle removal yet"
     );
 
-    // Stop should release position handles
+    // Stop retains the position handle so WAL pruning cannot advance past this
+    // stopped persistent query's checkpoint.
     core.stop_query("handle-q").await.unwrap();
+    wait_for_status(&core, "handle-q", ComponentStatus::Stopped).await;
+    assert_eq!(
+        removed_count.load(Ordering::Acquire),
+        0,
+        "Stop must retain position handle for persistent query resume"
+    );
 
+    // Removing the query releases its position handle on the source.
+    core.remove_query("handle-q").await.unwrap();
     assert!(
         removed_count.load(Ordering::Acquire) >= 1,
-        "Stop should have released position handle"
+        "remove_query should release position handle"
     );
 }
 
