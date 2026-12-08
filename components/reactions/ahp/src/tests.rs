@@ -340,7 +340,10 @@ async fn session_mode_add_update_delete() {
         .await
         .expect("enqueue");
     let sessions = host
-        .wait_for_sessions(WAIT, |s| s.len() == 1 && s[0].turns.len() == 1)
+        // The title is set after the first turn starts.
+        .wait_for_sessions(WAIT, |s| {
+            s.len() == 1 && s[0].turns.len() == 1 && s[0].title.is_some()
+        })
         .await
         .expect("session started");
     let session = &sessions[0];
