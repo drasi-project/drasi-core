@@ -381,3 +381,46 @@ async fn test_packed_batch_mid_batch_prune_and_restart_recovery() {
     assert_eq!(provider2.oldest_sequence(&src).await.unwrap(), Some(8));
     assert_eq!(provider2.head_sequence(&src).await.unwrap(), 16);
 }
+
+#[tokio::test]
+#[ignore = "requires Docker for Cosmos DB emulator"]
+async fn test_delete_wal_fences_concurrent_appends() {
+    let shared = shared_cosmos().await;
+    let src = unique_source();
+    let cfg = WriteAheadLogConfig::default();
+    shared.provider.register(&src, cfg.clone()).await.unwrap();
+
+    // Launch concurrent writers and delete the WAL mid-flight.
+    let mut handles = Vec::new();
+    for i in 0..12 {
+        let p = shared.provider.clone();
+        let s = src.clone();
+        handles.push(tokio::spawn(async move {
+            for j in 0..5 {
+                match p.append(&s, &make_insert(&format!("race-{i}-{j}"))).await {
+                    Ok(_) => {}
+                    Err(WalError::SourceNotRegistered(_)) => break,
+                    Err(other) => panic!("unexpected error during delete_wal race: {other:?}"),
+                }
+            }
+        }));
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    shared.provider.delete_wal(&src).await.unwrap();
+    for h in handles {
+        h.await.unwrap();
+    }
+
+    // Re-registering via a fresh provider MUST find an empty WAL (zero orphaned docs).
+    let fresh = CosmosDbWalProvider::with_account_key(
+        shared.guard.endpoint(),
+        shared.guard.key(),
+        "drasi_wal_tests",
+        "wal",
+    )
+    .with_emulator_mode(true);
+    fresh.register(&src, cfg).await.unwrap();
+    assert_eq!(fresh.head_sequence(&src).await.unwrap(), 0);
+    assert_eq!(fresh.event_count(&src).await.unwrap(), 0);
+    assert_eq!(fresh.oldest_sequence(&src).await.unwrap(), None);
+}

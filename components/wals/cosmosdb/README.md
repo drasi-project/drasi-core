@@ -7,9 +7,9 @@ Azure Cosmos DB (NoSQL API) `WalProvider` for Drasi transient push sources (HTTP
 Each registered `source_id` maps to a logical partition (`/pk = {prefix}{source_id}`):
 
 - `wal:meta` (`docType = "wal_meta"`): monotonic sequence counter
-- `ev:{seq:020}` (`docType = "wal_event"`): versioned serialized `SourceChange` ordered by `seqKey`
+- `wb:{first_seq:020}` (`docType = "wal_batch"`): packed batch of one or more versioned serialized `SourceChange` entries ordered by `lastSeqKey`
 
-Per-source async write serialization ensures capacity enforcement (`RejectIncoming` / `OverwriteOldest`), oldest-entry eviction, event insertion, and counter updates commit atomically in a single `TransactionalBatch`.
+Leader-follower group commit coalesces concurrent `append()` calls into a single packed `WalBatchDoc` + `wal:meta` `TransactionalBatch` (along with any `OverwriteOldest` evictions/trims) while every caller still awaits durable Cosmos DB commit before returning. `default_indexing_policy()` excludes `/entries/?` and `/data/?` and defines composite indexes on `(docType, lastSeqKey ASC/DESC)`.
 
 By default, provision a dedicated container (e.g. `wal`, partition key `/pk`) with `default_indexing_policy()`. To share one Cosmos DB container across indexes, state store, and WAL, configure `.with_partition_key_prefix("wal:")`.
 

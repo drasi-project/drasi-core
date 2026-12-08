@@ -213,9 +213,14 @@ impl CosmosOutboxWriter {
                 .iter()
                 .map(|&seq| CommitOp::delete(outbox_doc_id(seq)))
                 .collect();
-            self.session_state
+            if let Err(err) = self
+                .session_state
                 .execute_commit_ops_lenient_deletes(ops)
-                .await?;
+                .await
+            {
+                let _ = self.session_state.clear_cache();
+                return Err(err);
+            }
         }
 
         let cache_updates: Vec<(String, Option<CosmosDoc>)> = sequences

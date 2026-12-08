@@ -269,6 +269,9 @@ enum HydrationState {
 struct CommittedDocCache {
     capacity: usize,
     hydration: HydrationState,
+    /// Monotonically incremented on every committed mutation or invalidation so an
+    /// in-flight hydration snapshot cannot overwrite newer committed writes.
+    write_epoch: u64,
     tick: u64,
     entries: HashMap<String, (Option<CosmosDoc>, u64)>,
     order: BTreeMap<u64, String>,
@@ -285,11 +288,16 @@ impl CommittedDocCache {
             } else {
                 HydrationState::Disabled
             },
+            write_epoch: 0,
             tick: 0,
             entries: HashMap::new(),
             order: BTreeMap::new(),
             outbox_floor: None,
         }
+    }
+
+    fn bump_write_epoch(&mut self) {
+        self.write_epoch = self.write_epoch.wrapping_add(1);
     }
 
     fn is_enabled(&self) -> bool {
@@ -322,6 +330,27 @@ impl CommittedDocCache {
         } else {
             HydrationState::Partial
         };
+    }
+
+    /// Merge hydrated docs without overwriting entries written concurrently during
+    /// hydration, and transition to `Partial` so subsequent misses query Cosmos DB.
+    fn finish_hydration_partial_merge(&mut self, docs: Vec<CosmosDoc>) {
+        if !self.is_enabled() {
+            return;
+        }
+        self.hydration = HydrationState::Partial;
+        for doc in docs {
+            if self.entries.len() >= self.capacity {
+                break;
+            }
+            if self.entries.contains_key(&doc.id) {
+                continue;
+            }
+            let t = self.next_tick();
+            let id = doc.id.clone();
+            self.order.insert(t, id.clone());
+            self.entries.insert(id, (Some(doc), t));
+        }
     }
 
     /// Look up `id` in the committed cache.
@@ -409,6 +438,7 @@ impl CommittedDocCache {
     }
 
     fn remove_ids(&mut self, ids: &[String]) {
+        self.bump_write_epoch();
         for id in ids {
             if let Some((_, old_tick)) = self.entries.remove(id) {
                 self.order.remove(&old_tick);
@@ -417,6 +447,7 @@ impl CommittedDocCache {
     }
 
     fn clear(&mut self) {
+        self.bump_write_epoch();
         self.entries.clear();
         self.order.clear();
         self.outbox_floor = None;
@@ -681,25 +712,32 @@ impl CosmosSessionState {
         Ok(f(buffer))
     }
 
+    /// Apply an in-place mutation to an already-buffered `Upsert(doc)` if a session
+    /// is active and holds an uncommitted upsert for `id`.
+    pub(crate) fn mutate_buffered_upsert_if_present(
+        &self,
+        id: &str,
+        f: impl FnOnce(&mut CosmosDoc) -> Result<(), IndexError>,
+    ) -> Result<(), IndexError> {
+        let mut guard = self.lock()?;
+        if let Some(buf) = guard.as_mut() {
+            if let Some(BufferedOp::Upsert(doc)) = buf.ops.get_mut(id) {
+                f(doc)?;
+            }
+        }
+        Ok(())
+    }
+
     // --- Committed-document cache helpers ---
 
     /// Lazily hydrate the query's partition into [`CommittedDocCache`] once when caching is enabled.
     /// If the partition holds `<= capacity` documents (including 0 on fresh queries), marks the cache
     /// `Complete` so all subsequent point reads, 404 probes, and single-partition queries run in memory
     /// with zero Cosmos DB round-trips until an eviction occurs.
+    ///
+    /// Uses `write_epoch` to detect concurrent commits that raced with the hydration query so
+    /// newly committed documents are never cleared or hidden by a stale `Complete` snapshot.
     pub(crate) async fn ensure_hydrated(&self) -> Result<(), IndexError> {
-        let capacity = {
-            let cache = self
-                .cache
-                .lock()
-                .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
-            if !cache.needs_hydration() {
-                return Ok(());
-            }
-            cache.capacity
-        };
-
-        let _hydrate_guard = self.hydrate_lock.lock().await;
         {
             let cache = self
                 .cache
@@ -710,17 +748,43 @@ impl CosmosSessionState {
             }
         }
 
-        let limit = capacity.saturating_add(1);
-        let query = Query::from(format!("SELECT TOP {limit} * FROM c"));
-        let docs: Vec<CosmosDoc> = self.query_committed(query).await?;
-        let complete = docs.len() <= capacity;
+        let _hydrate_guard = self.hydrate_lock.lock().await;
+        const MAX_HYDRATE_ATTEMPTS: usize = 3;
 
-        let mut cache = self
-            .cache
-            .lock()
-            .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
-        if cache.needs_hydration() {
-            cache.finish_hydration(docs, complete);
+        for attempt in 0..MAX_HYDRATE_ATTEMPTS {
+            let (capacity, start_epoch) = {
+                let cache = self
+                    .cache
+                    .lock()
+                    .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+                if !cache.needs_hydration() {
+                    return Ok(());
+                }
+                (cache.capacity, cache.write_epoch)
+            };
+
+            let limit = capacity.saturating_add(1);
+            let query = Query::from(format!("SELECT TOP {limit} * FROM c"));
+            let docs: Vec<CosmosDoc> = self.query_committed(query).await?;
+            let complete = docs.len() <= capacity;
+
+            let mut cache = self
+                .cache
+                .lock()
+                .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+            if !cache.needs_hydration() {
+                return Ok(());
+            }
+            if cache.write_epoch == start_epoch {
+                cache.finish_hydration(docs, complete);
+                return Ok(());
+            }
+            if attempt + 1 == MAX_HYDRATE_ATTEMPTS {
+                // Continuous concurrent writes raced with hydration: keep newer entries
+                // intact and fall back to Partial mode instead of marking Complete.
+                cache.finish_hydration_partial_merge(docs);
+                return Ok(());
+            }
         }
         Ok(())
     }
@@ -760,6 +824,9 @@ impl CosmosSessionState {
             .cache
             .lock()
             .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+        if !updates.is_empty() {
+            cache.bump_write_epoch();
+        }
         if let Some(floor) = outbox_floor {
             cache.advance_outbox_floor(floor);
         }
@@ -1241,5 +1308,30 @@ mod tests {
         cache.clear();
         assert_eq!(cache.get("a"), None);
         assert_eq!(cache.outbox_floor(), None);
+    }
+
+    #[test]
+    fn committed_doc_cache_partial_merge_preserves_concurrent_commits_and_avoids_false_404() {
+        let mut cache = CommittedDocCache::new(8);
+        assert!(cache.needs_hydration());
+        let start_epoch = cache.write_epoch;
+
+        // Simulate a concurrent commit landing while hydration query was in flight.
+        cache.bump_write_epoch();
+        cache.put("newer".into(), Some(sample_doc("newer", "v2")));
+        assert_ne!(cache.write_epoch, start_epoch);
+
+        // Stale hydration snapshot has an older version of "newer" and an existing doc "old".
+        cache.finish_hydration_partial_merge(vec![
+            sample_doc("newer", "v1-stale"),
+            sample_doc("old", "v1"),
+        ]);
+
+        // Must be Partial (NOT Complete), preserve "newer" v2, merge "old", and return None
+        // (cache miss -> query Cosmos) for unknown keys instead of false Some(None) 404.
+        assert_eq!(cache.hydration, HydrationState::Partial);
+        assert_eq!(cache.get("newer"), Some(Some(sample_doc("newer", "v2"))));
+        assert_eq!(cache.get("old"), Some(Some(sample_doc("old", "v1"))));
+        assert_eq!(cache.get("unknown-committed"), None);
     }
 }

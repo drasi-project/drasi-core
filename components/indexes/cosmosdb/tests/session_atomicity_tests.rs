@@ -864,3 +864,59 @@ async fn lss_bucket_overflow_and_consolidated_meta_clear_checkpoints() {
     assert_eq!(rseq.source_change_id.as_ref(), "chg-30");
     sc.rollback().unwrap();
 }
+
+#[tokio::test]
+#[ignore = "requires Docker for Cosmos DB emulator"]
+async fn standalone_query_meta_writes_do_not_leak_uncommitted_session_or_get_clobbered() {
+    let shared = shared_cosmos().await;
+    let qid = format!("test-{}", Uuid::new_v4());
+    let created = shared.provider.create_indexes(&qid).await.unwrap();
+    let sc = created.set.session_control;
+    let ri = created.set.result_index;
+    let cp = created.checkpoint_store.unwrap();
+
+    // 1. Stage checkpoint + result sequence in an active session, perform standalone
+    //    write_config_hash & write_output_generation, then ROLLBACK:
+    //    staged fields MUST NOT persist, standalone fields MUST persist.
+    sc.begin().await.unwrap();
+    cp.stage_checkpoint("src-rollback", 99, None).await.unwrap();
+    cp.stage_result_sequence(&qid, 77).await.unwrap();
+    ri.apply_sequence(77, "uncommitted").await.unwrap();
+
+    cp.write_config_hash(12345).await.unwrap();
+    cp.write_output_generation(&qid, 3).await.unwrap();
+    sc.rollback().unwrap();
+
+    assert_eq!(cp.read_checkpoint("src-rollback").await.unwrap(), None);
+    assert_eq!(cp.read_result_sequence(&qid).await.unwrap(), None);
+    assert_eq!(cp.read_config_hash().await.unwrap(), Some(12345));
+    assert_eq!(cp.read_output_generation(&qid).await.unwrap(), Some(3));
+    sc.begin().await.unwrap();
+    assert_eq!(ri.get_sequence().await.unwrap().sequence, 0);
+    sc.rollback().unwrap();
+
+    // 2. Stage checkpoint in an active session, update standalone config_hash & output_gen,
+    //    then COMMIT: BOTH standalone fields AND staged fields MUST be preserved.
+    sc.begin().await.unwrap();
+    cp.stage_checkpoint("src-commit", 42, None).await.unwrap();
+    ri.apply_sequence(42, "committed-42").await.unwrap();
+    cp.write_config_hash(67890).await.unwrap();
+    cp.write_output_generation(&qid, 9).await.unwrap();
+    sc.commit().await.unwrap();
+
+    assert_eq!(
+        cp.read_checkpoint("src-commit")
+            .await
+            .unwrap()
+            .unwrap()
+            .sequence,
+        42
+    );
+    assert_eq!(cp.read_config_hash().await.unwrap(), Some(67890));
+    assert_eq!(cp.read_output_generation(&qid).await.unwrap(), Some(9));
+    sc.begin().await.unwrap();
+    let rseq = ri.get_sequence().await.unwrap();
+    assert_eq!(rseq.sequence, 42);
+    assert_eq!(rseq.source_change_id.as_ref(), "committed-42");
+    sc.rollback().unwrap();
+}

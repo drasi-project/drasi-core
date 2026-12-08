@@ -106,12 +106,30 @@ impl CosmosCheckpointStore {
 
     async fn mutate_meta_committed(
         &self,
-        f: impl FnOnce(&mut QueryMetaFields),
+        f: impl Fn(&mut QueryMetaFields),
     ) -> Result<(), IndexError> {
-        let mut meta = self.read_meta().await?;
+        // Read strictly committed state so uncommitted session writes in WriteBuffer
+        // are NEVER leaked to Cosmos DB (preserving rollback semantics).
+        let committed_doc = self
+            .session_state
+            .read_committed(query_meta_doc_id())
+            .await?;
+        let mut meta = QueryMetaFields::from_doc(committed_doc)?;
         f(&mut meta);
         let doc = meta.into_doc(self.query_id.as_ref());
-        self.session_state.upsert_committed(&doc).await
+        self.session_state.upsert_committed(&doc).await?;
+
+        // If an active session already buffered `meta:query`, apply the same standalone
+        // field mutation there too so committing the session cannot clobber this write.
+        let pk = self.query_id.as_ref();
+        self.session_state
+            .mutate_buffered_upsert_if_present(query_meta_doc_id(), |buf_doc| {
+                let mut buffered = QueryMetaFields::from_doc(Some(buf_doc.clone()))?;
+                f(&mut buffered);
+                *buf_doc = buffered.into_doc(pk);
+                Ok(())
+            })?;
+        Ok(())
     }
 
     async fn mutate_meta_staged(

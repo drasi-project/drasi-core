@@ -32,9 +32,10 @@ use azure_data_cosmos::clients::ContainerClient;
 use azure_data_cosmos::models::{IndexingMode, IndexingPolicy};
 use azure_data_cosmos::{PartitionKey, Query};
 use drasi_cosmosdb_common::{
-    decode_b64, delete_item_ignore_missing, encode_b64, execute_parallel_batch_ops,
-    execute_parallel_batch_ops_lenient_deletes, hash_str_128, query_partition, read_item_opt,
-    BatchOp, CosmosConnectionConfig, CosmosContainerHandle,
+    decode_b64, delete_item_ignore_missing, encode_b64, execute_atomic_batch_ops,
+    execute_parallel_batch_ops, execute_parallel_batch_ops_lenient_deletes, fits_single_batch,
+    hash_str_128, query_partition, read_item_opt, BatchOp, CosmosConnectionConfig,
+    CosmosContainerHandle,
 };
 use drasi_lib::{StateStoreError, StateStoreProvider, StateStoreResult};
 use serde::{Deserialize, Serialize};
@@ -350,7 +351,7 @@ impl CosmosDbStateStoreProvider {
         }
     }
 
-    /// Configure the per-store write-through read cache capacity (default: `Some(4096)`).
+    /// Configure the per-store write-through read cache capacity (default: `Some(16384)`).
     /// Pass `None` or `Some(0)` to disable in-process caching.
     pub fn with_cache_size(mut self, cache_size: Option<usize>) -> Self {
         self.cache = PerStoreCache::new(cache_size.unwrap_or(0));
@@ -447,36 +448,42 @@ impl CosmosDbStateStoreProvider {
 
         let docs = Self::query_all_state_docs(container, pk).await?;
         let mut entry = StoreCacheEntry::new(true);
-        let mut total_keys = 0usize;
 
+        // Apply spill docs first, then bucket docs so bucket entries take deterministic
+        // precedence (matching `get()`), and deduplicate if a leftover spill doc exists.
+        let mut spill_docs = Vec::new();
+        let mut bucket_docs = Vec::new();
         for doc in docs {
             match doc {
-                StoredStateDoc::Bucket { id, entries } => {
-                    let bkt = parse_bucket_index(&id);
-                    for (k, v_b64) in entries {
-                        total_keys += 1;
-                        if total_keys > self.cache.capacity {
-                            entry.complete = false;
-                            continue;
-                        }
-                        let bytes = decode_b64(&v_b64)
-                            .map_err(|e| StateStoreError::SerializationError(e.to_string()))?;
-                        let idx = bkt.unwrap_or_else(|| bucket_index(&k));
-                        entry.bucket_keys[idx].insert(k.clone());
-                        entry.entries.insert(k, bytes);
-                    }
+                StoredStateDoc::Entry { key, value, .. } => spill_docs.push((key, value)),
+                StoredStateDoc::Bucket { id, entries } => bucket_docs.push((id, entries)),
+            }
+        }
+
+        for (key, value) in spill_docs {
+            if !entry.entries.contains_key(&key) && entry.entries.len() >= self.cache.capacity {
+                entry.complete = false;
+                continue;
+            }
+            let bytes = decode_b64(&value)
+                .map_err(|e| StateStoreError::SerializationError(e.to_string()))?;
+            entry.spilled_keys.insert(key.clone());
+            entry.entries.insert(key, bytes);
+        }
+
+        for (id, entries) in bucket_docs {
+            let bkt = parse_bucket_index(&id);
+            for (k, v_b64) in entries {
+                if !entry.entries.contains_key(&k) && entry.entries.len() >= self.cache.capacity {
+                    entry.complete = false;
+                    continue;
                 }
-                StoredStateDoc::Entry { key, value, .. } => {
-                    total_keys += 1;
-                    if total_keys > self.cache.capacity {
-                        entry.complete = false;
-                        continue;
-                    }
-                    let bytes = decode_b64(&value)
-                        .map_err(|e| StateStoreError::SerializationError(e.to_string()))?;
-                    entry.spilled_keys.insert(key.clone());
-                    entry.entries.insert(key, bytes);
-                }
+                let bytes = decode_b64(&v_b64)
+                    .map_err(|e| StateStoreError::SerializationError(e.to_string()))?;
+                let idx = bkt.unwrap_or_else(|| bucket_index(&k));
+                entry.spilled_keys.remove(&k);
+                entry.bucket_keys[idx].insert(k.clone());
+                entry.entries.insert(k, bytes);
             }
         }
 
@@ -517,7 +524,8 @@ impl CosmosDbStateStoreProvider {
             }
         }
 
-        let mut ops: Vec<BatchOp> = Vec::new();
+        let mut spill_upsert_ops: Vec<BatchOp> = Vec::new();
+        let mut bucket_upsert_ops: Vec<BatchOp> = Vec::new();
         let mut cleanup_spill_deletes: Vec<String> = Vec::new();
 
         // Fetch affected buckets in one query if > 1 bucket touched, or point read if 1.
@@ -573,7 +581,7 @@ impl CosmosDbStateStoreProvider {
                 key: k.to_string(),
                 value: encode_b64(v),
             };
-            ops.push(
+            spill_upsert_ops.push(
                 BatchOp::upsert_with_id(doc.id.clone(), &doc)
                     .map_err(StateStoreError::SerializationError)?,
             );
@@ -604,7 +612,7 @@ impl CosmosDbStateStoreProvider {
                         key: k.to_string(),
                         value: encoded,
                     };
-                    ops.push(
+                    spill_upsert_ops.push(
                         BatchOp::upsert_with_id(doc.id.clone(), &doc)
                             .map_err(StateStoreError::SerializationError)?,
                     );
@@ -623,7 +631,7 @@ impl CosmosDbStateStoreProvider {
                         doc_type: DOC_TYPE_KV_BUCKET.to_string(),
                         entries,
                     };
-                    ops.push(
+                    bucket_upsert_ops.push(
                         BatchOp::upsert_with_id(id, &doc)
                             .map_err(StateStoreError::SerializationError)?,
                     );
@@ -634,8 +642,15 @@ impl CosmosDbStateStoreProvider {
             }
         }
 
-        if !ops.is_empty() {
-            execute_parallel_batch_ops(container, pk, ops, pk_str)
+        // Write destination spill docs BEFORE removing keys from buckets, then update
+        // buckets BEFORE deleting empty buckets or superseded spill docs.
+        if !spill_upsert_ops.is_empty() {
+            execute_parallel_batch_ops(container, pk, spill_upsert_ops, pk_str)
+                .await
+                .map_err(StateStoreError::StorageError)?;
+        }
+        if !bucket_upsert_ops.is_empty() {
+            execute_parallel_batch_ops(container, pk, bucket_upsert_ops, pk_str)
                 .await
                 .map_err(StateStoreError::StorageError)?;
         }
@@ -645,23 +660,26 @@ impl CosmosDbStateStoreProvider {
                 .map_err(StateStoreError::StorageError)?;
         }
         if !cleanup_spill_deletes.is_empty() {
-            // Only remove spill docs if any actually exist (avoid unnecessary deletes on small writes).
-            let query = Query::from(
-                "SELECT c.id FROM c WHERE c.docType = @dt AND ARRAY_CONTAINS(@ids, c.id)",
-            )
-            .with_parameter("@dt", DOC_TYPE_KV)
-            .map_err(|e| StateStoreError::StorageError(e.to_string()))?
-            .with_parameter("@ids", cleanup_spill_deletes)
-            .map_err(|e| StateStoreError::StorageError(e.to_string()))?;
-            let existing: Vec<drasi_cosmosdb_common::IdOnly> =
-                query_partition(container, pk, query)
-                    .await
-                    .map_err(StateStoreError::StorageError)?;
-            if !existing.is_empty() {
-                let del_ops: Vec<BatchOp> = existing
-                    .into_iter()
-                    .map(|r| BatchOp::delete(r.id))
-                    .collect();
+            // Chunk ARRAY_CONTAINS queries by 250 IDs to stay well under Cosmos DB's
+            // 256 KB SQL query payload limit.
+            let mut del_ops: Vec<BatchOp> = Vec::new();
+            for chunk in cleanup_spill_deletes.chunks(250) {
+                let query = Query::from(
+                    "SELECT c.id FROM c WHERE c.docType = @dt AND ARRAY_CONTAINS(@ids, c.id)",
+                )
+                .with_parameter("@dt", DOC_TYPE_KV)
+                .map_err(|e| StateStoreError::StorageError(e.to_string()))?
+                .with_parameter("@ids", chunk)
+                .map_err(|e| StateStoreError::StorageError(e.to_string()))?;
+                let existing: Vec<drasi_cosmosdb_common::IdOnly> =
+                    query_partition(container, pk, query)
+                        .await
+                        .map_err(StateStoreError::StorageError)?;
+                for row in existing {
+                    del_ops.push(BatchOp::delete(row.id));
+                }
+            }
+            if !del_ops.is_empty() {
                 execute_parallel_batch_ops_lenient_deletes(container, pk, del_ops, pk_str)
                     .await
                     .map_err(StateStoreError::StorageError)?;
@@ -768,7 +786,8 @@ impl StateStoreProvider for CosmosDbStateStoreProvider {
         }
 
         let id_vec: Vec<String> = doc_ids.into_iter().collect();
-        let mut result = HashMap::with_capacity(wanted.len());
+        let mut spill_matches: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut bucket_matches: Vec<(String, Vec<u8>)> = Vec::new();
         for chunk in id_vec.chunks(250) {
             let query = Query::from("SELECT * FROM c WHERE ARRAY_CONTAINS(@ids, c.id)")
                 .with_parameter("@ids", chunk)
@@ -784,7 +803,7 @@ impl StateStoreProvider for CosmosDbStateStoreProvider {
                                 let bytes = decode_b64(&v_b64).map_err(|e| {
                                     StateStoreError::SerializationError(e.to_string())
                                 })?;
-                                result.insert(k, bytes);
+                                bucket_matches.push((k, bytes));
                             }
                         }
                     }
@@ -792,11 +811,20 @@ impl StateStoreProvider for CosmosDbStateStoreProvider {
                         if wanted.contains(key.as_str()) {
                             let bytes = decode_b64(&value)
                                 .map_err(|e| StateStoreError::SerializationError(e.to_string()))?;
-                            result.insert(key, bytes);
+                            spill_matches.push((key, bytes));
                         }
                     }
                 }
             }
+        }
+
+        // Deterministic precedence matching `get()`: bucket entries supersede any leftover spill doc.
+        let mut result = HashMap::with_capacity(wanted.len());
+        for (k, v) in spill_matches {
+            result.insert(k, v);
+        }
+        for (k, v) in bucket_matches {
+            result.insert(k, v);
         }
 
         Ok(result)
@@ -952,6 +980,10 @@ impl StateStoreProvider for CosmosDbStateStoreProvider {
             }
         }
 
+        // Invalidate any partial cache BEFORE issuing uncached writes so a mid-way
+        // failure can never leave deleted keys cached in memory.
+        self.cache.invalidate_store(store_id);
+
         if !ops.is_empty() {
             execute_parallel_batch_ops(&container, &pk, ops, &pk_str)
                 .await
@@ -1065,14 +1097,16 @@ impl StateStoreProvider for CosmosDbStateStoreProvider {
         }
 
         let docs = Self::query_all_state_docs(&container, &pk).await?;
-        let mut keys = Vec::new();
+        let mut keys = HashSet::new();
         for doc in docs {
             match doc {
                 StoredStateDoc::Bucket { entries, .. } => keys.extend(entries.into_keys()),
-                StoredStateDoc::Entry { key, .. } => keys.push(key),
+                StoredStateDoc::Entry { key, .. } => {
+                    keys.insert(key);
+                }
             }
         }
-        Ok(keys)
+        Ok(keys.into_iter().collect())
     }
 
     async fn store_exists(&self, store_id: &str) -> StateStoreResult<bool> {
@@ -1114,14 +1148,16 @@ impl StateStoreProvider for CosmosDbStateStoreProvider {
         }
 
         let docs = Self::query_all_state_docs(&container, &pk).await?;
-        let mut count = 0usize;
+        let mut keys = HashSet::new();
         for doc in docs {
             match doc {
-                StoredStateDoc::Bucket { entries, .. } => count += entries.len(),
-                StoredStateDoc::Entry { .. } => count += 1,
+                StoredStateDoc::Bucket { entries, .. } => keys.extend(entries.into_keys()),
+                StoredStateDoc::Entry { key, .. } => {
+                    keys.insert(key);
+                }
             }
         }
-        Ok(count)
+        Ok(keys.len())
     }
 
     async fn sync(&self) -> StateStoreResult<()> {
@@ -1217,18 +1253,15 @@ impl CosmosDbStateStoreProvider {
             if bucket_overrides.is_empty() && new_spilled.is_empty() && delete_spilled.is_empty() {
                 return Ok((
                     Vec::new(),
+                    Vec::new(),
+                    Vec::new(),
                     HashMap::new(),
                     Vec::new(),
                     new_key_count > self.cache.capacity,
                 ));
             }
 
-            let mut ops: Vec<BatchOp> = Vec::with_capacity(
-                bucket_overrides.len() + new_spilled.len() + delete_spilled.len(),
-            );
-            for id in delete_spilled {
-                ops.push(BatchOp::delete(id));
-            }
+            let mut spill_upsert_ops: Vec<BatchOp> = Vec::with_capacity(new_spilled.len());
             for (k, v) in &new_spilled {
                 let doc = StateEntryDoc {
                     id: kv_doc_id(k),
@@ -1237,16 +1270,19 @@ impl CosmosDbStateStoreProvider {
                     key: k.clone(),
                     value: encode_b64(v),
                 };
-                ops.push(
+                spill_upsert_ops.push(
                     BatchOp::upsert_with_id(doc.id.clone(), &doc)
                         .map_err(StateStoreError::SerializationError)?,
                 );
             }
+
+            let mut bucket_upsert_ops: Vec<BatchOp> = Vec::with_capacity(bucket_overrides.len());
+            let mut delete_ops: Vec<BatchOp> = Vec::with_capacity(delete_spilled.len());
             for (&bkt, overrides) in &bucket_overrides {
                 let entries_map = store.build_bucket_entries_map(bkt, overrides);
                 let id = bucket_doc_id(bkt);
                 if entries_map.is_empty() {
-                    ops.push(BatchOp::delete(id));
+                    delete_ops.push(BatchOp::delete(id));
                 } else {
                     let doc = StateBucketDoc {
                         id: id.clone(),
@@ -1254,15 +1290,20 @@ impl CosmosDbStateStoreProvider {
                         doc_type: DOC_TYPE_KV_BUCKET.to_string(),
                         entries: entries_map,
                     };
-                    ops.push(
+                    bucket_upsert_ops.push(
                         BatchOp::upsert_with_id(id, &doc)
                             .map_err(StateStoreError::SerializationError)?,
                     );
                 }
             }
+            for id in delete_spilled {
+                delete_ops.push(BatchOp::delete(id));
+            }
 
             Ok((
-                ops,
+                spill_upsert_ops,
+                bucket_upsert_ops,
+                delete_ops,
                 bucket_overrides,
                 new_spilled,
                 new_key_count > self.cache.capacity,
@@ -1270,11 +1311,59 @@ impl CosmosDbStateStoreProvider {
         });
 
         if let Some(plan_res) = planned {
-            let (ops, bucket_overrides, new_spilled, exceeded_capacity) = plan_res?;
-            if ops.is_empty() {
+            let (
+                spill_upsert_ops,
+                bucket_upsert_ops,
+                delete_ops,
+                bucket_overrides,
+                new_spilled,
+                exceeded_capacity,
+            ) = plan_res?;
+            if spill_upsert_ops.is_empty() && bucket_upsert_ops.is_empty() && delete_ops.is_empty()
+            {
                 return Ok(());
             }
-            if let Err(err) = execute_parallel_batch_ops(&container, &pk, ops, &pk_str).await {
+
+            // Fast path: when all ops fit in ONE atomic TransactionalBatch, commit them together.
+            let total_ops = spill_upsert_ops.len() + bucket_upsert_ops.len() + delete_ops.len();
+            let mut combined = Vec::with_capacity(total_ops);
+            combined.extend(spill_upsert_ops);
+            let bucket_offset = combined.len();
+            combined.extend(bucket_upsert_ops);
+            let delete_offset = combined.len();
+            combined.extend(delete_ops);
+
+            let write_result = if fits_single_batch(&combined) {
+                execute_atomic_batch_ops(&container, &pk, combined, &pk_str).await
+            } else {
+                // Multi-chunk path: commit destination spill docs -> bucket upserts -> deletes
+                // in strict phase order so bucket<->spill transitions never lose data or serve
+                // phantom 404s if a later chunk fails.
+                let delete_phase = combined.split_off(delete_offset);
+                let bucket_phase = combined.split_off(bucket_offset);
+                let spill_phase = combined;
+
+                let mut res = Ok(());
+                if !spill_phase.is_empty() {
+                    res = execute_parallel_batch_ops(&container, &pk, spill_phase, &pk_str).await;
+                }
+                if res.is_ok() && !bucket_phase.is_empty() {
+                    res = execute_parallel_batch_ops(&container, &pk, bucket_phase, &pk_str).await;
+                }
+                if res.is_ok() && !delete_phase.is_empty() {
+                    res = execute_parallel_batch_ops_lenient_deletes(
+                        &container,
+                        &pk,
+                        delete_phase,
+                        &pk_str,
+                    )
+                    .await
+                    .map(|_| ());
+                }
+                res
+            };
+
+            if let Err(err) = write_result {
                 self.cache.invalidate_store(store_id);
                 return Err(StateStoreError::StorageError(err));
             }

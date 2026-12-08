@@ -38,9 +38,10 @@ use azure_data_cosmos::models::{
 use azure_data_cosmos::{PartitionKey, Query};
 use drasi_core::models::SourceChange;
 use drasi_cosmosdb_common::{
-    decode_b64, encode_b64, execute_batch_ops, execute_parallel_batch_ops_lenient_deletes,
-    query_partition, read_item_opt, u64_sort_key, BatchOp, CosmosConnectionConfig,
-    CosmosContainerHandle, IdOnly, MAX_BATCH_OPS,
+    decode_b64, encode_b64, execute_atomic_batch_ops, execute_batch_ops,
+    execute_parallel_batch_ops_lenient_deletes, fits_single_batch, query_partition, read_item_opt,
+    u64_sort_key, BatchOp, CosmosConnectionConfig, CosmosContainerHandle, IdOnly, MAX_BATCH_BYTES,
+    MAX_BATCH_OPS,
 };
 use drasi_lib::{CapacityPolicy, WalError, WalProvider, WriteAheadLogConfig};
 use serde::{Deserialize, Serialize};
@@ -52,9 +53,10 @@ const DOC_TYPE_WAL_BATCH: &str = "wal_batch";
 const DOC_TYPE_WAL_META: &str = "wal_meta";
 const META_DOC_ID: &str = "wal:meta";
 
-/// Maximum serialized byte size of a single packed `WalBatchDoc` (leaving ample
-/// headroom under Cosmos DB's 2 MB item ceiling).
-const MAX_WAL_BATCH_DOC_BYTES: usize = 900_000;
+/// Maximum serialized byte size of a single packed `WalBatchDoc`.
+/// Kept under half of `MAX_BATCH_BYTES` (1.8 MB) so a new batch + a trimmed oldest batch
+/// + `wal:meta` + deletes always fit in ONE single atomic `TransactionalBatch`.
+const MAX_WAL_BATCH_DOC_BYTES: usize = 750_000;
 
 /// Maximum number of events packed into a single group-commit `WalBatchDoc`.
 const MAX_WAL_BATCH_DOC_EVENTS: usize = 256;
@@ -166,6 +168,8 @@ struct WalWriteState {
     oldest_batches: VecDeque<WalBatchDoc>,
     /// True when `oldest_batches` holds ALL retained batches in Cosmos DB.
     batches_complete: bool,
+    /// Set by `delete_wal()` to fence in-flight `append()` callers that still hold `Arc<SourceWalState>`.
+    deleted: bool,
 }
 
 impl WalWriteState {
@@ -174,6 +178,7 @@ impl WalWriteState {
             event_count,
             oldest_batches: batches.into_iter().collect(),
             batches_complete: complete,
+            deleted: false,
         }
     }
 
@@ -412,15 +417,20 @@ impl CosmosDbWalProvider {
         Ok((counter, WalWriteState::new(total_events, cached, complete)))
     }
 
-    /// Re-synchronize in-memory WAL tracking from Cosmos DB after a write error
-    /// so `event_count` and `oldest_batches` never drift from persisted state.
+    /// Re-synchronize in-memory WAL tracking AND monotonic sequence counter from Cosmos DB
+    /// after a write error so `counter`, `event_count`, and `oldest_batches` never drift
+    /// from persisted state or reuse an already-committed sequence/document ID.
     async fn resync_write_state(
         container: &ContainerClient,
         pk: &PartitionKey,
+        counter: &AtomicU64,
         ws: &mut WalWriteState,
     ) {
-        if let Ok((_, recovered)) = Self::recover_state(container, pk).await {
+        if let Ok((recovered_counter, recovered)) = Self::recover_state(container, pk).await {
+            counter.fetch_max(recovered_counter, Ordering::SeqCst);
+            let deleted = ws.deleted;
             *ws = recovered;
+            ws.deleted = deleted;
         }
     }
 
@@ -432,6 +442,17 @@ impl CosmosDbWalProvider {
         container: &ContainerClient,
         ws: &mut WalWriteState,
     ) {
+        if ws.deleted {
+            if let Ok(mut q) = state.pending_queue.lock() {
+                while let Some(item) = q.pop_front() {
+                    let _ = item
+                        .reply
+                        .send(Err(WalError::SourceNotRegistered(source_id.to_string())));
+                }
+            }
+            return;
+        }
+
         let max_events = state.config.max_events;
         let current_count = ws.event_count;
 
@@ -567,7 +588,7 @@ impl CosmosDbWalProvider {
             )
             .await
             {
-                Self::resync_write_state(container, &state.pk, ws).await;
+                Self::resync_write_state(container, &state.pk, &state.counter, ws).await;
                 for item in batch_items {
                     let _ = item.reply.send(Err(WalError::StorageError(err.clone())));
                 }
@@ -605,13 +626,14 @@ impl CosmosDbWalProvider {
             version: WAL_FORMAT_VERSION,
         };
 
-        let mut ops = Vec::with_capacity(delete_batch_ids.len() + reserved);
+        let mut eviction_ops =
+            Vec::with_capacity(delete_batch_ids.len() + usize::from(trimmed_batch.is_some()));
         for id in &delete_batch_ids {
-            ops.push(BatchOp::delete(id.clone()));
+            eviction_ops.push(BatchOp::delete(id.clone()));
         }
         if let Some(ref trimmed) = trimmed_batch {
             match BatchOp::upsert_with_id(trimmed.id.clone(), trimmed) {
-                Ok(op) => ops.push(op),
+                Ok(op) => eviction_ops.push(op),
                 Err(err) => {
                     for pending in batch_items {
                         let _ = pending
@@ -622,35 +644,81 @@ impl CosmosDbWalProvider {
                 }
             }
         }
-        match BatchOp::upsert_with_id(new_batch_doc.id.clone(), &new_batch_doc) {
-            Ok(op) => ops.push(op),
-            Err(err) => {
-                for pending in batch_items {
-                    let _ = pending
-                        .reply
-                        .send(Err(WalError::SerializationError(err.clone())));
-                }
-                return;
-            }
-        }
-        match BatchOp::upsert_with_id(META_DOC_ID, &meta_doc) {
-            Ok(op) => ops.push(op),
-            Err(err) => {
-                for pending in batch_items {
-                    let _ = pending
-                        .reply
-                        .send(Err(WalError::SerializationError(err.clone())));
-                }
-                return;
-            }
-        }
 
-        if let Err(err) = execute_batch_ops(container, &state.pk, ops, &state.pk_str).await {
-            Self::resync_write_state(container, &state.pk, ws).await;
+        let new_batch_op = match BatchOp::upsert_with_id(new_batch_doc.id.clone(), &new_batch_doc) {
+            Ok(op) => op,
+            Err(err) => {
+                for pending in batch_items {
+                    let _ = pending
+                        .reply
+                        .send(Err(WalError::SerializationError(err.clone())));
+                }
+                return;
+            }
+        };
+        let meta_op = match BatchOp::upsert_with_id(META_DOC_ID, &meta_doc) {
+            Ok(op) => op,
+            Err(err) => {
+                for pending in batch_items {
+                    let _ = pending
+                        .reply
+                        .send(Err(WalError::SerializationError(err.clone())));
+                }
+                return;
+            }
+        };
+
+        // Ensure new_batch + meta ALWAYS fit in a single atomic TransactionalBatch.
+        let append_ops = vec![new_batch_op, meta_op];
+        if !fits_single_batch(&append_ops) {
+            let msg = format!(
+                "WAL event payload exceeds Cosmos DB single TransactionalBatch size limit ({MAX_BATCH_BYTES} bytes)"
+            );
             for pending in batch_items {
-                let _ = pending.reply.send(Err(WalError::StorageError(err.clone())));
+                let _ = pending.reply.send(Err(WalError::InvalidEvent(msg.clone())));
             }
             return;
+        }
+
+        let mut combined_ops = Vec::with_capacity(eviction_ops.len() + append_ops.len());
+        combined_ops.extend(eviction_ops);
+        combined_ops.extend(append_ops);
+
+        if fits_single_batch(&combined_ops) {
+            if let Err(err) =
+                execute_atomic_batch_ops(container, &state.pk, combined_ops, &state.pk_str).await
+            {
+                Self::resync_write_state(container, &state.pk, &state.counter, ws).await;
+                for pending in batch_items {
+                    let _ = pending.reply.send(Err(WalError::StorageError(err.clone())));
+                }
+                return;
+            }
+        } else {
+            // Rare case: a single oversized (>750 KB) event plus a large trimmed batch exceeds
+            // 1.8 MB together. Split cleanly so `new_batch + meta` STILL commits atomically.
+            let split_idx = combined_ops.len() - 2;
+            let append_pair = combined_ops.split_off(split_idx);
+            if !combined_ops.is_empty() {
+                if let Err(err) =
+                    execute_batch_ops(container, &state.pk, combined_ops, &state.pk_str).await
+                {
+                    Self::resync_write_state(container, &state.pk, &state.counter, ws).await;
+                    for pending in batch_items {
+                        let _ = pending.reply.send(Err(WalError::StorageError(err.clone())));
+                    }
+                    return;
+                }
+            }
+            if let Err(err) =
+                execute_atomic_batch_ops(container, &state.pk, append_pair, &state.pk_str).await
+            {
+                Self::resync_write_state(container, &state.pk, &state.counter, ws).await;
+                for pending in batch_items {
+                    let _ = pending.reply.send(Err(WalError::StorageError(err.clone())));
+                }
+                return;
+            }
         }
 
         // Apply exact eviction + append mutations to in-memory state after durable commit.
@@ -905,7 +973,7 @@ impl WalProvider for CosmosDbWalProvider {
                 );
             }
             if let Err(err) = execute_batch_ops(&container, &state.pk, ops, &state.pk_str).await {
-                Self::resync_write_state(&container, &state.pk, &mut ws).await;
+                Self::resync_write_state(&container, &state.pk, &state.counter, &mut ws).await;
                 return Err(WalError::StorageError(err));
             }
         } else {
@@ -914,7 +982,7 @@ impl WalProvider for CosmosDbWalProvider {
                     .upsert_item(state.pk.clone(), &doc.id, doc, None)
                     .await
                 {
-                    Self::resync_write_state(&container, &state.pk, &mut ws).await;
+                    Self::resync_write_state(&container, &state.pk, &state.counter, &mut ws).await;
                     return Err(WalError::StorageError(err.to_string()));
                 }
             }
@@ -927,7 +995,7 @@ impl WalProvider for CosmosDbWalProvider {
                 )
                 .await
                 {
-                    Self::resync_write_state(&container, &state.pk, &mut ws).await;
+                    Self::resync_write_state(&container, &state.pk, &state.counter, &mut ws).await;
                     return Err(WalError::StorageError(err));
                 }
             }
@@ -1002,16 +1070,25 @@ impl WalProvider for CosmosDbWalProvider {
             states.remove(source_id)
         };
 
-        let (pk_str, pk) = match &removed {
+        let (pk_str, pk, _write_guard) = match &removed {
             Some(state) => {
-                // Wait for any in-flight write to finish before wiping the partition.
-                let _guard = state.write_state.lock().await;
-                (state.pk_str.clone(), state.pk.clone())
+                // Hold the write lock across the entire Cosmos DB deletion and mark the
+                // state deleted so in-flight `append()` callers cannot commit after delete_wal.
+                let mut guard = state.write_state.lock().await;
+                guard.deleted = true;
+                if let Ok(mut q) = state.pending_queue.lock() {
+                    while let Some(item) = q.pop_front() {
+                        let _ = item
+                            .reply
+                            .send(Err(WalError::SourceNotRegistered(source_id.to_string())));
+                    }
+                }
+                (state.pk_str.clone(), state.pk.clone(), Some(guard))
             }
             None => {
                 let pk_str = self.handle.config().format_partition_key(source_id);
                 let pk = PartitionKey::from(pk_str.clone());
-                (pk_str, pk)
+                (pk_str, pk, None)
             }
         };
 
