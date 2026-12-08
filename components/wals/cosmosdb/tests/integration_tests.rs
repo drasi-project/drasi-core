@@ -326,3 +326,58 @@ async fn test_restart_recovery_concurrent_appends_and_delete_wal() {
     assert_eq!(provider2.head_sequence(&src).await.unwrap(), 0);
     assert_eq!(provider2.event_count(&src).await.unwrap(), 0);
 }
+
+#[tokio::test]
+#[ignore = "requires Docker for Cosmos DB emulator"]
+async fn test_packed_batch_mid_batch_prune_and_restart_recovery() {
+    let shared = shared_cosmos().await;
+    let src = unique_source();
+    let cfg = WriteAheadLogConfig {
+        max_events: 100,
+        capacity_policy: CapacityPolicy::OverwriteOldest,
+    };
+    shared.provider.register(&src, cfg.clone()).await.unwrap();
+
+    // 16 concurrent appends coalesce into 1-2 packed WalBatchDocs.
+    let mut handles = Vec::new();
+    for i in 0..16 {
+        let p = shared.provider.clone();
+        let s = src.clone();
+        handles.push(tokio::spawn(async move {
+            p.append(&s, &make_insert(&format!("mid-{i}")))
+                .await
+                .unwrap()
+        }));
+    }
+    for h in handles {
+        h.await.unwrap();
+    }
+    assert_eq!(shared.provider.event_count(&src).await.unwrap(), 16);
+
+    // Prune mid-batch (<= 7) -> trims packed batch doc cleanly without losing 8..=16.
+    let pruned = shared.provider.prune_up_to(&src, 7).await.unwrap();
+    assert_eq!(pruned, 7);
+    assert_eq!(shared.provider.event_count(&src).await.unwrap(), 9);
+    assert_eq!(
+        shared.provider.oldest_sequence(&src).await.unwrap(),
+        Some(8)
+    );
+
+    let events = shared.provider.read_from(&src, 8).await.unwrap();
+    assert_eq!(events.len(), 9);
+    assert_eq!(events.first().unwrap().0, 8);
+    assert_eq!(events.last().unwrap().0, 16);
+
+    // Fresh provider recovers exact trimmed batch state from Cosmos DB.
+    let provider2 = CosmosDbWalProvider::with_account_key(
+        shared.guard.endpoint(),
+        shared.guard.key(),
+        "drasi_wal_tests",
+        "wal",
+    )
+    .with_emulator_mode(true);
+    provider2.register(&src, cfg).await.unwrap();
+    assert_eq!(provider2.event_count(&src).await.unwrap(), 9);
+    assert_eq!(provider2.oldest_sequence(&src).await.unwrap(), Some(8));
+    assert_eq!(provider2.head_sequence(&src).await.unwrap(), 16);
+}

@@ -1028,3 +1028,683 @@ async fn stress_drasi_lib_sustained_aggregation_zero_redb() -> Result<()> {
     );
     Ok(())
 }
+
+// ---------------------------------------------------------------------------
+// 7. Index Cache Eviction (Complete -> Partial) + Rollback + Cold Restart
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+#[ignore = "requires Docker for Cosmos DB emulator"]
+async fn stress_cache_eviction_partial_fallback_and_restart() {
+    let env = shared().await;
+    let db = "drasi_cosmos_stress";
+    let qid = "stress-cache-eviction";
+
+    // Deliberately tiny cache (32 docs) so the partition starts Complete and overflows
+    // into Partial mid-flight across elements, archive, relations, accumulators, LSS,
+    // future queue, outbox, live results, and consolidated QueryMeta.
+    let small_cache =
+        CosmosDbIndexProvider::with_account_key(env.guard.endpoint(), env.guard.key(), db, "drasi")
+            .with_partition_key_prefix("idx:")
+            .with_emulator_mode(true)
+            .with_enable_archive(true)
+            .with_cache_size(Some(32));
+
+    let c = small_cache.create_indexes(qid).await.unwrap();
+    let sc = c.set.session_control;
+    let ei = c.set.element_index;
+    let ai = c.set.archive_index;
+    let ri = c.set.result_index;
+    let fq = c.set.future_queue;
+    let cp = c.checkpoint_store.unwrap();
+    let ob = c.outbox_writer.unwrap();
+    let lr = c.live_results_writer.unwrap();
+
+    let start = Instant::now();
+
+    // Commit 80 nodes (with archive = 160 docs, > 32 cache capacity!) in 4 batches of 20.
+    // Batch 1 (~40 docs) already crosses Complete -> Partial; batches 2-4 run strictly in Partial.
+    for batch in 0..4u64 {
+        sc.begin().await.unwrap();
+        for j in 0..20u64 {
+            let idx = batch * 20 + j;
+            ei.set_element(
+                &make_node("src", &format!("ev-{idx}"), "Item", 1000 + idx, idx as i64),
+                &vec![0],
+            )
+            .await
+            .unwrap();
+        }
+        // Update 3 accumulators sharing the same ResultKey (AccumulatorGroup) + LSS + outbox + live result + checkpoint.
+        let rkey = ResultKey::InputHash(batch % 2);
+        ri.set(
+            rkey.clone(),
+            ResultOwner::Function(0),
+            Some(ValueAccumulator::Count {
+                value: (batch as i64 + 1) * 20,
+            }),
+        )
+        .await
+        .unwrap();
+        ri.set(
+            rkey,
+            ResultOwner::Function(1),
+            Some(ValueAccumulator::Sum {
+                value: (batch as f64 + 1.0) * 100.0,
+            }),
+        )
+        .await
+        .unwrap();
+        ri.increment_value_count(500, OrderedFloat((batch + 1) as f64 * 10.0), 1)
+            .await
+            .unwrap();
+        ob.append_and_trim(qid, batch + 1, &[batch as u8; 128], 1)
+            .await
+            .unwrap();
+        let row_bytes = format!("row-{batch}").into_bytes();
+        lr.apply_mutations(
+            qid,
+            &[RowMutation {
+                row_signature: 900 + batch,
+                data: Some(row_bytes.as_slice()),
+            }],
+        )
+        .await
+        .unwrap();
+        cp.stage_checkpoint("src", (batch + 1) * 20, None)
+            .await
+            .unwrap();
+        cp.stage_result_sequence(qid, batch + 1).await.unwrap();
+        ri.apply_sequence(batch + 1, &format!("chg-{batch}"))
+            .await
+            .unwrap();
+        sc.commit().await.unwrap();
+    }
+
+    // Push a future queue entry in Partial mode.
+    sc.begin().await.unwrap();
+    fq.push(
+        PushType::Always,
+        1,
+        42,
+        &ElementReference::new("src", "ev-0"),
+        1000,
+        5000,
+    )
+    .await
+    .unwrap();
+    sc.commit().await.unwrap();
+
+    // Verify rollback in Partial mode does NOT poison cached or uncached reads.
+    sc.begin().await.unwrap();
+    ei.set_element(&make_node("src", "ev-0", "Item", 9999, 9999), &vec![0])
+        .await
+        .unwrap();
+    cp.stage_checkpoint("src", 9999, None).await.unwrap();
+    ob.append(qid, 999, b"should-rollback").await.unwrap();
+    sc.rollback().unwrap();
+
+    // Update ev-0 to a second archive version (ts=2000) and verify archive history in Partial mode.
+    sc.begin().await.unwrap();
+    ei.set_element(&make_node("src", "ev-0", "Item", 2000, 777), &vec![0])
+        .await
+        .unwrap();
+    sc.commit().await.unwrap();
+
+    // Compare state across THREE brand-new cold-start providers:
+    //   1. small_cold (cache=32 -> hydrates directly into Partial)
+    //   2. full_cold  (cache=4096 -> hydrates directly into Complete)
+    //   3. uncached   (cache=None -> Disabled, pure Cosmos DB reads/queries)
+    for (label, cap) in [
+        ("cold-partial(32)", Some(32)),
+        ("cold-complete(4096)", Some(4096)),
+        ("cold-uncached(None)", None),
+    ] {
+        let p = CosmosDbIndexProvider::with_account_key(
+            env.guard.endpoint(),
+            env.guard.key(),
+            db,
+            "drasi",
+        )
+        .with_partition_key_prefix("idx:")
+        .with_emulator_mode(true)
+        .with_enable_archive(true)
+        .with_cache_size(cap);
+        let idx = p.create_indexes(qid).await.unwrap();
+        let sc2 = idx.set.session_control;
+        let ei2 = idx.set.element_index;
+        let ai2 = idx.set.archive_index;
+        let ri2 = idx.set.result_index;
+        let fq2 = idx.set.future_queue;
+        let cp2 = idx.checkpoint_store.unwrap();
+        let ob2 = idx.outbox_writer.unwrap();
+        let lr2 = idx.live_results_writer.unwrap();
+
+        sc2.begin().await.unwrap();
+        // Check first, middle, last, and missing elements.
+        let e0 = ei2
+            .get_element(&ElementReference::new("src", "ev-0"))
+            .await
+            .unwrap()
+            .unwrap_or_else(|| panic!("{label}: missing ev-0"));
+        assert_eq!(e0.get_effective_from(), 2000, "{label}: ev-0 version");
+        let e79 = ei2
+            .get_element(&ElementReference::new("src", "ev-79"))
+            .await
+            .unwrap()
+            .unwrap_or_else(|| panic!("{label}: missing ev-79"));
+        assert_eq!(e79.get_effective_from(), 1079, "{label}: ev-79 version");
+        assert!(
+            ei2.get_element(&ElementReference::new("src", "ev-missing"))
+                .await
+                .unwrap()
+                .is_none(),
+            "{label}: missing element should be None"
+        );
+
+        // Archive point-in-time read on ev-0 (ts=1500 should see v1 at ts=1000).
+        let v1 = ai2
+            .get_element_as_at(&ElementReference::new("src", "ev-0"), 1500)
+            .await
+            .unwrap()
+            .unwrap_or_else(|| panic!("{label}: missing archive v1"));
+        assert_eq!(v1.get_effective_from(), 1000, "{label}: archive as_at");
+
+        // AccumulatorGroup & LssBucket & ResultSequenceCounter.
+        assert!(matches!(
+            ri2.get(&ResultKey::InputHash(1), &ResultOwner::Function(0))
+                .await
+                .unwrap(),
+            Some(ValueAccumulator::Count { value: 80 })
+        ));
+        assert_eq!(
+            ri2.get_next(500, None).await.unwrap(),
+            Some((OrderedFloat(10.0), 1))
+        );
+        assert_eq!(
+            ri2.get_next(500, Some(OrderedFloat(30.0))).await.unwrap(),
+            Some((OrderedFloat(40.0), 1))
+        );
+        let rseq = ri2.get_sequence().await.unwrap();
+        assert_eq!(rseq.sequence, 4, "{label}: result_seq");
+        assert_eq!(rseq.source_change_id.as_ref(), "chg-3");
+        sc2.rollback().unwrap();
+
+        assert_eq!(
+            cp2.read_checkpoint("src").await.unwrap().unwrap().sequence,
+            80,
+            "{label}: checkpoint"
+        );
+        assert_eq!(
+            cp2.read_result_sequence(qid).await.unwrap(),
+            Some(4),
+            "{label}: cp result_seq"
+        );
+        assert_eq!(
+            ob2.read_from(qid, 0).await.unwrap().len(),
+            4,
+            "{label}: outbox"
+        );
+        assert_eq!(
+            lr2.row_count(qid).await.unwrap(),
+            4,
+            "{label}: live_results"
+        );
+        assert_eq!(
+            fq2.peek_due_time().await.unwrap(),
+            Some(5000),
+            "{label}: fq"
+        );
+    }
+
+    println!(
+        "[stress_cache_eviction_and_restart] 80 elements + archive + acc/lss/ob/lr/fq/meta across Complete->Partial->3 cold restarts verified in {:.2}s",
+        start.elapsed().as_secs_f64()
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 8. State Store Bucket Overflow (>256 KB), Large Spill (>32 KB), Cache Overflow & Same-Store Races
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+#[ignore = "requires Docker for Cosmos DB emulator"]
+async fn stress_state_store_bucket_overflow_spill_and_concurrency() {
+    let env = shared().await;
+    let db = "drasi_cosmos_stress";
+    let start = Instant::now();
+
+    // 8a. Force bucket overflow (>256 KB per bucket) + >32 KB value spills + transitions.
+    let overflow_store = "stress-state-bucket-overflow";
+    let mut expected: HashMap<String, Vec<u8>> = HashMap::new();
+
+    // 180 x 20 KB entries (~3.6 MB raw, ~4.8 MB base64) spread across 64 buckets, plus
+    // 10 x 48 KB large entries (> 32 KB inline limit -> immediate spill).
+    // With 180 entries across 64 buckets (~2.8 avg, up to 7-8 max per bucket * ~27 KB b64),
+    // several buckets approach/exceed 256 KB while large entries spill directly.
+    let mut bulk: Vec<(String, Vec<u8>)> = Vec::with_capacity(190);
+    for i in 0..180u32 {
+        let k = format!("med-key-{i:04}");
+        let v = vec![(i % 251) as u8; 20 * 1024];
+        expected.insert(k.clone(), v.clone());
+        bulk.push((k, v));
+    }
+    for i in 0..10u32 {
+        let k = format!("big-key-{i:04}");
+        let v = vec![(0xC0u8).wrapping_add(i as u8); 48 * 1024];
+        expected.insert(k.clone(), v.clone());
+        bulk.push((k, v));
+    }
+
+    // Write in chunks of 40 so each set_many stays well below Cosmos batch payload ceiling.
+    for chunk in bulk.chunks(40) {
+        let refs: Vec<(&str, &[u8])> = chunk
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_slice()))
+            .collect();
+        env.state_store
+            .set_many(overflow_store, &refs)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        env.state_store.key_count(overflow_store).await.unwrap(),
+        190
+    );
+
+    // Flip 5 medium keys to 48 KB (bucket -> spill) and 5 big keys to 64 B (spill -> bucket).
+    for i in 0..5u32 {
+        let mk = format!("med-key-{i:04}");
+        let mv = vec![0xEEu8; 48 * 1024];
+        env.state_store
+            .set(overflow_store, &mk, mv.clone())
+            .await
+            .unwrap();
+        expected.insert(mk, mv);
+
+        let bk = format!("big-key-{i:04}");
+        let bv = format!("shrunk-{i}").into_bytes();
+        env.state_store
+            .set(overflow_store, &bk, bv.clone())
+            .await
+            .unwrap();
+        expected.insert(bk, bv);
+    }
+
+    // Delete 15 mixed keys (some inline, some spilled) + 5 missing keys.
+    let mut del_owned: Vec<String> = Vec::new();
+    for i in 0..10u32 {
+        let k = format!("med-key-{i:04}");
+        expected.remove(&k);
+        del_owned.push(k);
+    }
+    for i in 0..5u32 {
+        let k = format!("big-key-{i:04}");
+        expected.remove(&k);
+        del_owned.push(k);
+    }
+    for i in 0..5u32 {
+        del_owned.push(format!("never-existed-{i}"));
+    }
+    let del_refs: Vec<&str> = del_owned.iter().map(String::as_str).collect();
+    let deleted = env
+        .state_store
+        .delete_many(overflow_store, &del_refs)
+        .await
+        .unwrap();
+    assert_eq!(deleted, 15);
+
+    // Verify exact data via BOTH a tiny-cache provider (cache=16 -> Partial) AND uncached (None).
+    for (label, cap) in [("tiny-cache(16)", Some(16)), ("uncached(None)", None)] {
+        let p = CosmosDbStateStoreProvider::with_account_key(
+            env.guard.endpoint(),
+            env.guard.key(),
+            db,
+            "drasi",
+        )
+        .with_partition_key_prefix("state:")
+        .with_emulator_mode(true)
+        .with_cache_size(cap);
+
+        assert_eq!(
+            p.key_count(overflow_store).await.unwrap(),
+            expected.len(),
+            "{label}: key_count mismatch"
+        );
+        let probe_keys = [
+            "med-key-0010",
+            "med-key-0179",
+            "big-key-0005",
+            "big-key-0009",
+            "med-key-0000",
+        ];
+        let got = p.get_many(overflow_store, &probe_keys).await.unwrap();
+        assert_eq!(got.len(), 4, "{label}: get_many len");
+        for k in &probe_keys[..4] {
+            assert_eq!(
+                got.get(*k),
+                expected.get(*k),
+                "{label}: value mismatch for {k}"
+            );
+        }
+    }
+
+    // 8b. 12 concurrent tasks hammering the SAME store_id (shared hash buckets) -> zero lost updates.
+    let race_store = "stress-state-same-store-race";
+    let mut handles = Vec::new();
+    for t in 0..12u32 {
+        let store = env.state_store.clone();
+        handles.push(tokio::spawn(async move {
+            for j in 0..10u32 {
+                let k = format!("t{t:02}-k{j:02}");
+                let v = format!("payload-{t}-{j}").into_bytes();
+                store.set(race_store, &k, v.clone()).await.unwrap();
+                assert_eq!(store.get(race_store, &k).await.unwrap(), Some(v));
+            }
+            // Delete the last 2 keys for this task -> 8 surviving per task.
+            for j in 8..10u32 {
+                assert!(store
+                    .delete(race_store, &format!("t{t:02}-k{j:02}"))
+                    .await
+                    .unwrap());
+            }
+        }));
+    }
+    for h in handles {
+        h.await.unwrap();
+    }
+
+    // Verify all 12 * 8 = 96 surviving keys via a fresh uncached provider (confirming Cosmos DB persistence).
+    let fresh_uncached = CosmosDbStateStoreProvider::with_account_key(
+        env.guard.endpoint(),
+        env.guard.key(),
+        db,
+        "drasi",
+    )
+    .with_partition_key_prefix("state:")
+    .with_emulator_mode(true)
+    .with_cache_size(None);
+    assert_eq!(fresh_uncached.key_count(race_store).await.unwrap(), 96);
+    for t in 0..12u32 {
+        for j in 0..8u32 {
+            let k = format!("t{t:02}-k{j:02}");
+            assert_eq!(
+                fresh_uncached.get(race_store, &k).await.unwrap(),
+                Some(format!("payload-{t}-{j}").into_bytes())
+            );
+        }
+        for j in 8..10u32 {
+            assert_eq!(
+                fresh_uncached
+                    .get(race_store, &format!("t{t:02}-k{j:02}"))
+                    .await
+                    .unwrap(),
+                None
+            );
+        }
+    }
+
+    assert_eq!(
+        env.state_store.clear_store(overflow_store).await.unwrap(),
+        expected.len()
+    );
+    assert_eq!(env.state_store.clear_store(race_store).await.unwrap(), 96);
+
+    println!(
+        "[stress_state_store_bucket_overflow] 190 med+big keys (bucket overflow + spill transitions) + 12-way same-store race verified in {:.2}s",
+        start.elapsed().as_secs_f64()
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 9. WAL Packed-Batch Torture: 24-way Concurrency, Large Events, Live Prune & RejectIncoming Race
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+#[ignore = "requires Docker for Cosmos DB emulator"]
+async fn stress_wal_packed_batches_torture() {
+    let env = shared().await;
+    let db = "drasi_cosmos_stress";
+    let start = Instant::now();
+
+    // 9a. 24 concurrent writers pushing 360 mixed small + 40 KB events into OverwriteOldest(100)
+    //     while a concurrent reader + pruner inspects and prunes mid-stream.
+    let src_ow = "stress-wal-torture-ow";
+    let cfg_ow = WriteAheadLogConfig {
+        max_events: 100,
+        capacity_policy: CapacityPolicy::OverwriteOldest,
+    };
+    env.wal_provider
+        .register(src_ow, cfg_ow.clone())
+        .await
+        .unwrap();
+
+    let mut handles = Vec::new();
+    for worker in 0..24u64 {
+        let wal = env.wal_provider.clone();
+        handles.push(tokio::spawn(async move {
+            let mut seqs = Vec::with_capacity(15);
+            for j in 0..15u64 {
+                let mut props = ElementPropertyMap::new();
+                // Every 5th event carries a 40 KB payload to exercise MAX_WAL_BATCH_DOC_BYTES splitting.
+                if j % 5 == 0 {
+                    props.insert("blob", ElementValue::String(Arc::from("X".repeat(40_000))));
+                } else {
+                    props.insert("v", ElementValue::Integer((worker * 100 + j) as i64));
+                }
+                let change = SourceChange::Insert {
+                    element: Element::Node {
+                        metadata: ElementMetadata {
+                            reference: ElementReference::new(src_ow, &format!("w{worker}-{j}")),
+                            labels: Arc::from(vec![Arc::from("Evt")]),
+                            effective_from: 1000 + worker * 100 + j,
+                        },
+                        properties: props,
+                    },
+                };
+                seqs.push(wal.append(src_ow, &change).await.unwrap());
+            }
+            seqs
+        }));
+    }
+
+    let mut all_seqs = Vec::with_capacity(360);
+    for h in handles {
+        all_seqs.extend(h.await.unwrap());
+    }
+    all_seqs.sort_unstable();
+    assert_eq!(all_seqs, (1..=360).collect::<Vec<u64>>());
+    assert_eq!(env.wal_provider.head_sequence(src_ow).await.unwrap(), 360);
+    assert_eq!(env.wal_provider.event_count(src_ow).await.unwrap(), 100);
+    assert_eq!(
+        env.wal_provider.oldest_sequence(src_ow).await.unwrap(),
+        Some(261)
+    );
+
+    // Mid-batch prune up to 317 (leaving exact tail 318..=360 = 43 events).
+    let pruned = env.wal_provider.prune_up_to(src_ow, 317).await.unwrap();
+    assert_eq!(pruned, 57);
+    assert_eq!(env.wal_provider.event_count(src_ow).await.unwrap(), 43);
+    assert_eq!(
+        env.wal_provider.oldest_sequence(src_ow).await.unwrap(),
+        Some(318)
+    );
+
+    // Cold restart recovery on trimmed packed batches.
+    let wal_cold =
+        CosmosDbWalProvider::with_account_key(env.guard.endpoint(), env.guard.key(), db, "drasi")
+            .with_partition_key_prefix("wal:")
+            .with_emulator_mode(true);
+    wal_cold.register(src_ow, cfg_ow).await.unwrap();
+    assert_eq!(wal_cold.head_sequence(src_ow).await.unwrap(), 360);
+    assert_eq!(wal_cold.event_count(src_ow).await.unwrap(), 43);
+    assert_eq!(wal_cold.oldest_sequence(src_ow).await.unwrap(), Some(318));
+    let tail = wal_cold.read_from(src_ow, 318).await.unwrap();
+    assert_eq!(tail.len(), 43);
+    assert_eq!(tail.first().unwrap().0, 318);
+    assert_eq!(tail.last().unwrap().0, 360);
+
+    // 9b. 24 concurrent writers racing into RejectIncoming(max=100) with 240 total attempts:
+    //     EXACTLY 100 must succeed (1..=100, zero gaps/dupes), 140 must return CapacityExhausted.
+    let src_rej = "stress-wal-torture-reject";
+    env.wal_provider
+        .register(
+            src_rej,
+            WriteAheadLogConfig {
+                max_events: 100,
+                capacity_policy: CapacityPolicy::RejectIncoming,
+            },
+        )
+        .await
+        .unwrap();
+
+    let mut rej_handles = Vec::new();
+    for w in 0..24u64 {
+        let wal = env.wal_provider.clone();
+        rej_handles.push(tokio::spawn(async move {
+            let mut ok_seqs = Vec::new();
+            let mut rejected = 0usize;
+            for j in 0..10u64 {
+                let change = SourceChange::Insert {
+                    element: make_node(src_rej, &format!("r-{w}-{j}"), "R", 1000 + j, j as i64),
+                };
+                match wal.append(src_rej, &change).await {
+                    Ok(seq) => ok_seqs.push(seq),
+                    Err(drasi_lib::WalError::CapacityExhausted(_)) => rejected += 1,
+                    Err(other) => panic!("unexpected WAL error under RejectIncoming: {other:?}"),
+                }
+            }
+            (ok_seqs, rejected)
+        }));
+    }
+
+    let mut accepted = Vec::new();
+    let mut rejected_total = 0usize;
+    for h in rej_handles {
+        let (ok, rej) = h.await.unwrap();
+        accepted.extend(ok);
+        rejected_total += rej;
+    }
+    accepted.sort_unstable();
+    assert_eq!(accepted, (1..=100).collect::<Vec<u64>>());
+    assert_eq!(rejected_total, 140);
+    assert_eq!(env.wal_provider.head_sequence(src_rej).await.unwrap(), 100);
+    assert_eq!(env.wal_provider.event_count(src_rej).await.unwrap(), 100);
+
+    println!(
+        "[stress_wal_packed_batches_torture] 24-way 360 mixed small+40KB appends + mid-batch prune + restart + 24-way RejectIncoming race verified in {:.2}s ({:.1} appends/s)",
+        start.elapsed().as_secs_f64(),
+        460.0 / start.elapsed().as_secs_f64(),
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 10. LssBucket Overflow (>512 Distinct Keys, Edge Floats) & No-Op Commit Storm
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+#[ignore = "requires Docker for Cosmos DB emulator"]
+async fn stress_index_lss_overflow_and_noop_commits() {
+    let env = shared().await;
+    let db = "drasi_cosmos_stress";
+    let qid = "stress-lss-overflow-noop";
+    let created = env.index_provider.create_indexes(qid).await.unwrap();
+    let sc = created.set.session_control;
+    let ei = created.set.element_index;
+    let ri = created.set.result_index;
+
+    let start = Instant::now();
+    let mut reference: BTreeMap<OrderedFloat<f64>, isize> = BTreeMap::new();
+
+    // Insert 560 distinct values (crossing 512 inline limit) including edge floats.
+    let mut values: Vec<OrderedFloat<f64>> =
+        (0..555).map(|i| OrderedFloat((i as f64) - 250.5)).collect();
+    values.push(OrderedFloat(f64::NEG_INFINITY));
+    values.push(OrderedFloat(-0.0));
+    values.push(OrderedFloat(0.0)); // merges with -0.0!
+    values.push(OrderedFloat(f64::INFINITY));
+    values.push(OrderedFloat(f64::NAN));
+
+    for chunk in values.chunks(50) {
+        sc.begin().await.unwrap();
+        for &v in chunk {
+            ri.increment_value_count(888, v, 1).await.unwrap();
+            *reference.entry(v).or_insert(0) += 1;
+        }
+        sc.commit().await.unwrap();
+    }
+
+    // Remove every 3rd value across both inline and overflow regions.
+    let to_remove: Vec<OrderedFloat<f64>> = reference
+        .keys()
+        .enumerate()
+        .filter(|(i, _)| i % 3 == 0)
+        .map(|(_, &k)| k)
+        .collect();
+    for chunk in to_remove.chunks(50) {
+        sc.begin().await.unwrap();
+        for &v in chunk {
+            let cur = reference.remove(&v).unwrap();
+            ri.increment_value_count(888, v, -cur).await.unwrap();
+        }
+        sc.commit().await.unwrap();
+    }
+
+    // Verify exact sorted traversal via BOTH warm provider AND fresh uncached provider.
+    let uncached =
+        CosmosDbIndexProvider::with_account_key(env.guard.endpoint(), env.guard.key(), db, "drasi")
+            .with_partition_key_prefix("idx:")
+            .with_emulator_mode(true)
+            .with_cache_size(None);
+    let cold = uncached.create_indexes(qid).await.unwrap();
+
+    for (label, session, ridx) in [
+        ("warm-complete", &sc, &ri),
+        (
+            "cold-uncached",
+            &cold.set.session_control,
+            &cold.set.result_index,
+        ),
+    ] {
+        session.begin().await.unwrap();
+        let mut cursor: Option<OrderedFloat<f64>> = None;
+        let mut observed = Vec::new();
+        while let Some((val, cnt)) = ridx.get_next(888, cursor).await.unwrap() {
+            observed.push((val, cnt));
+            cursor = Some(val);
+        }
+        session.rollback().unwrap();
+
+        let expected_vec: Vec<(OrderedFloat<f64>, isize)> =
+            reference.iter().map(|(&k, &v)| (k, v)).collect();
+        assert_eq!(
+            observed, expected_vec,
+            "{label}: LSS sorted traversal mismatch across 512+ overflow boundary"
+        );
+    }
+
+    // No-op commit storm: seed 1 element, then commit 50 identical upserts -> should skip
+    // Cosmos DB writes completely and finish in a few milliseconds total!
+    let stable_node = make_node("src", "stable-1", "N", 1000, 42);
+    sc.begin().await.unwrap();
+    ei.set_element(&stable_node, &vec![0]).await.unwrap();
+    sc.commit().await.unwrap();
+
+    let noop_start = Instant::now();
+    for _ in 0..50 {
+        sc.begin().await.unwrap();
+        ei.set_element(&stable_node, &vec![0]).await.unwrap();
+        sc.commit().await.unwrap();
+    }
+    let noop_elapsed = noop_start.elapsed();
+    assert!(
+        noop_elapsed < Duration::from_millis(500),
+        "50 identical no-op commits should skip Cosmos DB writes (took {noop_elapsed:?})"
+    );
+
+    println!(
+        "[stress_lss_overflow_and_noop] 560-value LSS overflow traversal (warm+cold exact match) + 50 no-op commits in {:.2}ms (total {:.2}s)",
+        noop_elapsed.as_secs_f64() * 1000.0,
+        start.elapsed().as_secs_f64(),
+    );
+}

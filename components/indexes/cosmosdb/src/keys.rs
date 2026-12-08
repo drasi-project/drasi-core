@@ -125,16 +125,20 @@ pub(crate) fn archive_doc_id(element_key: &str, effective_from: u64) -> String {
     format!("ar:{element_key}:{}", u64_sort_key(effective_from))
 }
 
-pub(crate) fn accumulator_doc_id(set_id: u64) -> String {
-    format!("acc:{set_id}")
+pub(crate) fn accumulator_group_doc_id(key_hash: &str) -> String {
+    format!("accg:{key_hash}")
 }
 
 pub(crate) fn lss_doc_id(set_id: u64, sort_key: &str) -> String {
     format!("lss:{set_id}:{sort_key}")
 }
 
-pub(crate) fn result_seq_doc_id() -> &'static str {
-    "meta:result_seq"
+pub(crate) fn lss_bucket_doc_id(set_id: u64) -> String {
+    format!("lssb:{set_id}")
+}
+
+pub(crate) fn query_meta_doc_id() -> &'static str {
+    "meta:query"
 }
 
 pub(crate) fn future_doc_id(
@@ -143,22 +147,6 @@ pub(crate) fn future_doc_id(
     future_ref_hash: &str,
 ) -> String {
     format!("fq:{position_in_query}:{group_signature}:{future_ref_hash}")
-}
-
-pub(crate) fn checkpoint_doc_id(source_id: &str) -> String {
-    format!("cp:src:{}", hash_str_128(source_id))
-}
-
-pub(crate) fn checkpoint_config_hash_doc_id() -> &'static str {
-    "cp:config_hash"
-}
-
-pub(crate) fn checkpoint_result_seq_doc_id() -> &'static str {
-    "cp:result_seq"
-}
-
-pub(crate) fn checkpoint_output_gen_doc_id() -> &'static str {
-    "cp:output_gen"
 }
 
 pub(crate) fn outbox_doc_id(sequence: u64) -> String {
@@ -201,7 +189,7 @@ mod tests {
         assert!(element_doc_id(&key).len() < 64);
         assert!(slot_in_doc_id(999, &key, &key).len() < 80);
         assert!(archive_doc_id(&key, u64::MAX).len() < 64);
-        assert!(checkpoint_doc_id(&huge).len() < 64);
+        assert!(accumulator_group_doc_id(&hash_str_128(&huge)).len() < 64);
     }
 
     #[test]

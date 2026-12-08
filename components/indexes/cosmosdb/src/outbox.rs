@@ -111,6 +111,31 @@ impl CosmosOutboxWriter {
     /// `retain_from`, skips the Cosmos DB query completely and inspects only the
     /// active session buffer.
     async fn expired_sequences_before(&self, retain_from: u64) -> Result<Vec<u64>, IndexError> {
+        if let Some(docs) = self
+            .session_state
+            .try_filter_complete_committed(|doc| match &doc.body {
+                DocBody::Outbox { sequence, .. } => {
+                    sequence.parse::<u64>().is_ok_and(|s| s < retain_from)
+                }
+                _ => false,
+            })
+            .await?
+        {
+            let projected = docs
+                .into_iter()
+                .filter_map(|doc| match doc.body {
+                    DocBody::Outbox { sequence, .. } => Some(OutboxSeqProjection {
+                        id: doc.id,
+                        sequence,
+                    }),
+                    _ => None,
+                })
+                .collect();
+            return self
+                .overlay_projected_sequences(projected, |seq| seq < retain_from)
+                .await;
+        }
+
         let skip_committed_query = self
             .session_state
             .outbox_floor()?
@@ -137,6 +162,24 @@ impl CosmosOutboxWriter {
     /// Query all committed outbox sequences using a lightweight ID/sequence projection
     /// (for count-based `trim_to_capacity`), then merge with buffered mutations.
     async fn all_effective_sequences(&self) -> Result<Vec<u64>, IndexError> {
+        if let Some(docs) = self
+            .session_state
+            .try_filter_complete_committed(|doc| matches!(doc.body, DocBody::Outbox { .. }))
+            .await?
+        {
+            let projected = docs
+                .into_iter()
+                .filter_map(|doc| match doc.body {
+                    DocBody::Outbox { sequence, .. } => Some(OutboxSeqProjection {
+                        id: doc.id,
+                        sequence,
+                    }),
+                    _ => None,
+                })
+                .collect();
+            return self.overlay_projected_sequences(projected, |_| true).await;
+        }
+
         let query = Query::from("SELECT c.id, c.sequence FROM c WHERE c.docType = @dt")
             .with_parameter("@dt", doc_type::OUTBOX)
             .map_err(IndexError::other)?;
@@ -213,16 +256,29 @@ impl OutboxWriter for CosmosOutboxWriter {
         _query_id: &str,
         after_sequence: u64,
     ) -> Result<Vec<(u64, Vec<u8>)>, IndexError> {
-        let after_key = u64_sort_key(after_sequence);
-        let query = Query::from(
-            "SELECT * FROM c WHERE c.docType = @dt AND c.seqKey > @after ORDER BY c.seqKey ASC",
-        )
-        .with_parameter("@dt", doc_type::OUTBOX)
-        .map_err(IndexError::other)?
-        .with_parameter("@after", &after_key)
-        .map_err(IndexError::other)?;
-
-        let docs: Vec<CosmosDoc> = self.session_state.query_committed(query).await?;
+        let docs: Vec<CosmosDoc> = match self
+            .session_state
+            .try_filter_complete_committed(|doc| match &doc.body {
+                DocBody::Outbox { sequence, .. } => {
+                    sequence.parse::<u64>().is_ok_and(|s| s > after_sequence)
+                }
+                _ => false,
+            })
+            .await?
+        {
+            Some(docs) => docs,
+            None => {
+                let after_key = u64_sort_key(after_sequence);
+                let query = Query::from(
+                    "SELECT * FROM c WHERE c.docType = @dt AND c.seqKey > @after ORDER BY c.seqKey ASC",
+                )
+                .with_parameter("@dt", doc_type::OUTBOX)
+                .map_err(IndexError::other)?
+                .with_parameter("@after", &after_key)
+                .map_err(IndexError::other)?;
+                self.session_state.query_committed(query).await?
+            }
+        };
         let mut entries = Vec::with_capacity(docs.len());
         for doc in docs {
             if let DocBody::Outbox { sequence, data, .. } = doc.body {
@@ -240,6 +296,21 @@ impl OutboxWriter for CosmosOutboxWriter {
     }
 
     async fn read_latest_sequence(&self, _query_id: &str) -> Result<Option<u64>, IndexError> {
+        if let Some(docs) = self
+            .session_state
+            .try_filter_complete_committed(|doc| matches!(doc.body, DocBody::Outbox { .. }))
+            .await?
+        {
+            let mut max_seq: Option<u64> = None;
+            for doc in docs {
+                if let DocBody::Outbox { sequence, .. } = doc.body {
+                    let seq = Self::parse_sequence(&sequence)?;
+                    max_seq = Some(max_seq.map_or(seq, |m| m.max(seq)));
+                }
+            }
+            return Ok(max_seq);
+        }
+
         let query = Query::from(
             "SELECT TOP 1 c.sequence FROM c WHERE c.docType = @dt ORDER BY c.seqKey DESC",
         )

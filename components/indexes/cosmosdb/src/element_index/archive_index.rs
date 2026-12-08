@@ -52,6 +52,40 @@ impl ElementArchiveIndex for CosmosElementIndex {
         })?;
 
         if !has_buffered_archive {
+            if let Some(docs) = self
+                .session_state
+                .try_filter_complete_committed(|doc| {
+                    matches!(
+                        &doc.body,
+                        DocBody::Archive {
+                            element_key,
+                            effective_from,
+                            ..
+                        } if element_key == &elem_key && *effective_from <= time
+                    )
+                })
+                .await?
+            {
+                let latest = docs
+                    .into_iter()
+                    .filter_map(|doc| match doc.body {
+                        DocBody::Archive {
+                            effective_from,
+                            data,
+                            ..
+                        } => Some((effective_from, data)),
+                        _ => None,
+                    })
+                    .max_by_key(|(ts, _)| *ts);
+                return match latest {
+                    None => Ok(None),
+                    Some((_, data)) => {
+                        let stored = Self::decode_element_b64(&data)?;
+                        Ok(Some(Arc::new(stored.into())))
+                    }
+                };
+            }
+
             let query = Query::from(
                 "SELECT TOP 1 * FROM c WHERE c.docType = @dt AND c.elementKey = @ek AND c.effectiveFromKey <= @ts ORDER BY c.effectiveFromKey DESC",
             )

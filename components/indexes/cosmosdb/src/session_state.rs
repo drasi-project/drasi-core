@@ -74,7 +74,7 @@ pub(crate) struct CommitOp(BatchOp);
 
 impl CommitOp {
     pub(crate) fn upsert(doc: CosmosDoc) -> Result<Self, IndexError> {
-        BatchOp::upsert(&doc)
+        BatchOp::upsert_with_id(doc.id.clone(), &doc)
             .map(Self)
             .map_err(|e| IndexError::other(SessionStateError(e)))
     }
@@ -244,16 +244,31 @@ impl SessionInner {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HydrationState {
+    /// Caching disabled (`capacity == 0`).
+    Disabled,
+    /// Caching enabled, partition has not yet been hydrated from Cosmos DB.
+    NotHydrated,
+    /// Entire partition fits within `capacity` and every committed doc is resident in memory.
+    Complete,
+    /// Partition exceeded `capacity` or had an eviction; serves LRU point hits and queries Cosmos DB.
+    Partial,
+}
+
 /// Bounded LRU cache of **committed** Cosmos DB documents for a single query partition.
 ///
 /// Rollback safety invariant:
 /// - Uncommitted session writes live strictly in [`WriteBuffer`] and NEVER touch this cache.
 /// - Entries are populated only from committed Cosmos DB reads or **after** a commit succeeds.
 /// - `rollback()` discards `WriteBuffer` without ever poisoning this cache.
-/// - Both positive (`Some(CosmosDoc)`) and negative (`None`, 404) hits are cached so new-key
-///   point reads and `exists_committed` probes avoid redundant Cosmos DB round-trips.
+/// - When `hydration == HydrationState::Complete`, every committed document in the partition
+///   is in `entries`, so misses are guaranteed 404s and single-partition queries run in memory
+///   with zero Cosmos DB round-trips. If an insertion ever exceeds `capacity`, LRU eviction
+///   flips `hydration` to `Partial` and seamlessly falls back to Cosmos DB queries.
 struct CommittedDocCache {
     capacity: usize,
+    hydration: HydrationState,
     tick: u64,
     entries: HashMap<String, (Option<CosmosDoc>, u64)>,
     order: BTreeMap<u64, String>,
@@ -265,6 +280,11 @@ impl CommittedDocCache {
     fn new(capacity: usize) -> Self {
         Self {
             capacity,
+            hydration: if capacity > 0 {
+                HydrationState::NotHydrated
+            } else {
+                HydrationState::Disabled
+            },
             tick: 0,
             entries: HashMap::new(),
             order: BTreeMap::new(),
@@ -276,30 +296,65 @@ impl CommittedDocCache {
         self.capacity > 0
     }
 
+    fn needs_hydration(&self) -> bool {
+        self.hydration == HydrationState::NotHydrated
+    }
+
     fn next_tick(&mut self) -> u64 {
         self.tick = self.tick.wrapping_add(1);
         self.tick
     }
 
+    fn finish_hydration(&mut self, docs: Vec<CosmosDoc>, complete: bool) {
+        if !self.is_enabled() {
+            return;
+        }
+        self.entries.clear();
+        self.order.clear();
+        for doc in docs.into_iter().take(self.capacity) {
+            let t = self.next_tick();
+            let id = doc.id.clone();
+            self.order.insert(t, id.clone());
+            self.entries.insert(id, (Some(doc), t));
+        }
+        self.hydration = if complete {
+            HydrationState::Complete
+        } else {
+            HydrationState::Partial
+        };
+    }
+
     /// Look up `id` in the committed cache.
-    /// Returns `None` on cache miss, `Some(None)` on cached 404, `Some(Some(doc))` on hit.
+    /// Returns `None` on cache miss, `Some(None)` on cached/guaranteed 404, `Some(Some(doc))` on hit.
     fn get(&mut self, id: &str) -> Option<Option<CosmosDoc>> {
         if !self.is_enabled() {
             return None;
         }
-        let old_tick = self.entries.get(id)?.1;
-        let new_tick = self.next_tick();
-        self.order.remove(&old_tick);
-        self.order.insert(new_tick, id.to_string());
-        let entry = self.entries.get_mut(id)?;
-        entry.1 = new_tick;
-        Some(entry.0.clone())
+        if let Some(old_tick) = self.entries.get(id).map(|e| e.1) {
+            let new_tick = self.next_tick();
+            self.order.remove(&old_tick);
+            self.order.insert(new_tick, id.to_string());
+            let entry = self.entries.get_mut(id)?;
+            entry.1 = new_tick;
+            return Some(entry.0.clone());
+        }
+        if self.hydration == HydrationState::Complete {
+            return Some(None);
+        }
+        None
     }
 
     fn put(&mut self, id: String, value: Option<CosmosDoc>) {
         if !self.is_enabled() {
             return;
         }
+        if self.hydration == HydrationState::Complete && value.is_none() {
+            if let Some((_, old_tick)) = self.entries.remove(&id) {
+                self.order.remove(&old_tick);
+            }
+            return;
+        }
+
         let new_tick = self.next_tick();
         if let Some((old_val, old_tick)) = self.entries.get_mut(&id) {
             let prev_tick = *old_tick;
@@ -316,16 +371,58 @@ impl CommittedDocCache {
                     self.entries.remove(&evicted_id);
                 }
             }
+            if self.hydration == HydrationState::Complete {
+                self.hydration = HydrationState::Partial;
+            }
         }
 
         self.order.insert(new_tick, id.clone());
         self.entries.insert(id, (value, new_tick));
     }
 
+    fn filter_complete(&self, predicate: impl Fn(&CosmosDoc) -> bool) -> Option<Vec<CosmosDoc>> {
+        if self.hydration != HydrationState::Complete {
+            return None;
+        }
+        let docs = self
+            .entries
+            .values()
+            .filter_map(|(doc_opt, _)| doc_opt.as_ref())
+            .filter(|doc| predicate(doc))
+            .cloned()
+            .collect();
+        Some(docs)
+    }
+
+    fn ids_matching_doc_types_if_complete(&self, doc_types: &[&str]) -> Option<Vec<String>> {
+        if self.hydration != HydrationState::Complete {
+            return None;
+        }
+        let ids = self
+            .entries
+            .values()
+            .filter_map(|(doc_opt, _)| doc_opt.as_ref())
+            .filter(|doc| doc_types.contains(&doc_body_type(&doc.body)))
+            .map(|doc| doc.id.clone())
+            .collect();
+        Some(ids)
+    }
+
+    fn remove_ids(&mut self, ids: &[String]) {
+        for id in ids {
+            if let Some((_, old_tick)) = self.entries.remove(id) {
+                self.order.remove(&old_tick);
+            }
+        }
+    }
+
     fn clear(&mut self) {
         self.entries.clear();
         self.order.clear();
         self.outbox_floor = None;
+        if self.is_enabled() {
+            self.hydration = HydrationState::Partial;
+        }
     }
 
     fn outbox_floor(&self) -> Option<u64> {
@@ -356,6 +453,28 @@ impl CommittedDocCache {
     }
 }
 
+fn doc_body_type(body: &DocBody) -> &'static str {
+    use crate::document::doc_type;
+    match body {
+        DocBody::Element { .. } => doc_type::ELEMENT,
+        DocBody::SlotIn { .. } => doc_type::SLOT_IN,
+        DocBody::SlotOut { .. } => doc_type::SLOT_OUT,
+        DocBody::PartialJoin { .. } => doc_type::PARTIAL_JOIN,
+        DocBody::Archive { .. } => doc_type::ARCHIVE,
+        DocBody::Accumulator { .. } => doc_type::ACCUMULATOR,
+        DocBody::AccumulatorGroup { .. } => doc_type::ACCUMULATOR_GROUP,
+        DocBody::Lss { .. } => doc_type::LSS,
+        DocBody::LssBucket { .. } => doc_type::LSS_BUCKET,
+        DocBody::ResultSeq { .. } => doc_type::RESULT_SEQ,
+        DocBody::Future { .. } => doc_type::FUTURE,
+        DocBody::Checkpoint { .. } => doc_type::CHECKPOINT,
+        DocBody::CheckpointMeta { .. } => doc_type::CHECKPOINT_META,
+        DocBody::QueryMeta { .. } => doc_type::QUERY_META,
+        DocBody::Outbox { .. } => doc_type::OUTBOX,
+        DocBody::LiveResult { .. } => doc_type::LIVE_RESULT,
+    }
+}
+
 /// Shared session state for Cosmos DB session-scoped transactions.
 ///
 /// Supports nested `begin()` / `commit()` calls via a depth counter so `drasi-lib`
@@ -365,6 +484,7 @@ pub struct CosmosSessionState {
     partition_key: PartitionKey,
     container: ContainerClient,
     allow_chunked_commits: bool,
+    hydrate_lock: tokio::sync::Mutex<()>,
     cache: Mutex<CommittedDocCache>,
     inner: Mutex<SessionInner>,
 }
@@ -376,6 +496,7 @@ impl CosmosSessionState {
             partition_key: PartitionKey::from(query_id.to_string()),
             container,
             allow_chunked_commits: false,
+            hydrate_lock: tokio::sync::Mutex::new(()),
             cache: Mutex::new(CommittedDocCache::new(0)),
             inner: Mutex::new(SessionInner {
                 buffer: None,
@@ -472,6 +593,9 @@ impl CosmosSessionState {
         for (id, op) in raw_ops {
             match op {
                 BufferedOp::Upsert(doc) => {
+                    if self.is_identical_committed(&id, &doc)? {
+                        continue;
+                    }
                     commit_ops.push(CommitOp::upsert(doc.clone())?);
                     cache_updates.push((id, Some(doc)));
                 }
@@ -559,6 +683,48 @@ impl CosmosSessionState {
 
     // --- Committed-document cache helpers ---
 
+    /// Lazily hydrate the query's partition into [`CommittedDocCache`] once when caching is enabled.
+    /// If the partition holds `<= capacity` documents (including 0 on fresh queries), marks the cache
+    /// `Complete` so all subsequent point reads, 404 probes, and single-partition queries run in memory
+    /// with zero Cosmos DB round-trips until an eviction occurs.
+    pub(crate) async fn ensure_hydrated(&self) -> Result<(), IndexError> {
+        let capacity = {
+            let cache = self
+                .cache
+                .lock()
+                .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+            if !cache.needs_hydration() {
+                return Ok(());
+            }
+            cache.capacity
+        };
+
+        let _hydrate_guard = self.hydrate_lock.lock().await;
+        {
+            let cache = self
+                .cache
+                .lock()
+                .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+            if !cache.needs_hydration() {
+                return Ok(());
+            }
+        }
+
+        let limit = capacity.saturating_add(1);
+        let query = Query::from(format!("SELECT TOP {limit} * FROM c"));
+        let docs: Vec<CosmosDoc> = self.query_committed(query).await?;
+        let complete = docs.len() <= capacity;
+
+        let mut cache = self
+            .cache
+            .lock()
+            .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+        if cache.needs_hydration() {
+            cache.finish_hydration(docs, complete);
+        }
+        Ok(())
+    }
+
     pub(crate) fn clear_cache(&self) -> Result<(), IndexError> {
         let mut cache = self
             .cache
@@ -612,10 +778,41 @@ impl CosmosSessionState {
         Ok(())
     }
 
+    /// Returns true if `CommittedDocCache` already holds an identical committed document
+    /// for `id`, allowing `commit()` to skip redundant Cosmos DB upserts.
+    fn is_identical_committed(&self, id: &str, doc: &CosmosDoc) -> Result<bool, IndexError> {
+        let cache = self
+            .cache
+            .lock()
+            .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+        if !cache.is_enabled() {
+            return Ok(false);
+        }
+        Ok(matches!(
+            cache.entries.get(id),
+            Some((Some(existing), _)) if existing == doc
+        ))
+    }
+
+    /// Filter committed documents directly from memory when the partition is completely hydrated.
+    /// Returns `Ok(None)` if the cache is disabled or only partially hydrated.
+    pub(crate) async fn try_filter_complete_committed(
+        &self,
+        predicate: impl Fn(&CosmosDoc) -> bool,
+    ) -> Result<Option<Vec<CosmosDoc>>, IndexError> {
+        self.ensure_hydrated().await?;
+        let cache = self
+            .cache
+            .lock()
+            .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+        Ok(cache.filter_complete(predicate))
+    }
+
     // --- Cosmos DB single-partition data helpers ---
 
     /// Point-read a committed document (checking the committed LRU cache first), returning `Ok(None)` on 404.
     pub(crate) async fn read_committed(&self, id: &str) -> Result<Option<CosmosDoc>, IndexError> {
+        self.ensure_hydrated().await?;
         {
             let mut cache = self
                 .cache
@@ -684,23 +881,31 @@ impl CosmosSessionState {
             .map_err(|e| IndexError::other(SessionStateError(e)))
     }
 
-    /// Query committed documents and merge with the required active session buffer.
+    /// Query committed documents, serving from memory when the partition is completely hydrated,
+    /// and merge with the required active session buffer.
     pub(crate) async fn query_docs_with_buffer(
         &self,
         query: Query,
         predicate: impl Fn(&CosmosDoc) -> bool,
     ) -> Result<Vec<CosmosDoc>, IndexError> {
-        let committed = self.query_committed::<CosmosDoc>(query).await?;
+        let committed = match self.try_filter_complete_committed(&predicate).await? {
+            Some(docs) => docs,
+            None => self.query_committed::<CosmosDoc>(query).await?,
+        };
         self.with_active_buffer_ref_required(|buf| buf.overlay_docs(committed, predicate))
     }
 
-    /// Query committed documents and merge with the session buffer if one is active.
+    /// Query committed documents, serving from memory when completely hydrated,
+    /// and merge with the session buffer if one is active.
     pub(crate) async fn query_docs_maybe_buffered(
         &self,
         query: Query,
         predicate: impl Fn(&CosmosDoc) -> bool,
     ) -> Result<Vec<CosmosDoc>, IndexError> {
-        let committed = self.query_committed::<CosmosDoc>(query).await?;
+        let committed = match self.try_filter_complete_committed(&predicate).await? {
+            Some(docs) => docs,
+            None => self.query_committed::<CosmosDoc>(query).await?,
+        };
         let guard = self.lock()?;
         match guard.as_ref() {
             Some(buf) => Ok(buf.overlay_docs(committed, predicate)),
@@ -710,6 +915,7 @@ impl CosmosSessionState {
 
     /// Standalone upsert of a single document outside a session.
     pub(crate) async fn upsert_committed(&self, doc: &CosmosDoc) -> Result<(), IndexError> {
+        self.ensure_hydrated().await?;
         self.container
             .upsert_item(self.partition_key.clone(), &doc.id, doc, None)
             .await
@@ -720,6 +926,7 @@ impl CosmosSessionState {
 
     /// Standalone delete of a single document outside a session (ignores 404).
     pub(crate) async fn delete_committed_ignore_missing(&self, id: &str) -> Result<(), IndexError> {
+        self.ensure_hydrated().await?;
         delete_item_ignore_missing(&self.container, &self.partition_key, id)
             .await
             .map(|_| ())
@@ -731,6 +938,36 @@ impl CosmosSessionState {
     /// Delete all documents in this query's partition whose `docType` is in `doc_types`.
     pub(crate) async fn clear_doc_types(&self, doc_types: &[&str]) -> Result<(), IndexError> {
         if doc_types.is_empty() {
+            return Ok(());
+        }
+
+        self.ensure_hydrated().await?;
+
+        let complete_ids = {
+            let cache = self
+                .cache
+                .lock()
+                .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+            cache.ids_matching_doc_types_if_complete(doc_types)
+        };
+
+        if let Some(ids) = complete_ids {
+            if ids.is_empty() {
+                return Ok(());
+            }
+            let ops: Vec<CommitOp> = ids.iter().map(|id| CommitOp::delete(id.clone())).collect();
+            if let Err(err) = self.execute_commit_ops_lenient_deletes(ops).await {
+                let _ = self.clear_cache();
+                return Err(err);
+            }
+            let mut cache = self
+                .cache
+                .lock()
+                .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+            cache.remove_ids(&ids);
+            if doc_types.contains(&crate::document::doc_type::OUTBOX) {
+                cache.outbox_floor = None;
+            }
             return Ok(());
         }
 

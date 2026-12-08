@@ -14,26 +14,74 @@
 
 //! Cosmos DB implementation of [`CheckpointStore`].
 //!
-//! All checkpoint documents share partition `pk = query_id`:
-//! - `cp:src:{hash128(source_id)}` (`docType = "checkpoint"`) — per-source sequence & opaque position
-//! - `cp:config_hash`              (`docType = "checkpoint_meta"`) — query config hash
-//! - `cp:result_seq`               (`docType = "checkpoint_meta"`) — last persisted result sequence
-//! - `cp:output_gen`               (`docType = "checkpoint_meta"`) — query output generation
+//! All per-query checkpoints and metadata (`checkpoints`, `config_hash`,
+//! `checkpoint_result_seq`, `output_gen`, plus `result_seq`/`source_change_id`
+//! shared with [`CosmosResultIndex`]) are consolidated into a single document
+//! (`id = "meta:query"`, `docType = "query_meta"`) in the query partition.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use azure_data_cosmos::Query;
 use bytes::Bytes;
 use drasi_core::interface::{CheckpointStore, IndexError, SourceCheckpoint};
 
-use crate::document::{decode_b64, doc_type, encode_b64, CosmosDoc, DocBody};
-use crate::keys::{
-    checkpoint_config_hash_doc_id, checkpoint_doc_id, checkpoint_output_gen_doc_id,
-    checkpoint_result_seq_doc_id,
-};
+use crate::document::{decode_b64, encode_b64, CosmosDoc, DocBody, StoredCheckpointEntry};
+use crate::keys::query_meta_doc_id;
 use crate::session_state::CosmosSessionState;
+
+#[derive(Default)]
+pub(crate) struct QueryMetaFields {
+    pub checkpoints: BTreeMap<String, StoredCheckpointEntry>,
+    pub config_hash: Option<String>,
+    pub checkpoint_result_seq: Option<String>,
+    pub output_gen: Option<String>,
+    pub result_seq: Option<String>,
+    pub source_change_id: Option<String>,
+}
+
+impl QueryMetaFields {
+    pub(crate) fn from_doc(doc: Option<CosmosDoc>) -> Result<Self, IndexError> {
+        match doc {
+            None => Ok(Self::default()),
+            Some(CosmosDoc {
+                body:
+                    DocBody::QueryMeta {
+                        checkpoints,
+                        config_hash,
+                        checkpoint_result_seq,
+                        output_gen,
+                        result_seq,
+                        source_change_id,
+                    },
+                ..
+            }) => Ok(Self {
+                checkpoints,
+                config_hash,
+                checkpoint_result_seq,
+                output_gen,
+                result_seq,
+                source_change_id,
+            }),
+            Some(_) => Err(IndexError::CorruptedData),
+        }
+    }
+
+    pub(crate) fn into_doc(self, pk: &str) -> CosmosDoc {
+        CosmosDoc::new(
+            query_meta_doc_id(),
+            pk,
+            DocBody::QueryMeta {
+                checkpoints: self.checkpoints,
+                config_hash: self.config_hash,
+                checkpoint_result_seq: self.checkpoint_result_seq,
+                output_gen: self.output_gen,
+                result_seq: self.result_seq,
+                source_change_id: self.source_change_id,
+            },
+        )
+    }
+}
 
 pub struct CosmosCheckpointStore {
     query_id: Arc<str>,
@@ -48,45 +96,53 @@ impl CosmosCheckpointStore {
         }
     }
 
-    async fn read_meta_u64(&self, doc_id: &str) -> Result<Option<u64>, IndexError> {
-        let Some(doc) = self.session_state.read_maybe_buffered(doc_id).await? else {
-            return Ok(None);
-        };
-        match doc.body {
-            DocBody::CheckpointMeta { value } => {
-                let parsed = value.parse::<u64>().map_err(IndexError::other)?;
-                Ok(Some(parsed))
-            }
-            _ => Err(IndexError::CorruptedData),
-        }
+    async fn read_meta(&self) -> Result<QueryMetaFields, IndexError> {
+        let doc = self
+            .session_state
+            .read_maybe_buffered(query_meta_doc_id())
+            .await?;
+        QueryMetaFields::from_doc(doc)
     }
 
-    async fn write_meta_u64(&self, doc_id: &str, value: u64) -> Result<(), IndexError> {
-        let doc = CosmosDoc::new(
-            doc_id,
-            self.query_id.as_ref(),
-            DocBody::CheckpointMeta {
-                value: value.to_string(),
-            },
-        );
+    async fn mutate_meta_committed(
+        &self,
+        f: impl FnOnce(&mut QueryMetaFields),
+    ) -> Result<(), IndexError> {
+        let mut meta = self.read_meta().await?;
+        f(&mut meta);
+        let doc = meta.into_doc(self.query_id.as_ref());
         self.session_state.upsert_committed(&doc).await
     }
 
-    fn decode_checkpoint(doc: CosmosDoc) -> Result<(String, SourceCheckpoint), IndexError> {
-        match doc.body {
-            DocBody::Checkpoint {
-                source_id,
-                sequence,
-                source_position,
-            } => {
-                let seq = sequence.parse::<u64>().map_err(IndexError::other)?;
-                let pos = match source_position {
-                    Some(b64) => Some(Bytes::from(decode_b64(&b64)?)),
-                    None => None,
-                };
-                Ok((source_id, SourceCheckpoint::new(seq, pos)))
-            }
-            _ => Err(IndexError::CorruptedData),
+    async fn mutate_meta_staged(
+        &self,
+        f: impl FnOnce(&mut QueryMetaFields),
+    ) -> Result<(), IndexError> {
+        let doc = self
+            .session_state
+            .read_with_buffer(query_meta_doc_id())
+            .await?;
+        let mut meta = QueryMetaFields::from_doc(doc)?;
+        f(&mut meta);
+        let updated = meta.into_doc(self.query_id.as_ref());
+        self.session_state.with_active_buffer_required(|buf| {
+            buf.upsert(updated);
+        })
+    }
+
+    fn decode_entry(entry: &StoredCheckpointEntry) -> Result<SourceCheckpoint, IndexError> {
+        let seq = entry.sequence.parse::<u64>().map_err(IndexError::other)?;
+        let pos = match &entry.source_position {
+            Some(b64) => Some(Bytes::from(decode_b64(b64)?)),
+            None => None,
+        };
+        Ok(SourceCheckpoint::new(seq, pos))
+    }
+
+    fn parse_opt_u64(val: &Option<String>) -> Result<Option<u64>, IndexError> {
+        match val {
+            Some(s) => Ok(Some(s.parse::<u64>().map_err(IndexError::other)?)),
+            None => Ok(None),
         }
     }
 }
@@ -103,71 +159,55 @@ impl CheckpointStore for CosmosCheckpointStore {
         sequence: u64,
         source_position: Option<&Bytes>,
     ) -> Result<(), IndexError> {
-        let doc = CosmosDoc::new(
-            checkpoint_doc_id(source_id),
-            self.query_id.as_ref(),
-            DocBody::Checkpoint {
-                source_id: source_id.to_string(),
-                sequence: sequence.to_string(),
-                source_position: source_position.map(|b| encode_b64(b.as_ref())),
-            },
-        );
-
-        self.session_state.with_active_buffer_required(|buf| {
-            buf.upsert(doc);
-        })?;
-        Ok(())
+        let entry = StoredCheckpointEntry {
+            sequence: sequence.to_string(),
+            source_position: source_position.map(|b| encode_b64(b.as_ref())),
+        };
+        let src = source_id.to_string();
+        self.mutate_meta_staged(|meta| {
+            meta.checkpoints.insert(src, entry);
+        })
+        .await
     }
 
     async fn read_checkpoint(
         &self,
         source_id: &str,
     ) -> Result<Option<SourceCheckpoint>, IndexError> {
-        let doc_id = checkpoint_doc_id(source_id);
-        match self.session_state.read_maybe_buffered(&doc_id).await? {
-            Some(doc) => {
-                let (_, cp) = Self::decode_checkpoint(doc)?;
-                Ok(Some(cp))
-            }
+        let meta = self.read_meta().await?;
+        match meta.checkpoints.get(source_id) {
+            Some(entry) => Ok(Some(Self::decode_entry(entry)?)),
             None => Ok(None),
         }
     }
 
     async fn read_all_checkpoints(&self) -> Result<HashMap<String, SourceCheckpoint>, IndexError> {
-        let query = Query::from("SELECT * FROM c WHERE c.docType = @dt")
-            .with_parameter("@dt", doc_type::CHECKPOINT)
-            .map_err(IndexError::other)?;
-
-        let docs = self
-            .session_state
-            .query_docs_maybe_buffered(query, |doc| matches!(doc.body, DocBody::Checkpoint { .. }))
-            .await?;
-
-        let mut map = HashMap::with_capacity(docs.len());
-        for doc in docs {
-            let (source_id, cp) = Self::decode_checkpoint(doc)?;
-            map.insert(source_id, cp);
+        let meta = self.read_meta().await?;
+        let mut map = HashMap::with_capacity(meta.checkpoints.len());
+        for (source_id, entry) in &meta.checkpoints {
+            map.insert(source_id.clone(), Self::decode_entry(entry)?);
         }
         Ok(map)
     }
 
     async fn clear_checkpoints(&self) -> Result<(), IndexError> {
-        self.session_state
-            .clear_doc_types(&[doc_type::CHECKPOINT])
-            .await?;
-        self.session_state
-            .delete_committed_ignore_missing(checkpoint_config_hash_doc_id())
-            .await?;
-        Ok(())
+        self.mutate_meta_committed(|meta| {
+            meta.checkpoints.clear();
+            meta.config_hash = None;
+        })
+        .await
     }
 
     async fn write_config_hash(&self, hash: u64) -> Result<(), IndexError> {
-        self.write_meta_u64(checkpoint_config_hash_doc_id(), hash)
-            .await
+        self.mutate_meta_committed(|meta| {
+            meta.config_hash = Some(hash.to_string());
+        })
+        .await
     }
 
     async fn read_config_hash(&self) -> Result<Option<u64>, IndexError> {
-        self.read_meta_u64(checkpoint_config_hash_doc_id()).await
+        let meta = self.read_meta().await?;
+        Self::parse_opt_u64(&meta.config_hash)
     }
 
     async fn stage_result_sequence(
@@ -175,17 +215,10 @@ impl CheckpointStore for CosmosCheckpointStore {
         _query_id: &str,
         sequence: u64,
     ) -> Result<(), IndexError> {
-        let doc = CosmosDoc::new(
-            checkpoint_result_seq_doc_id(),
-            self.query_id.as_ref(),
-            DocBody::CheckpointMeta {
-                value: sequence.to_string(),
-            },
-        );
-        self.session_state.with_active_buffer_required(|buf| {
-            buf.upsert(doc);
-        })?;
-        Ok(())
+        self.mutate_meta_staged(|meta| {
+            meta.checkpoint_result_seq = Some(sequence.to_string());
+        })
+        .await
     }
 
     async fn write_result_sequence(
@@ -193,12 +226,15 @@ impl CheckpointStore for CosmosCheckpointStore {
         _query_id: &str,
         sequence: u64,
     ) -> Result<(), IndexError> {
-        self.write_meta_u64(checkpoint_result_seq_doc_id(), sequence)
-            .await
+        self.mutate_meta_committed(|meta| {
+            meta.checkpoint_result_seq = Some(sequence.to_string());
+        })
+        .await
     }
 
     async fn read_result_sequence(&self, _query_id: &str) -> Result<Option<u64>, IndexError> {
-        self.read_meta_u64(checkpoint_result_seq_doc_id()).await
+        let meta = self.read_meta().await?;
+        Self::parse_opt_u64(&meta.checkpoint_result_seq)
     }
 
     async fn write_output_generation(
@@ -206,11 +242,14 @@ impl CheckpointStore for CosmosCheckpointStore {
         _query_id: &str,
         generation: u64,
     ) -> Result<(), IndexError> {
-        self.write_meta_u64(checkpoint_output_gen_doc_id(), generation)
-            .await
+        self.mutate_meta_committed(|meta| {
+            meta.output_gen = Some(generation.to_string());
+        })
+        .await
     }
 
     async fn read_output_generation(&self, _query_id: &str) -> Result<Option<u64>, IndexError> {
-        self.read_meta_u64(checkpoint_output_gen_doc_id()).await
+        let meta = self.read_meta().await?;
+        Self::parse_opt_u64(&meta.output_gen)
     }
 }

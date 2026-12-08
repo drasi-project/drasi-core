@@ -16,11 +16,13 @@
 //!
 //! Each registered source maps to one logical partition (`/pk = {prefix}{source_id}`):
 //! - `wal:meta` (`docType = "wal_meta"`) — monotonic sequence counter
-//! - `ev:{seq:020}` (`docType = "wal_event"`) — versioned serialized `SourceChange`
+//! - `wb:{first_seq:020}` (`docType = "wal_batch"`) — packed batch of one or more
+//!   versioned serialized `SourceChange` entries ordered by `lastSeqKey`
 //!
-//! A per-source async `Mutex` serializes appends/evictions/prunes so capacity
-//! enforcement, oldest-entry eviction, event insertion, and counter update commit
-//! atomically in a single `TransactionalBatch`.
+//! Concurrent `append()` calls coalesce via leader-follower group commit into a
+//! single packed `WalBatchDoc` + `wal:meta` `TransactionalBatch`, reducing Cosmos DB
+//! item writes and RU cost by an order of magnitude under concurrency while
+//! preserving strict synchronous durability before `append()` returns.
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
@@ -36,19 +38,29 @@ use azure_data_cosmos::models::{
 use azure_data_cosmos::{PartitionKey, Query};
 use drasi_core::models::SourceChange;
 use drasi_cosmosdb_common::{
-    decode_b64, encode_b64, execute_batch_ops, execute_batch_ops_lenient_deletes, query_partition,
-    read_item_opt, u64_sort_key, BatchOp, CosmosConnectionConfig, CosmosContainerHandle, IdOnly,
-    MAX_BATCH_OPS,
+    decode_b64, encode_b64, execute_batch_ops, execute_parallel_batch_ops_lenient_deletes,
+    query_partition, read_item_opt, u64_sort_key, BatchOp, CosmosConnectionConfig,
+    CosmosContainerHandle, IdOnly, MAX_BATCH_OPS,
 };
 use drasi_lib::{CapacityPolicy, WalError, WalProvider, WriteAheadLogConfig};
 use serde::{Deserialize, Serialize};
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::{oneshot, Mutex, RwLock};
 
 use crate::dto::{SourceChangeDto, WalRecord, WAL_FORMAT_VERSION};
 
-const DOC_TYPE_WAL_EVENT: &str = "wal_event";
+const DOC_TYPE_WAL_BATCH: &str = "wal_batch";
 const DOC_TYPE_WAL_META: &str = "wal_meta";
 const META_DOC_ID: &str = "wal:meta";
+
+/// Maximum serialized byte size of a single packed `WalBatchDoc` (leaving ample
+/// headroom under Cosmos DB's 2 MB item ceiling).
+const MAX_WAL_BATCH_DOC_BYTES: usize = 900_000;
+
+/// Maximum number of events packed into a single group-commit `WalBatchDoc`.
+const MAX_WAL_BATCH_DOC_EVENTS: usize = 256;
+
+/// Number of oldest `WalBatchDoc`s cached in memory for zero-read rollover evictions.
+const OLDEST_BATCH_CACHE_LIMIT: usize = 32;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct WalMetaDoc {
@@ -61,33 +73,59 @@ struct WalMetaDoc {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct WalEventDoc {
+struct WalBatchEntry {
+    /// Decimal string encoding of sequence `u64` to avoid IEEE-754 f64 rounding in JSON.
+    seq: String,
+    data: String,
+}
+
+impl WalBatchEntry {
+    fn parsed_seq(&self) -> Result<u64, WalError> {
+        self.seq
+            .parse::<u64>()
+            .map_err(|e| WalError::SerializationError(format!("invalid WAL sequence: {e}")))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct WalBatchDoc {
     id: String,
     pk: String,
     #[serde(rename = "docType")]
     doc_type: String,
-    sequence: String,
-    #[serde(rename = "seqKey")]
-    seq_key: String,
+    #[serde(rename = "firstSeqKey")]
+    first_seq_key: String,
+    #[serde(rename = "lastSeqKey")]
+    last_seq_key: String,
     version: u32,
-    data: String,
+    entries: Vec<WalBatchEntry>,
 }
 
-#[derive(Debug, Deserialize)]
-struct SeqOnly {
-    sequence: String,
+impl WalBatchDoc {
+    fn first_seq(&self) -> Result<u64, WalError> {
+        self.first_seq_key
+            .parse::<u64>()
+            .map_err(|e| WalError::SerializationError(format!("invalid WAL firstSeqKey: {e}")))
+    }
+
+    fn last_seq(&self) -> Result<u64, WalError> {
+        self.last_seq_key
+            .parse::<u64>()
+            .map_err(|e| WalError::SerializationError(format!("invalid WAL lastSeqKey: {e}")))
+    }
 }
 
-fn event_doc_id(sequence: u64) -> String {
-    format!("ev:{}", u64_sort_key(sequence))
+fn batch_doc_id(first_seq: u64) -> String {
+    format!("wb:{}", u64_sort_key(first_seq))
 }
 
 /// Recommended Cosmos DB indexing policy for WAL containers:
-/// excludes `/data/?` and indexes `(docType, seqKey ASC/DESC)` for ordered scans.
+/// excludes `/entries/?` payload arrays and indexes `(docType, lastSeqKey ASC/DESC)`.
 pub fn default_indexing_policy() -> IndexingPolicy {
     let mut policy = IndexingPolicy::default()
         .with_indexing_mode(IndexingMode::Consistent)
         .with_included_path("/*")
+        .with_excluded_path("/entries/?")
         .with_excluded_path("/data/?")
         .with_excluded_path("/\"_etag\"/?");
     policy.automatic = true;
@@ -99,7 +137,7 @@ pub fn default_indexing_policy() -> IndexingPolicy {
                 CompositeIndexOrder::Ascending,
             ))
             .with_property(CompositeIndexProperty::new(
-                "/seqKey",
+                "/lastSeqKey",
                 CompositeIndexOrder::Ascending,
             )),
     );
@@ -110,7 +148,7 @@ pub fn default_indexing_policy() -> IndexingPolicy {
                 CompositeIndexOrder::Ascending,
             ))
             .with_property(CompositeIndexProperty::new(
-                "/seqKey",
+                "/lastSeqKey",
                 CompositeIndexOrder::Descending,
             )),
     );
@@ -118,63 +156,45 @@ pub fn default_indexing_policy() -> IndexingPolicy {
     policy
 }
 
-const OLDEST_WINDOW_CAPACITY: usize = 64;
-
 /// In-memory per-source write state guarded by `SourceWalState::write_state`.
 ///
-/// Tracks `event_count` and a small ascending prefix of the oldest retained
-/// sequence numbers (`oldest_window`) so steady-state `append()` and
-/// `OverwriteOldest` rollover avoid per-event `COUNT(1)` and `TOP 1` round-trips.
+/// Tracks `event_count` and an ascending prefix of the oldest retained
+/// [`WalBatchDoc`]s so steady-state `append()`, `OverwriteOldest` rollover,
+/// and `oldest_sequence()` avoid per-event Cosmos DB read queries.
 struct WalWriteState {
     event_count: u64,
-    oldest_window: VecDeque<u64>,
-    /// True when `oldest_window` holds all retained sequences in the WAL.
-    window_complete: bool,
+    oldest_batches: VecDeque<WalBatchDoc>,
+    /// True when `oldest_batches` holds ALL retained batches in Cosmos DB.
+    batches_complete: bool,
 }
 
 impl WalWriteState {
-    fn new(event_count: u64) -> Self {
+    fn new(event_count: u64, batches: Vec<WalBatchDoc>, complete: bool) -> Self {
         Self {
             event_count,
-            oldest_window: VecDeque::new(),
-            window_complete: event_count == 0,
+            oldest_batches: batches.into_iter().collect(),
+            batches_complete: complete,
         }
     }
 
-    fn record_append(&mut self, evicted: usize, next_seq: u64) {
-        let actual_pop = evicted.min(self.oldest_window.len());
-        for _ in 0..actual_pop {
-            self.oldest_window.pop_front();
-        }
-        self.event_count = self.event_count.saturating_sub(evicted as u64) + 1;
-        if self.window_complete && self.oldest_window.len() < OLDEST_WINDOW_CAPACITY {
-            self.oldest_window.push_back(next_seq);
+    fn oldest_seq(&self) -> Option<u64> {
+        self.oldest_batches.front().and_then(|b| b.first_seq().ok())
+    }
+
+    fn push_new_batch(&mut self, doc: WalBatchDoc, added_events: u64) {
+        self.event_count += added_events;
+        if self.batches_complete && self.oldest_batches.len() < OLDEST_BATCH_CACHE_LIMIT {
+            self.oldest_batches.push_back(doc);
         } else {
-            self.window_complete = false;
+            self.batches_complete = false;
         }
     }
+}
 
-    fn record_prune(&mut self, up_to_seq: u64, pruned: u64) {
-        self.event_count = self.event_count.saturating_sub(pruned);
-        while self
-            .oldest_window
-            .front()
-            .is_some_and(|&seq| seq <= up_to_seq)
-        {
-            self.oldest_window.pop_front();
-        }
-        if self.event_count == 0 {
-            self.oldest_window.clear();
-            self.window_complete = true;
-        } else if self.oldest_window.is_empty() {
-            self.window_complete = false;
-        }
-    }
-
-    fn set_refilled_window(&mut self, seqs: Vec<u64>) {
-        self.oldest_window = seqs.into_iter().collect();
-        self.window_complete = (self.oldest_window.len() as u64) >= self.event_count;
-    }
+struct PendingAppend {
+    data_b64: String,
+    approx_bytes: usize,
+    reply: oneshot::Sender<Result<u64, WalError>>,
 }
 
 struct SourceWalState {
@@ -182,6 +202,7 @@ struct SourceWalState {
     pk_str: String,
     pk: PartitionKey,
     counter: AtomicU64,
+    pending_queue: std::sync::Mutex<VecDeque<PendingAppend>>,
     write_state: Mutex<WalWriteState>,
 }
 
@@ -330,83 +351,335 @@ impl CosmosDbWalProvider {
             .ok_or_else(|| WalError::SourceNotRegistered(source_id.to_string()))
     }
 
-    async fn count_events(container: &ContainerClient, pk: &PartitionKey) -> Result<u64, WalError> {
-        let query = Query::from("SELECT VALUE COUNT(1) FROM c WHERE c.docType = @dt")
-            .with_parameter("@dt", DOC_TYPE_WAL_EVENT)
-            .map_err(|e| WalError::StorageError(e.to_string()))?;
-        let counts: Vec<u64> = query_partition(container, pk, query)
-            .await
-            .map_err(WalError::StorageError)?;
-        Ok(counts.first().copied().unwrap_or(0))
-    }
-
-    async fn query_oldest_sequences(
+    async fn query_oldest_batches(
         container: &ContainerClient,
         pk: &PartitionKey,
         limit: usize,
-    ) -> Result<Vec<u64>, WalError> {
+    ) -> Result<Vec<WalBatchDoc>, WalError> {
         let query = Query::from(format!(
-            "SELECT TOP {limit} c.sequence FROM c WHERE c.docType = @dt ORDER BY c.seqKey ASC"
+            "SELECT TOP {limit} * FROM c WHERE c.docType = @dt ORDER BY c.lastSeqKey ASC"
         ))
-        .with_parameter("@dt", DOC_TYPE_WAL_EVENT)
+        .with_parameter("@dt", DOC_TYPE_WAL_BATCH)
         .map_err(|e| WalError::StorageError(e.to_string()))?;
-        let rows: Vec<SeqOnly> = query_partition(container, pk, query)
+        query_partition(container, pk, query)
+            .await
+            .map_err(WalError::StorageError)
+    }
+
+    async fn query_all_batches(
+        container: &ContainerClient,
+        pk: &PartitionKey,
+    ) -> Result<Vec<WalBatchDoc>, WalError> {
+        let query = Query::from("SELECT * FROM c WHERE c.docType = @dt ORDER BY c.lastSeqKey ASC")
+            .with_parameter("@dt", DOC_TYPE_WAL_BATCH)
+            .map_err(|e| WalError::StorageError(e.to_string()))?;
+        query_partition(container, pk, query)
+            .await
+            .map_err(WalError::StorageError)
+    }
+
+    async fn recover_state(
+        container: &ContainerClient,
+        pk: &PartitionKey,
+    ) -> Result<(u64, WalWriteState), WalError> {
+        let meta = read_item_opt::<WalMetaDoc>(container, pk, META_DOC_ID)
             .await
             .map_err(WalError::StorageError)?;
-        let mut seqs = Vec::with_capacity(rows.len());
-        for row in rows {
-            let seq = row
-                .sequence
-                .parse::<u64>()
-                .map_err(|e| WalError::SerializationError(format!("invalid WAL sequence: {e}")))?;
-            seqs.push(seq);
-        }
-        Ok(seqs)
+
+        let all_batches = Self::query_all_batches(container, pk).await?;
+        let total_events: u64 = all_batches.iter().map(|b| b.entries.len() as u64).sum();
+        let max_event_seq = match all_batches.last() {
+            Some(last) => last.last_seq()?,
+            None => 0,
+        };
+
+        let counter = match meta {
+            Some(m) => {
+                let c = m.counter.parse::<u64>().map_err(|e| {
+                    WalError::SerializationError(format!("invalid WAL counter: {e}"))
+                })?;
+                c.max(max_event_seq)
+            }
+            None => max_event_seq,
+        };
+
+        let complete = all_batches.len() <= OLDEST_BATCH_CACHE_LIMIT;
+        let cached: Vec<WalBatchDoc> = all_batches
+            .into_iter()
+            .take(OLDEST_BATCH_CACHE_LIMIT)
+            .collect();
+
+        Ok((counter, WalWriteState::new(total_events, cached, complete)))
     }
 
     /// Re-synchronize in-memory WAL tracking from Cosmos DB after a write error
-    /// so `event_count` and `oldest_window` never drift from persisted state.
+    /// so `event_count` and `oldest_batches` never drift from persisted state.
     async fn resync_write_state(
         container: &ContainerClient,
         pk: &PartitionKey,
         ws: &mut WalWriteState,
     ) {
-        if let Ok(count) = Self::count_events(container, pk).await {
-            ws.event_count = count;
+        if let Ok((_, recovered)) = Self::recover_state(container, pk).await {
+            *ws = recovered;
         }
-        ws.oldest_window.clear();
-        ws.window_complete = ws.event_count == 0;
     }
 
-    async fn recover_counter(
+    /// Drain pending appends and commit them atomically as ONE packed `WalBatchDoc`
+    /// + `wal:meta` (plus any oldest-batch evictions/trim).
+    async fn flush_group_commit_batch(
+        source_id: &str,
+        state: &SourceWalState,
         container: &ContainerClient,
-        pk: &PartitionKey,
-    ) -> Result<u64, WalError> {
-        if let Some(meta) = read_item_opt::<WalMetaDoc>(container, pk, META_DOC_ID)
-            .await
-            .map_err(WalError::StorageError)?
+        ws: &mut WalWriteState,
+    ) {
+        let max_events = state.config.max_events;
+        let current_count = ws.event_count;
+
+        let (max_items, reject_excess) = match state.config.capacity_policy {
+            CapacityPolicy::RejectIncoming => {
+                let remaining = max_events.saturating_sub(current_count) as usize;
+                (remaining.min(MAX_WAL_BATCH_DOC_EVENTS), true)
+            }
+            CapacityPolicy::OverwriteOldest => (
+                (max_events as usize).clamp(1, MAX_WAL_BATCH_DOC_EVENTS),
+                false,
+            ),
+        };
+
+        let mut batch_items: Vec<PendingAppend> = Vec::new();
+        let mut rejected_items: Vec<PendingAppend> = Vec::new();
         {
-            return meta
-                .counter
-                .parse::<u64>()
-                .map_err(|e| WalError::SerializationError(format!("invalid WAL counter: {e}")));
+            let Ok(mut q) = state.pending_queue.lock() else {
+                return;
+            };
+            if reject_excess && max_items == 0 {
+                while let Some(item) = q.pop_front() {
+                    rejected_items.push(item);
+                }
+            } else {
+                let mut total_bytes: usize = 512;
+                while batch_items.len() < max_items {
+                    let Some(front) = q.front() else {
+                        break;
+                    };
+                    if !batch_items.is_empty()
+                        && total_bytes.saturating_add(front.approx_bytes) > MAX_WAL_BATCH_DOC_BYTES
+                    {
+                        break;
+                    }
+                    let Some(item) = q.pop_front() else {
+                        break;
+                    };
+                    total_bytes = total_bytes.saturating_add(item.approx_bytes);
+                    batch_items.push(item);
+                }
+            }
         }
 
-        // Fall back to highest stored event sequence if metadata doc was absent.
-        let query = Query::from(
-            "SELECT TOP 1 c.sequence FROM c WHERE c.docType = @dt ORDER BY c.seqKey DESC",
-        )
-        .with_parameter("@dt", DOC_TYPE_WAL_EVENT)
-        .map_err(|e| WalError::StorageError(e.to_string()))?;
-        let rows: Vec<SeqOnly> = query_partition(container, pk, query)
+        for item in rejected_items {
+            let _ = item
+                .reply
+                .send(Err(WalError::CapacityExhausted(source_id.to_string())));
+        }
+        if batch_items.is_empty() {
+            return;
+        }
+
+        let batch_len = batch_items.len();
+        let mut delete_batch_ids: Vec<String> = Vec::new();
+        let mut trimmed_batch: Option<WalBatchDoc> = None;
+        let mut evicted_events: u64 = 0;
+
+        if state.config.capacity_policy == CapacityPolicy::OverwriteOldest {
+            let projected = current_count.saturating_add(batch_len as u64);
+            if projected > max_events {
+                let mut to_evict = (projected - max_events) as usize;
+
+                loop {
+                    let cached_events: usize =
+                        ws.oldest_batches.iter().map(|b| b.entries.len()).sum();
+                    if cached_events >= to_evict || ws.batches_complete {
+                        break;
+                    }
+                    let fetch = (ws.oldest_batches.len() + OLDEST_BATCH_CACHE_LIMIT).max(64);
+                    match Self::query_oldest_batches(container, &state.pk, fetch).await {
+                        Ok(fetched) => {
+                            let is_complete = fetched.len() < fetch;
+                            ws.oldest_batches = fetched.into_iter().collect();
+                            ws.batches_complete = is_complete;
+                        }
+                        Err(err) => {
+                            let msg = err.to_string();
+                            for item in batch_items {
+                                let _ = item.reply.send(Err(WalError::StorageError(msg.clone())));
+                            }
+                            return;
+                        }
+                    }
+                }
+
+                for batch in &ws.oldest_batches {
+                    if to_evict == 0 {
+                        break;
+                    }
+                    if batch.entries.len() <= to_evict {
+                        delete_batch_ids.push(batch.id.clone());
+                        evicted_events += batch.entries.len() as u64;
+                        to_evict -= batch.entries.len();
+                    } else {
+                        let mut trimmed = batch.clone();
+                        trimmed.entries.drain(..to_evict);
+                        if let Some(first) = trimmed.entries.first() {
+                            match first.parsed_seq() {
+                                Ok(s) => trimmed.first_seq_key = u64_sort_key(s),
+                                Err(err) => {
+                                    let msg = err.to_string();
+                                    for item in batch_items {
+                                        let _ = item
+                                            .reply
+                                            .send(Err(WalError::SerializationError(msg.clone())));
+                                    }
+                                    return;
+                                }
+                            }
+                        }
+                        evicted_events += to_evict as u64;
+                        trimmed_batch = Some(trimmed);
+                        to_evict = 0;
+                    }
+                }
+            }
+        }
+
+        let reserved = 2 + usize::from(trimmed_batch.is_some());
+        let max_inline_deletes = MAX_BATCH_OPS.saturating_sub(reserved);
+        if delete_batch_ids.len() > max_inline_deletes {
+            let overflow = delete_batch_ids.len() - max_inline_deletes;
+            let pre_evict: Vec<BatchOp> = delete_batch_ids
+                .drain(..overflow)
+                .map(BatchOp::delete)
+                .collect();
+            if let Err(err) = execute_parallel_batch_ops_lenient_deletes(
+                container,
+                &state.pk,
+                pre_evict,
+                &state.pk_str,
+            )
             .await
-            .map_err(WalError::StorageError)?;
-        match rows.into_iter().next() {
-            Some(row) => row
-                .sequence
-                .parse::<u64>()
-                .map_err(|e| WalError::SerializationError(format!("invalid WAL sequence: {e}"))),
-            None => Ok(0),
+            {
+                Self::resync_write_state(container, &state.pk, ws).await;
+                for item in batch_items {
+                    let _ = item.reply.send(Err(WalError::StorageError(err.clone())));
+                }
+                return;
+            }
+        }
+
+        let base_seq = state.counter.load(Ordering::SeqCst);
+        let first_seq = base_seq + 1;
+        let last_seq = base_seq + batch_len as u64;
+
+        let entries: Vec<WalBatchEntry> = batch_items
+            .iter()
+            .enumerate()
+            .map(|(idx, item)| WalBatchEntry {
+                seq: (first_seq + idx as u64).to_string(),
+                data: item.data_b64.clone(),
+            })
+            .collect();
+
+        let new_batch_doc = WalBatchDoc {
+            id: batch_doc_id(first_seq),
+            pk: state.pk_str.clone(),
+            doc_type: DOC_TYPE_WAL_BATCH.to_string(),
+            first_seq_key: u64_sort_key(first_seq),
+            last_seq_key: u64_sort_key(last_seq),
+            version: WAL_FORMAT_VERSION,
+            entries,
+        };
+        let meta_doc = WalMetaDoc {
+            id: META_DOC_ID.to_string(),
+            pk: state.pk_str.clone(),
+            doc_type: DOC_TYPE_WAL_META.to_string(),
+            counter: last_seq.to_string(),
+            version: WAL_FORMAT_VERSION,
+        };
+
+        let mut ops = Vec::with_capacity(delete_batch_ids.len() + reserved);
+        for id in &delete_batch_ids {
+            ops.push(BatchOp::delete(id.clone()));
+        }
+        if let Some(ref trimmed) = trimmed_batch {
+            match BatchOp::upsert_with_id(trimmed.id.clone(), trimmed) {
+                Ok(op) => ops.push(op),
+                Err(err) => {
+                    for pending in batch_items {
+                        let _ = pending
+                            .reply
+                            .send(Err(WalError::SerializationError(err.clone())));
+                    }
+                    return;
+                }
+            }
+        }
+        match BatchOp::upsert_with_id(new_batch_doc.id.clone(), &new_batch_doc) {
+            Ok(op) => ops.push(op),
+            Err(err) => {
+                for pending in batch_items {
+                    let _ = pending
+                        .reply
+                        .send(Err(WalError::SerializationError(err.clone())));
+                }
+                return;
+            }
+        }
+        match BatchOp::upsert_with_id(META_DOC_ID, &meta_doc) {
+            Ok(op) => ops.push(op),
+            Err(err) => {
+                for pending in batch_items {
+                    let _ = pending
+                        .reply
+                        .send(Err(WalError::SerializationError(err.clone())));
+                }
+                return;
+            }
+        }
+
+        if let Err(err) = execute_batch_ops(container, &state.pk, ops, &state.pk_str).await {
+            Self::resync_write_state(container, &state.pk, ws).await;
+            for pending in batch_items {
+                let _ = pending.reply.send(Err(WalError::StorageError(err.clone())));
+            }
+            return;
+        }
+
+        // Apply exact eviction + append mutations to in-memory state after durable commit.
+        let mut remaining_to_drop = evicted_events as usize;
+        while remaining_to_drop > 0 {
+            if let Some(front) = ws.oldest_batches.front_mut() {
+                if front.entries.len() <= remaining_to_drop {
+                    remaining_to_drop -= front.entries.len();
+                    ws.oldest_batches.pop_front();
+                } else {
+                    front.entries.drain(..remaining_to_drop);
+                    if let Some(first) = front.entries.first() {
+                        if let Ok(s) = first.parsed_seq() {
+                            front.first_seq_key = u64_sort_key(s);
+                        }
+                    }
+                    remaining_to_drop = 0;
+                }
+            } else {
+                ws.batches_complete = false;
+                break;
+            }
+        }
+        ws.event_count = ws.event_count.saturating_sub(evicted_events);
+        ws.push_new_batch(new_batch_doc, batch_len as u64);
+        state.counter.store(last_seq, Ordering::SeqCst);
+
+        for (idx, pending) in batch_items.into_iter().enumerate() {
+            let _ = pending.reply.send(Ok(first_seq + idx as u64));
         }
     }
 }
@@ -431,15 +704,16 @@ impl WalProvider for CosmosDbWalProvider {
         let container = self.container_client().await?;
         let pk_str = self.handle.config().format_partition_key(source_id);
         let pk = PartitionKey::from(pk_str.clone());
-        let counter_value = Self::recover_counter(&container, &pk).await?;
-        let event_count = Self::count_events(&container, &pk).await?;
+        let (counter_value, write_state) = Self::recover_state(&container, &pk).await?;
+        let event_count = write_state.event_count;
 
         let state = Arc::new(SourceWalState {
             config,
             pk_str,
             pk,
             counter: AtomicU64::new(counter_value),
-            write_state: Mutex::new(WalWriteState::new(event_count)),
+            pending_queue: std::sync::Mutex::new(VecDeque::new()),
+            write_state: Mutex::new(write_state),
         });
         states.insert(source_id.to_string(), state);
 
@@ -466,89 +740,40 @@ impl WalProvider for CosmosDbWalProvider {
         let bytes = bincode::serialize(&record)
             .map_err(|e| WalError::SerializationError(format!("bincode serialize failed: {e}")))?;
         let data_b64 = encode_b64(&bytes);
+        let approx_bytes = data_b64.len().saturating_add(64);
 
-        let mut ws = state.write_state.lock().await;
+        let (reply_tx, mut reply_rx) = oneshot::channel();
+        {
+            let mut q = state
+                .pending_queue
+                .lock()
+                .map_err(|e| WalError::StorageError(format!("WAL queue lock poisoned: {e}")))?;
+            q.push_back(PendingAppend {
+                data_b64,
+                approx_bytes,
+                reply: reply_tx,
+            });
+        }
 
-        let current_count = ws.event_count;
-        let mut eviction_ids: Vec<String> = Vec::new();
-
-        if current_count >= state.config.max_events {
-            match state.config.capacity_policy {
-                CapacityPolicy::RejectIncoming => {
-                    return Err(WalError::CapacityExhausted(source_id.to_string()));
+        // Leader-follower group commit: concurrent callers coalesce into ONE packed
+        // WalBatchDoc + wal:meta TransactionalBatch while every caller still awaits
+        // durable Cosmos DB commit before returning.
+        loop {
+            tokio::select! {
+                biased;
+                res = &mut reply_rx => {
+                    return res.map_err(|_| {
+                        WalError::StorageError("WAL group-commit leader exited unexpectedly".into())
+                    })?;
                 }
-                CapacityPolicy::OverwriteOldest => {
-                    let to_evict = ((current_count - state.config.max_events) + 1) as usize;
-                    if ws.oldest_window.len() < to_evict && !ws.window_complete {
-                        let fetch = to_evict.max(OLDEST_WINDOW_CAPACITY);
-                        let seqs =
-                            Self::query_oldest_sequences(&container, &state.pk, fetch).await?;
-                        ws.set_refilled_window(seqs);
+                mut ws = state.write_state.lock() => {
+                    if let Ok(res) = reply_rx.try_recv() {
+                        return res;
                     }
-                    let evict_count = to_evict.min(ws.oldest_window.len());
-                    eviction_ids = ws
-                        .oldest_window
-                        .iter()
-                        .take(evict_count)
-                        .map(|&s| event_doc_id(s))
-                        .collect();
+                    Self::flush_group_commit_batch(source_id, &state, &container, &mut ws).await;
                 }
             }
         }
-
-        let total_evicted = eviction_ids.len();
-
-        // If max_events shrank dramatically across restarts, pre-evict excess beyond
-        // what fits alongside the new event + counter inside a single 100-op TransactionalBatch.
-        let max_inline_evictions = MAX_BATCH_OPS.saturating_sub(2);
-        if eviction_ids.len() > max_inline_evictions {
-            let overflow = eviction_ids.len() - max_inline_evictions;
-            let pre_evict: Vec<BatchOp> = eviction_ids
-                .drain(..overflow)
-                .map(BatchOp::delete)
-                .collect();
-            if let Err(err) =
-                execute_batch_ops_lenient_deletes(&container, &state.pk, pre_evict, &state.pk_str)
-                    .await
-            {
-                Self::resync_write_state(&container, &state.pk, &mut ws).await;
-                return Err(WalError::StorageError(err));
-            }
-        }
-
-        let next_seq = state.counter.load(Ordering::SeqCst) + 1;
-        let event_doc = WalEventDoc {
-            id: event_doc_id(next_seq),
-            pk: state.pk_str.clone(),
-            doc_type: DOC_TYPE_WAL_EVENT.to_string(),
-            sequence: next_seq.to_string(),
-            seq_key: u64_sort_key(next_seq),
-            version: WAL_FORMAT_VERSION,
-            data: data_b64,
-        };
-        let meta_doc = WalMetaDoc {
-            id: META_DOC_ID.to_string(),
-            pk: state.pk_str.clone(),
-            doc_type: DOC_TYPE_WAL_META.to_string(),
-            counter: next_seq.to_string(),
-            version: WAL_FORMAT_VERSION,
-        };
-
-        let mut ops = Vec::with_capacity(eviction_ids.len() + 2);
-        for id in eviction_ids {
-            ops.push(BatchOp::delete(id));
-        }
-        ops.push(BatchOp::upsert(&event_doc).map_err(WalError::SerializationError)?);
-        ops.push(BatchOp::upsert(&meta_doc).map_err(WalError::SerializationError)?);
-
-        if let Err(err) = execute_batch_ops(&container, &state.pk, ops, &state.pk_str).await {
-            Self::resync_write_state(&container, &state.pk, &mut ws).await;
-            return Err(WalError::StorageError(err));
-        }
-
-        ws.record_append(total_evicted, next_seq);
-        state.counter.store(next_seq, Ordering::SeqCst);
-        Ok(next_seq)
     }
 
     async fn read_from(
@@ -573,37 +798,40 @@ impl WalProvider for CosmosDbWalProvider {
 
         let from_key = u64_sort_key(sequence);
         let query = Query::from(
-            "SELECT * FROM c WHERE c.docType = @dt AND c.seqKey >= @from ORDER BY c.seqKey ASC",
+            "SELECT * FROM c WHERE c.docType = @dt AND c.lastSeqKey >= @from ORDER BY c.lastSeqKey ASC",
         )
-        .with_parameter("@dt", DOC_TYPE_WAL_EVENT)
+        .with_parameter("@dt", DOC_TYPE_WAL_BATCH)
         .map_err(|e| WalError::StorageError(e.to_string()))?
         .with_parameter("@from", &from_key)
         .map_err(|e| WalError::StorageError(e.to_string()))?;
 
-        let docs: Vec<WalEventDoc> = query_partition(&container, &state.pk, query)
+        let batches: Vec<WalBatchDoc> = query_partition(&container, &state.pk, query)
             .await
             .map_err(WalError::StorageError)?;
 
-        let mut results = Vec::with_capacity(docs.len());
-        for doc in docs {
-            let seq = doc
-                .sequence
-                .parse::<u64>()
-                .map_err(|e| WalError::SerializationError(format!("invalid WAL sequence: {e}")))?;
-            let raw = decode_b64(&doc.data)
-                .map_err(|e| WalError::SerializationError(format!("base64 decode failed: {e}")))?;
-            let record: WalRecord = bincode::deserialize(&raw).map_err(|e| {
-                WalError::SerializationError(format!(
-                    "bincode deserialize failed for seq {seq}: {e}"
-                ))
-            })?;
-            if record.version != WAL_FORMAT_VERSION {
-                return Err(WalError::SerializationError(format!(
-                    "WAL format version mismatch for seq {seq}: expected {WAL_FORMAT_VERSION}, got {}",
-                    record.version
-                )));
+        let mut results = Vec::new();
+        for batch in batches {
+            for entry in batch.entries {
+                let seq = entry.parsed_seq()?;
+                if seq < sequence {
+                    continue;
+                }
+                let raw = decode_b64(&entry.data).map_err(|e| {
+                    WalError::SerializationError(format!("base64 decode failed: {e}"))
+                })?;
+                let record: WalRecord = bincode::deserialize(&raw).map_err(|e| {
+                    WalError::SerializationError(format!(
+                        "bincode deserialize failed for seq {seq}: {e}"
+                    ))
+                })?;
+                if record.version != WAL_FORMAT_VERSION {
+                    return Err(WalError::SerializationError(format!(
+                        "WAL format version mismatch for seq {seq}: expected {WAL_FORMAT_VERSION}, got {}",
+                        record.version
+                    )));
+                }
+                results.push((seq, record.change.into()));
             }
-            results.push((seq, record.change.into()));
         }
 
         results.sort_by_key(|(seq, _)| *seq);
@@ -615,47 +843,126 @@ impl WalProvider for CosmosDbWalProvider {
         let container = self.container_client().await?;
         let mut ws = state.write_state.lock().await;
 
-        if ws.event_count == 0
-            || ws
-                .oldest_window
-                .front()
-                .is_some_and(|&oldest| sequence < oldest)
-        {
+        if ws.event_count == 0 || ws.oldest_seq().is_some_and(|oldest| sequence < oldest) {
             return Ok(0);
         }
 
         let seq_key = u64_sort_key(sequence);
-        let query = Query::from("SELECT c.id FROM c WHERE c.docType = @dt AND c.seqKey <= @seq")
-            .with_parameter("@dt", DOC_TYPE_WAL_EVENT)
-            .map_err(|e| WalError::StorageError(e.to_string()))?
-            .with_parameter("@seq", &seq_key)
-            .map_err(|e| WalError::StorageError(e.to_string()))?;
+        let query = Query::from(
+            "SELECT * FROM c WHERE c.docType = @dt AND c.firstSeqKey <= @seq ORDER BY c.lastSeqKey ASC",
+        )
+        .with_parameter("@dt", DOC_TYPE_WAL_BATCH)
+        .map_err(|e| WalError::StorageError(e.to_string()))?
+        .with_parameter("@seq", &seq_key)
+        .map_err(|e| WalError::StorageError(e.to_string()))?;
 
-        let ids: Vec<IdOnly> = query_partition(&container, &state.pk, query)
+        let batches: Vec<WalBatchDoc> = query_partition(&container, &state.pk, query)
             .await
             .map_err(WalError::StorageError)?;
-        if ids.is_empty() {
+        if batches.is_empty() {
             return Ok(0);
         }
 
-        let ops: Vec<BatchOp> = ids.into_iter().map(|r| BatchOp::delete(r.id)).collect();
-        let pruned = match execute_batch_ops_lenient_deletes(
-            &container,
-            &state.pk,
-            ops,
-            &state.pk_str,
-        )
-        .await
-        {
-            Ok(n) => n as u64,
-            Err(err) => {
+        let mut delete_ops = Vec::new();
+        let mut trimmed_doc: Option<WalBatchDoc> = None;
+        let mut pruned_count: u64 = 0;
+
+        for mut batch in batches {
+            let last_seq = batch.last_seq()?;
+            if last_seq <= sequence {
+                pruned_count += batch.entries.len() as u64;
+                delete_ops.push(BatchOp::delete(batch.id));
+            } else {
+                let before = batch.entries.len();
+                batch
+                    .entries
+                    .retain(|e| e.parsed_seq().map_or(true, |s| s > sequence));
+                let removed = before - batch.entries.len();
+                if removed > 0 {
+                    pruned_count += removed as u64;
+                    if let Some(first) = batch.entries.first() {
+                        batch.first_seq_key = u64_sort_key(first.parsed_seq()?);
+                        trimmed_doc = Some(batch);
+                    } else {
+                        delete_ops.push(BatchOp::delete(batch.id));
+                    }
+                }
+            }
+        }
+
+        if pruned_count == 0 {
+            return Ok(0);
+        }
+
+        // Prefer a single atomic TransactionalBatch when all deletes + optional trim fit in <= 100 ops.
+        let total_ops = delete_ops.len() + usize::from(trimmed_doc.is_some());
+        if total_ops <= MAX_BATCH_OPS {
+            let mut ops = delete_ops;
+            if let Some(ref doc) = trimmed_doc {
+                ops.push(
+                    BatchOp::upsert_with_id(doc.id.clone(), doc)
+                        .map_err(WalError::SerializationError)?,
+                );
+            }
+            if let Err(err) = execute_batch_ops(&container, &state.pk, ops, &state.pk_str).await {
                 Self::resync_write_state(&container, &state.pk, &mut ws).await;
                 return Err(WalError::StorageError(err));
             }
-        };
+        } else {
+            if let Some(ref doc) = trimmed_doc {
+                if let Err(err) = container
+                    .upsert_item(state.pk.clone(), &doc.id, doc, None)
+                    .await
+                {
+                    Self::resync_write_state(&container, &state.pk, &mut ws).await;
+                    return Err(WalError::StorageError(err.to_string()));
+                }
+            }
+            if !delete_ops.is_empty() {
+                if let Err(err) = execute_parallel_batch_ops_lenient_deletes(
+                    &container,
+                    &state.pk,
+                    delete_ops,
+                    &state.pk_str,
+                )
+                .await
+                {
+                    Self::resync_write_state(&container, &state.pk, &mut ws).await;
+                    return Err(WalError::StorageError(err));
+                }
+            }
+        }
 
-        ws.record_prune(sequence, pruned);
-        Ok(pruned)
+        ws.event_count = ws.event_count.saturating_sub(pruned_count);
+        while let Some(front) = ws.oldest_batches.front_mut() {
+            let last_seq = front.last_seq().unwrap_or(0);
+            let first_seq = front.first_seq().unwrap_or(u64::MAX);
+            if last_seq <= sequence {
+                ws.oldest_batches.pop_front();
+            } else if first_seq <= sequence {
+                front
+                    .entries
+                    .retain(|e| e.parsed_seq().map_or(true, |s| s > sequence));
+                if let Some(first) = front.entries.first() {
+                    if let Ok(s) = first.parsed_seq() {
+                        front.first_seq_key = u64_sort_key(s);
+                    }
+                } else {
+                    ws.oldest_batches.pop_front();
+                }
+                break;
+            } else {
+                break;
+            }
+        }
+        if ws.event_count == 0 {
+            ws.oldest_batches.clear();
+            ws.batches_complete = true;
+        } else if ws.oldest_batches.is_empty() {
+            ws.batches_complete = false;
+        }
+
+        Ok(pruned_count)
     }
 
     async fn head_sequence(&self, source_id: &str) -> Result<u64, WalError> {
@@ -669,14 +976,15 @@ impl WalProvider for CosmosDbWalProvider {
         if ws.event_count == 0 {
             return Ok(None);
         }
-        if let Some(&seq) = ws.oldest_window.front() {
+        if let Some(seq) = ws.oldest_seq() {
             return Ok(Some(seq));
         }
         let container = self.container_client().await?;
-        let seqs =
-            Self::query_oldest_sequences(&container, &state.pk, OLDEST_WINDOW_CAPACITY).await?;
-        ws.set_refilled_window(seqs);
-        Ok(ws.oldest_window.front().copied())
+        let fetched =
+            Self::query_oldest_batches(&container, &state.pk, OLDEST_BATCH_CACHE_LIMIT).await?;
+        ws.batches_complete = fetched.len() < OLDEST_BATCH_CACHE_LIMIT;
+        ws.oldest_batches = fetched.into_iter().collect();
+        Ok(ws.oldest_seq())
     }
 
     async fn event_count(&self, source_id: &str) -> Result<u64, WalError> {
@@ -708,8 +1016,8 @@ impl WalProvider for CosmosDbWalProvider {
         };
 
         let container = self.container_client().await?;
-        let query = Query::from("SELECT c.id FROM c WHERE c.docType IN (@ev, @meta)")
-            .with_parameter("@ev", DOC_TYPE_WAL_EVENT)
+        let query = Query::from("SELECT c.id FROM c WHERE c.docType IN (@wb, @meta)")
+            .with_parameter("@wb", DOC_TYPE_WAL_BATCH)
             .map_err(|e| WalError::StorageError(e.to_string()))?
             .with_parameter("@meta", DOC_TYPE_WAL_META)
             .map_err(|e| WalError::StorageError(e.to_string()))?;
@@ -719,7 +1027,7 @@ impl WalProvider for CosmosDbWalProvider {
             .map_err(WalError::StorageError)?;
         if !ids.is_empty() {
             let ops: Vec<BatchOp> = ids.into_iter().map(|r| BatchOp::delete(r.id)).collect();
-            execute_batch_ops_lenient_deletes(&container, &pk, ops, &pk_str)
+            execute_parallel_batch_ops_lenient_deletes(&container, &pk, ops, &pk_str)
                 .await
                 .map_err(WalError::StorageError)?;
         }
@@ -750,7 +1058,7 @@ mod tests {
 
         let policy = default_indexing_policy();
         assert!(policy.automatic);
-        assert!(policy.excluded_paths.iter().any(|p| p.path == "/data/?"));
+        assert!(policy.excluded_paths.iter().any(|p| p.path == "/entries/?"));
         assert_eq!(policy.composite_indexes.len(), 2);
     }
 
@@ -764,31 +1072,35 @@ mod tests {
     }
 
     #[test]
-    fn wal_write_state_tracks_count_and_oldest_window() {
-        let mut ws = WalWriteState::new(0);
-        assert!(ws.window_complete);
+    fn wal_write_state_tracks_batches_and_oldest_seq() {
+        let mut ws = WalWriteState::new(0, vec![], true);
+        assert!(ws.batches_complete);
+        assert_eq!(ws.oldest_seq(), None);
 
-        // Append 1..=5
-        for seq in 1..=5 {
-            ws.record_append(0, seq);
-        }
-        assert_eq!(ws.event_count, 5);
-        assert_eq!(ws.oldest_window.front(), Some(&1));
-
-        // Evict 1 and append 6
-        ws.record_append(1, 6);
-        assert_eq!(ws.event_count, 5);
-        assert_eq!(ws.oldest_window.front(), Some(&2));
-
-        // Prune <= 4
-        ws.record_prune(4, 3);
-        assert_eq!(ws.event_count, 2);
-        assert_eq!(ws.oldest_window.front(), Some(&5));
-
-        // Prune remaining
-        ws.record_prune(6, 2);
-        assert_eq!(ws.event_count, 0);
-        assert!(ws.oldest_window.is_empty());
-        assert!(ws.window_complete);
+        let b1 = WalBatchDoc {
+            id: batch_doc_id(1),
+            pk: "s".into(),
+            doc_type: DOC_TYPE_WAL_BATCH.into(),
+            first_seq_key: u64_sort_key(1),
+            last_seq_key: u64_sort_key(3),
+            version: WAL_FORMAT_VERSION,
+            entries: vec![
+                WalBatchEntry {
+                    seq: "1".into(),
+                    data: String::new(),
+                },
+                WalBatchEntry {
+                    seq: "2".into(),
+                    data: String::new(),
+                },
+                WalBatchEntry {
+                    seq: "3".into(),
+                    data: String::new(),
+                },
+            ],
+        };
+        ws.push_new_batch(b1, 3);
+        assert_eq!(ws.event_count, 3);
+        assert_eq!(ws.oldest_seq(), Some(1));
     }
 }

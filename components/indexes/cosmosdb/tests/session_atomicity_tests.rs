@@ -797,3 +797,70 @@ async fn committed_doc_cache_is_not_poisoned_by_rollback_or_rejected_commit() {
     );
     sc.rollback().unwrap();
 }
+
+#[tokio::test]
+#[ignore = "requires Docker for Cosmos DB emulator"]
+async fn lss_bucket_overflow_and_consolidated_meta_clear_checkpoints() {
+    let shared = shared_cosmos().await;
+    let qid = format!("test-{}", Uuid::new_v4());
+    let created = shared.provider.create_indexes(&qid).await.unwrap();
+    let sc = created.set.session_control;
+    let ri = created.set.result_index;
+    let cp = created.checkpoint_store.unwrap();
+
+    // 1. Insert 520 distinct values into one LSS set (> 512 inline bucket limit) across batches.
+    for chunk in 0..13u64 {
+        sc.begin().await.unwrap();
+        for j in 0..40u64 {
+            let v = (chunk * 40 + j) as f64;
+            ri.increment_value_count(77, OrderedFloat(v), 1)
+                .await
+                .unwrap();
+        }
+        sc.commit().await.unwrap();
+    }
+
+    // Verify sorted traversal across inline + overflow boundary (0 -> 511 -> 512 -> 519 -> None).
+    sc.begin().await.unwrap();
+    assert_eq!(
+        ri.get_next(77, None).await.unwrap(),
+        Some((OrderedFloat(0.0), 1))
+    );
+    assert_eq!(
+        ri.get_next(77, Some(OrderedFloat(511.0))).await.unwrap(),
+        Some((OrderedFloat(512.0), 1))
+    );
+    assert_eq!(
+        ri.get_next(77, Some(OrderedFloat(518.0))).await.unwrap(),
+        Some((OrderedFloat(519.0), 1))
+    );
+    assert_eq!(
+        ri.get_next(77, Some(OrderedFloat(519.0))).await.unwrap(),
+        None
+    );
+    assert_eq!(
+        ri.get_value_count(77, OrderedFloat(515.0)).await.unwrap(),
+        1
+    );
+    sc.rollback().unwrap();
+
+    // 2. clear_checkpoints() clears checkpoints + config_hash while preserving result_seq & output_gen.
+    cp.write_config_hash(999).await.unwrap();
+    cp.write_output_generation(&qid, 5).await.unwrap();
+    sc.begin().await.unwrap();
+    cp.stage_checkpoint("s1", 10, None).await.unwrap();
+    cp.stage_result_sequence(&qid, 20).await.unwrap();
+    ri.apply_sequence(30, "chg-30").await.unwrap();
+    sc.commit().await.unwrap();
+
+    cp.clear_checkpoints().await.unwrap();
+    assert_eq!(cp.read_checkpoint("s1").await.unwrap(), None);
+    assert_eq!(cp.read_config_hash().await.unwrap(), None);
+    assert_eq!(cp.read_result_sequence(&qid).await.unwrap(), Some(20));
+    assert_eq!(cp.read_output_generation(&qid).await.unwrap(), Some(5));
+    sc.begin().await.unwrap();
+    let rseq = ri.get_sequence().await.unwrap();
+    assert_eq!(rseq.sequence, 30);
+    assert_eq!(rseq.source_change_id.as_ref(), "chg-30");
+    sc.rollback().unwrap();
+}

@@ -293,6 +293,9 @@ pub fn default_indexing_policy() -> IndexingPolicy {
         .with_excluded_path("/data/?")
         .with_excluded_path("/slots/?")
         .with_excluded_path("/sourcePosition/?")
+        .with_excluded_path("/entries/?")
+        .with_excluded_path("/counts/?")
+        .with_excluded_path("/checkpoints/?")
         .with_excluded_path("/\"_etag\"/?");
     policy.automatic = true;
 

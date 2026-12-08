@@ -17,9 +17,10 @@
 use azure_core::http::StatusCode;
 use azure_data_cosmos::clients::ContainerClient;
 use azure_data_cosmos::{CosmosError, FeedScope, PartitionKey, Query, TransactionalBatch};
-use futures::TryStreamExt;
+use futures::{stream, StreamExt, TryStreamExt};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
 /// Cosmos DB hard limit on operations per `TransactionalBatch`.
 pub const MAX_BATCH_OPS: usize = 100;
@@ -27,6 +28,9 @@ pub const MAX_BATCH_OPS: usize = 100;
 /// Conservative byte budget per `TransactionalBatch` (leaving headroom under
 /// Cosmos DB's 2 MiB batch request payload ceiling for envelope overhead).
 pub const MAX_BATCH_BYTES: usize = 1_800_000;
+
+const PARALLEL_BATCH_CONCURRENCY: usize = 8;
+const PARALLEL_FALLBACK_DELETE_CONCURRENCY: usize = 16;
 
 /// Minimal projection for `SELECT c.id FROM c ...` queries.
 #[derive(Debug, Clone, Deserialize)]
@@ -38,7 +42,8 @@ pub struct IdOnly {
 #[derive(Debug, Clone)]
 pub enum BatchOp {
     Upsert {
-        body: serde_json::Value,
+        id: Option<String>,
+        body: Box<RawValue>,
         approx_bytes: usize,
     },
     Delete {
@@ -47,13 +52,27 @@ pub enum BatchOp {
 }
 
 impl BatchOp {
+    /// Serialize `doc` once into raw JSON, avoiding intermediate `serde_json::Value` DOM trees.
     pub fn upsert<T: Serialize>(doc: &T) -> Result<Self, String> {
-        let body = serde_json::to_value(doc).map_err(|e| e.to_string())?;
-        let approx_bytes = serde_json::to_vec(&body)
-            .map_err(|e| e.to_string())?
-            .len()
-            .saturating_add(128);
-        Ok(Self::Upsert { body, approx_bytes })
+        let body = serde_json::value::to_raw_value(doc).map_err(|e| e.to_string())?;
+        let approx_bytes = body.get().len().saturating_add(128);
+        Ok(Self::Upsert {
+            id: None,
+            body,
+            approx_bytes,
+        })
+    }
+
+    /// Serialize `doc` with its known item `id`, enabling a direct point-upsert fast path
+    /// when a batch contains a single operation.
+    pub fn upsert_with_id<T: Serialize>(id: impl Into<String>, doc: &T) -> Result<Self, String> {
+        let body = serde_json::value::to_raw_value(doc).map_err(|e| e.to_string())?;
+        let approx_bytes = body.get().len().saturating_add(128);
+        Ok(Self::Upsert {
+            id: Some(id.into()),
+            body,
+            approx_bytes,
+        })
     }
 
     pub fn delete(id: impl Into<String>) -> Self {
@@ -233,6 +252,38 @@ pub async fn execute_batch_ops(
     Ok(())
 }
 
+/// Execute disjoint non-atomic bulk mutations (e.g. `StateStoreProvider::set_many`)
+/// concurrently across chunks for higher throughput.
+pub async fn execute_parallel_batch_ops(
+    container: &ContainerClient,
+    pk: &PartitionKey,
+    ops: Vec<BatchOp>,
+    log_context: &str,
+) -> Result<(), String> {
+    if ops.is_empty() {
+        return Ok(());
+    }
+
+    let chunks = chunk_batch_ops(ops, MAX_BATCH_OPS, MAX_BATCH_BYTES);
+    if chunks.len() == 1 {
+        return execute_single_batch(container, pk, chunks.into_iter().next().unwrap_or_default())
+            .await;
+    }
+
+    tracing::debug!(
+        context = %log_context,
+        chunk_count = chunks.len(),
+        "Executing disjoint Cosmos DB bulk batches in parallel"
+    );
+
+    stream::iter(chunks)
+        .map(|chunk| execute_single_batch(container, pk, chunk))
+        .buffer_unordered(PARALLEL_BATCH_CONCURRENCY)
+        .try_collect::<Vec<()>>()
+        .await?;
+    Ok(())
+}
+
 /// Execute delete batches where concurrent/missing 404 items are tolerated.
 /// Returns the number of items actually deleted (exact even on fallback).
 pub async fn execute_batch_ops_lenient_deletes(
@@ -241,40 +292,94 @@ pub async fn execute_batch_ops_lenient_deletes(
     ops: Vec<BatchOp>,
     log_context: &str,
 ) -> Result<usize, String> {
-    let mut deleted = 0usize;
-    let chunks = chunk_batch_ops(ops, MAX_BATCH_OPS, MAX_BATCH_BYTES);
-    for chunk in chunks {
-        let chunk_len = chunk.len();
-        if let Err(err) = execute_single_batch(container, pk, chunk.clone()).await {
-            log::debug!("Cosmos lenient delete fallback ({log_context}): {err}");
-            for op in chunk {
-                if let BatchOp::Delete { id } = op {
-                    if delete_item_ignore_missing(container, pk, &id).await? {
-                        deleted += 1;
-                    }
-                }
-            }
-        } else {
-            deleted += chunk_len;
-        }
+    execute_parallel_batch_ops_lenient_deletes(container, pk, ops, log_context).await
+}
+
+/// Execute disjoint delete batches concurrently where missing 404 items are tolerated.
+/// Fallback individual deletes also run concurrently to avoid serial 404 stalls.
+pub async fn execute_parallel_batch_ops_lenient_deletes(
+    container: &ContainerClient,
+    pk: &PartitionKey,
+    ops: Vec<BatchOp>,
+    log_context: &str,
+) -> Result<usize, String> {
+    if ops.is_empty() {
+        return Ok(0);
     }
-    Ok(deleted)
+
+    let chunks = chunk_batch_ops(ops, MAX_BATCH_OPS, MAX_BATCH_BYTES);
+    let counts: Vec<usize> = stream::iter(chunks)
+        .map(|chunk| async move {
+            let chunk_len = chunk.len();
+            if let Err(err) = execute_single_batch(container, pk, chunk.clone()).await {
+                log::debug!("Cosmos lenient delete fallback ({log_context}): {err}");
+                let ids: Vec<String> = chunk
+                    .into_iter()
+                    .filter_map(|op| match op {
+                        BatchOp::Delete { id } => Some(id),
+                        BatchOp::Upsert { .. } => None,
+                    })
+                    .collect();
+                let results: Vec<bool> = stream::iter(ids)
+                    .map(|id| async move { delete_item_ignore_missing(container, pk, &id).await })
+                    .buffer_unordered(PARALLEL_FALLBACK_DELETE_CONCURRENCY)
+                    .try_collect()
+                    .await?;
+                Ok::<usize, String>(results.into_iter().filter(|&d| d).count())
+            } else {
+                Ok::<usize, String>(chunk_len)
+            }
+        })
+        .buffer_unordered(PARALLEL_BATCH_CONCURRENCY)
+        .try_collect()
+        .await?;
+
+    Ok(counts.into_iter().sum())
 }
 
 async fn execute_single_batch(
     container: &ContainerClient,
     pk: &PartitionKey,
-    ops: Vec<BatchOp>,
+    mut ops: Vec<BatchOp>,
 ) -> Result<(), String> {
     if ops.is_empty() {
         return Ok(());
+    }
+
+    // Fast path: a single point upsert or delete skips the TransactionalBatch envelope
+    // while preserving identical single-document atomicity.
+    if ops.len() == 1 {
+        match ops.pop() {
+            Some(BatchOp::Upsert {
+                id: Some(item_id),
+                body,
+                ..
+            }) => {
+                container
+                    .upsert_item(pk.clone(), &item_id, &body, None)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                return Ok(());
+            }
+            Some(BatchOp::Delete { id }) => {
+                container
+                    .delete_item(pk.clone(), &id, None)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                return Ok(());
+            }
+            Some(other) => {
+                ops.push(other);
+            }
+            None => return Ok(()),
+        }
     }
 
     let mut batch = TransactionalBatch::new(pk.clone());
     for op in ops {
         batch = match op {
             BatchOp::Upsert { body, .. } => {
-                batch.upsert_item(body, None).map_err(|e| e.to_string())?
+                batch.upsert_item(&body, None).map_err(|e| e.to_string())?
             }
             BatchOp::Delete { id } => batch.delete_item(id, None),
         };

@@ -213,3 +213,67 @@ async fn test_store_and_partition_prefix_isolation() {
         Some(b"from-prefixed-a".to_vec())
     );
 }
+
+#[tokio::test]
+#[ignore = "requires Docker for Cosmos DB emulator"]
+async fn test_large_value_spill_transitions_and_uncached_provider() {
+    let shared = shared_cosmos().await;
+    let store = unique_store();
+
+    let small = b"small-val".to_vec();
+    let large = vec![0xABu8; 40 * 1024]; // > 32 KiB inline threshold -> spills to kv:{hash}
+
+    // Inline -> spill -> inline transition on the same key.
+    shared
+        .provider
+        .set(&store, "flex", small.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        shared.provider.get(&store, "flex").await.unwrap(),
+        Some(small.clone())
+    );
+    shared
+        .provider
+        .set(&store, "flex", large.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        shared.provider.get(&store, "flex").await.unwrap(),
+        Some(large.clone())
+    );
+
+    // Verify cold uncached provider reads both inline and spilled entries cleanly.
+    let uncached = CosmosDbStateStoreProvider::with_account_key(
+        shared._guard.endpoint(),
+        shared._guard.key(),
+        "drasi_state_store_tests",
+        "state",
+    )
+    .with_emulator_mode(true)
+    .with_cache_size(None);
+
+    shared
+        .provider
+        .set(&store, "inline", b"in-bucket".to_vec())
+        .await
+        .unwrap();
+    assert_eq!(uncached.get(&store, "flex").await.unwrap(), Some(large));
+    assert_eq!(
+        uncached.get(&store, "inline").await.unwrap(),
+        Some(b"in-bucket".to_vec())
+    );
+    assert_eq!(uncached.key_count(&store).await.unwrap(), 2);
+
+    // Transition back from spill to inline via uncached provider and delete.
+    uncached.set(&store, "flex", small.clone()).await.unwrap();
+    assert_eq!(uncached.get(&store, "flex").await.unwrap(), Some(small));
+    assert_eq!(
+        uncached
+            .delete_many(&store, &["flex", "inline", "absent"])
+            .await
+            .unwrap(),
+        2
+    );
+    assert!(!uncached.store_exists(&store).await.unwrap());
+}

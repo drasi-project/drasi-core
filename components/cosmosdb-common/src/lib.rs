@@ -26,6 +26,7 @@ pub use config::{
 pub use keys::{decode_b64, encode_b64, hash_bytes_128, hash_str_128, u64_sort_key};
 pub use ops::{
     chunk_batch_ops, delete_item_ignore_missing, execute_atomic_batch_ops, execute_batch_ops,
-    execute_batch_ops_lenient_deletes, exists_item, fits_single_batch, is_conflict, is_not_found,
-    query_partition, read_item_opt, BatchOp, IdOnly, MAX_BATCH_BYTES, MAX_BATCH_OPS,
+    execute_batch_ops_lenient_deletes, execute_parallel_batch_ops,
+    execute_parallel_batch_ops_lenient_deletes, exists_item, fits_single_batch, is_conflict,
+    is_not_found, query_partition, read_item_opt, BatchOp, IdOnly, MAX_BATCH_BYTES, MAX_BATCH_OPS,
 };

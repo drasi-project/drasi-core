@@ -180,14 +180,22 @@ impl FutureQueue for CosmosFutureQueue {
         })?;
 
         let candidates = if !has_buffered_future {
-            let query = Query::from(
-                "SELECT TOP 1 * FROM c WHERE c.docType = @dt ORDER BY c.dueTimeKey ASC",
-            )
-            .with_parameter("@dt", doc_type::FUTURE)
-            .map_err(IndexError::other)?;
-            self.session_state
-                .query_committed::<CosmosDoc>(query)
+            if let Some(docs) = self
+                .session_state
+                .try_filter_complete_committed(|doc| matches!(doc.body, DocBody::Future { .. }))
                 .await?
+            {
+                docs
+            } else {
+                let query = Query::from(
+                    "SELECT TOP 1 * FROM c WHERE c.docType = @dt ORDER BY c.dueTimeKey ASC",
+                )
+                .with_parameter("@dt", doc_type::FUTURE)
+                .map_err(IndexError::other)?;
+                self.session_state
+                    .query_committed::<CosmosDoc>(query)
+                    .await?
+            }
         } else {
             let query = Query::from("SELECT * FROM c WHERE c.docType = @dt")
                 .with_parameter("@dt", doc_type::FUTURE)
@@ -224,6 +232,20 @@ impl FutureQueue for CosmosFutureQueue {
 
     /// `peek_due_time` runs outside a session; reads committed state directly.
     async fn peek_due_time(&self) -> Result<Option<ElementTimestamp>, IndexError> {
+        if let Some(docs) = self
+            .session_state
+            .try_filter_complete_committed(|doc| matches!(doc.body, DocBody::Future { .. }))
+            .await?
+        {
+            return Ok(docs
+                .into_iter()
+                .filter_map(|doc| match doc.body {
+                    DocBody::Future { due_time, .. } => Some(due_time),
+                    _ => None,
+                })
+                .min());
+        }
+
         let query =
             Query::from("SELECT TOP 1 * FROM c WHERE c.docType = @dt ORDER BY c.dueTimeKey ASC")
                 .with_parameter("@dt", doc_type::FUTURE)

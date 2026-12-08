@@ -134,11 +134,19 @@ impl LiveResultsWriter for CosmosLiveResultsWriter {
     }
 
     async fn read_snapshot(&self, _query_id: &str) -> Result<Vec<(u64, Vec<u8>)>, IndexError> {
-        let query = Query::from("SELECT * FROM c WHERE c.docType = @dt")
-            .with_parameter("@dt", doc_type::LIVE_RESULT)
-            .map_err(IndexError::other)?;
-
-        let docs: Vec<CosmosDoc> = self.session_state.query_committed(query).await?;
+        let docs: Vec<CosmosDoc> = match self
+            .session_state
+            .try_filter_complete_committed(|doc| matches!(doc.body, DocBody::LiveResult { .. }))
+            .await?
+        {
+            Some(docs) => docs,
+            None => {
+                let query = Query::from("SELECT * FROM c WHERE c.docType = @dt")
+                    .with_parameter("@dt", doc_type::LIVE_RESULT)
+                    .map_err(IndexError::other)?;
+                self.session_state.query_committed(query).await?
+            }
+        };
         let mut entries = Vec::with_capacity(docs.len());
         for doc in docs {
             if let DocBody::LiveResult {
@@ -165,6 +173,14 @@ impl LiveResultsWriter for CosmosLiveResultsWriter {
     }
 
     async fn row_count(&self, _query_id: &str) -> Result<usize, IndexError> {
+        if let Some(docs) = self
+            .session_state
+            .try_filter_complete_committed(|doc| matches!(doc.body, DocBody::LiveResult { .. }))
+            .await?
+        {
+            return Ok(docs.len());
+        }
+
         let query = Query::from("SELECT VALUE COUNT(1) FROM c WHERE c.docType = @dt")
             .with_parameter("@dt", doc_type::LIVE_RESULT)
             .map_err(IndexError::other)?;

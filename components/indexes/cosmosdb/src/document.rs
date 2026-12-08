@@ -17,6 +17,8 @@
 //! Every item for a query resides in the same logical partition (`pk = query_id`)
 //! and is discriminated by `docType`.
 
+use std::collections::BTreeMap;
+
 use drasi_core::interface::IndexError;
 use serde::{Deserialize, Serialize};
 
@@ -34,13 +36,24 @@ pub(crate) mod doc_type {
     pub const PARTIAL_JOIN: &str = "partial_join";
     pub const ARCHIVE: &str = "archive";
     pub const ACCUMULATOR: &str = "accumulator";
+    pub const ACCUMULATOR_GROUP: &str = "accumulator_group";
     pub const LSS: &str = "lss";
+    pub const LSS_BUCKET: &str = "lss_bucket";
     pub const RESULT_SEQ: &str = "result_seq";
     pub const FUTURE: &str = "future";
     pub const CHECKPOINT: &str = "checkpoint";
     pub const CHECKPOINT_META: &str = "checkpoint_meta";
+    pub const QUERY_META: &str = "query_meta";
     pub const OUTBOX: &str = "outbox";
     pub const LIVE_RESULT: &str = "live_result";
+}
+
+/// Persisted per-source checkpoint entry stored inside [`DocBody::QueryMeta`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct StoredCheckpointEntry {
+    pub sequence: String,
+    #[serde(rename = "sourcePosition", skip_serializing_if = "Option::is_none")]
+    pub source_position: Option<String>,
 }
 
 /// Top-level Cosmos DB item envelope stored in the index container.
@@ -120,12 +133,24 @@ pub(crate) enum DocBody {
         /// Base64-encoded `StoredValueAccumulatorContainer` protobuf bytes.
         data: String,
     },
+    /// Consolidated accumulators for a single `ResultKey`, keyed by owner tag.
+    AccumulatorGroup {
+        entries: BTreeMap<String, String>,
+    },
     Lss {
         #[serde(rename = "setId")]
         set_id: String,
         #[serde(rename = "sortKey")]
         sort_key: String,
         count: i64,
+    },
+    /// Consolidated sorted-value counts for a single `set_id` (spills to `Lss` above limit).
+    LssBucket {
+        #[serde(rename = "setId")]
+        set_id: String,
+        counts: BTreeMap<String, i64>,
+        #[serde(rename = "hasOverflow", default)]
+        has_overflow: bool,
     },
     ResultSeq {
         sequence: String,
@@ -153,6 +178,25 @@ pub(crate) enum DocBody {
     },
     CheckpointMeta {
         value: String,
+    },
+    /// Consolidated per-query metadata: source checkpoints, config hash, result sequences,
+    /// and output generation in a single document (`meta:query`).
+    QueryMeta {
+        #[serde(default)]
+        checkpoints: BTreeMap<String, StoredCheckpointEntry>,
+        #[serde(rename = "configHash", skip_serializing_if = "Option::is_none")]
+        config_hash: Option<String>,
+        #[serde(
+            rename = "checkpointResultSeq",
+            skip_serializing_if = "Option::is_none"
+        )]
+        checkpoint_result_seq: Option<String>,
+        #[serde(rename = "outputGen", skip_serializing_if = "Option::is_none")]
+        output_gen: Option<String>,
+        #[serde(rename = "resultSeq", skip_serializing_if = "Option::is_none")]
+        result_seq: Option<String>,
+        #[serde(rename = "sourceChangeId", skip_serializing_if = "Option::is_none")]
+        source_change_id: Option<String>,
     },
     Outbox {
         sequence: String,
@@ -239,12 +283,26 @@ mod tests {
                 doc_type::ACCUMULATOR,
             ),
             (
+                DocBody::AccumulatorGroup {
+                    entries: BTreeMap::new(),
+                },
+                doc_type::ACCUMULATOR_GROUP,
+            ),
+            (
                 DocBody::Lss {
                     set_id: "1".into(),
                     sort_key: "8000000000000000".into(),
                     count: 2,
                 },
                 doc_type::LSS,
+            ),
+            (
+                DocBody::LssBucket {
+                    set_id: "1".into(),
+                    counts: BTreeMap::new(),
+                    has_overflow: false,
+                },
+                doc_type::LSS_BUCKET,
             ),
             (
                 DocBody::ResultSeq {
@@ -274,6 +332,17 @@ mod tests {
             (
                 DocBody::CheckpointMeta { value: "42".into() },
                 doc_type::CHECKPOINT_META,
+            ),
+            (
+                DocBody::QueryMeta {
+                    checkpoints: BTreeMap::new(),
+                    config_hash: Some("1".into()),
+                    checkpoint_result_seq: None,
+                    output_gen: None,
+                    result_seq: None,
+                    source_change_id: None,
+                },
+                doc_type::QUERY_META,
             ),
             (
                 DocBody::Outbox {
