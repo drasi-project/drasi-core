@@ -12,11 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
 
 use async_stream::stream;
 use async_trait::async_trait;
-use tokio::sync::RwLock;
 use tokio_stream::StreamExt;
 
 use super::lru::SafeLru;
@@ -29,10 +31,10 @@ use crate::{
 
 pub struct CachedElementIndex {
     element_index: Arc<dyn ElementIndex>,
-    element_cache: Arc<RwLock<SafeLru<ElementReference, Arc<Element>>>>,
-    slot_cache: Arc<RwLock<SafeLru<ElementReference, HashMap<usize, bool>>>>,
-    inbound_cache: Arc<RwLock<SafeLru<(ElementReference, usize), Vec<ElementReference>>>>,
-    outbound_cache: Arc<RwLock<SafeLru<(ElementReference, usize), Vec<ElementReference>>>>,
+    element_cache: Arc<Mutex<SafeLru<ElementReference, Arc<Element>>>>,
+    slot_cache: Arc<Mutex<SafeLru<ElementReference, HashMap<usize, bool>>>>,
+    inbound_cache: Arc<Mutex<SafeLru<(ElementReference, usize), Vec<ElementReference>>>>,
+    outbound_cache: Arc<Mutex<SafeLru<(ElementReference, usize), Vec<ElementReference>>>>,
 }
 
 impl CachedElementIndex {
@@ -41,11 +43,33 @@ impl CachedElementIndex {
 
         Self {
             element_index,
-            element_cache: Arc::new(RwLock::new(SafeLru::new(cache_size))),
-            slot_cache: Arc::new(RwLock::new(SafeLru::new(cache_size))),
-            inbound_cache: Arc::new(RwLock::new(SafeLru::new(cache_size))),
-            outbound_cache: Arc::new(RwLock::new(SafeLru::new(cache_size))),
+            element_cache: Arc::new(Mutex::new(SafeLru::new(cache_size))),
+            slot_cache: Arc::new(Mutex::new(SafeLru::new(cache_size))),
+            inbound_cache: Arc::new(Mutex::new(SafeLru::new(cache_size))),
+            outbound_cache: Arc::new(Mutex::new(SafeLru::new(cache_size))),
         }
+    }
+
+    /// Synchronously purge all in-memory LRU caches without clearing the
+    /// underlying index. Intended for session rollback / failed-commit
+    /// invalidation so uncommitted writes cannot remain cached.
+    pub fn purge_cache(&self) {
+        self.element_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .purge();
+        self.slot_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .purge();
+        self.inbound_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .purge();
+        self.outbound_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .purge();
     }
 }
 
@@ -70,17 +94,25 @@ impl ElementIndex for CachedElementIndex {
             .set_element(element, slot_affinity)
             .await?;
 
-        let mut element_cache = self.element_cache.write().await;
-        element_cache.put(element.get_reference().clone(), Arc::new(element.clone()));
+        self.element_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .put(element.get_reference().clone(), Arc::new(element.clone()));
 
-        let mut slot_cache = self.slot_cache.write().await;
-        slot_cache.remove(element.get_reference());
+        self.slot_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(element.get_reference());
 
-        let mut inbound_cache = self.inbound_cache.write().await;
-        inbound_cache.purge();
+        self.inbound_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .purge();
 
-        let mut outbound_cache = self.outbound_cache.write().await;
-        outbound_cache.purge();
+        self.outbound_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .purge();
 
         Ok(())
     }
@@ -88,17 +120,25 @@ impl ElementIndex for CachedElementIndex {
     async fn delete_element(&self, element_ref: &ElementReference) -> Result<(), IndexError> {
         self.element_index.delete_element(element_ref).await?;
 
-        let mut element_cache = self.element_cache.write().await;
-        element_cache.remove(element_ref);
+        self.element_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(element_ref);
 
-        let mut slot_cache = self.slot_cache.write().await;
-        slot_cache.remove(element_ref);
+        self.slot_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(element_ref);
 
-        let mut inbound_cache = self.inbound_cache.write().await;
-        inbound_cache.purge();
+        self.inbound_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .purge();
 
-        let mut outbound_cache = self.outbound_cache.write().await;
-        outbound_cache.purge();
+        self.outbound_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .purge();
 
         Ok(())
     }
@@ -108,11 +148,8 @@ impl ElementIndex for CachedElementIndex {
         slot: usize,
         element_ref: &ElementReference,
     ) -> Result<Option<Arc<Element>>, IndexError> {
-        // `caches` LRU nodes are raw pointers. Never hold a reference into the
-        // cache (or its write lock) across an `.await` — eviction can free the
-        // node and SIGSEGV.
         let cached = {
-            let mut slot_cache = self.slot_cache.write().await;
+            let mut slot_cache = self.slot_cache.lock().unwrap_or_else(|e| e.into_inner());
             slot_cache
                 .get(element_ref)
                 .and_then(|slot_elements| slot_elements.get(&slot).copied())
@@ -127,7 +164,7 @@ impl ElementIndex for CachedElementIndex {
                     .get_slot_element_by_ref(slot, element_ref)
                     .await?;
 
-                let mut slot_cache = self.slot_cache.write().await;
+                let mut slot_cache = self.slot_cache.lock().unwrap_or_else(|e| e.into_inner());
                 match slot_cache.get_mut(element_ref) {
                     Some(slot_elements) => {
                         slot_elements.insert(slot, result.is_some());
@@ -149,12 +186,13 @@ impl ElementIndex for CachedElementIndex {
         slot: usize,
         inbound_ref: &ElementReference,
     ) -> Result<ElementStream, IndexError> {
-        let mut inbound_cache = self.inbound_cache.write().await;
         let key = (inbound_ref.clone(), slot);
-        match inbound_cache.get(&key) {
+        let cached_elements = {
+            let mut inbound_cache = self.inbound_cache.lock().unwrap_or_else(|e| e.into_inner());
+            inbound_cache.get(&key).cloned()
+        };
+        match cached_elements {
             Some(elements) => {
-                let elements = elements.clone();
-                drop(inbound_cache);
                 let element_cache = self.element_cache.clone();
                 let element_index = self.element_index.clone();
                 let stream = stream! {
@@ -168,7 +206,6 @@ impl ElementIndex for CachedElementIndex {
                 Ok(Box::pin(stream))
             }
             None => {
-                drop(inbound_cache);
                 let cache_source = self.inbound_cache.clone();
                 let element_index = self.element_index.clone();
                 let inbound_ref = inbound_ref.clone();
@@ -187,9 +224,10 @@ impl ElementIndex for CachedElementIndex {
                         };
                     }
 
-                    let mut inbound_cache = cache_source.write().await;
-                    inbound_cache.put((inbound_ref, slot), elements);
-                    drop(inbound_cache);
+                    cache_source
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .put((inbound_ref, slot), elements);
                 };
                 Ok(Box::pin(stream))
             }
@@ -201,12 +239,16 @@ impl ElementIndex for CachedElementIndex {
         slot: usize,
         outbound_ref: &ElementReference,
     ) -> Result<ElementStream, IndexError> {
-        let mut outbound_cache = self.outbound_cache.write().await;
         let key = (outbound_ref.clone(), slot);
-        match outbound_cache.get(&key) {
+        let cached_elements = {
+            let mut outbound_cache = self
+                .outbound_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            outbound_cache.get(&key).cloned()
+        };
+        match cached_elements {
             Some(elements) => {
-                let elements = elements.clone();
-                drop(outbound_cache);
                 let element_cache = self.element_cache.clone();
                 let element_index = self.element_index.clone();
                 let stream = stream! {
@@ -220,7 +262,6 @@ impl ElementIndex for CachedElementIndex {
                 Ok(Box::pin(stream))
             }
             None => {
-                drop(outbound_cache);
                 let cache_source = self.outbound_cache.clone();
                 let element_index = self.element_index.clone();
                 let outbound_ref = outbound_ref.clone();
@@ -239,9 +280,10 @@ impl ElementIndex for CachedElementIndex {
                         };
                     }
 
-                    let mut outbound_cache = cache_source.write().await;
-                    outbound_cache.put((outbound_ref, slot), elements);
-                    drop(outbound_cache);
+                    cache_source
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .put((outbound_ref, slot), elements);
                 };
                 Ok(Box::pin(stream))
             }
@@ -250,19 +292,7 @@ impl ElementIndex for CachedElementIndex {
 
     async fn clear(&self) -> Result<(), IndexError> {
         self.element_index.clear().await?;
-
-        let mut element_cache = self.element_cache.write().await;
-        element_cache.purge();
-
-        let mut slot_cache = self.slot_cache.write().await;
-        slot_cache.purge();
-
-        let mut inbound_cache = self.inbound_cache.write().await;
-        inbound_cache.purge();
-
-        let mut outbound_cache = self.outbound_cache.write().await;
-        outbound_cache.purge();
-
+        self.purge_cache();
         Ok(())
     }
 
@@ -273,20 +303,23 @@ impl ElementIndex for CachedElementIndex {
 
 async fn get_element_internal(
     element_index: Arc<dyn ElementIndex>,
-    cache: Arc<RwLock<SafeLru<ElementReference, Arc<Element>>>>,
+    cache: Arc<Mutex<SafeLru<ElementReference, Arc<Element>>>>,
     element_ref: &ElementReference,
 ) -> Result<Option<Arc<Element>>, IndexError> {
-    let mut element_cache = cache.write().await;
-    let element = element_cache.get(element_ref);
-    match element {
-        Some(element) => Ok(Some(element.clone())),
+    let cached = {
+        let mut element_cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+        element_cache.get(element_ref).cloned()
+    };
+    match cached {
+        Some(element) => Ok(Some(element)),
         None => {
-            drop(element_cache);
             let element = element_index.get_element(element_ref).await?;
             match element {
                 Some(element) => {
-                    let mut element_cache = cache.write().await;
-                    element_cache.put(element_ref.clone(), element.clone());
+                    cache
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .put(element_ref.clone(), element.clone());
                     Ok(Some(element))
                 }
                 None => Ok(None),

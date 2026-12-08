@@ -28,15 +28,14 @@ workspace = true
 [dependencies]
 drasi-lib.workspace = true
 drasi-core.workspace = true
+drasi-wal-common.workspace = true
 
 redb = "2.6.3"
-bincode = "1"
-serde = { version = "1", features = ["derive"] }
-ordered-float = "3.7"
 async-trait = "0.1"
 log = "0.4"
 tokio = { version = "1.0", features = ["rt-multi-thread", "sync", "fs"] }
 
 [dev-dependencies]
+ordered-float = "3.7"
 tempfile = "3.8"
 tokio = { version = "1.0", features = ["rt-multi-thread", "macros"] }

@@ -21,7 +21,9 @@ use anyhow::Result;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
-use testcontainers::ImageExt;
+use std::time::Duration;
+use testcontainers::core::ContainerPort;
+use testcontainers::{GenericImage, ImageExt};
 use testcontainers_modules::redis::Redis;
 
 /// Setup a Redis testcontainer and return a guard that manages cleanup
@@ -170,6 +172,145 @@ impl Drop for RedisGuardInner {
                     log::debug!("Redis container {container_id} cleaned up in Drop");
                 } else {
                     log::warn!("Failed to cleanup Redis container {container_id} in Drop");
+                }
+            }
+        }
+    }
+}
+
+/// Setup a Microsoft Garnet testcontainer and return a guard that manages cleanup.
+///
+/// Uses `ghcr.io/microsoft/garnet:latest` (overridable via `DRASI_GARNET_IMAGE`
+/// and `DRASI_GARNET_TAG`) and waits until the server responds to `PING`.
+pub async fn setup_garnet() -> GarnetGuard {
+    GarnetGuard::new().await
+}
+
+#[allow(clippy::unwrap_used)]
+async fn setup_garnet_raw() -> (testcontainers::ContainerAsync<GenericImage>, String) {
+    use testcontainers::runners::AsyncRunner;
+
+    let image_name = std::env::var("DRASI_GARNET_IMAGE")
+        .unwrap_or_else(|_| "ghcr.io/microsoft/garnet".to_string());
+    let image_tag = std::env::var("DRASI_GARNET_TAG").unwrap_or_else(|_| "latest".to_string());
+
+    // Keep the same 5-attempt retry loop as `setup_redis_raw` to work around
+    // Docker Desktop's sporadic empty port-binding bug.
+    for attempt in 0..5u32 {
+        let container = GenericImage::new(image_name.clone(), image_tag.clone())
+            .with_exposed_port(ContainerPort::Tcp(6379))
+            .start()
+            .await
+            .unwrap();
+
+        match container.get_host_port_ipv4(6379).await {
+            Ok(port) => {
+                let url = format!("redis://127.0.0.1:{port}");
+                wait_for_resp_ping(&url, Duration::from_secs(30)).await;
+                return (container, url);
+            }
+            Err(e) => {
+                log::warn!(
+                    "Garnet container port mapping failed (attempt {}/5): {e}. Retrying...",
+                    attempt + 1
+                );
+                let _ = container.stop().await;
+                drop(container);
+            }
+        }
+    }
+    panic!("Failed to start Garnet container with mapped port after 5 attempts");
+}
+
+#[allow(clippy::unwrap_used)]
+async fn wait_for_resp_ping(url: &str, timeout: Duration) {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        if let Ok(client) = redis::Client::open(url) {
+            if let Ok(mut conn) = client.get_multiplexed_async_connection().await {
+                let pong: Result<String, _> = redis::cmd("PING").query_async(&mut conn).await;
+                if pong.as_deref() == Ok("PONG") {
+                    return;
+                }
+            }
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "Timed out waiting for RESP server at {url} to respond to PING"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// Guard wrapper for a Microsoft Garnet container that ensures proper cleanup.
+#[derive(Clone)]
+pub struct GarnetGuard {
+    inner: Arc<GarnetGuardInner>,
+}
+
+struct GarnetGuardInner {
+    container: std::sync::Mutex<Option<testcontainers::ContainerAsync<GenericImage>>>,
+    url: String,
+}
+
+impl GarnetGuard {
+    /// Create a new Garnet container with guaranteed cleanup.
+    pub async fn new() -> Self {
+        let (container, url) = setup_garnet_raw().await;
+        Self {
+            inner: Arc::new(GarnetGuardInner {
+                container: std::sync::Mutex::new(Some(container)),
+                url,
+            }),
+        }
+    }
+
+    /// Get the Garnet connection URL (`redis://127.0.0.1:<port>`).
+    pub fn url(&self) -> &str {
+        &self.inner.url
+    }
+
+    /// Explicitly stop and remove the container.
+    pub async fn cleanup(self) {
+        let container_to_stop = {
+            if let Ok(mut container_guard) = self.inner.container.lock() {
+                container_guard.take()
+            } else {
+                None
+            }
+        };
+
+        if let Some(container) = container_to_stop {
+            let container_id = container.id().to_string();
+            match container.stop().await {
+                Ok(_) => log::debug!("Successfully stopped Garnet container: {container_id}"),
+                Err(e) => log::warn!("Error stopping Garnet container {container_id}: {e}"),
+            }
+            drop(container);
+        }
+    }
+}
+
+impl Drop for GarnetGuardInner {
+    fn drop(&mut self) {
+        if let Ok(mut container_guard) = self.container.lock() {
+            if let Some(container) = container_guard.take() {
+                let container_id = container.id().to_string();
+                let cleanup_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                        handle.spawn(async move {
+                            let _ = container.stop().await;
+                            drop(container);
+                        });
+                    } else {
+                        drop(container);
+                    }
+                }));
+
+                if cleanup_result.is_ok() {
+                    log::debug!("Garnet container {container_id} cleaned up in Drop");
+                } else {
+                    log::warn!("Failed to cleanup Garnet container {container_id} in Drop");
                 }
             }
         }

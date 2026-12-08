@@ -1,0 +1,218 @@
+// Copyright 2025 The Drasi Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Verifies that `GarnetIndexProvider` honors `cache_size` and purges
+//! in-process LRU caches when a session rolls back, on both Redis and Garnet.
+
+#![allow(clippy::unwrap_used)]
+
+use drasi_core::evaluation::functions::aggregation::ValueAccumulator;
+use drasi_core::interface::{IndexBackendPlugin, ResultKey, ResultOwner, SessionGuard};
+use drasi_core::models::{
+    Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue,
+};
+use drasi_index_garnet::GarnetIndexProvider;
+use shared_tests::redis_helpers::{setup_garnet, setup_redis, GarnetGuard, RedisGuard};
+use std::sync::Arc;
+use tokio::sync::OnceCell;
+use uuid::Uuid;
+
+static SHARED_REDIS: OnceCell<RedisGuard> = OnceCell::const_new();
+static SHARED_GARNET: OnceCell<GarnetGuard> = OnceCell::const_new();
+
+async fn redis_url() -> String {
+    SHARED_REDIS
+        .get_or_init(|| async { setup_redis().await })
+        .await
+        .url()
+        .to_string()
+}
+
+async fn garnet_url() -> String {
+    SHARED_GARNET
+        .get_or_init(|| async { setup_garnet().await })
+        .await
+        .url()
+        .to_string()
+}
+
+fn make_node(id: &str, name: &str) -> Element {
+    let mut props = ElementPropertyMap::new();
+    props.insert("name", ElementValue::String(Arc::from(name)));
+    Element::Node {
+        metadata: ElementMetadata {
+            reference: ElementReference::new("src", id),
+            labels: Arc::from(vec![Arc::from("Item")]),
+            effective_from: 1000,
+        },
+        properties: props,
+    }
+}
+
+async fn verify_cached_rollback(url: &str) {
+    let qid = format!("cache-rb-{}", Uuid::new_v4());
+    let provider = GarnetIndexProvider::new(url, Some(100), false);
+    let created = provider.create_indexes(&qid).await.unwrap();
+    let set = &created.set;
+
+    let elem_ref = ElementReference::new("src", "n1");
+    let v1 = make_node("n1", "committed");
+    let v2 = make_node("n1", "aborted");
+
+    // 1. Commit v1 and result accumulator = 10
+    {
+        let guard = SessionGuard::begin(set.session_control.clone())
+            .await
+            .unwrap();
+        set.element_index.set_element(&v1, &vec![]).await.unwrap();
+        set.result_index
+            .set(
+                ResultKey::InputHash(42),
+                ResultOwner::Function(1),
+                Some(ValueAccumulator::Count { value: 10 }),
+            )
+            .await
+            .unwrap();
+        guard.commit().await.unwrap();
+    }
+
+    // Warm caches inside a session
+    {
+        let guard = SessionGuard::begin(set.session_control.clone())
+            .await
+            .unwrap();
+        let got = set
+            .element_index
+            .get_element(&elem_ref)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(*got, v1);
+        let got_res = set
+            .result_index
+            .get(&ResultKey::InputHash(42), &ResultOwner::Function(1))
+            .await
+            .unwrap();
+        assert!(matches!(
+            got_res,
+            Some(ValueAccumulator::Count { value: 10 })
+        ));
+        guard.commit().await.unwrap();
+    }
+
+    // 2. Write v2 + result accumulator = 99 inside a session, then roll back
+    {
+        let guard = SessionGuard::begin(set.session_control.clone())
+            .await
+            .unwrap();
+        set.element_index.set_element(&v2, &vec![]).await.unwrap();
+        set.result_index
+            .set(
+                ResultKey::InputHash(42),
+                ResultOwner::Function(1),
+                Some(ValueAccumulator::Count { value: 99 }),
+            )
+            .await
+            .unwrap();
+        // Verify intra-session visibility
+        let in_txn = set
+            .element_index
+            .get_element(&elem_ref)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(*in_txn, v2);
+        // Drop guard without committing => rollback
+        drop(guard);
+    }
+
+    // 3. After rollback, caches must have been purged so reads return committed v1 & 10
+    {
+        let guard = SessionGuard::begin(set.session_control.clone())
+            .await
+            .unwrap();
+        let after_rb = set
+            .element_index
+            .get_element(&elem_ref)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            *after_rb, v1,
+            "rolled-back element write must not remain in LRU cache"
+        );
+
+        let after_rb_res = set
+            .result_index
+            .get(&ResultKey::InputHash(42), &ResultOwner::Function(1))
+            .await
+            .unwrap();
+        assert!(
+            matches!(after_rb_res, Some(ValueAccumulator::Count { value: 10 })),
+            "rolled-back result write must not remain in LRU cache, got {after_rb_res:?}"
+        );
+        guard.commit().await.unwrap();
+    }
+
+    // Also ensure an uncommitted insert of a brand-new element is absent after rollback
+    let new_ref = ElementReference::new("src", "n2");
+    let new_elem = make_node("n2", "ghost");
+    {
+        let guard = SessionGuard::begin(set.session_control.clone())
+            .await
+            .unwrap();
+        set.element_index
+            .set_element(&new_elem, &vec![])
+            .await
+            .unwrap();
+        set.result_index
+            .set(
+                ResultKey::InputHash(99),
+                ResultOwner::Function(1),
+                Some(ValueAccumulator::Value(ElementValue::Integer(7))),
+            )
+            .await
+            .unwrap();
+        drop(guard);
+    }
+    {
+        let guard = SessionGuard::begin(set.session_control.clone())
+            .await
+            .unwrap();
+        assert_eq!(set.element_index.get_element(&new_ref).await.unwrap(), None);
+        assert!(set
+            .result_index
+            .get(&ResultKey::InputHash(99), &ResultOwner::Function(1))
+            .await
+            .unwrap()
+            .is_none());
+        guard.commit().await.unwrap();
+    }
+
+    // Cleanup
+    set.element_index.clear().await.unwrap();
+    set.result_index.clear().await.unwrap();
+}
+
+#[tokio::test]
+async fn cached_index_purges_on_rollback_redis() {
+    let url = redis_url().await;
+    verify_cached_rollback(&url).await;
+}
+
+#[tokio::test]
+async fn cached_index_purges_on_rollback_garnet() {
+    let url = garnet_url().await;
+    verify_cached_rollback(&url).await;
+}

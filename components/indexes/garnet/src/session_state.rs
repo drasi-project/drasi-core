@@ -476,6 +476,7 @@ impl SessionInner {
 pub struct GarnetSessionState {
     connection: MultiplexedConnection,
     inner: Mutex<SessionInner>,
+    rollback_hooks: Mutex<Vec<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 impl GarnetSessionState {
@@ -486,6 +487,28 @@ impl GarnetSessionState {
                 buffer: None,
                 depth: 0,
             }),
+            rollback_hooks: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Register a synchronous hook invoked whenever a session rolls back or
+    /// fails to commit (used to purge in-process read-through caches so
+    /// uncommitted writes are not served after an abort).
+    pub(crate) fn on_rollback(&self, hook: Arc<dyn Fn() + Send + Sync>) {
+        self.rollback_hooks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(hook);
+    }
+
+    fn run_rollback_hooks(&self) {
+        let hooks: Vec<Arc<dyn Fn() + Send + Sync>> = self
+            .rollback_hooks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        for hook in hooks {
+            hook();
         }
     }
 
@@ -566,10 +589,14 @@ impl GarnetSessionState {
         buffer.drain_into_pipeline(&mut pipeline);
 
         let mut con = self.connection.clone();
-        pipeline
+        let result = pipeline
             .query_async::<_, ()>(&mut con)
             .await
-            .map_err(IndexError::other)
+            .map_err(IndexError::other);
+        if result.is_err() {
+            self.run_rollback_hooks();
+        }
+        result
     }
 
     /// Roll back the session-scoped transaction.
@@ -580,19 +607,22 @@ impl GarnetSessionState {
     /// after an inner rollback already cleared the buffer, the outer
     /// guard's drop must not error.
     pub(crate) fn rollback(&self) -> Result<(), IndexError> {
-        let mut guard = self
-            .inner
-            .lock()
-            .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
+        {
+            let mut guard = self
+                .inner
+                .lock()
+                .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
 
-        if guard.depth == 0 {
-            return Ok(());
+            if guard.depth == 0 {
+                return Ok(());
+            }
+
+            let prev_depth = guard.depth;
+            guard.depth = 0;
+            let _ = guard.buffer.take(); // Drop the buffer
+            log::trace!("session rollback: depth {prev_depth}→0");
         }
-
-        let prev_depth = guard.depth;
-        guard.depth = 0;
-        let _ = guard.buffer.take(); // Drop the buffer
-        log::trace!("session rollback: depth {prev_depth}→0");
+        self.run_rollback_hooks();
         Ok(())
     }
 
