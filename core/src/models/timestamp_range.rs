@@ -20,6 +20,19 @@ pub struct TimestampRange<T> {
     pub to: ElementTimestamp,
 }
 
+impl TimestampRange<ElementTimestamp> {
+    /// Returns true if `ts` falls within this range.
+    ///
+    /// A `StartFromPrevious` lower bound is exclusive and an `Included` lower
+    /// bound is inclusive. The upper bound `to` is always inclusive.
+    pub fn contains(&self, ts: ElementTimestamp) -> bool {
+        match self.from {
+            TimestampBound::StartFromPrevious(from) => ts >= from && ts < self.to,
+            TimestampBound::Included(from) => ts > from && ts <= self.to,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Hash, Eq, PartialEq)]
 pub enum TimestampBound<T> {
     StartFromPrevious(T),
