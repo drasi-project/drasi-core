@@ -46,7 +46,7 @@ fn unique_prefix() -> String {
     format!("t-{}", Uuid::new_v4())
 }
 
-async fn run_full_conformance(url: &str) {
+async fn run_full_conformance(url: &str, expect_sync_supported: bool) {
     let prefix = unique_prefix();
     let provider: Arc<dyn StateStoreProvider> = Arc::new(
         GarnetStateStoreProvider::new(url)
@@ -167,8 +167,16 @@ async fn run_full_conformance(url: &str) {
         Some(b"from-b".to_vec())
     );
 
-    // sync
-    provider.sync().await.unwrap();
+    // sync must use a real server durability barrier and error when none is enabled
+    let sync_result = provider.sync().await;
+    if expect_sync_supported {
+        sync_result.unwrap();
+    } else {
+        assert!(
+            matches!(sync_result, Err(drasi_lib::StateStoreError::StorageError(_))),
+            "expected StorageError when server has no durability barrier enabled, got {sync_result:?}"
+        );
+    }
 
     // Persistence across fresh provider instance with same prefix
     let reopened = GarnetStateStoreProvider::connect(url)
@@ -214,11 +222,13 @@ async fn run_full_conformance(url: &str) {
 #[tokio::test]
 async fn state_store_conformance_redis() {
     let url = redis_url().await;
-    run_full_conformance(&url).await;
+    run_full_conformance(&url, true).await;
 }
 
 #[tokio::test]
 async fn state_store_conformance_garnet() {
     let url = garnet_url().await;
-    run_full_conformance(&url).await;
+    // Default Garnet container runs without --aof / --checkpointdir, so sync()
+    // must report that no server durability barrier is enabled.
+    run_full_conformance(&url, false).await;
 }

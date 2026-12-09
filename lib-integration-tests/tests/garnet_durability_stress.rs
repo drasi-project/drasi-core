@@ -398,7 +398,16 @@ async fn stress_state_store_contention(label: &str, url: &str) -> Result<()> {
         assert_eq!(store.clear_store(&part).await?, 132);
     }
 
-    store.sync().await?;
+    // Redis 7 has RDB enabled by default (SAVE succeeds); default Garnet runs
+    // without --aof so sync() reports StorageError instead of falsely succeeding.
+    if label == "redis" {
+        store.sync().await?;
+    } else {
+        assert!(matches!(
+            store.sync().await,
+            Err(drasi_lib::StateStoreError::StorageError(_))
+        ));
+    }
     eprintln!(
         "[{label}] StateStore stress PASSED in {:?} (2000-key batch + 256KiB blob + 16 concurrent workers)",
         started.elapsed()

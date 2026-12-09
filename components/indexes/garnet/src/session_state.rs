@@ -588,13 +588,31 @@ impl GarnetSessionState {
         pipeline.atomic();
         buffer.drain_into_pipeline(&mut pipeline);
 
+        // Guard ensures rollback hooks still run if this commit future is
+        // cancelled mid-await (before EXEC completes or its reply arrives).
+        struct CommitCancelGuard<'a> {
+            state: &'a GarnetSessionState,
+            armed: bool,
+        }
+        impl Drop for CommitCancelGuard<'_> {
+            fn drop(&mut self) {
+                if self.armed {
+                    self.state.run_rollback_hooks();
+                }
+            }
+        }
+        let mut cancel_guard = CommitCancelGuard {
+            state: self,
+            armed: true,
+        };
+
         let mut con = self.connection.clone();
         let result = pipeline
             .query_async::<_, ()>(&mut con)
             .await
             .map_err(IndexError::other);
-        if result.is_err() {
-            self.run_rollback_hooks();
+        if result.is_ok() {
+            cancel_guard.armed = false;
         }
         result
     }
@@ -602,10 +620,8 @@ impl GarnetSessionState {
     /// Roll back the session-scoped transaction.
     ///
     /// At any depth > 0, resets depth to 0 and drops the write buffer.
-    /// At depth 0, this is a no-op returning Ok.
-    /// The no-op behavior at depth 0 is important for `SessionGuard::Drop` —
-    /// after an inner rollback already cleared the buffer, the outer
-    /// guard's drop must not error.
+    /// At depth 0, returns Ok after running rollback hooks (so a cancelled
+    /// commit whose guard drops after depth was reset still invalidates caches).
     pub(crate) fn rollback(&self) -> Result<(), IndexError> {
         {
             let mut guard = self
@@ -613,14 +629,12 @@ impl GarnetSessionState {
                 .lock()
                 .map_err(|e| IndexError::other(PoisonError(e.to_string())))?;
 
-            if guard.depth == 0 {
-                return Ok(());
+            if guard.depth > 0 {
+                let prev_depth = guard.depth;
+                guard.depth = 0;
+                let _ = guard.buffer.take(); // Drop the buffer
+                log::trace!("session rollback: depth {prev_depth}→0");
             }
-
-            let prev_depth = guard.depth;
-            guard.depth = 0;
-            let _ = guard.buffer.take(); // Drop the buffer
-            log::trace!("session rollback: depth {prev_depth}→0");
         }
         self.run_rollback_hooks();
         Ok(())

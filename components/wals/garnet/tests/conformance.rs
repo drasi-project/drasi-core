@@ -433,6 +433,78 @@ async fn run_wal_conformance(url: &str) {
             .await,
         Err(WalError::SourceNotRegistered(_))
     ));
+
+    // Cross-provider concurrent sequence allocation (WATCH/MULTI/EXEC):
+    // Both providers register before either appends, then race on the same source_id.
+    let p_a: Arc<dyn WalProvider> = Arc::new(
+        GarnetWalProvider::connect(url)
+            .await
+            .unwrap()
+            .with_key_prefix(&prefix),
+    );
+    let p_b: Arc<dyn WalProvider> = Arc::new(
+        GarnetWalProvider::connect(url)
+            .await
+            .unwrap()
+            .with_key_prefix(&prefix),
+    );
+    p_a.register(
+        "src-race",
+        small_config(200, CapacityPolicy::RejectIncoming),
+    )
+    .await
+    .unwrap();
+    p_b.register(
+        "src-race",
+        small_config(200, CapacityPolicy::RejectIncoming),
+    )
+    .await
+    .unwrap();
+
+    let h_a = {
+        let p = p_a.clone();
+        tokio::spawn(async move {
+            let mut seqs = Vec::new();
+            for i in 0..25 {
+                let seq = p
+                    .append("src-race", &make_insert(&format!("a-{i}")))
+                    .await
+                    .unwrap();
+                seqs.push(seq);
+            }
+            seqs
+        })
+    };
+    let h_b = {
+        let p = p_b.clone();
+        tokio::spawn(async move {
+            let mut seqs = Vec::new();
+            for i in 0..25 {
+                let seq = p
+                    .append("src-race", &make_insert(&format!("b-{i}")))
+                    .await
+                    .unwrap();
+                seqs.push(seq);
+            }
+            seqs
+        })
+    };
+    let mut raced_seqs = h_a.await.unwrap();
+    raced_seqs.extend(h_b.await.unwrap());
+    raced_seqs.sort();
+    raced_seqs.dedup();
+    assert_eq!(
+        raced_seqs.len(),
+        50,
+        "racing providers must never allocate duplicate sequences"
+    );
+    let persisted = p_a.read_from("src-race", 1).await.unwrap();
+    assert_eq!(
+        persisted.len(),
+        50,
+        "all 50 events from racing providers must be preserved without overwrites"
+    );
+    p_a.delete_wal("src-race").await.unwrap();
 }
 
 #[tokio::test]

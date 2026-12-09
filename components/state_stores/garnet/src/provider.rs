@@ -320,10 +320,68 @@ impl StateStoreProvider for GarnetStateStoreProvider {
 
     async fn sync(&self) -> StateStoreResult<()> {
         let mut conn = self.get_connection().await?;
-        let _: String = cmd("PING").query_async(&mut conn).await.map_err(|e| {
-            StateStoreError::StorageError(format!("Failed to sync Garnet state store: {e}"))
-        })?;
-        Ok(())
+
+        // 1. Redis 7.2+ AOF fsync barrier: WAITAOF <numlocal> <numreplicas> <timeout_ms>
+        if let Ok((local, _replicas)) = cmd("WAITAOF")
+            .arg(1)
+            .arg(0)
+            .arg(5_000)
+            .query_async::<_, (i64, i64)>(&mut conn)
+            .await
+        {
+            if local >= 1 {
+                return Ok(());
+            }
+            return Err(StateStoreError::StorageError(
+                "WAITAOF timed out before local AOF fsync completed".to_string(),
+            ));
+        }
+
+        // 2. Inspect INFO PERSISTENCE to distinguish Garnet (where COMMITAOF
+        //    succeeds as a no-op when AOF is disabled) from Redis.
+        let info: String = cmd("INFO")
+            .arg("PERSISTENCE")
+            .query_async(&mut conn)
+            .await
+            .map_err(|e| {
+                StateStoreError::StorageError(format!(
+                    "Failed to query server persistence status during sync: {e}"
+                ))
+            })?;
+
+        if let Some(committed) = info.lines().find_map(|line| {
+            line.trim()
+                .strip_prefix("CommittedUntilAddress:")
+                .map(str::trim)
+        }) {
+            if committed.eq_ignore_ascii_case("N/A") || committed.is_empty() {
+                return Err(StateStoreError::StorageError(
+                    "Garnet server does not have AOF persistence enabled \
+                     (CommittedUntilAddress is N/A); cannot guarantee durable sync"
+                        .to_string(),
+                ));
+            }
+            cmd("COMMITAOF")
+                .query_async::<_, ()>(&mut conn)
+                .await
+                .map_err(|e| {
+                    StateStoreError::StorageError(format!(
+                        "Garnet COMMITAOF durability barrier failed: {e}"
+                    ))
+                })?;
+            return Ok(());
+        }
+
+        // 3. Redis without AOF: fall back to synchronous RDB snapshot (SAVE).
+        cmd("SAVE")
+            .query_async::<_, ()>(&mut conn)
+            .await
+            .map_err(|e| {
+                StateStoreError::StorageError(format!(
+                    "Redis/Garnet server does not have a supported durability barrier enabled \
+                     (WAITAOF and SAVE failed; enable AOF or RDB persistence): {e}"
+                ))
+            })
     }
 
     fn is_durable(&self) -> bool {

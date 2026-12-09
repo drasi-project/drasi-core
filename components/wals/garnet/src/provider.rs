@@ -18,22 +18,27 @@ use async_trait::async_trait;
 use drasi_core::models::SourceChange;
 use drasi_lib::{CapacityPolicy, WalError, WalProvider, WriteAheadLogConfig};
 use drasi_wal_common::{decode_event, encode_event, validate_source_id};
-use redis::aio::ConnectionManager;
+use redis::aio::{ConnectionManager, MultiplexedConnection};
 use redis::{cmd, AsyncCommands};
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use tokio::sync::{OnceCell, RwLock};
+use tokio::sync::{Mutex, OnceCell, RwLock};
 
 /// Chunk size for `HMGET` batch reads during replay.
 const READ_CHUNK_SIZE: usize = 512;
 
+/// Maximum optimistic-transaction (`WATCH`/`MULTI`/`EXEC`) retries on
+/// concurrent modification by another provider instance.
+const MAX_WATCH_RETRIES: usize = 64;
+
 /// Garnet/Redis-backed Write-Ahead Log provider.
 ///
 /// Uses standard Sorted Set + Hash + String keys with cluster-safe hash tags
-/// (`wal:{<source_id>}:*`) and `MULTI`/`EXEC` atomic transactions (no Lua
-/// scripts required, keeping full compatibility with default Garnet servers).
+/// (`wal:{<source_id>}:*`) and `WATCH`/`MULTI`/`EXEC` optimistic transactions
+/// (no Lua scripts required, keeping full compatibility with default Garnet
+/// servers).
 ///
 /// Note: Sorted-set scores are `f64`, which represent integers exactly up to
 /// `2^53`. WAL sequence numbers are monotonic per source and will not reach
@@ -49,9 +54,13 @@ pub struct GarnetWalProvider {
 struct SourceWalState {
     counter: AtomicU64,
     config: WriteAheadLogConfig,
+    /// Dedicated connection for `WATCH`/`MULTI`/`EXEC` transactions for this
+    /// source. Taken out during an append and returned only on clean completion,
+    /// so transport errors or future cancellation drop any dirty `WATCH` state.
+    tx_conn: Mutex<Option<MultiplexedConnection>>,
     /// Coordinates per-source read/write operations so `read_from` does not
     /// race with concurrent `prune_up_to` or eviction, and `append` capacity
-    /// checks + `MULTI/EXEC` commits are serialized per source.
+    /// checks + `WATCH`/`MULTI`/`EXEC` commits are serialized per source.
     io_lock: RwLock<()>,
 }
 
@@ -169,17 +178,38 @@ impl GarnetWalProvider {
             .ok_or_else(|| WalError::SourceNotRegistered(source_id.to_string()))
     }
 
-    async fn read_persisted_counter(
+    async fn take_tx_connection(
         &self,
-        conn: &mut ConnectionManager,
+        state: &SourceWalState,
+    ) -> Result<MultiplexedConnection, WalError> {
+        if let Some(conn) = state.tx_conn.lock().await.take() {
+            return Ok(conn);
+        }
+        self.client
+            .get_multiplexed_async_connection()
+            .await
+            .map_err(|e| {
+                WalError::StorageError(format!(
+                    "Failed to open dedicated Redis/Garnet WAL transaction connection: {e}"
+                ))
+            })
+    }
+
+    async fn read_persisted_counter<C: redis::aio::ConnectionLike>(
+        &self,
+        conn: &mut C,
         source_id: &str,
     ) -> Result<u64, WalError> {
         let counter_key = self.counter_key(source_id);
-        let raw: Option<String> = conn.get(&counter_key).await.map_err(|e| {
-            WalError::StorageError(format!(
-                "Failed to read WAL counter for source '{source_id}': {e}"
-            ))
-        })?;
+        let raw: Option<String> = cmd("GET")
+            .arg(&counter_key)
+            .query_async(conn)
+            .await
+            .map_err(|e| {
+                WalError::StorageError(format!(
+                    "Failed to read WAL counter for source '{source_id}': {e}"
+                ))
+            })?;
 
         if let Some(val) = raw {
             return val.parse::<u64>().map_err(|e| {
@@ -237,6 +267,7 @@ impl WalProvider for GarnetWalProvider {
         let state = Arc::new(SourceWalState {
             counter: AtomicU64::new(counter_value),
             config,
+            tx_conn: Mutex::new(None),
             io_lock: RwLock::new(()),
         });
 
@@ -250,73 +281,111 @@ impl WalProvider for GarnetWalProvider {
         let state = self.get_state(source_id).await?;
 
         let _guard = state.io_lock.write().await;
-        let mut conn = self.get_connection().await?;
+        let mut conn = self.take_tx_connection(&state).await?;
 
         let counter_key = self.counter_key(source_id);
         let index_key = self.index_key(source_id);
         let events_key = self.events_key(source_id);
 
-        let current_count: u64 = conn.zcard(&index_key).await.map_err(|e| {
-            WalError::StorageError(format!(
-                "Failed to read WAL event count for source '{source_id}': {e}"
-            ))
-        })?;
+        for _attempt in 0..MAX_WATCH_RETRIES {
+            // Watch counter and index keys so concurrent appends/prunes from
+            // other provider instances abort EXEC instead of overwriting events
+            // or bypassing capacity limits.
+            cmd("WATCH")
+                .arg(&counter_key)
+                .arg(&index_key)
+                .query_async::<_, ()>(&mut conn)
+                .await
+                .map_err(|e| {
+                    WalError::StorageError(format!(
+                        "Failed to WATCH WAL keys for source '{source_id}': {e}"
+                    ))
+                })?;
 
-        let evict_seqs: Vec<String> = if current_count >= state.config.max_events {
-            match state.config.capacity_policy {
-                CapacityPolicy::RejectIncoming => {
-                    return Err(WalError::CapacityExhausted(source_id.to_string()));
-                }
-                CapacityPolicy::OverwriteOldest => {
-                    // Evict enough oldest entries so after inserting the new event
-                    // the retained count is <= max_events (also handles shrunk
-                    // max_events across restarts).
-                    let to_evict = current_count - state.config.max_events + 1;
-                    let stop = i64::try_from(to_evict - 1).unwrap_or(i64::MAX);
-                    cmd("ZRANGE")
-                        .arg(&index_key)
-                        .arg(0)
-                        .arg(stop)
-                        .query_async(&mut conn)
-                        .await
-                        .map_err(|e| {
-                            WalError::StorageError(format!(
-                                "Failed to read oldest WAL entries for eviction on '{source_id}': {e}"
-                            ))
-                        })?
-                }
-            }
-        } else {
-            Vec::new()
-        };
+            let server_counter = self.read_persisted_counter(&mut conn, source_id).await?;
+            let current_count: u64 = conn.zcard(&index_key).await.map_err(|e| {
+                WalError::StorageError(format!(
+                    "Failed to read WAL event count for source '{source_id}': {e}"
+                ))
+            })?;
 
-        let next_seq = state
-            .counter
-            .load(Ordering::SeqCst)
-            .checked_add(1)
-            .ok_or_else(|| {
+            let evict_seqs: Vec<String> = if current_count >= state.config.max_events {
+                match state.config.capacity_policy {
+                    CapacityPolicy::RejectIncoming => {
+                        let _ = cmd("UNWATCH").query_async::<_, ()>(&mut conn).await;
+                        *state.tx_conn.lock().await = Some(conn);
+                        return Err(WalError::CapacityExhausted(source_id.to_string()));
+                    }
+                    CapacityPolicy::OverwriteOldest => {
+                        // Evict enough oldest entries so after inserting the new event
+                        // the retained count is <= max_events (also handles shrunk
+                        // max_events across restarts).
+                        let to_evict = current_count - state.config.max_events + 1;
+                        let stop = i64::try_from(to_evict - 1).unwrap_or(i64::MAX);
+                        cmd("ZRANGE")
+                            .arg(&index_key)
+                            .arg(0)
+                            .arg(stop)
+                            .query_async(&mut conn)
+                            .await
+                            .map_err(|e| {
+                                WalError::StorageError(format!(
+                                    "Failed to read oldest WAL entries for eviction on '{source_id}': {e}"
+                                ))
+                            })?
+                    }
+                }
+            } else {
+                Vec::new()
+            };
+
+            // Use the higher of server_counter and our local reserved counter so
+            // a lost EXEC reply or cancelled append future never reuses a
+            // sequence that may already have been committed on the server.
+            let base_counter = server_counter.max(state.counter.load(Ordering::SeqCst));
+            let next_seq = base_counter.checked_add(1).ok_or_else(|| {
                 WalError::StorageError(format!("WAL sequence overflow for source '{source_id}'"))
             })?;
-        let seq_str = next_seq.to_string();
+            let seq_str = next_seq.to_string();
 
-        let mut pipe = redis::pipe();
-        pipe.atomic();
-        for chunk in evict_seqs.chunks(READ_CHUNK_SIZE) {
-            pipe.zrem(&index_key, chunk).ignore();
-            pipe.hdel(&events_key, chunk).ignore();
+            // Reserve sequence before submitting EXEC (WalProvider contract
+            // permits sequence gaps after failed/cancelled writes).
+            state.counter.fetch_max(next_seq, Ordering::SeqCst);
+
+            let mut pipe = redis::pipe();
+            pipe.atomic();
+            for chunk in evict_seqs.chunks(READ_CHUNK_SIZE) {
+                pipe.zrem(&index_key, chunk).ignore();
+                pipe.hdel(&events_key, chunk).ignore();
+            }
+            pipe.zadd(&index_key, &seq_str, next_seq as f64).ignore();
+            pipe.hset(&events_key, &seq_str, bytes.as_slice()).ignore();
+            // Leave the final SET unignored so EXEC returns Some(("OK",)) on
+            // commit and None (Nil) when aborted by a WATCH conflict.
+            pipe.set(&counter_key, &seq_str);
+
+            let exec_result: Option<(String,)> =
+                pipe.query_async(&mut conn).await.map_err(|e| {
+                    WalError::StorageError(format!(
+                        "Failed to commit WAL append for source '{source_id}': {e}"
+                    ))
+                })?;
+
+            if exec_result.is_some() {
+                *state.tx_conn.lock().await = Some(conn);
+                return Ok(next_seq);
+            }
+
+            // WATCH conflict: another provider modified counter or index before
+            // EXEC. Yield briefly and retry against the updated server state.
+            tokio::task::yield_now().await;
         }
-        pipe.zadd(&index_key, &seq_str, next_seq as f64).ignore();
-        pipe.hset(&events_key, &seq_str, bytes.as_slice()).ignore();
-        pipe.set(&counter_key, &seq_str).ignore();
 
-        pipe.query_async::<_, ()>(&mut conn).await.map_err(|e| {
-            WalError::StorageError(format!(
-                "Failed to commit WAL append for source '{source_id}': {e}"
-            ))
-        })?;
-
-        state.counter.store(next_seq, Ordering::SeqCst);
-        Ok(next_seq)
+        let _ = cmd("UNWATCH").query_async::<_, ()>(&mut conn).await;
+        *state.tx_conn.lock().await = Some(conn);
+        Err(WalError::StorageError(format!(
+            "Failed to commit WAL append for source '{source_id}' after {MAX_WATCH_RETRIES} optimistic-transaction retries"
+        )))
     }
 
     async fn read_from(

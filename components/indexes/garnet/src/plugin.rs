@@ -157,11 +157,15 @@ impl IndexBackendPlugin for GarnetIndexProvider {
                         Arc::new(CachedElementIndex::new(raw_element_index.clone(), size));
                     let cached_res = Arc::new(CachedResultIndex::new(raw_result_index, size));
 
-                    let elem_hook = cached_elem.clone();
-                    let res_hook = cached_res.clone();
+                    let elem_hook = Arc::downgrade(&cached_elem);
+                    let res_hook = Arc::downgrade(&cached_res);
                     session_state.on_rollback(Arc::new(move || {
-                        elem_hook.purge_cache();
-                        res_hook.purge_cache();
+                        if let Some(elem) = elem_hook.upgrade() {
+                            elem.purge_cache();
+                        }
+                        if let Some(res) = res_hook.upgrade() {
+                            res.purge_cache();
+                        }
                     }));
 
                     (cached_elem, cached_res)

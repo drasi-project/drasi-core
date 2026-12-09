@@ -224,22 +224,21 @@ async fn setup_garnet_raw() -> (testcontainers::ContainerAsync<GenericImage>, St
 
 #[allow(clippy::unwrap_used)]
 async fn wait_for_resp_ping(url: &str, timeout: Duration) {
-    let deadline = tokio::time::Instant::now() + timeout;
-    loop {
-        if let Ok(client) = redis::Client::open(url) {
-            if let Ok(mut conn) = client.get_multiplexed_async_connection().await {
-                let pong: Result<String, _> = redis::cmd("PING").query_async(&mut conn).await;
-                if pong.as_deref() == Ok("PONG") {
-                    return;
+    tokio::time::timeout(timeout, async {
+        loop {
+            if let Ok(client) = redis::Client::open(url) {
+                if let Ok(mut conn) = client.get_multiplexed_async_connection().await {
+                    let pong: Result<String, _> = redis::cmd("PING").query_async(&mut conn).await;
+                    if pong.as_deref() == Ok("PONG") {
+                        return;
+                    }
                 }
             }
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "Timed out waiting for RESP server at {url} to respond to PING"
-        );
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("Timed out waiting for RESP server at {url} to respond to PING"));
 }
 
 /// Guard wrapper for a Microsoft Garnet container that ensures proper cleanup.
