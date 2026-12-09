@@ -228,10 +228,8 @@ async fn resynchronises_after_connection_loss() -> Result<()> {
     let core = build_core(&host, &[("sessions", SESSIONS_QUERY)]).await?;
     wait_for(&core, "sessions", |r| r.len() == 2).await?;
     // Wait until the streaming connection is up alongside the closed bootstrap one.
-    let start = Instant::now();
-    while host.connection_count() == 0 && start.elapsed() < Duration::from_secs(10) {
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    host.wait_until(Duration::from_secs(10), |h| h.connection_count() > 0)
+        .await?;
 
     host.disconnect_all();
     // Changes made while the source is disconnected are not pushed to it.
@@ -319,10 +317,22 @@ async fn mirrors_automation_runs() -> Result<()> {
     Ok(())
 }
 
+/// A local socket path that is removed (Unix) when dropped.
+struct LocalSocket {
+    path: String,
+}
+
+impl Drop for LocalSocket {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
 /// Serve `target` (a TCP `host:port`) on a fresh local socket, the way VS
-/// Code's own agent host exposes AHP on a named pipe / Unix socket. Returns
-/// the socket path.
-fn local_socket_proxy(target: String) -> Result<String> {
+/// Code's own agent host exposes AHP on a named pipe / Unix socket. The
+/// socket file is removed when the returned guard is dropped.
+fn local_socket_proxy(target: String) -> Result<LocalSocket> {
     async fn pipe(
         mut local: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
         target: String,
@@ -334,11 +344,7 @@ fn local_socket_proxy(target: String) -> Result<String> {
     #[cfg(windows)]
     {
         use tokio::net::windows::named_pipe::ServerOptions;
-        let path = format!(
-            r"\\.\pipe\drasi-ahp-test-{}-{}",
-            std::process::id(),
-            rand_suffix()
-        );
+        let path = format!(r"\\.\pipe\drasi-ahp-test-{}", unique_suffix());
         let mut server = ServerOptions::new()
             .first_pipe_instance(true)
             .create(&path)?;
@@ -355,32 +361,39 @@ fn local_socket_proxy(target: String) -> Result<String> {
                 tokio::spawn(pipe(connected, target.clone()));
             }
         });
-        Ok(path)
+        Ok(LocalSocket { path })
     }
     #[cfg(unix)]
     {
         let path = std::env::temp_dir()
-            .join(format!(
-                "drasi-ahp-test-{}-{}.sock",
-                std::process::id(),
-                rand_suffix()
-            ))
+            .join(format!("drasi-ahp-test-{}.sock", unique_suffix()))
             .to_string_lossy()
             .into_owned();
+        let _ = std::fs::remove_file(&path);
         let listener = tokio::net::UnixListener::bind(&path)?;
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
                 tokio::spawn(pipe(stream, target.clone()));
             }
         });
-        Ok(path)
+        Ok(LocalSocket { path })
     }
 }
 
-fn rand_suffix() -> u64 {
+/// Unique per process, call, and start time, so a reused pid never collides
+/// with a socket left behind by an earlier run.
+fn unique_suffix() -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    NEXT.fetch_add(1, Ordering::Relaxed)
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    format!(
+        "{}-{}-{nanos}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    )
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -391,7 +404,7 @@ async fn connects_over_a_local_socket() -> Result<()> {
     let source = AhpSource::builder(SOURCE_ID)
         // The URL only supplies the request path and query over the socket.
         .with_url("ws://localhost/?tkn=secret")
-        .with_socket_path(&socket)
+        .with_socket_path(&socket.path)
         .build()?;
     let core = Arc::new(
         DrasiLib::builder()
@@ -569,19 +582,17 @@ async fn source_resynchronises_after_event_queue_overflow() -> Result<()> {
     Ok(())
 }
 
-fn unused_ws_url() -> Result<String> {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
-    Ok(format!("ws://{}", listener.local_addr()?))
-}
-
 /// stop() during startup must stop ingestion, and the startup must not later
 /// overwrite `Stopped` with `Running`.
 #[tokio::test(flavor = "multi_thread")]
 async fn stop_during_startup_wins() -> Result<()> {
     use drasi_lib::channels::ComponentStatus;
+    // A listener that never completes the WebSocket handshake: an accepted
+    // connection proves start() is in its connect loop.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let source = Arc::new(
         AhpSource::builder("starting")
-            .with_url(unused_ws_url()?)
+            .with_url(format!("ws://{}", listener.local_addr()?))
             .with_reconnect_delay(Duration::from_millis(50), Duration::from_millis(50))
             .with_startup_sync_timeout(Duration::from_secs(30))
             .build()?,
@@ -590,7 +601,10 @@ async fn stop_during_startup_wins() -> Result<()> {
         let source = source.clone();
         tokio::spawn(async move { drasi_lib::Source::start(source.as_ref()).await })
     };
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (attempt, _) = tokio::time::timeout(Duration::from_secs(10), listener.accept()).await??;
+    // Later attempts are refused, so startup keeps retrying.
+    drop(listener);
+    drop(attempt);
     assert_eq!(
         drasi_lib::Source::status(source.as_ref()).await,
         ComponentStatus::Starting
@@ -618,12 +632,15 @@ async fn stop_after_cancelled_start_cleans_up() -> Result<()> {
         .with_url(host.url())
         .with_startup_sync_timeout(Duration::from_secs(30))
         .build()?;
-    let cancelled = tokio::time::timeout(
-        Duration::from_millis(300),
-        drasi_lib::Source::start(&source),
-    )
-    .await;
-    assert!(cancelled.is_err(), "start should still be waiting");
+    {
+        // Cancel start() once it is blocked on the (delayed) subscribe.
+        let start = drasi_lib::Source::start(&source);
+        tokio::pin!(start);
+        tokio::select! {
+            result = &mut start => anyhow::bail!("start should still be waiting: {result:?}"),
+            ready = host.wait_until(Duration::from_secs(10), |h| h.request_count("subscribe") >= 1) => ready?,
+        }
+    }
     assert_eq!(
         drasi_lib::Source::status(&source).await,
         ComponentStatus::Starting
@@ -689,9 +706,14 @@ async fn failed_streaming_subscription_is_retried() -> Result<()> {
     wait_for(&core, "chats", |r| r.len() == 2).await?;
 
     host.fail_session_subscribes(Some(-32603));
+    let before = host.request_count("subscribe");
     host.add_session("ahp-session:/s3", session_state("Refactor", 1));
-    // Keep failing across at least one reconnect attempt.
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    // Keep failing until the streaming subscription failed, forced a
+    // reconnect, and the resynchronisation failed as well.
+    host.wait_until(Duration::from_secs(20), |h| {
+        h.subscribe_count("ahp-session:/s3") >= 1 && h.request_count("subscribe") >= before + 2
+    })
+    .await?;
     host.fail_session_subscribes(None);
     let results = wait_for(&core, "chats", |r| r.len() == 3).await?;
     assert!(results.iter().any(|r| r["id"] == json!("s3")));

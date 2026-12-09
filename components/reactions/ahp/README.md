@@ -63,6 +63,8 @@ recoveryPolicy: strict                       # strict | auto_skip_gap
 ```
 
 - `endpoint` is trusted operator configuration; loopback/private addresses are allowed.
+  Credentials (a query string, `token` or `resourceTokens`) are refused over `ws://` to a
+  non-loopback host; use `wss://` or `socketPath`.
   A query string is kept (for example the `?tkn=` connection token printed by
   `code agent host`) and redacted from logs. An endpoint without a path is requested at `/`.
 - `socketPath` runs the WebSocket over a local Unix domain socket or Windows named pipe
@@ -130,12 +132,13 @@ Every message also carries the canonical change envelope in `Message._meta.drasi
 
 ## Mock host
 
-The `mock-host` feature exposes `drasi_reaction_ahp::mock_host::MockAgentHost`, an in-process
-AHP host for tests and demos. It implements the subset of AHP this reaction uses and simulates
-an agent that completes each turn after a delay and then consumes queued follow-ups (steering is
-consumed when the active turn finishes). `add_user_message` simulates input from another client.
-It is not
-a production host.
+Tests and demos run against `MockAhpHost` from
+[`drasi-ahp-common`](../../ahp-common/README.md) (feature `mock-host`), the single in-process
+AHP host shared with the AHP source and bootstrap provider. This crate's `mock-host` feature
+enables it and re-exports the module as `drasi_reaction_ahp::mock_host` (`MockAgentHost` is an
+alias of `MockAhpHost`). Its simulated agent completes each turn after a delay and then consumes
+queued follow-ups (steering is consumed when the active turn finishes); `add_user_message`
+simulates input from another client. It is not a production host.
 
 ## Example
 

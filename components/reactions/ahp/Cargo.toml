@@ -50,9 +50,11 @@ url = "2"
 urlencoding = "2.1"
 
 [dev-dependencies]
+drasi-ahp-common = { workspace = true, features = ["mock-host"] }
 tokio = { version = "1.0", features = ["full", "test-util"] }
 
 [features]
 dynamic-plugin = []
-# In-process mock AHP host for tests, demos, and examples. Not for production use.
-mock-host = []
+# Re-exports drasi-ahp-common's in-process mock AHP host as `mock_host` for
+# demos and examples. Not for production use.
+mock-host = ["drasi-ahp-common/mock-host"]

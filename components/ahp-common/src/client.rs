@@ -602,6 +602,245 @@ fn decode<T: DeserializeOwned>(value: Value) -> serde_json::Result<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+    use tokio::net::{TcpListener, TcpStream};
+    use tokio_tungstenite::WebSocketStream;
+
+    const WAIT: Duration = Duration::from_secs(10);
+
+    type ServerSocket = WebSocketStream<TcpStream>;
+
+    /// Connect a client to a one-shot in-test WebSocket server whose frames
+    /// the test drives directly.
+    async fn connect_pair(delivery: EventDelivery) -> (AhpConnection, ServerEvents, ServerSocket) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let url = format!("ws://{}", listener.local_addr().expect("addr"));
+        let server = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.expect("accept");
+            tokio_tungstenite::accept_async(tcp)
+                .await
+                .expect("handshake")
+        });
+        let (connection, events) =
+            AhpConnection::connect(&url, None, None, false, WAIT, WAIT, delivery)
+                .await
+                .expect("connect");
+        let server = tokio::time::timeout(WAIT, server)
+            .await
+            .expect("server accept timed out")
+            .expect("server task");
+        (connection, events, server)
+    }
+
+    /// Next text frame from the client, parsed as JSON.
+    async fn next_json(server: &mut ServerSocket) -> Value {
+        loop {
+            let message = tokio::time::timeout(WAIT, server.next())
+                .await
+                .expect("timed out waiting for client frame")
+                .expect("client closed")
+                .expect("server read");
+            if let Message::Text(text) = message {
+                return serde_json::from_str(&text).expect("client sent JSON");
+            }
+        }
+    }
+
+    async fn send_json(server: &mut ServerSocket, value: Value) {
+        server
+            .send(Message::Text(value.to_string()))
+            .await
+            .expect("server send");
+    }
+
+    fn session_removed(n: usize) -> Value {
+        json!({
+            "jsonrpc": "2.0",
+            "method": "root/sessionRemoved",
+            "params": { "channel": "ahp:/root", "session": format!("ahp:/session/{n}") }
+        })
+    }
+
+    #[tokio::test]
+    async fn request_matches_response_id_and_ignores_bad_frames() {
+        let (connection, _events, mut server) = connect_pair(EventDelivery::Bounded(16)).await;
+
+        let host = async {
+            let request = next_json(&mut server).await;
+            assert_eq!(request["method"], "ping");
+            let id = request["id"].as_u64().expect("numeric id");
+            server
+                .send(Message::Text("not json".into()))
+                .await
+                .expect("send");
+            server
+                .send(Message::Binary(vec![0xff, 0xfe]))
+                .await
+                .expect("send");
+            send_json(
+                &mut server,
+                json!({ "jsonrpc": "2.0", "id": id + 1000, "result": { "wrong": true } }),
+            )
+            .await;
+            // A server-initiated request is answered with "method not found".
+            send_json(
+                &mut server,
+                json!({ "jsonrpc": "2.0", "id": 77, "method": "client/whatever" }),
+            )
+            .await;
+            let reply = next_json(&mut server).await;
+            assert_eq!(reply["id"], 77);
+            assert_eq!(reply["error"]["code"], METHOD_NOT_FOUND);
+            send_json(
+                &mut server,
+                json!({ "jsonrpc": "2.0", "id": id, "result": { "pong": 1 } }),
+            )
+            .await;
+
+            // The reader survived the bad frames: a second request works too.
+            let request = next_json(&mut server).await;
+            let id = request["id"].as_u64().expect("numeric id");
+            send_json(
+                &mut server,
+                json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32000, "message": "nope" } }),
+            )
+            .await;
+        };
+        let client = async {
+            let first: Value = connection.request("ping", json!({})).await.expect("ping");
+            let second = connection.request::<_, Value>("again", json!({})).await;
+            (first, second)
+        };
+        let ((first, second), ()) =
+            tokio::time::timeout(WAIT, async { tokio::join!(client, host) })
+                .await
+                .expect("timed out");
+        assert_eq!(first, json!({ "pong": 1 }));
+        match second {
+            Err(RequestError::Rpc(e)) => assert_eq!(e.message, "nope"),
+            other => panic!("expected RPC error, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn pending_requests_fail_when_server_closes() {
+        let (connection, mut events, mut server) = connect_pair(EventDelivery::Bounded(16)).await;
+
+        let host = async {
+            // Both requests are pending once the server has read them.
+            next_json(&mut server).await;
+            next_json(&mut server).await;
+            server.close(None).await.expect("close");
+        };
+        let client = async {
+            tokio::join!(
+                connection.request::<_, Value>("one", json!({})),
+                connection.request::<_, Value>("two", json!({})),
+            )
+        };
+        let ((one, two), ()) = tokio::time::timeout(WAIT, async { tokio::join!(client, host) })
+            .await
+            .expect("timed out");
+        assert!(matches!(one, Err(RequestError::Closed)), "got {one:?}");
+        assert!(matches!(two, Err(RequestError::Closed)), "got {two:?}");
+
+        let event = tokio::time::timeout(WAIT, events.recv())
+            .await
+            .expect("timed out");
+        assert!(matches!(event, ServerEvent::Closed(_)), "got {event:?}");
+        let late = connection.request::<_, Value>("late", json!({})).await;
+        assert!(matches!(late, Err(RequestError::Closed)), "got {late:?}");
+    }
+
+    #[tokio::test]
+    async fn event_queue_overflow_closes_instead_of_dropping() {
+        let (_connection, mut events, mut server) = connect_pair(EventDelivery::Bounded(2)).await;
+
+        for n in 0..5 {
+            send_json(&mut server, session_removed(n)).await;
+        }
+        // The client closes the socket once the third event cannot be queued.
+        let saw_close = tokio::time::timeout(WAIT, async {
+            while let Some(message) = server.next().await {
+                if matches!(message, Ok(Message::Close(_)) | Err(_)) {
+                    return true;
+                }
+            }
+            true
+        })
+        .await
+        .expect("client never closed the connection");
+        assert!(saw_close);
+
+        for n in 0..2 {
+            match tokio::time::timeout(WAIT, events.recv())
+                .await
+                .expect("timed out")
+            {
+                ServerEvent::SessionRemoved(p) => {
+                    assert_eq!(p.session, format!("ahp:/session/{n}"))
+                }
+                other => panic!("expected queued event {n}, got {other:?}"),
+            }
+        }
+        match tokio::time::timeout(WAIT, events.recv())
+            .await
+            .expect("timed out")
+        {
+            ServerEvent::Closed(reason) => assert!(reason.contains("overflow"), "{reason}"),
+            other => panic!("expected Closed after queued events, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ensure_secure_transport_guards_cleartext_credentials() {
+        let check = |url: &str, socket: Option<&str>, sends: bool| {
+            ensure_secure_transport(&normalize_url(url).expect("valid"), socket, sends)
+        };
+        for (url, sends) in [
+            ("ws://agents.example.com:4000/?tkn=s3cr3t", false),
+            ("ws://user:s3cr3t@agents.example.com/", false),
+            ("ws://10.0.0.5:4000/", true),
+        ] {
+            let err = check(url, None, sends).expect_err(url);
+            assert!(err.downcast_ref::<FatalAhpError>().is_some(), "{url}");
+            assert!(!format!("{err:#}").contains("s3cr3t"), "{err:#}");
+        }
+        for (url, sends) in [
+            ("wss://agents.example.com/?tkn=s3cr3t", true),
+            ("ws://localhost:4000/?tkn=s3cr3t", true),
+            ("ws://LOCALHOST:4000/", true),
+            ("ws://127.0.0.1:4000/?tkn=s3cr3t", true),
+            ("ws://[::1]:4000/?tkn=s3cr3t", true),
+            ("ws://agents.example.com:4000/", false),
+        ] {
+            assert!(check(url, None, sends).is_ok(), "{url}");
+        }
+        assert!(check(
+            "ws://agents.example.com/?tkn=s3cr3t",
+            Some("/run/ahp.sock"),
+            true
+        )
+        .is_ok());
+    }
+
+    #[tokio::test]
+    async fn bearer_token_over_cleartext_remote_is_rejected_before_connecting() {
+        let err = AhpConnection::connect(
+            "ws://agents.example.invalid:4000/",
+            None,
+            Some("s3cr3t"),
+            false,
+            WAIT,
+            WAIT,
+            EventDelivery::Discard,
+        )
+        .await
+        .err()
+        .expect("must refuse");
+        assert!(err.downcast_ref::<FatalAhpError>().is_some(), "{err:#}");
+        assert!(!format!("{err:#}").contains("s3cr3t"), "{err:#}");
+    }
 
     #[test]
     fn normalize_url_adds_root_path_before_query() {

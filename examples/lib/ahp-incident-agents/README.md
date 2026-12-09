@@ -21,8 +21,9 @@ cd examples/lib/ahp-incident-agents
 cargo run
 ```
 
-By default the example starts a built-in **mock agent host** (from the reaction's
-`mock-host` feature), so it runs with no external services. To use a real AHP host:
+By default the example starts a built-in **mock agent host** (`MockAhpHost` from
+`drasi-ahp-common`, enabled and re-exported by the reaction's `mock-host` feature), so it runs
+with no external services. To use a real AHP host:
 
 ```bash
 AHP_ENDPOINT=ws://127.0.0.1:8080 cargo run

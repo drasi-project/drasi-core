@@ -95,7 +95,7 @@ mod tests {
 
     #[tokio::test]
     async fn connects_to_endpoint_without_path_and_redacts_query() {
-        let host = crate::mock_host::MockAgentHost::start()
+        let host = drasi_ahp_common::mock::MockAgentHost::start()
             .await
             .expect("mock host");
         // `code agent host` prints endpoints as `ws://host:port?tkn=…`.

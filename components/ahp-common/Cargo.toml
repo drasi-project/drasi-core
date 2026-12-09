@@ -17,7 +17,7 @@ name = "drasi-ahp-common"
 version = "0.1.0"
 edition = "2021"
 authors = ["Drasi Project"]
-description = "Shared Agent Host Protocol (AHP) client, graph mapping, and test host for Drasi AHP source and bootstrap plugins"
+description = "Shared Agent Host Protocol (AHP) client, graph mapping, and test host for Drasi AHP plugins"
 license = "Apache-2.0"
 repository = "https://github.com/drasi-project/drasi-core"
 keywords = ["drasi", "ahp", "agent", "common"]
@@ -46,5 +46,6 @@ tokio = { version = "1.0", features = ["full"] }
 
 [features]
 default = []
-# In-process WebSocket AHP host used by tests and the getting-started example.
+# In-process WebSocket AHP host used by the AHP source, bootstrap, and reaction
+# tests and examples.
 mock-host = ["dep:chrono"]

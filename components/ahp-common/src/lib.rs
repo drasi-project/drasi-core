@@ -24,7 +24,8 @@
 //!   notifications (bounded queue; overflow closes the connection).
 //! - [`sync`] — connection settings and [`sync::AhpSession`], which loads a
 //!   full snapshot and keeps the mirror current.
-//! - `mock` (feature `mock-host`) — an in-process AHP host for tests/demos.
+//! - `mock` (feature `mock-host`) — the in-process AHP host shared by the AHP
+//!   plugins' tests and demos.
 //!
 //! [ahp]: https://github.com/microsoft/agent-host-protocol
 

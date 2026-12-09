@@ -50,11 +50,14 @@ pub mod activation;
 pub mod config;
 pub mod descriptor;
 pub(crate) mod host;
-#[cfg(any(test, feature = "mock-host"))]
-pub mod mock_host;
 pub(crate) mod process;
 pub mod reaction;
 pub mod transport;
+
+/// The in-process mock AHP host from `drasi-ahp-common` (feature `mock-host`),
+/// re-exported for demos and examples. Not for production use.
+#[cfg(feature = "mock-host")]
+pub use drasi_ahp_common::mock as mock_host;
 
 #[cfg(test)]
 mod tests;

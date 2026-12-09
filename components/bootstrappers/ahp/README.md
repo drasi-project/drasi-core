@@ -23,7 +23,7 @@ reported (the AHP source is volatile).
 
 | Field | Default | Description |
 |-------|---------|-------------|
-| `url` | — (required) | WebSocket URL of the host |
+| `url` | — (required) | WebSocket URL of the host. Credentials (a query, `bearerToken` or `resourceTokens`) are refused over `ws://` to a non-loopback host; use `wss://` or `socketPath` |
 | `socketPath` | none | Local socket (Unix domain socket or Windows named pipe) to connect over instead of TCP; `url` still supplies the path and query |
 | `bearerToken` | none | `Authorization: Bearer` token for the upgrade request |
 | `clientId` | `drasi-<source id>-bootstrap` | `initialize` client ID |

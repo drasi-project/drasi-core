@@ -61,7 +61,7 @@ convenience string: `error`, `input-needed`, `in-progress`, `idle`, or
 
 | Field | Default | Description |
 |-------|---------|-------------|
-| `url` | — (required) | WebSocket URL of the host (`ws://` or `wss://`). A query string such as the `?tkn=` connection token printed by `code agent host` is kept and redacted from logs and status; an endpoint without a path is requested at `/` |
+| `url` | — (required) | WebSocket URL of the host (`ws://` or `wss://`). A query string such as the `?tkn=` connection token printed by `code agent host` is kept and redacted from logs and status; an endpoint without a path is requested at `/`. Credentials (a query, `bearerToken` or `resourceTokens`) are refused over `ws://` to a non-loopback host; use `wss://` or `socketPath` |
 | `socketPath` | none | Run the WebSocket over this local socket instead of TCP: a Unix domain socket or a Windows named pipe (`\\.\pipe\…`). VS Code's own agent host listens on one; `code agent endpoints` lists it as the `editor` entry with its `connectionToken`. `url` still supplies the path and query, e.g. `ws://localhost/?tkn=<token>` |
 | `bearerToken` | none | Sent as `Authorization: Bearer <token>` on the upgrade request. A 401/403 is fatal. |
 | `clientId` | `drasi-<source id>` | `initialize` client ID |

@@ -29,9 +29,9 @@ use serde_json::{json, Value};
 
 use crate::activation::{next_action, Action, Activation, Operation, ResultKey};
 use crate::descriptor::AhpReactionDescriptor;
-use crate::mock_host::{MockAgentHost, MockTurnState};
 use crate::process::{extract_result_key, resolve_query_config, work_id, DiffPayload};
 use crate::{AhpMode, AhpReaction, FollowUpKind, OnDelete};
+use drasi_ahp_common::mock::{MockAgentHost, MockHostEvent, MockTurn, MockTurnState};
 
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -111,6 +111,26 @@ async fn wait_status(reaction: &AhpReaction, expected: ComponentStatus) {
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+}
+
+/// Deterministic barrier for negative assertions: the reaction processes
+/// results in order, so once a fresh `id` row has started its own turn on the
+/// host, every earlier result has been fully handled.
+async fn process_sentinel(reaction: &AhpReaction, host: &MockAgentHost, sequence: u64, id: &str) {
+    reaction
+        .enqueue_query_result(add("incidents", sequence, json!({"id": id})))
+        .await
+        .expect("enqueue sentinel");
+    host.wait_for_sessions(WAIT, |s| {
+        s.iter().any(|session| {
+            session
+                .turns
+                .iter()
+                .any(|t| t.meta.pointer("/drasi/resultKey") == Some(&json!(id)))
+        })
+    })
+    .await
+    .expect("sentinel processed");
 }
 
 // ── Builder / config ──────────────────────────────────────────────────────
@@ -416,10 +436,10 @@ async fn replayed_add_is_idempotent_and_state_survives_restart() {
         .enqueue_query_result(add("incidents", 1, row.clone()))
         .await
         .expect("enqueue");
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    process_sentinel(&replay, &host, 2, "INC-sentinel").await;
     replay.stop().await.expect("stop");
     let sessions = host.sessions();
-    assert_eq!(sessions.len(), 1, "{sessions:#?}");
+    assert_eq!(sessions.len(), 2, "{sessions:#?}");
     assert_eq!(sessions[0].turns.len(), 1);
 
     // A restarted reaction with the store follows up on the same chat.
@@ -439,7 +459,7 @@ async fn replayed_add_is_idempotent_and_state_survives_restart() {
         .wait_for_sessions(WAIT, |s| s[0].turns.len() == 2)
         .await
         .expect("follow-up");
-    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions.len(), 2);
     assert!(sessions[0].turns[1].text.contains("Disk 95% full"));
     restarted.stop().await.expect("stop");
 }
@@ -603,17 +623,41 @@ async fn sessions_created_by_their_first_turn() {
         .enqueue_query_result(add("incidents", 1, row))
         .await
         .expect("enqueue");
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    process_sentinel(&replay, &host, 2, "V2").await;
     assert_eq!(replay.status().await, ComponentStatus::Running);
     replay.stop().await.expect("stop");
     let sessions = host.sessions();
-    assert_eq!(sessions.len(), 1, "{sessions:#?}");
+    assert_eq!(sessions.len(), 2, "{sessions:#?}");
     assert_eq!(sessions[0].turns.len(), 1);
+}
+
+/// A local socket path that is removed (Unix) when dropped.
+struct LocalSocket {
+    path: String,
+}
+
+impl Drop for LocalSocket {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// Unique per process, call, and start time, so a reused pid never collides
+/// with a socket left behind by an earlier run.
+fn local_socket_suffix() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    format!("{}-{n}-{nanos}", std::process::id())
 }
 
 /// Serve `target` (a TCP `host:port`) on a fresh local socket, the way VS
 /// Code's own agent host exposes AHP on a named pipe / Unix socket.
-fn local_socket_proxy(target: String) -> String {
+fn local_socket_proxy(target: String) -> LocalSocket {
     async fn pipe(
         mut local: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
         target: String,
@@ -622,15 +666,11 @@ fn local_socket_proxy(target: String) -> String {
             let _ = tokio::io::copy_bidirectional(&mut local, &mut tcp).await;
         }
     }
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let suffix = local_socket_suffix();
     #[cfg(windows)]
     {
         use tokio::net::windows::named_pipe::ServerOptions;
-        let path = format!(
-            r"\\.\pipe\drasi-ahp-reaction-test-{}-{n}",
-            std::process::id()
-        );
+        let path = format!(r"\\.\pipe\drasi-ahp-reaction-test-{suffix}");
         let mut server = ServerOptions::new()
             .first_pipe_instance(true)
             .create(&path)
@@ -645,24 +685,22 @@ fn local_socket_proxy(target: String) -> String {
                 tokio::spawn(pipe(connected, target.clone()));
             }
         });
-        path
+        LocalSocket { path }
     }
     #[cfg(unix)]
     {
         let path = std::env::temp_dir()
-            .join(format!(
-                "drasi-ahp-reaction-{}-{n}.sock",
-                std::process::id()
-            ))
+            .join(format!("drasi-ahp-reaction-{suffix}.sock"))
             .to_string_lossy()
             .into_owned();
+        let _ = std::fs::remove_file(&path);
         let listener = tokio::net::UnixListener::bind(&path).expect("socket");
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
                 tokio::spawn(pipe(stream, target.clone()));
             }
         });
-        path
+        LocalSocket { path }
     }
 }
 
@@ -674,7 +712,7 @@ async fn connects_over_a_local_socket() {
         .with_query("incidents")
         // The endpoint only supplies the request path and query over the socket.
         .with_endpoint("ws://localhost/?tkn=secret")
-        .with_socket_path(&socket)
+        .with_socket_path(&socket.path)
         .with_result_key_fields(["id"])
         .with_timeout_ms(2_000)
         .build()
@@ -907,7 +945,7 @@ async fn stored_sequence(store: &FlakyStore) -> Option<u64> {
         .and_then(Value::as_u64)
 }
 
-fn is_reaction_turn(turn: &crate::mock_host::MockTurn) -> bool {
+fn is_reaction_turn(turn: &MockTurn) -> bool {
     turn.id.starts_with("drasi-") || turn.meta.pointer("/drasi/workId").is_some()
 }
 
@@ -951,8 +989,8 @@ async fn persistence_retry_does_not_redeliver_a_consumed_follow_up() {
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    // Let any (wrong) re-delivery be consumed before asserting.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // Any (wrong) re-delivery happens before the sentinel is processed.
+    process_sentinel(&reaction, &host, 3, "R1-sentinel").await;
     assert_eq!(store.failures.load(std::sync::atomic::Ordering::SeqCst), 1);
     let sessions = host.sessions();
     assert_eq!(sessions[0].turns.len(), 2, "{:#?}", sessions[0].turns);
@@ -1013,7 +1051,7 @@ async fn replay_after_failed_persistence_detects_consumed_follow_up_from_host_st
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    process_sentinel(&restarted, &host, 3, "R2-sentinel").await;
     let sessions = host.sessions();
     assert_eq!(sessions[0].turns.len(), 2, "{:#?}", sessions[0].turns);
     assert_eq!(sessions[0].pending.len(), 1);
@@ -1058,13 +1096,13 @@ async fn delete_clears_reaction_work(kind: FollowUpKind, user_kind: &str) {
         .enqueue_query_result(delete("incidents", 3, updated))
         .await
         .expect("enqueue");
-    let sessions = host
-        .wait_for_sessions(WAIT, |s| s[0].turns[0].state == MockTurnState::Cancelled)
+    host.wait_for_sessions(WAIT, |s| s[0].turns[0].state == MockTurnState::Cancelled)
         .await
         .expect("reaction turn cancelled");
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // Anything the reaction still does for the DELETE happens before the
+    // sentinel is processed.
+    process_sentinel(&reaction, &host, 4, "D1-sentinel").await;
     let session = host.sessions().remove(0);
-    drop(sessions);
 
     assert!(
         session.queued.iter().all(|p| !p.id.starts_with("drasi-")),
@@ -1096,7 +1134,7 @@ async fn delete_clears_reaction_work(kind: FollowUpKind, user_kind: &str) {
         .any(|t| t.text == "please also check the logs");
     assert!(user_pending || user_turn, "user input lost: {session:#?}");
     while let Ok(event) = events.try_recv() {
-        if let crate::mock_host::MockHostEvent::PendingMessageRemoved { id, .. } = event {
+        if let MockHostEvent::PendingMessageRemoved { id, .. } = event {
             assert_ne!(id, "user-1", "reaction removed user input");
         }
     }
@@ -1200,9 +1238,9 @@ async fn live_correlations_survive_many_misses_without_a_state_store() {
         .enqueue_query_result(delete("incidents", 4, keep))
         .await
         .expect("enqueue");
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    process_sentinel(&reaction, &host, 5, "keep-sentinel").await;
     let sessions = host.sessions();
-    assert_eq!(sessions.len(), 1, "{sessions:#?}");
+    assert_eq!(sessions.len(), 2, "{sessions:#?}");
     reaction.stop().await.expect("stop");
 }
 
