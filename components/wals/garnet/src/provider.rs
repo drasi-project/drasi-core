@@ -250,8 +250,25 @@ impl WalProvider for GarnetWalProvider {
         config.validate()?;
         validate_source_id(source_id)?;
 
-        let mut states = self.states.write().await;
+        // Fast-path check under read lock before performing any network I/O.
+        {
+            let states = self.states.read().await;
+            if let Some(existing) = states.get(source_id) {
+                if existing.config.max_events == config.max_events
+                    && existing.config.capacity_policy == config.capacity_policy
+                {
+                    return Ok(());
+                }
+                return Err(WalError::SourceAlreadyRegistered(source_id.to_string()));
+            }
+        }
 
+        // Perform network I/O outside the global `states` write lock so a slow
+        // or unreachable server does not block other registered sources.
+        let mut conn = self.get_connection().await?;
+        let counter_value = self.read_persisted_counter(&mut conn, source_id).await?;
+
+        let mut states = self.states.write().await;
         if let Some(existing) = states.get(source_id) {
             if existing.config.max_events == config.max_events
                 && existing.config.capacity_policy == config.capacity_policy
@@ -260,9 +277,6 @@ impl WalProvider for GarnetWalProvider {
             }
             return Err(WalError::SourceAlreadyRegistered(source_id.to_string()));
         }
-
-        let mut conn = self.get_connection().await?;
-        let counter_value = self.read_persisted_counter(&mut conn, source_id).await?;
 
         let state = Arc::new(SourceWalState {
             counter: AtomicU64::new(counter_value),

@@ -167,7 +167,11 @@ let core = DrasiLib::builder()
     .await?;
 ```
 
-Each `store_id` maps to a hash-tagged Redis Hash (`state:{<store_id>}` or `<prefix>:state:{<store_id>}` when configured with `.with_key_prefix(...)`), supports `rediss://` TLS connections, and reports `is_durable() == true` (assuming persistence is enabled on the Redis/Garnet server).
+Notes:
+
+- Each `store_id` is stored as a Redis Hash at `state:{<store_id>}`. With `.with_key_prefix("<prefix>")`, the key is `<prefix>:state:{<store_id>}`.
+- `rediss://` URLs connect over TLS.
+- `is_durable()` returns `true`. Enable persistence (AOF or checkpointing) on the Redis/Garnet server, or data can be lost on restart.
 
 ## Accessing State Store in Plugins
 
@@ -273,7 +277,7 @@ impl StateStoreProvider for MyStateStoreProvider {
 |----------|-------|-------------|-----------|----------|
 | Memory | `drasi-lib` (built-in) | No | N/A | Development, testing |
 | Redb | `drasi-state-store-redb` | Yes | ACID | Production single-node storage |
-| Garnet/Redis | `drasi-state-store-garnet` | Yes | Per-partition / MULTI-EXEC | Production distributed storage |
+| Garnet/Redis | `drasi-state-store-garnet` | Yes (requires server persistence) | Atomic per store partition (`MULTI`/`EXEC`) | Production distributed storage |
 
 ## Best Practices
 

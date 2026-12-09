@@ -19,6 +19,7 @@
 //! explicit, versioned WAL record DTOs and `source_id` validation rules shared
 //! across WAL implementations (`drasi-wal-redb`, `drasi-wal-garnet`, etc.).
 
+use bincode::Options;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
@@ -33,6 +34,12 @@ use std::sync::Arc;
 /// practice the WAL is ephemeral and is expected to be pruned or cleared on
 /// version changes.
 pub const WAL_FORMAT_VERSION: u32 = 2;
+
+/// Maximum serialized WAL record size accepted during decoding (64 MiB).
+///
+/// Bounds allocation when decoding records retrieved from a remote/shared store
+/// (such as Redis/Garnet) so crafted length prefixes cannot trigger OOM.
+pub const MAX_RECORD_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Validate that `source_id` is safe to use as a partition/path/key segment.
 ///
@@ -84,12 +91,26 @@ pub fn encode_event(event: &SourceChange) -> Result<Vec<u8>, WalError> {
 }
 
 /// Deserialize a versioned WAL binary record back into a [`SourceChange`].
+///
+/// Enforces [`MAX_RECORD_BYTES`] both on the input slice and on bincode's
+/// allocation limit while preserving wire compatibility with `bincode::serialize`.
 pub fn decode_event(sequence: u64, bytes: &[u8]) -> Result<SourceChange, WalError> {
-    let record: WalRecord = bincode::deserialize(bytes).map_err(|e| {
-        WalError::SerializationError(format!(
-            "bincode deserialize failed for seq {sequence}: {e}"
-        ))
-    })?;
+    if (bytes.len() as u64) > MAX_RECORD_BYTES {
+        return Err(WalError::SerializationError(format!(
+            "WAL record for seq {sequence} exceeds max size ({} > {MAX_RECORD_BYTES} bytes)",
+            bytes.len()
+        )));
+    }
+    let record: WalRecord = bincode::DefaultOptions::new()
+        .with_limit(MAX_RECORD_BYTES)
+        .with_fixint_encoding()
+        .allow_trailing_bytes()
+        .deserialize(bytes)
+        .map_err(|e| {
+            WalError::SerializationError(format!(
+                "bincode deserialize failed for seq {sequence}: {e}"
+            ))
+        })?;
     if record.version != WAL_FORMAT_VERSION {
         return Err(WalError::SerializationError(format!(
             "WAL format version mismatch for seq {sequence}: expected {WAL_FORMAT_VERSION}, got {}",
@@ -352,5 +373,107 @@ impl From<PropertyMapDto> for ElementPropertyMap {
             map.insert(&key, value.into());
         }
         map
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use drasi_core::interface::FutureElementRef;
+
+    fn sample_node(id: &str) -> Element {
+        let mut props = ElementPropertyMap::new();
+        props.insert("name", ElementValue::String(Arc::from(id)));
+        props.insert("count", ElementValue::Integer(42));
+        Element::Node {
+            metadata: ElementMetadata {
+                reference: ElementReference::new("src", id),
+                labels: Arc::from(vec![Arc::from("Item")]),
+                effective_from: 1_000,
+            },
+            properties: props,
+        }
+    }
+
+    #[test]
+    fn validate_source_id_accepts_and_rejects_expected_inputs() {
+        for ok in ["src1", "my-source_2", "A_B-9"] {
+            assert!(validate_source_id(ok).is_ok(), "should accept {ok}");
+        }
+        for bad in [
+            "",
+            ".",
+            "..",
+            ".hidden",
+            "../escape",
+            "a/b",
+            "a\\b",
+            "has space",
+            "has:colon",
+            "a{b}",
+            "a\0b",
+        ] {
+            assert!(
+                matches!(
+                    validate_source_id(bad),
+                    Err(WalError::InvalidSourceId(_, _))
+                ),
+                "should reject {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn encode_decode_roundtrips_insert_update_delete_and_rejects_future() {
+        let insert = SourceChange::Insert {
+            element: sample_node("n1"),
+        };
+        let update = SourceChange::Update {
+            element: sample_node("n2"),
+        };
+        let delete = SourceChange::Delete {
+            metadata: ElementMetadata {
+                reference: ElementReference::new("src", "n3"),
+                labels: Arc::from(vec![Arc::from("Item")]),
+                effective_from: 2_000,
+            },
+        };
+        for (seq, change) in [(1, insert), (2, update), (3, delete)] {
+            let bytes = encode_event(&change).expect("encode");
+            let decoded = decode_event(seq, &bytes).expect("decode");
+            assert_eq!(decoded, change);
+        }
+
+        let future = SourceChange::Future {
+            future_ref: FutureElementRef {
+                element_ref: ElementReference::new("src", "f1"),
+                original_time: 0,
+                due_time: 100,
+                group_signature: 0,
+            },
+        };
+        assert!(matches!(
+            encode_event(&future),
+            Err(WalError::InvalidEvent(_))
+        ));
+    }
+
+    #[test]
+    fn decode_event_rejects_corrupt_and_oversized_length_prefix() {
+        let err = decode_event(77, &[0xFF, 0x01]).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("77"), "error should include sequence: {msg}");
+
+        // Craft a record header with WAL_FORMAT_VERSION, Insert(Node), and a
+        // huge string length prefix that would OOM without a bincode limit.
+        let mut crafted = Vec::new();
+        crafted.extend_from_slice(&WAL_FORMAT_VERSION.to_le_bytes());
+        crafted.extend_from_slice(&0u32.to_le_bytes()); // Insert
+        crafted.extend_from_slice(&0u32.to_le_bytes()); // Node
+        crafted.extend_from_slice(&u64::MAX.to_le_bytes()); // malicious String len
+        assert!(matches!(
+            decode_event(88, &crafted),
+            Err(WalError::SerializationError(_))
+        ));
     }
 }

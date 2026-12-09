@@ -115,10 +115,30 @@ impl GarnetStateStoreProvider {
         self.key_prefix.as_deref()
     }
 
-    fn store_key(&self, store_id: &str) -> String {
+    fn validate_key_segment(label: &str, value: &str) -> StateStoreResult<()> {
+        if value.is_empty() {
+            return Err(StateStoreError::StorageError(format!(
+                "Invalid {label}: must not be empty"
+            )));
+        }
+        for ch in value.chars() {
+            if matches!(ch, '{' | '}' | ':' | '\0') || ch.is_whitespace() || ch.is_control() {
+                return Err(StateStoreError::StorageError(format!(
+                    "Invalid {label} '{value}': forbidden character '{ch:?}'"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn store_key(&self, store_id: &str) -> StateStoreResult<String> {
+        Self::validate_key_segment("store_id", store_id)?;
         match &self.key_prefix {
-            Some(prefix) => format!("{prefix}:state:{{{store_id}}}"),
-            None => format!("state:{{{store_id}}}"),
+            Some(prefix) => {
+                Self::validate_key_segment("key_prefix", prefix)?;
+                Ok(format!("{prefix}:state:{{{store_id}}}"))
+            }
+            None => Ok(format!("state:{{{store_id}}}")),
         }
     }
 
@@ -140,8 +160,8 @@ impl GarnetStateStoreProvider {
 #[async_trait]
 impl StateStoreProvider for GarnetStateStoreProvider {
     async fn get(&self, store_id: &str, key: &str) -> StateStoreResult<Option<Vec<u8>>> {
+        let store_key = self.store_key(store_id)?;
         let mut conn = self.get_connection().await?;
-        let store_key = self.store_key(store_id);
         conn.hget(&store_key, key).await.map_err(|e| {
             StateStoreError::StorageError(format!(
                 "Failed to get key '{key}' from store '{store_id}': {e}"
@@ -150,8 +170,8 @@ impl StateStoreProvider for GarnetStateStoreProvider {
     }
 
     async fn set(&self, store_id: &str, key: &str, value: Vec<u8>) -> StateStoreResult<()> {
+        let store_key = self.store_key(store_id)?;
         let mut conn = self.get_connection().await?;
-        let store_key = self.store_key(store_id);
         conn.hset::<_, _, _, ()>(&store_key, key, value)
             .await
             .map_err(|e| {
@@ -164,8 +184,8 @@ impl StateStoreProvider for GarnetStateStoreProvider {
     }
 
     async fn delete(&self, store_id: &str, key: &str) -> StateStoreResult<bool> {
+        let store_key = self.store_key(store_id)?;
         let mut conn = self.get_connection().await?;
-        let store_key = self.store_key(store_id);
         let removed: usize = conn.hdel(&store_key, key).await.map_err(|e| {
             StateStoreError::StorageError(format!(
                 "Failed to delete key '{key}' from store '{store_id}': {e}"
@@ -175,8 +195,8 @@ impl StateStoreProvider for GarnetStateStoreProvider {
     }
 
     async fn contains_key(&self, store_id: &str, key: &str) -> StateStoreResult<bool> {
+        let store_key = self.store_key(store_id)?;
         let mut conn = self.get_connection().await?;
-        let store_key = self.store_key(store_id);
         conn.hexists(&store_key, key).await.map_err(|e| {
             StateStoreError::StorageError(format!(
                 "Failed to check key '{key}' in store '{store_id}': {e}"
@@ -189,12 +209,12 @@ impl StateStoreProvider for GarnetStateStoreProvider {
         store_id: &str,
         keys: &[&str],
     ) -> StateStoreResult<HashMap<String, Vec<u8>>> {
+        let store_key = self.store_key(store_id)?;
         if keys.is_empty() {
             return Ok(HashMap::new());
         }
 
         let mut conn = self.get_connection().await?;
-        let store_key = self.store_key(store_id);
         let mut result = HashMap::with_capacity(keys.len());
 
         for chunk in keys.chunks(BATCH_CHUNK_SIZE) {
@@ -222,12 +242,12 @@ impl StateStoreProvider for GarnetStateStoreProvider {
     }
 
     async fn set_many(&self, store_id: &str, entries: &[(&str, &[u8])]) -> StateStoreResult<()> {
+        let store_key = self.store_key(store_id)?;
         if entries.is_empty() {
             return Ok(());
         }
 
         let mut conn = self.get_connection().await?;
-        let store_key = self.store_key(store_id);
 
         let mut pipe = redis::pipe();
         pipe.atomic();
@@ -251,12 +271,12 @@ impl StateStoreProvider for GarnetStateStoreProvider {
     }
 
     async fn delete_many(&self, store_id: &str, keys: &[&str]) -> StateStoreResult<usize> {
+        let store_key = self.store_key(store_id)?;
         if keys.is_empty() {
             return Ok(0);
         }
 
         let mut conn = self.get_connection().await?;
-        let store_key = self.store_key(store_id);
 
         let mut pipe = redis::pipe();
         pipe.atomic();
@@ -281,8 +301,8 @@ impl StateStoreProvider for GarnetStateStoreProvider {
     }
 
     async fn clear_store(&self, store_id: &str) -> StateStoreResult<usize> {
+        let store_key = self.store_key(store_id)?;
         let mut conn = self.get_connection().await?;
-        let store_key = self.store_key(store_id);
 
         let mut pipe = redis::pipe();
         pipe.atomic();
@@ -297,8 +317,8 @@ impl StateStoreProvider for GarnetStateStoreProvider {
     }
 
     async fn list_keys(&self, store_id: &str) -> StateStoreResult<Vec<String>> {
+        let store_key = self.store_key(store_id)?;
         let mut conn = self.get_connection().await?;
-        let store_key = self.store_key(store_id);
         conn.hkeys(&store_key).await.map_err(|e| {
             StateStoreError::StorageError(format!("Failed to list keys in store '{store_id}': {e}"))
         })
@@ -309,8 +329,8 @@ impl StateStoreProvider for GarnetStateStoreProvider {
     }
 
     async fn key_count(&self, store_id: &str) -> StateStoreResult<usize> {
+        let store_key = self.store_key(store_id)?;
         let mut conn = self.get_connection().await?;
-        let store_key = self.store_key(store_id);
         conn.hlen(&store_key).await.map_err(|e| {
             StateStoreError::StorageError(format!(
                 "Failed to count keys in store '{store_id}': {e}"
@@ -406,6 +426,22 @@ mod tests {
             .unwrap()
             .with_key_prefix("prod");
         assert_eq!(tls.key_prefix(), Some("prod"));
-        assert_eq!(tls.store_key("r1"), "prod:state:{r1}");
+        assert_eq!(tls.store_key("r1").unwrap(), "prod:state:{r1}");
+    }
+
+    #[test]
+    fn test_rejects_invalid_store_id_and_key_prefix() {
+        let p = GarnetStateStoreProvider::new("redis://localhost:6379").unwrap();
+        for bad in ["", "a}:state:{b", "bad:id", "bad{id", "bad id", "bad\0id"] {
+            assert!(
+                p.store_key(bad).is_err(),
+                "store_id {bad:?} should be rejected"
+            );
+        }
+
+        let bad_prefix = GarnetStateStoreProvider::new("redis://localhost:6379")
+            .unwrap()
+            .with_key_prefix("bad:prefix");
+        assert!(bad_prefix.store_key("valid").is_err());
     }
 }

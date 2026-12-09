@@ -327,3 +327,69 @@ async fn get_element_internal(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::in_memory_index::in_memory_element_index::InMemoryElementIndex;
+    use crate::models::{ElementMetadata, ElementPropertyMap, ElementValue};
+
+    fn make_node(id: &str, val: i64) -> Element {
+        let mut props = ElementPropertyMap::new();
+        props.insert("v", ElementValue::Integer(val));
+        Element::Node {
+            metadata: ElementMetadata {
+                reference: ElementReference::new("src", id),
+                labels: Arc::from(vec![Arc::from("N")]),
+                effective_from: 100,
+            },
+            properties: props,
+        }
+    }
+
+    #[tokio::test]
+    async fn purge_cache_invalidates_cached_entries() {
+        let inner = Arc::new(InMemoryElementIndex::new());
+        let cached = CachedElementIndex::new(inner.clone(), 16);
+        let elem_ref = ElementReference::new("src", "n1");
+
+        let v1 = make_node("n1", 1);
+        let v2 = make_node("n1", 2);
+
+        cached.set_element(&v1, &vec![0]).await.unwrap();
+        assert_eq!(
+            cached.get_element(&elem_ref).await.unwrap().as_deref(),
+            Some(&v1)
+        );
+        assert_eq!(
+            cached
+                .get_slot_element_by_ref(0, &elem_ref)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some(&v1)
+        );
+
+        // Mutate inner directly (simulating a rollback in the underlying store):
+        // before purge_cache(), the cache still serves v1.
+        inner.set_element(&v2, &vec![0]).await.unwrap();
+        assert_eq!(
+            cached.get_element(&elem_ref).await.unwrap().as_deref(),
+            Some(&v1)
+        );
+
+        cached.purge_cache();
+        assert_eq!(
+            cached.get_element(&elem_ref).await.unwrap().as_deref(),
+            Some(&v2)
+        );
+        assert_eq!(
+            cached
+                .get_slot_element_by_ref(0, &elem_ref)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some(&v2)
+        );
+    }
+}

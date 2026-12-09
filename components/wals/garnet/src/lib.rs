@@ -17,7 +17,7 @@
 //! Garnet/Redis-backed Write-Ahead Log implementation for Drasi transient sources.
 //!
 //! Implements [`WalProvider`](drasi_lib::WalProvider) using standard Redis/Garnet
-//! commands and `MULTI`/`EXEC` transactions (no Lua scripting required), so it
+//! commands and `WATCH`/`MULTI`/`EXEC` transactions (no Lua scripting required), so it
 //! works with both Redis and default Microsoft Garnet configurations.
 //!
 //! Each registered source uses three hash-tagged keys so all operations stay in
