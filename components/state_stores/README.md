@@ -7,7 +7,8 @@ State store plugins allow Sources, BootstrapProviders, and Reactions to persist 
 DrasiLib provides a pluggable state storage architecture:
 
 - **Default**: `MemoryStateStoreProvider` (built into drasi-lib) - Non-persistent, in-memory storage
-- **Redb**: `RedbStateStoreProvider` - ACID-compliant persistent storage using embedded database
+- **Redb**: `RedbStateStoreProvider` (`drasi-state-store-redb`) - ACID-compliant persistent storage using embedded database
+- **Garnet/Redis**: `GarnetStateStoreProvider` (`drasi-state-store-garnet`) - Distributed persistent storage backed by Redis or Microsoft Garnet
 
 ## Architecture
 
@@ -23,13 +24,13 @@ DrasiLib provides a pluggable state storage architecture:
 │                        │                                     │
 └────────────────────────┼─────────────────────────────────────┘
                          │
-         ┌───────────────┴───────────────┐
-         │                               │
-┌────────▼────────┐           ┌──────────▼──────────┐
-│ Memory Provider │           │   Redb Provider     │
-│   (built-in)    │           │  (drasi-state-      │
-│                 │           │   store-redb)       │
-└─────────────────┘           └─────────────────────┘
+         ┌───────────────┼───────────────┐
+         │               │               │
+┌────────▼────────┐ ┌────▼──────────┐ ┌──▼────────────────────┐
+│ Memory Provider │ │ Redb Provider │ │ Garnet/Redis Provider │
+│   (built-in)    │ │ (drasi-state- │ │ (drasi-state-store-   │
+│                 │ │  store-redb)  │ │  garnet)              │
+└─────────────────┘ └───────────────┘ └───────────────────────┘
 ```
 
 ## StateStoreProvider Trait
@@ -148,6 +149,30 @@ println!("Cached table names: {}", cached_count);
 provider.clear_table_name_cache().await;
 ```
 
+### Garnet/Redis Provider
+
+To use distributed persistent storage with Redis or Microsoft Garnet:
+
+```rust
+use drasi_lib::DrasiLib;
+use drasi_state_store_garnet::GarnetStateStoreProvider;
+use std::sync::Arc;
+
+let state_store = GarnetStateStoreProvider::new("redis://localhost:6379")?;
+
+let core = DrasiLib::builder()
+    .with_id("my-app")
+    .with_state_store_provider(Arc::new(state_store))
+    .build()
+    .await?;
+```
+
+Notes:
+
+- Each `store_id` is stored as a Redis Hash at `state:{<store_id>}`. With `.with_key_prefix("<prefix>")`, the key is `<prefix>:state:{<store_id>}`.
+- `rediss://` URLs connect over TLS.
+- `is_durable()` returns `true`. Enable persistence (AOF or checkpointing) on the Redis/Garnet server, or data can be lost on restart.
+
 ## Accessing State Store in Plugins
 
 When a Source or Reaction is added to DrasiLib, the state store provider is automatically injected via the `inject_state_store()` method.
@@ -251,7 +276,8 @@ impl StateStoreProvider for MyStateStoreProvider {
 | Provider | Crate | Persistence | Atomicity | Use Case |
 |----------|-------|-------------|-----------|----------|
 | Memory | `drasi-lib` (built-in) | No | N/A | Development, testing |
-| Redb | `drasi-state-store-redb` | Yes | ACID | Production persistent storage |
+| Redb | `drasi-state-store-redb` | Yes | ACID | Production single-node storage |
+| Garnet/Redis | `drasi-state-store-garnet` | Yes (requires server persistence) | Atomic per store partition (`MULTI`/`EXEC`) | Production distributed storage |
 
 ## Best Practices
 

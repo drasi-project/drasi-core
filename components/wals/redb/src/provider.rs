@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
-use crate::dto::{SourceChangeDto, WalRecord, WAL_FORMAT_VERSION};
+use drasi_wal_common::{decode_event, encode_event, validate_source_id};
 
 /// Redb table for WAL events: sequence (u64) -> bincode-serialized `WalRecord`.
 const EVENTS_TABLE: TableDefinition<u64, &[u8]> = TableDefinition::new("events");
@@ -71,40 +71,6 @@ impl RedbWalProvider {
         self.root_dir.join(format!("{source_id}.redb"))
     }
 
-    /// Validate that `source_id` is safe to use as a filename segment.
-    ///
-    /// Rejects empty strings, path separators (`/`, `\`), parent-directory
-    /// tokens (`..`), hidden-file leading dots, NUL bytes, and any character
-    /// outside the conservative set `[A-Za-z0-9_-]`. File-backed providers
-    /// concatenate `source_id` into on-disk paths, so accepting arbitrary
-    /// strings here would let callers write or delete files outside
-    /// `root_dir` via a hostile or typo'd id.
-    fn validate_source_id(source_id: &str) -> Result<(), WalError> {
-        if source_id.is_empty() {
-            return Err(WalError::InvalidSourceId(
-                source_id.to_string(),
-                "source_id must not be empty".to_string(),
-            ));
-        }
-        if source_id == "." || source_id == ".." || source_id.starts_with('.') {
-            return Err(WalError::InvalidSourceId(
-                source_id.to_string(),
-                "source_id must not start with '.'".to_string(),
-            ));
-        }
-        for ch in source_id.chars() {
-            if !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '-') {
-                return Err(WalError::InvalidSourceId(
-                    source_id.to_string(),
-                    format!(
-                        "source_id may contain only ASCII alphanumerics, '_', or '-' (found '{ch}')"
-                    ),
-                ));
-            }
-        }
-        Ok(())
-    }
-
     async fn get_state(&self, source_id: &str) -> Result<Arc<SourceWalState>, WalError> {
         self.states
             .read()
@@ -120,7 +86,7 @@ impl WalProvider for RedbWalProvider {
     async fn register(&self, source_id: &str, config: WriteAheadLogConfig) -> Result<(), WalError> {
         // Enforces MIN_MAX_EVENTS
         config.validate()?;
-        Self::validate_source_id(source_id)?;
+        validate_source_id(source_id)?;
 
         // Hold the write lock across the whole registration flow. Registration
         // is a cold, per-source startup path, so serializing it is fine, and
@@ -163,23 +129,10 @@ impl WalProvider for RedbWalProvider {
     }
 
     async fn append(&self, source_id: &str, event: &SourceChange) -> Result<u64, WalError> {
-        // Reject Future variant at the trait boundary
-        if matches!(event, SourceChange::Future { .. }) {
-            return Err(WalError::InvalidEvent(
-                "SourceChange::Future events cannot be persisted to WAL".into(),
-            ));
-        }
+        // Reject Future variant and serialize via DTO before entering the blocking closure
+        let bytes = encode_event(event)?;
 
         let state = self.get_state(source_id).await?;
-
-        // Serialize via DTO before entering the blocking closure
-        let dto: SourceChangeDto = event.into();
-        let record = WalRecord {
-            version: WAL_FORMAT_VERSION,
-            change: dto,
-        };
-        let bytes = bincode::serialize(&record)
-            .map_err(|e| WalError::SerializationError(format!("bincode serialize failed: {e}")))?;
 
         let source_id_owned = source_id.to_string();
 
@@ -284,9 +237,9 @@ impl WalProvider for RedbWalProvider {
         let source_id_owned = source_id.to_string();
 
         tokio::task::spawn_blocking(move || {
-            let read_txn = db.begin_read().map_err(|e| {
-                WalError::StorageError(format!("begin_read failed: {e}"))
-            })?;
+            let read_txn = db
+                .begin_read()
+                .map_err(|e| WalError::StorageError(format!("begin_read failed: {e}")))?;
 
             let table = match read_txn.open_table(EVENTS_TABLE) {
                 Ok(t) => t,
@@ -302,9 +255,9 @@ impl WalProvider for RedbWalProvider {
                 .len()
                 .map_err(|e| WalError::StorageError(format!("read event count failed: {e}")))?;
             if len > 0 {
-                let first = table.first().map_err(|e| {
-                    WalError::StorageError(format!("read first entry failed: {e}"))
-                })?;
+                let first = table
+                    .first()
+                    .map_err(|e| WalError::StorageError(format!("read first entry failed: {e}")))?;
                 if let Some(entry) = first {
                     let oldest = entry.0.value();
                     if sequence < oldest {
@@ -323,22 +276,11 @@ impl WalProvider for RedbWalProvider {
 
             let mut results = Vec::new();
             for entry in range {
-                let entry = entry.map_err(|e| {
-                    WalError::StorageError(format!("read entry failed: {e}"))
-                })?;
+                let entry =
+                    entry.map_err(|e| WalError::StorageError(format!("read entry failed: {e}")))?;
                 let seq = entry.0.value();
-                let record: WalRecord = bincode::deserialize(entry.1.value()).map_err(|e| {
-                    WalError::SerializationError(format!(
-                        "bincode deserialize failed for seq {seq}: {e}"
-                    ))
-                })?;
-                if record.version != WAL_FORMAT_VERSION {
-                    return Err(WalError::SerializationError(format!(
-                        "WAL format version mismatch for seq {seq}: expected {WAL_FORMAT_VERSION}, got {}",
-                        record.version
-                    )));
-                }
-                results.push((seq, record.change.into()));
+                let change = decode_event(seq, entry.1.value())?;
+                results.push((seq, change));
             }
 
             Ok(results)
@@ -458,7 +400,7 @@ impl WalProvider for RedbWalProvider {
     }
 
     async fn delete_wal(&self, source_id: &str) -> Result<(), WalError> {
-        Self::validate_source_id(source_id)?;
+        validate_source_id(source_id)?;
 
         // Remove from internal map first (drops Arc<SourceWalState>, which
         // drops the inner Arc<Database> once no other refs remain).
