@@ -390,12 +390,16 @@ async fn test_delete_wal_fences_concurrent_appends() {
     let cfg = WriteAheadLogConfig::default();
     shared.provider.register(&src, cfg.clone()).await.unwrap();
 
-    // Launch concurrent writers and delete the WAL mid-flight.
+    // Launch concurrent writers and delete_wal together via a Barrier (no timing sleeps)
+    // and assert invariants that hold under every interleaving.
+    let barrier = Arc::new(tokio::sync::Barrier::new(13));
     let mut handles = Vec::new();
     for i in 0..12 {
         let p = shared.provider.clone();
         let s = src.clone();
+        let b = barrier.clone();
         handles.push(tokio::spawn(async move {
+            b.wait().await;
             for j in 0..5 {
                 match p.append(&s, &make_insert(&format!("race-{i}-{j}"))).await {
                     Ok(_) => {}
@@ -405,7 +409,7 @@ async fn test_delete_wal_fences_concurrent_appends() {
             }
         }));
     }
-    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    barrier.wait().await;
     shared.provider.delete_wal(&src).await.unwrap();
     for h in handles {
         h.await.unwrap();

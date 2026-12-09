@@ -13,7 +13,7 @@ Leader-follower group commit coalesces concurrent `append()` calls into a single
 
 By default, provision a dedicated container (e.g. `wal`, partition key `/pk`) with `default_indexing_policy()`. To share one Cosmos DB container across indexes, state store, and WAL, configure `.with_partition_key_prefix("wal:")`.
 
-> **Latency & limit notes**: Unlike embedded `drasi-wal-redb`, each WAL append performs a Cosmos DB network round-trip. Each source partition is bounded by Cosmos DB's 20 GB logical partition limit and 2 MB item size limit.
+> **Latency & limit notes**: Unlike embedded `drasi-wal-redb`, each WAL append performs a Cosmos DB network round-trip. Each source partition is limited to 20 GB (the Cosmos DB logical partition limit), and each individual document (including a packed WAL batch) is limited to 2 MB.
 
 ## Usage
 

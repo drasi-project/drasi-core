@@ -23,20 +23,15 @@
 use std::hash::{Hash, Hasher};
 
 use drasi_core::models::ElementReference;
+use drasi_cosmosdb_common::hash_parts_128;
 use hashers::jenkins::spooky_hash::SpookyHasher;
 use ordered_float::OrderedFloat;
 
 use crate::storage_models::{StoredElementReference, StoredValue};
 
-/// Hash two string components with length prefixes into a 32-char lowercase hex string.
+/// Hash two string components with explicit `u64` length prefixes into a 32-char lowercase hex string.
 pub(crate) fn hash_element_ref_parts(source_id: &str, element_id: &str) -> String {
-    let mut hasher = SpookyHasher::default();
-    source_id.len().hash(&mut hasher);
-    source_id.hash(&mut hasher);
-    element_id.len().hash(&mut hasher);
-    element_id.hash(&mut hasher);
-    let (h0, h1) = hasher.finish128();
-    format!("{h0:016x}{h1:016x}")
+    hash_parts_128(&[source_id.as_bytes(), element_id.as_bytes()])
 }
 
 pub(crate) fn hash_element_ref(element_ref: &ElementReference) -> String {
@@ -50,7 +45,7 @@ pub(crate) fn hash_stored_element_ref(element_ref: &StoredElementReference) -> S
     hash_element_ref_parts(&element_ref.source_id, &element_ref.element_id)
 }
 
-pub(crate) use drasi_cosmosdb_common::{hash_bytes_128, hash_str_128, u64_sort_key};
+pub(crate) use drasi_cosmosdb_common::{hash_bytes_128, u64_sort_key};
 
 pub(crate) fn hash_partial_join_key(
     join_label: &str,
@@ -59,13 +54,13 @@ pub(crate) fn hash_partial_join_key(
     property: &str,
 ) -> String {
     let mut hasher = SpookyHasher::default();
-    join_label.len().hash(&mut hasher);
-    join_label.hash(&mut hasher);
+    hasher.write(&(join_label.len() as u64).to_le_bytes());
+    hasher.write(join_label.as_bytes());
     field_value.hash(&mut hasher);
-    label.len().hash(&mut hasher);
-    label.hash(&mut hasher);
-    property.len().hash(&mut hasher);
-    property.hash(&mut hasher);
+    hasher.write(&(label.len() as u64).to_le_bytes());
+    hasher.write(label.as_bytes());
+    hasher.write(&(property.len() as u64).to_le_bytes());
+    hasher.write(property.as_bytes());
     let (h0, h1) = hasher.finish128();
     format!("{h0:016x}{h1:016x}")
 }
@@ -189,7 +184,7 @@ mod tests {
         assert!(element_doc_id(&key).len() < 64);
         assert!(slot_in_doc_id(999, &key, &key).len() < 80);
         assert!(archive_doc_id(&key, u64::MAX).len() < 64);
-        assert!(accumulator_group_doc_id(&hash_str_128(&huge)).len() < 64);
+        assert!(accumulator_group_doc_id(&drasi_cosmosdb_common::hash_str_128(&huge)).len() < 64);
     }
 
     #[test]

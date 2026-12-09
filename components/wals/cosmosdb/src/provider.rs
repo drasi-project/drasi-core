@@ -196,6 +196,73 @@ impl WalWriteState {
     }
 }
 
+/// Plan whole-batch deletions and optional head-batch trim to evict `to_evict` oldest events.
+fn plan_overwrite_evictions(
+    oldest_batches: &VecDeque<WalBatchDoc>,
+    mut to_evict: usize,
+) -> Result<(Vec<String>, Option<WalBatchDoc>, u64), WalError> {
+    let mut delete_batch_ids = Vec::new();
+    let mut trimmed_batch = None;
+    let mut evicted_events = 0u64;
+
+    for batch in oldest_batches {
+        if to_evict == 0 {
+            break;
+        }
+        if batch.entries.len() <= to_evict {
+            delete_batch_ids.push(batch.id.clone());
+            evicted_events += batch.entries.len() as u64;
+            to_evict -= batch.entries.len();
+        } else {
+            let mut trimmed = batch.clone();
+            trimmed.entries.drain(..to_evict);
+            if let Some(first) = trimmed.entries.first() {
+                trimmed.first_seq_key = u64_sort_key(first.parsed_seq()?);
+            }
+            evicted_events += to_evict as u64;
+            trimmed_batch = Some(trimmed);
+            to_evict = 0;
+        }
+    }
+
+    Ok((delete_batch_ids, trimmed_batch, evicted_events))
+}
+
+/// Plan whole-batch deletions and optional mid-batch trim for `prune_up_to(sequence)`.
+fn plan_prune_batches(
+    batches: Vec<WalBatchDoc>,
+    sequence: u64,
+) -> Result<(Vec<BatchOp>, Option<WalBatchDoc>, u64), WalError> {
+    let mut delete_ops = Vec::new();
+    let mut trimmed_doc = None;
+    let mut pruned_count = 0u64;
+
+    for mut batch in batches {
+        let last_seq = batch.last_seq()?;
+        if last_seq <= sequence {
+            pruned_count += batch.entries.len() as u64;
+            delete_ops.push(BatchOp::delete(batch.id));
+        } else {
+            let before = batch.entries.len();
+            batch
+                .entries
+                .retain(|e| e.parsed_seq().map_or(true, |s| s > sequence));
+            let removed = before - batch.entries.len();
+            if removed > 0 {
+                pruned_count += removed as u64;
+                if let Some(first) = batch.entries.first() {
+                    batch.first_seq_key = u64_sort_key(first.parsed_seq()?);
+                    trimmed_doc = Some(batch);
+                } else {
+                    delete_ops.push(BatchOp::delete(batch.id));
+                }
+            }
+        }
+    }
+
+    Ok((delete_ops, trimmed_doc, pruned_count))
+}
+
 struct PendingAppend {
     data_b64: String,
     approx_bytes: usize,
@@ -443,12 +510,14 @@ impl CosmosDbWalProvider {
         ws: &mut WalWriteState,
     ) {
         if ws.deleted {
-            if let Ok(mut q) = state.pending_queue.lock() {
-                while let Some(item) = q.pop_front() {
-                    let _ = item
-                        .reply
-                        .send(Err(WalError::SourceNotRegistered(source_id.to_string())));
-                }
+            let mut q = state
+                .pending_queue
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            while let Some(item) = q.pop_front() {
+                let _ = item
+                    .reply
+                    .send(Err(WalError::SourceNotRegistered(source_id.to_string())));
             }
             return;
         }
@@ -470,9 +539,10 @@ impl CosmosDbWalProvider {
         let mut batch_items: Vec<PendingAppend> = Vec::new();
         let mut rejected_items: Vec<PendingAppend> = Vec::new();
         {
-            let Ok(mut q) = state.pending_queue.lock() else {
-                return;
-            };
+            let mut q = state
+                .pending_queue
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if reject_excess && max_items == 0 {
                 while let Some(item) = q.pop_front() {
                     rejected_items.push(item);
@@ -514,7 +584,7 @@ impl CosmosDbWalProvider {
         if state.config.capacity_policy == CapacityPolicy::OverwriteOldest {
             let projected = current_count.saturating_add(batch_len as u64);
             if projected > max_events {
-                let mut to_evict = (projected - max_events) as usize;
+                let to_evict = (projected - max_events) as usize;
 
                 loop {
                     let cached_events: usize =
@@ -539,34 +609,20 @@ impl CosmosDbWalProvider {
                     }
                 }
 
-                for batch in &ws.oldest_batches {
-                    if to_evict == 0 {
-                        break;
+                match plan_overwrite_evictions(&ws.oldest_batches, to_evict) {
+                    Ok((dels, trimmed, count)) => {
+                        delete_batch_ids = dels;
+                        trimmed_batch = trimmed;
+                        evicted_events = count;
                     }
-                    if batch.entries.len() <= to_evict {
-                        delete_batch_ids.push(batch.id.clone());
-                        evicted_events += batch.entries.len() as u64;
-                        to_evict -= batch.entries.len();
-                    } else {
-                        let mut trimmed = batch.clone();
-                        trimmed.entries.drain(..to_evict);
-                        if let Some(first) = trimmed.entries.first() {
-                            match first.parsed_seq() {
-                                Ok(s) => trimmed.first_seq_key = u64_sort_key(s),
-                                Err(err) => {
-                                    let msg = err.to_string();
-                                    for item in batch_items {
-                                        let _ = item
-                                            .reply
-                                            .send(Err(WalError::SerializationError(msg.clone())));
-                                    }
-                                    return;
-                                }
-                            }
+                    Err(err) => {
+                        let msg = err.to_string();
+                        for item in batch_items {
+                            let _ = item
+                                .reply
+                                .send(Err(WalError::SerializationError(msg.clone())));
                         }
-                        evicted_events += to_evict as u64;
-                        trimmed_batch = Some(trimmed);
-                        to_evict = 0;
+                        return;
                     }
                 }
             }
@@ -931,32 +987,7 @@ impl WalProvider for CosmosDbWalProvider {
             return Ok(0);
         }
 
-        let mut delete_ops = Vec::new();
-        let mut trimmed_doc: Option<WalBatchDoc> = None;
-        let mut pruned_count: u64 = 0;
-
-        for mut batch in batches {
-            let last_seq = batch.last_seq()?;
-            if last_seq <= sequence {
-                pruned_count += batch.entries.len() as u64;
-                delete_ops.push(BatchOp::delete(batch.id));
-            } else {
-                let before = batch.entries.len();
-                batch
-                    .entries
-                    .retain(|e| e.parsed_seq().map_or(true, |s| s > sequence));
-                let removed = before - batch.entries.len();
-                if removed > 0 {
-                    pruned_count += removed as u64;
-                    if let Some(first) = batch.entries.first() {
-                        batch.first_seq_key = u64_sort_key(first.parsed_seq()?);
-                        trimmed_doc = Some(batch);
-                    } else {
-                        delete_ops.push(BatchOp::delete(batch.id));
-                    }
-                }
-            }
-        }
+        let (delete_ops, trimmed_doc, pruned_count) = plan_prune_batches(batches, sequence)?;
 
         if pruned_count == 0 {
             return Ok(0);
@@ -1076,13 +1107,16 @@ impl WalProvider for CosmosDbWalProvider {
                 // state deleted so in-flight `append()` callers cannot commit after delete_wal.
                 let mut guard = state.write_state.lock().await;
                 guard.deleted = true;
-                if let Ok(mut q) = state.pending_queue.lock() {
-                    while let Some(item) = q.pop_front() {
-                        let _ = item
-                            .reply
-                            .send(Err(WalError::SourceNotRegistered(source_id.to_string())));
-                    }
+                let mut q = state
+                    .pending_queue
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                while let Some(item) = q.pop_front() {
+                    let _ = item
+                        .reply
+                        .send(Err(WalError::SourceNotRegistered(source_id.to_string())));
                 }
+                drop(q);
                 (state.pk_str.clone(), state.pk.clone(), Some(guard))
             }
             None => {
@@ -1179,5 +1213,77 @@ mod tests {
         ws.push_new_batch(b1, 3);
         assert_eq!(ws.event_count, 3);
         assert_eq!(ws.oldest_seq(), Some(1));
+    }
+
+    fn sample_batch(first: u64, last: u64) -> WalBatchDoc {
+        WalBatchDoc {
+            id: batch_doc_id(first),
+            pk: "s".into(),
+            doc_type: DOC_TYPE_WAL_BATCH.into(),
+            first_seq_key: u64_sort_key(first),
+            last_seq_key: u64_sort_key(last),
+            version: WAL_FORMAT_VERSION,
+            entries: (first..=last)
+                .map(|seq| WalBatchEntry {
+                    seq: seq.to_string(),
+                    data: String::new(),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn plan_overwrite_evictions_handles_exact_boundary_and_mid_batch_trim() {
+        let batches: VecDeque<WalBatchDoc> =
+            vec![sample_batch(1, 3), sample_batch(4, 6), sample_batch(7, 9)]
+                .into_iter()
+                .collect();
+
+        // Evict exact first batch boundary (3 events).
+        let (dels, trimmed, count) = plan_overwrite_evictions(&batches, 3).unwrap();
+        assert_eq!(dels, vec![batch_doc_id(1)]);
+        assert!(trimmed.is_none());
+        assert_eq!(count, 3);
+
+        // Evict across first batch + mid-second batch (5 events -> delete 1..=3, trim 4..=6 to 6..=6).
+        let (dels, trimmed, count) = plan_overwrite_evictions(&batches, 5).unwrap();
+        assert_eq!(dels, vec![batch_doc_id(1)]);
+        let trimmed = trimmed.expect("mid-batch trim");
+        assert_eq!(trimmed.id, batch_doc_id(4));
+        assert_eq!(trimmed.first_seq().unwrap(), 6);
+        assert_eq!(trimmed.last_seq().unwrap(), 6);
+        assert_eq!(trimmed.entries.len(), 1);
+        assert_eq!(count, 5);
+    }
+
+    #[test]
+    fn plan_prune_batches_handles_zero_boundary_mid_batch_and_beyond_head() {
+        let mk = || vec![sample_batch(1, 3), sample_batch(4, 6)];
+
+        // Prune 0 -> nothing pruned.
+        let (dels, trimmed, pruned) = plan_prune_batches(mk(), 0).unwrap();
+        assert!(dels.is_empty());
+        assert!(trimmed.is_none());
+        assert_eq!(pruned, 0);
+
+        // Prune exact boundary <= 3.
+        let (dels, trimmed, pruned) = plan_prune_batches(mk(), 3).unwrap();
+        assert_eq!(dels.len(), 1);
+        assert!(trimmed.is_none());
+        assert_eq!(pruned, 3);
+
+        // Prune mid-batch <= 4 -> delete 1..=3, trim 4..=6 to 5..=6.
+        let (dels, trimmed, pruned) = plan_prune_batches(mk(), 4).unwrap();
+        assert_eq!(dels.len(), 1);
+        let trimmed = trimmed.expect("mid-batch trim");
+        assert_eq!(trimmed.first_seq().unwrap(), 5);
+        assert_eq!(trimmed.entries.len(), 2);
+        assert_eq!(pruned, 4);
+
+        // Prune beyond head <= 100 -> delete both batches.
+        let (dels, trimmed, pruned) = plan_prune_batches(mk(), 100).unwrap();
+        assert_eq!(dels.len(), 2);
+        assert!(trimmed.is_none());
+        assert_eq!(pruned, 6);
     }
 }

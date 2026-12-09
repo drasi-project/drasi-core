@@ -1442,4 +1442,49 @@ mod tests {
         assert!(!id.contains('?'));
         assert!(!id.contains('#'));
     }
+
+    #[test]
+    fn bucket_index_and_id_parsing_boundaries() {
+        for i in 0..200 {
+            let key = format!("k-{i}");
+            let idx = bucket_index(&key);
+            assert!(idx < NUM_BUCKETS);
+            assert_eq!(idx, bucket_index(&key));
+            let doc_id = bucket_doc_id(idx);
+            assert_eq!(parse_bucket_index(&doc_id), Some(idx));
+        }
+
+        // Valid boundaries & malformed IDs.
+        assert_eq!(parse_bucket_index("bkt:00"), Some(0));
+        assert_eq!(parse_bucket_index("bkt:63"), Some(63));
+        assert_eq!(parse_bucket_index("bkt:64"), None);
+        assert_eq!(parse_bucket_index("bkt:xx"), None);
+        assert_eq!(parse_bucket_index("kv:00"), None);
+    }
+
+    #[test]
+    fn bucket_packing_size_estimates_and_override_merging() {
+        let mut store = StoreCacheEntry::new(true);
+        let bkt = bucket_index("k1");
+        store.entries.insert("k1".into(), vec![0u8; 1024]);
+        store.bucket_keys[bkt].insert("k1".into());
+        store.entries.insert("k2".into(), vec![1u8; 2048]);
+        store.bucket_keys[bkt].insert("k2".into());
+
+        assert!(
+            store.estimated_bucket_bytes(bkt, "k3", BUCKET_INLINE_VALUE_LIMIT) <= BUCKET_MAX_BYTES
+        );
+        assert!(store.estimated_bucket_bytes(bkt, "k3", BUCKET_MAX_BYTES) > BUCKET_MAX_BYTES);
+
+        // build_bucket_entries_map applies updates, deletions, and additions accurately.
+        let mut overrides = HashMap::new();
+        overrides.insert("k1".into(), Some(b"updated".to_vec()));
+        overrides.insert("k2".into(), None);
+        overrides.insert("k3".into(), Some(b"added".to_vec()));
+        let merged = store.build_bucket_entries_map(bkt, &overrides);
+        assert_eq!(merged.len(), 2);
+        assert_eq!(decode_b64(&merged["k1"]).unwrap(), b"updated");
+        assert!(!merged.contains_key("k2"));
+        assert_eq!(decode_b64(&merged["k3"]).unwrap(), b"added");
+    }
 }

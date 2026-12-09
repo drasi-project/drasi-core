@@ -271,3 +271,73 @@ impl CheckpointStore for CosmosCheckpointStore {
         Self::parse_opt_u64(&meta.output_gen)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_opt_u64_handles_none_valid_invalid_and_overflow() {
+        assert_eq!(CosmosCheckpointStore::parse_opt_u64(&None).unwrap(), None);
+        assert_eq!(
+            CosmosCheckpointStore::parse_opt_u64(&Some("0".into())).unwrap(),
+            Some(0)
+        );
+        assert_eq!(
+            CosmosCheckpointStore::parse_opt_u64(&Some(u64::MAX.to_string())).unwrap(),
+            Some(u64::MAX)
+        );
+        assert!(CosmosCheckpointStore::parse_opt_u64(&Some("not-a-number".into())).is_err());
+        assert!(
+            CosmosCheckpointStore::parse_opt_u64(&Some("18446744073709551616".into())).is_err()
+        );
+    }
+
+    #[test]
+    fn query_meta_fields_roundtrip_defaults_and_corrupted_doc_rejection() {
+        let empty = QueryMetaFields::from_doc(None).unwrap();
+        assert!(empty.checkpoints.is_empty());
+        assert_eq!(empty.config_hash, None);
+        assert_eq!(empty.checkpoint_result_seq, None);
+        assert_eq!(empty.output_gen, None);
+        assert_eq!(empty.result_seq, None);
+        assert_eq!(empty.source_change_id, None);
+
+        let mut fields = QueryMetaFields::default();
+        fields.checkpoints.insert(
+            "src-a".into(),
+            StoredCheckpointEntry {
+                sequence: "42".into(),
+                source_position: Some(encode_b64(b"pos")),
+            },
+        );
+        fields.config_hash = Some("12345".into());
+        fields.checkpoint_result_seq = Some("7".into());
+        fields.output_gen = Some("2".into());
+        fields.result_seq = Some("9".into());
+        fields.source_change_id = Some("chg-9".into());
+
+        let doc = fields.into_doc("q1");
+        assert_eq!(doc.id, query_meta_doc_id());
+        assert_eq!(doc.pk, "q1");
+
+        let back = QueryMetaFields::from_doc(Some(doc)).unwrap();
+        assert_eq!(back.checkpoints.len(), 1);
+        assert_eq!(back.checkpoints["src-a"].sequence, "42");
+        assert_eq!(back.config_hash.as_deref(), Some("12345"));
+        assert_eq!(back.checkpoint_result_seq.as_deref(), Some("7"));
+        assert_eq!(back.output_gen.as_deref(), Some("2"));
+        assert_eq!(back.result_seq.as_deref(), Some("9"));
+        assert_eq!(back.source_change_id.as_deref(), Some("chg-9"));
+
+        let wrong = CosmosDoc::new(
+            "meta:query",
+            "q1",
+            DocBody::CheckpointMeta { value: "1".into() },
+        );
+        assert!(matches!(
+            QueryMetaFields::from_doc(Some(wrong)),
+            Err(IndexError::CorruptedData)
+        ));
+    }
+}

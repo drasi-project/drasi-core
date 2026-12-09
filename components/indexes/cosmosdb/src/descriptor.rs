@@ -27,7 +27,7 @@ use azure_identity::{
     UserAssignedId, WorkloadIdentityCredential,
 };
 use drasi_core::interface::IndexBackendPlugin;
-use drasi_cosmosdb_common::{parse_connection_string, validate_endpoint};
+use drasi_cosmosdb_common::{parse_connection_string_for_mode, validate_endpoint_for_mode};
 use drasi_plugin_sdk::prelude::*;
 use utoipa::OpenApi;
 
@@ -236,11 +236,12 @@ impl CosmosDbIndexDescriptor {
                             "Cosmos DB index 'connectionString' is required for connection_string auth"
                         )
                     })?;
-                parse_connection_string(&cs).map_err(|e| anyhow::anyhow!(e))?;
+                parse_connection_string_for_mode(&cs, emulator_mode)
+                    .map_err(|e| anyhow::anyhow!(e))?;
                 CosmosDbIndexProvider::with_connection_string(cs, database, container)
             }
             CosmosDbAuthMethod::AccountKey => {
-                let ep = validate_endpoint_anyhow(endpoint)?;
+                let ep = validate_endpoint_anyhow(endpoint, emulator_mode)?;
                 let key = account_key
                     .filter(|s| !s.trim().is_empty())
                     .ok_or_else(|| {
@@ -251,13 +252,13 @@ impl CosmosDbIndexDescriptor {
                 CosmosDbIndexProvider::with_account_key(ep, key, database, container)
             }
             CosmosDbAuthMethod::ManagedIdentity => {
-                let ep = validate_endpoint_anyhow(endpoint)?;
+                let ep = validate_endpoint_anyhow(endpoint, emulator_mode)?;
                 let cred: Arc<dyn TokenCredential> = ManagedIdentityCredential::new(None)
                     .context("Failed to create ManagedIdentityCredential")?;
                 CosmosDbIndexProvider::with_credential(ep, cred, database, container)
             }
             CosmosDbAuthMethod::ManagedIdentityUserAssigned => {
-                let ep = validate_endpoint_anyhow(endpoint)?;
+                let ep = validate_endpoint_anyhow(endpoint, emulator_mode)?;
                 let cid = client_id
                     .filter(|s| !s.trim().is_empty())
                     .ok_or_else(|| {
@@ -274,13 +275,13 @@ impl CosmosDbIndexDescriptor {
                 CosmosDbIndexProvider::with_credential(ep, cred, database, container)
             }
             CosmosDbAuthMethod::WorkloadIdentity => {
-                let ep = validate_endpoint_anyhow(endpoint)?;
+                let ep = validate_endpoint_anyhow(endpoint, emulator_mode)?;
                 let cred: Arc<dyn TokenCredential> = WorkloadIdentityCredential::new(None)
                     .context("Failed to create WorkloadIdentityCredential")?;
                 CosmosDbIndexProvider::with_credential(ep, cred, database, container)
             }
             CosmosDbAuthMethod::DeveloperTools => {
-                let ep = validate_endpoint_anyhow(endpoint)?;
+                let ep = validate_endpoint_anyhow(endpoint, emulator_mode)?;
                 let cred: Arc<dyn TokenCredential> = DeveloperToolsCredential::new(None)
                     .context("Failed to create DeveloperToolsCredential")?;
                 CosmosDbIndexProvider::with_credential(ep, cred, database, container)
@@ -310,8 +311,11 @@ impl CosmosDbIndexDescriptor {
     }
 }
 
-fn validate_endpoint_anyhow(endpoint: Option<String>) -> anyhow::Result<String> {
-    validate_endpoint(endpoint).map_err(|e| anyhow::anyhow!(e))
+fn validate_endpoint_anyhow(
+    endpoint: Option<String>,
+    allow_insecure_http: bool,
+) -> anyhow::Result<String> {
+    validate_endpoint_for_mode(endpoint, allow_insecure_http).map_err(|e| anyhow::anyhow!(e))
 }
 
 #[async_trait]

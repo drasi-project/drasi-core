@@ -311,23 +311,28 @@ pub async fn execute_parallel_batch_ops_lenient_deletes(
     let counts: Vec<usize> = stream::iter(chunks)
         .map(|chunk| async move {
             let chunk_len = chunk.len();
-            if let Err(err) = execute_single_batch(container, pk, chunk.clone()).await {
-                log::debug!("Cosmos lenient delete fallback ({log_context}): {err}");
-                let ids: Vec<String> = chunk
-                    .into_iter()
-                    .filter_map(|op| match op {
-                        BatchOp::Delete { id } => Some(id),
-                        BatchOp::Upsert { .. } => None,
-                    })
-                    .collect();
-                let results: Vec<bool> = stream::iter(ids)
-                    .map(|id| async move { delete_item_ignore_missing(container, pk, &id).await })
-                    .buffer_unordered(PARALLEL_FALLBACK_DELETE_CONCURRENCY)
-                    .try_collect()
-                    .await?;
-                Ok::<usize, String>(results.into_iter().filter(|&d| d).count())
-            } else {
-                Ok::<usize, String>(chunk_len)
+            match execute_single_batch_classified(container, pk, chunk.clone()).await {
+                Ok(()) => Ok::<usize, String>(chunk_len),
+                Err(BatchFailure::NotFound(err)) => {
+                    log::debug!("Cosmos lenient delete 404 fallback ({log_context}): {err}");
+                    let ids: Vec<String> = chunk
+                        .into_iter()
+                        .filter_map(|op| match op {
+                            BatchOp::Delete { id } => Some(id),
+                            BatchOp::Upsert { .. } => None,
+                        })
+                        .collect();
+                    let results: Vec<bool> =
+                        stream::iter(ids)
+                            .map(|id| async move {
+                                delete_item_ignore_missing(container, pk, &id).await
+                            })
+                            .buffer_unordered(PARALLEL_FALLBACK_DELETE_CONCURRENCY)
+                            .try_collect()
+                            .await?;
+                    Ok::<usize, String>(results.into_iter().filter(|&d| d).count())
+                }
+                Err(BatchFailure::Other(err)) => Err(err),
             }
         })
         .buffer_unordered(PARALLEL_BATCH_CONCURRENCY)
@@ -337,11 +342,69 @@ pub async fn execute_parallel_batch_ops_lenient_deletes(
     Ok(counts.into_iter().sum())
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum BatchFailure {
+    NotFound(String),
+    Other(String),
+}
+
+impl BatchFailure {
+    fn into_message(self) -> String {
+        match self {
+            Self::NotFound(msg) | Self::Other(msg) => msg,
+        }
+    }
+}
+
+/// Classify a `TransactionalBatch` HTTP status and per-operation `(index, status_code, substatus)`
+/// outcomes. Returns `Ok(())` strictly for HTTP `200 OK`; HTTP `207 Multi-Status` (full batch
+/// rollback) and all other statuses map to `Err(BatchFailure::NotFound)` when the non-424 culprit
+/// failed with 404, or `Err(BatchFailure::Other)` otherwise.
+fn classify_batch_response(
+    status: StatusCode,
+    op_outcomes: &[(usize, u16, Option<u32>)],
+) -> Result<(), BatchFailure> {
+    if status == StatusCode::Ok {
+        return Ok(());
+    }
+
+    if let Some(&(idx, code, substatus)) = op_outcomes
+        .iter()
+        .find(|&&(_, code, _)| !(200..300).contains(&code) && code != 424)
+    {
+        let msg = format!(
+            "batch failed (status={status:?}) at op[{idx}]: status_code={code}, substatus={substatus:?}"
+        );
+        return if code == 404 {
+            Err(BatchFailure::NotFound(msg))
+        } else {
+            Err(BatchFailure::Other(msg))
+        };
+    }
+
+    let msg = format!("batch failed with status={status:?}");
+    if status == StatusCode::NotFound {
+        Err(BatchFailure::NotFound(msg))
+    } else {
+        Err(BatchFailure::Other(msg))
+    }
+}
+
 async fn execute_single_batch(
     container: &ContainerClient,
     pk: &PartitionKey,
-    mut ops: Vec<BatchOp>,
+    ops: Vec<BatchOp>,
 ) -> Result<(), String> {
+    execute_single_batch_classified(container, pk, ops)
+        .await
+        .map_err(BatchFailure::into_message)
+}
+
+async fn execute_single_batch_classified(
+    container: &ContainerClient,
+    pk: &PartitionKey,
+    mut ops: Vec<BatchOp>,
+) -> Result<(), BatchFailure> {
     if ops.is_empty() {
         return Ok(());
     }
@@ -358,14 +421,17 @@ async fn execute_single_batch(
                 container
                     .upsert_item(pk.clone(), &item_id, &body, None)
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| BatchFailure::Other(e.to_string()))?;
                 return Ok(());
             }
             Some(BatchOp::Delete { id }) => {
-                container
-                    .delete_item(pk.clone(), &id, None)
-                    .await
-                    .map_err(|e| e.to_string())?;
+                if let Err(err) = container.delete_item(pk.clone(), &id, None).await {
+                    return if is_not_found(&err) {
+                        Err(BatchFailure::NotFound(err.to_string()))
+                    } else {
+                        Err(BatchFailure::Other(err.to_string()))
+                    };
+                }
                 return Ok(());
             }
             Some(other) => {
@@ -378,9 +444,9 @@ async fn execute_single_batch(
     let mut batch = TransactionalBatch::new(pk.clone());
     for op in ops {
         batch = match op {
-            BatchOp::Upsert { body, .. } => {
-                batch.upsert_item(&body, None).map_err(|e| e.to_string())?
-            }
+            BatchOp::Upsert { body, .. } => batch
+                .upsert_item(&body, None)
+                .map_err(|e| BatchFailure::Other(e.to_string()))?,
             BatchOp::Delete { id } => batch.delete_item(id, None),
         };
     }
@@ -388,37 +454,27 @@ async fn execute_single_batch(
     let response = container
         .execute_transactional_batch(batch, None)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| BatchFailure::Other(e.to_string()))?;
 
     // Cosmos DB returns 200 OK only when every sub-operation in the batch committed.
     // 207 Multi-Status is in the 2xx range (`is_success() == true`), yet signals that
     // the entire TransactionalBatch was rolled back due to a sub-operation failure.
-    if response.status() == StatusCode::Ok {
+    let status = response.status();
+    if status == StatusCode::Ok {
         return Ok(());
     }
 
-    let status = response.status();
-    let details = match response.into_model() {
-        Ok(model) => {
-            if let Some((idx, culprit)) = model
-                .results()
-                .iter()
-                .enumerate()
-                .find(|(_, r)| !r.is_success() && r.status_code() != 424)
-            {
-                format!(
-                    "batch failed (status={status:?}) at op[{idx}]: status_code={}, substatus={:?}",
-                    culprit.status_code(),
-                    culprit.substatus_code()
-                )
-            } else {
-                format!("batch failed with status={status:?}")
-            }
-        }
-        Err(_) => format!("batch failed with status={status:?}"),
+    let outcomes: Vec<(usize, u16, Option<u32>)> = match response.into_model() {
+        Ok(model) => model
+            .results()
+            .iter()
+            .enumerate()
+            .map(|(idx, r)| (idx, r.status_code(), r.substatus_code()))
+            .collect(),
+        Err(_) => Vec::new(),
     };
 
-    Err(details)
+    classify_batch_response(status.into(), &outcomes)
 }
 
 #[cfg(test)]
@@ -444,5 +500,57 @@ mod tests {
         let chunks = chunk_batch_ops(ops, 100, 1_200);
         assert!(chunks.len() >= 3);
         assert_eq!(chunks.iter().map(Vec::len).sum::<usize>(), 5);
+    }
+
+    #[test]
+    fn fits_single_batch_checks_op_count_and_byte_boundaries() {
+        let exact_100: Vec<BatchOp> = (0..MAX_BATCH_OPS)
+            .map(|i| BatchOp::delete(format!("d-{i}")))
+            .collect();
+        assert!(fits_single_batch(&exact_100));
+
+        let over_101: Vec<BatchOp> = (0..=MAX_BATCH_OPS)
+            .map(|i| BatchOp::delete(format!("d-{i}")))
+            .collect();
+        assert!(!fits_single_batch(&over_101));
+
+        // 4 x 500 KB docs exceed MAX_BATCH_BYTES (1_800_000) despite only 4 ops.
+        let big = "x".repeat(500_000);
+        let over_bytes: Vec<BatchOp> = (0..4)
+            .map(|i| {
+                BatchOp::upsert_with_id(
+                    format!("b-{i}"),
+                    &json!({"id": format!("b-{i}"), "d": big}),
+                )
+                .expect("ok")
+            })
+            .collect();
+        assert!(!fits_single_batch(&over_bytes));
+        assert!(fits_single_batch(&over_bytes[..3]));
+    }
+
+    #[test]
+    fn classify_batch_response_handles_200_207_404_and_429() {
+        assert_eq!(classify_batch_response(StatusCode::Ok, &[]), Ok(()));
+
+        // 207 Multi-Status with cascading 424s and a 404 culprit -> BatchFailure::NotFound.
+        let res_404 = classify_batch_response(
+            StatusCode::MultiStatus,
+            &[(0, 424, None), (1, 404, Some(0)), (2, 424, None)],
+        );
+        assert!(
+            matches!(res_404, Err(BatchFailure::NotFound(ref m)) if m.contains("op[1]") && m.contains("404"))
+        );
+
+        // 207 Multi-Status with 429 or 409 culprit -> BatchFailure::Other (must NOT trigger 404 fallback).
+        let res_429 = classify_batch_response(
+            StatusCode::MultiStatus,
+            &[(0, 429, Some(3200)), (1, 424, None)],
+        );
+        assert!(matches!(res_429, Err(BatchFailure::Other(ref m)) if m.contains("429")));
+
+        // 207 Multi-Status with unreadable body -> still error (never treated as Ok).
+        let res_empty = classify_batch_response(StatusCode::MultiStatus, &[]);
+        assert!(matches!(res_empty, Err(BatchFailure::Other(_))));
     }
 }

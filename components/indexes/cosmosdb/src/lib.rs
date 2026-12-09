@@ -37,7 +37,8 @@
 //!
 //! let drasi = DrasiLib::builder()
 //!     .with_index_provider("cosmosdb", Arc::new(provider))
-//!     .build()?;
+//!     .build()
+//!     .await?;
 //! ```
 
 pub mod checkpoint;
@@ -51,7 +52,7 @@ pub mod live_results;
 pub mod outbox;
 mod plugin;
 pub mod result_index;
-pub mod session_state;
+mod session_state;
 mod storage_models;
 
 pub use checkpoint::CosmosCheckpointStore;

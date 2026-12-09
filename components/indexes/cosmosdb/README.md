@@ -104,7 +104,8 @@ let provider = CosmosDbIndexProvider::with_credential(
 
 let drasi = DrasiLib::builder()
     .with_index_provider("cosmosdb", Arc::new(provider))
-    .build()?;
+    .build()
+    .await?;
 ```
 
 ### Account Key / Connection String & Local Emulator
@@ -133,7 +134,7 @@ Pair `drasi-index-cosmosdb` with `drasi-state-store-cosmosdb` (durable reactions
 
 ## Local Testing with Dockerized Emulator
 
-Integration tests run automatically against the Dockerized Azure Cosmos DB Linux vNext emulator (`mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-latest`) via `testcontainers` (using `shared_tests::cosmos_helpers`).
+Integration tests are marked `#[ignore]` and must be run explicitly (see commands below). They run against the Dockerized Azure Cosmos DB Linux vNext emulator (`mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-latest`) via `testcontainers` (using `shared_tests::cosmos_helpers`).
 
 Run unit tests (no Docker required):
 

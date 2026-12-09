@@ -20,10 +20,12 @@ mod keys;
 mod ops;
 
 pub use config::{
-    parse_connection_string, validate_endpoint, CosmosConnectionConfig, CosmosContainerHandle,
-    CosmosDbAuth,
+    parse_connection_string, parse_connection_string_for_mode, validate_endpoint,
+    validate_endpoint_for_mode, CosmosConnectionConfig, CosmosContainerHandle, CosmosDbAuth,
 };
-pub use keys::{decode_b64, encode_b64, hash_bytes_128, hash_str_128, u64_sort_key};
+pub use keys::{
+    decode_b64, encode_b64, hash_bytes_128, hash_parts_128, hash_str_128, u64_sort_key,
+};
 pub use ops::{
     chunk_batch_ops, delete_item_ignore_missing, execute_atomic_batch_ops, execute_batch_ops,
     execute_batch_ops_lenient_deletes, execute_parallel_batch_ops,

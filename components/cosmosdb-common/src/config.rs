@@ -224,15 +224,18 @@ impl CosmosContainerHandle {
     }
 
     async fn build_cosmos_client(&self) -> Result<CosmosClient, String> {
+        let allow_insecure_http = self.config.emulator_mode;
         let account = match &self.config.auth {
             CosmosDbAuth::AccountKey { endpoint, key } => {
-                let parsed: AccountEndpoint = endpoint
+                let ep = validate_endpoint_for_mode(Some(endpoint.clone()), allow_insecure_http)?;
+                let parsed: AccountEndpoint = ep
                     .parse()
-                    .map_err(|e| format!("invalid Cosmos DB endpoint '{endpoint}': {e}"))?;
+                    .map_err(|e| format!("invalid Cosmos DB endpoint '{ep}': {e}"))?;
                 AccountReference::with_authentication_key(parsed, Secret::from(key.clone()))
             }
             CosmosDbAuth::ConnectionString(conn_str) => {
-                let (endpoint, key) = parse_connection_string(conn_str)?;
+                let (endpoint, key) =
+                    parse_connection_string_for_mode(conn_str, allow_insecure_http)?;
                 let parsed: AccountEndpoint = endpoint
                     .parse()
                     .map_err(|e| format!("invalid Cosmos DB endpoint '{endpoint}': {e}"))?;
@@ -242,9 +245,10 @@ impl CosmosContainerHandle {
                 endpoint,
                 credential,
             } => {
-                let parsed: AccountEndpoint = endpoint
+                let ep = validate_endpoint_for_mode(Some(endpoint.clone()), allow_insecure_http)?;
+                let parsed: AccountEndpoint = ep
                     .parse()
-                    .map_err(|e| format!("invalid Cosmos DB endpoint '{endpoint}': {e}"))?;
+                    .map_err(|e| format!("invalid Cosmos DB endpoint '{ep}': {e}"))?;
                 AccountReference::with_credential(parsed, credential.clone())
             }
         };
@@ -339,9 +343,59 @@ impl CosmosContainerHandle {
     }
 }
 
+/// Returns `true` when `endpoint` uses `http://` targeting a loopback host
+/// (`localhost`, `127.0.0.1`, or `[::1]`) with a valid host boundary (`:`, `/`, or end).
+fn is_loopback_http_endpoint(endpoint: &str) -> bool {
+    let lower = endpoint.to_ascii_lowercase();
+    let Some(rest) = lower.strip_prefix("http://") else {
+        return false;
+    };
+    for host in ["localhost", "127.0.0.1", "[::1]"] {
+        if let Some(after) = rest.strip_prefix(host) {
+            if after.is_empty() || after.starts_with(':') || after.starts_with('/') {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn check_endpoint_scheme(
+    endpoint: &str,
+    label: &str,
+    allow_insecure_http: bool,
+) -> Result<(), String> {
+    let lower = endpoint.to_ascii_lowercase();
+    if lower.starts_with("https://") {
+        return Ok(());
+    }
+    if lower.starts_with("http://") {
+        if allow_insecure_http || is_loopback_http_endpoint(endpoint) {
+            return Ok(());
+        }
+        return Err(format!(
+            "Cosmos DB '{label}' must use 'https://' for non-loopback hosts unless emulator_mode is enabled, got: {endpoint}"
+        ));
+    }
+    Err(format!(
+        "Cosmos DB '{label}' must start with 'https://' (or loopback 'http://'), got: {endpoint}"
+    ))
+}
+
 /// Parse a Cosmos DB connection string (`AccountEndpoint=...;AccountKey=...;`)
 /// into `(endpoint, account_key)`.
+///
+/// Requires `https://` unless the endpoint host is loopback (`localhost`, `127.0.0.1`, `[::1]`).
 pub fn parse_connection_string(conn_str: &str) -> Result<(String, String), String> {
+    parse_connection_string_for_mode(conn_str, false)
+}
+
+/// Parse a Cosmos DB connection string, optionally allowing non-loopback `http://`
+/// endpoints when `allow_insecure_http` (i.e. `emulator_mode`) is enabled.
+pub fn parse_connection_string_for_mode(
+    conn_str: &str,
+    allow_insecure_http: bool,
+) -> Result<(String, String), String> {
     let mut endpoint: Option<String> = None;
     let mut key: Option<String> = None;
 
@@ -364,11 +418,7 @@ pub fn parse_connection_string(conn_str: &str) -> Result<(String, String), Strin
     let endpoint = endpoint
         .filter(|e| !e.is_empty())
         .ok_or_else(|| "Cosmos DB connection string is missing 'AccountEndpoint'".to_string())?;
-    if !endpoint.starts_with("https://") && !endpoint.starts_with("http://") {
-        return Err(format!(
-            "Cosmos DB 'AccountEndpoint' must start with 'https://' or 'http://', got: {endpoint}"
-        ));
-    }
+    check_endpoint_scheme(&endpoint, "AccountEndpoint", allow_insecure_http)?;
 
     let key = key
         .filter(|k| !k.is_empty())
@@ -377,16 +427,21 @@ pub fn parse_connection_string(conn_str: &str) -> Result<(String, String), Strin
     Ok((endpoint, key))
 }
 
-/// Validate an endpoint URL string (`https://` or `http://`).
+/// Validate an endpoint URL string, requiring `https://` unless the host is loopback.
 pub fn validate_endpoint(endpoint: Option<String>) -> Result<String, String> {
+    validate_endpoint_for_mode(endpoint, false)
+}
+
+/// Validate an endpoint URL string, requiring `https://` unless the host is loopback
+/// or `allow_insecure_http` (i.e. `emulator_mode`) is enabled.
+pub fn validate_endpoint_for_mode(
+    endpoint: Option<String>,
+    allow_insecure_http: bool,
+) -> Result<String, String> {
     let ep = endpoint
         .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| "Cosmos DB 'endpoint' is required".to_string())?;
-    if !ep.starts_with("https://") && !ep.starts_with("http://") {
-        return Err(format!(
-            "Cosmos DB 'endpoint' must start with 'https://' or 'http://', got: {ep}"
-        ));
-    }
+    check_endpoint_scheme(&ep, "endpoint", allow_insecure_http)?;
     Ok(ep)
 }
 
@@ -415,6 +470,32 @@ mod tests {
         assert!(parse_connection_string("AccountEndpoint=https://example.com").is_err());
         assert!(parse_connection_string("AccountKey=secret==").is_err());
         assert!(parse_connection_string("AccountEndpoint=ftp://bad;AccountKey=secret==").is_err());
+    }
+
+    #[test]
+    fn cleartext_http_rejected_outside_loopback_and_emulator_mode() {
+        // Non-loopback http:// rejected by default (including lookalike localhost.evil.com).
+        assert!(validate_endpoint(Some("http://cosmos.example.com:443/".into())).is_err());
+        assert!(validate_endpoint(Some("http://localhost.evil.com/".into())).is_err());
+        assert!(parse_connection_string(
+            "AccountEndpoint=http://cosmos.example.com/;AccountKey=secret=="
+        )
+        .is_err());
+
+        // Loopback http:// allowed without emulator_mode.
+        assert!(validate_endpoint(Some("http://localhost:8081/".into())).is_ok());
+        assert!(validate_endpoint(Some("http://127.0.0.1:8081/".into())).is_ok());
+        assert!(validate_endpoint(Some("http://[::1]:8081/".into())).is_ok());
+
+        // Container-network http:// allowed explicitly in emulator_mode.
+        assert!(
+            validate_endpoint_for_mode(Some("http://cosmos-emulator:8081/".into()), true).is_ok()
+        );
+        assert!(parse_connection_string_for_mode(
+            "AccountEndpoint=http://cosmos-emulator:8081/;AccountKey=secret==",
+            true
+        )
+        .is_ok());
     }
 
     #[test]
