@@ -32,6 +32,7 @@ crate-type = ["lib", "cdylib"]
 [dependencies]
 drasi-lib.workspace = true
 drasi-plugin-sdk = { workspace = true }
+drasi-ahp-common.workspace = true
 utoipa = { workspace = true }
 ahp = "1.1"
 anyhow = "1.0"

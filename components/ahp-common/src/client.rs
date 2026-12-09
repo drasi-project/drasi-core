@@ -158,9 +158,7 @@ fn ensure_crypto_provider() {
 
 /// Open a local stream socket: a Windows named pipe (`\\.\pipe\…`).
 #[cfg(windows)]
-pub async fn open_local_socket(
-    path: &str,
-) -> std::io::Result<tokio::net::windows::named_pipe::NamedPipeClient> {
+pub async fn open_local_socket(path: &str) -> std::io::Result<LocalStream> {
     const ERROR_PIPE_BUSY: i32 = 231;
     let mut attempts = 0;
     loop {
@@ -177,7 +175,7 @@ pub async fn open_local_socket(
 
 /// Open a local stream socket: a Unix domain socket.
 #[cfg(unix)]
-pub async fn open_local_socket(path: &str) -> std::io::Result<tokio::net::UnixStream> {
+pub async fn open_local_socket(path: &str) -> std::io::Result<LocalStream> {
     tokio::net::UnixStream::connect(path).await
 }
 
@@ -211,88 +209,157 @@ pub fn redact_url(url: &str) -> String {
     }
 }
 
+/// The stream of a local socket connection.
+#[cfg(windows)]
+pub type LocalStream = tokio::net::windows::named_pipe::NamedPipeClient;
+/// The stream of a local socket connection.
+#[cfg(unix)]
+pub type LocalStream = tokio::net::UnixStream;
+
+/// An open AHP WebSocket, over TCP (optionally TLS) or a local socket.
+pub type AhpWebSocket = futures_util::future::Either<
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+    tokio_tungstenite::WebSocketStream<LocalStream>,
+>;
+
+/// Refuse to send credentials in cleartext to another machine.
+///
+/// A `ws://` endpoint that is not loopback must not carry a bearer token, a
+/// connection token in its query (`?tkn=…`), or resource tokens pushed with
+/// `authenticate`: anyone on the network path could read them and take over
+/// the host's agents. Use `wss://`, a loopback address, or a local socket.
+pub fn ensure_secure_transport(
+    endpoint: &url::Url,
+    socket_path: Option<&str>,
+    sends_credentials: bool,
+) -> Result<()> {
+    let has_credentials =
+        sends_credentials || endpoint.query().is_some() || !endpoint.username().is_empty();
+    if socket_path.is_some() || !has_credentials || endpoint.scheme() != "ws" {
+        return Ok(());
+    }
+    let loopback = match endpoint.host() {
+        Some(url::Host::Domain(domain)) => domain.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    };
+    if loopback {
+        return Ok(());
+    }
+    Err(anyhow::Error::new(FatalAhpError(format!(
+        "refusing to send AHP credentials over unencrypted '{}'; use wss://, a loopback host, or socketPath",
+        redact_url(endpoint.as_str())
+    ))))
+}
+
+/// Open a WebSocket to an AHP host.
+///
+/// `bearer_token`, when set, is sent as an `Authorization: Bearer` header
+/// on the upgrade request. When `socket_path` is set, the WebSocket
+/// handshake runs over that local socket (a Unix domain socket, or a
+/// Windows named pipe such as the one VS Code's own agent host listens
+/// on) instead of TCP; `url` still supplies the request path and query
+/// (for example `ws://localhost/?tkn=…`). `sends_credentials` reports
+/// secrets the caller will send after connecting (such as `authenticate`
+/// tokens), for [`ensure_secure_transport`]. Errors never include the
+/// URL's query string.
+pub async fn open_websocket(
+    url: &str,
+    socket_path: Option<&str>,
+    bearer_token: Option<&str>,
+    sends_credentials: bool,
+    connect_timeout: Duration,
+) -> Result<AhpWebSocket> {
+    use futures_util::future::Either;
+
+    ensure_crypto_provider();
+    let endpoint = normalize_url(url)?;
+    ensure_secure_transport(
+        &endpoint,
+        socket_path,
+        sends_credentials || bearer_token.is_some(),
+    )?;
+    // Every message below shows the endpoint without its query string.
+    let url = redact_url(url);
+    let mut request = endpoint
+        .as_str()
+        .into_client_request()
+        .with_context(|| format!("invalid AHP URL '{url}'"))?;
+    if let Some(token) = bearer_token {
+        let value =
+            HeaderValue::from_str(&format!("Bearer {token}")).context("invalid bearer token")?;
+        request.headers_mut().insert("Authorization", value);
+    }
+    let timed_out = || anyhow!("timed out connecting to AHP host at '{url}'");
+    let handshake_error = |e: tokio_tungstenite::tungstenite::Error| {
+        match &e {
+        tokio_tungstenite::tungstenite::Error::Http(response)
+            if response.status().as_u16() == 401 || response.status().as_u16() == 403 =>
+        {
+            anyhow::Error::new(FatalAhpError(format!(
+                "AHP host at '{url}' rejected the connection ({}); check the bearer or connection token",
+                response.status()
+            )))
+        }
+        _ => anyhow::Error::new(e).context(format!("failed to connect to AHP host at '{url}'")),
+    }
+    };
+    match socket_path {
+        Some(path) => {
+            let handshake = async {
+                let io = open_local_socket(path)
+                    .await
+                    .with_context(|| format!("failed to open AHP socket '{path}'"))?;
+                tokio_tungstenite::client_async(request, io)
+                    .await
+                    .map_err(handshake_error)
+            };
+            let (socket, _) = tokio::time::timeout(connect_timeout, handshake)
+                .await
+                .map_err(|_| timed_out())??;
+            Ok(Either::Right(socket))
+        }
+        None => {
+            let (socket, _) =
+                tokio::time::timeout(connect_timeout, tokio_tungstenite::connect_async(request))
+                    .await
+                    .map_err(|_| timed_out())?
+                    .map_err(handshake_error)?;
+            Ok(Either::Left(socket))
+        }
+    }
+}
+
 impl AhpConnection {
-    /// Open a WebSocket connection to an AHP host.
-    ///
-    /// `bearer_token`, when set, is sent as an `Authorization: Bearer` header
-    /// on the upgrade request. When `socket_path` is set, the WebSocket
-    /// handshake runs over that local socket (a Unix domain socket, or a
-    /// Windows named pipe such as the one VS Code's own agent host listens
-    /// on) instead of TCP; `url` still supplies the request path and query
-    /// (for example `ws://localhost/?tkn=…`). Returns the connection and the
-    /// ordered stream of server events.
+    /// Open a connection to an AHP host with [`open_websocket`]. Returns the
+    /// connection and the ordered stream of server events.
     pub async fn connect(
         url: &str,
         socket_path: Option<&str>,
         bearer_token: Option<&str>,
+        sends_credentials: bool,
         connect_timeout: Duration,
         request_timeout: Duration,
         delivery: EventDelivery,
     ) -> Result<(Self, ServerEvents)> {
-        ensure_crypto_provider();
-        let endpoint = normalize_url(url)?;
-        // Every message below shows the endpoint without its query string.
-        let url = redact_url(url);
-        let mut request = endpoint
-            .as_str()
-            .into_client_request()
-            .with_context(|| format!("invalid AHP URL '{url}'"))?;
-        if let Some(token) = bearer_token {
-            let value = HeaderValue::from_str(&format!("Bearer {token}"))
-                .context("invalid bearer token")?;
-            request.headers_mut().insert("Authorization", value);
-        }
-        let timed_out = || anyhow!("timed out connecting to AHP host at '{url}'");
-        let handshake_error = |e: tokio_tungstenite::tungstenite::Error| {
-            match &e {
-            tokio_tungstenite::tungstenite::Error::Http(response)
-                if response.status().as_u16() == 401 || response.status().as_u16() == 403 =>
-            {
-                anyhow::Error::new(FatalAhpError(format!(
-                    "AHP host at '{url}' rejected the connection ({}); check the bearer or connection token",
-                    response.status()
-                )))
-            }
-            _ => anyhow::Error::new(e).context(format!("failed to connect to AHP host at '{url}'")),
-        }
-        };
-        match socket_path {
-            Some(path) => {
-                let handshake = async {
-                    let io = open_local_socket(path)
-                        .await
-                        .with_context(|| format!("failed to open AHP socket '{path}'"))?;
-                    tokio_tungstenite::client_async(request, io)
-                        .await
-                        .map_err(handshake_error)
-                };
-                let (socket, _) = tokio::time::timeout(connect_timeout, handshake)
-                    .await
-                    .map_err(|_| timed_out())??;
-                Ok(Self::start(socket, request_timeout, delivery))
-            }
-            None => {
-                let (socket, _) = tokio::time::timeout(
-                    connect_timeout,
-                    tokio_tungstenite::connect_async(request),
-                )
-                .await
-                .map_err(|_| timed_out())?
-                .map_err(handshake_error)?;
-                Ok(Self::start(socket, request_timeout, delivery))
-            }
-        }
+        let socket = open_websocket(
+            url,
+            socket_path,
+            bearer_token,
+            sends_credentials,
+            connect_timeout,
+        )
+        .await?;
+        Ok(Self::start(socket, request_timeout, delivery))
     }
 
     /// Run the reader and writer tasks for an established WebSocket.
-    fn start<S>(
-        socket: tokio_tungstenite::WebSocketStream<S>,
+    fn start(
+        socket: AhpWebSocket,
         request_timeout: Duration,
         delivery: EventDelivery,
-    ) -> (Self, ServerEvents)
-    where
-        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
-    {
+    ) -> (Self, ServerEvents) {
         let (mut sink, mut stream) = socket.split();
         let (outbound_tx, mut outbound_rx) = mpsc::unbounded_channel::<Message>();
         let capacity = match delivery {

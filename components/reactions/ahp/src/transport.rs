@@ -12,125 +12,50 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! WebSocket implementation of [`ahp::Transport`] on the workspace's
-//! `tokio-tungstenite` version (the upstream `ahp-ws` crate pins a newer one).
+//! [`ahp::Transport`] over the WebSocket that `drasi-ahp-common` opens, so
+//! the source and reaction share one connection stack (URL normalisation,
+//! local sockets, token redaction and the cleartext-credential guard). The
+//! upstream `ahp-ws` crate pins a newer `tokio-tungstenite`.
+
+use std::time::Duration;
 
 use ahp::{Transport, TransportError, TransportMessage};
-use anyhow::Context;
+use drasi_ahp_common::client::{open_websocket, AhpWebSocket};
 use futures_util::{SinkExt, StreamExt};
-use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::TcpStream;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::handshake::client::Request;
-use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::{client_async, connect_async, MaybeTlsStream, WebSocketStream};
 
-/// AHP transport over a WebSocket connection, by default over TCP.
-pub struct WsTransport<S = MaybeTlsStream<TcpStream>> {
-    inner: WebSocketStream<S>,
-}
+pub use drasi_ahp_common::client::redact_url;
 
-/// Build the upgrade request. The endpoint is parsed first so a URL without
-/// a path, such as `ws://localhost:1234?tkn=…` printed by `code agent host`,
-/// is requested as `/?tkn=…` rather than the invalid `?tkn=…`.
-fn upgrade_request(url: &str, bearer_token: Option<&str>) -> anyhow::Result<Request> {
-    let shown = redact_url(url);
-    let endpoint =
-        url::Url::parse(url.trim()).with_context(|| format!("invalid AHP endpoint '{shown}'"))?;
-    let mut request = endpoint
-        .as_str()
-        .into_client_request()
-        .with_context(|| format!("invalid AHP endpoint '{shown}'"))?;
-    if let Some(token) = bearer_token {
-        let value = HeaderValue::from_str(&format!("Bearer {token}"))
-            .context("token is not a valid header value")?;
-        request.headers_mut().insert("Authorization", value);
-    }
-    Ok(request)
+/// AHP transport over a WebSocket, over TCP or a local socket.
+pub struct WsTransport {
+    inner: AhpWebSocket,
 }
 
 impl WsTransport {
-    /// Connect to `url` over TCP, optionally sending `Authorization: Bearer <token>`.
-    pub async fn connect(url: &str, bearer_token: Option<&str>) -> anyhow::Result<Self> {
-        let request = upgrade_request(url, bearer_token)?;
-        let (inner, _response) = connect_async(request)
-            .await
-            .with_context(|| format!("failed connecting to AHP host at '{}'", redact_url(url)))?;
-        Ok(Self { inner })
-    }
-}
-
-#[cfg(windows)]
-type LocalStream = tokio::net::windows::named_pipe::NamedPipeClient;
-#[cfg(unix)]
-type LocalStream = tokio::net::UnixStream;
-
-impl WsTransport<LocalStream> {
-    /// Connect over a local socket — a Unix domain socket, or a Windows named
-    /// pipe such as the one VS Code's own agent host listens on. `url`
-    /// supplies the request path and query (for example `ws://localhost/?tkn=…`).
-    pub async fn connect_local(
-        socket_path: &str,
+    /// Connect to `url`, over `socket_path` when set (a Unix domain socket or
+    /// a Windows named pipe; `url` then supplies the request path and query).
+    /// `bearer_token` is sent as `Authorization: Bearer`; `sends_credentials`
+    /// reports tokens sent after connecting, such as `authenticate` tokens.
+    pub async fn connect(
         url: &str,
+        socket_path: Option<&str>,
         bearer_token: Option<&str>,
+        sends_credentials: bool,
+        connect_timeout: Duration,
     ) -> anyhow::Result<Self> {
-        let request = upgrade_request(url, bearer_token)?;
-        let io = open_local_socket(socket_path)
-            .await
-            .with_context(|| format!("failed to open AHP socket '{socket_path}'"))?;
-        let (inner, _response) = client_async(request, io)
-            .await
-            .with_context(|| format!("failed connecting to AHP host over '{socket_path}'"))?;
+        let inner = open_websocket(
+            url,
+            socket_path,
+            bearer_token,
+            sends_credentials,
+            connect_timeout,
+        )
+        .await?;
         Ok(Self { inner })
     }
 }
 
-#[cfg(windows)]
-async fn open_local_socket(path: &str) -> std::io::Result<LocalStream> {
-    const ERROR_PIPE_BUSY: i32 = 231;
-    let mut attempts = 0;
-    loop {
-        match tokio::net::windows::named_pipe::ClientOptions::new().open(path) {
-            // Every pipe instance is in use; the server creates a new one shortly.
-            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) && attempts < 50 => {
-                attempts += 1;
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            }
-            other => return other,
-        }
-    }
-}
-
-#[cfg(unix)]
-async fn open_local_socket(path: &str) -> std::io::Result<LocalStream> {
-    tokio::net::UnixStream::connect(path).await
-}
-
-/// The endpoint without credentials or query string, for logs and errors.
-/// Hosts such as `code agent host` carry their connection token in the query.
-pub fn redact_url(url: &str) -> String {
-    match url::Url::parse(url.trim()) {
-        Ok(mut parsed) => {
-            let redacted = parsed.query().is_some();
-            parsed.set_query(None);
-            parsed.set_fragment(None);
-            let _ = parsed.set_username("");
-            let _ = parsed.set_password(None);
-            let mut out = parsed.to_string();
-            if redacted {
-                out.push_str("?<redacted>");
-            }
-            out
-        }
-        Err(_) => "<invalid AHP endpoint>".to_string(),
-    }
-}
-
-impl<S> Transport for WsTransport<S>
-where
-    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-{
+impl Transport for WsTransport {
     async fn send(&mut self, msg: TransportMessage) -> Result<(), TransportError> {
         let frame = match msg {
             TransportMessage::Parsed(m) => Message::Text(
@@ -158,8 +83,7 @@ where
     }
 
     async fn close(&mut self) -> Result<(), TransportError> {
-        self.inner
-            .close(None)
+        SinkExt::close(&mut self.inner)
             .await
             .map_err(|e| TransportError::Io(e.to_string()))
     }
@@ -176,10 +100,26 @@ mod tests {
             .expect("mock host");
         // `code agent host` prints endpoints as `ws://host:port?tkn=…`.
         let url = format!("{}?tkn=secret", host.url());
-        WsTransport::connect(&url, None)
+        WsTransport::connect(&url, None, None, false, Duration::from_secs(5))
             .await
             .expect("connects with a root path");
         assert_eq!(redact_url(&url), format!("{}/?<redacted>", host.url()));
-        assert_eq!(redact_url("wss://u:p@h/x?tkn=s"), "wss://h/x?<redacted>");
+    }
+
+    #[tokio::test]
+    async fn refuses_credentials_over_cleartext_to_remote_hosts() {
+        let err = WsTransport::connect(
+            "ws://agents.example.com/?tkn=secret",
+            None,
+            None,
+            false,
+            Duration::from_secs(5),
+        )
+        .await
+        .err()
+        .expect("rejected");
+        let message = format!("{err:#}");
+        assert!(message.contains("unencrypted"), "{message}");
+        assert!(!message.contains("secret"), "{message}");
     }
 }

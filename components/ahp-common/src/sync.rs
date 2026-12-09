@@ -205,6 +205,7 @@ impl AhpSession {
                 .map(str::trim)
                 .filter(|p| !p.is_empty()),
             config.bearer_token.as_deref(),
+            !config.resource_tokens.is_empty(),
             Duration::from_millis(config.connect_timeout_ms),
             Duration::from_millis(config.request_timeout_ms),
             delivery,

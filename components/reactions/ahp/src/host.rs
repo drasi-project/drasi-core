@@ -113,18 +113,17 @@ impl AhpHost {
             ..ClientConfig::default()
         };
         let token = self.settings.token.as_deref();
-        let client = match self.settings.socket_path.as_deref() {
-            Some(path) => {
-                let transport =
-                    WsTransport::connect_local(path, &self.settings.endpoint, token).await?;
-                Client::connect(transport, config).await
-            }
-            None => {
-                let transport = WsTransport::connect(&self.settings.endpoint, token).await?;
-                Client::connect(transport, config).await
-            }
-        }
-        .context("failed starting AHP client")?;
+        let transport = WsTransport::connect(
+            &self.settings.endpoint,
+            self.settings.socket_path.as_deref(),
+            token,
+            !self.settings.resource_tokens.is_empty(),
+            self.settings.timeout,
+        )
+        .await?;
+        let client = Client::connect(transport, config)
+            .await
+            .context("failed starting AHP client")?;
         client
             .initialize(
                 self.settings.client_id.clone(),
