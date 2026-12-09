@@ -49,6 +49,10 @@ pub struct GarnetWalProvider {
     client: redis::Client,
     connection: OnceCell<ConnectionManager>,
     states: Arc<RwLock<HashMap<String, Arc<SourceWalState>>>>,
+    /// Serializes cold lifecycle transitions (`register` / `delete_wal`) so
+    /// a concurrent `register` cannot interleave with an in-flight `delete_wal`
+    /// `DEL`, without holding `self.states` across network I/O.
+    lifecycle_lock: Mutex<()>,
 }
 
 struct SourceWalState {
@@ -88,9 +92,10 @@ impl GarnetWalProvider {
         }
         if !connection_string.starts_with("redis://") && !connection_string.starts_with("rediss://")
         {
-            return Err(WalError::InvalidConfig(format!(
-                "Garnet WAL connection string must start with 'redis://' or 'rediss://', got: {connection_string}"
-            )));
+            return Err(WalError::InvalidConfig(
+                "Garnet WAL connection string must start with 'redis://' or 'rediss://'"
+                    .to_string(),
+            ));
         }
 
         let client = redis::Client::open(connection_string.as_str()).map_err(|e| {
@@ -105,6 +110,7 @@ impl GarnetWalProvider {
             client,
             connection: OnceCell::new(),
             states: Arc::new(RwLock::new(HashMap::new())),
+            lifecycle_lock: Mutex::new(()),
         })
     }
 
@@ -136,6 +142,19 @@ impl GarnetWalProvider {
     /// Get the configured key prefix, if any.
     pub fn key_prefix(&self) -> Option<&str> {
         self.key_prefix.as_deref()
+    }
+
+    fn validate_key_prefix(&self) -> Result<(), WalError> {
+        if let Some(prefix) = &self.key_prefix {
+            for ch in prefix.chars() {
+                if matches!(ch, '{' | '}' | ':' | '\0') || ch.is_whitespace() || ch.is_control() {
+                    return Err(WalError::InvalidConfig(format!(
+                        "Invalid key_prefix '{prefix}': forbidden character '{ch:?}'"
+                    )));
+                }
+            }
+        }
+        Ok(())
     }
 
     fn key_base(&self, source_id: &str) -> String {
@@ -178,13 +197,7 @@ impl GarnetWalProvider {
             .ok_or_else(|| WalError::SourceNotRegistered(source_id.to_string()))
     }
 
-    async fn take_tx_connection(
-        &self,
-        state: &SourceWalState,
-    ) -> Result<MultiplexedConnection, WalError> {
-        if let Some(conn) = state.tx_conn.lock().await.take() {
-            return Ok(conn);
-        }
+    async fn open_tx_connection(&self) -> Result<MultiplexedConnection, WalError> {
         self.client
             .get_multiplexed_async_connection()
             .await
@@ -193,6 +206,16 @@ impl GarnetWalProvider {
                     "Failed to open dedicated Redis/Garnet WAL transaction connection: {e}"
                 ))
             })
+    }
+
+    async fn take_tx_connection(
+        &self,
+        state: &SourceWalState,
+    ) -> Result<(MultiplexedConnection, bool), WalError> {
+        if let Some(conn) = state.tx_conn.lock().await.take() {
+            return Ok((conn, true));
+        }
+        Ok((self.open_tx_connection().await?, false))
     }
 
     async fn read_persisted_counter<C: redis::aio::ConnectionLike>(
@@ -249,6 +272,7 @@ impl WalProvider for GarnetWalProvider {
     async fn register(&self, source_id: &str, config: WriteAheadLogConfig) -> Result<(), WalError> {
         config.validate()?;
         validate_source_id(source_id)?;
+        self.validate_key_prefix()?;
 
         // Fast-path check under read lock before performing any network I/O.
         {
@@ -263,21 +287,27 @@ impl WalProvider for GarnetWalProvider {
             }
         }
 
-        // Perform network I/O outside the global `states` write lock so a slow
-        // or unreachable server does not block other registered sources.
+        // Serialize cold lifecycle transitions (`register` / `delete_wal`) while
+        // keeping `self.states` unlocked during network I/O so hot-path
+        // operations on other sources are never blocked.
+        let _lifecycle = self.lifecycle_lock.lock().await;
+
+        {
+            let states = self.states.read().await;
+            if let Some(existing) = states.get(source_id) {
+                if existing.config.max_events == config.max_events
+                    && existing.config.capacity_policy == config.capacity_policy
+                {
+                    return Ok(());
+                }
+                return Err(WalError::SourceAlreadyRegistered(source_id.to_string()));
+            }
+        }
+
         let mut conn = self.get_connection().await?;
         let counter_value = self.read_persisted_counter(&mut conn, source_id).await?;
 
         let mut states = self.states.write().await;
-        if let Some(existing) = states.get(source_id) {
-            if existing.config.max_events == config.max_events
-                && existing.config.capacity_policy == config.capacity_policy
-            {
-                return Ok(());
-            }
-            return Err(WalError::SourceAlreadyRegistered(source_id.to_string()));
-        }
-
         let state = Arc::new(SourceWalState {
             counter: AtomicU64::new(counter_value),
             config,
@@ -295,7 +325,7 @@ impl WalProvider for GarnetWalProvider {
         let state = self.get_state(source_id).await?;
 
         let _guard = state.io_lock.write().await;
-        let mut conn = self.take_tx_connection(&state).await?;
+        let (mut conn, mut reused) = self.take_tx_connection(&state).await?;
 
         let counter_key = self.counter_key(source_id);
         let index_key = self.index_key(source_id);
@@ -304,17 +334,34 @@ impl WalProvider for GarnetWalProvider {
         for _attempt in 0..MAX_WATCH_RETRIES {
             // Watch counter and index keys so concurrent appends/prunes from
             // other provider instances abort EXEC instead of overwriting events
-            // or bypassing capacity limits.
-            cmd("WATCH")
+            // or bypassing capacity limits. If a cached connection was closed
+            // while idle, transparently reconnect once before failing.
+            let watch_res = cmd("WATCH")
                 .arg(&counter_key)
                 .arg(&index_key)
                 .query_async::<_, ()>(&mut conn)
-                .await
-                .map_err(|e| {
-                    WalError::StorageError(format!(
+                .await;
+            if let Err(e) = watch_res {
+                if reused {
+                    reused = false;
+                    conn = self.open_tx_connection().await?;
+                    cmd("WATCH")
+                        .arg(&counter_key)
+                        .arg(&index_key)
+                        .query_async::<_, ()>(&mut conn)
+                        .await
+                        .map_err(|e2| {
+                            WalError::StorageError(format!(
+                                "Failed to WATCH WAL keys for source '{source_id}': {e2}"
+                            ))
+                        })?;
+                } else {
+                    return Err(WalError::StorageError(format!(
                         "Failed to WATCH WAL keys for source '{source_id}': {e}"
-                    ))
-                })?;
+                    )));
+                }
+            }
+            reused = false;
 
             let server_counter = self.read_persisted_counter(&mut conn, source_id).await?;
             let current_count: u64 = conn.zcard(&index_key).await.map_err(|e| {
@@ -326,8 +373,9 @@ impl WalProvider for GarnetWalProvider {
             let evict_seqs: Vec<String> = if current_count >= state.config.max_events {
                 match state.config.capacity_policy {
                     CapacityPolicy::RejectIncoming => {
-                        let _ = cmd("UNWATCH").query_async::<_, ()>(&mut conn).await;
-                        *state.tx_conn.lock().await = Some(conn);
+                        if cmd("UNWATCH").query_async::<_, ()>(&mut conn).await.is_ok() {
+                            *state.tx_conn.lock().await = Some(conn);
+                        }
                         return Err(WalError::CapacityExhausted(source_id.to_string()));
                     }
                     CapacityPolicy::OverwriteOldest => {
@@ -395,8 +443,9 @@ impl WalProvider for GarnetWalProvider {
             tokio::task::yield_now().await;
         }
 
-        let _ = cmd("UNWATCH").query_async::<_, ()>(&mut conn).await;
-        *state.tx_conn.lock().await = Some(conn);
+        if cmd("UNWATCH").query_async::<_, ()>(&mut conn).await.is_ok() {
+            *state.tx_conn.lock().await = Some(conn);
+        }
         Err(WalError::StorageError(format!(
             "Failed to commit WAL append for source '{source_id}' after {MAX_WATCH_RETRIES} optimistic-transaction retries"
         )))
@@ -587,10 +636,16 @@ impl WalProvider for GarnetWalProvider {
 
     async fn delete_wal(&self, source_id: &str) -> Result<(), WalError> {
         validate_source_id(source_id)?;
+        self.validate_key_prefix()?;
 
-        let removed = self.states.write().await.remove(source_id);
-        // Wait for any in-flight write for this source before deleting its keys.
-        let _guard = match &removed {
+        // Serialize against concurrent `register` so a newly registered source
+        // cannot interleave before `DEL` completes.
+        let _lifecycle = self.lifecycle_lock.lock().await;
+        let existing = self.states.read().await.get(source_id).cloned();
+
+        // Drain and block any in-flight operations for this source until `DEL`
+        // finishes and the entry is removed from `self.states`.
+        let _io_guard = match &existing {
             Some(state) => Some(state.io_lock.write().await),
             None => None,
         };
@@ -612,6 +667,7 @@ impl WalProvider for GarnetWalProvider {
                 ))
             })?;
 
+        self.states.write().await.remove(source_id);
         Ok(())
     }
 }
@@ -643,5 +699,23 @@ mod tests {
             .with_key_prefix("env1");
         assert_eq!(prefixed.key_prefix(), Some("env1"));
         assert_eq!(prefixed.counter_key("src1"), "env1:wal:{src1}:counter");
+        assert!(prefixed.validate_key_prefix().is_ok());
+
+        // Invalid key prefixes (cluster hash-tag / separator injection) are rejected.
+        for bad in ["tenant{a}", "a}b", "ns:sub", "bad prefix", "bad\0prefix"] {
+            let p = GarnetWalProvider::new("redis://localhost:6379")
+                .unwrap()
+                .with_key_prefix(bad);
+            assert!(
+                matches!(p.validate_key_prefix(), Err(WalError::InvalidConfig(_))),
+                "key_prefix {bad:?} should be rejected"
+            );
+        }
+
+        // Invalid-scheme errors must not leak embedded credentials.
+        let err = GarnetWalProvider::new("reddis://user:supersecret@localhost:6379")
+            .unwrap_err()
+            .to_string();
+        assert!(!err.contains("supersecret"), "error leaked secret: {err}");
     }
 }

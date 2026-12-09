@@ -66,9 +66,10 @@ impl GarnetStateStoreProvider {
         }
         if !connection_string.starts_with("redis://") && !connection_string.starts_with("rediss://")
         {
-            return Err(StateStoreError::StorageError(format!(
-                "Garnet state store connection string must start with 'redis://' or 'rediss://', got: {connection_string}"
-            )));
+            return Err(StateStoreError::StorageError(
+                "Garnet state store connection string must start with 'redis://' or 'rediss://'"
+                    .to_string(),
+            ));
         }
 
         let client = redis::Client::open(connection_string.as_str()).map_err(|e| {
@@ -443,5 +444,11 @@ mod tests {
             .unwrap()
             .with_key_prefix("bad:prefix");
         assert!(bad_prefix.store_key("valid").is_err());
+
+        // Invalid-scheme errors must not leak embedded credentials.
+        let err = GarnetStateStoreProvider::new("reddis://user:supersecret@localhost:6379")
+            .unwrap_err()
+            .to_string();
+        assert!(!err.contains("supersecret"), "error leaked secret: {err}");
     }
 }

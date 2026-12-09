@@ -74,8 +74,14 @@ pub fn validate_source_id(source_id: &str) -> Result<(), WalError> {
 
 /// Serialize a [`SourceChange`] into the versioned WAL binary wire format.
 ///
-/// Rejects [`SourceChange::Future`] with [`WalError::InvalidEvent`].
+/// Rejects [`SourceChange::Future`] with [`WalError::InvalidEvent`] and enforces
+/// [`MAX_RECORD_BYTES`] so oversized records fail at `append` time rather than
+/// poisoning subsequent replay.
 pub fn encode_event(event: &SourceChange) -> Result<Vec<u8>, WalError> {
+    encode_event_with_limit(event, MAX_RECORD_BYTES)
+}
+
+fn encode_event_with_limit(event: &SourceChange, limit: u64) -> Result<Vec<u8>, WalError> {
     if matches!(event, SourceChange::Future { .. }) {
         return Err(WalError::InvalidEvent(
             "SourceChange::Future events cannot be persisted to WAL".into(),
@@ -86,7 +92,11 @@ pub fn encode_event(event: &SourceChange) -> Result<Vec<u8>, WalError> {
         version: WAL_FORMAT_VERSION,
         change: event.into(),
     };
-    bincode::serialize(&record)
+    bincode::DefaultOptions::new()
+        .with_limit(limit)
+        .with_fixint_encoding()
+        .allow_trailing_bytes()
+        .serialize(&record)
         .map_err(|e| WalError::SerializationError(format!("bincode serialize failed: {e}")))
 }
 
@@ -95,14 +105,22 @@ pub fn encode_event(event: &SourceChange) -> Result<Vec<u8>, WalError> {
 /// Enforces [`MAX_RECORD_BYTES`] both on the input slice and on bincode's
 /// allocation limit while preserving wire compatibility with `bincode::serialize`.
 pub fn decode_event(sequence: u64, bytes: &[u8]) -> Result<SourceChange, WalError> {
-    if (bytes.len() as u64) > MAX_RECORD_BYTES {
+    decode_event_with_limit(sequence, bytes, MAX_RECORD_BYTES)
+}
+
+fn decode_event_with_limit(
+    sequence: u64,
+    bytes: &[u8],
+    limit: u64,
+) -> Result<SourceChange, WalError> {
+    if (bytes.len() as u64) > limit {
         return Err(WalError::SerializationError(format!(
-            "WAL record for seq {sequence} exceeds max size ({} > {MAX_RECORD_BYTES} bytes)",
+            "WAL record for seq {sequence} exceeds max size ({} > {limit} bytes)",
             bytes.len()
         )));
     }
     let record: WalRecord = bincode::DefaultOptions::new()
-        .with_limit(MAX_RECORD_BYTES)
+        .with_limit(limit)
         .with_fixint_encoding()
         .allow_trailing_bytes()
         .deserialize(bytes)
@@ -475,5 +493,26 @@ mod tests {
             decode_event(88, &crafted),
             Err(WalError::SerializationError(_))
         ));
+    }
+
+    #[test]
+    fn encode_event_enforces_size_limit_symmetrically() {
+        let change = SourceChange::Insert {
+            element: sample_node("oversized-node"),
+        };
+        let encoded = encode_event(&change).expect("encode under default limit");
+        let tight_limit = (encoded.len() - 1) as u64;
+        assert!(matches!(
+            encode_event_with_limit(&change, tight_limit),
+            Err(WalError::SerializationError(_))
+        ));
+        assert!(matches!(
+            decode_event_with_limit(1, &encoded, tight_limit),
+            Err(WalError::SerializationError(_))
+        ));
+        assert_eq!(
+            decode_event_with_limit(1, &encoded, encoded.len() as u64).expect("exact limit"),
+            change
+        );
     }
 }
