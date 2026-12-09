@@ -58,10 +58,12 @@ jobs:
   # fails with `409 Conflict: an artifact with this name already exists on the workflow
   # run`. Passing a distinct `aw_context` per reviewer perturbs the inputs hash so each
   # reviewer gets its own unique artifact-name prefix.
+  # Shared reviewer hosted in drasi-project/.github (see pr-correctness-reviewer.yml).
+  # TODO: pin to @main once the shared reviewer merges in drasi-project/.github.
   correctness:
     needs: resolve
     if: ${{ needs.resolve.result == 'success' }}
-    uses: ./.github/workflows/pr-correctness-reviewer.lock.yml
+    uses: drasi-project/.github/.github/workflows/pr-correctness-reviewer.lock.yml@agentic-workflow-resolve
     secrets: inherit
     with:
       pr_url: ${{ needs.resolve.outputs.pr_url }}
