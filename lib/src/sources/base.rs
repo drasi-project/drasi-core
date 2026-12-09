@@ -289,25 +289,29 @@ pub struct SourceBase {
     /// [`SourceBase::take_pending_initial_bootstrap`] to decide whether to wait
     /// for the snapshot boundary. Reset by `reset_bootstrap_boundary` on start.
     pending_initial_bootstrap: Arc<AtomicBool>,
-    /// When `true`, managed `DrasiLib::start()` startup is in progress and
-    /// `compute_confirmed_position()` MUST return `None` until
-    /// `release_startup_prune_fence()` is called from `on_subscriptions_complete()`.
-    /// Unlike `startup_prune_fenced`, this fence has NO timeout so slow
-    /// sequential query startup cannot expose pending persistent queries to WAL pruning.
-    managed_startup_fenced: Arc<AtomicBool>,
-    /// Standalone startup pruning fence with a 60-second fallback timeout for
-    /// callers that invoke `source.start()` directly outside `DrasiLib::start()`
-    /// (e.g., standalone or FFI usage where `on_subscriptions_complete()` may not
-    /// be delivered).
-    startup_prune_fenced: Arc<AtomicBool>,
-    /// UNIX epoch seconds when `startup_prune_fenced` was armed.
-    startup_prune_fence_epoch_secs: Arc<AtomicU64>,
+    /// Startup pruning fence preventing `compute_confirmed_position()` from
+    /// advancing WAL pruning past not-yet-subscribed persistent queries during startup.
+    startup_prune_fence: Arc<std::sync::Mutex<StartupPruneFence>>,
 }
 
-/// Duration (in seconds) after which `startup_prune_fenced` auto-clears.
+/// Startup pruning fence state shared across `SourceBase` clones.
+///
+/// - `None`: no startup fence active.
+/// - `Managed`: armed by `SourceManager::start_all()` via `Source::on_startup_begin()`.
+///   Never times out; stays closed until `on_subscriptions_complete()` or `stop()`.
+/// - `Standalone`: armed by `Source::start()` when invoked outside managed startup.
+///   Auto-clears once the monotonic `deadline` elapses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StartupPruneFence {
+    None,
+    Managed,
+    Standalone { deadline: std::time::Instant },
+}
+
+/// Duration after which a standalone startup pruning fence auto-clears.
 /// Matches Postgres's `FENCE_TIMEOUT_SECS` as a safety fallback when no
 /// explicit `on_subscriptions_complete()` signal arrives (e.g., standalone or FFI usage).
-const STARTUP_PRUNE_FENCE_TIMEOUT_SECS: u64 = 60;
+const STARTUP_PRUNE_FENCE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Publish a bootstrap-to-CDC boundary token into a `watch` sender using the
 /// canonical "first non-`None` value wins" semantics. Shared by
@@ -386,9 +390,7 @@ impl SourceBase {
             bootstrap_boundary: Arc::new(tokio::sync::watch::channel(None).0),
             has_bootstrap_provider: Arc::new(AtomicBool::new(has_bootstrap_provider)),
             pending_initial_bootstrap: Arc::new(AtomicBool::new(false)),
-            managed_startup_fenced: Arc::new(AtomicBool::new(false)),
-            startup_prune_fenced: Arc::new(AtomicBool::new(false)),
-            startup_prune_fence_epoch_secs: Arc::new(AtomicU64::new(0)),
+            startup_prune_fence: Arc::new(std::sync::Mutex::new(StartupPruneFence::None)),
         })
     }
 
@@ -537,60 +539,67 @@ impl SourceBase {
     /// is called from `on_subscriptions_complete()`, regardless of how long
     /// sequential query startup takes.
     pub fn arm_managed_startup_prune_fence(&self) {
-        self.managed_startup_fenced.store(true, Ordering::Release);
+        let mut fence = self
+            .startup_prune_fence
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *fence = StartupPruneFence::Managed;
     }
 
     /// Arm the standalone startup pruning fence so `compute_confirmed_position()`
     /// returns `None` until [`release_startup_prune_fence`](Self::release_startup_prune_fence)
-    /// is called (or the 60-second standalone fallback timeout elapses).
+    /// is called (or the 60-second monotonic fallback timeout elapses).
     ///
     /// No-op if the untimed managed startup fence is already active or if
     /// position handles are already registered.
     pub async fn arm_startup_prune_fence(&self) {
-        if self.managed_startup_fenced.load(Ordering::Acquire) {
+        let handles = self.position_handles.read().await;
+        if !handles.is_empty() {
             return;
         }
-        if !self.position_handles.read().await.is_empty() {
+        let mut fence = self
+            .startup_prune_fence
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if matches!(*fence, StartupPruneFence::Managed) {
             return;
         }
-        let now_secs = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
-        self.startup_prune_fence_epoch_secs
-            .store(now_secs, Ordering::Release);
-        self.startup_prune_fenced.store(true, Ordering::Release);
+        *fence = StartupPruneFence::Standalone {
+            deadline: std::time::Instant::now() + STARTUP_PRUNE_FENCE_TIMEOUT,
+        };
     }
 
     /// Release both managed and standalone startup pruning fences, allowing
     /// `compute_confirmed_position()` to return the natural min-watermark across
     /// all registered position handles.
     pub fn release_startup_prune_fence(&self) {
-        self.managed_startup_fenced.store(false, Ordering::Release);
-        self.startup_prune_fenced.store(false, Ordering::Release);
+        let mut fence = self
+            .startup_prune_fence
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *fence = StartupPruneFence::None;
     }
 
     /// Returns `true` if a startup pruning fence is currently active.
     ///
     /// The managed startup fence never times out; only the standalone fallback
-    /// fence auto-clears after [`STARTUP_PRUNE_FENCE_TIMEOUT_SECS`].
+    /// fence auto-clears once its monotonic deadline elapses.
     pub fn is_startup_prune_fenced(&self) -> bool {
-        if self.managed_startup_fenced.load(Ordering::Acquire) {
-            return true;
-        }
-        if !self.startup_prune_fenced.load(Ordering::Acquire) {
-            return false;
-        }
-        let now_secs = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
-        let set_secs = self.startup_prune_fence_epoch_secs.load(Ordering::Acquire);
-        if now_secs.saturating_sub(set_secs) > STARTUP_PRUNE_FENCE_TIMEOUT_SECS {
-            self.startup_prune_fenced.store(false, Ordering::Release);
-            false
-        } else {
-            true
+        let mut fence = self
+            .startup_prune_fence
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match *fence {
+            StartupPruneFence::None => false,
+            StartupPruneFence::Managed => true,
+            StartupPruneFence::Standalone { deadline } => {
+                if std::time::Instant::now() >= deadline {
+                    *fence = StartupPruneFence::None;
+                    false
+                } else {
+                    true
+                }
+            }
         }
     }
 
@@ -818,9 +827,7 @@ impl SourceBase {
             bootstrap_boundary: self.bootstrap_boundary.clone(),
             has_bootstrap_provider: self.has_bootstrap_provider.clone(),
             pending_initial_bootstrap: self.pending_initial_bootstrap.clone(),
-            managed_startup_fenced: self.managed_startup_fenced.clone(),
-            startup_prune_fenced: self.startup_prune_fenced.clone(),
-            startup_prune_fence_epoch_secs: self.startup_prune_fence_epoch_secs.clone(),
+            startup_prune_fence: self.startup_prune_fence.clone(),
         }
     }
 
@@ -2314,21 +2321,53 @@ mod tests {
     async fn test_managed_startup_prune_fence_never_times_out() {
         let base = SourceBase::new(SourceBaseParams::new("ph-managed-fence")).unwrap();
         base.arm_managed_startup_prune_fence();
-        // Backdate the standalone timestamp far beyond STARTUP_PRUNE_FENCE_TIMEOUT_SECS.
-        base.startup_prune_fence_epoch_secs
-            .store(0, Ordering::Release);
-        base.startup_prune_fenced.store(true, Ordering::Release);
+        // Standalone arming must be a no-op while managed fence is active.
+        base.arm_startup_prune_fence().await;
+        assert_eq!(
+            *base.startup_prune_fence.lock().unwrap(),
+            StartupPruneFence::Managed
+        );
 
         let h1 = base.create_position_handle("q1").await;
         h1.store(100, Ordering::Release);
 
-        // Managed fence must stay closed even after >60s until explicitly released.
         assert!(base.is_startup_prune_fenced());
         assert_eq!(base.compute_confirmed_position().await, None);
 
         base.release_startup_prune_fence();
         assert!(!base.is_startup_prune_fenced());
         assert_eq!(base.compute_confirmed_position().await, Some(100));
+    }
+
+    #[tokio::test]
+    async fn test_standalone_startup_prune_fence_expiry_and_noops() {
+        let base = SourceBase::new(SourceBaseParams::new("ph-standalone-fence")).unwrap();
+
+        // No-op when a handle is already registered.
+        let h1 = base.create_position_handle("q1").await;
+        h1.store(10, Ordering::Release);
+        base.arm_startup_prune_fence().await;
+        assert!(!base.is_startup_prune_fenced());
+        assert_eq!(base.compute_confirmed_position().await, Some(10));
+
+        // Remove handle, arm standalone fence, then expire its monotonic deadline.
+        base.remove_position_handle("q1").await;
+        base.arm_startup_prune_fence().await;
+        assert!(base.is_startup_prune_fenced());
+
+        let h2 = base.create_position_handle("q2").await;
+        h2.store(20, Ordering::Release);
+        assert_eq!(base.compute_confirmed_position().await, None);
+
+        *base.startup_prune_fence.lock().unwrap() = StartupPruneFence::Standalone {
+            deadline: std::time::Instant::now() - std::time::Duration::from_secs(1),
+        };
+        assert!(!base.is_startup_prune_fenced());
+        assert_eq!(
+            *base.startup_prune_fence.lock().unwrap(),
+            StartupPruneFence::None
+        );
+        assert_eq!(base.compute_confirmed_position().await, Some(20));
     }
 
     #[tokio::test]
@@ -3782,6 +3821,258 @@ mod tests {
             map.contains_key(&701),
             "replay subscribe path must raise the floor to resume_sequence + 1 (got keys {:?})",
             map.keys().collect::<Vec<_>>()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_subscribe_with_replay_maps_position_unavailable_and_cleans_handle() {
+        struct PrunedWal {
+            oldest: Option<u64>,
+        }
+
+        #[async_trait]
+        impl crate::wal::WalProvider for PrunedWal {
+            async fn register(
+                &self,
+                _source_id: &str,
+                _config: crate::wal::WriteAheadLogConfig,
+            ) -> Result<(), crate::wal::WalError> {
+                Ok(())
+            }
+            async fn append(
+                &self,
+                _source_id: &str,
+                _event: &drasi_core::models::SourceChange,
+            ) -> Result<u64, crate::wal::WalError> {
+                Ok(0)
+            }
+            async fn read_from(
+                &self,
+                source_id: &str,
+                sequence: u64,
+            ) -> Result<Vec<(u64, drasi_core::models::SourceChange)>, crate::wal::WalError>
+            {
+                Err(crate::wal::WalError::PositionUnavailable {
+                    source_id: source_id.to_string(),
+                    requested: sequence,
+                    oldest_available: self.oldest,
+                })
+            }
+            async fn prune_up_to(
+                &self,
+                _source_id: &str,
+                _sequence: u64,
+            ) -> Result<u64, crate::wal::WalError> {
+                Ok(0)
+            }
+            async fn head_sequence(&self, _source_id: &str) -> Result<u64, crate::wal::WalError> {
+                Ok(10)
+            }
+            async fn oldest_sequence(
+                &self,
+                _source_id: &str,
+            ) -> Result<Option<u64>, crate::wal::WalError> {
+                Ok(self.oldest)
+            }
+            async fn event_count(&self, _source_id: &str) -> Result<u64, crate::wal::WalError> {
+                Ok(0)
+            }
+            async fn delete_wal(&self, _source_id: &str) -> Result<(), crate::wal::WalError> {
+                Ok(())
+            }
+        }
+
+        for oldest in [None, Some(8)] {
+            let base = SourceBase::new(
+                SourceBaseParams::new("replay-gap").with_dispatch_mode(DispatchMode::Channel),
+            )
+            .unwrap();
+            let mut settings = resume_seq_settings("replay-gap", "q1", Some(3));
+            settings.request_position_handle = true;
+
+            let err = base
+                .subscribe_with_replay(&settings, &PrunedWal { oldest }, 3, "test")
+                .await
+                .err()
+                .expect("pruned WAL must return PositionUnavailable");
+
+            let source_err = err.downcast_ref::<crate::sources::SourceError>().expect(
+                "WalError::PositionUnavailable must map to SourceError::PositionUnavailable",
+            );
+            match source_err {
+                crate::sources::SourceError::PositionUnavailable {
+                    source_id,
+                    requested,
+                    earliest_available,
+                } => {
+                    assert_eq!(source_id, "replay-gap");
+                    assert_eq!(requested.as_ref(), &3u64.to_be_bytes());
+                    assert_eq!(
+                        earliest_available.as_deref(),
+                        oldest.map(|s| s.to_be_bytes().to_vec()).as_deref()
+                    );
+                }
+            }
+            assert!(
+                !base.position_handles.read().await.contains_key("q1"),
+                "pre-seeded position handle must be removed when read_from fails"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_subscribe_with_replay_cleans_handle_on_head_error_and_seeds_before_read() {
+        struct FailingHeadWal;
+
+        #[async_trait]
+        impl crate::wal::WalProvider for FailingHeadWal {
+            async fn register(
+                &self,
+                _source_id: &str,
+                _config: crate::wal::WriteAheadLogConfig,
+            ) -> Result<(), crate::wal::WalError> {
+                Ok(())
+            }
+            async fn append(
+                &self,
+                _source_id: &str,
+                _event: &drasi_core::models::SourceChange,
+            ) -> Result<u64, crate::wal::WalError> {
+                Ok(0)
+            }
+            async fn read_from(
+                &self,
+                _source_id: &str,
+                _sequence: u64,
+            ) -> Result<Vec<(u64, drasi_core::models::SourceChange)>, crate::wal::WalError>
+            {
+                Ok(Vec::new())
+            }
+            async fn prune_up_to(
+                &self,
+                _source_id: &str,
+                _sequence: u64,
+            ) -> Result<u64, crate::wal::WalError> {
+                Ok(0)
+            }
+            async fn head_sequence(&self, _source_id: &str) -> Result<u64, crate::wal::WalError> {
+                Err(crate::wal::WalError::StorageError(
+                    "head I/O failure".into(),
+                ))
+            }
+            async fn oldest_sequence(
+                &self,
+                _source_id: &str,
+            ) -> Result<Option<u64>, crate::wal::WalError> {
+                Ok(None)
+            }
+            async fn event_count(&self, _source_id: &str) -> Result<u64, crate::wal::WalError> {
+                Ok(0)
+            }
+            async fn delete_wal(&self, _source_id: &str) -> Result<(), crate::wal::WalError> {
+                Ok(())
+            }
+        }
+
+        let base = SourceBase::new(
+            SourceBaseParams::new("replay-head-err").with_dispatch_mode(DispatchMode::Channel),
+        )
+        .unwrap();
+        let mut settings = resume_seq_settings("replay-head-err", "q1", Some(5));
+        settings.request_position_handle = true;
+        assert!(base
+            .subscribe_with_replay(&settings, &FailingHeadWal, 5, "test")
+            .await
+            .is_err());
+        assert!(
+            !base.position_handles.read().await.contains_key("q1"),
+            "pre-seeded position handle must be removed when head_sequence fails"
+        );
+
+        // Verify handle is seeded to resume_seq BEFORE read_from executes.
+        struct InspectingWal {
+            base: SourceBase,
+            observed_confirmed: Arc<AtomicU64>,
+        }
+
+        #[async_trait]
+        impl crate::wal::WalProvider for InspectingWal {
+            async fn register(
+                &self,
+                _source_id: &str,
+                _config: crate::wal::WriteAheadLogConfig,
+            ) -> Result<(), crate::wal::WalError> {
+                Ok(())
+            }
+            async fn append(
+                &self,
+                _source_id: &str,
+                _event: &drasi_core::models::SourceChange,
+            ) -> Result<u64, crate::wal::WalError> {
+                Ok(0)
+            }
+            async fn read_from(
+                &self,
+                _source_id: &str,
+                _sequence: u64,
+            ) -> Result<Vec<(u64, drasi_core::models::SourceChange)>, crate::wal::WalError>
+            {
+                let confirmed = self
+                    .base
+                    .compute_confirmed_position()
+                    .await
+                    .unwrap_or(u64::MAX);
+                self.observed_confirmed.store(confirmed, Ordering::SeqCst);
+                Ok(Vec::new())
+            }
+            async fn prune_up_to(
+                &self,
+                _source_id: &str,
+                _sequence: u64,
+            ) -> Result<u64, crate::wal::WalError> {
+                Ok(0)
+            }
+            async fn head_sequence(&self, _source_id: &str) -> Result<u64, crate::wal::WalError> {
+                Ok(10)
+            }
+            async fn oldest_sequence(
+                &self,
+                _source_id: &str,
+            ) -> Result<Option<u64>, crate::wal::WalError> {
+                Ok(Some(1))
+            }
+            async fn event_count(&self, _source_id: &str) -> Result<u64, crate::wal::WalError> {
+                Ok(10)
+            }
+            async fn delete_wal(&self, _source_id: &str) -> Result<(), crate::wal::WalError> {
+                Ok(())
+            }
+        }
+
+        let base = SourceBase::new(
+            SourceBaseParams::new("replay-early-seed").with_dispatch_mode(DispatchMode::Channel),
+        )
+        .unwrap();
+        // Sibling q_fast is ahead at seq 10; q_slow resumes at seq 4.
+        let h_fast = base.create_position_handle("q_fast").await;
+        h_fast.store(10, Ordering::Release);
+
+        let observed = Arc::new(AtomicU64::new(u64::MAX));
+        let wal = InspectingWal {
+            base: base.clone_shared(),
+            observed_confirmed: observed.clone(),
+        };
+        let mut settings = resume_seq_settings("replay-early-seed", "q_slow", Some(4));
+        settings.request_position_handle = true;
+        let _resp = base
+            .subscribe_with_replay(&settings, &wal, 4, "test")
+            .await
+            .unwrap();
+
+        assert_eq!(
+            observed.load(Ordering::SeqCst),
+            4,
+            "q_slow's position handle must already pin the watermark to 4 during read_from"
         );
     }
 
