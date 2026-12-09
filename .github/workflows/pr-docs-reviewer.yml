@@ -1,0 +1,32 @@
+name: pr-docs-reviewer
+
+# Thin caller for the shared docs reviewer hosted in drasi-project/.github.
+# The reviewer's prompt and compiled gh-aw workflow live there; it runs with this
+# repository's secrets/vars and posts its review on the target PR.
+# Triggered by the `review:docs` label, or manually with a PR URL.
+
+on:
+  pull_request_target:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      pr_url:
+        description: "Full URL of the PR to review (e.g. https://github.com/drasi-project/drasi-core/pull/42)"
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+  copilot-requests: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  review:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'review:docs'
+    # TODO: pin to @main once the shared reviewer merges in drasi-project/.github.
+    uses: drasi-project/.github/.github/workflows/pr-docs-reviewer.lock.yml@agentic-workflow-resolve
+    secrets: inherit
+    with:
+      pr_url: ${{ inputs.pr_url || github.event.pull_request.html_url }}

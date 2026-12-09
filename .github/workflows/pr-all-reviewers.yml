@@ -2,10 +2,12 @@ name: pr-all-reviewers
 
 # Orchestrator for the `review:all` label.
 #
-# Each reviewer is a reusable workflow (declares `on: workflow_call`).
-# This file chains them as jobs that `uses:` the reviewer's compiled
-# `.lock.yml`, with `needs:` ensuring sequential execution. No polling,
-# no extra GitHub App permissions, native pass/fail propagation.
+# Each reviewer is a shared reusable workflow (declares `on: workflow_call`)
+# hosted in drasi-project/.github. This file chains them as jobs that `uses:`
+# the reviewer's compiled `.lock.yml` there, with `needs:` ensuring sequential
+# execution. No polling, no extra GitHub App permissions, native pass/fail
+# propagation. The reviewers run with this repository's secrets/vars.
+# TODO: pin to @main once the shared reviewers merge in drasi-project/.github.
 
 on:
   pull_request_target:
@@ -58,8 +60,6 @@ jobs:
   # fails with `409 Conflict: an artifact with this name already exists on the workflow
   # run`. Passing a distinct `aw_context` per reviewer perturbs the inputs hash so each
   # reviewer gets its own unique artifact-name prefix.
-  # Shared reviewer hosted in drasi-project/.github (see pr-correctness-reviewer.yml).
-  # TODO: pin to @main once the shared reviewer merges in drasi-project/.github.
   correctness:
     needs: resolve
     if: ${{ needs.resolve.result == 'success' }}
@@ -72,7 +72,7 @@ jobs:
   security:
     needs: [resolve, correctness]
     if: ${{ always() && needs.resolve.result == 'success' }}
-    uses: ./.github/workflows/pr-security-reviewer.lock.yml
+    uses: drasi-project/.github/.github/workflows/pr-security-reviewer.lock.yml@agentic-workflow-resolve
     secrets: inherit
     with:
       pr_url: ${{ needs.resolve.outputs.pr_url }}
@@ -81,7 +81,7 @@ jobs:
   design:
     needs: [resolve, security]
     if: ${{ always() && needs.resolve.result == 'success' }}
-    uses: ./.github/workflows/pr-design-reviewer.lock.yml
+    uses: drasi-project/.github/.github/workflows/pr-design-reviewer.lock.yml@agentic-workflow-resolve
     secrets: inherit
     with:
       pr_url: ${{ needs.resolve.outputs.pr_url }}
@@ -90,7 +90,7 @@ jobs:
   testing:
     needs: [resolve, design]
     if: ${{ always() && needs.resolve.result == 'success' }}
-    uses: ./.github/workflows/pr-testing-reviewer.lock.yml
+    uses: drasi-project/.github/.github/workflows/pr-testing-reviewer.lock.yml@agentic-workflow-resolve
     secrets: inherit
     with:
       pr_url: ${{ needs.resolve.outputs.pr_url }}
@@ -99,7 +99,7 @@ jobs:
   docs:
     needs: [resolve, testing]
     if: ${{ always() && needs.resolve.result == 'success' }}
-    uses: ./.github/workflows/pr-docs-reviewer.lock.yml
+    uses: drasi-project/.github/.github/workflows/pr-docs-reviewer.lock.yml@agentic-workflow-resolve
     secrets: inherit
     with:
       pr_url: ${{ needs.resolve.outputs.pr_url }}
@@ -108,7 +108,7 @@ jobs:
   prior_art:
     needs: [resolve, docs]
     if: ${{ always() && needs.resolve.result == 'success' }}
-    uses: ./.github/workflows/pr-prior-art-reviewer.lock.yml
+    uses: drasi-project/.github/.github/workflows/pr-prior-art-reviewer.lock.yml@agentic-workflow-resolve
     secrets: inherit
     with:
       pr_url: ${{ needs.resolve.outputs.pr_url }}
