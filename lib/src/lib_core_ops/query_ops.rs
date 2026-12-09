@@ -160,6 +160,13 @@ impl DrasiLib {
     /// validation, unlike calling the underlying query runtime's `stop()` directly,
     /// which is idempotent.
     ///
+    /// For persistent queries, stopping retains the query's checkpoint position
+    /// handle on each subscribed source so sibling queries cannot prune WAL
+    /// events past that checkpoint while the query is paused. On a
+    /// `RejectIncoming` WAL this can eventually fill the WAL if a query remains
+    /// stopped indefinitely — resume or remove the query, or configure
+    /// `OverwriteOldest`.
+    ///
     /// # Example
     /// ```no_run
     /// # use drasi_lib::DrasiLib;

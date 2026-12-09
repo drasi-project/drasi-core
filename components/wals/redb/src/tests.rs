@@ -221,6 +221,42 @@ async fn test_read_from_pruned_position() {
 }
 
 #[tokio::test]
+async fn test_read_from_fully_pruned_wal_returns_position_unavailable() {
+    let tmp = TempDir::new().unwrap();
+    let provider = new_provider(tmp.path());
+    register_default(&provider, TEST_SRC).await;
+
+    for i in 0..3 {
+        provider
+            .append(TEST_SRC, &make_test_insert(&format!("n{i}")))
+            .await
+            .unwrap();
+    }
+    // Prune ALL retained events, leaving the events table empty while counter == 3.
+    assert_eq!(provider.prune_up_to(TEST_SRC, 3).await.unwrap(), 3);
+    assert_eq!(provider.event_count(TEST_SRC).await.unwrap(), 0);
+
+    // Requesting any pruned sequence (1..=3) MUST return PositionUnavailable, not Ok(vec![]).
+    for seq in 1..=3 {
+        match provider.read_from(TEST_SRC, seq).await {
+            Err(WalError::PositionUnavailable {
+                source_id,
+                requested,
+                oldest_available,
+            }) => {
+                assert_eq!(source_id, TEST_SRC);
+                assert_eq!(requested, seq);
+                assert_eq!(oldest_available, None);
+            }
+            other => panic!("Expected PositionUnavailable for pruned seq {seq}, got: {other:?}"),
+        }
+    }
+
+    // Requesting past the head (4) is caught up — must still succeed with empty vec.
+    assert!(provider.read_from(TEST_SRC, 4).await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn test_read_empty_wal() {
     let tmp = TempDir::new().unwrap();
     let provider = new_provider(tmp.path());

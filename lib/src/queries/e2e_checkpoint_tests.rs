@@ -1867,7 +1867,8 @@ async fn test_e2e_remove_query_clears_persistent_state() {
     core.stop_query("rm-q").await.unwrap();
 }
 
-/// stop() releases position handles on the source.
+/// stop() retains position handles for persistent queries (protecting their WAL
+/// checkpoints from sibling pruning), and remove_query() releases them.
 #[tokio::test]
 #[serial]
 async fn test_e2e_stop_releases_position_handles() {
@@ -1892,13 +1893,71 @@ async fn test_e2e_stop_releases_position_handles() {
         "No position handle removal yet"
     );
 
-    // Stop should release position handles
+    // Stop retains the position handle so WAL pruning cannot advance past this
+    // stopped persistent query's checkpoint.
     core.stop_query("handle-q").await.unwrap();
+    wait_for_status(&core, "handle-q", ComponentStatus::Stopped).await;
+    assert_eq!(
+        removed_count.load(Ordering::Acquire),
+        0,
+        "Stop must retain position handle for persistent query resume"
+    );
+
+    // Removing the query releases its position handle on the source.
+    core.remove_query("handle-q").await.unwrap();
+    assert!(
+        removed_count.load(Ordering::Acquire) >= 1,
+        "remove_query should release position handle"
+    );
+}
+
+/// update_query() (reconfigure) releases the old query's position handle and
+/// re-registers cleanly when restarted.
+#[tokio::test]
+#[serial]
+async fn test_e2e_reconfigure_releases_position_handle() {
+    let tmp_dir = tempfile::TempDir::new().unwrap();
+    let core = build_e2e_lib("e2e-reconf-handles", &tmp_dir, None)
+        .await
+        .unwrap();
+
+    let source = E2eTestSource::new("reconf-src", true).unwrap();
+    let removed_count = source.position_handle_removed_handle();
+    let sub_count = source.subscribe_count_handle();
+
+    core.add_source(source).await.unwrap();
+    core.start_source("reconf-src").await.unwrap();
+    wait_for_status(&core, "reconf-src", ComponentStatus::Running).await;
+
+    let query = make_persistent_query("reconf-q", "reconf-src", None);
+    core.add_query(query).await.unwrap();
+    core.start_query("reconf-q").await.unwrap();
+    wait_for_status(&core, "reconf-q", ComponentStatus::Running).await;
+    assert_eq!(removed_count.load(Ordering::Acquire), 0);
+
+    // Reconfiguring the running query stops it, releases its persistent handles
+    // (including source position handles), provisions the updated query, and restarts it.
+    let updated = Query::cypher("reconf-q")
+        .query("MATCH (n:Node) RETURN n.id AS id")
+        .from_source("reconf-src")
+        .auto_start(false)
+        .enable_bootstrap(false)
+        .with_storage_backend(StorageBackendRef::Named("persistent".to_string()))
+        .build();
+    core.update_query("reconf-q", updated).await.unwrap();
+    wait_for_status(&core, "reconf-q", ComponentStatus::Running).await;
 
     assert!(
         removed_count.load(Ordering::Acquire) >= 1,
-        "Stop should have released position handle"
+        "update_query must release the previous query's position handle"
     );
+    assert_eq!(
+        sub_count.load(Ordering::Acquire),
+        2,
+        "updated query must re-subscribe cleanly after reconfigure"
+    );
+
+    core.stop_query("reconf-q").await.unwrap();
 }
 
 /// Config change (different query string) triggers full re-bootstrap instead of resume.

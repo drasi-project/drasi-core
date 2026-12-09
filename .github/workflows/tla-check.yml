@@ -1,0 +1,77 @@
+name: TLA+ Model Check & Trace Validation
+
+on:
+  pull_request:
+    paths:
+      - 'specs/tla/**'
+      - 'core/src/interface/session_control.rs'
+      - 'core/src/interface/checkpoint_store.rs'
+      - 'core/src/interface/outbox_writer.rs'
+      - 'core/src/interface/live_results_writer.rs'
+      - 'lib/src/wal/**'
+      - 'lib/src/recovery.rs'
+      - 'lib/src/sources/**'
+      - 'lib/src/queries/**'
+      - 'lib/src/reactions/checkpoint.rs'
+      - 'lib/src/reactions/common/checkpoint_state.rs'
+      - 'components/sources/**'
+      - 'components/wals/**'
+      - 'components/indexes/**'
+      - 'components/state_stores/**'
+      - 'lib-integration-tests/tests/multi_query_wal_pruning.rs'
+      - 'lib-integration-tests/tests/tla_trace_validation.rs'
+      - '.github/workflows/tla-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tlc-model-check:
+    name: TLC Model Check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Cache TLA+ tools
+        uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: specs/tla/.cache
+          key: tla-tools-v1.8.0-cm-202612012002
+
+      - name: Run TLC model checks
+        run: bash specs/tla/run-tlc.sh
+
+  tlc-trace-validation:
+    name: TLC Trace Validation (Rust -> TLA+)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Install native build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake clang libclang-dev pkg-config libssl-dev protobuf-compiler libprotobuf-dev
+
+      - name: Cache TLA+ tools
+        uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: specs/tla/.cache
+          key: tla-tools-v1.8.0-cm-202612012002
+
+      - name: Cache Cargo artifacts
+        uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: tla-trace-cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+
+      - name: Emit Rust durability traces & validate against TLA+ spec
+        run: bash specs/tla/run-tlc.sh --validate-rust-traces

@@ -288,9 +288,20 @@ impl WalProvider for RedbWalProvider {
                 WalError::StorageError(format!("begin_read failed: {e}"))
             })?;
 
+            let persisted_counter = read_persisted_counter(&read_txn, &source_id_owned)?;
+
             let table = match read_txn.open_table(EVENTS_TABLE) {
                 Ok(t) => t,
-                Err(redb::TableError::TableDoesNotExist(_)) => return Ok(Vec::new()),
+                Err(redb::TableError::TableDoesNotExist(_)) => {
+                    if persisted_counter > 0 && sequence <= persisted_counter {
+                        return Err(WalError::PositionUnavailable {
+                            source_id: source_id_owned,
+                            requested: sequence,
+                            oldest_available: None,
+                        });
+                    }
+                    return Ok(Vec::new());
+                }
                 Err(e) => {
                     return Err(WalError::StorageError(format!(
                         "open events table failed: {e}"
@@ -315,6 +326,15 @@ impl WalProvider for RedbWalProvider {
                         });
                     }
                 }
+            } else if persisted_counter > 0 && sequence <= persisted_counter {
+                // All events up to `persisted_counter` were pruned; the requested
+                // sequence is no longer retained. Returning Ok(vec![]) here would
+                // silently lose events under Strict recovery.
+                return Err(WalError::PositionUnavailable {
+                    source_id: source_id_owned,
+                    requested: sequence,
+                    oldest_available: None,
+                });
             }
 
             let range = table.range(sequence..).map_err(|e| {
@@ -479,6 +499,34 @@ impl WalProvider for RedbWalProvider {
     }
 }
 
+/// Read the persisted monotonic sequence counter from `METADATA_TABLE` inside an
+/// existing read transaction. Returns `0` if no counter has been persisted yet.
+fn read_persisted_counter(
+    read_txn: &redb::ReadTransaction,
+    context: &str,
+) -> Result<u64, WalError> {
+    match read_txn.open_table(METADATA_TABLE) {
+        Ok(table) => match table.get(COUNTER_KEY) {
+            Ok(Some(value)) => {
+                let bytes = value.value();
+                let arr: [u8; 8] = bytes.try_into().map_err(|_| {
+                    WalError::StorageError(format!(
+                        "WAL counter metadata corrupt for {context}: expected 8 bytes, got {}",
+                        bytes.len()
+                    ))
+                })?;
+                Ok(u64::from_le_bytes(arr))
+            }
+            Ok(None) => Ok(0),
+            Err(e) => Err(WalError::StorageError(format!("read counter failed: {e}"))),
+        },
+        Err(redb::TableError::TableDoesNotExist(_)) => Ok(0),
+        Err(e) => Err(WalError::StorageError(format!(
+            "open metadata table failed: {e}"
+        ))),
+    }
+}
+
 /// Open or create the redb database at `path` and restore the persisted
 /// counter. Runs the blocking redb calls inside `spawn_blocking`.
 async fn open_or_create_db(path: PathBuf) -> Result<(Database, u64), WalError> {
@@ -492,34 +540,7 @@ async fn open_or_create_db(path: PathBuf) -> Result<(Database, u64), WalError> {
                 .begin_read()
                 .map_err(|e| WalError::StorageError(format!("begin_read failed: {e}")))?;
 
-            match read_txn.open_table(METADATA_TABLE) {
-                Ok(table) => match table.get(COUNTER_KEY) {
-                    Ok(Some(value)) => {
-                        let bytes = value.value();
-                        // Persisted counter must be exactly 8 bytes (little-endian u64).
-                        // A different length means the metadata table is corrupt —
-                        // silently zeroing would let the next append reuse sequence
-                        // numbers that already exist in the events table.
-                        let arr: [u8; 8] = bytes.try_into().map_err(|_| {
-                            WalError::StorageError(format!(
-                                "WAL counter metadata corrupt for {path:?}: expected 8 bytes, got {}",
-                                bytes.len()
-                            ))
-                        })?;
-                        u64::from_le_bytes(arr)
-                    }
-                    Ok(None) => 0,
-                    Err(e) => {
-                        return Err(WalError::StorageError(format!("read counter failed: {e}")));
-                    }
-                },
-                Err(redb::TableError::TableDoesNotExist(_)) => 0,
-                Err(e) => {
-                    return Err(WalError::StorageError(format!(
-                        "open metadata table failed: {e}"
-                    )));
-                }
-            }
+            read_persisted_counter(&read_txn, &format!("{path:?}"))?
         };
 
         Ok((db, counter_value))

@@ -158,7 +158,12 @@ pub struct OtelSource {
     /// WAL provider when durability is enabled.
     wal: tokio::sync::RwLock<Option<Arc<dyn WalProvider>>>,
     /// Background WAL prune task.
-    prune_task: tokio::sync::RwLock<Option<tokio::task::JoinHandle<()>>>,
+    prune_task: tokio::sync::RwLock<
+        Option<(
+            tokio::sync::oneshot::Sender<()>,
+            tokio::task::JoinHandle<()>,
+        )>,
+    >,
     /// Identity provider set on the builder, applied in `initialize()`.
     pending_identity: tokio::sync::RwLock<Option<Arc<dyn IdentityProvider>>>,
 }
@@ -384,20 +389,28 @@ impl Source for OtelSource {
         self.base.set_task_handle(task).await;
 
         if let Some(wal) = wal_ref {
+            self.base.arm_startup_prune_fence().await;
             let base = self.base.clone_shared();
             let source_id = self.base.id.clone();
+            let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel();
             let prune_handle = tokio::spawn(async move {
                 let mut interval = tokio::time::interval(Duration::from_secs(30));
                 loop {
-                    interval.tick().await;
+                    tokio::select! {
+                        biased;
+                        _ = &mut shutdown_rx => break,
+                        _ = interval.tick() => {}
+                    }
                     if let Some(confirmed) = base.compute_confirmed_position().await {
-                        if let Err(e) = wal.prune_up_to(&source_id, confirmed).await {
-                            warn!("[{source_id}] WAL prune failed: {e}");
+                        if confirmed > 0 {
+                            if let Err(e) = wal.prune_up_to(&source_id, confirmed).await {
+                                warn!("[{source_id}] WAL prune failed: {e}");
+                            }
                         }
                     }
                 }
             });
-            *self.prune_task.write().await = Some(prune_handle);
+            *self.prune_task.write().await = Some((shutdown_tx, prune_handle));
         }
 
         Ok(())
@@ -405,8 +418,15 @@ impl Source for OtelSource {
 
     async fn stop(&self) -> Result<()> {
         log_component_stop("OTel Source", &self.base.id);
-        if let Some(handle) = self.prune_task.write().await.take() {
-            handle.abort();
+        self.base.release_startup_prune_fence();
+        if let Some((shutdown_tx, handle)) = self.prune_task.write().await.take() {
+            let _ = shutdown_tx.send(());
+            if let Err(error) = handle.await {
+                warn!(
+                    "[{}] OTel source WAL pruning task failed during stop: {error}",
+                    self.base.id
+                );
+            }
         }
         persist_lifecycle(&self.base, &self.lifecycle).await;
         self.base.stop_common().await
@@ -505,6 +525,16 @@ impl Source for OtelSource {
 
     async fn remove_position_handle(&self, query_id: &str) {
         self.base.remove_position_handle(query_id).await;
+    }
+
+    async fn on_startup_begin(&self) {
+        if self.config.durability.as_ref().is_some_and(|d| d.enabled) {
+            self.base.arm_managed_startup_prune_fence();
+        }
+    }
+
+    async fn on_subscriptions_complete(&self) {
+        self.base.release_startup_prune_fence();
     }
 }
 
