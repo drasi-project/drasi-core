@@ -37,6 +37,6 @@ pub mod model;
 pub mod sync;
 
 pub use ahp_types;
-pub use mirror::{AhpMirror, ElementChange, GraphProjection, Scope};
-pub use model::{labels, relations, ProjectedElement, SessionFilter};
+pub use mirror::{AhpMirror, ChatEntry, Clock, ElementChange, GraphProjection, Scope};
+pub use model::{labels, relations, ProjectedElement, ProjectionOptions, SessionFilter};
 pub use sync::{is_fatal, AhpClientConfig, AhpSession, FatalAhpError, ResourceToken};

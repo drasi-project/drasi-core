@@ -16,6 +16,42 @@ It connects to the host over JSON-RPC 2.0 on WebSocket using the
 | `UPDATE` | `chat/pendingMessageSet` on the correlated chat with the rendered `updated` message (`followUpKind`: `queued` starts a new turn when the current one finishes; `steering` is injected into the active turn). If the chat no longer exists, a new session is started. An `UPDATE` with no correlated session starts one. |
 | `DELETE` | Unless `onDelete` is `none`, the reaction first withdraws every pending message it created for this row (`chat/pendingMessageRemoved`, queued and steering), then cancels the active turn only if the reaction started it (`chat/turnCancelled`), re-reading the chat until no reaction work remains. Pending input and turns from other clients are left alone. If a `deleted` template is configured (and `onDelete` is not `dispose`), it is then sent as a **queued** closing message, which starts a wrap-up turn. Finally `archive` dispatches `session/isArchivedChanged` and `dispose` calls `disposeSession`. The correlation is forgotten. |
 
+#### Steering existing agents (`targetChatField`)
+
+Set `targetChatField` to message a chat that already exists — typically an agent session
+Drasi is watching through the AHP source — instead of creating one. Each result row names its
+target in that field (dotted paths allowed): an `ahp-chat:…` URI, or an `ahp-session:…` URI to
+use that session's default chat. No session is created and `titleTemplate` is ignored. This
+lets queries that detect a stalled sub-agent, a tool-policy violation, or a task over budget
+tell the offending agent what to do.
+
+| Query change | AHP operation |
+|---|---|
+| `ADD` | Deliver the rendered `added` message: if the chat has no active turn, start one (`chat/turnStarted`, user origin); otherwise set a pending message of kind `followUpKind`, which defaults to **`steering`** here so the running turn sees it. |
+| `UPDATE` | Same delivery with the `updated` template; nothing is sent when no `updated` template is configured. |
+| `DELETE` | Deliver the `deleted` template, if configured. `onDelete` defaults to **`none`** here: the reaction never touches a chat it does not own unless asked. `cancel` withdraws only the reaction's own pending messages and cancels a turn only if the reaction started it; `archive`/`dispose` also need the row to name a session URI (a chat-only target is logged and left as is). |
+
+Rows whose field is missing, not an `ahp-chat:`/`ahp-session:` URI, or names a chat or session
+that does not exist are logged and skipped; they never fail the batch. `targetChatField` is
+rejected in automation mode. `resultKeyFields` still identify rows for work ids and replay
+detection, and every message carries `_meta.drasi.workId`, so a retried or replayed diff is
+not re-sent (see [Identity, idempotency and durability](#identity-idempotency-and-durability)).
+
+```yaml
+kind: ahp
+endpoint: ws://127.0.0.1:8081
+resultKeyFields: [sessionUri]
+targetChatField: sessionUri          # e.g. ahp-session:/copilot-123
+routes:
+  stalled-agents:
+    added:   { template: "You have made no progress for {{after.idleMinutes}} minutes. Are you stuck? Report your status." }
+  forbidden-tools:
+    added:   { template: "Tool `{{after.tool}}` is not allowed in this repository. Undo what it did and continue without it." }
+  over-budget:
+    added:   { template: "You have used {{after.tokens}} tokens, over the {{after.budget}} budget. Wrap up now." }
+    updated: { template: "Now at {{after.tokens}} tokens. Stop and summarise." }
+```
+
 ### `automation`
 
 | Query change | AHP operation |
@@ -54,8 +90,9 @@ defaultTemplate:
 routes:                                      # per query id (or last dotted segment)
   critical-incidents:
     added: { template: "SEV{{after.severity}}: {{json after}}" }
-followUpKind: queued                         # queued | steering
-onDelete: cancel                             # none | cancel | archive | dispose
+followUpKind: queued                         # queued | steering (default steering with targetChatField)
+onDelete: cancel                             # none | cancel | archive | dispose (default none with targetChatField)
+targetChatField: agent.chat                  # optional: message the existing chat/session named by this field
 automation: ahp-automation:/triage           # required in automation mode
 durable: false
 priorityQueueCapacity: 10000
@@ -108,7 +145,8 @@ Every message also carries the canonical change envelope in `Message._meta.drasi
   - Follow-up and closing messages: before dispatching, the chat snapshot is checked. If the
     work id is still pending, or a retained turn (active or in `turns`) carries it in
     `message._meta.drasi.workId` because the host already consumed the queued message, nothing
-    is re-sent.
+      is re-sent. Messages to `targetChatField` chats are checked the same way, and a turn the
+      reaction started there uses the work id as its turn id.
   - Automation runs: `runAutomation`'s `requestId` is idempotent by protocol.
   - Within one processing attempt sequence, a work id whose dispatch was acknowledged is not
     re-dispatched when only the correlation write failed.
@@ -154,5 +192,6 @@ cargo test -p drasi-reaction-ahp
 
 Tests run against the mock host and cover ADD/UPDATE/DELETE in both modes, archive/dispose,
 replay idempotency (including retries and restarts after the host consumed a follow-up), DELETE
-cleanup of reaction-owned queued/steering work, correlation caching with and without a state
-store, authentication, and the plugin descriptor.
+cleanup of reaction-owned queued/steering work, messaging existing chats with `targetChatField`
+(idle vs. active turns, session URIs, replays, skipped rows, non-destructive DELETE),
+correlation caching with and without a state store, authentication, and the plugin descriptor.

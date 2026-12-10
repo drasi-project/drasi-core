@@ -71,6 +71,15 @@ pub enum Activation {
         sequence: u64,
         diff_index: u32,
     },
+    /// An existing chat (not owned by the reaction) addressed through
+    /// `targetChatField`. `session` is known only when the row named a session.
+    Target {
+        chat: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
+        sequence: u64,
+        diff_index: u32,
+    },
 }
 
 impl Activation {
@@ -82,6 +91,11 @@ impl Activation {
                 ..
             }
             | Activation::Automation {
+                sequence,
+                diff_index,
+                ..
+            }
+            | Activation::Target {
                 sequence,
                 diff_index,
                 ..
@@ -110,6 +124,12 @@ impl Activation {
             },
             Activation::Automation { run, .. } => Activation::Automation {
                 run,
+                sequence,
+                diff_index,
+            },
+            Activation::Target { chat, session, .. } => Activation::Target {
+                chat,
+                session,
                 sequence,
                 diff_index,
             },
@@ -161,6 +181,9 @@ pub fn next_action(
         },
         (Operation::Update, Some(Activation::Automation { .. })) => Action::Drop {
             reason: "automation runs do not accept follow-up input",
+        },
+        (Operation::Update, Some(Activation::Target { .. })) => Action::Drop {
+            reason: "target-chat correlations are only handled with `targetChatField`",
         },
         (Operation::Delete, Some(existing)) => Action::Close(existing.clone()),
         (Operation::Delete, None) => Action::Drop {

@@ -23,7 +23,9 @@
 //! * **session mode** (default): `ADD` creates a session and starts a turn
 //!   with a templated message, `UPDATE` sends a follow-up
 //!   (`chat/pendingMessageSet`), and `DELETE` cancels the active turn and
-//!   optionally archives or disposes the session.
+//!   optionally archives or disposes the session. With `targetChatField`,
+//!   each row instead names an existing chat or session to message (for
+//!   example to steer a stalled or misbehaving agent); no session is created.
 //! * **automation mode**: `ADD` runs an existing host automation with an
 //!   idempotent `requestId`; `DELETE` requests run cancellation.
 //!
@@ -261,13 +263,21 @@ impl AhpReactionBuilder {
 
     /// Pending-message kind for follow-ups.
     pub fn with_follow_up_kind(mut self, kind: FollowUpKind) -> Self {
-        self.config.follow_up_kind = kind;
+        self.config.follow_up_kind = Some(kind);
         self
     }
 
     /// Behavior when a correlated row is deleted.
     pub fn with_on_delete(mut self, on_delete: OnDelete) -> Self {
-        self.config.on_delete = on_delete;
+        self.config.on_delete = Some(on_delete);
+        self
+    }
+
+    /// Message the existing chat (`ahp-chat:…`) or session (`ahp-session:…`)
+    /// named by this result field instead of creating a session. Session mode
+    /// only; follow-ups then default to `steering` and `onDelete` to `none`.
+    pub fn with_target_chat_field(mut self, field: impl Into<String>) -> Self {
+        self.config.target_chat_field = Some(field.into());
         self
     }
 

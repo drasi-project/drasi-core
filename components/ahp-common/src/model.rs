@@ -40,6 +40,20 @@ pub mod labels {
     pub const AUTOMATION: &str = "Automation";
     /// A run of an automation (`ahp-automation-run:/<id>`).
     pub const AUTOMATION_RUN: &str = "AutomationRun";
+    /// A turn of a chat (the active turn or a retained completed turn).
+    pub const TURN: &str = "Turn";
+    /// A tool call made during a turn.
+    pub const TOOL_CALL: &str = "ToolCall";
+    /// A queued or steering message waiting to be consumed by a chat.
+    pub const PENDING_MESSAGE: &str = "PendingMessage";
+    /// Background work (shell or sub-agent) running on behalf of a chat.
+    pub const BACKGROUND_WORK: &str = "BackgroundWork";
+    /// A terminal advertised in the root state (`RootState.terminals`).
+    pub const TERMINAL: &str = "Terminal";
+    /// A session customization (plugin, directory, MCP server, or a child).
+    pub const CUSTOMIZATION: &str = "Customization";
+    /// A client currently attached to a session.
+    pub const ACTIVE_CLIENT: &str = "ActiveClient";
 }
 
 /// Relation types.
@@ -56,6 +70,54 @@ pub mod relations {
     pub const HAS_RUN: &str = "HAS_RUN";
     /// `(AutomationRun)-[:CREATED_SESSION]->(Session)`
     pub const CREATED_SESSION: &str = "CREATED_SESSION";
+    /// `(Chat)-[:HAS_TURN]->(Turn)`
+    pub const HAS_TURN: &str = "HAS_TURN";
+    /// `(Turn)-[:CALLED_TOOL]->(ToolCall)`
+    pub const CALLED_TOOL: &str = "CALLED_TOOL";
+    /// `(Chat)-[:HAS_PENDING]->(PendingMessage)`
+    pub const HAS_PENDING: &str = "HAS_PENDING";
+    /// `(Chat)-[:HAS_BACKGROUND_WORK]->(BackgroundWork)`
+    pub const HAS_BACKGROUND_WORK: &str = "HAS_BACKGROUND_WORK";
+    /// `(Chat)-[:SPAWNED_BY]->(ToolCall)` for sub-agent chats.
+    pub const SPAWNED_BY: &str = "SPAWNED_BY";
+    /// `(Chat)-[:SUBAGENT_OF]->(Chat)` from a sub-agent chat to its parent.
+    pub const SUBAGENT_OF: &str = "SUBAGENT_OF";
+    /// `(Chat)-[:FORKED_FROM]->(Chat)`
+    pub const FORKED_FROM: &str = "FORKED_FROM";
+    /// `(Chat)-[:SIDE_CHAT_OF]->(Chat)`
+    pub const SIDE_CHAT_OF: &str = "SIDE_CHAT_OF";
+    /// `(Session)-[:HAS_TERMINAL]->(Terminal)` for session-claimed terminals.
+    pub const HAS_TERMINAL: &str = "HAS_TERMINAL";
+    /// `(Session)-[:HAS_CUSTOMIZATION]->(Customization)`
+    pub const HAS_CUSTOMIZATION: &str = "HAS_CUSTOMIZATION";
+    /// `(Session)-[:HAS_CLIENT]->(ActiveClient)`
+    pub const HAS_CLIENT: &str = "HAS_CLIENT";
+}
+
+/// Default number of completed turns projected per chat.
+pub const DEFAULT_MAX_TURNS_PER_CHAT: usize = 50;
+/// Default minimum interval between `lastActivityAt` advances, in milliseconds.
+pub const DEFAULT_ACTIVITY_RESOLUTION_MS: u64 = 10_000;
+
+/// Tuning of the chat-level projection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProjectionOptions {
+    /// Project only the newest N completed turns of each chat (plus the
+    /// active turn). Chat-level aggregates still cover every mirrored turn.
+    pub max_turns_per_chat: usize,
+    /// `Chat.lastActivityAt` only advances when at least this many
+    /// milliseconds have passed since its last projected value, so streaming
+    /// does not churn the graph.
+    pub activity_resolution_ms: u64,
+}
+
+impl Default for ProjectionOptions {
+    fn default() -> Self {
+        Self {
+            max_turns_per_chat: DEFAULT_MAX_TURNS_PER_CHAT,
+            activity_resolution_ms: DEFAULT_ACTIVITY_RESOLUTION_MS,
+        }
+    }
 }
 
 /// Well-known channel URI of the automations catalogue.
@@ -85,6 +147,37 @@ pub fn agent_id(provider: &str) -> String {
 /// Element ID of an `InputRequest` node.
 pub fn input_request_id(session_uri: &str, request_id: &str) -> String {
     format!("{session_uri}#input:{request_id}")
+}
+
+/// Element ID of a `Turn` node.
+pub fn turn_id(chat_uri: &str, turn_id: &str) -> String {
+    format!("{chat_uri}#turn:{turn_id}")
+}
+
+/// Element ID of a `ToolCall` node.
+pub fn tool_call_id(chat_uri: &str, tool_call_id: &str) -> String {
+    format!("{chat_uri}#tool:{tool_call_id}")
+}
+
+/// Element ID of a `PendingMessage` node.
+pub fn pending_message_id(chat_uri: &str, message_id: &str) -> String {
+    format!("{chat_uri}#pending:{message_id}")
+}
+
+/// Element ID of a `BackgroundWork` node.
+pub fn background_work_id(chat_uri: &str, work_id: &str) -> String {
+    format!("{chat_uri}#work:{work_id}")
+}
+
+/// Element ID of a `Customization` node. `path` is the customization ID,
+/// prefixed with its parent's ID (`parent/child`) for nested customizations.
+pub fn customization_id(session_uri: &str, path: &str) -> String {
+    format!("{session_uri}#customization:{path}")
+}
+
+/// Element ID of an `ActiveClient` node.
+pub fn active_client_id(session_uri: &str, client_id: &str) -> String {
+    format!("{session_uri}#client:{client_id}")
 }
 
 /// Element ID of a relation. Stable for a given `(from, type, to)` triple.

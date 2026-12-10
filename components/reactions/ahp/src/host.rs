@@ -40,6 +40,19 @@ use crate::transport::WsTransport;
 /// Channel that hosts the automation catalogue and `runAutomation`.
 pub const AUTOMATIONS_CHANNEL: &str = "ahp-automations://";
 
+/// URI scheme prefix of AHP sessions.
+pub(crate) const SESSION_SCHEME: &str = "ahp-session:";
+/// URI scheme prefix of AHP chats.
+pub(crate) const CHAT_SCHEME: &str = "ahp-chat:";
+
+/// An existing chat addressed through `targetChatField`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TargetChat {
+    pub chat: String,
+    /// Owning session, known only when the row named a session.
+    pub session: Option<String>,
+}
+
 /// Connection and session-creation settings resolved from config.
 #[derive(Debug, Clone)]
 pub(crate) struct HostSettings {
@@ -412,6 +425,117 @@ impl AhpHost {
         let _ = client.unsubscribe(chat_uri.to_string()).await;
         if let Some(reason) = rejection? {
             bail!("AHP host rejected chat/pendingMessageSet on '{chat_uri}': {reason}");
+        }
+        Ok(FollowUpOutcome::Sent)
+    }
+
+    /// Resolve a `targetChatField` value without creating anything: a chat
+    /// URI is used as is (its existence is checked on delivery) and a session
+    /// URI resolves to its default chat. Returns `None` when the session does
+    /// not exist or has no chat.
+    pub async fn resolve_target(&mut self, target: &str) -> anyhow::Result<Option<TargetChat>> {
+        let result = self.resolve_target_inner(target).await;
+        self.guarded(result).await
+    }
+
+    async fn resolve_target_inner(&mut self, target: &str) -> anyhow::Result<Option<TargetChat>> {
+        if !target.starts_with(SESSION_SCHEME) {
+            return Ok(Some(TargetChat {
+                chat: target.to_string(),
+                session: None,
+            }));
+        }
+        let client = self.client().await?;
+        let Some((_, snapshot)) = subscribe(&client, target).await? else {
+            return Ok(None);
+        };
+        let _ = client.unsubscribe(target.to_string()).await;
+        Ok(
+            default_chat_from_state(snapshot.get("state")).map(|chat| TargetChat {
+                chat,
+                session: Some(target.to_string()),
+            }),
+        )
+    }
+
+    /// Deliver message `id` to an existing chat the reaction does not own:
+    /// start turn `id` when the chat is idle, otherwise set a pending message
+    /// of `kind`. Like [`set_pending_message`](Self::set_pending_message), the
+    /// chat snapshot is checked first so a retried or replayed `id` is not
+    /// sent again.
+    pub async fn deliver(
+        &mut self,
+        chat_uri: &str,
+        id: &str,
+        kind: PendingMessageKind,
+        message: OutboundMessage,
+    ) -> anyhow::Result<FollowUpOutcome> {
+        let result = self.deliver_inner(chat_uri, id, kind, message).await;
+        self.guarded(result).await
+    }
+
+    async fn deliver_inner(
+        &mut self,
+        chat_uri: &str,
+        id: &str,
+        kind: PendingMessageKind,
+        message: OutboundMessage,
+    ) -> anyhow::Result<FollowUpOutcome> {
+        let client = self.client().await?;
+        let Some((mut sub, snapshot)) = subscribe(&client, chat_uri).await? else {
+            return Ok(FollowUpOutcome::ChatGone);
+        };
+        let state = snapshot.get("state");
+        let outcome = if pending_entries(state).iter().any(|p| p.id == id) {
+            Some(FollowUpOutcome::AlreadyPending)
+        } else if chat_turns(state)
+            .iter()
+            .any(|t| t.id == id || t.work_id.as_deref() == Some(id))
+        {
+            Some(FollowUpOutcome::AlreadyConsumed)
+        } else {
+            None
+        };
+        if let Some(outcome) = outcome {
+            let _ = client.unsubscribe(chat_uri.to_string()).await;
+            return Ok(outcome);
+        }
+        let (action, name) = if active_turn(state).is_some() {
+            (
+                StateAction::ChatPendingMessageSet(ChatPendingMessageSetAction {
+                    kind,
+                    id: id.to_string(),
+                    message: message.into_message(),
+                }),
+                "chat/pendingMessageSet",
+            )
+        } else {
+            (
+                StateAction::ChatTurnStarted(ChatTurnStartedAction {
+                    turn_id: id.to_string(),
+                    started_at: chrono::Utc::now()
+                        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                    message: message.into_message(),
+                    queued_message_id: None,
+                    meta: None,
+                }),
+                "chat/turnStarted",
+            )
+        };
+        let rejection = dispatch_acked(
+            &client,
+            &self.settings.client_id,
+            &mut sub,
+            chat_uri,
+            action,
+            self.settings.timeout,
+        )
+        .await;
+        let _ = client.unsubscribe(chat_uri.to_string()).await;
+        // A turn started by another client between the snapshot and the
+        // dispatch rejects `chat/turnStarted`; the retry re-reads the chat.
+        if let Some(reason) = rejection? {
+            bail!("AHP host rejected {name} on '{chat_uri}': {reason}");
         }
         Ok(FollowUpOutcome::Sent)
     }

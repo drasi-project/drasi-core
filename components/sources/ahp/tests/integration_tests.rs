@@ -21,7 +21,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use drasi_ahp_common::ahp_types::actions::StateAction;
-use drasi_ahp_common::ahp_types::state::{AutomationState, ChangesSummary, SessionState};
+use drasi_ahp_common::ahp_types::state::{
+    AutomationState, ChangesSummary, ChatState, SessionState,
+};
 use drasi_ahp_common::mock::MockAhpHost;
 use drasi_bootstrap_ahp::AhpBootstrapProvider;
 use drasi_lib::{DrasiLib, Query};
@@ -926,5 +928,387 @@ async fn resume_sequence_raises_stream_sequence_floor() -> Result<()> {
         event.sequence
     );
     drasi_lib::Source::stop(&source).await?;
+    Ok(())
+}
+
+// ── Chat channels: turns, tool calls, usage, sub-agents ─────────────────────
+
+const PARENT_CHAT: &str = "ahp-chat:/fix-login";
+
+/// A host whose simulated agent never completes turns on its own, so tests
+/// drive every chat action explicitly.
+async fn start_manual_host() -> Result<MockAhpHost> {
+    let host = MockAhpHost::builder()
+        .with_turn_delay(Duration::from_secs(3600))
+        .start()
+        .await?;
+    host.set_agents(vec![serde_json::from_value(json!({
+        "provider": "copilot",
+        "displayName": "GitHub Copilot",
+        "description": "Coding agent",
+        "models": []
+    }))?])?;
+    host.add_session("ahp-session:/s1", session_state("Fix login", 1));
+    host.add_session("ahp-session:/s2", session_state("Write docs", 8));
+    Ok(host)
+}
+
+fn chat(host: &MockAhpHost, uri: &str, value: Value) -> Result<()> {
+    host.dispatch(uri, action(value))
+}
+
+fn start_turn(host: &MockAhpHost, uri: &str, turn: &str) -> Result<()> {
+    chat(
+        host,
+        uri,
+        json!({"type": "chat/turnStarted", "turnId": turn,
+               "startedAt": chrono_now(),
+               "message": {"text": "fix it", "origin": {"kind": "user"}, "model": {"id": "gpt-5"}}}),
+    )
+}
+
+fn start_tool(host: &MockAhpHost, uri: &str, turn: &str, id: &str, name: &str) -> Result<()> {
+    chat(
+        host,
+        uri,
+        json!({"type": "chat/toolCallStart", "turnId": turn, "toolCallId": id,
+               "toolName": name, "displayName": name, "_meta": {"toolKind": "read"}}),
+    )
+}
+
+fn chrono_now() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+const TOOL_CALLS_QUERY: &str =
+    "MATCH (c:Chat)-[:HAS_TURN]->(t:Turn)-[:CALLED_TOOL]->(tc:ToolCall) \
+     RETURN tc.id AS id, tc.toolName AS tool, tc.status AS status, tc.success AS success, \
+            t.state AS turn, c.uri AS chat";
+const TOOL_COUNTS_QUERY: &str =
+    "MATCH (tc:ToolCall) RETURN tc.toolName AS tool, count(tc) AS calls";
+const SESSION_TOTALS_QUERY: &str = "MATCH (s:Session) WHERE s.toolCallCount > 0 \
+     RETURN s.id AS id, s.toolCallCount AS calls, s.inputTokens AS input, \
+            s.outputTokens AS output, s.subAgentCount AS subAgents";
+
+fn row<'a>(results: &'a [Value], key: &str, value: &Value) -> Option<&'a Value> {
+    results.iter().find(|r| &r[key] == value)
+}
+
+/// Chat channels are subscribed, and a tool call's lifecycle flows through
+/// the chat reducer into Turn/ToolCall nodes and session totals.
+#[tokio::test(flavor = "multi_thread")]
+async fn chat_tool_call_lifecycle_reaches_queries() -> Result<()> {
+    let host = start_manual_host().await?;
+    let core = build_core(
+        &host,
+        &[
+            ("tools", TOOL_CALLS_QUERY),
+            ("counts", TOOL_COUNTS_QUERY),
+            ("totals", SESSION_TOTALS_QUERY),
+        ],
+    )
+    .await?;
+    host.wait_until(Duration::from_secs(10), |h| {
+        h.subscribe_count(PARENT_CHAT) >= 1 && h.subscribe_count("ahp-chat:/write-docs") >= 1
+    })
+    .await?;
+    wait_for(&core, "tools", |r| r.is_empty()).await?;
+
+    start_turn(&host, PARENT_CHAT, "t1")?;
+    start_tool(&host, PARENT_CHAT, "t1", "tc1", "view")?;
+    let results = wait_for(&core, "tools", |r| r.len() == 1).await?;
+    assert_eq!(results[0]["status"], json!("streaming"));
+    assert_eq!(results[0]["turn"], json!("active"));
+    assert_eq!(results[0]["chat"], json!(PARENT_CHAT));
+
+    chat(
+        &host,
+        PARENT_CHAT,
+        json!({"type": "chat/toolCallReady", "turnId": "t1", "toolCallId": "tc1",
+               "invocationMessage": "Reading", "confirmed": "not-needed"}),
+    )?;
+    wait_for(&core, "tools", |r| {
+        r.len() == 1 && r[0]["status"] == json!("running")
+    })
+    .await?;
+    chat(
+        &host,
+        PARENT_CHAT,
+        json!({"type": "chat/toolCallComplete", "turnId": "t1", "toolCallId": "tc1",
+               "result": {"success": true, "pastTenseMessage": "Read"}}),
+    )?;
+    start_tool(&host, PARENT_CHAT, "t1", "tc2", "view")?;
+    start_tool(&host, PARENT_CHAT, "t1", "tc3", "powershell")?;
+    chat(
+        &host,
+        PARENT_CHAT,
+        json!({"type": "chat/usage", "turnId": "t1",
+               "usage": {"inputTokens": 1200, "outputTokens": 300, "model": "gpt-5"}}),
+    )?;
+    chat(
+        &host,
+        PARENT_CHAT,
+        json!({"type": "chat/turnComplete", "turnId": "t1", "duration": 1000}),
+    )?;
+
+    let results = wait_for(&core, "tools", |r| {
+        r.len() == 3 && r.iter().all(|x| x["turn"] == json!("complete"))
+    })
+    .await?;
+    let tc1 = row(&results, "id", &json!("tc1")).expect("tc1");
+    assert_eq!(tc1["status"], json!("completed"));
+    assert_eq!(tc1["success"], json!(true));
+
+    let counts = wait_for(&core, "counts", |r| {
+        row(r, "tool", &json!("view")).is_some_and(|x| x["calls"] == json!(2))
+    })
+    .await?;
+    assert_eq!(
+        row(&counts, "tool", &json!("powershell")).expect("powershell")["calls"],
+        json!(1)
+    );
+
+    let totals = wait_for(&core, "totals", |r| {
+        r.len() == 1 && r[0]["input"] == json!(1200)
+    })
+    .await?;
+    assert_eq!(totals[0]["id"], json!("s1"));
+    assert_eq!(totals[0]["calls"], json!(3));
+    assert_eq!(totals[0]["output"], json!(300));
+    assert_eq!(totals[0]["subAgents"], json!(0));
+    core.stop().await?;
+    Ok(())
+}
+
+fn sub_agent_chat(uri: &str, parent_tool_call: &str) -> ChatState {
+    serde_json::from_value(json!({
+        "resource": uri,
+        "title": "Explore codebase",
+        "status": 8,
+        "modifiedAt": chrono_now(),
+        "origin": {"kind": "tool", "chat": PARENT_CHAT, "toolCallId": parent_tool_call},
+        "interactivity": "read-only",
+        "turns": [{
+            "id": "s1", "startedAt": "2026-01-01T00:00:00.000Z", "duration": 10,
+            "state": "complete",
+            "message": {"text": "explore", "origin": {"kind": "agent"}},
+            "responseParts": [{"kind": "toolCall", "toolCall": {
+                "status": "completed", "toolCallId": "sub-tc1", "toolName": "grep",
+                "displayName": "Search", "invocationMessage": "Searching",
+                "success": true, "pastTenseMessage": "Searched", "confirmed": "not-needed"
+            }}],
+            "usage": {"inputTokens": 50, "outputTokens": 5}
+        }]
+    }))
+    .expect("valid chat state")
+}
+
+/// A tool-origin chat appears as a sub-agent linked to its parent chat and
+/// the spawning tool call; removing it unsubscribes and deletes it.
+#[tokio::test(flavor = "multi_thread")]
+async fn sub_agents_are_linked_and_removed() -> Result<()> {
+    let host = start_manual_host().await?;
+    let core = build_core(
+        &host,
+        &[
+            (
+                "subagents",
+                "MATCH (c:Chat)-[:SUBAGENT_OF]->(p:Chat) WHERE c.isSubAgent = true \
+                 RETURN c.uri AS sub, p.uri AS parent, c.toolCallCount AS calls",
+            ),
+            (
+                "spawned",
+                "MATCH (c:Chat)-[:SPAWNED_BY]->(tc:ToolCall) \
+                 RETURN c.uri AS sub, tc.toolName AS tool, tc.status AS status",
+            ),
+            ("totals", SESSION_TOTALS_QUERY),
+        ],
+    )
+    .await?;
+    host.wait_until(Duration::from_secs(10), |h| {
+        h.subscribe_count(PARENT_CHAT) >= 1
+    })
+    .await?;
+
+    start_turn(&host, PARENT_CHAT, "t1")?;
+    start_tool(&host, PARENT_CHAT, "t1", "toolu_1", "task")?;
+    let sub = "ahp-chat://subagent/fix-login/toolu_1";
+    host.add_chat("ahp-session:/s1", sub_agent_chat(sub, "toolu_1"))?;
+
+    let results = wait_for(&core, "subagents", |r| r.len() == 1).await?;
+    assert_eq!(results[0]["sub"], json!(sub));
+    assert_eq!(results[0]["parent"], json!(PARENT_CHAT));
+    assert_eq!(results[0]["calls"], json!(1));
+    let results = wait_for(&core, "spawned", |r| r.len() == 1).await?;
+    assert_eq!(results[0]["tool"], json!("task"));
+    assert_eq!(results[0]["status"], json!("streaming"));
+    let totals = wait_for(&core, "totals", |r| {
+        r.len() == 1 && r[0]["subAgents"] == json!(1)
+    })
+    .await?;
+    assert_eq!(totals[0]["calls"], json!(2));
+    assert_eq!(totals[0]["input"], json!(50));
+
+    host.remove_chat(sub)?;
+    host.wait_until(Duration::from_secs(10), |h| h.unsubscribe_count(sub) >= 1)
+        .await?;
+    wait_for(&core, "subagents", |r| r.is_empty()).await?;
+    wait_for(&core, "spawned", |r| r.is_empty()).await?;
+    wait_for(&core, "totals", |r| {
+        r.len() == 1 && r[0]["subAgents"] == json!(0) && r[0]["calls"] == json!(1)
+    })
+    .await?;
+    core.stop().await?;
+    Ok(())
+}
+
+/// Removing a session unsubscribes from its chats as well.
+#[tokio::test(flavor = "multi_thread")]
+async fn removed_sessions_unsubscribe_their_chats() -> Result<()> {
+    let host = start_manual_host().await?;
+    let core = build_core(&host, &[("turns", "MATCH (t:Turn) RETURN t.id AS id")]).await?;
+    host.wait_until(Duration::from_secs(10), |h| {
+        h.subscribe_count(PARENT_CHAT) >= 1
+    })
+    .await?;
+    start_turn(&host, PARENT_CHAT, "t1")?;
+    wait_for(&core, "turns", |r| r.len() == 1).await?;
+    host.remove_session("ahp-session:/s1");
+    host.wait_until(Duration::from_secs(10), |h| {
+        h.unsubscribe_count("ahp-session:/s1") >= 1 && h.unsubscribe_count(PARENT_CHAT) >= 1
+    })
+    .await?;
+    wait_for(&core, "turns", |r| r.is_empty()).await?;
+    core.stop().await?;
+    Ok(())
+}
+
+/// `subscribeChats: false` keeps the summary-level graph only.
+#[tokio::test(flavor = "multi_thread")]
+async fn chat_subscriptions_can_be_disabled() -> Result<()> {
+    let host = start_manual_host().await?;
+    let core = build_core_with(
+        &host,
+        &[
+            ("chats", CHATS_QUERY),
+            ("turns", "MATCH (t:Turn) RETURN t.id AS id"),
+        ],
+        |b| b.with_subscribe_chats(false),
+    )
+    .await?;
+    wait_for(&core, "chats", |r| r.len() == 2).await?;
+    start_turn(&host, PARENT_CHAT, "t1")?;
+    // The turn reaches the session channel's chat summary (status) but no
+    // Turn node is projected and no chat channel is subscribed.
+    host.dispatch(
+        "ahp-session:/s1",
+        action(json!({"type": "session/titleChanged", "title": "Sync point"})),
+    )?;
+    wait_for(&core, "chats", |r| r.len() == 2).await?;
+    assert_eq!(host.subscribe_count(PARENT_CHAT), 0);
+    assert!(core.get_query_results("turns").await?.is_empty());
+    core.stop().await?;
+    Ok(())
+}
+
+/// A failed chat subscription forces a resynchronisation that retries it.
+#[tokio::test(flavor = "multi_thread")]
+async fn failed_chat_subscription_is_retried() -> Result<()> {
+    let host = start_manual_host().await?;
+    host.fail_chat_subscribes(Some(-32603));
+    let core = build_core_with(
+        &host,
+        &[("turns", "MATCH (t:Turn) RETURN t.id AS id")],
+        |b| b.with_startup_sync_timeout(Duration::ZERO),
+    )
+    .await?;
+    host.wait_until(Duration::from_secs(10), |h| {
+        h.subscribe_count(PARENT_CHAT) >= 2
+    })
+    .await?;
+    host.fail_chat_subscribes(None);
+    host.wait_until(Duration::from_secs(10), |h| h.is_subscribed(PARENT_CHAT))
+        .await?;
+    start_turn(&host, PARENT_CHAT, "t1")?;
+    wait_for(&core, "turns", |r| r.len() == 1).await?;
+    core.stop().await?;
+    Ok(())
+}
+
+/// `lastActivityAt` lets a query detect a stalled agent with
+/// `drasi.trueLater`, even though the host does not bump `modifiedAt` while
+/// a turn streams.
+#[tokio::test(flavor = "multi_thread")]
+async fn stalled_agents_are_detected_with_true_later() -> Result<()> {
+    let host = start_manual_host().await?;
+    let core = build_core_with(
+        &host,
+        &[(
+            "stalled",
+            "MATCH (c:Chat) WHERE c.activeTurnId IS NOT NULL \
+             AND drasi.trueLater( \
+                 datetime.realtime() >= datetime(c.lastActivityAt) + duration({seconds: 2}), \
+                 datetime(c.lastActivityAt) + duration({seconds: 2})) \
+             RETURN c.uri AS chat, c.lastActivityAt AS lastActivityAt",
+        )],
+        |b| b.with_activity_resolution(Duration::from_millis(100)),
+    )
+    .await?;
+    host.wait_until(Duration::from_secs(10), |h| {
+        h.subscribe_count(PARENT_CHAT) >= 1
+    })
+    .await?;
+    wait_for(&core, "stalled", |r| r.is_empty()).await?;
+
+    start_turn(&host, PARENT_CHAT, "t1")?;
+    let started = Instant::now();
+    let results = wait_for(&core, "stalled", |r| r.len() == 1).await?;
+    assert!(started.elapsed() >= Duration::from_millis(1500));
+    assert_eq!(results[0]["chat"], json!(PARENT_CHAT));
+    let first = results[0]["lastActivityAt"].clone();
+
+    // New activity moves lastActivityAt; the alert is re-raised for the new
+    // value once the chat stalls again.
+    chat(
+        &host,
+        PARENT_CHAT,
+        json!({"type": "chat/activityChanged", "activity": "Running tests"}),
+    )?;
+    let results = wait_for(&core, "stalled", |r| {
+        r.len() == 1 && r[0]["lastActivityAt"] != first
+    })
+    .await?;
+    assert!(results[0]["lastActivityAt"].as_str() > first.as_str());
+
+    // Ending the turn clears it.
+    chat(
+        &host,
+        PARENT_CHAT,
+        json!({"type": "chat/turnComplete", "turnId": "t1", "duration": 10}),
+    )?;
+    wait_for(&core, "stalled", |r| r.is_empty()).await?;
+    core.stop().await?;
+    Ok(())
+}
+
+/// Chat snapshots carry full turn history and can exceed the 16 MiB
+/// tungstenite default (seen on VS Code's own host).
+#[tokio::test(flavor = "multi_thread")]
+async fn large_chat_snapshots_are_accepted() -> Result<()> {
+    let host = start_manual_host().await?;
+    let big: ChatState = serde_json::from_value(json!({
+        "resource": "ahp-chat:/big",
+        "title": "Long running",
+        "status": 1,
+        "modifiedAt": chrono_now(),
+        "turns": [{
+            "id": "t1", "state": "complete",
+            "message": {"text": "go", "origin": {"kind": "user"}},
+            "responseParts": [{"kind": "markdown", "id": "m1", "content": "x".repeat(20 << 20)}]
+        }]
+    }))?;
+    host.add_chat("ahp-session:/s1", big)?;
+    let session = drasi_ahp_common::AhpSession::open(client_config(&host)).await?;
+    assert!(session.mirror().chats().contains_key("ahp-chat:/big"));
     Ok(())
 }

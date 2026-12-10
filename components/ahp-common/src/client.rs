@@ -311,7 +311,7 @@ pub async fn open_websocket(
                 let io = open_local_socket(path)
                     .await
                     .with_context(|| format!("failed to open AHP socket '{path}'"))?;
-                tokio_tungstenite::client_async(request, io)
+                tokio_tungstenite::client_async_with_config(request, io, Some(websocket_config()))
                     .await
                     .map_err(handshake_error)
             };
@@ -321,13 +321,30 @@ pub async fn open_websocket(
             Ok(Either::Right(socket))
         }
         None => {
-            let (socket, _) =
-                tokio::time::timeout(connect_timeout, tokio_tungstenite::connect_async(request))
-                    .await
-                    .map_err(|_| timed_out())?
-                    .map_err(handshake_error)?;
+            let connect = tokio_tungstenite::connect_async_with_config(
+                request,
+                Some(websocket_config()),
+                false,
+            );
+            let (socket, _) = tokio::time::timeout(connect_timeout, connect)
+                .await
+                .map_err(|_| timed_out())?
+                .map_err(handshake_error)?;
             Ok(Either::Left(socket))
         }
+    }
+}
+
+/// Largest WebSocket message or frame accepted from the host. Chat snapshots
+/// carry full turn history (tool output included) and can exceed the
+/// tungstenite default of 16 MiB on long-running sessions.
+pub const MAX_MESSAGE_BYTES: usize = 256 << 20;
+
+fn websocket_config() -> tokio_tungstenite::tungstenite::protocol::WebSocketConfig {
+    tokio_tungstenite::tungstenite::protocol::WebSocketConfig {
+        max_message_size: Some(MAX_MESSAGE_BYTES),
+        max_frame_size: Some(MAX_MESSAGE_BYTES),
+        ..Default::default()
     }
 }
 
@@ -430,6 +447,7 @@ impl AhpConnection {
                     Err(e) => warn!("Ignoring malformed AHP message: {e}"),
                 }
             };
+            debug!("AHP connection closed: {reason}");
             // Mark closed before failing pending requests so a request
             // registered concurrently observes one or the other.
             reader_closed.store(true, Ordering::SeqCst);

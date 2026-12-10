@@ -39,7 +39,7 @@ serde_json = "1.0"
 tokio = { version = "1.0", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 tokio-tungstenite = { version = "0.24", default-features = false, features = ["connect", "handshake", "rustls-tls-native-roots"] }
 url = "2"
-chrono = { version = "0.4", optional = true }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [dev-dependencies]
 tokio = { version = "1.0", features = ["full"] }
@@ -48,4 +48,4 @@ tokio = { version = "1.0", features = ["full"] }
 default = []
 # In-process WebSocket AHP host used by the AHP source, bootstrap, and reaction
 # tests and examples.
-mock-host = ["dep:chrono"]
+mock-host = []

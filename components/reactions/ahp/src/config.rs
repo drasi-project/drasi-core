@@ -128,7 +128,8 @@ pub struct AhpReactionConfig {
     /// Agent-specific session configuration passed to `createSession`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_config: Option<serde_json::Map<String, serde_json::Value>>,
-    /// Optional Handlebars template for the session title.
+    /// Optional Handlebars template for the session title. Ignored when
+    /// `targetChatField` is set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title_template: Option<String>,
     /// Per-query message templates (`added` = initial message, `updated` =
@@ -138,12 +139,21 @@ pub struct AhpReactionConfig {
     /// Message templates used when no route matches.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_template: Option<QueryConfig>,
-    /// Pending-message kind for `UPDATE` follow-ups. Defaults to `queued`.
-    #[serde(default)]
-    pub follow_up_kind: FollowUpKind,
-    /// Behavior on `DELETE`. Defaults to `cancel`.
-    #[serde(default)]
-    pub on_delete: OnDelete,
+    /// Pending-message kind for follow-ups. Defaults to `queued`, or to
+    /// `steering` when `targetChatField` is set. Read it with
+    /// [`effective_follow_up_kind`](Self::effective_follow_up_kind).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow_up_kind: Option<FollowUpKind>,
+    /// Behavior on `DELETE`. Defaults to `cancel`, or to `none` when
+    /// `targetChatField` is set. Read it with
+    /// [`effective_on_delete`](Self::effective_on_delete).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_delete: Option<OnDelete>,
+    /// Session mode only: result field holding an existing chat
+    /// (`ahp-chat:…`) or session (`ahp-session:…`, messaged on its default
+    /// chat) to message instead of creating a session. Supports dotted paths.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_chat_field: Option<String>,
     /// Automation URI (`ahp-automation:/...`). Required in automation mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub automation: Option<String>,
@@ -172,8 +182,9 @@ impl Default for AhpReactionConfig {
             title_template: None,
             routes: HashMap::new(),
             default_template: None,
-            follow_up_kind: FollowUpKind::default(),
-            on_delete: OnDelete::default(),
+            follow_up_kind: None,
+            on_delete: None,
+            target_chat_field: None,
             automation: None,
             durable: false,
         }
@@ -181,6 +192,33 @@ impl Default for AhpReactionConfig {
 }
 
 impl AhpReactionConfig {
+    /// True when results address existing chats via `targetChatField`.
+    pub fn targets_existing_chats(&self) -> bool {
+        self.target_chat_field.is_some()
+    }
+
+    /// Follow-up kind in effect: the configured one, else `steering` when
+    /// targeting existing chats and `queued` otherwise.
+    pub fn effective_follow_up_kind(&self) -> FollowUpKind {
+        self.follow_up_kind
+            .unwrap_or(if self.targets_existing_chats() {
+                FollowUpKind::Steering
+            } else {
+                FollowUpKind::Queued
+            })
+    }
+
+    /// `DELETE` behavior in effect: the configured one, else `none` when
+    /// targeting existing chats (the reaction does not own them) and
+    /// `cancel` otherwise.
+    pub fn effective_on_delete(&self) -> OnDelete {
+        self.on_delete.unwrap_or(if self.targets_existing_chats() {
+            OnDelete::None
+        } else {
+            OnDelete::Cancel
+        })
+    }
+
     /// Validates operator configuration and compiles every template.
     ///
     /// `endpoint` is trusted input; loopback and private addresses are
@@ -232,6 +270,14 @@ impl AhpReactionConfig {
             match &self.automation {
                 Some(uri) if !uri.trim().is_empty() => {}
                 _ => anyhow::bail!("`automation` is required when `mode` is `automation`"),
+            }
+        }
+        if let Some(field) = &self.target_chat_field {
+            if field.trim().is_empty() {
+                anyhow::bail!("`targetChatField` must not be empty");
+            }
+            if self.mode == AhpMode::Automation {
+                anyhow::bail!("`targetChatField` is not supported when `mode` is `automation`");
             }
         }
 

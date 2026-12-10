@@ -14,6 +14,7 @@
 
 //! Plugin descriptor for the AHP bootstrap provider.
 
+use drasi_ahp_common::model::DEFAULT_MAX_TURNS_PER_CHAT;
 use drasi_ahp_common::sync::{
     DEFAULT_CONNECT_TIMEOUT_MS, DEFAULT_PAGE_SIZE, DEFAULT_REQUEST_TIMEOUT_MS,
 };
@@ -34,6 +35,8 @@ const INHERITED_KEYS: &[&str] = &[
     "providers",
     "includeArchived",
     "subscribeSessions",
+    "subscribeChats",
+    "maxTurnsPerChat",
     "includeAutomations",
     "pageSize",
     "connectTimeoutMs",
@@ -84,6 +87,12 @@ pub struct AhpBootstrapConfigDto {
     /// Read session channels for chats and input requests.
     #[serde(default = "default_true")]
     pub subscribe_sessions: bool,
+    /// Read chat channels for turns, tool calls, usage, and sub-agents.
+    #[serde(default = "default_true")]
+    pub subscribe_chats: bool,
+    /// Newest completed turns emitted per chat (plus the active turn).
+    #[serde(default = "default_max_turns_per_chat")]
+    pub max_turns_per_chat: usize,
     /// Include the automation catalogue.
     #[serde(default = "default_true")]
     pub include_automations: bool,
@@ -100,6 +109,9 @@ pub struct AhpBootstrapConfigDto {
 
 fn default_true() -> bool {
     true
+}
+fn default_max_turns_per_chat() -> usize {
+    DEFAULT_MAX_TURNS_PER_CHAT
 }
 fn default_page_size() -> u32 {
     DEFAULT_PAGE_SIZE
@@ -188,6 +200,8 @@ impl BootstrapPluginDescriptor for AhpBootstrapDescriptor {
             providers: dto.providers,
             include_archived: dto.include_archived,
             subscribe_sessions: dto.subscribe_sessions,
+            subscribe_chats: dto.subscribe_chats,
+            max_turns_per_chat: dto.max_turns_per_chat,
             include_automations: dto.include_automations,
             page_size: dto.page_size,
             connect_timeout_ms: dto.connect_timeout_ms,
@@ -209,13 +223,17 @@ mod tests {
             "url": "ws://host:1",
             "bearerToken": "secret",
             "providers": ["copilot"],
-            "keepaliveIntervalMs": 5
+            "keepaliveIntervalMs": 5,
+            "maxTurnsPerChat": 7,
+            "activityResolutionMs": 1
         });
         let merged = merge_with_source(&json!({"pageSize": 5}), &source);
         let dto: AhpBootstrapConfigDto = serde_json::from_value(merged).expect("dto");
         assert_eq!(dto.url, ConfigValue::Static("ws://host:1".to_string()));
         assert_eq!(dto.providers, vec!["copilot".to_string()]);
         assert_eq!(dto.page_size, 5);
+        assert_eq!(dto.max_turns_per_chat, 7);
+        assert!(dto.subscribe_chats);
     }
 
     #[test]

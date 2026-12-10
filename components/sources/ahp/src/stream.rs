@@ -183,10 +183,8 @@ pub(crate) async fn run(
                     match applied {
                         Ok(scopes) => {
                             let mut projection = projection.lock().await;
-                            for scope in scopes {
-                                let changes = projection.refresh(session.mirror(), &scope);
-                                dispatch(&base, &source_id, changes).await;
-                            }
+                            let changes = projection.refresh_scopes(session.mirror(), &scopes);
+                            dispatch(&base, &source_id, changes).await;
                         }
                         Err(e) => {
                             session.close();

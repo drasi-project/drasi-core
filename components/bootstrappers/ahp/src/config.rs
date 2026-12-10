@@ -15,6 +15,7 @@
 //! Configuration for the AHP bootstrap provider.
 
 use anyhow::Result;
+use drasi_ahp_common::model::{DEFAULT_ACTIVITY_RESOLUTION_MS, DEFAULT_MAX_TURNS_PER_CHAT};
 use drasi_ahp_common::sync::{
     DEFAULT_CONNECT_TIMEOUT_MS, DEFAULT_EVENT_BUFFER_CAPACITY, DEFAULT_PAGE_SIZE,
     DEFAULT_REQUEST_TIMEOUT_MS,
@@ -49,6 +50,11 @@ pub struct AhpBootstrapConfig {
     pub include_archived: bool,
     /// Read each session channel for chats and input requests.
     pub subscribe_sessions: bool,
+    /// Read every chat channel of each session for turns, tool calls, token
+    /// usage, sub-agents, and pending messages.
+    pub subscribe_chats: bool,
+    /// Emit only the newest N completed turns of each chat (plus the active turn).
+    pub max_turns_per_chat: usize,
     /// Include the automation catalogue.
     pub include_automations: bool,
     /// `listSessions` page size.
@@ -70,6 +76,8 @@ impl Default for AhpBootstrapConfig {
             providers: Vec::new(),
             include_archived: true,
             subscribe_sessions: true,
+            subscribe_chats: true,
+            max_turns_per_chat: DEFAULT_MAX_TURNS_PER_CHAT,
             include_automations: true,
             page_size: DEFAULT_PAGE_SIZE,
             connect_timeout_ms: DEFAULT_CONNECT_TIMEOUT_MS,
@@ -95,6 +103,10 @@ impl AhpBootstrapConfig {
                 include_archived: self.include_archived,
             },
             subscribe_sessions: self.subscribe_sessions,
+            subscribe_chats: self.subscribe_chats,
+            max_turns_per_chat: self.max_turns_per_chat,
+            // A one-shot snapshot receives no actions; seeded from host timestamps.
+            activity_resolution_ms: DEFAULT_ACTIVITY_RESOLUTION_MS,
             include_automations: self.include_automations,
             page_size: self.page_size,
             connect_timeout_ms: self.connect_timeout_ms,

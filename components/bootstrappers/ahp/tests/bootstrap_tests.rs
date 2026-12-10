@@ -141,3 +141,40 @@ async fn sends_bearer_token() -> Result<()> {
     assert!(!run(&allowed, &[], &[]).await?.is_empty());
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn emits_chat_turns_and_tool_calls() -> Result<()> {
+    let host = host_with_sessions(2).await?;
+    host.dispatch(
+        "ahp-chat:/c1",
+        serde_json::from_value(json!({
+            "type": "chat/turnStarted", "turnId": "t1",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "message": {"text": "go", "origin": {"kind": "user"}}
+        }))?,
+    )?;
+    host.dispatch(
+        "ahp-chat:/c1",
+        serde_json::from_value(json!({
+            "type": "chat/toolCallStart", "turnId": "t1", "toolCallId": "tc1",
+            "toolName": "view", "displayName": "Read"
+        }))?,
+    )?;
+    let provider = AhpBootstrapProvider::builder()
+        .with_url(host.url())
+        .build()?;
+    let events = run(&provider, &["Turn", "ToolCall"], &["CALLED_TOOL"]).await?;
+    let mut labels: Vec<String> = events.iter().map(label).collect();
+    labels.sort();
+    assert_eq!(labels, vec!["CALLED_TOOL", "ToolCall", "Turn"]);
+    assert!(host.subscribe_count("ahp-chat:/c1") >= 1);
+
+    let summary_only = AhpBootstrapProvider::builder()
+        .with_url(host.url())
+        .with_subscribe_chats(false)
+        .build()?;
+    assert!(run(&summary_only, &["Turn", "ToolCall"], &[])
+        .await?
+        .is_empty());
+    Ok(())
+}

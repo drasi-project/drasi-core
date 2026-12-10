@@ -165,6 +165,11 @@ pub struct AhpReactionConfigDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_delete: Option<OnDeleteDto>,
 
+    /// Result field naming an existing chat or session to message instead of
+    /// creating a session (session mode only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_chat_field: Option<String>,
+
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<ConfigValueString>)]
     pub automation: Option<ConfigValue<String>>,
@@ -237,16 +242,17 @@ impl From<&AhpReactionConfig> for AhpReactionConfigDto {
                 .map(|(k, v)| (k.clone(), query_config_to_dto(v)))
                 .collect(),
             default_template: config.default_template.as_ref().map(query_config_to_dto),
-            follow_up_kind: Some(match config.follow_up_kind {
+            follow_up_kind: config.follow_up_kind.map(|kind| match kind {
                 FollowUpKind::Queued => FollowUpKindDto::Queued,
                 FollowUpKind::Steering => FollowUpKindDto::Steering,
             }),
-            on_delete: Some(match config.on_delete {
+            on_delete: config.on_delete.map(|on_delete| match on_delete {
                 OnDelete::None => OnDeleteDto::None,
                 OnDelete::Cancel => OnDeleteDto::Cancel,
                 OnDelete::Archive => OnDeleteDto::Archive,
                 OnDelete::Dispose => OnDeleteDto::Dispose,
             }),
+            target_chat_field: config.target_chat_field.clone(),
             automation: config.automation.clone().map(ConfigValue::Static),
             durable: Some(ConfigValue::Static(config.durable)),
             priority_queue_capacity: None,
@@ -337,6 +343,9 @@ impl ReactionPluginDescriptor for AhpReactionDescriptor {
         .field("automation", |f| f.group("Behavior").order(12))
         .field("followUpKind", |f| f.group("Behavior").order(13))
         .field("onDelete", |f| f.group("Behavior").order(14))
+        .field("targetChatField", |f| {
+            f.group("Behavior").order(15).placeholder("chatUri")
+        })
         .field("provider", |f| f.group("Session").order(20))
         .field("workingDirectories", |f| f.group("Session").order(21))
         .field("sessionConfig", |f| f.group("Session").order(22))
@@ -434,6 +443,9 @@ impl ReactionPluginDescriptor for AhpReactionDescriptor {
         }
         if let Some(v) = &dto.durable {
             builder = builder.with_durable(mapper.resolve_typed(v).await?);
+        }
+        if let Some(field) = &dto.target_chat_field {
+            builder = builder.with_target_chat_field(field.clone());
         }
         if let Some(v) = &dto.priority_queue_capacity {
             let resolved: u64 = mapper.resolve_typed(v).await?;

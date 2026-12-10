@@ -1286,3 +1286,380 @@ async fn activation_cache_is_bounded_only_when_store_backed() {
         }
     }
 }
+
+// ── Steering existing chats (`targetChatField`) ───────────────────────────
+
+/// Create a session on the mock host as another client (the agent being
+/// supervised) would, returning its session and default chat URIs.
+async fn worker_session(host: &MockAgentHost, name: &str) -> (String, String) {
+    let reaction = base_builder(host).build().expect("build");
+    let mut client =
+        crate::host::AhpHost::new(crate::process::host_settings("worker", &reaction.config));
+    let session = format!("ahp-session:/{name}");
+    let chat = client
+        .create_session(&session)
+        .await
+        .expect("worker session");
+    client.disconnect().await;
+    (session, chat)
+}
+
+/// Start a long-running user turn on `chat`, as the supervised agent's user would.
+async fn busy_worker(host: &MockAgentHost, session: &str, chat: &str) {
+    host.add_user_message(chat, "user-work", "queued", "Implement the feature");
+    host.wait_for_sessions(WAIT, |s| {
+        s.iter()
+            .any(|x| x.uri == session && x.turns.iter().any(|t| t.state == MockTurnState::Active))
+    })
+    .await
+    .expect("worker busy");
+}
+
+fn target_builder(host: &MockAgentHost) -> crate::AhpReactionBuilder {
+    base_builder(host)
+        .with_target_chat_field("agent.chat")
+        .with_title_template("ignored {{after.id}}")
+        .with_message_template("Are you stuck on {{after.id}}? Report status.")
+}
+
+fn target_row(id: &str, chat: &str) -> Value {
+    json!({"id": id, "agent": {"chat": chat}})
+}
+
+/// Barrier for negative assertions in target mode: once the sentinel row's
+/// message reached `session` (as a turn or a pending message), every earlier
+/// result has been fully handled.
+async fn target_sentinel(
+    reaction: &AhpReaction,
+    host: &MockAgentHost,
+    sequence: u64,
+    id: &str,
+    session: &str,
+    chat: &str,
+) {
+    reaction
+        .enqueue_query_result(add("incidents", sequence, target_row(id, chat)))
+        .await
+        .expect("enqueue sentinel");
+    let needle = format!("Are you stuck on {id}?");
+    host.wait_for_sessions(WAIT, |s| {
+        s.iter().any(|x| {
+            x.uri == session
+                && (x.turns.iter().any(|t| t.text.contains(&needle))
+                    || x.pending.iter().any(|(_, _, text)| text.contains(&needle)))
+        })
+    })
+    .await
+    .expect("sentinel processed");
+}
+
+fn session_of(host: &MockAgentHost, uri: &str) -> drasi_ahp_common::mock::MockSession {
+    host.sessions()
+        .into_iter()
+        .find(|s| s.uri == uri)
+        .expect("session")
+}
+
+#[tokio::test]
+async fn target_add_starts_a_turn_on_an_idle_chat() {
+    let host = MockAgentHost::builder()
+        .with_turn_delay(Duration::from_secs(60))
+        .start()
+        .await
+        .expect("mock host");
+    let (session, chat) = worker_session(&host, "worker-idle").await;
+    let reaction = target_builder(&host)
+        .with_follow_up_template("{{after.id}} is at {{after.budget}}% of budget; wrap up.")
+        .build()
+        .expect("build");
+    init(&reaction, None).await;
+    reaction.start().await.expect("start");
+
+    reaction
+        .enqueue_query_result(add("incidents", 1, target_row("T1", &chat)))
+        .await
+        .expect("enqueue");
+    let sessions = host
+        .wait_for_sessions(WAIT, |s| s.iter().any(|x| x.turns.len() == 1))
+        .await
+        .expect("turn started");
+    assert_eq!(
+        sessions.len(),
+        1,
+        "no session may be created: {sessions:#?}"
+    );
+    let turn = &sessions[0].turns[0];
+    assert_eq!(sessions[0].uri, session);
+    assert_eq!(turn.text, "Are you stuck on T1? Report status.");
+    assert_eq!(turn.meta["drasi"]["resultKey"], json!("T1"));
+    assert_eq!(turn.meta["drasi"]["workId"], json!(turn.id));
+    assert!(
+        sessions[0].title.is_none(),
+        "title template must be ignored"
+    );
+
+    // UPDATE uses the `updated` template; the turn is still running, so it steers.
+    let before = target_row("T1", &chat);
+    let mut after = before.clone();
+    after["budget"] = json!(120);
+    reaction
+        .enqueue_query_result(update("incidents", 2, before, after))
+        .await
+        .expect("enqueue");
+    let sessions = host
+        .wait_for_sessions(WAIT, |s| {
+            s[0].pending
+                .iter()
+                .any(|p| p.2 == "T1 is at 120% of budget; wrap up.")
+        })
+        .await
+        .expect("update delivered");
+    assert_eq!(sessions[0].pending[0].1, "steering");
+    reaction.stop().await.expect("stop");
+}
+
+#[tokio::test]
+async fn target_add_steers_an_active_turn_via_a_session_uri() {
+    let host = MockAgentHost::builder()
+        .with_turn_delay(Duration::from_secs(60))
+        .start()
+        .await
+        .expect("mock host");
+    let (session, chat) = worker_session(&host, "worker-busy").await;
+    busy_worker(&host, &session, &chat).await;
+    let reaction = target_builder(&host).build().expect("build");
+    init(&reaction, None).await;
+    reaction.start().await.expect("start");
+
+    // A session URI addresses the session's default chat.
+    reaction
+        .enqueue_query_result(add("incidents", 1, target_row("T2", &session)))
+        .await
+        .expect("enqueue");
+    let sessions = host
+        .wait_for_sessions(WAIT, |s| s[0].pending.iter().any(|p| p.2.contains("T2")))
+        .await
+        .expect("steering message set");
+    let worker = &sessions[0];
+    assert_eq!(sessions.len(), 1);
+    let (id, kind, text) = &worker.pending[worker.pending.len() - 1];
+    assert!(id.starts_with("drasi-"));
+    assert_eq!(kind, "steering");
+    assert_eq!(text, "Are you stuck on T2? Report status.");
+    assert_eq!(worker.turns.len(), 1);
+    assert_eq!(worker.turns[0].state, MockTurnState::Active);
+    reaction.stop().await.expect("stop");
+}
+
+#[tokio::test]
+async fn target_replayed_add_is_not_resent() {
+    let host = MockAgentHost::builder()
+        .with_turn_delay(Duration::from_secs(60))
+        .start()
+        .await
+        .expect("mock host");
+    let (session, chat) = worker_session(&host, "worker-replay").await;
+    let row = target_row("T3", &chat);
+
+    let first = target_builder(&host).build().expect("build");
+    init(&first, None).await;
+    first.start().await.expect("start");
+    first
+        .enqueue_query_result(add("incidents", 1, row.clone()))
+        .await
+        .expect("enqueue");
+    host.wait_for_sessions(WAIT, |s| s[0].turns.len() == 1)
+        .await
+        .expect("turn started");
+    first.stop().await.expect("stop");
+
+    // Without the stored correlation, the replayed ADD is recognised from
+    // the chat's state (the turn carries the same work id).
+    let replay = target_builder(&host).build().expect("build");
+    init(&replay, None).await;
+    replay.start().await.expect("start");
+    replay
+        .enqueue_query_result(add("incidents", 1, row))
+        .await
+        .expect("enqueue");
+    target_sentinel(&replay, &host, 2, "T3-sentinel", &session, &chat).await;
+    let worker = session_of(&host, &session);
+    let mentions = worker
+        .turns
+        .iter()
+        .map(|t| t.text.as_str())
+        .chain(worker.pending.iter().map(|p| p.2.as_str()))
+        .filter(|text| text.contains("T3?"))
+        .count();
+    assert_eq!(mentions, 1, "{worker:#?}");
+    replay.stop().await.expect("stop");
+}
+
+#[tokio::test]
+async fn target_rows_without_a_usable_chat_are_skipped() {
+    let host = MockAgentHost::builder()
+        .with_turn_delay(Duration::from_secs(60))
+        .start()
+        .await
+        .expect("mock host");
+    let (session, chat) = worker_session(&host, "worker-skip").await;
+    let reaction = target_builder(&host).build().expect("build");
+    init(&reaction, None).await;
+    reaction.start().await.expect("start");
+
+    let rows = [
+        json!({"id": "M1"}),
+        json!({"id": "M2", "agent": {"chat": 7}}),
+        target_row("M3", "https://not-a-chat"),
+        target_row("M4", "ahp-chat:/missing"),
+        target_row("M5", "ahp-session:/missing"),
+    ];
+    reaction
+        .enqueue_query_result(result(
+            "incidents",
+            1,
+            rows.into_iter()
+                .map(|data| ResultDiff::Add {
+                    data,
+                    row_signature: 0,
+                })
+                .collect(),
+        ))
+        .await
+        .expect("enqueue");
+    target_sentinel(&reaction, &host, 2, "M-sentinel", &session, &chat).await;
+    assert_eq!(reaction.status().await, ComponentStatus::Running);
+    let sessions = host.sessions();
+    assert_eq!(sessions.len(), 1, "{sessions:#?}");
+    assert_eq!(sessions[0].turns.len(), 1, "{:#?}", sessions[0].turns);
+    assert!(sessions[0].pending.is_empty());
+    reaction.stop().await.expect("stop");
+}
+
+#[tokio::test]
+async fn target_delete_sends_closing_message_without_cancelling_or_archiving() {
+    let host = MockAgentHost::builder()
+        .with_turn_delay(Duration::from_secs(60))
+        .start()
+        .await
+        .expect("mock host");
+    let (session, chat) = worker_session(&host, "worker-delete").await;
+    let reaction = target_builder(&host)
+        .with_closing_template("{{before.id}} is resolved.")
+        .build()
+        .expect("build");
+    init(&reaction, None).await;
+    reaction.start().await.expect("start");
+
+    let row = target_row("T5", &session);
+    reaction
+        .enqueue_query_result(add("incidents", 1, row.clone()))
+        .await
+        .expect("enqueue");
+    host.wait_for_sessions(WAIT, |s| s[0].turns.len() == 1)
+        .await
+        .expect("turn started");
+    reaction
+        .enqueue_query_result(delete("incidents", 2, row))
+        .await
+        .expect("enqueue");
+    target_sentinel(&reaction, &host, 3, "T5-sentinel", &session, &chat).await;
+
+    let worker = session_of(&host, &session);
+    assert!(!worker.archived && !worker.disposed, "{worker:#?}");
+    assert_eq!(worker.turns.len(), 1);
+    assert_eq!(worker.turns[0].state, MockTurnState::Active);
+    let closing: Vec<_> = worker
+        .pending
+        .iter()
+        .filter(|p| p.2 == "T5 is resolved.")
+        .collect();
+    assert_eq!(closing.len(), 1, "{worker:#?}");
+    assert_eq!(closing[0].1, "steering");
+    reaction.stop().await.expect("stop");
+}
+
+#[test]
+fn target_chat_field_defaults_and_validation() {
+    let target = AhpReaction::builder("r")
+        .with_query("q")
+        .with_endpoint("ws://host")
+        .with_result_key_fields(["id"])
+        .with_target_chat_field("chat")
+        .build()
+        .expect("build");
+    assert_eq!(
+        target.config.effective_follow_up_kind(),
+        FollowUpKind::Steering
+    );
+    assert_eq!(target.config.effective_on_delete(), OnDelete::None);
+    let plain = AhpReaction::builder("r")
+        .with_query("q")
+        .with_endpoint("ws://host")
+        .with_result_key_fields(["id"])
+        .build()
+        .expect("build");
+    assert_eq!(
+        plain.config.effective_follow_up_kind(),
+        FollowUpKind::Queued
+    );
+    assert_eq!(plain.config.effective_on_delete(), OnDelete::Cancel);
+
+    for builder in [
+        AhpReaction::builder("r")
+            .with_query("q")
+            .with_endpoint("ws://host")
+            .with_result_key_fields(["id"])
+            .with_automation("ahp-automation:/x")
+            .with_target_chat_field("chat"),
+        AhpReaction::builder("r")
+            .with_query("q")
+            .with_endpoint("ws://host")
+            .with_result_key_fields(["id"])
+            .with_target_chat_field(" "),
+    ] {
+        let error = builder.build().err().expect("build should fail");
+        assert!(
+            format!("{error:#}").contains("targetChatField"),
+            "{error:#}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn descriptor_round_trips_target_chat_field() {
+    let descriptor = AhpReactionDescriptor;
+    let schema: Value =
+        serde_json::from_str(&descriptor.config_schema_json()).expect("schema json");
+    assert!(schema["reaction.ahp.AhpReactionConfig"]["properties"]
+        .get("targetChatField")
+        .is_some());
+
+    let reaction = AhpReaction::builder("r")
+        .with_query("q1")
+        .with_endpoint("ws://localhost:9")
+        .with_result_key_fields(["id"])
+        .with_target_chat_field("agent.chat")
+        .build()
+        .expect("build");
+    let dto = crate::descriptor::AhpReactionConfigDto::from(&reaction.config);
+    let json = serde_json::to_value(&dto).expect("dto json");
+    assert_eq!(json["targetChatField"], json!("agent.chat"));
+    // Unset kinds stay unset so target-mode defaults apply after a round trip.
+    assert!(json.get("followUpKind").is_none() && json.get("onDelete").is_none());
+    descriptor
+        .create_reaction("r", vec!["q1".into()], &json, true)
+        .await
+        .expect("create");
+
+    let automation = json!({
+        "endpoint": "ws://localhost:9",
+        "resultKeyFields": ["id"],
+        "automation": "ahp-automation:/x",
+        "targetChatField": "chat"
+    });
+    assert!(descriptor
+        .create_reaction("r2", vec!["q1".into()], &automation, true)
+        .await
+        .is_err());
+}

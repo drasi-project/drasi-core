@@ -14,10 +14,12 @@ README for the graph model.
 
 For each bootstrap request it opens a new WebSocket connection, calls
 `initialize`, pages through `listSessions`, subscribes to each selected
-session (and `ahp-automations://` when supported) to read their snapshots,
+session, every chat of those sessions (including sub-agent chats), and
+`ahp-automations://` when supported to read their snapshots,
 emits every element as an `Insert` (nodes before relations, filtered by the
 requested labels), and closes the connection. No `source_position` is
-reported (the AHP source is volatile).
+reported (the AHP source is volatile). `Chat.lastActivityAt` is seeded from
+the host's timestamps (no actions are observed in a one-shot snapshot).
 
 ## Configuration
 
@@ -31,14 +33,17 @@ reported (the AHP source is volatile).
 | `providers` | `[]` (all) | Only include sessions of these agent providers |
 | `includeArchived` | `true` | Include archived sessions |
 | `subscribeSessions` | `true` | Read session channels for chats and input requests |
+| `subscribeChats` | `true` | Read every chat channel for turns, tool calls, token usage, sub-agents, and pending messages (only with `subscribeSessions`) |
+| `maxTurnsPerChat` | `50` | Emit only the newest N completed turns of each chat (plus the active turn) |
 | `includeAutomations` | `true` | Include the automation catalogue |
 | `pageSize` | `100` | `listSessions` page size |
 | `connectTimeoutMs` | `10000` | Connect timeout |
 | `requestTimeoutMs` | `30000` | Request timeout |
 
-When loaded as a plugin, any of `url`, `bearerToken`, `resourceTokens`,
-`providers`, `includeArchived`, `subscribeSessions`, `includeAutomations`,
-`pageSize`, `connectTimeoutMs`, and `requestTimeoutMs` omitted from the
+When loaded as a plugin, any of `url`, `socketPath`, `bearerToken`,
+`resourceTokens`, `providers`, `includeArchived`, `subscribeSessions`,
+`subscribeChats`, `maxTurnsPerChat`, `includeAutomations`, `pageSize`,
+`connectTimeoutMs`, and `requestTimeoutMs` omitted from the
 bootstrap config are inherited from the owning source's config when it has
 those keys.
 

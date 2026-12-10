@@ -15,12 +15,15 @@
 //! Connection settings and the synchronised AHP session used by both the
 //! source (long-lived) and the bootstrap provider (one-shot snapshot).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use crate::client::{AhpConnection, EventDelivery, RequestError, ServerEvent, ServerEvents};
 use crate::mirror::{AhpMirror, Scope};
-use crate::model::{SessionFilter, AUTOMATIONS_URI};
+use crate::model::{
+    ProjectionOptions, SessionFilter, AUTOMATIONS_URI, DEFAULT_ACTIVITY_RESOLUTION_MS,
+    DEFAULT_MAX_TURNS_PER_CHAT,
+};
 use ahp_types::commands::{
     AuthenticateParams, AuthenticateResult, Implementation, InitializeParams, InitializeResult,
     ListSessionsParams, ListSessionsResult, SubscribeParams, SubscribeResult, UnsubscribeParams,
@@ -72,6 +75,15 @@ pub struct AhpClientConfig {
     /// Subscribe to each selected session channel to mirror chats and input
     /// requests in full. When `false`, only catalogue summaries are used.
     pub subscribe_sessions: bool,
+    /// Also subscribe to every chat channel of each subscribed session to
+    /// mirror turns, tool calls, token usage, and pending messages. Only
+    /// effective when `subscribe_sessions` is set.
+    pub subscribe_chats: bool,
+    /// Project only the newest N completed turns of each chat (plus the
+    /// active turn).
+    pub max_turns_per_chat: usize,
+    /// Minimum interval between `Chat.lastActivityAt` advances, in milliseconds.
+    pub activity_resolution_ms: u64,
     /// Subscribe to the `ahp-automations://` catalogue when the host supports it.
     pub include_automations: bool,
     /// `listSessions` page size.
@@ -96,6 +108,9 @@ impl AhpClientConfig {
             resource_tokens: Vec::new(),
             filter: SessionFilter::default(),
             subscribe_sessions: true,
+            subscribe_chats: true,
+            max_turns_per_chat: DEFAULT_MAX_TURNS_PER_CHAT,
+            activity_resolution_ms: DEFAULT_ACTIVITY_RESOLUTION_MS,
             include_automations: true,
             page_size: DEFAULT_PAGE_SIZE,
             connect_timeout_ms: DEFAULT_CONNECT_TIMEOUT_MS,
@@ -130,6 +145,14 @@ impl AhpClientConfig {
             return Err(anyhow!("AHP eventBufferCapacity must be greater than zero"));
         }
         Ok(())
+    }
+
+    /// Projection options derived from this configuration.
+    pub fn projection_options(&self) -> ProjectionOptions {
+        ProjectionOptions {
+            max_turns_per_chat: self.max_turns_per_chat,
+            activity_resolution_ms: self.activity_resolution_ms,
+        }
     }
 }
 
@@ -173,6 +196,8 @@ pub struct AhpSession {
     mirror: AhpMirror,
     config: AhpClientConfig,
     subscribed: HashSet<String>,
+    /// Chat channels we track (subscribed or found gone), by owning session.
+    chat_owner: HashMap<String, String>,
 }
 
 impl AhpSession {
@@ -214,9 +239,10 @@ impl AhpSession {
         let mut session = Self {
             connection,
             events,
-            mirror: AhpMirror::new(config.filter.clone()),
+            mirror: AhpMirror::with_options(config.filter.clone(), config.projection_options()),
             config,
             subscribed: HashSet::new(),
+            chat_owner: HashMap::new(),
         };
         session.load().await?;
         Ok(session)
@@ -289,7 +315,7 @@ impl AhpSession {
 
         if self.config.include_automations && init.automations.is_some() {
             match self.subscribe(AUTOMATIONS_URI).await {
-                Ok(()) => {}
+                Ok(_) => {}
                 Err(e) if is_gone(&e) => warn!("AHP automations catalogue unavailable: {e}"),
                 Err(e) => return Err(anyhow!("AHP subscribe to '{AUTOMATIONS_URI}' failed: {e}")),
             }
@@ -332,7 +358,7 @@ impl AhpSession {
         Ok(())
     }
 
-    async fn subscribe(&mut self, uri: &str) -> std::result::Result<(), RequestError> {
+    async fn subscribe(&mut self, uri: &str) -> std::result::Result<Vec<Scope>, RequestError> {
         let result: SubscribeResult = self
             .connection
             .request(
@@ -347,13 +373,14 @@ impl AhpSession {
             )
             .await?;
         self.subscribed.insert(uri.to_string());
+        debug!("AHP subscribed to '{uri}'");
         match result.snapshot {
-            Some(snapshot) => {
-                self.mirror.apply_snapshot(&snapshot);
+            Some(snapshot) => Ok(self.mirror.apply_snapshot(&snapshot)),
+            None => {
+                warn!("AHP subscribe to '{uri}' returned no snapshot");
+                Ok(Vec::new())
             }
-            None => warn!("AHP subscribe to '{uri}' returned no snapshot"),
         }
-        Ok(())
     }
 
     fn unsubscribe(&mut self, uri: &str) {
@@ -369,26 +396,86 @@ impl AhpSession {
         }
     }
 
-    /// Subscribe to or unsubscribe from a session channel so the set of
-    /// subscriptions tracks the filter. A session that no longer exists is
-    /// skipped (its `root/sessionRemoved` follows); any other subscription
-    /// failure is returned so the caller can reconnect and resynchronise.
-    async fn reconcile_subscription(&mut self, uri: &str) -> Result<()> {
+    /// Subscribe to or unsubscribe from a session channel (and its chats) so
+    /// the set of subscriptions tracks the filter. A channel that no longer
+    /// exists is skipped (its removal notification follows); any other
+    /// subscription failure is returned so the caller can reconnect and
+    /// resynchronise. Returns the scopes whose projection may have changed.
+    async fn reconcile_subscription(&mut self, uri: &str) -> Result<Vec<Scope>> {
         let want = self.config.subscribe_sessions && self.mirror.is_session_included(uri);
         let have = self.subscribed.contains(uri);
+        let mut scopes = Vec::new();
         if want && !have {
             match self.subscribe(uri).await {
-                Ok(()) => {}
+                Ok(s) => scopes.extend(s),
                 Err(e) if is_gone(&e) => debug!("AHP session '{uri}' is gone: {e}"),
                 Err(e) => return Err(anyhow!("AHP subscribe to session '{uri}' failed: {e}")),
             }
         } else if !want && have {
             self.unsubscribe(uri);
-            self.mirror.clear_session_state(uri);
+            scopes.extend(self.mirror.clear_session_state(uri));
         }
-        Ok(())
+        scopes.extend(self.reconcile_chats(uri).await?);
+        Ok(scopes)
     }
 
+    /// Track the chats listed in a subscribed session's state: subscribe to
+    /// new ones and drop the ones that went away.
+    async fn reconcile_chats(&mut self, session: &str) -> Result<Vec<Scope>> {
+        let wanted: Vec<String> = if self.config.subscribe_sessions
+            && self.config.subscribe_chats
+            && self.subscribed.contains(session)
+            && self.mirror.is_session_included(session)
+        {
+            self.mirror.session_chat_uris(session)
+        } else {
+            Vec::new()
+        };
+        let mut scopes = Vec::new();
+        let stale: Vec<String> = self
+            .chat_owner
+            .iter()
+            .filter(|(chat, owner)| *owner == session && !wanted.contains(chat))
+            .map(|(chat, _)| chat.clone())
+            .collect();
+        for chat in stale {
+            self.chat_owner.remove(&chat);
+            self.unsubscribe(&chat);
+            scopes.extend(self.mirror.remove_chat(&chat));
+        }
+        for chat in wanted {
+            if self.chat_owner.contains_key(&chat) {
+                continue;
+            }
+            self.chat_owner.insert(chat.clone(), session.to_string());
+            match self.subscribe(&chat).await {
+                Ok(s) => scopes.extend(s),
+                // Stays tracked so it is not retried until the session drops it.
+                Err(e) if is_gone(&e) => debug!("AHP chat '{chat}' is gone: {e}"),
+                Err(e) => {
+                    self.chat_owner.remove(&chat);
+                    return Err(anyhow!("AHP subscribe to chat '{chat}' failed: {e}"));
+                }
+            }
+        }
+        Ok(scopes)
+    }
+
+    /// Unsubscribe from a removed session and every chat it owned.
+    fn forget_session(&mut self, uri: &str) -> Vec<Scope> {
+        self.unsubscribe(uri);
+        let chats: Vec<String> = self
+            .chat_owner
+            .iter()
+            .filter(|(_, owner)| *owner == uri)
+            .map(|(chat, _)| chat.clone())
+            .collect();
+        for chat in chats {
+            self.chat_owner.remove(&chat);
+            self.unsubscribe(&chat);
+        }
+        self.mirror.remove_session(uri)
+    }
     /// The mirrored state.
     pub fn mirror(&self) -> &AhpMirror {
         &self.mirror
@@ -416,29 +503,26 @@ impl AhpSession {
         let mut scopes = Vec::new();
         match event {
             ServerEvent::Action(envelope) => {
-                if let Some(scope) = self.mirror.apply_action(&envelope) {
-                    if let Scope::Session(uri) = &scope {
-                        let uri = uri.clone();
-                        self.reconcile_subscription(&uri).await?;
-                    }
-                    scopes.push(scope);
+                let applied = self.mirror.apply_action(&envelope);
+                if !applied.is_empty() && envelope.channel.starts_with("ahp-session:") {
+                    scopes.extend(self.reconcile_subscription(&envelope.channel).await?);
                 }
+                scopes.extend(applied);
             }
             ServerEvent::SessionAdded(params) => {
                 let scope = self.mirror.upsert_summary(params.summary);
                 if let Scope::Session(uri) = &scope {
                     let uri = uri.clone();
-                    self.reconcile_subscription(&uri).await?;
+                    scopes.extend(self.reconcile_subscription(&uri).await?);
                 }
                 scopes.push(scope);
             }
             ServerEvent::SessionRemoved(params) => {
-                self.unsubscribe(&params.session);
-                scopes.push(self.mirror.remove_session(&params.session));
+                scopes.extend(self.forget_session(&params.session));
             }
             ServerEvent::SessionSummaryChanged(params) => {
                 if let Some(scope) = self.mirror.merge_summary(&params.session, &params.changes) {
-                    self.reconcile_subscription(&params.session).await?;
+                    scopes.extend(self.reconcile_subscription(&params.session).await?);
                     scopes.push(scope);
                 }
             }
@@ -452,7 +536,6 @@ impl AhpSession {
         }
         Ok(scopes)
     }
-
     /// Liveness check using the protocol-level `ping`.
     pub async fn ping(&self) -> Result<()> {
         #[derive(Serialize)]

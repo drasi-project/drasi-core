@@ -124,6 +124,18 @@ impl AhpBootstrapProviderBuilder {
         self
     }
 
+    /// Read chat channels for turns, tool calls, usage, and sub-agents.
+    pub fn with_subscribe_chats(mut self, subscribe: bool) -> Self {
+        self.config.subscribe_chats = subscribe;
+        self
+    }
+
+    /// Emit only the newest `max` completed turns of each chat.
+    pub fn with_max_turns_per_chat(mut self, max: usize) -> Self {
+        self.config.max_turns_per_chat = max;
+        self
+    }
+
     /// Include the automation catalogue.
     pub fn with_include_automations(mut self, include: bool) -> Self {
         self.config.include_automations = include;

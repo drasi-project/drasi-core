@@ -22,7 +22,9 @@
 //!   and `ping`. State changes are made through [`MockAhpHost::dispatch`],
 //!   which runs the official `ahp` reducers, broadcasts `action` envelopes to
 //!   subscribers, and keeps the session catalogue current with
-//!   `root/session*` notifications — exactly as a real host would.
+//!   `root/session*` notifications — exactly as a real host would. Chat
+//!   channels serve full chat state; [`MockAhpHost::add_chat`] and
+//!   [`MockAhpHost::remove_chat`] add and remove chats (e.g. sub-agents).
 //! - **Commands** (reaction side): `createSession`, `createChat`,
 //!   `disposeSession`, `runAutomation`, and client `dispatchAction` with
 //!   echoes and rejections. A simulated agent completes each turn after a
@@ -108,11 +110,14 @@ struct HostState {
     next_connection: u64,
     bearer_token: Option<String>,
     subscribe_failure: Option<i32>,
+    chat_subscribe_failure: Option<i32>,
     subscribe_delay: Duration,
     /// Requests received, by method.
     requests: HashMap<String, usize>,
     /// `subscribe` requests received, by channel.
     subscribes: HashMap<String, usize>,
+    /// `unsubscribe` notifications received, by channel.
+    unsubscribes: HashMap<String, usize>,
     /// History the simulated agent keeps for observation by tests.
     log: agent::AgentLog,
 }
@@ -297,7 +302,7 @@ impl HostState {
                 .entry(chat.resource.clone())
                 .or_insert_with(|| ChatEntry {
                     session: uri.to_string(),
-                    state: new_chat_state(&chat.resource),
+                    state: chat_state_from_summary(chat),
                 });
         }
         let summary = summary_from_state(uri, &state, None);
@@ -445,9 +450,11 @@ impl MockAhpHostBuilder {
                 next_connection: 1,
                 bearer_token: None,
                 subscribe_failure: None,
+                chat_subscribe_failure: None,
                 subscribe_delay: Duration::ZERO,
                 requests: HashMap::new(),
                 subscribes: HashMap::new(),
+                unsubscribes: HashMap::new(),
                 log: agent::AgentLog::default(),
             }),
             changed: watch::channel(0).0,
@@ -511,6 +518,13 @@ fn new_chat_state(uri: &str) -> ChatState {
         "turns": [],
     }))
     .expect("valid chat state")
+}
+
+/// An empty chat channel state consistent with the session's chat summary.
+fn chat_state_from_summary(summary: &ahp_types::state::ChatSummary) -> ChatState {
+    let mut value = serde_json::to_value(summary).unwrap_or_else(|_| json!({}));
+    value["turns"] = json!([]);
+    serde_json::from_value(value).unwrap_or_else(|_| new_chat_state(&summary.resource))
 }
 
 fn summary_from_state(
@@ -617,6 +631,12 @@ impl MockAhpHost {
         self.shared.write().subscribe_failure = code;
     }
 
+    /// Make `subscribe` to chat channels fail with this JSON-RPC error code
+    /// (`None` restores normal behaviour).
+    pub fn fail_chat_subscribes(&self, code: Option<i32>) {
+        self.shared.write().chat_subscribe_failure = code;
+    }
+
     /// Delay every `subscribe` response by `delay` (other requests are
     /// answered immediately).
     pub fn delay_subscribes(&self, delay: Duration) {
@@ -644,6 +664,16 @@ impl MockAhpHost {
         self.shared
             .read()
             .subscribes
+            .get(channel)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// Number of `unsubscribe` notifications received for `channel`.
+    pub fn unsubscribe_count(&self, channel: &str) -> usize {
+        self.shared
+            .read()
+            .unsubscribes
             .get(channel)
             .copied()
             .unwrap_or_default()
@@ -703,6 +733,82 @@ impl MockAhpHost {
     /// Dispose a session and announce it with `root/sessionRemoved`.
     pub fn remove_session(&self, uri: &str) {
         self.shared.write().remove_session(uri);
+    }
+
+    /// Add a chat with the given full state (turns, tool calls, origin…) to
+    /// a session and announce it with `session/chatAdded`. Its chat channel
+    /// serves `state` as its snapshot; later changes go through
+    /// [`MockAhpHost::dispatch`] on the chat URI. Re-adding a known chat
+    /// replaces its state without a new announcement.
+    pub fn add_chat(&self, session: &str, state: ChatState) -> Result<()> {
+        let mut host = self.shared.write();
+        if !host.sessions.contains_key(session) {
+            bail!("unknown session '{session}'");
+        }
+        let uri = state.resource.clone();
+        let summary = json!({
+            "resource": uri,
+            "title": state.title,
+            "status": state.status,
+            "activity": state.activity,
+            "modifiedAt": state.modified_at,
+            "changes": state.changes,
+            "origin": state.origin,
+            "interactivity": state.interactivity,
+            "provider": state.provider,
+        });
+        let known = host.chats.contains_key(&uri);
+        host.chats.insert(
+            uri,
+            ChatEntry {
+                session: session.to_string(),
+                state,
+            },
+        );
+        if known {
+            return Ok(());
+        }
+        let summary: Value = summary
+            .as_object()
+            .map(|o| {
+                Value::Object(
+                    o.iter()
+                        .filter(|(_, v)| !v.is_null())
+                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .collect(),
+                )
+            })
+            .unwrap_or(Value::Null);
+        let action: StateAction =
+            serde_json::from_value(json!({"type": "session/chatAdded", "summary": summary}))?;
+        apply(&self.shared, &mut host, session, action, None)
+    }
+
+    /// Remove a chat from its session (`session/chatRemoved`). Clients are
+    /// expected to unsubscribe from its channel (see
+    /// [`MockAhpHost::unsubscribe_count`]).
+    pub fn remove_chat(&self, chat: &str) -> Result<()> {
+        let mut host = self.shared.write();
+        let Some(entry) = host.chats.remove(chat) else {
+            bail!("unknown chat '{chat}'");
+        };
+        let action: StateAction =
+            serde_json::from_value(json!({"type": "session/chatRemoved", "chat": chat}))?;
+        apply(&self.shared, &mut host, &entry.session, action, None)
+    }
+
+    /// Current state of a chat channel.
+    pub fn chat_state(&self, uri: &str) -> Option<ChatState> {
+        self.shared.read().chats.get(uri).map(|c| c.state.clone())
+    }
+
+    /// Whether any connection is subscribed to `channel`.
+    pub fn is_subscribed(&self, channel: &str) -> bool {
+        self.shared
+            .read()
+            .connections
+            .values()
+            .any(|c| c.subscriptions.contains(channel))
     }
 
     /// Update the aggregate file-change counts in a session summary.
@@ -855,6 +961,7 @@ async fn serve_connection(stream: tokio::net::TcpStream, shared: Arc<Shared>) ->
                     match n.method.as_str() {
                         "unsubscribe" => {
                             if let Some(channel) = params.get("channel").and_then(Value::as_str) {
+                                *host.unsubscribes.entry(channel.to_string()).or_default() += 1;
                                 if let Some(c) = host.connections.get_mut(&id) {
                                     c.subscriptions.remove(channel);
                                 }
@@ -975,6 +1082,11 @@ fn handle_method(
             if let Some(code) = host.subscribe_failure {
                 if params.channel.starts_with("ahp-session:") {
                     return Err((code, "injected subscribe failure".to_string()));
+                }
+            }
+            if let Some(code) = host.chat_subscribe_failure {
+                if host.chats.contains_key(&params.channel) {
+                    return Err((code, "injected chat subscribe failure".to_string()));
                 }
             }
             let snapshot = host.snapshot(&params.channel).ok_or_else(|| {

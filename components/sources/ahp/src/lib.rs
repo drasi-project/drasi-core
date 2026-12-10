@@ -16,10 +16,12 @@
 //! Agent Host Protocol (AHP) source plugin for Drasi.
 //!
 //! Connects to an [AHP](https://github.com/microsoft/agent-host-protocol)
-//! host over WebSocket and turns its agent sessions, chats, pending input
-//! requests, agents, and automations into a live Drasi graph, so continuous
-//! queries can react to things like "a session is waiting for my input" or
-//! "an agent changed more than 20 files".
+//! host over WebSocket and turns its full state — agents, sessions, chats and
+//! sub-agents, turns, tool calls, token usage, pending messages, background
+//! work, input requests, terminals, customizations, attached clients, and
+//! automations — into a live Drasi graph, so continuous queries can react to
+//! things like "a session is waiting for my input" or "an agent has been
+//! silent mid-turn for two minutes".
 //!
 //! # Configuration
 //!
@@ -33,6 +35,10 @@
 //! - `includeArchived`: include archived sessions (default `true`)
 //! - `subscribeSessions`: subscribe to session channels for chats and input
 //!   requests (default `true`)
+//! - `subscribeChats`: also subscribe to every chat channel for turns, tool
+//!   calls, token usage, sub-agents, and pending messages (default `true`)
+//! - `maxTurnsPerChat`: newest completed turns projected per chat (default 50)
+//! - `activityResolutionMs`: throttle for `Chat.lastActivityAt` (default 10000)
 //! - `includeAutomations`: mirror the automation catalogue (default `true`)
 //! - timeouts, keepalive, and reconnect backoff settings
 //!
@@ -45,6 +51,14 @@
 //! (:Session)-[:USES_AGENT]->(:Agent)
 //! (:Session)-[:HAS_CHAT]->(:Chat)
 //! (:Session)-[:NEEDS_INPUT]->(:InputRequest)-[:IN_CHAT]->(:Chat)
+//! (:Session)-[:HAS_CUSTOMIZATION]->(:Customization)
+//! (:Session)-[:HAS_CLIENT]->(:ActiveClient)
+//! (:Session)-[:HAS_TERMINAL]->(:Terminal)
+//! (:Chat)-[:HAS_TURN]->(:Turn)-[:CALLED_TOOL]->(:ToolCall)
+//! (:Chat)-[:HAS_PENDING]->(:PendingMessage)
+//! (:Chat)-[:HAS_BACKGROUND_WORK]->(:BackgroundWork)
+//! (:Chat)-[:SUBAGENT_OF|FORKED_FROM|SIDE_CHAT_OF]->(:Chat)
+//! (:Chat)-[:SPAWNED_BY]->(:ToolCall)
 //! (:Automation)-[:HAS_RUN]->(:AutomationRun)-[:CREATED_SESSION]->(:Session)
 //! ```
 //!
@@ -158,6 +172,13 @@ impl Source for AhpSource {
                 labels::INPUT_REQUEST,
                 labels::AUTOMATION,
                 labels::AUTOMATION_RUN,
+                labels::TURN,
+                labels::TOOL_CALL,
+                labels::PENDING_MESSAGE,
+                labels::BACKGROUND_WORK,
+                labels::TERMINAL,
+                labels::CUSTOMIZATION,
+                labels::ACTIVE_CLIENT,
             ]
             .into_iter()
             .map(NodeSchema::new)
@@ -180,6 +201,33 @@ impl Source for AhpSource {
                     relations::CREATED_SESSION,
                     labels::AUTOMATION_RUN,
                     labels::SESSION,
+                ),
+                rel(relations::HAS_TURN, labels::CHAT, labels::TURN),
+                rel(relations::CALLED_TOOL, labels::TURN, labels::TOOL_CALL),
+                rel(
+                    relations::HAS_PENDING,
+                    labels::CHAT,
+                    labels::PENDING_MESSAGE,
+                ),
+                rel(
+                    relations::HAS_BACKGROUND_WORK,
+                    labels::CHAT,
+                    labels::BACKGROUND_WORK,
+                ),
+                rel(relations::SPAWNED_BY, labels::CHAT, labels::TOOL_CALL),
+                rel(relations::SUBAGENT_OF, labels::CHAT, labels::CHAT),
+                rel(relations::FORKED_FROM, labels::CHAT, labels::CHAT),
+                rel(relations::SIDE_CHAT_OF, labels::CHAT, labels::CHAT),
+                rel(relations::HAS_TERMINAL, labels::SESSION, labels::TERMINAL),
+                rel(
+                    relations::HAS_CUSTOMIZATION,
+                    labels::SESSION,
+                    labels::CUSTOMIZATION,
+                ),
+                rel(
+                    relations::HAS_CLIENT,
+                    labels::SESSION,
+                    labels::ACTIVE_CLIENT,
                 ),
             ],
         })
@@ -515,6 +563,26 @@ impl AhpSourceBuilder {
         self
     }
 
+    /// Subscribe to every chat of each subscribed session (turns, tool calls,
+    /// token usage, sub-agents, pending messages).
+    pub fn with_subscribe_chats(mut self, subscribe: bool) -> Self {
+        self.config.subscribe_chats = subscribe;
+        self
+    }
+
+    /// Project only the newest `max` completed turns of each chat.
+    pub fn with_max_turns_per_chat(mut self, max: usize) -> Self {
+        self.config.max_turns_per_chat = max;
+        self
+    }
+
+    /// Minimum interval between `Chat.lastActivityAt` advances.
+    pub fn with_activity_resolution(mut self, resolution: Duration) -> Self {
+        self.config.activity_resolution_ms =
+            u64::try_from(resolution.as_millis()).unwrap_or(u64::MAX);
+        self
+    }
+
     /// Mirror the automation catalogue.
     pub fn with_include_automations(mut self, include: bool) -> Self {
         self.config.include_automations = include;
@@ -597,6 +665,9 @@ mod tests {
             .with_providers(vec!["copilot".into()])
             .with_include_archived(false)
             .with_resource_token("https://api", "tok")
+            .with_subscribe_chats(false)
+            .with_max_turns_per_chat(3)
+            .with_activity_resolution(Duration::from_secs(2))
             .build()
             .expect("valid");
         assert_eq!(source.id(), "agents");
@@ -607,6 +678,9 @@ mod tests {
         // properties() is the persistence hook and must include secrets.
         assert_eq!(props["bearerToken"], serde_json::json!("secret"));
         assert_eq!(props["includeArchived"], serde_json::json!(false));
+        assert_eq!(props["subscribeChats"], serde_json::json!(false));
+        assert_eq!(props["maxTurnsPerChat"], serde_json::json!(3));
+        assert_eq!(props["activityResolutionMs"], serde_json::json!(2000));
         assert_eq!(source.config().resource_tokens.len(), 1);
     }
 
@@ -622,8 +696,8 @@ mod tests {
     fn schema_lists_labels() {
         let source = AhpSource::builder("a").build().expect("valid");
         let schema = source.describe_schema().expect("schema");
-        assert_eq!(schema.nodes.len(), 6);
-        assert_eq!(schema.relations.len(), 6);
+        assert_eq!(schema.nodes.len(), 13);
+        assert_eq!(schema.relations.len(), 17);
     }
 }
 

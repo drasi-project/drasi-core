@@ -15,6 +15,7 @@
 //! Configuration for the AHP source.
 
 use anyhow::{anyhow, Result};
+use drasi_ahp_common::model::{DEFAULT_ACTIVITY_RESOLUTION_MS, DEFAULT_MAX_TURNS_PER_CHAT};
 use drasi_ahp_common::sync::{
     DEFAULT_CONNECT_TIMEOUT_MS, DEFAULT_EVENT_BUFFER_CAPACITY, DEFAULT_PAGE_SIZE,
     DEFAULT_REQUEST_TIMEOUT_MS,
@@ -60,6 +61,16 @@ pub struct AhpSourceConfig {
     /// Subscribe to each session channel for chats and input requests.
     /// Default `true`. When `false` only catalogue summaries are used.
     pub subscribe_sessions: bool,
+    /// Also subscribe to every chat of each subscribed session to project
+    /// turns, tool calls, token usage, sub-agents, and pending messages.
+    /// Default `true`; only effective when `subscribe_sessions` is set.
+    pub subscribe_chats: bool,
+    /// Project only the newest N completed turns of each chat (plus the
+    /// active turn). Default 50.
+    pub max_turns_per_chat: usize,
+    /// Minimum interval between `Chat.lastActivityAt` advances in
+    /// milliseconds, so streaming does not churn the graph. Default 10000.
+    pub activity_resolution_ms: u64,
     /// Mirror the `ahp-automations://` catalogue when supported. Default `true`.
     pub include_automations: bool,
     /// `listSessions` page size. Default 100.
@@ -98,6 +109,9 @@ impl Default for AhpSourceConfig {
             providers: Vec::new(),
             include_archived: true,
             subscribe_sessions: true,
+            subscribe_chats: true,
+            max_turns_per_chat: DEFAULT_MAX_TURNS_PER_CHAT,
+            activity_resolution_ms: DEFAULT_ACTIVITY_RESOLUTION_MS,
             include_automations: true,
             page_size: DEFAULT_PAGE_SIZE,
             connect_timeout_ms: DEFAULT_CONNECT_TIMEOUT_MS,
@@ -128,6 +142,9 @@ impl AhpSourceConfig {
                 include_archived: self.include_archived,
             },
             subscribe_sessions: self.subscribe_sessions,
+            subscribe_chats: self.subscribe_chats,
+            max_turns_per_chat: self.max_turns_per_chat,
+            activity_resolution_ms: self.activity_resolution_ms,
             include_automations: self.include_automations,
             page_size: self.page_size,
             connect_timeout_ms: self.connect_timeout_ms,
@@ -161,7 +178,11 @@ mod tests {
         assert!(config.validate().is_ok());
         assert!(config.include_archived);
         assert!(config.subscribe_sessions);
-        assert_eq!(config.client_config("s1").client_id, "drasi-s1");
+        let client = config.client_config("s1");
+        assert_eq!(client.client_id, "drasi-s1");
+        assert!(client.subscribe_chats);
+        assert_eq!(client.max_turns_per_chat, 50);
+        assert_eq!(client.activity_resolution_ms, 10_000);
     }
 
     #[test]

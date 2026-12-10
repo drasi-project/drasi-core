@@ -30,7 +30,7 @@ use drasi_lib::reactions::common::{QueryConfig, TemplateSpec};
 
 use crate::activation::{length_prefixed, next_action, Action, Activation, Operation, ResultKey};
 use crate::config::{AhpReactionConfig, FollowUpKind, OnDelete};
-use crate::host::{AhpHost, FollowUpOutcome, OutboundMessage};
+use crate::host::{AhpHost, FollowUpOutcome, OutboundMessage, CHAT_SCHEME, SESSION_SCHEME};
 
 const STATE_KEY_PREFIX: &str = "activation";
 const META_KEY: &str = "drasi";
@@ -207,6 +207,18 @@ impl Processor {
             diff_index,
         );
 
+        if let Some(field) = self.config.target_chat_field.clone() {
+            let ids = DiffIds {
+                result_key: &result_key,
+                work_id: &work_id,
+                state_key: &state_key,
+                diff_index,
+            };
+            return self
+                .process_target(query_result, payload, ids, &field, activation)
+                .await;
+        }
+
         let action = next_action(
             self.config.mode,
             payload.operation,
@@ -253,10 +265,7 @@ impl Processor {
             }
             Action::FollowUp { session, chat } => {
                 let message = self.render_message(query_result, payload, &result_key, &work_id);
-                let kind = match self.config.follow_up_kind {
-                    FollowUpKind::Queued => PendingMessageKind::Queued,
-                    FollowUpKind::Steering => PendingMessageKind::Steering,
-                };
+                let kind = pending_kind(self.config.effective_follow_up_kind());
                 let outcome = if self.confirmed.contains(&work_id) {
                     FollowUpOutcome::Sent
                 } else {
@@ -349,15 +358,16 @@ impl Processor {
         work_id: &str,
         existing: Activation,
     ) -> anyhow::Result<()> {
+        let on_delete = self.config.effective_on_delete();
         match existing {
             Activation::Session { session, chat, .. } => {
-                if self.config.on_delete != OnDelete::None {
+                if on_delete != OnDelete::None {
                     let owner = correlation_prefix(work_id);
                     self.host
                         .clear_reaction_work(&chat, owner, Some(work_id))
                         .await?;
                 }
-                if self.config.on_delete != OnDelete::Dispose && !self.confirmed.contains(work_id) {
+                if on_delete != OnDelete::Dispose && !self.confirmed.contains(work_id) {
                     if let Some(message) =
                         self.render_template_only(query_result, payload, result_key, work_id)
                     {
@@ -372,19 +382,169 @@ impl Processor {
                         self.confirmed.insert(work_id.to_string());
                     }
                 }
-                match self.config.on_delete {
+                match on_delete {
                     OnDelete::Archive => self.host.archive_session(&session).await?,
                     OnDelete::Dispose => self.host.dispose_session(&session).await?,
                     OnDelete::None | OnDelete::Cancel => {}
                 }
             }
             Activation::Automation { run, .. } => {
-                if self.config.on_delete != OnDelete::None {
+                if on_delete != OnDelete::None {
                     self.host.cancel_run(&run).await?;
                 }
             }
+            // Left behind by an earlier `targetChatField` configuration; the
+            // reaction does not own that chat, so the correlation is only
+            // forgotten.
+            Activation::Target { .. } => {}
         }
         Ok(())
+    }
+
+    /// `targetChatField` processing: message the existing chat named by the
+    /// row instead of creating a session. Rows without a usable target, or
+    /// whose chat or session does not exist, are logged and skipped.
+    async fn process_target(
+        &mut self,
+        query_result: &QueryResult,
+        payload: &DiffPayload,
+        ids: DiffIds<'_>,
+        field: &str,
+        activation: Option<Activation>,
+    ) -> anyhow::Result<()> {
+        let DiffIds {
+            result_key,
+            work_id,
+            state_key,
+            diff_index,
+        } = ids;
+        let sequence = query_result.sequence;
+        let operation = payload.operation.as_str();
+        if activation
+            .as_ref()
+            .is_some_and(|a| a.already_applied(sequence, diff_index))
+        {
+            debug!(
+                "[{}] Dropping {operation} diff for query '{}' key '{result_key}': diff already applied",
+                self.reaction_id, query_result.query_id
+            );
+            return Ok(());
+        }
+        let uri = match target_uri(payload, field) {
+            Ok(uri) => uri,
+            Err(error) => {
+                warn!(
+                    "[{}] Skipping {operation} diff of query '{}' key '{result_key}': {error:#}",
+                    self.reaction_id, query_result.query_id
+                );
+                return Ok(());
+            }
+        };
+        let Some(target) = self.host.resolve_target(&uri).await? else {
+            warn!(
+                "[{}] Skipping {operation} diff of query '{}' key '{result_key}': target '{uri}' was not found or has no chat",
+                self.reaction_id, query_result.query_id
+            );
+            if payload.operation == Operation::Delete {
+                self.save(state_key, None).await?;
+            }
+            return Ok(());
+        };
+
+        match payload.operation {
+            Operation::Add | Operation::Update => {
+                let message = if payload.operation == Operation::Add {
+                    Some(self.render_message(query_result, payload, result_key, work_id))
+                } else {
+                    self.render_template_only(query_result, payload, result_key, work_id)
+                };
+                match message {
+                    Some(message) => {
+                        if !self
+                            .deliver_to_target(&target.chat, work_id, message)
+                            .await?
+                        {
+                            return Ok(());
+                        }
+                    }
+                    None => debug!(
+                        "[{}] No `updated` template for query '{}'; nothing sent to '{}'",
+                        self.reaction_id, query_result.query_id, target.chat
+                    ),
+                }
+                self.save(
+                    state_key,
+                    Some(Activation::Target {
+                        chat: target.chat,
+                        session: target.session,
+                        sequence,
+                        diff_index,
+                    }),
+                )
+                .await
+            }
+            Operation::Delete => {
+                let on_delete = self.config.effective_on_delete();
+                if on_delete != OnDelete::None {
+                    let owner = correlation_prefix(work_id);
+                    self.host
+                        .clear_reaction_work(&target.chat, owner, Some(work_id))
+                        .await?;
+                }
+                if on_delete != OnDelete::Dispose {
+                    if let Some(message) =
+                        self.render_template_only(query_result, payload, result_key, work_id)
+                    {
+                        self.deliver_to_target(&target.chat, work_id, message)
+                            .await?;
+                    }
+                }
+                match (on_delete, &target.session) {
+                    (OnDelete::Archive, Some(session)) => {
+                        self.host.archive_session(session).await?
+                    }
+                    (OnDelete::Dispose, Some(session)) => {
+                        self.host.dispose_session(session).await?
+                    }
+                    (OnDelete::Archive | OnDelete::Dispose, None) => warn!(
+                        "[{}] `onDelete: {on_delete:?}` needs a session URI in `{field}`; chat '{}' left as is",
+                        self.reaction_id, target.chat
+                    ),
+                    (OnDelete::None | OnDelete::Cancel, _) => {}
+                }
+                self.save(state_key, None).await
+            }
+        }
+    }
+
+    /// Deliver `message` to a target chat once per work id. Returns `false`
+    /// (after logging) when the chat no longer exists.
+    async fn deliver_to_target(
+        &mut self,
+        chat: &str,
+        work_id: &str,
+        message: OutboundMessage,
+    ) -> anyhow::Result<bool> {
+        if self.confirmed.contains(work_id) {
+            return Ok(true);
+        }
+        let kind = pending_kind(self.config.effective_follow_up_kind());
+        let outcome = self.host.deliver(chat, work_id, kind, message).await?;
+        if outcome == FollowUpOutcome::ChatGone {
+            warn!(
+                "[{}] Target chat '{chat}' was not found; skipping '{work_id}'",
+                self.reaction_id
+            );
+            return Ok(false);
+        }
+        if outcome != FollowUpOutcome::Sent {
+            debug!(
+                "[{}] Message '{work_id}' on '{chat}': {outcome:?}",
+                self.reaction_id
+            );
+        }
+        self.confirmed.insert(work_id.to_string());
+        Ok(true)
     }
 
     fn template_spec(&self, query_id: &str, operation: Operation) -> Option<&TemplateSpec> {
@@ -550,6 +710,54 @@ impl Processor {
     }
 }
 
+/// Identifiers derived for one diff.
+#[derive(Clone, Copy)]
+struct DiffIds<'a> {
+    result_key: &'a ResultKey,
+    work_id: &'a str,
+    state_key: &'a str,
+    diff_index: u32,
+}
+
+fn pending_kind(kind: FollowUpKind) -> PendingMessageKind {
+    match kind {
+        FollowUpKind::Queued => PendingMessageKind::Queued,
+        FollowUpKind::Steering => PendingMessageKind::Steering,
+    }
+}
+
+/// The row a diff describes: `before` for `DELETE`, `after` otherwise.
+fn diff_row(payload: &DiffPayload) -> Option<&Value> {
+    match payload.operation {
+        Operation::Delete => payload.before.as_ref(),
+        Operation::Add | Operation::Update => payload.after.as_ref(),
+    }
+}
+
+/// Resolve a dotted field path within `row`.
+fn lookup_path<'a>(row: &'a Value, field: &str) -> Option<&'a Value> {
+    field
+        .split('.')
+        .try_fold(row, |value, segment| value.get(segment))
+}
+
+/// The chat or session URI named by `field` in the diff's row.
+pub(crate) fn target_uri(payload: &DiffPayload, field: &str) -> anyhow::Result<String> {
+    let row =
+        diff_row(payload).ok_or_else(|| anyhow::anyhow!("diff has no row to read `{field}`"))?;
+    let uri = match lookup_path(row, field) {
+        Some(Value::String(uri)) => uri.trim(),
+        Some(Value::Null) | None => anyhow::bail!("missing target chat field '{field}'"),
+        Some(other) => anyhow::bail!("target chat field '{field}' is not a string: {other}"),
+    };
+    if !uri.starts_with(CHAT_SCHEME) && !uri.starts_with(SESSION_SCHEME) {
+        anyhow::bail!(
+            "target chat field '{field}' must hold an `{CHAT_SCHEME}` or `{SESSION_SCHEME}` URI, got '{uri}'"
+        );
+    }
+    Ok(uri.to_string())
+}
+
 /// Prefix shared by every work id of one correlation (`drasi-<hash>-`).
 pub(crate) fn correlation_prefix(work_id: &str) -> &str {
     match work_id.match_indices('-').nth(1) {
@@ -593,19 +801,12 @@ pub(crate) fn extract_result_key(
     payload: &DiffPayload,
     fields: &[String],
 ) -> anyhow::Result<ResultKey> {
-    let source = match payload.operation {
-        Operation::Delete => payload.before.as_ref(),
-        Operation::Add | Operation::Update => payload.after.as_ref(),
-    }
-    .ok_or_else(|| anyhow::anyhow!("diff has no row to read result key fields from"))?;
+    let source = diff_row(payload)
+        .ok_or_else(|| anyhow::anyhow!("diff has no row to read result key fields from"))?;
 
     let lookup = |field: &str| -> anyhow::Result<String> {
-        let mut value = source;
-        for segment in field.split('.') {
-            value = value
-                .get(segment)
-                .ok_or_else(|| anyhow::anyhow!("missing result key field '{field}'"))?;
-        }
+        let value = lookup_path(source, field)
+            .ok_or_else(|| anyhow::anyhow!("missing result key field '{field}'"))?;
         Ok(match value {
             Value::String(s) => s.clone(),
             other => other.to_string(),
