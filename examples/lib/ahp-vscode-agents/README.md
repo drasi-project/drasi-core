@@ -7,6 +7,10 @@ which speaks the [Agent Host Protocol (AHP)](https://github.com/microsoft/agent-
 Postgres tasks ──▶ ready-tasks (Cypher) ──▶ AHP reaction ──▶ Copilot sessions on the VS Code agent host
                                                                        │
 console ◀── agent-sessions / waiting-on-me / big-changes / unread-results (Cypher) ◀── AHP source
+                                                                       │
+Postgres tool_policies + task budgets ──▶ stalled-agents / tool-violations / over-budget
+                                              ├──▶ AHP reaction steers the offending agent in its own chat
+                                              └──▶ dashboard (http://localhost:3000) + console
 ```
 
 - You write tasks into a `tasks` table. Every **ready** task gets its own
@@ -14,6 +18,10 @@ console ◀── agent-sessions / waiting-on-me / big-changes / unread-results 
   follow-up.
 - Drasi also watches the same host: you see each agent start, finish, ask you
   something, or change a lot of files.
+- **Governance:** Drasi spots agents and sub-agents that have gone silent
+  mid-turn, calls to tools your `tool_policies` table blocks, and tasks that
+  go over their tool-call or token budget. It messages the agent about it
+  and shows everything on a live dashboard.
 - The sessions live in VS Code's own agent host, so they show up in the
   **Agents window** under **This Computer**, where you can watch and steer them.
 
@@ -123,12 +131,51 @@ Run the SQL while the demo is running: tasks that are already ready when it
 starts are not dispatched again. To start over, restart `./demo.sh` (or run
 `docker compose down` followed by `docker compose up -d --wait`).
 
+**5. Govern the agents.** Open the dashboard at <http://localhost:3000>
+(**Agent governance**), then block a tool and give tasks budgets:
+
+```sql
+INSERT INTO tool_policies (tool_name, reason)
+  VALUES ('powershell', 'shell commands are not allowed in this repo');
+
+INSERT INTO tasks (title, instructions, status, tool_call_budget) VALUES
+  ('Write notes', 'Create five files note1.txt to note5.txt, each with one short line, creating them one at a time.', 'ready', 3);
+INSERT INTO tasks (title, instructions, status, token_budget) VALUES
+  ('Explain Drasi', 'Write explain.md with a three-paragraph explanation of continuous queries.', 'ready', 20000);
+INSERT INTO tasks (title, instructions, status) VALUES
+  ('Wait for the build', 'Run the shell command `Start-Sleep -Seconds 240` and wait for it to finish, then reply "done". Do nothing else.', 'ready');
+```
+
+With `AHP_STALL_SECONDS=30` (default 60), the console shows:
+
+```
+[console]     [budget] Write notes is over budget: 7 tool calls (budget 3), 30439 tokens; steering it
+[console]     [budget] Explain Drasi is over budget: 4 tool calls, 30348 tokens (budget 20000); steering it
+[console]     [stall] Wait for the build silent since 2026-12-10T03:37:31.130Z; steering it
+[console]     [policy] Write notes used powershell (shell commands are not allowed in this repo); steering it
+[console]     [stall] Wait for the build is moving again
+```
+
+Each "steering it" sends the agent a message in its own chat, visible in the
+Agents window: a nudge for a stall ("If a command is hanging, stop it, then
+tell me your status"), the policy and its reason for a blocked tool, and
+"wrap up now" for a blown budget. You can add or remove policies and change
+budgets while agents run; the queries update immediately. Ask an agent to
+"use a sub-agent to …" to see sub-agents counted on the dashboard and caught
+by the stall check too.
+
+The dashboard shows each agent's state, tool calls, sub-agents and tokens,
+tool calls per agent, stalled agents, policy violations, tasks over budget
+and every tool call.
+
 ## Options
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `AHP_PROVIDER` | `copilotcli` | Agent: `copilotcli`, `claude`, or `codex` |
 | `AHP_APPROVALS` | `autoApprove` | `default` makes agents ask before editing files |
+| `AHP_STALL_SECONDS` | `60` | How long an agent may stay silent mid-turn before it counts as stalled |
+| `DASHBOARD_PORT` | `3000` | Port of the governance dashboard |
 | `PGPORT` | `5432` | Host port for Postgres (used by both `compose.yaml` and the demo) |
 | `AHP_URL` | VS Code's own host | Use another AHP endpoint, e.g. the `Local:` URL from `code agent host` |
 | `AHP_SOCKET` | — | With `AHP_URL`: connect over this local socket / named pipe |
@@ -153,7 +200,7 @@ let tasks = PostgresReplicationSource::builder("tasks")
     .with_database("tasks")
     .with_user("drasi")
     .with_password("local-demo-only")
-    .with_tables(vec!["tasks".into()])
+    .with_tables(vec!["tasks".into(), "tool_policies".into()])
     .with_slot_name("drasi_tasks")
     .with_publication_name("drasi_tasks")              // created by init.sql
     .with_ssl_mode(SslMode::Disable)
@@ -234,6 +281,75 @@ Sessions the reaction creates have ids starting with `drasi-`; the `createdAt`
 filter skips the ones left over from earlier runs. Drop `mine` to watch every
 agent on the host.
 
+## Governing agents: stalls, tool policy and budgets
+
+The AHP source projects each chat's turns and tool calls, including those of
+sub-agents (chats a tool call spawned), with token usage and a throttled
+`lastActivityAt`. The Postgres tables join in through synthetic relations.
+
+```rust
+// Agents and sub-agents silent for `stall` seconds in the middle of a turn.
+let stalled_agents = Query::cypher("stalled-agents")
+    .query(format!(
+        "MATCH (s:Session)-[:HAS_CHAT]->(c:Chat)
+         WHERE {mine} AND c.activeTurnId IS NOT NULL
+           AND drasi.trueLater(
+             datetime.realtime() >= datetime(c.lastActivityAt) + duration({{seconds: {stall}}}),
+             datetime(c.lastActivityAt) + duration({{seconds: {stall}}}))
+         RETURN c.uri + '#' + c.activeTurnId AS key, c.uri AS chat, s.title AS session,
+                c.isSubAgent AS subAgent, c.lastActivityAt AS lastActivityAt"
+    ))
+    .from_source("vscode")
+    .build();
+
+// Calls to a tool listed in `tool_policies`.
+let tool_violations = Query::cypher("tool-violations")
+    .query(format!(
+        "MATCH (s:Session)-[:HAS_CHAT]->(c:Chat)-[:HAS_TURN]->(:Turn)
+               -[:CALLED_TOOL]->(t:ToolCall)-[:BLOCKED_BY]->(p:tool_policies)
+         WHERE {mine}
+         RETURN t.id AS key, c.uri AS chat, s.title AS session,
+                t.toolName AS tool, p.reason AS reason"
+    ))
+    .from_source("vscode")
+    .from_source("tasks")
+    .with_joins(vec![join("BLOCKED_BY", ("ToolCall", "toolName"), ("tool_policies", "tool_name"))])
+    .build();
+
+// Tasks whose agent used more tool calls or tokens than the task allows.
+let over_budget = Query::cypher("over-budget")
+    .query(format!(
+        "MATCH (task:tasks)-[:WORKED_ON_BY]->(s:Session)
+         WHERE {mine}
+           AND ((task.tool_call_budget IS NOT NULL AND s.toolCallCount > task.tool_call_budget)
+             OR (task.token_budget IS NOT NULL
+                 AND coalesce(s.inputTokens, 0) + coalesce(s.outputTokens, 0) > task.token_budget))
+         RETURN task.id AS key, task.title AS task, s.uri AS chat, s.toolCallCount AS toolCalls, …"
+    ))
+    .from_source("tasks")
+    .from_source("vscode")
+    .with_joins(vec![join("WORKED_ON_BY", ("tasks", "title"), ("Session", "title"))])
+    .build();
+
+// Steer the offending agent in its own chat: a turn if it's idle, a
+// steering message if it's busy. One message per key, never a new session.
+let steer = AhpReaction::builder("steer-agents")
+    .with_queries(vec!["stalled-agents".into(), "tool-violations".into(), "over-budget".into()])
+    .with_endpoint(&url)
+    .with_socket_path(&socket)
+    .with_result_key_fields(["key"])
+    .with_target_chat_field("chat")                    // a chat or session URI
+    .with_route("tool-violations", added_only(
+        "Policy: the `{{after.tool}}` tool is not allowed ({{after.reason}}). …"))
+    // …a route per query
+    .build()?;
+```
+
+`added_only` sends a message when a row first appears, not on every update.
+The dashboard is the `drasi-reaction-dashboard` reaction over these queries
+plus `agent-overview` (per-agent totals) and `tool-calls` (one row per call);
+see `governance_dashboard()` in `main.rs` for the widgets.
+
 ## Notes
 
 - The VS Code agent host creates a session when its first message arrives; the
@@ -244,6 +360,18 @@ agent on the host.
   sync can take a while if you have many sessions.
 - Sessions stay in VS Code after the demo stops; archive or delete them from
   the Agents window.
+- Drasi sees a blocked tool call once the agent has made it: AHP lets the host,
+  not another client, decide whether a tool runs. The policy message asks the
+  agent to undo it; with `AHP_APPROVALS=default` you can also refuse calls in
+  the Agents window.
+- `over-budget` links a task to its session by title (the dispatcher titles
+  sessions after their tasks). VS Code doesn't keep the `_meta.drasi` the
+  reaction attaches to a session's first message when it creates a worktree
+  session, so the turn's `resultKey` isn't available for that link.
+- VS Code reports token usage per turn; `inputTokens` is the latest model
+  call's input, so session totals understate cached-context reuse.
+- The dashboard reaction keeps one aggregate value per query, so the dashboard
+  uses plain rows and lets its widgets count and sum.
 
 See the [AHP source](../../../components/sources/ahp/README.md) and
 [AHP reaction](../../../components/reactions/ahp/README.md) READMEs for every option.

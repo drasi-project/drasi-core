@@ -17,8 +17,12 @@
 //! on the host → AHP source watches those sessions → Cypher queries → console.
 
 use anyhow::{Context, Result};
+use drasi_lib::config::{QueryJoinConfig, QueryJoinKeyConfig};
 use drasi_lib::{DrasiLib, Query};
 use drasi_reaction_ahp::{AhpReaction, OnDelete};
+use drasi_reaction_dashboard::{
+    DashboardConfig, DashboardReaction, DashboardWidget, GridOptions, WidgetGrid,
+};
 use drasi_reaction_log::{LogReaction, QueryConfig, TemplateSpec};
 use drasi_source_ahp::AhpSource;
 use drasi_source_postgres::{PostgresReplicationSource, SslMode};
@@ -55,14 +59,14 @@ async fn main() -> Result<()> {
         .map_err(|_| anyhow::anyhow!("scratch folder is not an absolute path"))?
         .to_string();
 
-    // 2. The `tasks` table in Postgres (see compose.yaml and init.sql).
+    // 2. The `tasks` and `tool_policies` tables in Postgres (see init.sql).
     let tasks = PostgresReplicationSource::builder("tasks")
         .with_host("localhost")
         .with_port(std::env::var("PGPORT").map_or(Ok(5432), |p| p.parse())?)
         .with_database("tasks")
         .with_user("drasi")
         .with_password("local-demo-only")
-        .with_tables(vec!["tasks".into()])
+        .with_tables(vec!["tasks".into(), "tool_policies".into()])
         .with_slot_name("drasi_tasks")
         .with_publication_name("drasi_tasks")
         .with_ssl_mode(SslMode::Disable)
@@ -141,13 +145,143 @@ async fn main() -> Result<()> {
         .from_source("vscode")
         .build();
 
-    // 5. Print what the agents are doing.
+    // 5. Governance: stalls, tool policy and budgets.
+    // Agents (and sub-agents) silent for `stall` seconds in the middle of a turn.
+    let stall: u64 = std::env::var("AHP_STALL_SECONDS").map_or(Ok(60), |s| s.parse())?;
+    let stalled_agents = Query::cypher("stalled-agents")
+        .query(format!(
+            "MATCH (s:Session)-[:HAS_CHAT]->(c:Chat)
+             WHERE {mine} AND c.activeTurnId IS NOT NULL
+               AND drasi.trueLater(
+                 datetime.realtime() >= datetime(c.lastActivityAt) + duration({{seconds: {stall}}}),
+                 datetime(c.lastActivityAt) + duration({{seconds: {stall}}}))
+             RETURN c.uri + '#' + c.activeTurnId AS key, c.uri AS chat, s.title AS session,
+                    c.isSubAgent AS subAgent, c.lastActivityAt AS lastActivityAt"
+        ))
+        .from_source("vscode")
+        .build();
+    // Tool calls of a tool listed in the `tool_policies` table.
+    let tool_violations = Query::cypher("tool-violations")
+        .query(format!(
+            "MATCH (s:Session)-[:HAS_CHAT]->(c:Chat)-[:HAS_TURN]->(:Turn)
+                   -[:CALLED_TOOL]->(t:ToolCall)-[:BLOCKED_BY]->(p:tool_policies)
+             WHERE {mine}
+             RETURN t.id AS key, c.uri AS chat, s.title AS session,
+                    t.toolName AS tool, p.reason AS reason"
+        ))
+        .from_source("vscode")
+        .from_source("tasks")
+        .with_joins(vec![join(
+            "BLOCKED_BY",
+            ("ToolCall", "toolName"),
+            ("tool_policies", "tool_name"),
+        )])
+        .build();
+    // Sessions that used more tool calls or tokens than their task allows.
+    // The dispatcher titles each session after its task.
+    let over_budget = Query::cypher("over-budget")
+        .query(format!(
+            "MATCH (task:tasks)-[:WORKED_ON_BY]->(s:Session)
+             WHERE {mine}
+               AND ((task.tool_call_budget IS NOT NULL AND s.toolCallCount > task.tool_call_budget)
+                 OR (task.token_budget IS NOT NULL
+                     AND coalesce(s.inputTokens, 0) + coalesce(s.outputTokens, 0) > task.token_budget))
+             RETURN task.id AS key, task.title AS task, s.uri AS chat,
+                    s.toolCallCount AS toolCalls, task.tool_call_budget AS toolCallBudget,
+                    coalesce(s.inputTokens, 0) + coalesce(s.outputTokens, 0) AS tokens,
+                    task.token_budget AS tokenBudget"
+        ))
+        .from_source("tasks")
+        .from_source("vscode")
+        .with_joins(vec![join("WORKED_ON_BY", ("tasks", "title"), ("Session", "title"))])
+        .build();
+    // Dashboard data: per-agent totals, and every tool call.
+    let agent_overview = Query::cypher("agent-overview")
+        .query(format!(
+            "MATCH (s:Session) WHERE {mine}
+             RETURN s.id AS id, s.title AS session, s.state AS state,
+                    s.toolCallCount AS toolCalls, s.subAgentCount AS subAgents,
+                    s.inputTokens AS inputTokens, s.outputTokens AS outputTokens"
+        ))
+        .from_source("vscode")
+        .build();
+    let tool_calls = Query::cypher("tool-calls")
+        .query(format!(
+            "MATCH (s:Session)-[:HAS_CHAT]->(c:Chat)-[:HAS_TURN]->(:Turn)-[:CALLED_TOOL]->(t:ToolCall)
+             WHERE {mine}
+             RETURN t.id AS id, s.title AS session, c.isSubAgent AS subAgent,
+                    t.toolName AS tool, t.status AS status, t.success AS success"
+        ))
+        .from_source("vscode")
+        .build();
+    // 6. Steer offending agents in their own chat (no new sessions).
+    let mut steer = AhpReaction::builder("steer-agents")
+        .with_queries(vec![
+            "stalled-agents".into(),
+            "tool-violations".into(),
+            "over-budget".into(),
+        ])
+        .with_endpoint(&url)
+        // One message per stalled turn, tool call or task; delivered to the agent's own chat.
+        .with_result_key_fields(["key"])
+        .with_target_chat_field("chat")
+        .with_route(
+            "stalled-agents",
+            added_only(&format!(
+                "You have been silent for over {stall} seconds. If a command is hanging, \
+                 stop it, then tell me your status and next step."
+            )),
+        )
+        .with_route(
+            "tool-violations",
+            added_only(
+                "Policy: the `{{after.tool}}` tool is not allowed ({{after.reason}}). \
+                 Don't use it again; undo what it did if needed and continue another way.",
+            ),
+        )
+        .with_route(
+            "over-budget",
+            added_only(
+                "Budget check: you have used {{after.toolCalls}} tool calls\
+                 {{#if after.toolCallBudget}} of the {{after.toolCallBudget}} allowed{{/if}} \
+                 and {{after.tokens}} tokens\
+                 {{#if after.tokenBudget}} of the {{after.tokenBudget}} allowed{{/if}}. \
+                 Wrap up now: summarise what you did and stop.",
+            ),
+        );
+    if let Some(socket) = &socket {
+        steer = steer.with_socket_path(socket);
+    }
+
+    // 7. A live dashboard at http://localhost:3000.
+    let port: u16 = std::env::var("DASHBOARD_PORT").map_or(Ok(3000), |p| p.parse())?;
+    let dashboard = DashboardReaction::builder("dashboard")
+        .with_queries(
+            [
+                "agent-overview",
+                "tool-calls",
+                "stalled-agents",
+                "tool-violations",
+                "over-budget",
+            ]
+            .map(String::from)
+            .to_vec(),
+        )
+        .with_host("127.0.0.1")
+        .with_port(port)
+        .with_dashboard(governance_dashboard())
+        .build()?;
+
+    // 8. Print what the agents are doing.
     let console = LogReaction::builder("console")
         .with_queries(vec![
             "agent-sessions".into(),
             "waiting-on-me".into(),
             "big-changes".into(),
             "unread-results".into(),
+            "stalled-agents".into(),
+            "tool-violations".into(),
+            "over-budget".into(),
         ])
         .with_route(
             "agent-sessions",
@@ -181,6 +315,30 @@ async fn main() -> Result<()> {
                 "  [inbox] {{before.title}}: read (or working again)",
             ),
         )
+        .with_route(
+            "stalled-agents",
+            templates(
+                "  [stall] {{after.session}}{{#if after.subAgent}} (sub-agent){{/if}} silent since {{after.lastActivityAt}}; steering it",
+                "  [stall] {{after.session}} still silent since {{after.lastActivityAt}}",
+                "  [stall] {{before.session}} is moving again",
+            ),
+        )
+        .with_route(
+            "tool-violations",
+            templates(
+                "  [policy] {{after.session}} used {{after.tool}} ({{after.reason}}); steering it",
+                "  [policy] {{after.session}} used {{after.tool}}",
+                "  [policy] {{before.tool}} call no longer in view",
+            ),
+        )
+        .with_route(
+            "over-budget",
+            templates(
+                "  [budget] {{after.task}} is over budget: {{after.toolCalls}} tool calls{{#if after.toolCallBudget}} (budget {{after.toolCallBudget}}){{/if}}, {{after.tokens}} tokens{{#if after.tokenBudget}} (budget {{after.tokenBudget}}){{/if}}; steering it",
+                "  [budget] {{after.task}}: {{after.toolCalls}} tool calls{{#if after.toolCallBudget}} (budget {{after.toolCallBudget}}){{/if}}, {{after.tokens}} tokens{{#if after.tokenBudget}} (budget {{after.tokenBudget}}){{/if}}",
+                "  [budget] {{before.task}} is within budget again",
+            ),
+        )
         .build()?;
 
     let drasi = DrasiLib::builder()
@@ -192,7 +350,14 @@ async fn main() -> Result<()> {
         .with_query(waiting_on_me)
         .with_query(big_changes)
         .with_query(unread)
+        .with_query(stalled_agents)
+        .with_query(tool_violations)
+        .with_query(over_budget)
+        .with_query(agent_overview)
+        .with_query(tool_calls)
         .with_reaction(dispatcher.build()?)
+        .with_reaction(steer.build()?)
+        .with_reaction(dashboard)
         .with_reaction(console)
         .build()
         .await?;
@@ -201,6 +366,7 @@ async fn main() -> Result<()> {
         "Agents work in git worktrees under {}.worktrees",
         scratch.display()
     );
+    println!("Dashboard: http://localhost:{port}");
     println!("\nOpen psql in another terminal and follow the README:");
     println!("  docker compose exec postgres psql -U drasi -d tasks");
     println!("\nPress Ctrl+C to stop");
@@ -235,6 +401,154 @@ fn init_git_repo(dir: &std::path::Path) {
     if !ok {
         println!("git is not available; file-change counts will stay at zero");
     }
+}
+
+/// A message sent only when a row first appears (not on every update).
+fn added_only(message: &str) -> QueryConfig {
+    QueryConfig {
+        added: Some(TemplateSpec::new(message)),
+        updated: None,
+        deleted: None,
+    }
+}
+
+/// A synthetic relation `id` between two labels whose properties are equal,
+/// e.g. Postgres rows and AHP nodes.
+fn join(id: &str, (l1, p1): (&str, &str), (l2, p2): (&str, &str)) -> QueryJoinConfig {
+    let key = |label: &str, property: &str| QueryJoinKeyConfig {
+        label: label.into(),
+        property: property.into(),
+    };
+    QueryJoinConfig {
+        id: id.into(),
+        keys: vec![key(l1, p1), key(l2, p2)],
+    }
+}
+
+fn widget(
+    id: &str,
+    kind: &str,
+    title: &str,
+    (x, y, w, h): (u32, u32, u32, u32),
+    config: serde_json::Value,
+) -> DashboardWidget {
+    DashboardWidget {
+        id: id.into(),
+        widget_type: kind.into(),
+        title: title.into(),
+        grid: WidgetGrid { x, y, w, h },
+        config,
+    }
+}
+
+/// Agents, tool usage, stalls, policy violations and budgets on one page.
+fn governance_dashboard() -> DashboardConfig {
+    use serde_json::json;
+    DashboardConfig::with_id(
+        "agent-governance",
+        "Agent governance".to_string(),
+        GridOptions::default(),
+        vec![
+            widget(
+                "agents",
+                "table",
+                "Agents",
+                (0, 0, 8, 4),
+                json!({
+                    "queryId": "agent-overview",
+                    "columns": ["session", "state", "toolCalls", "subAgents", "inputTokens", "outputTokens"]
+                }),
+            ),
+            widget(
+                "tool-calls",
+                "kpi",
+                "Tool calls",
+                (8, 0, 2, 2),
+                json!({
+                    "queryId": "agent-overview", "valueField": "toolCalls",
+                    "aggregation": "sum", "label": "Tool calls"
+                }),
+            ),
+            widget(
+                "sub-agents",
+                "kpi",
+                "Sub-agents",
+                (10, 0, 2, 2),
+                json!({
+                    "queryId": "agent-overview", "valueField": "subAgents",
+                    "aggregation": "sum", "label": "Sub-agents"
+                }),
+            ),
+            widget(
+                "stalls",
+                "kpi",
+                "Stalled",
+                (8, 2, 2, 2),
+                json!({
+                    "queryId": "stalled-agents", "valueField": "chat",
+                    "aggregation": "count", "label": "Stalled"
+                }),
+            ),
+            widget(
+                "violations",
+                "kpi",
+                "Violations",
+                (10, 2, 2, 2),
+                json!({
+                    "queryId": "tool-violations", "valueField": "key",
+                    "aggregation": "count", "label": "Violations"
+                }),
+            ),
+            widget(
+                "per-agent",
+                "bar_chart",
+                "Tool calls per agent",
+                (0, 4, 6, 4),
+                json!({
+                    "queryId": "agent-overview", "categoryField": "session", "valueFields": ["toolCalls"]
+                }),
+            ),
+            widget(
+                "stalled",
+                "table",
+                "Stalled agents",
+                (6, 4, 6, 4),
+                json!({
+                    "queryId": "stalled-agents",
+                    "columns": ["session", "subAgent", "lastActivityAt"]
+                }),
+            ),
+            widget(
+                "policy",
+                "table",
+                "Tool policy violations",
+                (0, 8, 6, 4),
+                json!({
+                    "queryId": "tool-violations", "columns": ["session", "tool", "reason"]
+                }),
+            ),
+            widget(
+                "budget",
+                "table",
+                "Over budget",
+                (6, 8, 6, 4),
+                json!({
+                    "queryId": "over-budget",
+                    "columns": ["task", "toolCalls", "toolCallBudget", "tokens", "tokenBudget"]
+                }),
+            ),
+            widget(
+                "calls",
+                "table",
+                "Tool calls",
+                (0, 12, 12, 5),
+                json!({
+                    "queryId": "tool-calls",
+                    "columns": ["session", "subAgent", "tool", "status", "success"]
+                }),
+            ),
+        ],
+    )
 }
 
 fn templates(added: &str, updated: &str, deleted: &str) -> QueryConfig {

@@ -28,6 +28,7 @@ drasi-source-postgres = { path = "../../../components/sources/postgres" }
 drasi-source-ahp = { path = "../../../components/sources/ahp" }
 drasi-reaction-ahp = { path = "../../../components/reactions/ahp" }
 drasi-reaction-log = { path = "../../../components/reactions/log" }
+drasi-reaction-dashboard = { path = "../../../components/reactions/dashboard" }
 
 tokio = { version = "1.6", features = ["full"] }
 anyhow = "1.0"
