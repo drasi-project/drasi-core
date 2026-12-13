@@ -231,11 +231,9 @@ async fn destructive_declaration_removal_retains_acquisitions_and_constructed_ow
                     .reconcile(preview, TopologyBindings::default())
                     .await
                     .unwrap();
-                assert!(!report.committed);
-                assert!(report.failures.iter().any(|failure| failure
-                    .cause
-                    .to_string()
-                    .contains("disposed component cannot erase owned state")));
+                // The object was disposed when its initialization failed, so
+                // the removal erases only what the graph keeps for it.
+                assert!(report.committed, "{:?}", report.failures);
                 assert_eq!(owner.deletes.load(Ordering::SeqCst), 0);
                 assert_eq!(owner.disposals.load(Ordering::SeqCst), 1);
                 assert!(owner.acquired.load(Ordering::SeqCst));
@@ -246,16 +244,17 @@ async fn destructive_declaration_removal_retains_acquisitions_and_constructed_ow
                 let mut preview = control
                     .preview(
                         control.desired_snapshot().revision,
-                        vec![
-                            DesiredMutation::RemoveComponents {
+                        (mode != 2)
+                            .then(|| DesiredMutation::RemoveComponents {
                                 selection: GraphSelection::Exact(vec![id.clone()]),
                                 policy: RemovalPolicy::Reject,
-                            },
-                            DesiredMutation::RemoveResource {
+                            })
+                            .into_iter()
+                            .chain([DesiredMutation::RemoveResource {
                                 resource: resource.clone(),
                                 policy: RemovalPolicy::Reject,
-                            },
-                        ],
+                            }])
+                            .collect(),
                     )
                     .await
                     .unwrap();
@@ -1010,8 +1009,7 @@ impl crate::graph::Component for StartupBindingSource {
 
     crate::passive_component_lifecycle!(start, stop);
 
-    async fn dispose(&mut self, context: &crate::graph::DisposeContext) -> anyhow::Result<()> {
-        context.refuse_erase()?;
+    async fn dispose(&mut self, _: &crate::graph::DisposeContext) -> anyhow::Result<()> {
         self.control
             .disposals
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);

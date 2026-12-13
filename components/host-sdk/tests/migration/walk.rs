@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use drasi_contracts::configuration_change::{DataTarget, Directive};
+use drasi_contracts::configuration_change::Directive;
 
 use crate::findings::finding;
 use crate::lab::Configuration;
@@ -79,7 +79,6 @@ async fn migrate(
     kind: usize,
     counter: usize,
 ) -> anyhow::Result<()> {
-    let store = run.spec().store;
     let sources = names(&run.spec().sources);
     let totals = names(&run.spec().totals);
     let filters = names(&run.spec().filters);
@@ -191,21 +190,16 @@ async fn migrate(
             let name = format!("r{counter}");
             run.model.spec = run.model.spec.clone().recorder(&name, &producer);
             run.merge(&[name.as_str()]).await?;
-            run.model.start_recorder(&name);
-            run.restart_mark(&name)?;
+            run.model.attach_recorder(&name);
+            if !run.model.journaled(&producer) {
+                run.restart_mark(&name)?;
+            }
             Ok(())
         }
         11 => {
             let recorder = walk.pick(&recorders).to_owned();
             run.model.spec.remove(&recorder);
-            let directives = if store == Store::Durable {
-                vec![Directive::KeepData(vec![DataTarget::Component(
-                    recorder.clone(),
-                )])]
-            } else {
-                Vec::new()
-            };
-            run.apply(directives).await?;
+            run.apply(Vec::new()).await?;
             run.model.remove(&recorder);
             run.forget_mark(&recorder);
             Ok(())

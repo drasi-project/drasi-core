@@ -379,7 +379,9 @@ query calls, the start-time resolution of references), is committed by one
 driver step that computes its configuration change
 (`management::configuration_change`): the operations from the current stored
 state to the proposed one, the plan of each accepted component update, and the
-request's one-time directives (a removal that erases data carries `eraseData`).
+request's one-time directives. Each component the change deletes is erased
+after the commit, like a directive: the erasure stays pending in the journal
+until the reconciliation that removes it records its completion.
 The store writes the change as an immutable journal entry in the same
 transaction as the new state and the receipt, so each revision has exactly one
 entry. Folding `apply_change` over the journal from an empty configuration

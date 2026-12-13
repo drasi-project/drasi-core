@@ -265,29 +265,22 @@ async fn assert_pending<T>(future: &mut std::pin::Pin<Box<impl Future<Output = T
     .await
 }
 
-async fn capability_is_optional_and_must_match_the_constructed_component_case() -> anyhow::Result<()>
-{
-    let (mut unsupported, _) = fixture(false, false, false, false).await?;
-    assert!(unsupported
+async fn erase_reaches_every_plugin_and_is_a_no_op_for_one_that_owns_nothing_case(
+) -> anyhow::Result<()> {
+    let (mut owns_nothing, state) = fixture(false, false, false, false).await?;
+    owns_nothing
         .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
-        .await
-        .is_err());
-    unsupported
-        .start(&drasi_lib::test_support::lifecycle_contexts::start())
         .await?;
-    unsupported
-        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
-        .await?;
-
-    // ABI 4 declares erasure only in factory metadata, so an undeclared
-    // capability is refused before the plugin runs even when the component
-    // could erase.
-    let (mut undeclared, state) = fixture(false, true, false, false).await?;
-    assert!(undeclared
-        .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
-        .await
-        .is_err());
     assert_eq!(state.deprovisions.load(Ordering::SeqCst), 0);
+    assert_eq!(state.disposals.load(Ordering::SeqCst), 1);
+
+    // The capability only describes the plugin: an undeclared one that
+    // erases what it owns is asked to.
+    let (mut undeclared, state) = fixture(false, true, false, false).await?;
+    undeclared
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
+        .await?;
+    assert_eq!(state.deprovisions.load(Ordering::SeqCst), 1);
     Ok(())
 }
 
@@ -565,9 +558,9 @@ runtime_variants!(
     cancelled_disposal_multi_thread
 );
 runtime_variants!(
-    capability_is_optional_and_must_match_the_constructed_component_case,
-    capability_current_thread,
-    capability_multi_thread
+    erase_reaches_every_plugin_and_is_a_no_op_for_one_that_owns_nothing_case,
+    no_op_erase_current_thread,
+    no_op_erase_multi_thread
 );
 runtime_variants!(
     deletion_requires_a_successful_stop_and_permanently_fences_restart_case,

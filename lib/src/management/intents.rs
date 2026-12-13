@@ -27,7 +27,8 @@
 //!   of `defaults` reaches the graph through the records it changes.
 //! - The directives run after the commit, in the order of
 //!   [`super::journal::accepted_directives`]: `replace` replaces and
-//!   `restart` restarts. `eraseData` makes the removal erase.
+//!   `restart` restarts. A deleted component is removed with everything it
+//!   holds erased.
 
 use super::journal::accepted_directives;
 use super::DirectiveAction;
@@ -86,7 +87,7 @@ pub fn expected_mutations(change: &ConfigurationChange) -> Vec<MutationIntent> {
 pub fn commit_mutations(change: &ConfigurationChange) -> Vec<MutationIntent> {
     let erased: Vec<ComponentId> = accepted_directives(change)
         .into_iter()
-        .filter(|directive| directive.action == DirectiveAction::EraseData)
+        .filter(|directive| directive.action == DirectiveAction::Erase)
         .map(|directive| directive.component_id)
         .collect();
     let mut intents = Vec::new();
@@ -160,7 +161,7 @@ pub fn directive_mutations(change: &ConfigurationChange) -> Vec<MutationIntent> 
                 Some(MutationIntent::ReplaceComponent(directive.component_id))
             }
             DirectiveAction::Restart => Some(MutationIntent::Restart(directive.component_id)),
-            DirectiveAction::EraseData => None,
+            DirectiveAction::Erase => None,
         })
         .collect()
 }

@@ -51,7 +51,7 @@ listed under [Closed entries](#closed-entries).
 | Known silent data loss (High) | [Re-read after a restart](#cw-121), [relay stopped before its first change](#cw-122), [subscriber replacement window](#cw-123), [remaining intermittent tests](#cw-124) |
 | Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [graph definitions](#cw-125), [temporary state-transfer files](#cw-136), [plugin reactions reading a query replay](#cw-137), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying sinks at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
 | Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through transformers](#cw-110) |
-| Plugins: shared work | [Pause and stop](#cw-96), [erasing disposal](#cw-98), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#sink-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and transformer review](#cw-103) |
+| Plugins: shared work | [Pause and stop](#cw-96), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#sink-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and transformer review](#cw-103) |
 | Sources | [Network runtime](#plugin-source-network), [PostgreSQL](#plugin-source-postgres), [MySQL](#plugin-source-mysql), [SQL Server](#plugin-source-mssql), [SQLite](#plugin-source-sqlite), [HTTP](#plugin-source-http), [gRPC](#plugin-source-grpc), [bridge](#plugin-source-bridge), [counter and mock](#plugin-source-counter-mock) |
 | Sinks | [Network runtime](#plugin-sink-network-runtime), [HTTP](#plugin-sink-http), [gRPC](#plugin-sink-grpc), [SSE](#plugin-sink-sse), [log](#plugin-sink-log), [capture](#plugin-sink-capture), [profiler](#plugin-sink-profiler), [stored procedures](#plugin-sink-storedproc-shared), [PostgreSQL](#plugin-sink-storedproc-postgres), [MySQL](#plugin-sink-storedproc-mysql), [SQL Server](#plugin-sink-storedproc-mssql), [bridge](#plugin-sink-bridge), [reactions without a plugin](#plugin-legacy-reactions) |
 | Data, errors and diagnostics | [Saved-data formats](#cw-18), [deep data](#cw-19), [error messages](#cw-22), [status and log updates](#cw-23), [background work](#cw-17), [logging control](#cw-24), [request tracing](#cw-25), [measurements](#cw-26) |
@@ -2370,48 +2370,6 @@ the kit.
 
 **Done when:** the kit fails a worker-driven source that emits while paused.
 
-<a id="cw-98"></a>
-<a id="source-d-1"></a>
-<a id="sink-d-1"></a>
-
-### Make Erase work for plugins that own nothing or own shared state (CW-98, Source D-1, Sink D-1)
-
-**Kind:** Issue + Decision. **Priority:** High. **Effort:** Medium.
-
-The Host fails Erase for any factory that does not declare
-`erases_owned_state`, and there is no way for a factory to say it owns no
-external state. Removing a component with `StateIntent::Erase` therefore fails
-for plugins that have nothing to erase.
-
-**What remains:**
-
-- **Decide** the mechanism: (a) a new factory capability "owns no external
-  state" that lets the Host complete Erase without calling the plugin, or
-  (b) plugins declare `erases_owned_state` and implement a no-op erase.
-  **Recommendation:** (a); it is explicit and stops plugins from claiming an
-  erase they do not perform.
-- Define SDK idempotent-retry semantics for erase: a second Erase after a
-  partial first one must finish the job and must not fail on missing objects.
-- Add erase-twice and erase-after-failed-start cases to the conformance kit;
-  add an erase-twice test for the query transformer.
-- For `drasi.network/http-delivery` sinks, erase must also remove the Host
-  `DeliveryRunner` progress record.
-
-Per-plugin erase gaps (factories without erase, the bridge sink) belong to
-those plugins. The three stored-procedure sinks erase only their own progress
-rows, idempotently.
-
-**Example:** a plugin that stores nothing must still declare
-`erases_owned_state` and implement a no-op erase, as the log sink does, or
-`StateIntent::Erase` fails at the Host check.
-
-**Evidence:** `drasi-core/components/host-sdk/src/plugins/proxy/lifecycle.rs:559-562`;
-`drasi-core/components/plugin-sdk/src/metadata.rs:126-130`.
-
-**Done when:** the mechanism is chosen and implemented; Erase succeeds for
-plugins that own nothing and is idempotent for plugins that own state; and the
-conformance kit checks erase twice for every plugin that runs it.
-
 <a id="source-x-02"></a>
 <a id="sink-x-02"></a>
 <a id="dx-11"></a>
@@ -2472,8 +2430,7 @@ fixed.
 5. **Missing scenarios:** stop timeout followed by a successful retry;
    refusal of a stale or forged update plan (the recheck exists only in the
    ABI export, and loaded `apply` is not driven by the kit); a paused
-   worker-driven source emitting nothing ([CW-96](#cw-96)); erase twice for
-   plugins that own nothing ([CW-98](#cw-98)); a crashed consumer for durable
+   worker-driven source emitting nothing ([CW-96](#cw-96)); a crashed consumer for durable
    sinks; an oversized batch ([Sink X-06](#sink-x-06)); dispose while
    running. For dispose while running, 11 plugins refuse and 5 stop
    themselves. The cleanup pass adds one SDK guard with one message; the kit
@@ -3563,7 +3520,7 @@ Stop ignores the requested `StopMode` and the context deadline: it cancels the r
 
 **Kind:** Issue. **Priority:** High. **Effort:** Medium.
 
-The source refuses `Erase` disposal, so removal with erase always fails. Its durable journal holds one producer keyed by the link contract fingerprint, so a re-created link with a different contract fails with "receiver journal is already bound to another bridge contract", and the refusal is a prose error.
+Every removal erases: the source completes `Erase` as a no-op, and the graph erases the admission journal when it owns the channel resource. Its durable journal holds one producer keyed by the link contract fingerprint, so a re-created link with a different contract fails with "receiver journal is already bound to another bridge contract", and the refusal is a prose error.
 
 **What remains:** either own the journal and erase the producer idempotently on `Erase`, or document that reprovisioning needs a fresh journal; replace the prose refusal with a typed error. Align with Host erasure of admission state ([NET-08](#net-08)), the erasing-disposal rule in [CW-98](#cw-98) and the bridge sink erase (BS-04).
 
@@ -3672,22 +3629,6 @@ The shared README states wire version 1 although the protocol is version 2, and 
 ### Counter and mock sources
 
 `drasi-core/components/sources/counter` (`drasi.standard/counter`, dynamic and Rust hosting) is the minimal reference source plugin authors copy; it has management and `configuration_details` but known management bugs, three tests and no `DESIGN.md`/`CONFIGURATION.md`. The mock source `drasi-core/components/sources/mock` (`drasi.standard/mock` with `drasi.standard/mock-bootstrap`) replaces the legacy mock source ([MK-01](#mk-01)).
-
-<a id="ct-02"></a>
-
-#### Let the counter be removed with erase (CT-02)
-
-**Kind:** Issue. **Priority:** High. **Effort:** Small.
-
-Counter does not declare `erases_owned_state`, so the Host fails every removal with erase before the plugin runs, although counter owns no state.
-
-**What remains:** apply the rule chosen in [CW-98](#cw-98) (declare a no-op erase, or a Host-accepted "owns nothing" capability) and add an erase-twice test.
-
-**Example:** removing a counter source with erase fails with "this component does not support permanent state removal".
-
-**Evidence:** `drasi-core/components/sources/counter/src/lib.rs:83-89`; `drasi-core/components/host-sdk/src/plugins/proxy/lifecycle.rs:559-562`.
-
-**Done when:** removal with erase succeeds twice in a test.
 
 <a id="ct-03"></a>
 <a id="ct-04"></a>
@@ -4146,21 +4087,18 @@ tests.
 
 **Kind:** Issue. **Priority:** Medium. **Effort:** Small.
 
-Capture does not declare `erases_owned_state` ([CW-98](#cw-98)) and has no `Factory::assess`,
-so removal with erase always fails and any configuration change needs a
-recreate.
+Capture has no `Factory::assess`, so any configuration change needs a
+recreate. Its removal erases as a no-op ([CW-98](#cw-98)): it does not decide
+whether the file it writes is its own.
 
-**What remains:** declare erase and decide whether it deletes the file (it is
-user data, so a no-op is likely); classify `path` and `append` changes as
+**What remains:** decide whether erase deletes the file (it is user data, so
+a no-op is likely); classify `path` and `append` changes as
 Restart ([Sink X-10](#sink-x-10)).
 
-**Example:** removing a capture sink with erase fails with "component
-does not support permanent state removal".
+**Evidence:** `drasi-core/components/reactions/capture/src/lib.rs:51`.
 
-**Evidence:** `drasi-core/components/reactions/capture/src/lib.rs:51`,
-`drasi-core/components/host-sdk/src/plugins/proxy/lifecycle.rs:559-562`.
-
-**Done when:** erase succeeds twice and an assess test covers both fields.
+**Done when:** the erase decision is recorded and an assess test covers both
+fields.
 
 <a id="cp-02"></a>
 <a id="cp-04"></a>
@@ -4307,20 +4245,15 @@ not blocked during a report.
 
 **Kind:** Issue. **Priority:** Low. **Effort:** Small.
 
-The profiler owns no external state but does not declare
-`erases_owned_state`, so removal with erase fails ([CW-98](#cw-98)), and it has
-no `Factory::assess`, so changing the interval needs a recreate.
+The profiler has no `Factory::assess`, so changing the interval needs a
+recreate. (Its removal erases as a no-op, [CW-98](#cw-98).)
 
-**What remains:** declare a no-op erase; classify `reportIntervalMs` and
-`windowSize` as InPlace at Pause with a `PluginManagement` apply.
-
-**Example:** removing the profiler with erase fails with "component
-does not support permanent state removal".
+**What remains:** classify `reportIntervalMs` and `windowSize` as InPlace at
+Pause with a `PluginManagement` apply.
 
 **Evidence:** `drasi-core/components/reactions/profiler/src/lib.rs:54`.
 
-**Done when:** erase succeeds twice and an assess/apply test covers both
-fields.
+**Done when:** an assess/apply test covers both fields.
 
 <a id="pf-30"></a>
 <a id="pf-40"></a>
@@ -5319,8 +5252,7 @@ single-owner state types, shared commit/recovery steps);
 dependency on drasi-lib; the `examples/query` folder name; undocumented
 internal public items ([CW-129](#cw-129)); `Duration` month normalisation
 (it normalises one step only, and subtracting from 0 months gives "year − 1,
-12 months"); the bridge source refusing an erasing disposal that other
-stateless components accept ([CW-98](#cw-98)); and the plugin SDK's host-only
+12 months"); and the plugin SDK's host-only
 wire structs (`BeginBatch`, `HandleOperation`, `FactoryDeliveryReaction`,
 the transport helpers) that are still reachable from plugin code.
 
@@ -7498,3 +7430,5 @@ Resolved entries keep their anchors so that links keep working.
 | <a id="my-16"></a>MY-16: pair the MySQL source and bootstrapper through the coordinator | The transactions source with `startFrom: snapshot` declares a coordination protocol (`drasi_mysql_common::capture::coordination`); its coordinator opens the snapshot from the source's own settings, binding and activation credentials, the paired factories take no configuration, and a provider on the wrong source is refused when the edge binds. SQL Server has the same pairing. |
 | <a id="mk-01"></a><a id="ct-01"></a><a id="source-d-4"></a>MK-01, CT-01, Source D-4: a mock source plugin | `drasi-core/components/sources/mock` (`drasi-source-mock`) provides `drasi.standard/mock` and `drasi.standard/mock-bootstrap` with the legacy generators, interval management, injection behind `test-support`, a declared no-op erase, `DESIGN.md` and `CONFIGURATION.md`; crate tests and `components/host-sdk/tests/mock_source.rs` cover it linked and loaded. Decision (Source D-4): a separate plugin, keeping counter minimal. |
 | <a id="br-01"></a>BR-01: Pause in the bridge source | Pause refuses new data with a retryable `Busy` and returns once no admission is in flight; receipts and control stay live. The sender retries a paused receiver until its `limits.retryBudgetMs` runs out ([BS-01](#bs-01)); `bridge-common/tests/bridge/integration.rs` covers both (`paused_receiver_refuses_new_data_as_busy_and_keeps_control_live`, `a_receiver_paused_longer_than_the_retry_budget_fails_the_input`). |
+| <a id="cw-98"></a><a id="source-d-1"></a><a id="sink-d-1"></a>CW-98, Source D-1, Sink D-1: Erase for plugins that own nothing or own shared state | A component's state lives as long as the component: every deletion (an apply that omits it, a merge or partial-edit removal, `remove_component`, `remove_*_by_*`) disposes it with `StateIntent::Erase`, with no directive and no `erases_owned_state` check. DrasiLib and the Host erase what they keep for it (processing state, checkpoints and progress, its cursors on durable journals, its admission journal, delivery progress and transactional state, component state), and a plugin or component that owns nothing completes Erase as a no-op (the SDK's and `passive_component_lifecycle!`'s `dispose`); `erases_owned_state` now only declares that the plugin also owns external state. A removed store's declaration deletes nothing. The conformance kit runs Erase twice for every plugin (`testing::erase`); kit adoption is [Source X-02](#source-x-02). |
+| <a id="ct-02"></a>CT-02: let the counter be removed with erase | Every deletion requests Erase whether or not the factory declares `erases_owned_state`, and the counter, which owns no state, completes it as a no-op ([CW-98](#cw-98)). |

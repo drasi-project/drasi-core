@@ -111,11 +111,7 @@ impl Component for WorkerReaction {
     drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
     drasi_lib::passive_component_lifecycle!(@hook stop, StopContext);
-    async fn dispose(&mut self, context: &DisposeContext) -> Result<()> {
-        anyhow::ensure!(
-            !context.erases_owned_state(),
-            "this component does not support permanent state removal"
-        );
+    async fn dispose(&mut self, _: &DisposeContext) -> Result<()> {
         Ok(())
     }
     /// A new activation owns a new, healthy worker.

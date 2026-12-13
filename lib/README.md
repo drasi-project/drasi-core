@@ -443,10 +443,10 @@ let reaction = ComponentName::try_new("my-reaction")?;
 core.add_components(batch).await?;
 core.add_query(query_config).await?;
 
-// Remove. cleanup = true also erases the component's stored state.
-core.remove_source_by_name(&source, /* cleanup */ true).await?;
+// Remove. Removing a component erases everything it holds.
+core.remove_source_by_name(&source).await?;
 core.remove_query_by_name(&query).await?;
-core.remove_reaction_by_name(&reaction, /* cleanup */ false).await?;
+core.remove_reaction_by_name(&reaction).await?;
 
 // Update a query. The registered factory assesses the change; the UUID and
 // name stay.

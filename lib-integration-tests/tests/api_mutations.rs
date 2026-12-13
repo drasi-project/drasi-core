@@ -367,7 +367,6 @@ async fn query_mutations(plugin: bool) -> Result<()> {
     );
     core.remove_reaction_by_name(
         &drasi_core::ComponentName::try_new("capture").expect("fixture component name"),
-        false,
     )
     .await?;
     let items_id = named_id(

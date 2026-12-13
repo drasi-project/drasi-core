@@ -330,14 +330,9 @@ impl PluginComponent for BridgeSource {
         ctx.scope().run(self.join(budget)).await
     }
 
-    /// Refuses erasing disposal; otherwise does nothing. The source owns no
-    /// state, and the admission journal belongs to the Host.
-    async fn dispose(&mut self, ctx: &DisposeContext) -> LifecycleResult {
-        if ctx.erases_owned_state() {
-            return Err(LifecycleError::terminal(anyhow::anyhow!(
-                "this component does not support permanent state removal"
-            )));
-        }
+    /// Does nothing, erasing too: the source owns no state, and the Host
+    /// erases the admission journal it keeps.
+    async fn dispose(&mut self, _: &DisposeContext) -> LifecycleResult {
         Ok(())
     }
 }

@@ -24,6 +24,12 @@ pub(super) struct Driver {
     pub(super) pending_realization: Option<PendingRealization>,
     pub(super) pending_bindings: Vec<Arc<crate::graph::instance::PendingComponents>>,
     pub(super) pending_deprovision: BTreeSet<ComponentId>,
+    /// Deleted components a committed reconciliation of this process erased,
+    /// whose erasure the store has not yet recorded complete.
+    pub(super) erased: BTreeSet<ComponentId>,
+    /// Deleted components whose erasure was pending when this process
+    /// opened the store, before it built anything.
+    pub(super) reopened_erasures: BTreeSet<ComponentId>,
     pub(super) pending_cleanup_target: Option<DesiredInstance>,
     pub(super) pending_activation_guard: Option<crate::graph::instance::StartupCancellation>,
     pub(super) desired: watch::Sender<CommittedConfiguration>,
@@ -115,16 +121,18 @@ impl Driver {
         }
         self.current = committed;
         // An accepted erasure is executed by the reconciliation that removes
-        // its component, also after a restart.
-        self.pending_deprovision.extend(
-            self.current
-                .pending_directives
-                .iter()
-                .filter(|directive| {
-                    directive.action == crate::management::DirectiveAction::EraseData
-                })
-                .map(|directive| directive.component_id.clone()),
-        );
+        // its component, also after a restart; one this process executed
+        // waits only for its completion to be recorded.
+        let pending: BTreeSet<ComponentId> = self
+            .current
+            .pending_directives
+            .iter()
+            .filter(|directive| directive.action == crate::management::DirectiveAction::Erase)
+            .map(|directive| directive.component_id.clone())
+            .collect();
+        self.erased.retain(|id| pending.contains(id));
+        self.pending_deprovision
+            .extend(pending.into_iter().filter(|id| !self.erased.contains(id)));
         self.desired.send_replace(self.current.clone());
         let was_confirmed = self.confirmed.swap(true, Ordering::AcqRel);
         if changed || !was_confirmed {
@@ -419,7 +427,7 @@ impl Driver {
             };
             if !directives.contains(&ChangeDirective::Retire) {
                 if let Some(updates) = self
-                    .accepted_domain_changes(desired, request, directives, required)
+                    .accepted_domain_changes(desired, request, directives)
                     .await
                 {
                     return Ok((updates, None));
@@ -483,6 +491,7 @@ impl Driver {
             self.applied = pending.desired;
             self.pending_deprovision
                 .retain(|id| !pending.deprovision.contains(id));
+            self.erased.extend(pending.deprovision.iter().cloned());
         }
         let mut cleanup = Vec::new();
         for binding in pending.bindings {
@@ -691,12 +700,15 @@ impl Driver {
                 .map(|node| (node.descriptor.id().clone(), cancellation.clone()))
                 .collect();
             // A component configured again is no longer being removed.
-            self.pending_deprovision.retain(|id| {
-                !desired
+            let configured = |id: &ComponentId| {
+                desired
                     .components
                     .iter()
                     .any(|node| node.descriptor.id() == id)
-            });
+            };
+            self.pending_deprovision.retain(|id| !configured(id));
+            self.erased.retain(|id| !configured(id));
+            self.reopened_erasures.retain(|id| !configured(id));
             let delete_owned_resources = self
                 .runtime
                 .prepare_owned_resource_deletion(&self.pending_deprovision)
@@ -905,8 +917,10 @@ impl Driver {
                     self.status.send_replace(status.clone());
                     return Ok(status);
                 }
+                self.reopened_erasures.clear();
                 continue;
             }
+            self.reopened_erasures.clear();
             let desired = self.current.desired.clone();
             let status = self.realize(&desired, lifecycle).await;
             self.status.send_replace(status.clone());

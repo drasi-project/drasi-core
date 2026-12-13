@@ -596,17 +596,13 @@ pub struct ComponentRemoval {
     /// Reject the removal unless the accepted configuration is at this revision.
     /// `None` uses the current revision.
     pub expected_revision: Option<u64>,
-    /// Erase the component's stored state (state-store partition, checkpoints,
-    /// recovery metadata) and let its plugin release external resources: the
-    /// request's `eraseData` directive. Otherwise the data is left in its
-    /// store: its `keepData` directive (7.5). Queries always erase their
-    /// state.
-    pub erase_data: bool,
 }
 
 impl crate::DrasiLib {
-    /// Removes a component by UUID through the configuration owner
-    /// and waits until it has stopped and, when requested, its data is erased.
+    /// Removes a component by UUID through the configuration owner and waits
+    /// until it has stopped and everything it holds is erased: its stored
+    /// state, checkpoints, progress, read positions and recovery metadata,
+    /// and the external state its plugin owns.
     ///
     /// Components that other components depend on are rejected. Retries with the
     /// same [`ComponentRemoval::request_id`] are safe after success or failure.

@@ -176,7 +176,7 @@ pub struct ShutdownOutcome {
 ///
 /// // Remove components
 /// core.remove_query_by_name(&drasi_lib::ComponentName::try_new("new-query")?).await?;
-/// core.remove_source_by_name(&drasi_lib::ComponentName::try_new("new-source")?, false).await?;
+/// core.remove_source_by_name(&drasi_lib::ComponentName::try_new("new-source")?).await?;
 /// # core.shutdown().await?;
 /// # Ok(())
 /// # }

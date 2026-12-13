@@ -16,9 +16,8 @@
 //!
 //! These tests exercise the DrasiLib public API on factory-managed graph
 //! sources and reactions:
-//! - `remove_source(id, cleanup: bool)` / `remove_reaction(id, cleanup: bool)`:
-//!   removal with cleanup disposes the component with `Erase`, without cleanup
-//!   it preserves its state
+//! - `remove_source_by_id(id)` / `remove_reaction_by_id(id)`: removal always
+//!   disposes the component with `Erase`
 //! - definition updates through the configuration owner, which the factory
 //!   plans as a reconstruction
 //! - lifecycle event streaming during deprovision and reconfigure operations
@@ -448,7 +447,7 @@ async fn collect_events(
 // ============================================================================
 
 /// Remove a running (or first stopped) managed component.
-async fn removal(kind: &str, cleanup: bool, stop_first: bool) -> bool {
+async fn removal(kind: &str, stop_first: bool) -> bool {
     let probes = Arc::new(Probes::default());
     let drasi = instance(&probes).await;
     let name = format!("deprov-{}", if kind == SOURCE_KIND { "src" } else { "rxn" });
@@ -465,7 +464,7 @@ async fn removal(kind: &str, cleanup: bool, stop_first: bool) -> bool {
             wait_for_status(&drasi, &name, ComponentStatus::Stopped).await;
         }
         drasi
-            .remove_source_by_name(&name, cleanup)
+            .remove_source_by_name(&name)
             .await
             .expect("lifecycle fixture operation");
         assert!(
@@ -480,7 +479,7 @@ async fn removal(kind: &str, cleanup: bool, stop_first: bool) -> bool {
     } else {
         wait_for_status(&drasi, &name, ComponentStatus::Running).await;
         drasi
-            .remove_reaction_by_name(&name, cleanup)
+            .remove_reaction_by_name(&name)
             .await
             .expect("lifecycle fixture operation");
     }
@@ -488,30 +487,21 @@ async fn removal(kind: &str, cleanup: bool, stop_first: bool) -> bool {
     probe.delete_owned_resources_called.load(Ordering::SeqCst)
 }
 
-/// Removing a source with cleanup=true calls deprovision.
+/// Removing a source erases what it holds.
 #[tokio::test]
-async fn test_source_remove_with_cleanup_calls_deprovision() {
+async fn test_source_remove_calls_deprovision() {
     assert!(
-        removal(SOURCE_KIND, true, false).await,
-        "deprovision should have been requested with cleanup=true"
+        removal(SOURCE_KIND, false).await,
+        "removal erases what the source holds"
     );
 }
 
-/// Removing a source with cleanup=false does NOT call deprovision.
+/// Removing a stopped source erases what it holds too.
 #[tokio::test]
-async fn test_source_remove_without_cleanup_skips_deprovision() {
+async fn test_source_remove_stopped_calls_deprovision() {
     assert!(
-        !removal(SOURCE_KIND, false, false).await,
-        "deprovision should NOT have been requested with cleanup=false"
-    );
-}
-
-/// Removing a stopped source with cleanup=true still calls deprovision.
-#[tokio::test]
-async fn test_source_remove_stopped_with_cleanup() {
-    assert!(
-        removal(SOURCE_KIND, true, true).await,
-        "deprovision should be requested even for a stopped source"
+        removal(SOURCE_KIND, true).await,
+        "removal erases what a stopped source holds"
     );
 }
 
@@ -519,21 +509,12 @@ async fn test_source_remove_stopped_with_cleanup() {
 // Reaction Deprovision Tests
 // ============================================================================
 
-/// Removing a reaction with cleanup=true calls deprovision.
+/// Removing a reaction erases what it holds.
 #[tokio::test]
-async fn test_reaction_remove_with_cleanup_calls_deprovision() {
+async fn test_reaction_remove_calls_deprovision() {
     assert!(
-        removal(REACTION_KIND, true, false).await,
-        "deprovision should have been requested with cleanup=true"
-    );
-}
-
-/// Removing a reaction with cleanup=false does NOT call deprovision.
-#[tokio::test]
-async fn test_reaction_remove_without_cleanup_skips_deprovision() {
-    assert!(
-        !removal(REACTION_KIND, false, false).await,
-        "deprovision should NOT have been requested with cleanup=false"
+        removal(REACTION_KIND, false).await,
+        "removal erases what the reaction holds"
     );
 }
 
@@ -808,7 +789,7 @@ async fn test_remove_nonexistent_source_fails() {
         .unwrap();
     drasi.start().await.unwrap();
     let result = drasi
-        .remove_source_by_name(&component_name("does-not-exist"), true)
+        .remove_source_by_name(&component_name("does-not-exist"))
         .await;
     assert!(result.is_err());
     let _ = drasi.stop().await;
@@ -823,7 +804,7 @@ async fn test_remove_nonexistent_reaction_fails() {
         .unwrap();
     drasi.start().await.unwrap();
     let result = drasi
-        .remove_reaction_by_name(&component_name("does-not-exist"), true)
+        .remove_reaction_by_name(&component_name("does-not-exist"))
         .await;
     assert!(result.is_err());
     let _ = drasi.stop().await;

@@ -413,7 +413,6 @@ async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()
     let stale = ComponentRemoval {
         request_id: Some("remove-stale".into()),
         expected_revision: Some(committed.revision + 1),
-        erase_data: true,
     };
     assert!(core.remove_component(&reaction, stale).await.is_err());
     assert!(core
@@ -425,7 +424,6 @@ async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()
     let removal = ComponentRemoval {
         request_id: Some("remove-consumer".into()),
         expected_revision: Some(committed.revision),
-        erase_data: true,
     };
     let receipt = core.remove_component(&reaction, removal.clone()).await?;
     settle(&core).await?;
@@ -439,11 +437,11 @@ async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()
         core.remove_component(&reaction, removal.clone()).await?,
         receipt
     );
-    let keep_data = ComponentRemoval {
-        erase_data: false,
-        ..removal
-    };
-    assert!(core.remove_component(&reaction, keep_data).await.is_err());
+    // The same request ID for another component conflicts.
+    assert!(core
+        .remove_component(&ComponentId::generate(), removal)
+        .await
+        .is_err());
     core.shutdown().await?;
     Ok(())
 }

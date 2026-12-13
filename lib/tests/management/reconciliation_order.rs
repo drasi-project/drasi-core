@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use async_trait::async_trait;
-use drasi_contracts::configuration_change::{DataTarget, Directive};
+use drasi_contracts::configuration_change::Directive;
 use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
 use drasi_lib::graph::*;
 use drasi_lib::management::intents::{expected_mutations, MutationIntent};
@@ -174,9 +174,9 @@ fn catalogue() -> Vec<Case> {
             edit("reactions:\n", "  big:\n    kind: drasi.query/indexed\n    inputs: [returns]\n    config: {query: \"MATCH (r) RETURN count(r) AS n\"}\nreactions:\n"),
             &["bind returns->big", "put big", "putResource processing/big"],
         )
-        .back(Vec::new(), &["remove big", "removeResource processing/big", "unbind returns->big"]),
+        .back(Vec::new(), &["remove big erasing", "removeResource processing/big", "unbind returns->big"]),
         Case::new("remove a component", edit(TOTALS, ""), &[
-            "remove totals",
+            "remove totals erasing",
             "removeResource processing/totals",
             "unbind orders->totals",
         ]),
@@ -194,7 +194,7 @@ fn catalogue() -> Vec<Case> {
                 "bind orders->sum",
                 "put sum",
                 "putResource processing/sum",
-                "remove totals",
+                "remove totals erasing",
                 "removeResource processing/totals",
                 "unbind orders->totals",
             ],
@@ -205,7 +205,7 @@ fn catalogue() -> Vec<Case> {
                 "bind orders->totals",
                 "put totals",
                 "putResource processing/totals",
-                "remove sum",
+                "remove sum erasing",
                 "removeResource processing/sum",
                 "unbind orders->sum",
             ],
@@ -281,10 +281,8 @@ fn catalogue() -> Vec<Case> {
         Case::new("restart", BASE, &["restart late", "restart probe"])
             .directives(vec![Directive::Restart(vec!["probe".into(), "late".into()])])
             .back(Vec::new(), &[]),
-        Case::new("eraseData", edit(KEEPER, ""), &["remove keeper erasing", "removeResource storage/main"])
-            .directives(vec![Directive::EraseData(vec![DataTarget::Component("keeper".into())])]),
-        Case::new("keepData", edit(KEEPER, ""), &["remove keeper", "removeResource storage/main"])
-            .directives(vec![Directive::KeepData(vec![DataTarget::Component("keeper".into())])]),
+        // A removal erases everything the component holds, with no directive.
+        Case::new("a component with stored state", edit(KEEPER, ""), &["remove keeper erasing", "removeResource storage/main"]),
         // Merges.
         Case::new(
             "a merge that adds",
@@ -861,7 +859,13 @@ fn inverse(expect: &[&str]) -> Vec<String> {
                 "removeResource" => "putResource",
                 other => other,
             };
-            format!("{kind} {}", rest.trim_end_matches(" erasing"))
+            let rest = rest.trim_end_matches(" erasing");
+            // Every removal erases.
+            if kind == "remove" {
+                format!("remove {rest} erasing")
+            } else {
+                format!("{kind} {rest}")
+            }
         })
         .collect()
 }

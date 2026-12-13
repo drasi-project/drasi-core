@@ -305,12 +305,10 @@ async fn graph_registry_is_authoritative_for_owned_components() {
             .as_id(),
         Some(&source_id)
     );
-    assert!(core.remove_source_by_id(&source_id, false).await.is_err());
-    core.remove_reaction_by_id(&reaction_id, false)
-        .await
-        .unwrap();
+    assert!(core.remove_source_by_id(&source_id).await.is_err());
+    core.remove_reaction_by_id(&reaction_id).await.unwrap();
     core.remove_query_by_id(&query_id).await.unwrap();
-    core.remove_source_by_id(&source_id, false).await.unwrap();
+    core.remove_source_by_id(&source_id).await.unwrap();
     core.shutdown().await.unwrap();
 }
 
@@ -485,7 +483,6 @@ async fn public_operations_share_the_single_graph_runtime() {
     .unwrap();
     core.remove_reaction_by_name(
         &drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"),
-        false,
     )
     .await
     .unwrap();
@@ -496,7 +493,6 @@ async fn public_operations_share_the_single_graph_runtime() {
     .unwrap();
     core.remove_source_by_name(
         &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-        false,
     )
     .await
     .unwrap();
@@ -813,7 +809,6 @@ async fn subscriptions_are_declared_with_nodes_and_enforce_graph_removal_policy(
         .unwrap();
     core.remove_source_by_name(
         &drasi_core_types::ComponentName::try_new("unrelated").expect("fixture component name"),
-        false,
     )
     .await
     .unwrap();
@@ -849,7 +844,6 @@ async fn subscriptions_are_declared_with_nodes_and_enforce_graph_removal_policy(
     assert!(core
         .remove_source_by_name(
             &drasi_core_types::ComponentName::try_new("later").expect("fixture component name"),
-            false
         )
         .await
         .is_err());
@@ -887,7 +881,6 @@ async fn subscriptions_are_declared_with_nodes_and_enforce_graph_removal_policy(
     .unwrap();
     core.remove_source_by_name(
         &drasi_core_types::ComponentName::try_new("later").expect("fixture component name"),
-        false,
     )
     .await
     .unwrap();
@@ -1573,7 +1566,7 @@ async fn failed_initialization_requires_a_new_object_and_never_retries_in_a_loop
     assert!(format!("{error:#}").contains("injected initialization failure"));
     assert_eq!(control.initializations.load(Ordering::Acquire), 1);
     assert_eq!(control.starts.load(Ordering::Acquire), 0);
-    core.remove_source_by_id(handle.id(), false).await.unwrap();
+    core.remove_source_by_id(handle.id()).await.unwrap();
     let (fresh, fresh_control) =
         ControlledSource::fixture(ComponentName::try_new("source").unwrap());
     let fresh = core.add_component_fixture(fresh).await.unwrap();
@@ -1651,7 +1644,6 @@ async fn pending_initialization_does_not_block_addition_or_removal() {
         Duration::from_secs(3),
         core.remove_source_by_name(
             &drasi_core_types::ComponentName::try_new("pending").expect("fixture component name"),
-            true,
         ),
     )
     .await
@@ -1713,7 +1705,7 @@ async fn instance_stop_cancels_pending_auto_start_and_a_new_object_can_restart()
     assert!(!handle.observed().unwrap().started);
     assert_eq!(control.starts.load(Ordering::Acquire), 0);
     assert_eq!(control.initializations.load(Ordering::Acquire), 1);
-    core.remove_source_by_id(handle.id(), false).await.unwrap();
+    core.remove_source_by_id(handle.id()).await.unwrap();
     let (fresh, fresh_control) =
         ControlledSource::fixture(ComponentName::try_new("source").unwrap());
     fresh_control.auto_start.store(true, Ordering::Release);
@@ -1759,19 +1751,16 @@ async fn replacement_cancels_pending_creation_and_fences_existing_waiters() {
     replacement_control
         .auto_start
         .store(true, Ordering::Release);
-    tokio::time::timeout(
-        Duration::from_secs(3),
-        core.remove_source_by_id(old.id(), false),
-    )
-    .await
-    .unwrap_or_else(|error| {
-        panic!(
+    tokio::time::timeout(Duration::from_secs(3), core.remove_source_by_id(old.id()))
+        .await
+        .unwrap_or_else(|error| {
+            panic!(
             "retirement must cancel the obsolete initializer: {error}; node={:?}; accepted={:?}",
             old.observed(),
             core.desired_configuration()
         )
-    })
-    .unwrap();
+        })
+        .unwrap();
     let replacement = core.add_component_fixture(replacement).await.unwrap();
     let wait_error = wait.await.unwrap().unwrap_err();
     assert!(matches!(
@@ -1804,7 +1793,6 @@ async fn replacement_cancels_pending_creation_and_fences_existing_waiters() {
     let retired_control = current.control().unwrap();
     core.remove_source_by_name(
         &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-        true,
     )
     .await
     .unwrap();
@@ -1983,8 +1971,10 @@ async fn configured_index_providers_are_borrowed_resources_with_the_original_han
 
 #[tokio::test]
 async fn index_aliases_share_one_node_and_query_dependencies_follow_reconfiguration() {
-    let primary: Arc<dyn drasi_core::graph::IndexProvider> = Arc::new(DeferredPersistentProvider);
-    let secondary: Arc<dyn drasi_core::graph::IndexProvider> = Arc::new(DeferredPersistentProvider);
+    let primary: Arc<dyn drasi_core::graph::IndexProvider> =
+        Arc::new(drasi_core::graph::InMemoryIndexProvider);
+    let secondary: Arc<dyn drasi_core::graph::IndexProvider> =
+        Arc::new(drasi_core::graph::InMemoryIndexProvider);
     let core = builder()
         .with_default_index_provider("primary", primary.clone())
         .with_index_provider("alias", primary.clone())
@@ -2058,7 +2048,7 @@ async fn index_aliases_share_one_node_and_query_dependencies_follow_reconfigurat
         vec![primary_id.clone()]
     );
     core.graph_runtime
-        .remove_owned(query.id(), "query", false)
+        .remove_owned(query.id(), "query")
         .await
         .unwrap();
     let replacement = core.add_query_with_handle(replacement).await.unwrap();
@@ -2124,7 +2114,10 @@ async fn inventory_includes_all_scopes_without_aliasing_names_or_retaining_remov
     let core = builder()
         .with_graph_source("input")
         .with_component_fixture(source.with_plugin(plugin.clone()))
-        .with_default_index_provider("primary", Arc::new(DeferredPersistentProvider))
+        .with_default_index_provider(
+            "primary",
+            Arc::new(drasi_core::graph::InMemoryIndexProvider),
+        )
         .with_query(config(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             Some(
@@ -2215,7 +2208,7 @@ async fn inventory_includes_all_scopes_without_aliasing_names_or_retaining_remov
     assert!(inventory.links.iter().all(|link| link.from != link.to));
     // This inventory fixture retains processing state when withdrawing its definition.
     core.graph_runtime
-        .remove_owned(&query_id, "query", false)
+        .remove_owned(&query_id, "query")
         .await
         .unwrap();
     let after = core.inspect_inventory().await.unwrap();
@@ -2941,9 +2934,7 @@ async fn recreated_consumers_release_the_retired_source_and_query_dependencies()
         .unwrap();
     let old_reaction = component_id_by_name(&core, "reaction");
     let old_q1 = component_id_by_name(&core, "q1");
-    core.remove_reaction_by_id(&old_reaction, false)
-        .await
-        .unwrap();
+    core.remove_reaction_by_id(&old_reaction).await.unwrap();
     core.remove_query_by_id(&old_q1).await.unwrap();
     let q1 = core
         .add_query_with_handle(config(
@@ -2956,7 +2947,6 @@ async fn recreated_consumers_release_the_retired_source_and_query_dependencies()
     assert_ne!(q1.id(), &old_q1);
     core.remove_source_by_name(
         &drasi_core_types::ComponentName::try_new("a").expect("fixture component name"),
-        false,
     )
     .await
     .unwrap();
@@ -3007,7 +2997,6 @@ async fn committed_creation_failure_remains_addressable_for_awaited_cleanup() {
     // A disposed failed object cannot erase owned state; removal releases it.
     core.remove_source_by_name(
         &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-        false,
     )
     .await
     .unwrap();
@@ -3032,7 +3021,7 @@ async fn failed_retirement_retains_the_actual_owner_for_deprovisioning() {
         .await
         .is_err());
     let old_id = component_id_by_name(&core, "source");
-    let error = core.remove_source_by_id(&old_id, true).await.unwrap_err();
+    let error = core.remove_source_by_id(&old_id).await.unwrap_err();
     assert!(format!("{error:#}").contains("injected stop failure"));
     assert_eq!(old_control.deprovisions.load(Ordering::Acquire), 0);
     let (new, new_control) = ControlledSource::fixture(
@@ -3099,12 +3088,12 @@ async fn cancelled_replacement_caller_still_selects_the_committed_instance() {
     assert_eq!(new_control.initializations.load(Ordering::Acquire), 1);
     core.remove_source_by_name(
         &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-        true,
     )
     .await
     .unwrap();
+    // The fixture replacement is a removal and an addition: both erase.
     assert_eq!(new_control.deprovisions.load(Ordering::Acquire), 1);
-    assert_eq!(old_control.deprovisions.load(Ordering::Acquire), 0);
+    assert_eq!(old_control.deprovisions.load(Ordering::Acquire), 1);
     core.shutdown().await.unwrap();
 }
 

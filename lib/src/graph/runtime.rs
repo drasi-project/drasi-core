@@ -658,10 +658,8 @@ impl Runtime {
         &self,
         id: &ComponentId,
         kind: &str,
-        cleanup: bool,
     ) -> anyhow::Result<()> {
-        self.remove_owned(id, kind, cleanup || kind == "query")
-            .await
+        self.remove_owned(id, kind).await
     }
 
     pub(crate) async fn update_query(

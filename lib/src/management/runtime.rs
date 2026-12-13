@@ -65,9 +65,6 @@ pub(crate) enum AuthoringOperation {
     Edit {
         generations: BTreeMap<ComponentId, ComponentGeneration>,
         edit: Box<dyn FnOnce(&mut DesiredInstance) -> Result<()> + Send>,
-        delete_owned_resources: BTreeSet<ComponentId>,
-        /// Removed components whose data the request keeps (`keepData`).
-        keep_data: BTreeSet<ComponentId>,
         /// Stable description of the requested change. When present, a retry
         /// with the same request ID and key returns the original receipt.
         replay: Option<Vec<u8>>,

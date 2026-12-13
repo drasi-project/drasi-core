@@ -59,7 +59,7 @@ pub const FINDINGS: &[Finding] = &[
         marks: &["recover the interrupted producer before changing its output bindings"],
     },
     Finding {
-        label: "F9: on a running durable graph, any change to the recovery domain other than a factory-planned update (adding, removing or re-wiring a reader, a pipe) is refused: recovery configuration cannot change without verified drain or explicit retirement; specification 7.2 names only removal",
+        label: "F9: on a running durable graph, a change to the recovery domain other than a factory-planned update, an added or a removed component (re-wiring a reader, a pipe) is refused: recovery configuration cannot change without verified drain or explicit retirement",
         cases: &[],
         store: Some(Store::Durable),
         marks: &["recovery configuration cannot change without verified drain or explicit retirement"],

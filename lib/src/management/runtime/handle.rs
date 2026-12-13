@@ -64,6 +64,12 @@ impl Management {
             resource_errors: BTreeMap::new(),
         });
         let confirmed = Arc::new(AtomicBool::new(true));
+        let reopened: BTreeSet<ComponentId> = current
+            .pending_directives
+            .iter()
+            .filter(|directive| directive.action == crate::management::DirectiveAction::Erase)
+            .map(|directive| directive.component_id.clone())
+            .collect();
         let mut driver = Driver {
             instance_id,
             graph: graph.clone(),
@@ -77,14 +83,9 @@ impl Management {
             applied: DesiredInstance::default().topology,
             pending_realization: None,
             pending_bindings: Vec::new(),
-            pending_deprovision: current
-                .pending_directives
-                .iter()
-                .filter(|directive| {
-                    directive.action == crate::management::DirectiveAction::EraseData
-                })
-                .map(|directive| directive.component_id.clone())
-                .collect(),
+            pending_deprovision: reopened.clone(),
+            erased: BTreeSet::new(),
+            reopened_erasures: reopened,
             pending_cleanup_target: None,
             pending_activation_guard: None,
             current,

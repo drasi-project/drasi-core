@@ -5,9 +5,7 @@
 //! one journal entry, through the one place that computes the change.
 
 use super::{name, PluginComponentFactory};
-use drasi_contracts::configuration_change::{
-    ChangeDirective, ConfigurationChange, ConfigurationOperation, DataTargetId,
-};
+use drasi_contracts::configuration_change::{ConfigurationChange, ConfigurationOperation};
 use drasi_lib::{graph::*, management::*, DrasiLib, Query};
 use futures::future::BoxFuture;
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
@@ -185,15 +183,16 @@ fn steps() -> Vec<(&'static str, On, Step)> {
                         ComponentRemoval {
                             request_id: Some("remove".into()),
                             expected_revision: None,
-                            erase_data: true,
                         },
                     )
                     .await?;
                 let change = receipt.change.as_ref().expect("a removal is a change");
-                assert_eq!(
-                    change.directives,
-                    vec![ChangeDirective::EraseData(vec![DataTargetId::Component(audit)])]
-                );
+                assert!(change.directives.is_empty());
+                // Its erasure is pending until the removal runs.
+                assert!(journal::accepted_directives(change)
+                    .iter()
+                    .any(|directive| directive.component_id == audit
+                        && directive.action == DirectiveAction::Erase));
                 Ok(Some(receipt))
             })
         }),

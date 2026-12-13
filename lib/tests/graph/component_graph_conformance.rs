@@ -151,7 +151,6 @@ transformers:
             .remove_source_by_name(
                 &drasi_core_types::ComponentName::try_new("source")
                     .expect("fixture component name"),
-                false
             )
             .await
             .is_err());
@@ -180,7 +179,6 @@ transformers:
             .is_none_or(|nodes| nodes.is_empty()));
         core.remove_source_by_name(
             &drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
-            false,
         )
         .await
         .unwrap();
@@ -193,7 +191,6 @@ transformers:
             .remove_source_by_name(
                 &drasi_core_types::ComponentName::try_new("source")
                     .expect("fixture component name"),
-                false
             )
             .await
             .is_err());
@@ -372,7 +369,6 @@ reactions:
             .remove_source_by_name(
                 &drasi_core_types::ComponentName::try_new("test-instance")
                     .expect("fixture component name"),
-                false
             )
             .await
             .is_err());
@@ -387,7 +383,6 @@ reactions:
             .remove_reaction_by_name(
                 &drasi_core_types::ComponentName::try_new("test-instance")
                     .expect("fixture component name"),
-                false
             )
             .await
             .is_err());
@@ -395,7 +390,6 @@ reactions:
             .remove_source_by_name(
                 &drasi_core_types::ComponentName::try_new("source-1")
                     .expect("fixture component name"),
-                false
             )
             .await
             .is_err());
@@ -414,7 +408,6 @@ reactions:
         core.remove_reaction_by_name(
             &drasi_core_types::ComponentName::try_new("reaction-1")
                 .expect("fixture component name"),
-            false,
         )
         .await
         .unwrap();
@@ -428,7 +421,6 @@ reactions:
         for id in ["source-1", "source-2"] {
             core.remove_source_by_name(
                 &drasi_core_types::ComponentName::try_new(id).expect("fixture component name"),
-                false,
             )
             .await
             .unwrap();

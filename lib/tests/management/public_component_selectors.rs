@@ -459,13 +459,11 @@ async fn query_reaction_and_graph_selectors_support_names_and_ids() -> anyhow::R
 
     core.remove_reaction_by_name(
         &drasi_core_types::ComponentName::try_new("output").expect("fixture component name"),
-        false,
     )
     .await?;
     core.remove_query_by_id(query.id()).await?;
     core.remove_source_by_name(
         &drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
-        false,
     )
     .await?;
     core.shutdown().await?;
@@ -542,7 +540,7 @@ async fn resolved_identity_survives_rename_and_name_reuse() -> anyhow::Result<()
         ComponentStatus::Running
     );
 
-    core.remove_source_by_id(&resolved, false).await?;
+    core.remove_source_by_id(&resolved).await?;
     assert!(core.stop_source_by_id(&resolved).await.is_err());
     assert_eq!(
         core.component_by_name(
@@ -561,7 +559,6 @@ async fn resolved_identity_survives_rename_and_name_reuse() -> anyhow::Result<()
 
     core.remove_source_by_name(
         &drasi_core_types::ComponentName::try_new("reused").expect("fixture component name"),
-        false,
     )
     .await?;
     core.shutdown().await?;

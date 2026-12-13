@@ -2645,15 +2645,15 @@ needs its own token, which `stop` cancels before joining the worker. Keep the
 worker's `JoinHandle` until the join completes, so that a cancelled `stop` can
 be retried.
 
-Only an explicit request to delete data produces `StateIntent::Erase`:
+A component's state lives as long as the component: deleting it, by any path,
+produces `StateIntent::Erase`, and a component that saved nothing completes it
+as a no-op:
 
 | Request | `dispose` receives |
 |---|---|
-| Omit the component from a desired definition | `Removal` with `Preserve` |
-| `remove_source_by_name(name, false)` or `remove_reaction_by_name(name, false)` | `Removal` with `Preserve` |
-| `remove_source_by_name(name, true)` or `remove_reaction_by_name(name, true)` | `Removal` with `Erase` |
-| `remove_query_by_name(name)` | `Removal` with `Erase`; removing a query always deletes its saved state |
-| `remove_component(id, ComponentRemoval { erase_data, .. })` | `Removal`, with `Erase` when `erase_data` is true or the component is a query |
+| Omit the component from a desired definition | `Removal` with `Erase` |
+| `remove_source_by_name(name)`, `remove_reaction_by_name(name)` or `remove_query_by_name(name)` | `Removal` with `Erase` |
+| `remove_component(id, ComponentRemoval { .. })` | `Removal` with `Erase` |
 | A `Recreate` update replaces the object | `Replacement` with `Preserve` |
 | `DrasiLib::shutdown` or a failed `initialize` | `Shutdown` or `InitializationFailure`, always with `Preserve` |
 
@@ -2718,8 +2718,8 @@ so `dispose` succeeds for both intents.
 
 A component with no lifecycle work at all, such as Chapter 5's `Audit`
 transformer, can write all six hooks with `passive_component_lifecycle!()`.
-The macro's hooks succeed, except that its `dispose` refuses an erase request
-because the macro cannot know whether the component saved anything. Its `pause`
+The macro's hooks all succeed, its `dispose` with either intent: such a
+component saved nothing, so erasing it is a no-op. Its `pause`
 also succeeds immediately, so use it only for a component that runs no work of
 its own. Chapter 12 shows the hooks of a component with saved state.
 
@@ -2862,8 +2862,7 @@ that cannot undo an external action already performed.
 | `ComponentHandle::stop` or `DrasiLib::stop` | Stop processing and keep the initialized objects for a later start |
 | `DrasiLib::shutdown` | Stop and dispose every object with `DisposeReason::Shutdown`, preserving saved state; this instance cannot restart |
 | Standalone graph `dispose` | Release graph-owned resources after its run/cleanup boundary |
-| Remove a component from the desired definition | Stop it and dispose it with `DisposeReason::Removal`, preserving its saved state |
-| `remove_source_by_name(name, true)`, `remove_query_by_name(name)` or `remove_component` with `erase_data` | Stop the component, then dispose it with `StateIntent::Erase` so that it deletes the data it saved |
+| Remove a component from the desired definition, or `remove_source_by_name(name)`, `remove_query_by_name(name)` or `remove_component` | Stop the component, then dispose it with `StateIntent::Erase` so that everything it holds is deleted |
 
 An explicit stop is respected rather than waited out. Starting an ordinary
 reaction whose query was explicitly stopped fails at once with
@@ -7231,8 +7230,8 @@ places:
 |---|---|
 | Hooks return `anyhow::Result<()>` | Hooks return `LifecycleResult`. Classify a failure with `LifecycleError::retryable`, `terminal`, `unsupported` or `cancelled`; a plain `anyhow::Error` becomes a terminal failure |
 | `start(&StartContext)` | `start(&mut StartContext)`. The context carries activation credentials when the factory declares them, and `activation_scope()` creates an owner for the activation's workers |
-| `passive_component_lifecycle!()`, whose `dispose` refuses an erase request | `passive_lifecycle!()`, whose hooks all succeed |
-| An explicit request to delete data reaches `dispose` as `StateIntent::Erase`, which the component honors or refuses | The host requests `StateIntent::Erase` only from a factory that declares `Capabilities::erases_owned_state` |
+| `passive_component_lifecycle!()`, whose hooks all succeed | `passive_lifecycle!()`, whose hooks all succeed |
+| Deleting the component reaches `dispose` as `StateIntent::Erase`; a component that owns nothing completes it as a no-op | The host requests `StateIntent::Erase` on every deletion and erases what it keeps for the component; `Capabilities::erases_owned_state` declares that the plugin also owns external state it erases |
 | `configuration()` can report that the configuration is unavailable | `configuration()` is required; the host validates its result against the factory's schema |
 | `description()` declares the component's guarantees, and a factory's `describe` must declare the same | The factory's `describe` alone declares them; the host uses its answer as the component's description |
 | `ComponentManagement` with `assess` and `apply` | `PluginManagement`, returned from `PluginComponent::management()` and declared with `Capabilities::management` and the supported `Capabilities::update_modes` |

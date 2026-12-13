@@ -293,8 +293,7 @@ impl Component for ProtectionService {
         Ok(())
     }
 
-    async fn dispose(&mut self, context: &crate::graph::DisposeContext) -> anyhow::Result<()> {
-        context.refuse_erase()?;
+    async fn dispose(&mut self, _: &crate::graph::DisposeContext) -> anyhow::Result<()> {
         self.lifecycle
             .disposed
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);

@@ -1033,8 +1033,12 @@ impl Operations {
                     {
                         return Err(topology("unconstructed declaration has unfinished component lifecycle work"));
                     }
+                    // An object already disposed (after its initialization
+                    // failed) cannot be asked again; the graph still erases
+                    // what it keeps for the component.
                     if erase && lease.disposed && lease.component.is_constructed() {
-                        return Err(topology("disposed component cannot erase owned state"));
+                        super::super::erase_owned_admission(&lease.component, &resources).await
+                            .map_err(|source| component_error(&node, "erase admission journal", source.into()))?;
                     }
                     if operation == Operation::Dispose && !lease.disposed && lease.component.is_constructed() {
                         let requested = retirement.unwrap_or_else(|| {

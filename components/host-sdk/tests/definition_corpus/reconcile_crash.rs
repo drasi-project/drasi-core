@@ -365,7 +365,6 @@ fn a_crash_before_a_directive_completion_delivers_it_at_least_once() -> Result<(
 /// with it, like any removal; the domain added again is put again.
 #[tokio::test]
 async fn retire_removes_a_protected_domain() -> Result<()> {
-    use drasi_contracts::configuration_change::DataTarget;
     const DURABLE: &str = r#"
 version: 1
 instance: {id: retire}
@@ -418,19 +417,8 @@ reactions:
     removed.reactions.clear();
     removed.storage.clear();
     removed.sources.clear();
-    let keep = Directive::KeepData(vec![
-        DataTarget::Component("kept".into()),
-        DataTarget::Component("logger".into()),
-        DataTarget::Store("durable".into()),
-    ]);
     let refused = core
-        .apply_definition(
-            &removed,
-            ApplyOptions {
-                directives: vec![keep.clone()],
-                ..ApplyOptions::default()
-            },
-        )
+        .apply_definition(&removed, ApplyOptions::default())
         .await;
     anyhow::ensure!(refused.is_err(), "the removal needs `retire`");
     let checked = harness::apply(
@@ -438,7 +426,7 @@ reactions:
         &recording,
         &removed,
         ApplyOptions {
-            directives: vec![keep, Directive::Retire],
+            directives: vec![Directive::Retire],
             ..ApplyOptions::default()
         },
         Some(&removed),

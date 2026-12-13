@@ -46,8 +46,6 @@ impl Runtime {
         let receipt = owner
             .accept_auto(crate::management::AuthoringOperation::Edit {
                 generations: BTreeMap::from([(id.clone(), generation)]),
-                delete_owned_resources: BTreeSet::new(),
-                keep_data: BTreeSet::new(),
                 replay: None,
                 edit: Box::new(move |desired| {
                     if let Some(record) = desired
@@ -108,8 +106,6 @@ impl Runtime {
             let auto_start = bound.auto_start;
             crate::management::AuthoringOperation::Edit {
                 generations: BTreeMap::from([(id.clone(), generation)]),
-                delete_owned_resources: BTreeSet::new(),
-                keep_data: BTreeSet::new(),
                 replay: None,
                 edit: Box::new(move |desired| {
                     for node in &mut desired.topology.components {
@@ -172,9 +168,8 @@ impl Runtime {
         let crate::management::ComponentRemoval {
             request_id,
             expected_revision,
-            erase_data,
         } = removal;
-        let replay = serde_json::to_vec(&("remove-component", id, erase_data))?;
+        let replay = serde_json::to_vec(&("remove-component", id))?;
         if let Some(request) = &request_id {
             let owner = self.configuration_owner()?;
             let owner = owner
@@ -188,8 +183,6 @@ impl Runtime {
                         crate::management::AuthoringOperation::Edit {
                             generations: BTreeMap::new(),
                             edit: Box::new(|_| Ok(())),
-                            delete_owned_resources: BTreeSet::new(),
-                            keep_data: BTreeSet::new(),
                             replay: Some(replay),
                         },
                     )
@@ -212,24 +205,12 @@ impl Runtime {
                 .and_then(|node| Self::public_component_kind(&publication.desired, node))
                 .ok_or_else(|| crate::error::ComponentNotFoundError::new("component", id.clone()))?
         };
-        self.remove_owned_with(
-            id,
-            kind,
-            erase_data || kind == "query",
-            request_id,
-            expected_revision,
-            Some(replay),
-        )
-        .await
+        self.remove_owned_with(id, kind, request_id, expected_revision, Some(replay))
+            .await
     }
 
-    pub(super) async fn remove_owned(
-        &self,
-        id: &ComponentId,
-        kind: &str,
-        cleanup: bool,
-    ) -> anyhow::Result<()> {
-        self.remove_owned_with(id, kind, cleanup, None, None, None)
+    pub(super) async fn remove_owned(&self, id: &ComponentId, kind: &str) -> anyhow::Result<()> {
+        self.remove_owned_with(id, kind, None, None, None)
             .await
             .map(drop)
     }
@@ -238,7 +219,6 @@ impl Runtime {
         &self,
         id: &ComponentId,
         kind: &str,
-        cleanup: bool,
         request: Option<String>,
         expected: Option<u64>,
         replay: Option<Vec<u8>>,
@@ -302,18 +282,6 @@ impl Runtime {
                 crate::management::AuthoringOperation::Edit {
                     generations: members,
                     replay,
-                    // The removal erases or keeps its data, as the caller
-                    // chose: `eraseData` or `keepData` (7.5).
-                    delete_owned_resources: if cleanup {
-                        BTreeSet::from([id.clone()])
-                    } else {
-                        BTreeSet::new()
-                    },
-                    keep_data: if cleanup {
-                        BTreeSet::new()
-                    } else {
-                        BTreeSet::from([id.clone()])
-                    },
                     edit: Box::new(move |desired| {
                         let before = desired.topology.components.len();
                         desired

@@ -615,7 +615,6 @@ async fn query_reconfiguration() -> Result<()> {
             .remove_reaction_by_name(
                 &drasi_core::ComponentName::try_new("names-application")
                     .expect("fixture component name"),
-                false,
             )
             .await?;
         app.core
@@ -900,10 +899,7 @@ impl Component for PrimaryApplicationSource {
     drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
     drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
-        if context.erases_owned_state() {
-            anyhow::bail!("this component does not support permanent state removal");
-        }
+    async fn dispose(&mut self, _: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         Ok(())
     }
 }

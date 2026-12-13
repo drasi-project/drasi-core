@@ -23,7 +23,7 @@ use std::{
 
 use drasi_contracts::configuration_change::{
     AcceptedPlan, ChangeDirective, ChangeRecord, ConfigurationChange, ConfigurationOperation,
-    DataTargetId, RecordKey,
+    RecordKey,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -46,7 +46,8 @@ use crate::graph::ComponentId;
 /// its component's `updated` operation. The directives are kept as given
 /// (7.5): a `replace` or `restart` of a component with a planned update is
 /// part of its plan, and every other is executed after the commit
-/// ([`accepted_directives`]).
+/// ([`accepted_directives`]), as is the erasure of each component the change
+/// deletes.
 ///
 /// # Errors
 ///
@@ -79,7 +80,7 @@ pub fn configuration_change(
             )));
         }
     }
-    check_directives(current, proposed, &directives)?;
+    check_directives(proposed, &directives)?;
     let revision = current
         .revision
         .checked_add(1)
@@ -94,17 +95,14 @@ pub fn configuration_change(
 }
 
 /// Refuses a directive naming something it cannot apply to: `replace` and
-/// `restart` a component the request keeps, `eraseData` and `keepData` a
-/// component or store it removes.
+/// `restart` a component the request keeps.
 fn check_directives(
-    current: &CommittedConfiguration,
     proposed: &DesiredInstance,
     directives: &[ChangeDirective],
 ) -> crate::error::Result<()> {
     if directives.is_empty() {
         return Ok(());
     }
-    let before = super::configuration_records(&current.desired)?;
     let after = super::configuration_records(proposed)?;
     let mut problems = Vec::new();
     for directive in directives {
@@ -118,34 +116,6 @@ fn check_directives(
                     if !after.contains_key(&RecordKey::Component(component.clone())) {
                         problems.push(format!(
                             "`{word}` names component {component}, which the configuration does not have"
-                        ));
-                    }
-                }
-            }
-            ChangeDirective::EraseData(targets) | ChangeDirective::KeepData(targets) => {
-                let word = match directive {
-                    ChangeDirective::EraseData(_) => "eraseData",
-                    _ => "keepData",
-                };
-                for target in targets {
-                    let (key, what) = match target {
-                        DataTargetId::Component(id) => {
-                            (RecordKey::Component(id.clone()), format!("component {id}"))
-                        }
-                        DataTargetId::Store(id) => {
-                            (RecordKey::Resource(id.clone()), format!("store {id}"))
-                        }
-                    };
-                    let removed = before.get(&key).is_some_and(|record| match target {
-                        DataTargetId::Component(_) => true,
-                        DataTargetId::Store(_) => matches!(
-                            record,
-                            ChangeRecord::Resource(resource) if resource.declaration.is_some()
-                        ),
-                    }) && !after.contains_key(&key);
-                    if !removed {
-                        problems.push(format!(
-                            "`{word}` names {what}, which the request does not remove"
                         ));
                     }
                 }
@@ -199,11 +169,11 @@ pub fn accepted_updates(
     Ok(updates)
 }
 
-/// The directives `change` accepts that are executed after its commit, one
-/// for each component: `eraseData` of each component it names, and
-/// `replace` or `restart` of each component the change gives no planned
-/// update. Each has an operation ID derived from the request, the action and
-/// the component.
+/// The one-time operations `change` accepts that are executed after its
+/// commit, one for each component: the erasure of everything each component
+/// it deletes holds, and the `replace` or `restart` of each component the
+/// change gives no planned update. Each has an operation ID derived from the
+/// request, the action and the component.
 pub fn accepted_directives(change: &ConfigurationChange) -> Vec<AcceptedDirective> {
     let planned: BTreeSet<&ComponentId> = change
         .operations
@@ -217,29 +187,33 @@ pub fn accepted_directives(change: &ConfigurationChange) -> Vec<AcceptedDirectiv
             _ => None,
         })
         .collect();
+    let deleted: Vec<&ComponentId> = change
+        .operations
+        .iter()
+        .filter_map(|operation| match operation {
+            ConfigurationOperation::Deleted {
+                before: ChangeRecord::Component(component),
+            } => Some(&component.id),
+            _ => None,
+        })
+        .collect();
     let mut accepted: Vec<AcceptedDirective> = Vec::new();
-    for directive in &change.directives {
-        let (action, components): (DirectiveAction, Vec<&ComponentId>) = match directive {
+    let erasures = std::iter::once((DirectiveAction::Erase, deleted));
+    let directed = change
+        .directives
+        .iter()
+        .filter_map(|directive| match directive {
             ChangeDirective::Replace(components) => {
-                (DirectiveAction::Replace, components.iter().collect())
+                Some((DirectiveAction::Replace, components.iter().collect()))
             }
             ChangeDirective::Restart(components) => {
-                (DirectiveAction::Restart, components.iter().collect())
+                Some((DirectiveAction::Restart, components.iter().collect()))
             }
-            ChangeDirective::EraseData(targets) => (
-                DirectiveAction::EraseData,
-                targets
-                    .iter()
-                    .filter_map(|target| match target {
-                        DataTargetId::Component(component) => Some(component),
-                        DataTargetId::Store(_) => None,
-                    })
-                    .collect(),
-            ),
-            ChangeDirective::KeepData(_) | ChangeDirective::Retire => continue,
-        };
+            ChangeDirective::Retire => None,
+        });
+    for (action, components) in erasures.chain(directed) {
         for component in components {
-            if action != DirectiveAction::EraseData && planned.contains(component)
+            if action != DirectiveAction::Erase && planned.contains(component)
                 || accepted
                     .iter()
                     .any(|each| &each.component_id == component && each.action == action)

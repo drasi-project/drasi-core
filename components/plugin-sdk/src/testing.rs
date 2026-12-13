@@ -493,13 +493,10 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
     }
 
     /// Every dispose reason with each intent it permits ends a fresh,
-    /// initialized object. Erase runs only when the factory declares it.
+    /// initialized object, an erasing one too: a component that owns nothing
+    /// erases as a no-op.
     pub async fn dispose_matrix(&self, configuration: Value) -> Result<()> {
-        let erases = self.target.metadata().capabilities.erases_owned_state;
         for (reason, intent) in DISPOSE_MATRIX {
-            if intent == StateIntent::Erase && !erases {
-                continue;
-            }
             let mut subject = self.create(configuration.clone())?;
             subject.initialize(contexts::scope("initialize")).await?;
             if reason != DisposeReason::InitializationFailure {
@@ -667,10 +664,6 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
 
     /// Checks that a removal that erases owned state succeeds and is idempotent on retry.
     pub async fn erase(&self, configuration: Value) -> Result<()> {
-        ensure!(
-            self.target.metadata().capabilities.erases_owned_state,
-            "factory does not declare erases_owned_state"
-        );
         let mut source = self.create(configuration)?;
         source.initialize(contexts::scope("initialize")).await?;
         step("start", source.start(contexts::scope("start"))).await??;
@@ -922,13 +915,10 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
     }
 
     /// Every dispose reason with each intent it permits ends a fresh,
-    /// initialized object. Erase runs only when the factory declares it.
+    /// initialized object, an erasing one too: a component that owns nothing
+    /// erases as a no-op.
     pub async fn dispose_matrix(&self, configuration: Value) -> Result<()> {
-        let erases = self.target.metadata().capabilities.erases_owned_state;
         for (reason, intent) in DISPOSE_MATRIX {
-            if intent == StateIntent::Erase && !erases {
-                continue;
-            }
             let mut subject = self.create(configuration.clone())?;
             subject.initialize(contexts::scope("initialize")).await?;
             if reason != DisposeReason::InitializationFailure {

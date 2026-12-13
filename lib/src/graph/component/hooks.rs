@@ -260,15 +260,6 @@ impl DisposeContext {
         self.intent == StateIntent::Erase
     }
 
-    /// The Dispose outcome of a component that cannot erase owned state:
-    /// an error when erasure is requested, otherwise success.
-    pub fn refuse_erase(&self) -> anyhow::Result<()> {
-        if self.erases_owned_state() {
-            anyhow::bail!("this component does not support permanent state removal");
-        }
-        Ok(())
-    }
-
     /// One for the first attempt; retries keep the same reason and intent, so
     /// erasure must tolerate being repeated.
     pub fn attempt(&self) -> u32 {
@@ -289,7 +280,8 @@ impl ApplyContext {
 }
 
 /// Implements every [`crate::graph::Component`] lifecycle hook as a
-/// successful no-op, except that Dispose refuses to erase owned state.
+/// successful no-op: such a component owns nothing, so an erasing Dispose
+/// has nothing to erase.
 ///
 /// An explicit opt-in for components that own no instance or activation work.
 /// Pause succeeds immediately, so a component using this macro must not run
@@ -342,24 +334,7 @@ macro_rules! passive_component_lifecycle {
         $crate::passive_component_lifecycle!(@hook stop, StopContext);
     };
     (@one dispose) => {
-        fn dispose<'this, 'ctx, 'async_trait>(
-            &'this mut self,
-            context: &'ctx $crate::graph::DisposeContext,
-        ) -> ::std::pin::Pin<
-            ::std::boxed::Box<
-                dyn ::std::future::Future<Output = ::anyhow::Result<()>>
-                    + ::std::marker::Send
-                    + 'async_trait,
-            >,
-        >
-        where
-            'this: 'async_trait,
-            'ctx: 'async_trait,
-            Self: 'async_trait,
-        {
-            let refused = context.refuse_erase();
-            ::std::boxed::Box::pin(async move { refused })
-        }
+        $crate::passive_component_lifecycle!(@hook dispose, DisposeContext);
     };
     ($($hook:ident),+ $(,)?) => {
         $($crate::passive_component_lifecycle!(@one $hook);)+

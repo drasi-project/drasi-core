@@ -6,15 +6,13 @@
 //!
 //! Every one of these is a request to the configuration owner: it compiles
 //! the definition against the current state (7.2), resolves its directives
-//! to IDs, checks the removed-data rule and the refusals of 7.3, and ends in
+//! to IDs, checks the refusals of 7.3, and ends in
 //! the one place a change is computed and committed (7.1). A preview stops
 //! before the commit.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use drasi_contracts::configuration_change::{
-    ChangeDirective, ConfigurationChange, DataTarget, DataTargetId, Directive,
-};
+use drasi_contracts::configuration_change::{ChangeDirective, ConfigurationChange, Directive};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -22,7 +20,7 @@ use super::references::{self, Run};
 use super::{AcceptanceReceipt, DesiredInstance};
 use crate::definition::{
     DefinitionError, DefinitionIssue, GraphDefinition, Location, ProviderRegistry, ProviderSection,
-    RoleSection, APPLICATION_KIND, MEMORY_STORE,
+    RoleSection,
 };
 use crate::graph::{
     ComponentConstruction, ComponentId, ConfigurationValue, FactoryRegistry, ResourceId,
@@ -168,21 +166,6 @@ fn declared<'d>(desired: &'d DesiredInstance, name: &str) -> Option<&'d Componen
         })
         .find(|component| component.name.as_str() == name)
         .map(|component| component.descriptor.id())
-}
-
-fn has_component(desired: &DesiredInstance, id: &ComponentId) -> bool {
-    desired
-        .topology
-        .components
-        .iter()
-        .any(|component| component.descriptor.id() == id)
-}
-
-fn has_store(desired: &DesiredInstance, name: &str) -> bool {
-    desired
-        .providers
-        .iter()
-        .any(|provider| provider.section == ProviderSection::Storage && provider.name == name)
 }
 
 /// `compiled`, the merge of a definition's entries into `current`
@@ -396,21 +379,15 @@ fn drop_unused(desired: &mut DesiredInstance) {
         .retain(|id, _| used.contains(id));
 }
 
-/// Resolves `directives`, which name components and stores, to the IDs a
-/// change stores (7.5), for a request from `current` to `proposed`.
-///
-/// `replace` and `restart` name components the request keeps; `eraseData`
-/// and `keepData` name components and stores it removes. Erasing a store's
-/// own data is refused: DrasiLib erases a removed component's data, and
-/// nothing else (backlog item CW-98).
+/// Resolves `directives`, which name components, to the IDs a change
+/// stores (7.5), for a request that produces `proposed`: `replace` and
+/// `restart` name components the request keeps.
 pub(crate) fn directive_ids(
     directives: &[Directive],
-    current: &DesiredInstance,
     proposed: &DesiredInstance,
 ) -> Result<Vec<ChangeDirective>, DefinitionError> {
     let mut issues = Vec::new();
     let mut resolved = Vec::new();
-    let mut data: BTreeMap<DataTargetId, &str> = BTreeMap::new();
     for (index, directive) in directives.iter().enumerate() {
         let location = Location::root().key("directives").index(index);
         match directive {
@@ -436,241 +413,11 @@ pub(crate) fn directive_ids(
                     _ => ChangeDirective::Restart(ids),
                 });
             }
-            Directive::EraseData(targets) | Directive::KeepData(targets) => {
-                let (word, erase) = match directive {
-                    Directive::EraseData(_) => ("eraseData", true),
-                    _ => ("keepData", false),
-                };
-                let mut ids = Vec::new();
-                for (item, target) in targets.iter().enumerate() {
-                    let at = location.key(word).index(item);
-                    let id = match target {
-                        DataTarget::Component(name) => match declared(current, name) {
-                            Some(id) if !has_component(proposed, id) => {
-                                Some(DataTargetId::Component(id.clone()))
-                            }
-                            Some(_) => {
-                                issues.push(DefinitionIssue::new(
-                                    at.as_str(),
-                                    format!("`{word}` names component `{name}`, which the request keeps"),
-                                ));
-                                None
-                            }
-                            None => {
-                                issues.push(DefinitionIssue::new(
-                                    at.as_str(),
-                                    format!("`{word}` names component `{name}`, which the instance does not have"),
-                                ));
-                                None
-                            }
-                        },
-                        DataTarget::Store(name) => {
-                            let resource = super::provider_resource(ProviderSection::Storage, name);
-                            match resource {
-                                Some(resource)
-                                    if has_store(current, name) && !has_store(proposed, name) =>
-                                {
-                                    if erase {
-                                        issues.push(DefinitionIssue::new(
-                                            at.as_str(),
-                                            format!(
-                                                "`eraseData` names store `{name}`: erasing a store's own data is not available (CW-98); name its removed components in `eraseData`, or the store in `keepData`"
-                                            ),
-                                        ));
-                                        None
-                                    } else {
-                                        Some(DataTargetId::Store(resource))
-                                    }
-                                }
-                                _ if has_store(proposed, name) => {
-                                    issues.push(DefinitionIssue::new(
-                                        at.as_str(),
-                                        format!("`{word}` names store `{name}`, which the request keeps"),
-                                    ));
-                                    None
-                                }
-                                _ => {
-                                    issues.push(DefinitionIssue::new(
-                                        at.as_str(),
-                                        format!("`{word}` names store `{name}`, which the instance does not declare"),
-                                    ));
-                                    None
-                                }
-                            }
-                        }
-                    };
-                    let Some(id) = id else { continue };
-                    if let Some(other) = data.insert(id.clone(), word) {
-                        if other != word {
-                            issues.push(DefinitionIssue::new(
-                                at.as_str(),
-                                format!("`{word}` and `{other}` name the same item; its data is either erased or kept"),
-                            ));
-                        }
-                    }
-                    ids.push(id);
-                }
-                resolved.push(if erase {
-                    ChangeDirective::EraseData(ids)
-                } else {
-                    ChangeDirective::KeepData(ids)
-                });
-            }
             Directive::Retire => resolved.push(ChangeDirective::Retire),
         }
     }
     if issues.is_empty() {
         Ok(resolved)
-    } else {
-        Err(DefinitionError { issues })
-    }
-}
-
-/// The resource IDs of the declared stores of `desired` that keep their
-/// data across a restart: every store but `memory` ones, `temporary` ones
-/// and those whose provider factory declares itself volatile. A store whose
-/// provider the host no longer offers is counted as durable.
-fn durable_stores(
-    desired: &DesiredInstance,
-    providers: &ProviderRegistry,
-) -> BTreeMap<ResourceId, String> {
-    let offered = providers.descriptors();
-    desired
-        .providers
-        .iter()
-        .filter(|provider| provider.section == ProviderSection::Storage)
-        .filter(|provider| {
-            let volatile = provider.kind == MEMORY_STORE
-                || provider.temporary == Some(true)
-                || provider.kind != APPLICATION_KIND
-                    && offered.iter().any(|descriptor| {
-                        descriptor.section == ProviderSection::Storage
-                            && descriptor.implementation.name.as_ref() == provider.kind
-                            && provider.version.as_deref().is_none_or(|version| {
-                                descriptor.implementation.version.as_ref() == version
-                            })
-                            && descriptor.volatile
-                    });
-            !volatile
-        })
-        .filter_map(|provider| {
-            Some((
-                super::provider_resource(ProviderSection::Storage, &provider.name)?,
-                provider.name.clone(),
-            ))
-        })
-        .collect()
-}
-
-/// The durable stores component `id` of `desired` keeps data in: those its
-/// resources depend on, directly or through other resources. Its resources
-/// are the ones its specification binds, the ones the instance provides to
-/// it and the entries generated for its slots and output channels.
-fn data_stores(
-    desired: &DesiredInstance,
-    id: &ComponentId,
-    durable: &BTreeMap<ResourceId, String>,
-) -> BTreeSet<String> {
-    let topology = &desired.topology;
-    let mut resources: BTreeSet<ResourceId> = topology
-        .component_resources
-        .get(id)
-        .into_iter()
-        .flatten()
-        .cloned()
-        .collect();
-    if let Some(component) = topology
-        .components
-        .iter()
-        .find(|component| component.descriptor.id() == id)
-    {
-        if let ComponentConstruction::Factory(specification) = &component.construction {
-            resources.extend(specification.dependencies.values().flatten().cloned());
-        }
-    }
-    resources.extend(
-        desired
-            .configuration
-            .resource_origins
-            .iter()
-            .filter(|(_, origin)| match origin {
-                super::ResourceOrigin::Slot { component, .. }
-                | super::ResourceOrigin::Channel { component, .. } => component == id,
-                _ => false,
-            })
-            .map(|(resource, _)| resource.clone()),
-    );
-    topology.include_resource_dependencies(&mut resources);
-    resources
-        .iter()
-        .filter_map(|resource| durable.get(resource).cloned())
-        .collect()
-}
-
-/// Refuses a request from `current` to `proposed` that removes a component
-/// or store holding durable data without an `eraseData` or `keepData`
-/// directive naming it (7.2), listing every such item.
-///
-/// A component holds durable data when a resource it uses keeps its data in
-/// a durable store ([`durable_stores`]); a declared durable store holds
-/// durable data whether or not something uses it now, because the stored
-/// state cannot show that it is empty.
-pub(crate) fn check_removed_data(
-    current: &DesiredInstance,
-    proposed: &DesiredInstance,
-    directives: &[ChangeDirective],
-    providers: &ProviderRegistry,
-) -> Result<(), DefinitionError> {
-    let named: BTreeSet<&DataTargetId> = directives
-        .iter()
-        .flat_map(|directive| match directive {
-            ChangeDirective::EraseData(targets) | ChangeDirective::KeepData(targets) => {
-                targets.iter().collect()
-            }
-            _ => Vec::new(),
-        })
-        .collect();
-    let durable = durable_stores(current, providers);
-    let mut issues = Vec::new();
-    for component in &current.topology.components {
-        let id = component.descriptor.id();
-        if current.configuration.origin(id).is_some()
-            || has_component(proposed, id)
-            || named.contains(&DataTargetId::Component(id.clone()))
-        {
-            continue;
-        }
-        let stores = data_stores(current, id, &durable);
-        if stores.is_empty() {
-            continue;
-        }
-        issues.push(DefinitionIssue::new(
-            component_location(current, id).unwrap_or_default(),
-            format!(
-                "the request removes component `{}`, which holds durable data in {}; name it in an `eraseData` or a `keepData` directive",
-                component.name,
-                stores
-                    .iter()
-                    .map(|store| format!("store `{store}`"))
-                    .collect::<Vec<_>>()
-                    .join(" and ")
-            ),
-        ));
-    }
-    for (resource, name) in &durable {
-        if has_store(proposed, name) || named.contains(&DataTargetId::Store(resource.clone())) {
-            continue;
-        }
-        issues.push(DefinitionIssue::new(
-            Location::root().key("storage").key(name).as_str(),
-            format!(
-                "the request removes store `{name}`, which holds durable data; name it in a `keepData` directive"
-            ),
-        ));
-    }
-    issues.sort_by(|left, right| left.location.cmp(&right.location));
-    if issues.is_empty() {
-        Ok(())
     } else {
         Err(DefinitionError { issues })
     }
@@ -1164,8 +911,9 @@ impl crate::DrasiLib {
     /// its factory's plan, and what it omits is removed. With
     /// [`ApplyMode::Merge`] it lists only additions and updates, and
     /// nothing is removed (7.8). Entries match the current components by
-    /// `id`, then by name (7.2). The one-time `options.directives` name
-    /// components and stores by name and are recorded by ID (7.5). When the
+    /// `id`, then by name (7.2). A removed component is deleted with
+    /// everything it holds. The one-time `options.directives` name
+    /// components by name and are recorded by ID (7.5). When the
     /// call returns the new configuration is stored and journaled; the
     /// running graph then converges on it.
     ///
@@ -1184,9 +932,7 @@ impl crate::DrasiLib {
     /// of a component whose update is incomplete, new inputs of a component
     /// that binds its own inputs while it is built (without `replace`),
     /// `instance` or `defaults` in a merge, a directive naming something it
-    /// cannot apply to, or the removal of a component or store holding
-    /// durable data without `eraseData` or `keepData` (every such item is
-    /// listed). Returns an error carrying [`super::ManagementError`] for a
+    /// cannot apply to. Returns an error carrying [`super::ManagementError`] for a
     /// revision or request conflict, and the transition's error when a
     /// recovery domain cannot change.
     pub async fn apply_definition(

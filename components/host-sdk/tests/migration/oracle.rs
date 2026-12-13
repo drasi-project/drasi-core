@@ -336,15 +336,40 @@ impl Model {
         )
     }
 
+    /// Whether a new reader of `producer` reads its journal from its start:
+    /// `producer` is a source on a durable store.
+    pub fn journaled(&self, producer: &str) -> bool {
+        self.spec.store == Store::Durable && self.sources.contains_key(producer)
+    }
+
     /// The recorder `name` (already in the spec) is added beside a producer
     /// that already ran: a reader of a durable source's journal reads it
     /// from its start; any other reaction has no starting state.
     pub fn attach_recorder(&mut self, name: &str) {
         self.start_recorder(name);
         let input = self.spec.recorders[name].input.clone();
-        if self.spec.store == Store::Durable && self.sources.contains_key(&input) {
+        if self.journaled(&input) {
             for change in self.sources[&input].history.clone() {
                 self.receive(name, change);
+            }
+        }
+    }
+
+    /// The total `name` (already in the spec) is added beside a source that
+    /// already ran, with its readers: a reader of a durable source's journal
+    /// reads it from its start, so the total's readers receive each output
+    /// it makes on the way; otherwise it starts from the source's starting
+    /// state and its readers receive nothing for it.
+    pub fn attach_total(&mut self, name: &str) {
+        let input = self.spec.totals[name].input.clone();
+        if !self.journaled(&input) {
+            self.start_total(name, false);
+            return;
+        }
+        self.start_total(name, true);
+        for change in self.sources[&input].history.clone() {
+            for output in self.total_input(name, &change) {
+                self.deliver(name, &output);
             }
         }
     }

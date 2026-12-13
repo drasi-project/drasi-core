@@ -375,11 +375,11 @@ determines the crash/power-loss boundary.
 `QosChannel::erase` permanently deletes a non-shared journal: retained records,
 subscriber cursors, producer sessions, receipts and component state, in one
 transaction; the channel then closes like shutdown, and reopening its storage
-opens an empty journal. When the graph erases a source (removal with
-`StateIntent::Erase`, for example `remove_source_by_id(id, true)`) whose
-admission journal is a graph-owned resource, it erases that journal once the
-source's own disposal succeeds; a failed erase retries the disposal.
-Borrowed journals and removals that preserve state keep the journal.
+opens an empty journal. When the graph erases a source (every managed
+deletion, for example `remove_source_by_id(id)`, disposes with
+`StateIntent::Erase`) whose admission journal is a graph-owned resource, it
+erases that journal once the source's own disposal succeeds; a failed erase
+retries the disposal. Borrowed journals keep the journal.
 
 Awaited channel shutdown releases its storage even when a caller retains a
 closed channel or endpoint handle. Those old handles remain fenced and cannot

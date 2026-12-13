@@ -141,7 +141,8 @@ pub(crate) trait CoreFixtures {
         reaction: Box<dyn crate::graph::EnvelopeReaction>,
         input: crate::graph::Endpoint,
     ) -> crate::Result<ComponentHandle>;
-    /// Remove the referenced source and add `fixture` in its place.
+    /// Remove the referenced source, erasing what it holds, and add
+    /// `fixture` in its place.
     async fn replace_component_fixture(
         &self,
         reference: ComponentReference,
@@ -236,7 +237,7 @@ impl CoreFixtures for DrasiLib {
         fixture: impl ComponentFixture,
     ) -> crate::Result<ComponentHandle> {
         let id = fixture_identity(self, reference)?;
-        self.remove_source_by_id(&id, false).await?;
+        self.remove_source_by_id(&id).await?;
         self.add_component_fixture(fixture).await
     }
 }

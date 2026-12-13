@@ -253,11 +253,11 @@ impl ComputationComponent for DurableAlerts {
     }
 
     async fn dispose(&mut self, context: &DisposeContext) -> anyhow::Result<()> {
-        ensure!(
-            !context.erases_owned_state(),
-            "the alert consumer does not erase its saved reorders"
-        );
-        self.runner.lock().await.shutdown().await
+        let mut runner = self.runner.lock().await;
+        if context.erases_owned_state() {
+            runner.erase().await?;
+        }
+        runner.shutdown().await
     }
     // ANCHOR_END: durable-lifecycle
 }

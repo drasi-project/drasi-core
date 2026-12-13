@@ -447,8 +447,8 @@ pub fn validate_recovery_resource_changes(
 }
 
 /// The two sides of a transition without the components only one of them
-/// has: `previous` without the components `desired` removes, `desired`
-/// without the components it adds, and the removed components. Each
+/// has: `previous` without the components `desired` removes, and `desired`
+/// without the components it adds. Each
 /// component goes with its connections and with the resources only its side
 /// has that are built over resources both sides keep: its own state in a
 /// store that stays. A resource built over nothing that stays (a store, or
@@ -458,13 +458,10 @@ pub fn validate_recovery_resource_changes(
 pub(super) fn without_membership_changes(
     previous: &DesiredTopology,
     desired: &DesiredTopology,
-) -> (DesiredTopology, DesiredTopology, BTreeSet<ComponentId>) {
-    let removed = only_in(previous, desired);
-    let added = only_in(desired, previous);
+) -> (DesiredTopology, DesiredTopology) {
     (
-        without(previous, desired, &removed),
-        without(desired, previous, &added),
-        removed,
+        without(previous, desired, &only_in(previous, desired)),
+        without(desired, previous, &only_in(desired, previous)),
     )
 }
 
@@ -972,11 +969,9 @@ mod tests {
         without_owner.resource_dependencies.remove(&own);
         without_owner.component_resources.remove(&component(1));
         assert!(validate(&previous, &without_owner).is_err());
-        let (before, after, removed) = without_membership_changes(&previous, &without_owner);
-        assert_eq!(removed, BTreeSet::from([component(1)]));
+        let (before, after) = without_membership_changes(&previous, &without_owner);
         validate(&before, &after).unwrap();
-        let (before, after, removed) = without_membership_changes(&without_owner, &previous);
-        assert!(removed.is_empty());
+        let (before, after) = without_membership_changes(&without_owner, &previous);
         validate(&before, &after).unwrap();
         // The store goes too: its domain changes.
         let mut without_store = without_owner.clone();
@@ -984,7 +979,7 @@ mod tests {
             .resources
             .retain(|resource| resource.id != storage);
         without_store.resource_configurations.remove(&storage);
-        let (before, after, _) = without_membership_changes(&previous, &without_store);
+        let (before, after) = without_membership_changes(&previous, &without_store);
         assert!(validate(&before, &after).is_err());
         // So does a store that stays and changes.
         let mut changed = without_owner.clone();
@@ -993,7 +988,7 @@ mod tests {
             "path",
             "new",
         );
-        let (before, after, _) = without_membership_changes(&previous, &changed);
+        let (before, after) = without_membership_changes(&previous, &changed);
         assert!(validate(&before, &after).is_err());
     }
 }

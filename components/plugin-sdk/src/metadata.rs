@@ -130,9 +130,12 @@ pub struct Capabilities {
     /// subscriber; declare it with `ComponentDescription::rereads`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reread_check: bool,
-    /// Dispose honours `StateIntent::Erase` by permanently erasing owned
-    /// state/resources. Never implies permission to erase borrowed/shared state.
-    /// Without it the host only requests `StateIntent::Preserve`.
+    /// The component owns state outside the Host (for example rows or
+    /// objects in an external system) that its Dispose permanently erases
+    /// with `StateIntent::Erase`. Never implies permission to erase
+    /// borrowed/shared state. The Host requests `Erase` on every deletion
+    /// whether or not this is declared; a component that owns nothing
+    /// completes it as a no-op.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub erases_owned_state: bool,
     /// The component exports instance management (`PluginComponent::management`)

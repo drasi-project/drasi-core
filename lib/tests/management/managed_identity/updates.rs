@@ -306,10 +306,7 @@ impl Component for Counter {
         self.record("stop");
         Ok(())
     }
-    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
-        if context.erases_owned_state() {
-            anyhow::bail!("this component does not support permanent state removal");
-        }
+    async fn dispose(&mut self, _: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         self.record("dispose");
         Ok(())
     }

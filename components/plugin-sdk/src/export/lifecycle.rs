@@ -526,13 +526,6 @@ fn validate_context(
             .reason
             .validate(dispose.intent)
             .map_err(|error| Failure::protocol(error.to_string()))?;
-        if dispose.intent == StateIntent::Erase && !instance.factory.capabilities.erases_owned_state
-        {
-            return Err(Failure::new(
-                abi::status::UNSUPPORTED,
-                "component does not erase owned state",
-            ));
-        }
         if dispose.attempt == 0 {
             return Err(Failure::protocol("dispose attempts start at one"));
         }

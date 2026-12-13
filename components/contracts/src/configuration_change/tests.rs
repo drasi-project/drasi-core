@@ -126,10 +126,6 @@ fn example() -> ConfigurationChange {
         ],
         directives: vec![
             ChangeDirective::Replace(vec![id(LATE)]),
-            ChangeDirective::EraseData(vec![
-                DataTargetId::Component(id(ORDERS)),
-                DataTargetId::Store(ResourceId::try_new("storage/old").unwrap()),
-            ]),
             ChangeDirective::Retire,
         ],
     }
@@ -177,7 +173,6 @@ fn a_change_round_trips_in_its_published_form() {
         wire["directives"],
         json!([
             {"replace": [LATE]},
-            {"eraseData": [{"component": ORDERS}, {"store": "storage/old"}]},
             "retire"
         ])
     );
@@ -297,21 +292,13 @@ fn keys_order_instance_graph_resources_components_connections() {
 }
 
 #[test]
-fn request_directives_name_components_and_stores() {
-    let directives = vec![
-        Directive::Restart(vec!["late".into()]),
-        Directive::KeepData(vec![
-            DataTarget::Component("orders".into()),
-            DataTarget::Store("main".into()),
-        ]),
-        Directive::Retire,
-    ];
+fn request_directives_name_components() {
+    let directives = vec![Directive::Restart(vec!["late".into()]), Directive::Retire];
     let wire = serde_json::to_value(&directives).unwrap();
     assert_eq!(
         wire,
         json!([
             {"restart": ["late"]},
-            {"keepData": [{"component": "orders"}, {"store": "main"}]},
             "retire"
         ])
     );

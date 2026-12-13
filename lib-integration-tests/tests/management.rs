@@ -410,9 +410,7 @@ async fn durable_query_semantic_update_completes_and_reopens_without_repeating_r
 /// instance has nothing pending.
 #[tokio::test]
 async fn directives_and_permanent_values_on_a_durable_store() -> Result<()> {
-    use drasi_contracts::configuration_change::{
-        ChangeDirective, DataTarget, DataTargetId, Directive,
-    };
+    use drasi_contracts::configuration_change::{ChangeDirective, Directive};
     use drasi_lib::management::{ApplyOptions, PermanentValues};
     const GRAPH: &str = r#"
 version: 1
@@ -528,20 +526,21 @@ reactions:
         .apply_definition(
             &definition,
             ApplyOptions {
-                directives: vec![
-                    Directive::Replace(vec!["watch".into()]),
-                    Directive::EraseData(vec![DataTarget::Component("spare".into())]),
-                ],
+                directives: vec![Directive::Replace(vec!["watch".into()])],
                 ..ApplyOptions::default()
             },
         )
         .await?;
     assert_eq!(
         outcome.change.directives,
-        [
-            ChangeDirective::Replace(vec![watch]),
-            ChangeDirective::EraseData(vec![DataTargetId::Component(spare)]),
-        ]
+        [ChangeDirective::Replace(vec![watch])]
+    );
+    // Removing `spare` erases it: an operation of the change, not a directive.
+    assert!(
+        drasi_lib::management::journal::accepted_directives(&outcome.change)
+            .iter()
+            .any(|erasure| erasure.component_id == spare
+                && erasure.action == drasi_lib::management::DirectiveAction::Erase)
     );
     settled(&core).await?;
     assert_eq!(built.load(Ordering::SeqCst), before + 1, "replaced once");
@@ -754,36 +753,21 @@ fn added(rows: &[drasi_lib::query_results::ResultDiff], value: i64) -> bool {
     matches!(rows, [drasi_lib::query_results::ResultDiff::Add { data, .. }] if data == &json!({"value": value}))
 }
 
-/// The request that removes `gone` from [`TWO_QUERIES`], erasing or keeping
-/// its data.
-fn remove_gone(erase: bool) -> Result<(drasi_lib::definition::GraphDefinition, ApplyOptions)> {
-    use drasi_contracts::configuration_change::{DataTarget, Directive};
+/// [`TWO_QUERIES`] without `gone`.
+fn without_gone() -> Result<drasi_lib::definition::GraphDefinition> {
     let mut definition: drasi_lib::definition::GraphDefinition =
         drasi_lib::definition::GraphDefinitionExt::from_yaml(TWO_QUERIES)?;
     definition.transformers.remove("gone");
-    let target = vec![DataTarget::Component("gone".into())];
-    Ok((
-        definition,
-        ApplyOptions {
-            directives: vec![if erase {
-                Directive::EraseData(target)
-            } else {
-                Directive::KeepData(target)
-            }],
-            ..ApplyOptions::default()
-        },
-    ))
+    Ok(definition)
 }
 
-/// Removing one durable query of a store from a running instance, with
-/// `eraseData` or `keepData` naming it: the removal converges, the other
-/// query on the same store keeps processing without loss or duplication,
-/// and the removed query's data is erased or kept. Its name added again is
-/// a new component with fresh state. Without a directive the removal is
-/// refused, naming the query.
+/// Removing one durable query of a store, from a running instance and from
+/// a stopped one, needs no directive and erases everything it holds; the
+/// other query on the same store keeps processing without loss or
+/// duplication. Its name added again is a new component with fresh state.
 #[tokio::test]
-async fn one_durable_query_is_removed_from_a_running_instance() -> Result<()> {
-    for erase in [true, false] {
+async fn removing_a_durable_query_erases_everything_it_holds() -> Result<()> {
+    for running in [true, false] {
         let directory = tempfile::tempdir()?;
         let store = Arc::new(RedbConfigurationStore::new(
             directory.path().join("config.redb"),
@@ -805,21 +789,19 @@ async fn one_durable_query_is_removed_from_a_running_instance() -> Result<()> {
             .id()
             .clone();
 
-        let (definition, options) = remove_gone(erase)?;
-        let refusal = core
-            .apply_definition(&definition, ApplyOptions::default())
-            .await
-            .expect_err("removing durable data needs a directive");
-        let refusal = format!("{refusal:#}");
-        assert!(
-            refusal.contains("`gone`") && refusal.contains("eraseData"),
-            "{refusal}"
-        );
-        core.apply_definition(&definition, options)
+        if !running {
+            core.stop().await?;
+        }
+        let outcome = core
+            .apply_definition(&without_gone()?, ApplyOptions::default())
             .await
             .context("the removal")?;
+        assert!(outcome.change.directives.is_empty());
         converged(&core).await?;
         assert!(core.component_by_name(&component_name("gone")).is_err());
+        if !running {
+            start_all(&core, &["source", "kept", "watch"]).await?;
+        }
         input.send(2).await?;
         let (rows, second) = next_rows(&mut output).await?;
         assert!(added(&rows, 2), "{rows:?}");
@@ -848,11 +830,10 @@ async fn one_durable_query_is_removed_from_a_running_instance() -> Result<()> {
         core.shutdown().await?;
         drop(output);
 
-        let positions = stored_positions(directory.path(), graph.as_str(), &gone).await?;
         assert_eq!(
-            positions == 0,
-            erase,
-            "erased or kept: {positions} positions"
+            stored_positions(directory.path(), graph.as_str(), &gone).await?,
+            0,
+            "erased"
         );
         assert!(
             stored_positions(directory.path(), graph.as_str(), &again).await? > 0,
@@ -862,12 +843,50 @@ async fn one_durable_query_is_removed_from_a_running_instance() -> Result<()> {
     Ok(())
 }
 
-/// `remove_component` without `erase_data` removes a durable source from a
-/// running instance with its data kept: the request records `keepData`
-/// naming it, and the queries on the same store keep processing.
+/// Removing a durable query that reads its source through a durable `qos`
+/// journal releases its read position: the journal holds nothing back for
+/// it, so the source keeps writing past the journal's capacity and the
+/// other reader receives every change.
 #[tokio::test]
-async fn remove_component_keeps_the_data_of_a_durable_source() -> Result<()> {
-    use drasi_contracts::configuration_change::{ChangeDirective, DataTargetId};
+async fn removing_a_journal_reader_releases_its_cursor() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let store = Arc::new(RedbConfigurationStore::new(
+        directory.path().join("config.redb"),
+        [31; 32],
+    )?);
+    let input = Arc::new(FedInputFactory::new()?);
+    let outputs = Outputs::default();
+    let journal = "inputs: [{from: source, pipe: {kind: qos, storage: main, capacity: 2}}]";
+    let yaml = TWO_QUERIES.replace("inputs: [source]", journal);
+    let core = two_queries(&yaml, directory.path(), store, &input, &outputs)?
+        .build()
+        .await?;
+    start_all(&core, &["source", "kept", "gone", "watch"]).await?;
+    let mut output = outputs.lock().expect("outputs").pop().expect("reaction");
+    input.send(1).await?;
+    let (_, first) = next_rows(&mut output).await?;
+    let mut definition: drasi_lib::definition::GraphDefinition =
+        drasi_lib::definition::GraphDefinitionExt::from_yaml(&yaml)?;
+    definition.transformers.remove("gone");
+    core.apply_definition(&definition, ApplyOptions::default())
+        .await
+        .context("the removal")?;
+    converged(&core).await?;
+    for (value, sequence) in (2..=6).zip(first + 1..) {
+        input.send(value).await?;
+        let (rows, received) = next_rows(&mut output).await?;
+        assert!(added(&rows, value), "{rows:?}");
+        assert_eq!(received, sequence);
+    }
+    core.shutdown().await?;
+    Ok(())
+}
+
+/// `remove_component` of a component that owns nothing (a passive source
+/// bound to the store) erases as a no-op, on a running instance, with no
+/// directive; the queries on the same store keep processing.
+#[tokio::test]
+async fn remove_component_of_a_component_that_owns_nothing_is_a_no_op_erase() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let store = Arc::new(RedbConfigurationStore::new(
         directory.path().join("config.redb"),
@@ -894,15 +913,13 @@ async fn remove_component_keeps_the_data_of_a_durable_source() -> Result<()> {
         .remove_component(&spare, ComponentRemoval::default())
         .await
         .context("the removal")?;
-    let changes = core.configuration_changes(receipt.revision - 1).await?;
-    assert_eq!(
-        changes[0].directives,
-        [ChangeDirective::KeepData(vec![DataTargetId::Component(
-            spare
-        )])]
-    );
+    assert!(receipt
+        .change
+        .as_ref()
+        .is_some_and(|change| change.directives.is_empty()));
     converged(&core).await?;
     assert!(core.component_by_name(&component_name("spare")).is_err());
+    assert!(core.desired_configuration()?.pending_directives.is_empty());
     input.send(2).await?;
     let (rows, second) = next_rows(&mut output).await?;
     assert!(added(&rows, 2), "{rows:?}");
@@ -935,20 +952,20 @@ async fn removal_crash_worker() -> Result<()> {
     let mut output = outputs.lock().expect("outputs").pop().expect("reaction");
     input.send(1).await?;
     next_rows(&mut output).await?;
-    let (definition, options) = remove_gone(true)?;
     fault.store(phase, Ordering::SeqCst);
-    core.apply_definition(&definition, options).await?;
+    core.apply_definition(&without_gone()?, ApplyOptions::default())
+        .await?;
     converged(&core).await?;
     anyhow::bail!("removal crash worker unexpectedly completed")
 }
 
-/// A process that crashes after accepting the removal of one durable query
-/// with `eraseData`, or after erasing it but before recording that, reopens
-/// with the removal pending and converges: the query's data is erased and
-/// the other query continues its output.
+/// A process that crashes after accepting the removal of one durable query,
+/// or after erasing it but before recording that, reopens with the erasure
+/// pending and converges: the query's data is erased and the other query
+/// continues its output.
 #[test]
 fn a_crash_during_a_durable_query_removal_converges_on_reopen() -> Result<()> {
-    use drasi_contracts::configuration_change::{ChangeDirective, DataTargetId};
+    use drasi_contracts::configuration_change::{ChangeRecord, ConfigurationOperation};
     for (phase, code) in [(3, 71), (13, 73)] {
         let directory = tempfile::tempdir()?;
         let mut command = std::process::Command::new(std::env::current_exe()?);
@@ -988,12 +1005,11 @@ fn a_crash_during_a_durable_query_removal_converges_on_reopen() -> Result<()> {
                     .configuration_changes(0)
                     .await?
                     .iter()
-                    .flat_map(|change| &change.directives)
-                    .find_map(|directive| match directive {
-                        ChangeDirective::EraseData(targets) => match targets.as_slice() {
-                            [DataTargetId::Component(id)] => Some(id.clone()),
-                            _ => None,
-                        },
+                    .flat_map(|change| &change.operations)
+                    .find_map(|operation| match operation {
+                        ConfigurationOperation::Deleted {
+                            before: ChangeRecord::Component(component),
+                        } => Some(component.id.clone()),
                         _ => None,
                     })
                     .context("the removal is committed")?;
@@ -1064,10 +1080,7 @@ impl Component for TestService {
     drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
     drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
-        if context.erases_owned_state() {
-            anyhow::bail!("this component does not support permanent state removal");
-        }
+    async fn dispose(&mut self, _: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         Ok(())
     }
 }

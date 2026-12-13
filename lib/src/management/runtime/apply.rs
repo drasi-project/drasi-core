@@ -8,7 +8,6 @@
 use super::*;
 use crate::definition::{CompileContext, DefinitionError, DefinitionIssue};
 use crate::management::apply::{self as requests, ApplyMode, DefinitionRequest};
-use drasi_contracts::configuration_change::DataTargetId;
 
 /// A definition request compiled against the current configuration.
 pub(super) struct Prepared {
@@ -16,15 +15,12 @@ pub(super) struct Prepared {
     pub(super) desired: DesiredInstance,
     /// The request's directives, by ID.
     pub(super) directives: Vec<ChangeDirective>,
-    /// The removed components whose data the request erases.
-    pub(super) erase: BTreeSet<ComponentId>,
 }
 
 impl Driver {
     /// Compiles `request` against the current configuration, taking new IDs
     /// from `ids`, and checks it: its directives name what they apply to,
-    /// it removes no durable data without a directive (7.2), and it makes
-    /// none of the changes 7.3 refuses. Every problem is reported at its
+    /// and it makes none of the changes 7.3 refuses. Every problem is reported at its
     /// place in the definition.
     pub(super) fn prepare_definition(
         &self,
@@ -52,32 +48,14 @@ impl Driver {
                 requests::make_permanent(current, &self.factories, providers, &run, selection)?
             }
         };
-        let directives = requests::directive_ids(request.directives(), current, &proposed)?;
-        let mut issues = self.refused_updates(&proposed, &directives, control);
-        if let Err(error) = requests::check_removed_data(current, &proposed, &directives, providers)
-        {
-            issues.extend(error.issues);
-        }
+        let directives = requests::directive_ids(request.directives(), &proposed)?;
+        let issues = self.refused_updates(&proposed, &directives, control);
         if !issues.is_empty() {
             return Err(DefinitionError { issues }.into());
         }
-        let erase = directives
-            .iter()
-            .flat_map(|directive| match directive {
-                ChangeDirective::EraseData(targets) => targets
-                    .iter()
-                    .filter_map(|target| match target {
-                        DataTargetId::Component(id) => Some(id.clone()),
-                        DataTargetId::Store(_) => None,
-                    })
-                    .collect(),
-                _ => Vec::new(),
-            })
-            .collect();
         Ok(Prepared {
             desired: proposed,
             directives,
-            erase,
         })
     }
 

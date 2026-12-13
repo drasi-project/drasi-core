@@ -650,8 +650,8 @@ pub struct ProviderDeclaration {
     pub config: Option<BTreeMap<String, ConfigurationValue>>,
 }
 
-/// A one-time instruction an apply request carries, naming components and
-/// stores by name (7.5). It is never written in a definition.
+/// A one-time instruction an apply request carries, naming components by
+/// name (7.5). It is never written in a definition.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -660,28 +660,11 @@ pub enum Directive {
     Replace(Vec<String>),
     /// Restart these components without reconstructing them.
     Restart(Vec<String>),
-    /// Remove the durable data of these components or stores, which the
-    /// request removes.
-    EraseData(Vec<DataTarget>),
-    /// Leave the durable data of these components or stores, which the
-    /// request removes.
-    KeepData(Vec<DataTarget>),
     /// Authorise retiring the recovery domain the request removes.
     Retire,
 }
 
-/// A component or store whose durable data a directive names, by name.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub enum DataTarget {
-    /// A component.
-    Component(String),
-    /// A declared store.
-    Store(String),
-}
-
-/// A directive as a change records it, naming components and stores by ID.
+/// A directive as a change records it, naming components by ID.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -690,23 +673,8 @@ pub enum ChangeDirective {
     Replace(#[cfg_attr(feature = "schema", schemars(with = "Vec<String>"))] Vec<ComponentId>),
     /// Restart these components without reconstructing them.
     Restart(#[cfg_attr(feature = "schema", schemars(with = "Vec<String>"))] Vec<ComponentId>),
-    /// Remove the durable data of these removed components or stores.
-    EraseData(Vec<DataTargetId>),
-    /// Leave the durable data of these removed components or stores.
-    KeepData(Vec<DataTargetId>),
     /// Authorise retiring the recovery domain the change removes.
     Retire,
-}
-
-/// A component or store whose durable data a directive names, by ID.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub enum DataTargetId {
-    /// A component.
-    Component(#[cfg_attr(feature = "schema", schemars(with = "String"))] ComponentId),
-    /// A declared store, by its resource ID.
-    Store(#[cfg_attr(feature = "schema", schemars(with = "String"))] ResourceId),
 }
 
 /// The JSON Schema of [`ConfigurationChange`].

@@ -2229,7 +2229,7 @@ async fn worker_panic_fails_the_activation_multi_thread() -> anyhow::Result<()> 
 }
 
 #[tokio::test]
-async fn erasing_disposal_is_explicit_retried_with_fixed_intent_and_never_an_update_side_effect(
+async fn erasing_disposal_is_retried_with_fixed_intent_and_never_an_update_side_effect(
 ) -> anyhow::Result<()> {
     for fault in [Fault::Error, Fault::Pending] {
         let harness = Harness::new(Options {
@@ -2288,29 +2288,17 @@ async fn erasing_disposal_is_explicit_retried_with_fixed_intent_and_never_an_upd
         assert_eq!(harness.state.count("dispose"), 1);
     }
 
+    // A component that declares no state of its own erases as a no-op.
     let harness = Harness::new(Options::update(ComponentUpdateMode::Restart))?;
     let component = harness.create()?;
     component.run(INITIALIZE).await?;
-    assert_eq!(
-        component
-            .begin(
-                DISPOSE,
-                &component.dispose_context(DisposeReason::Removal, StateIntent::Erase, 1)
-            )
-            .err()
-            .unwrap()
-            .code,
-        abi::status::UNSUPPORTED,
-        "erasure requires the declared capability"
-    );
     assert!(component
         .call(
             DISPOSE,
-            &component.dispose_context(DisposeReason::Removal, StateIntent::Preserve, 1)
+            &component.dispose_context(DisposeReason::Removal, StateIntent::Erase, 1)
         )
         .await?
         .is_empty());
-    assert_eq!(harness.state.count("delete"), 0);
     assert_eq!(harness.state.count("dispose"), 1);
     Ok(())
 }

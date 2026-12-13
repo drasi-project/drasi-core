@@ -394,6 +394,12 @@ impl Component for PluginDeliveryReactionProxy {
         );
         self.disposing = true;
         self.cleanup_required = true;
+        // Deleting the reaction erases its delivery progress and business
+        // state, which the Host keeps for it; a retried disposal erases again.
+        if context.erases_owned_state() {
+            self.reopen().await?;
+            self.runner.as_mut().context("opened")?.erase().await?;
+        }
         self.close_delivery().await?;
         self.component.dispose(context).await?;
         self.cleanup_required = false;

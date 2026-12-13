@@ -31,10 +31,10 @@ use crate::ComponentName;
 impl DrasiLib {
     /// Removes the source with this name, stopping it first if it runs.
     ///
-    /// With `cleanup`, the source's stored state (state-store partition,
-    /// checkpoints and recovery metadata) is erased and its plugin may release
-    /// external resources; without it, the stored state is kept. A source that
-    /// other components depend on is refused. See
+    /// Everything the source holds is erased: its stored state, checkpoints,
+    /// progress, read positions and recovery metadata, and its plugin
+    /// releases the external state it owns. A source that other components
+    /// depend on is refused. See
     /// [`remove_component`](Self::remove_component) for idempotent removal
     /// with a request ID.
     ///
@@ -47,18 +47,18 @@ impl DrasiLib {
     /// ```no_run
     /// # use drasi_lib::DrasiLib;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// core.remove_source_by_name(&drasi_lib::ComponentName::try_new("old-source")?, false).await?;
+    /// core.remove_source_by_name(&drasi_lib::ComponentName::try_new("old-source")?).await?;
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn remove_source_by_name(&self, name: &ComponentName, cleanup: bool) -> Result<()> {
+    pub async fn remove_source_by_name(&self, name: &ComponentName) -> Result<()> {
         let id = self.resolve_component_name(name, "source")?;
-        self.remove_source_by_id(&id, cleanup).await
+        self.remove_source_by_id(&id).await
     }
 
-    /// Removes the source with this UUID, stopping it first if it runs.
-    ///
-    /// `cleanup` is as for [`remove_source_by_name`](Self::remove_source_by_name).
+    /// Removes the source with this UUID, stopping it first if it runs, and
+    /// erases everything it holds, as
+    /// [`remove_source_by_name`](Self::remove_source_by_name) does.
     ///
     /// # Errors
     ///
@@ -67,12 +67,10 @@ impl DrasiLib {
     /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
     /// cause if no source has this UUID, other components depend on it, or the
     /// removal fails.
-    pub async fn remove_source_by_id(&self, id: &ComponentId, cleanup: bool) -> Result<()> {
+    pub async fn remove_source_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
-            self.graph_runtime
-                .remove_component(id, "source", cleanup)
-                .await,
+            self.graph_runtime.remove_component(id, "source").await,
             "source",
             id,
             "remove",
@@ -498,7 +496,6 @@ mod tests {
             .remove_source_by_name(
                 &drasi_core_types::ComponentName::try_new("missing-source")
                     .expect("fixture component name"),
-                false,
             )
             .await
             .unwrap_err();
@@ -508,7 +505,7 @@ mod tests {
         );
 
         let missing = crate::config::ComponentId::generate();
-        let err = core.remove_source_by_id(&missing, false).await.unwrap_err();
+        let err = core.remove_source_by_id(&missing).await.unwrap_err();
 
         assert!(
             matches!(err.classification(), DrasiError::ComponentNotFound { .. }),

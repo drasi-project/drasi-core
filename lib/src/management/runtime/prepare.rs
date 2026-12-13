@@ -77,7 +77,6 @@ impl Driver {
                 .map(|record| record.allocations.clone()),
         );
         let mut local_binding_owners = Vec::new();
-        let mut cleanup = BTreeSet::new();
         let mut updated_helpers = BTreeSet::new();
         let mut directives = Vec::new();
         let mut compiled = false;
@@ -123,7 +122,6 @@ impl Driver {
                 let prepared = self.prepare_definition(&request, &mut ids, &control)?;
                 compiled = true;
                 directives = prepared.directives;
-                cleanup = prepared.erase;
                 (
                     ConfigurationRequest {
                         desired: Some(prepared.desired),
@@ -378,8 +376,6 @@ impl Driver {
             AuthoringOperation::Edit {
                 generations,
                 edit,
-                delete_owned_resources,
-                keep_data,
                 replay,
             } => {
                 let replay = replay
@@ -404,32 +400,6 @@ impl Driver {
                 let mut desired = self.current.desired.clone();
                 edit(&mut desired)?;
                 desired.configuration.retain_known(&desired.topology);
-                anyhow::ensure!(
-                    delete_owned_resources.iter().chain(&keep_data).all(|id| {
-                        !super::super::declarations::identities(&desired)
-                            .iter()
-                            .any(|node| &node.id == id)
-                    }),
-                    "state removal requires removing the component definition"
-                );
-                if !delete_owned_resources.is_empty() {
-                    directives.push(ChangeDirective::EraseData(
-                        delete_owned_resources
-                            .iter()
-                            .cloned()
-                            .map(drasi_contracts::configuration_change::DataTargetId::Component)
-                            .collect(),
-                    ));
-                }
-                if !keep_data.is_empty() {
-                    directives.push(ChangeDirective::KeepData(
-                        keep_data
-                            .into_iter()
-                            .map(drasi_contracts::configuration_change::DataTargetId::Component)
-                            .collect(),
-                    ));
-                }
-                cleanup = delete_owned_resources;
                 let input = ConfigurationRequest {
                     desired: Some(desired),
                     additions: Vec::new(),
@@ -575,6 +545,23 @@ impl Driver {
         };
         self.pending_bindings.extend(local_binding_owners);
         let proposed = desired.clone();
+        // Deleting a component erases everything it holds.
+        let deleted: BTreeSet<ComponentId> = self
+            .current
+            .desired
+            .topology
+            .components
+            .iter()
+            .map(|node| node.descriptor.id())
+            .filter(|id| {
+                !proposed
+                    .topology
+                    .components
+                    .iter()
+                    .any(|node| node.descriptor.id() == *id)
+            })
+            .cloned()
+            .collect();
         let result = self
             .commit_prepared(expected, request, desired, Some(creation), directives)
             .await;
@@ -582,7 +569,8 @@ impl Driver {
             || !self.confirmed.load(Ordering::Acquire)
             || self.current.desired == proposed
         {
-            self.pending_deprovision.extend(cleanup);
+            self.erased.retain(|id| !deleted.contains(id));
+            self.pending_deprovision.extend(deleted);
             if !self.confirmed.load(Ordering::Acquire) {
                 self.pending_cleanup_target = Some(proposed.clone());
             }

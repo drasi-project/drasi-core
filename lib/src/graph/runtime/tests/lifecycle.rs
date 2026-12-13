@@ -720,7 +720,7 @@ async fn default_builder_supports_empty_add_remove_readd_without_placeholder() {
         .await
         .expect("empty controller must accept and activate its first addition")
         .unwrap();
-    core.remove_source_by_id(first.id(), false).await.unwrap();
+    core.remove_source_by_id(first.id()).await.unwrap();
     assert!(control.desired_snapshot().nodes.is_empty());
     assert!(control.observed().components.is_empty());
     assert!(first.observed().is_err());
@@ -746,9 +746,7 @@ async fn default_builder_supports_empty_add_remove_readd_without_placeholder() {
         first.observed().is_err(),
         "retired generation must not revive"
     );
-    core.remove_source_by_id(replacement.id(), false)
-        .await
-        .unwrap();
+    core.remove_source_by_id(replacement.id()).await.unwrap();
     assert!(control.desired_snapshot().nodes.is_empty());
     core.shutdown().await.unwrap();
 }
@@ -965,7 +963,6 @@ async fn query_component_ownership() {
     let right_reaction_generation = right_reaction.generation();
     core.remove_reaction_by_name(
         &drasi_core_types::ComponentName::try_new("left-output").expect("fixture component name"),
-        false,
     )
     .await
     .unwrap();

@@ -409,12 +409,8 @@ impl Component for BootstrapProviderComponent {
         self.server.cancel(ProviderState::Idle).await
     }
 
-    async fn dispose(&mut self, context: &DisposeContext) -> anyhow::Result<()> {
+    async fn dispose(&mut self, _: &DisposeContext) -> anyhow::Result<()> {
         self.server.cancel(ProviderState::Disposed).await?;
-        anyhow::ensure!(
-            !context.erases_owned_state(),
-            "a bootstrap provider owns no state to remove"
-        );
         Ok(())
     }
 }

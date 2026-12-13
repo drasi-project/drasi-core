@@ -82,10 +82,11 @@ impl AcceptedComponentUpdate {
     }
 }
 
-/// One component's part of a one-time directive an accepted request carried
-/// (7.5) that is executed after the request is committed: `eraseData` of a
-/// removed component, and `replace` or `restart` of a component the request
-/// gives no planned update (a planned update carries those itself). Like an
+/// One component's one-time operation an accepted request carries that is
+/// executed after the request is committed: the erasure of everything a
+/// component the request deletes holds, and the `replace` or `restart`
+/// directive (7.5) of a component the request gives no planned update (a
+/// planned update carries those itself). Like an
 /// accepted update it is the journal entry's own record: it is incomplete
 /// until [`super::ConfigurationSession::complete_updates`] marks its
 /// operation, so it runs once.
@@ -108,8 +109,8 @@ pub enum DirectiveAction {
     Replace,
     /// Restart it without reconstruction (`restart`).
     Restart,
-    /// Erase the durable data of the removed component (`eraseData`).
-    EraseData,
+    /// Erase everything the deleted component holds.
+    Erase,
 }
 
 impl AcceptedDirective {

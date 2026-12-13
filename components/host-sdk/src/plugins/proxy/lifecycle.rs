@@ -556,11 +556,9 @@ impl Component for PluginComponentProxy {
         Ok(())
     }
     async fn dispose(&mut self, context: &DisposeContext) -> anyhow::Result<()> {
+        // Every deletion erases: the plugin erases what it owns (nothing,
+        // for most), and the Host what it keeps for the component.
         let erase = context.erases_owned_state();
-        anyhow::ensure!(
-            !erase || self.metadata.capabilities.erases_owned_state,
-            "component does not support permanent state removal"
-        );
         anyhow::ensure!(
             self.stop.get_mut().cleanup_complete && !self.inner.stopping.load(Ordering::Acquire),
             "disposal requires successfully stopped work"

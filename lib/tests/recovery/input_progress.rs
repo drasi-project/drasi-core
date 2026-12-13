@@ -69,10 +69,7 @@ impl<T: Component> Component for Tracked<T> {
     drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
     drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
-        if context.erases_owned_state() {
-            anyhow::bail!("this component does not support permanent state removal");
-        }
+    async fn dispose(&mut self, _: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         Ok(())
     }
 }
@@ -616,11 +613,8 @@ fn invalid_volatile_input_roles_scopes_and_double_publication_are_rejected() {
             drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
             async fn dispose(
                 &mut self,
-                context: &drasi_lib::graph::DisposeContext,
+                _: &drasi_lib::graph::DisposeContext,
             ) -> anyhow::Result<()> {
-                if context.erases_owned_state() {
-                    anyhow::bail!("this component does not support permanent state removal");
-                }
                 Ok(())
             }
         }
@@ -705,10 +699,7 @@ impl Component for InterruptedReaction {
     drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
     drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
-        if context.erases_owned_state() {
-            anyhow::bail!("this component does not support permanent state removal");
-        }
+    async fn dispose(&mut self, _: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         Ok(())
     }
 }

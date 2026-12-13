@@ -215,7 +215,6 @@ async fn test_source_full_lifecycle_events() {
     // Remove
     core.remove_source_by_name(
         &drasi_core_types::ComponentName::try_new("test-src").expect("fixture component name"),
-        false,
     )
     .await
     .unwrap();
@@ -466,7 +465,6 @@ async fn test_reaction_full_lifecycle_events() {
     // Remove reaction
     core.remove_reaction_by_name(
         &drasi_core_types::ComponentName::try_new("test-rxn").expect("fixture component name"),
-        false,
     )
     .await
     .unwrap();
@@ -662,7 +660,6 @@ async fn test_multi_component_full_lifecycle_events() {
 
     core.remove_reaction_by_name(
         &drasi_core_types::ComponentName::try_new("mc-rxn").expect("fixture component name"),
-        false,
     )
     .await
     .unwrap();
@@ -709,7 +706,6 @@ async fn test_multi_component_full_lifecycle_events() {
 
     core.remove_source_by_name(
         &drasi_core_types::ComponentName::try_new("mc-src").expect("fixture component name"),
-        false,
     )
     .await
     .unwrap();
@@ -864,7 +860,6 @@ async fn test_remove_source_with_dependent_query_fails() {
     let result = core
         .remove_source_by_name(
             &drasi_core_types::ComponentName::try_new("dep-src").expect("fixture component name"),
-            false,
         )
         .await;
     assert!(

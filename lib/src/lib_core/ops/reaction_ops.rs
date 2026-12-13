@@ -30,10 +30,10 @@ use crate::ComponentName;
 impl DrasiLib {
     /// Removes the reaction with this name, stopping it first if it runs.
     ///
-    /// With `cleanup`, the reaction's stored state (state-store partition,
-    /// checkpoints and recovery metadata) is erased and its plugin may release
-    /// external resources; without it, the stored state is kept. A reaction that
-    /// other components depend on is refused. See
+    /// Everything the reaction holds is erased: its stored state, checkpoints,
+    /// progress, read positions and recovery metadata, and its plugin
+    /// releases the external state it owns. A reaction that other components
+    /// depend on is refused. See
     /// [`remove_component`](Self::remove_component) for idempotent removal
     /// with a request ID.
     ///
@@ -46,18 +46,18 @@ impl DrasiLib {
     /// ```no_run
     /// # use drasi_lib::DrasiLib;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// core.remove_reaction_by_name(&drasi_lib::ComponentName::try_new("old-reaction")?, false).await?;
+    /// core.remove_reaction_by_name(&drasi_lib::ComponentName::try_new("old-reaction")?).await?;
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn remove_reaction_by_name(&self, name: &ComponentName, cleanup: bool) -> Result<()> {
+    pub async fn remove_reaction_by_name(&self, name: &ComponentName) -> Result<()> {
         let id = self.resolve_component_name(name, "reaction")?;
-        self.remove_reaction_by_id(&id, cleanup).await
+        self.remove_reaction_by_id(&id).await
     }
 
-    /// Removes the reaction with this UUID, stopping it first if it runs.
-    ///
-    /// `cleanup` is as for [`remove_reaction_by_name`](Self::remove_reaction_by_name).
+    /// Removes the reaction with this UUID, stopping it first if it runs, and
+    /// erases everything it holds, as
+    /// [`remove_reaction_by_name`](Self::remove_reaction_by_name) does.
     ///
     /// # Errors
     ///
@@ -66,12 +66,10 @@ impl DrasiLib {
     /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
     /// cause if no reaction has this UUID, other components depend on it, or the
     /// removal fails.
-    pub async fn remove_reaction_by_id(&self, id: &ComponentId, cleanup: bool) -> Result<()> {
+    pub async fn remove_reaction_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
-            self.graph_runtime
-                .remove_component(id, "reaction", cleanup)
-                .await,
+            self.graph_runtime.remove_component(id, "reaction").await,
             "reaction",
             id,
             "remove",
@@ -479,7 +477,6 @@ mod tests {
             .remove_reaction_by_name(
                 &drasi_core_types::ComponentName::try_new("does-not-exist")
                     .expect("fixture component name"),
-                false,
             )
             .await;
         assert!(result.is_err());

@@ -132,7 +132,7 @@ async fn empty_instance_stays_live_without_implicit_components() -> anyhow::Resu
     core.start().await?;
     let (first, _input) = fixture_support::add_application_source(&core, "orders", true).await?;
     tokio::time::timeout(Duration::from_secs(10), first.wait_started()).await??;
-    core.remove_source_by_id(first.id(), false).await?;
+    core.remove_source_by_id(first.id()).await?;
     assert!(control.desired_snapshot().nodes.is_empty());
     assert!(control.observed().components.is_empty());
     assert!(first.observed().is_err());
@@ -149,7 +149,7 @@ async fn empty_instance_stays_live_without_implicit_components() -> anyhow::Resu
         core.snapshot_configuration().await?.sources[0].id,
         replacement.id().clone()
     );
-    core.remove_source_by_id(replacement.id(), false).await?;
+    core.remove_source_by_id(replacement.id()).await?;
     assert!(control.desired_snapshot().nodes.is_empty());
     core.shutdown().await?;
     Ok(())
@@ -470,7 +470,7 @@ async fn opt_in_preserves_external_ids_and_conflicts_keep_existing_metadata() ->
         assert_eq!(conflict.name, name("orders"));
     }
     let old = core.component_by_id(&id)?;
-    core.remove_source_by_id(&id, false).await?;
+    core.remove_source_by_id(&id).await?;
     core.add_components(source_batch("orders", id.clone())?)
         .await?;
     assert!(old.observed().is_err());

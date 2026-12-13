@@ -668,6 +668,29 @@ impl DeliveryRunner {
             .collect())
     }
 
+    /// Erases this consumer's progress ledger and its transactional business
+    /// state in one commit, for the deletion of the consumer. Idempotent: a
+    /// retried disposal erases again.
+    pub async fn erase(&mut self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !self.transaction.recovery_required(),
+            "delivery progress requires cleanup and reconstruction"
+        );
+        let resources = self.transaction.resources();
+        let outbox = resources.outbox_writer().context("validated outbox")?;
+        let elements = resources.indexes().element_index.clone();
+        let key = self.metadata_key();
+        self.transaction
+            .run(async {
+                outbox.clear(&key).await?;
+                elements.clear().await?;
+                Ok(())
+            })
+            .await?;
+        self.ledger = None;
+        Ok(())
+    }
+
     pub async fn shutdown(&mut self) -> anyhow::Result<()> {
         self.transaction.shutdown().await?;
         Ok(())

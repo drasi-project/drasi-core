@@ -198,10 +198,7 @@ impl Component for Fixture {
         Ok(())
     }
 
-    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
-        if context.erases_owned_state() {
-            anyhow::bail!("this component does not support permanent state removal");
-        }
+    async fn dispose(&mut self, _: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         self.signals.disposed.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }

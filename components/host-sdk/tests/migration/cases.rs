@@ -7,7 +7,7 @@
 
 use std::future::Future;
 
-use drasi_contracts::configuration_change::{ConfigurationChange, DataTarget, Directive};
+use drasi_contracts::configuration_change::{ConfigurationChange, Directive};
 use drasi_lib::definition::RoleSection;
 use drasi_lib::graph::ComponentId;
 use drasi_lib::management::{ComponentDefinition, ComponentRemoval};
@@ -293,7 +293,9 @@ async fn merge_adds_a_reader(store: Store) -> anyhow::Result<()> {
 
 /// A merge adds a total on the existing source and a recorder on it: the
 /// total starts from the source's starting state, and the recorder (a
-/// reaction, which has no starting state) receives what follows.
+/// reaction, which has no starting state) receives what follows. On a
+/// durable store the total reads the source's journal from its start, so
+/// the recorder also receives each output the total makes on the way.
 async fn merge_adds_a_total(store: Store) -> anyhow::Result<()> {
     let mut run = seeded(store).await?;
     run.model.spec = run
@@ -303,9 +305,11 @@ async fn merge_adds_a_total(store: Store) -> anyhow::Result<()> {
         .total("tally", "rows")
         .recorder("tallies", "tally");
     run.merge(&["tally", "tallies"]).await?;
-    run.model.start_total("tally", false);
     run.model.start_recorder("tallies");
-    run.restart_mark("tallies")?;
+    run.model.attach_total("tally");
+    if !run.model.journaled("rows") {
+        run.restart_mark("tallies")?;
+    }
     finish(run).await
 }
 
@@ -363,7 +367,6 @@ async fn remove_component_case(store: Store) -> anyhow::Result<()> {
             ComponentRemoval {
                 request_id: None,
                 expected_revision: None,
-                erase_data: false,
             },
         )
         .await?;
@@ -373,44 +376,14 @@ async fn remove_component_case(store: Store) -> anyhow::Result<()> {
     finish(run).await
 }
 
-/// Omitting the total and its recorder: on a durable store both hold
-/// durable data (the total's state, the recorder's input progress), so the apply is refused until a directive names it, and a
-/// running instance refuses it even then (its recovery domain is
-/// protected); the stopped instance takes it, and the rest continue.
-async fn removal_of_durable_data(
-    store: Store,
-    directive: fn(Vec<DataTarget>) -> Directive,
-) -> anyhow::Result<()> {
+/// Omitting the total and its recorder removes them from the running
+/// instance with no directive, on a durable store too: each is deleted with
+/// everything it holds, and the rest continue.
+async fn removal_of_durable_data(store: Store) -> anyhow::Result<()> {
     let mut run = seeded(store).await?;
     run.model.spec.remove("totals");
     run.model.spec.remove("sums");
-    let mut directives = Vec::new();
-    if store == Store::Durable {
-        let refusal = crate::run::refused(run.apply(Vec::new()).await, "removing durable data")?;
-        anyhow::ensure!(
-            refusal.contains("`totals`")
-                && refusal.contains("`sums`")
-                && refusal.contains("eraseData"),
-            "the refusal does not name `totals`, `sums` and the directives: {refusal}"
-        );
-        directives.push(directive(vec![
-            DataTarget::Component("totals".into()),
-            DataTarget::Component("sums".into()),
-        ]));
-        let refusal = crate::run::refused(
-            run.apply(directives.clone()).await,
-            "removing a protected component from a running instance",
-        )?;
-        anyhow::ensure!(
-            refusal.contains("retirement"),
-            "the refusal does not name the recovery protection: {refusal}"
-        );
-        run.lab.stop().await?;
-    }
-    run.apply(directives).await?;
-    if store == Store::Durable {
-        run.lab.start().await?;
-    }
+    run.apply(Vec::new()).await?;
     run.model.remove("totals");
     run.model.remove("sums");
     finish(run).await
@@ -437,14 +410,7 @@ async fn rename_without_id(store: Store) -> anyhow::Result<()> {
     let mut run = seeded(store).await?;
     let id = run.lab.id("totals")?;
     run.model.spec.rename("totals", "tally", None);
-    let directives = if store == Store::Durable {
-        vec![Directive::KeepData(vec![DataTarget::Component(
-            "totals".into(),
-        )])]
-    } else {
-        Vec::new()
-    };
-    run.apply(directives).await?;
+    run.apply(Vec::new()).await?;
     anyhow::ensure!(run.lab.id("tally")? != id, "the total kept its ID");
     run.model.remove("totals");
     run.model.start_total("tally", false);
@@ -544,19 +510,8 @@ async fn remove_component_removes_a_reader() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn removing_durable_data_takes_keep_data() -> anyhow::Result<()> {
-    both("removing_durable_data_takes_keep_data", |store| {
-        removal_of_durable_data(store, Directive::KeepData)
-    })
-    .await
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn removing_durable_data_takes_erase_data() -> anyhow::Result<()> {
-    both("removing_durable_data_takes_erase_data", |store| {
-        removal_of_durable_data(store, Directive::EraseData)
-    })
-    .await
+async fn removing_durable_data_erases_it() -> anyhow::Result<()> {
+    both("removing_durable_data_erases_it", removal_of_durable_data).await
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -755,11 +755,10 @@ async fn instance_channel(directory: &Path, instance: &str) -> Result<Arc<QosCha
     .await?)
 }
 
-/// Removing a durable source with cleanup erases its graph-owned admission
-/// journal (records, subscriber obligations, producer sessions and receipts);
-/// removal without cleanup keeps it.
+/// Removing a durable source erases its graph-owned admission journal
+/// (records, subscriber obligations, producer sessions and receipts).
 async fn erasing_removal_contract() -> Result<()> {
-    for cleanup in [true, false] {
+    {
         let directory = tempfile::tempdir()?;
         let instance = "application-erasure";
         let channel = instance_channel(directory.path(), instance).await?;
@@ -803,7 +802,7 @@ async fn erasing_removal_contract() -> Result<()> {
             admit(&admission, &session, sequence, &event(sequence)?).await?;
         }
         assert_eq!(channel.progress().await?.accepted, 2);
-        core.remove_source_by_name(&name, cleanup).await?;
+        core.remove_source_by_name(&name).await?;
         core.shutdown().await?;
         drop((core, admission));
         channel.shutdown().await?;
@@ -811,24 +810,12 @@ async fn erasing_removal_contract() -> Result<()> {
 
         let reopened = instance_channel(directory.path(), instance).await?;
         let progress = reopened.progress().await?;
-        if cleanup {
-            assert_eq!(progress.accepted, 0, "erasure deletes accepted input");
-            assert!(progress.processed.values().all(|position| *position == 0));
-            assert!(
-                reopened.admission_receipt(&session, 1).await.is_err(),
-                "erasure deletes producer sessions and receipts"
-            );
-        } else {
-            assert_eq!(progress.accepted, 2);
-            assert_eq!(progress.processed["capture"], 0);
-            assert_eq!(
-                reopened
-                    .admission_receipt(&session, 2)
-                    .await?
-                    .map(|receipt| receipt.position),
-                Some(2)
-            );
-        }
+        assert_eq!(progress.accepted, 0, "erasure deletes accepted input");
+        assert!(progress.processed.values().all(|position| *position == 0));
+        assert!(
+            reopened.admission_receipt(&session, 1).await.is_err(),
+            "erasure deletes producer sessions and receipts"
+        );
         reopened.shutdown().await?;
     }
     Ok(())

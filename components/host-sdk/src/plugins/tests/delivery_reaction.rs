@@ -388,6 +388,55 @@ async fn delivery_reaction_transactional_state_and_completion_commit_together() 
 {
     transactional_reconstruction(plugin()?.as_ref()).await
 }
+/// Deleting a delivery reaction erases its delivery progress and its
+/// transactional business state, also when its plugin declares no state of
+/// its own; a reaction created again with the same ID starts empty.
+#[tokio::test(flavor = "current_thread")]
+async fn deleting_a_delivery_reaction_erases_its_progress_and_state() -> anyhow::Result<()> {
+    let plugin = plugin()?;
+    let directory = tempfile::tempdir()?;
+    let provider = provider(directory.path())?;
+    let factory = factory(&plugin, sdk::DeliveryReactionMode::Transactional);
+    let mut delivery_reaction = initialized_delivery_reaction(
+        factory.as_ref(),
+        id(423),
+        json!({"mode": "normal"}),
+        scope(),
+        provider.clone(),
+        options(),
+    )
+    .await?;
+    delivery_reaction
+        .start(&drasi_lib::test_support::lifecycle_contexts::start())
+        .await?;
+    delivery_reaction.handle(batch()?).await?;
+    delivery_reaction
+        .stop(&drasi_lib::test_support::lifecycle_contexts::stop())
+        .await?;
+    assert_eq!(
+        count(provider.as_ref()).await?,
+        Some(ElementValue::Integer(3))
+    );
+    delivery_reaction
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::erase())
+        .await?;
+    drop(delivery_reaction);
+    assert_eq!(count(provider.as_ref()).await?, None, "state erased");
+    let mut again = initialized_delivery_reaction(
+        factory.as_ref(),
+        id(423),
+        json!({"mode": "normal"}),
+        scope(),
+        provider,
+        options(),
+    )
+    .await?;
+    assert!(again.progress().await?.is_empty(), "progress erased");
+    again
+        .dispose(&drasi_lib::test_support::lifecycle_contexts::dispose())
+        .await?;
+    Ok(())
+}
 #[tokio::test(flavor = "current_thread")]
 async fn delivery_reaction_separate_library_preserves_both_completion_modes() -> anyhow::Result<()>
 {

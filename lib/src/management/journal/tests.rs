@@ -249,18 +249,13 @@ fn an_identical_request_keeps_its_revision_and_a_directive_makes_a_change() {
         &seeded,
         "refused",
         &[],
-        vec![
-            ChangeDirective::Replace(vec![unknown.clone()]),
-            ChangeDirective::EraseData(vec![DataTargetId::Component(id.clone())]),
-        ],
+        vec![ChangeDirective::Replace(vec![unknown.clone()])],
     )
     .unwrap_err();
     let message = error.to_string();
     assert!(
         message.contains(&format!(
             "`replace` names component {unknown}, which the configuration does not have"
-        )) && message.contains(&format!(
-            "`eraseData` names component {id}, which the request does not remove"
         )),
         "{message}"
     );

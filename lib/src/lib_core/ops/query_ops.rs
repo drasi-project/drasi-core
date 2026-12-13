@@ -146,7 +146,7 @@ impl DrasiLib {
     pub async fn remove_query_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
-            self.graph_runtime.remove_component(id, "query", true).await,
+            self.graph_runtime.remove_component(id, "query").await,
             "query",
             id,
             "remove",

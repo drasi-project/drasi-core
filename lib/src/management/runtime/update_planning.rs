@@ -5,7 +5,7 @@ use super::*;
 use crate::graph::{ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan};
 use crate::management::transitions::without_membership_changes;
 use crate::management::{AcceptedComponentUpdate, ComponentUpdateDefinition};
-use drasi_contracts::configuration_change::{DataTargetId, RecordKey};
+use drasi_contracts::configuration_change::RecordKey;
 use sha2::{Digest, Sha256};
 
 fn validate_plan(plan: ComponentUpdatePlan) -> Result<()> {
@@ -243,9 +243,9 @@ impl Driver {
     /// store, so that each runs once (7.5). `replace` recreates its component
     /// and `restart` restarts it without reconstruction, through the
     /// controller's own mutations; a component that was never built, or a
-    /// `restart` of one that is not running, has nothing to do. An
-    /// `eraseData` is complete once a committed reconciliation removed its
-    /// component with its data.
+    /// `restart` of one that is not running, has nothing to do. An erasure is
+    /// complete once a committed reconciliation removed its component with
+    /// everything it holds.
     pub(super) async fn finish_directives(&mut self) -> Result<()> {
         use crate::management::DirectiveAction;
         if self.current.pending_directives.is_empty() {
@@ -266,8 +266,9 @@ impl Driver {
                 .find(|node| node.descriptor.id() == id)
                 .cloned();
             match (directive.action, node) {
-                (DirectiveAction::EraseData, None) if !self.pending_deprovision.contains(id) => {}
-                (DirectiveAction::EraseData, _) => continue,
+                (DirectiveAction::Erase, None)
+                    if !self.pending_deprovision.contains(id) || self.erased.contains(id) => {}
+                (DirectiveAction::Erase, _) => continue,
                 (_, None) => {}
                 (action, Some(node)) => {
                     let observed = control.observed();
@@ -332,18 +333,18 @@ impl Driver {
         Ok(())
     }
 
-    /// The current configuration with each component of a pending `eraseData`
-    /// directive that this process has not built put back, as the change
-    /// that removed it found it, else None.
+    /// The current configuration with each deleted component whose erasure
+    /// is pending and that this process has not built put back, as the
+    /// change that deleted it found it, else None.
     ///
-    /// A process that stops after committing a removal with `eraseData`,
-    /// before the reconciliation that erases it records its completion,
-    /// opens without the component, and erasing its data needs the
+    /// A process that stops after committing a deletion, before the
+    /// reconciliation that erases the component records its completion,
+    /// opens without the component, and erasing what it holds needs the
     /// component. It comes back with its connections and its own resources
     /// built over resources the configuration keeps
     /// ([`super::super::transitions::without_membership_changes`]), without
     /// starting, and the next reconciliation removes it with its data
-    /// erased, again if the stopped process had erased it already (7.5).
+    /// erased, again if the stopped process had erased it already.
     pub(super) async fn unbuilt_erasures(&mut self) -> Result<Option<DesiredInstance>> {
         use crate::management::DirectiveAction;
         use drasi_contracts::configuration_change::{ChangeRecord, ConfigurationOperation};
@@ -355,7 +356,8 @@ impl Driver {
             .iter()
             .filter(|directive| {
                 let id = &directive.component_id;
-                directive.action == DirectiveAction::EraseData
+                directive.action == DirectiveAction::Erase
+                    && self.reopened_erasures.contains(id)
                     && self.pending_deprovision.contains(id)
                     && !desired
                         .topology
@@ -800,8 +802,8 @@ impl Driver {
         factory.validate_update_plan(current, proposed, plan)
     }
 
-    /// The planned updates of a request whose change to the protected
-    /// recovery domains `required` is only components the planner updates,
+    /// The planned updates of a request whose change to a protected recovery
+    /// domain is only components the planner updates,
     /// components it adds and components it removes, else None.
     ///
     /// A factory-planned update keeps the component's resources and lets the
@@ -810,9 +812,8 @@ impl Driver {
     /// the domain's storage. An added or removed component comes or goes
     /// with its connections and its own resources built over the stores that
     /// stay ([`without_membership_changes`]): a new one starts with fresh
-    /// state, and a removed one that keeps data in the domain must be named
-    /// in an `eraseData` or `keepData` directive, which erases or leaves its
-    /// data when it is disposed. The rest of the domain keeps running. The
+    /// state, and a removed one is disposed with everything it holds erased.
+    /// The rest of the domain keeps running. The
     /// resolver's own policy decides: the current configuration without the
     /// removed components, to the request without the added ones and with
     /// each planned component put back as it is now, must be a transition
@@ -822,40 +823,14 @@ impl Driver {
         desired: &DesiredInstance,
         request: &str,
         directives: &[ChangeDirective],
-        required: &RecoveryTransitionRequired,
     ) -> Option<Vec<AcceptedComponentUpdate>> {
         let updates = self
             .plan_updates(desired, request, None, directives)
             .await
             .ok()?;
         let current = &self.current.desired.topology;
-        let (remaining, mut unchanged, removed) =
-            without_membership_changes(current, &desired.topology);
+        let (remaining, mut unchanged) = without_membership_changes(current, &desired.topology);
         if updates.is_empty() && remaining == *current && unchanged == desired.topology {
-            return None;
-        }
-        let named: BTreeSet<&ComponentId> = directives
-            .iter()
-            .flat_map(|directive| match directive {
-                ChangeDirective::EraseData(targets) | ChangeDirective::KeepData(targets) => {
-                    targets.iter().collect()
-                }
-                _ => Vec::new(),
-            })
-            .filter_map(|target| match target {
-                DataTargetId::Component(id) => Some(id),
-                DataTargetId::Store(_) => None,
-            })
-            .collect();
-        let holders: BTreeSet<ComponentId> = required
-            .resources()
-            .iter()
-            .flat_map(|resource| current.component_resource_users(resource))
-            .collect();
-        if removed
-            .iter()
-            .any(|id| holders.contains(id) && !named.contains(id))
-        {
             return None;
         }
         for update in &updates {

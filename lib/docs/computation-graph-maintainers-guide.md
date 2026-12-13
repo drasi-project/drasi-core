@@ -2759,25 +2759,24 @@ operations submit registered recipes through this path; use
 `DrasiLib::remove_component(id, ComponentRemoval { .. })`
 ([`management/mod.rs`](../src/management/mod.rs)) removes a source, query or
 reaction by UUID through the configuration owner and waits until it has stopped
-and, when requested, its data is erased. It returns an `AcceptanceReceipt`.
+and everything it holds is erased. It returns an `AcceptanceReceipt`.
 
 | `ComponentRemoval` field | Meaning |
 |---|---|
 | `request_id` | Idempotency key. A retry with the same ID and options returns the original receipt, even after the component is gone; a different operation under the same ID conflicts. `None` allocates a fresh ID. |
 | `expected_revision` | Reject the removal unless the accepted configuration is at this revision |
-| `erase_data` | Erase the component's stored state and let its plugin release external resources. Queries always erase their state. |
 
 A component that others depend on is rejected with "Depended on by: …"; a
 query's own results outlet does not count as a dependent
 (`remove_requested` in
 [`runtime/configuration.rs`](../src/computation/runtime/configuration.rs)). The per-kind
-`remove_source_by_*` and `remove_reaction_by_*` operations take a `cleanup` flag
-with the same meaning as `erase_data`, and `remove_query_by_*` always erases.
+`remove_source_by_*`, `remove_reaction_by_*` and `remove_query_by_*`
+operations erase the same way.
 
-A component erases through `dispose` with
-`StateIntent::Erase`, which the Host requests only when the factory declares
-`erases_owned_state`. Omitting a component from a desired definition removes it
-with its state preserved.
+A component erases through `dispose` with `StateIntent::Erase`, which every
+deletion requests, omitting it from a desired definition included; the Host
+erases what it keeps for a plugin component and calls the plugin's `dispose`,
+which is a no-op for a plugin that owns nothing.
 
 ### Removing durable state needs more than a stopped status
 

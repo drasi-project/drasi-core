@@ -12,15 +12,14 @@
 //! converged on the new configuration (`harness::apply`).
 //!
 //! The instances are not started: their sources reach outside systems. A
-//! removal of durable data takes a `keepData` directive naming what it
-//! removes. Documents with an application component other than a source,
+//! removal erases what the removed components hold. Documents with an application component other than a source,
 //! a bootstrap provider or a reaction have no program here and are left
 //! out, as are the documents whose telemetry this process cannot register.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use drasi_contracts::configuration_change::{DataTarget, Directive};
-use drasi_lib::definition::{GraphDefinition, ProviderSection, RoleSection, APPLICATION_KIND};
+use drasi_contracts::configuration_change::Directive;
+use drasi_lib::definition::{GraphDefinition, RoleSection, APPLICATION_KIND};
 use drasi_lib::management::{ApplyMode, ApplyOptions};
 use drasi_lib::test_support::reconciliation::checks::{Rule, ENGINE_DEVIATIONS};
 use drasi_lib::test_support::reconciliation::{harness, record, Recording};
@@ -75,7 +74,6 @@ struct Tally {
     merges: usize,
     walked: usize,
     refused: BTreeMap<String, usize>,
-    kept: usize,
     retired: usize,
     variants: BTreeMap<&'static str, usize>,
     deviations: BTreeMap<Rule, usize>,
@@ -169,40 +167,6 @@ fn left_out(document: &Document, definition: &GraphDefinition) -> Option<String>
         .then(|| format!("no program for application components {unsupplied:?}"))
 }
 
-/// The `keepData` directive for what applying `definition` to `core`
-/// removes: components no entry names, and declared stores.
-fn keep(core: &DrasiLib, definition: &GraphDefinition) -> anyhow::Result<Directive> {
-    let current = core.desired_configuration()?.desired;
-    let named: BTreeSet<&str> = definition
-        .components()
-        .map(|(_, name, _)| name.as_str())
-        .collect();
-    let ids: BTreeSet<String> = definition
-        .components()
-        .filter_map(|(_, _, entry)| entry.id.as_ref().map(ToString::to_string))
-        .collect();
-    let mut targets: Vec<DataTarget> = current
-        .topology
-        .components
-        .iter()
-        .filter(|node| {
-            !named.contains(node.name.as_str()) && !ids.contains(node.descriptor.id().as_str())
-        })
-        .map(|node| DataTarget::Component(node.name.to_string()))
-        .collect();
-    targets.extend(
-        current
-            .providers
-            .iter()
-            .filter(|provider| {
-                provider.section == ProviderSection::Storage
-                    && !definition.storage.contains_key(&provider.name)
-            })
-            .map(|provider| DataTarget::Store(provider.name.clone())),
-    );
-    Ok(Directive::KeepData(targets))
-}
-
 /// How one apply ended.
 enum Applied {
     /// Applied and checked.
@@ -212,9 +176,8 @@ enum Applied {
 }
 
 /// Applies `definition` to `core`, checked. A request refused because it
-/// removes durable data is made again with `keepData`, and one refused
-/// because it changes a protected recovery domain of the stopped instance
-/// again with `retire` too (7.2, 7.5).
+/// changes a protected recovery domain of the stopped instance is made
+/// again with `retire` (7.5).
 async fn apply(
     core: &DrasiLib,
     recording: &Recording,
@@ -234,12 +197,7 @@ async fn apply(
             .preview_definition(definition, &options(directives.clone()))
             .await
         {
-            let text = format!("{error:#}");
-            if text.contains("keepData") && directives.is_empty() {
-                directives.push(keep(core, definition)?);
-                continue;
-            }
-            return Ok(Applied::Refused(text));
+            return Ok(Applied::Refused(format!("{error:#}")));
         }
         match harness::apply(
             core,
@@ -255,9 +213,6 @@ async fn apply(
                 let text = format!("{error:#}");
                 if text.contains("explicit retirement") && !directives.contains(&Directive::Retire)
                 {
-                    if directives.is_empty() {
-                        directives.push(keep(core, definition)?);
-                    }
                     directives.push(Directive::Retire);
                     continue;
                 }
@@ -268,8 +223,6 @@ async fn apply(
     };
     if directives.contains(&Directive::Retire) {
         tally.retired += 1;
-    } else if !directives.is_empty() {
-        tally.kept += 1;
     }
     let broken: Vec<_> = checked
         .violations
@@ -376,11 +329,7 @@ async fn restore(
             Ok(_) => break,
             Err(error) => {
                 let text = format!("{error:#}");
-                if directives.is_empty()
-                    && (text.contains("keepData") || text.contains("retirement"))
-                {
-                    directives.push(keep(core, &annotated)?);
-                } else if !directives.contains(&Directive::Retire) && text.contains("retirement") {
+                if !directives.contains(&Directive::Retire) && text.contains("retirement") {
                     directives.push(Directive::Retire);
                 } else {
                     return Err(error.into());

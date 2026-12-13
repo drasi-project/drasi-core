@@ -16,8 +16,7 @@ use std::{
 use anyhow::Context;
 use async_trait::async_trait;
 use drasi_contracts::configuration_change::{
-    ChangeDirective, ChangeRecord, ConfigurationChange, ConfigurationOperation, DataTarget,
-    DataTargetId, Directive,
+    ChangeDirective, ChangeRecord, ConfigurationChange, ConfigurationOperation, Directive,
 };
 use drasi_lib::definition::{DefinitionError, ExportOptions, GraphDefinition, GraphDefinitionExt};
 use drasi_lib::graph::*;
@@ -797,20 +796,14 @@ async fn refusals_name_their_place_in_the_definition() -> anyhow::Result<()> {
         .apply_definition(
             &definition(FIRST),
             ApplyOptions {
-                directives: vec![
-                    Directive::Replace(vec!["nothing".into()]),
-                    Directive::EraseData(vec![DataTarget::Component("late".into())]),
-                ],
+                directives: vec![Directive::Replace(vec!["nothing".into()])],
                 ..ApplyOptions::default()
             },
         )
         .await
         .err()
         .context("refused")?;
-    assert_eq!(
-        locations(&error),
-        ["directives[0].replace[0]", "directives[1].eraseData[0]"]
-    );
+    assert_eq!(locations(&error), ["directives[0].replace[0]"]);
     core.shutdown().await?;
     Ok(())
 }
@@ -852,8 +845,11 @@ async fn a_missing_application_constructor_is_refused_until_supplied() -> anyhow
     Ok(())
 }
 
+/// Removing components needs no directive: each is disposed with
+/// everything it holds erased, and removing a store's declaration erases
+/// nothing of its own.
 #[tokio::test]
-async fn removing_durable_data_needs_a_directive_for_every_item() -> anyhow::Result<()> {
+async fn removing_components_erases_everything_they_hold() -> anyhow::Result<()> {
     let Keepers {
         core, disposals, ..
     } = keepers(KEEPERS).await?;
@@ -864,72 +860,16 @@ async fn removing_durable_data_needs_a_directive_for_every_item() -> anyhow::Res
         id(&core, "journal"),
         id(&core, "scratch"),
     );
-    // Without `main`, `ledger` and `journal`, every one needs a directive;
-    // `scratch` keeps nothing across a restart.
-    let emptied = definition("version: 1\n");
-    let error = core
-        .apply_definition(&emptied, ApplyOptions::default())
-        .await
-        .err()
-        .context("refused")?;
-    assert_eq!(
-        locations(&error),
-        ["services.journal", "services.ledger", "storage.main"]
-    );
     let outcome = core
-        .apply_definition(
-            &emptied,
-            ApplyOptions {
-                directives: vec![
-                    Directive::EraseData(vec![DataTarget::Component("ledger".into())]),
-                    Directive::KeepData(vec![
-                        DataTarget::Component("journal".into()),
-                        DataTarget::Store("main".into()),
-                    ]),
-                ],
-                ..ApplyOptions::default()
-            },
-        )
+        .apply_definition(&definition("version: 1\n"), ApplyOptions::default())
         .await?;
-    assert_eq!(
-        outcome.change.directives,
-        [
-            ChangeDirective::EraseData(vec![DataTargetId::Component(ledger.clone())]),
-            ChangeDirective::KeepData(vec![
-                DataTargetId::Component(journal.clone()),
-                DataTargetId::Store(drasi_lib::graph::ResourceId::try_new("storage/main")?),
-            ]),
-        ]
-    );
+    assert!(outcome.change.directives.is_empty());
     converged(&core).await?;
-    assert_eq!(erasure(&disposals, &ledger), Some(true), "eraseData erases");
-    assert_eq!(erasure(&disposals, &journal), Some(false), "keepData keeps");
-    assert_eq!(erasure(&disposals, &scratch), Some(false));
-    // The erasure ran once, and its completion is recorded.
+    for removed in [&ledger, &journal, &scratch] {
+        assert_eq!(erasure(&disposals, removed), Some(true));
+    }
+    // Each erasure ran once, and its completion is recorded.
     assert!(core.desired_configuration()?.pending_directives.is_empty());
-    core.shutdown().await?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn erasing_a_store_is_refused() -> anyhow::Result<()> {
-    let Keepers { core, .. } = keepers(KEEPERS).await?;
-    let error = core
-        .apply_definition(
-            &definition("version: 1\n"),
-            ApplyOptions {
-                directives: vec![Directive::EraseData(vec![
-                    DataTarget::Component("ledger".into()),
-                    DataTarget::Component("journal".into()),
-                    DataTarget::Store("main".into()),
-                ])],
-                ..ApplyOptions::default()
-            },
-        )
-        .await
-        .err()
-        .context("refused")?;
-    assert_eq!(locations(&error), ["directives[0].eraseData[2]"]);
     core.shutdown().await?;
     Ok(())
 }

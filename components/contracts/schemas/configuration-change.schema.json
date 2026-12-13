@@ -171,7 +171,7 @@
       "type": "object"
     },
     "ChangeDirective": {
-      "description": "A directive as a change records it, naming components and stores by ID.",
+      "description": "A directive as a change records it, naming components by ID.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -202,38 +202,6 @@
           },
           "required": [
             "restart"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Remove the durable data of these removed components or stores.",
-          "properties": {
-            "eraseData": {
-              "items": {
-                "$ref": "#/definitions/DataTargetId"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "eraseData"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Leave the durable data of these removed components or stores.",
-          "properties": {
-            "keepData": {
-              "items": {
-                "$ref": "#/definitions/DataTargetId"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "keepData"
           ],
           "type": "object"
         },
@@ -1038,37 +1006,6 @@
         "outputPort"
       ],
       "type": "object"
-    },
-    "DataTargetId": {
-      "description": "A component or store whose durable data a directive names, by ID.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "description": "A component.",
-          "properties": {
-            "component": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "component"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "A declared store, by its resource ID.",
-          "properties": {
-            "store": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "store"
-          ],
-          "type": "object"
-        }
-      ]
     },
     "Defaults": {
       "additionalProperties": false,

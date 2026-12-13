@@ -257,11 +257,3 @@ fn images(state: &BTreeMap<String, Image>) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
-
-/// Fails with `context` unless `result` failed.
-pub fn refused<T>(result: anyhow::Result<T>, context: &str) -> anyhow::Result<String> {
-    match result {
-        Ok(_) => anyhow::bail!("{context}: the request was accepted"),
-        Err(error) => Ok(format!("{error:#}")),
-    }
-}
