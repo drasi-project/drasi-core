@@ -1095,3 +1095,90 @@ async fn gpu_lab_eligibility_with_managed_policy_updates() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn the_policy_declares_a_volatile_output_with_its_current_decisions() {
+    use drasi_plugin_sdk::contracts::{Capability, Claim, IdentityGrade};
+    use drasi_plugin_sdk::testing::{claim_sets, KindDeclarations};
+    let declarations = KindDeclarations::new(&PolicyTransformerFactory);
+    assert_eq!(
+        claim_sets(&declarations.declare(base(json!({})), &[])),
+        (
+            [
+                Claim::output(
+                    Capability::OutputIdentity(IdentityGrade::Volatile),
+                    PortId::output()
+                ),
+                Claim::output(Capability::StartingState, PortId::output()),
+            ]
+            .into(),
+            Default::default()
+        )
+    );
+}
+
+#[test]
+fn only_the_label_filter_is_a_state_change_of_the_policy() {
+    use drasi_plugin_sdk::contracts::FingerprintChange;
+    use drasi_plugin_sdk::testing::KindDeclarations;
+    let declarations = KindDeclarations::new(&PolicyTransformerFactory);
+    for (extra, expected) in [
+        (
+            json!({"labels": ["Item", "Other"]}),
+            FingerprintChange::State,
+        ),
+        (
+            json!({"modules": [{"name": "t.rego",
+                                "source": "package t\nimport rego.v1\nbig := input.n >= data.limit\n"}]}),
+            FingerprintChange::None,
+        ),
+        (json!({"data": {"limit": 20}}), FingerprintChange::None),
+        (json!({"outputLabel": "Verdict"}), FingerprintChange::None),
+        (json!({"timeoutMs": 50}), FingerprintChange::None),
+        (json!({"maxRetainedInputs": 5}), FingerprintChange::None),
+        (json!({"stream": "other/out"}), FingerprintChange::None),
+    ] {
+        assert_eq!(
+            declarations.change(base(json!({})), base(extra.clone()), &[]),
+            expected,
+            "{extra}"
+        );
+    }
+}
+
+#[test]
+fn each_policy_refusal_lands_at_its_setting() {
+    use drasi_plugin_sdk::testing::KindDeclarations;
+    let declarations = KindDeclarations::new(&PolicyTransformerFactory);
+    for (extra, field) in [
+        (json!({"modules": []}), "modules"),
+        (
+            json!({"modules": [{"name": "t.rego", "source": "package t\n"},
+                               {"name": "t.rego", "source": "package u\n"}]}),
+            "modules[1]",
+        ),
+        (
+            json!({"modules": [{"name": "t.rego", "source": "package t\nbig := {"}]}),
+            "modules[0]",
+        ),
+        (json!({"query": "t.big"}), "query"),
+        (json!({"query": "data.t.missing"}), "query"),
+        (json!({"labels": [""]}), "labels"),
+        (json!({"outputLabel": ""}), "outputLabel"),
+        (
+            json!({"outputProperties": {"policy_hash": "$decision"}}),
+            "outputProperties",
+        ),
+        (json!({"input": {"n": "$nowhere.n"}}), "input"),
+        (json!({"maxDataBytes": 2}), "data"),
+    ] {
+        assert_eq!(
+            declarations
+                .refusal(base(extra.clone()), &[])
+                .field
+                .as_deref(),
+            Some(field),
+            "{extra}"
+        );
+    }
+}

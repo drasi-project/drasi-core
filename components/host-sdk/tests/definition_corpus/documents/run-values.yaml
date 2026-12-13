@@ -96,6 +96,7 @@ environment:
   WEBHOOK_TOKEN: webhook-token
   WEBHOOK_URL: http://localhost:3000/hooks
 parameters:
+  MYSQL_INDEX_DIR: ./state/mysql-indexes
   PERF_RECEIVER_PORT: 9201
   PERF_SOURCE_PORT: 9200
   SQLITE_DATABASE: ./state/source.sqlite

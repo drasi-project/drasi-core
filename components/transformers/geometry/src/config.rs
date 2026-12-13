@@ -4,7 +4,7 @@
 //! Geometry transformer configuration, validation and update planning.
 
 use anyhow::{bail, ensure, Context, Result};
-use drasi_plugin_sdk::contracts::StreamId;
+use drasi_plugin_sdk::contracts::{ChangeClass, ConfigurationRefusal, RefusesSetting, StreamId};
 use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType, transformer};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -240,62 +240,85 @@ impl GeometryConfig {
         self.sets.iter().position(|set| set.name == name)
     }
 
+    /// Each rule is refused at the setting it checks
+    /// ([`ConfigurationRefusal`]).
     fn validate(&self) -> Result<()> {
-        ensure!(
+        ConfigurationRefusal::ensure(
             self.epsilon.is_finite() && self.epsilon >= 0.0,
-            "epsilon must be a finite, non-negative number"
-        );
-        ensure!(!self.error_label.is_empty(), "errorLabel must not be empty");
+            "epsilon",
+            "epsilon must be a finite, non-negative number",
+        )?;
+        ConfigurationRefusal::ensure(
+            !self.error_label.is_empty(),
+            "errorLabel",
+            "errorLabel must not be empty",
+        )?;
         for (name, value) in [
             ("maxElements", self.limits.max_elements),
             ("maxVertices", self.limits.max_vertices),
             ("maxOutputs", self.limits.max_outputs),
         ] {
-            ensure!(
+            ConfigurationRefusal::ensure(
                 (1..=LIMIT_CEILING).contains(&value),
-                "limits.{name} must be between 1 and {LIMIT_CEILING}"
-            );
+                format!("limits.{name}"),
+                format!("limits.{name} must be between 1 and {LIMIT_CEILING}"),
+            )?;
         }
-        ensure!(!self.sets.is_empty(), "at least one set is required");
-        ensure!(
+        ConfigurationRefusal::ensure(
+            !self.sets.is_empty(),
+            "sets",
+            "at least one set is required",
+        )?;
+        ConfigurationRefusal::ensure(
             !self.relations.is_empty(),
-            "at least one relation is required"
-        );
+            "relations",
+            "at least one relation is required",
+        )?;
         let mut names = BTreeSet::new();
-        for set in &self.sets {
-            ensure!(!set.name.is_empty(), "set names must not be empty");
-            ensure!(
+        for (index, set) in self.sets.iter().enumerate() {
+            let at = format!("sets[{index}]");
+            ConfigurationRefusal::ensure(!set.name.is_empty(), &at, "set names must not be empty")?;
+            ConfigurationRefusal::ensure(
                 names.insert(set.name.as_str()),
-                "duplicate set name '{}'",
-                set.name
-            );
+                &at,
+                format!("duplicate set name '{}'", set.name),
+            )?;
             set.validate()
-                .with_context(|| format!("set '{}'", set.name))?;
+                .with_context(|| format!("set '{}'", set.name))
+                .at_setting(&at)?;
         }
         let mut relations = BTreeSet::new();
         let mut used = BTreeSet::new();
-        for relation in &self.relations {
-            ensure!(
+        for (index, relation) in self.relations.iter().enumerate() {
+            let at = format!("relations[{index}]");
+            ConfigurationRefusal::ensure(
                 !relation.name.is_empty(),
-                "relation names must not be empty"
-            );
-            ensure!(
+                &at,
+                "relation names must not be empty",
+            )?;
+            ConfigurationRefusal::ensure(
                 relations.insert(relation.name.as_str()),
-                "duplicate relation name '{}'",
-                relation.name
-            );
+                &at,
+                format!("duplicate relation name '{}'", relation.name),
+            )?;
             relation
                 .validate(self)
-                .with_context(|| format!("relation '{}'", relation.name))?;
+                .with_context(|| format!("relation '{}'", relation.name))
+                .at_setting(&at)?;
             used.insert(relation.left.as_str());
             used.insert(relation.right.as_str());
         }
-        if let Some(unused) = self
+        if let Some((index, unused)) = self
             .sets
             .iter()
-            .find(|set| !used.contains(set.name.as_str()))
+            .enumerate()
+            .find(|(_, set)| !used.contains(set.name.as_str()))
         {
-            bail!("set '{}' is not used by any relation", unused.name);
+            return Err(ConfigurationRefusal::at(
+                format!("sets[{index}]"),
+                format!("set '{}' is not used by any relation", unused.name),
+            )
+            .into());
         }
         Ok(())
     }
@@ -509,6 +532,9 @@ pub(crate) fn definition() -> Schema {
             false,
             "Resource bounds: {maxElements, maxVertices, maxOutputs}.",
         )
+        // Applied in place when the retained state fits (a running
+        // transformer checks); the retained state does not depend on them.
+        .change(ChangeClass::Live)
         .default(serde_json::json!({
             "maxElements": DEFAULT_MAX_ELEMENTS,
             "maxVertices": DEFAULT_MAX_VERTICES,
@@ -516,5 +542,12 @@ pub(crate) fn definition() -> Schema {
         })),
     ]
     .into_iter()
-    .chain(transformer::configuration_fields()))
+    .chain(transformer::configuration_fields().map(|field| {
+        // An in-place update may raise output retention.
+        if field.name() == "outboxCapacity" {
+            field.change(ChangeClass::Live)
+        } else {
+            field
+        }
+    })))
 }

@@ -1286,3 +1286,50 @@ async fn mapping_failure_rolls_back_all_staged_inputs_and_output_associations() 
         .is_err());
     assert_rows(&view, &[]).await
 }
+
+#[test]
+fn the_view_declares_the_claims_of_its_storage_profile_and_its_change_classes() {
+    use drasi_plugin_sdk::testing::{
+        assert_stateful_transformer_claims, assert_stateful_transformer_marks, KindDeclarations,
+    };
+    let declarations = KindDeclarations::new(&ViewTransformerFactory);
+    let base = mapped_configuration(json!([
+        {"op": "Insert", "label": "Projected", "properties": {"v": "$.v"}}]));
+    assert_stateful_transformer_claims(&declarations, &base);
+    // The view applies no update in place: retention is rebuilt with.
+    assert_stateful_transformer_marks(&declarations, &base, false);
+    let bound: &[(&str, bool)] = &[("processing", true)];
+    let mut renamed = base.clone();
+    renamed["middleware"][0]["config"]["Input"]["insert"][0]["label"] = json!("Other");
+    let mut streamed = base.clone();
+    streamed["stream"] = json!("other/out");
+    use drasi_plugin_sdk::contracts::FingerprintChange;
+    assert_eq!(
+        declarations.change(base.clone(), renamed, bound),
+        FingerprintChange::State
+    );
+    assert_eq!(
+        declarations.change(base.clone(), identity_configuration(), bound),
+        FingerprintChange::State
+    );
+    assert_eq!(
+        declarations.change(base, streamed, bound),
+        FingerprintChange::None
+    );
+}
+
+#[test]
+fn the_view_refuses_a_mapping_at_the_declaration_or_step_it_names() {
+    use drasi_plugin_sdk::testing::KindDeclarations;
+    let declarations = KindDeclarations::new(&ViewTransformerFactory);
+    let bound: &[(&str, bool)] = &[("processing", true)];
+    let event_rule = mapped_configuration(json!([{"op": "Delete"}]));
+    let mut missing = identity_configuration();
+    missing["pipeline"] = json!(["missing"]);
+    for (configuration, field) in [(event_rule, "middleware[0]"), (missing, "pipeline[0]")] {
+        assert_eq!(
+            declarations.refusal(configuration, bound).field.as_deref(),
+            Some(field)
+        );
+    }
+}

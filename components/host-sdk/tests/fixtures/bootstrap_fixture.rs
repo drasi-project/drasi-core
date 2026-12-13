@@ -121,6 +121,7 @@ impl sdk::BootstrapFactory for Factory {
             source_progress: self.progress,
             independent_state: false,
             pairing: None,
+            fingerprint_version: 1,
         }
     }
     /// A durable provider emitting its own fixture namespace.

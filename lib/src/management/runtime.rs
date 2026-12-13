@@ -310,9 +310,7 @@ impl ManagedResource {
                 )
             }),
             ResourceEntry::ConfigurationJournal {} => {
-                expect(ResourceRole::Inspection).map(|graph| {
-                    ResourceHandle::new(ResourceRole::Inspection, Arc::new(graph.journal.clone()))
-                })
+                expect(ResourceRole::Inspection).map(|graph| graph.journal.clone().resource())
             }
             ResourceEntry::Indexes {
                 provider: drasi_contracts::resources::ProviderReference::Instance(name),

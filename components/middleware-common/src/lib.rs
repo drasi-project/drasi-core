@@ -29,7 +29,10 @@
     )
 )]
 use anyhow::{Context, Result};
-use drasi_contracts::{data::validate_identifier, ComponentName, ConfigurationConstraint};
+use drasi_contracts::{
+    data::validate_identifier, ComponentName, ConfigurationConstraint, ConfigurationRefusal,
+    RefusesSetting,
+};
 use drasi_core_types::models::{Element, SourceChange, SourceMiddlewareConfig};
 use drasi_middleware::stateless::{stateless_middleware_factories, StatelessMiddleware};
 use drasi_plugin_sdk::{config::Field, config::ValueType};
@@ -139,7 +142,9 @@ pub struct Pipeline {
 impl Pipeline {
     /// Builds every declaration and resolves the pipeline names. The
     /// declarations are checked against the same constraint the factory
-    /// publishes, so construction accepts exactly what binding accepts.
+    /// publishes, so construction accepts exactly what binding accepts. A
+    /// refusal names the declaration (`middleware[i]`) or step
+    /// (`pipeline[i]`) it refuses ([`drasi_contracts::ConfigurationRefusal`]).
     pub fn new(
         mode: Mode,
         middleware: &[SourceMiddlewareConfig],
@@ -148,46 +153,59 @@ impl Pipeline {
         let declaration = ConfigurationConstraint::try_new(mode.declaration_schema())?;
         let factories = stateless_middleware_factories();
         let mut built: BTreeMap<&str, Arc<dyn StatelessMiddleware>> = BTreeMap::new();
-        for config in middleware {
+        for (index, config) in middleware.iter().enumerate() {
+            let at = format!("middleware[{index}]");
             let name = config.name.as_ref();
-            validate_identifier("middleware", name)?;
-            anyhow::ensure!(
+            validate_identifier("middleware", name).at_setting(&at)?;
+            ConfigurationRefusal::ensure(
                 !built.contains_key(name),
-                "duplicate middleware name {name}"
-            );
+                &at,
+                format!("duplicate middleware name {name}"),
+            )?;
             let kind = config.kind.as_ref();
-            anyhow::ensure!(
+            ConfigurationRefusal::ensure(
                 mode.kinds().contains(&kind),
-                "middleware {name} names kind {kind}, which this transformer does not declare; \
-                 declared kinds: {}",
-                mode.kinds().join(", ")
-            );
-            anyhow::ensure!(
+                &at,
+                format!(
+                    "middleware {name} names kind {kind}, which this transformer does not declare; \
+                     declared kinds: {}",
+                    mode.kinds().join(", ")
+                ),
+            )?;
+            ConfigurationRefusal::ensure(
                 declaration.accepts(&serde_json::to_value(config)?),
-                "middleware {name} does not match the declared {kind} configuration{}",
-                match (mode, kind) {
-                    (Mode::Images, "map") =>
-                        "; a view map accepts only insert rules that emit complete Insert or Replace images",
-                    _ => "",
-                }
-            );
+                &at,
+                format!(
+                    "middleware {name} does not match the declared {kind} configuration{}",
+                    match (mode, kind) {
+                        (Mode::Images, "map") =>
+                            "; a view map accepts only insert rules that emit complete Insert or Replace images",
+                        _ => "",
+                    }
+                ),
+            )?;
             let factory = factories
                 .iter()
                 .find(|factory| factory.kind() == kind)
                 .with_context(|| format!("declared middleware kind {kind} is not compiled in"))?;
             let step = factory
                 .build_stateless(config)
-                .with_context(|| format!("invalid {kind} middleware {name}"))?;
+                .with_context(|| format!("invalid {kind} middleware {name}"))
+                .at_setting(&at)?;
             built.insert(name, Arc::from(step));
         }
         let steps = pipeline
             .iter()
-            .map(|name| {
-                validate_identifier("middleware pipeline step", name)?;
-                let step = built
-                    .get(name.as_str())
-                    .cloned()
-                    .with_context(|| format!("pipeline references undeclared middleware {name}"))?;
+            .enumerate()
+            .map(|(index, name)| {
+                let at = format!("pipeline[{index}]");
+                validate_identifier("middleware pipeline step", name).at_setting(&at)?;
+                let step = built.get(name.as_str()).cloned().ok_or_else(|| {
+                    ConfigurationRefusal::at(
+                        &at,
+                        format!("pipeline references undeclared middleware {name}"),
+                    )
+                })?;
                 Ok((name.clone(), step))
             })
             .collect::<Result<_>>()?;

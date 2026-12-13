@@ -287,4 +287,17 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn the_labels_are_state_and_the_stop_timeout_is_runtime() {
+        use drasi_plugin_sdk::contracts::FingerprintChange::{Runtime, State};
+        drasi_plugin_sdk::testing::assert_bootstrap_changes(
+            &MsSqlSnapshotFactory,
+            &value(),
+            &[
+                ("/labels", serde_json::json!(["Items"]), State),
+                ("/stopTimeoutMs", serde_json::json!(5), Runtime),
+            ],
+        );
+    }
 }

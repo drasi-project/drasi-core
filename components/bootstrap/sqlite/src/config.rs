@@ -84,10 +84,13 @@ impl Configuration {
 
 /// Returns the published `drasi.sqlite/snapshot` configuration.
 pub fn definition() -> Schema {
+    // The database file and selection decide what readers start from; the
+    // bounds, buffering and deadlines only build the provider again.
     let integer = |name: &str, description: &str, default: u64| {
         Field::new(name, ValueType::Integer, false, description)
             .default(default)
             .minimum(1)
+            .change(drasi_plugin_sdk::contracts::ChangeClass::Runtime)
     };
     Schema::new([
         Field::new(

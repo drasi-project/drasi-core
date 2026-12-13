@@ -509,7 +509,8 @@ async fn process_exit_and_graph_replay() -> Result<()> {
                 Arc::new(plugins::PluginProcessingResource::new(provider(
                     directory.path(),
                 )?)),
-            ),
+            )
+            .with_persistence(true),
         )?
         .source(
             drasi_lib::graph::ComponentName::try_new("fixture-source-1")

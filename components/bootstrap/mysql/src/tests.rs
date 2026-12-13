@@ -75,3 +75,13 @@ fn standalone_snapshot_serves_its_relation_source() -> Result<()> {
         .is_err());
     Ok(())
 }
+
+#[test]
+fn the_labels_are_state() {
+    use drasi_plugin_sdk::contracts::FingerprintChange::State;
+    drasi_plugin_sdk::testing::assert_bootstrap_changes(
+        &MySqlSnapshotFactory,
+        &serde_json::json!({"database": "app", "user": "drasi", "tables": ["items"]}),
+        &[("/labels", serde_json::json!(["items"]), State)],
+    );
+}

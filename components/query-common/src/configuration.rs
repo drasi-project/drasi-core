@@ -8,7 +8,7 @@ use std::{
 
 use drasi_contracts::{
     validate_identifier, validate_query_joins, ComponentId, GraphQueryLanguage, InputBinding,
-    InputEnvelope, PortId, QueryExecutionSettings, QueryInputConfig, StreamId,
+    InputEnvelope, PortId, QueryExecutionSettings, QueryInputConfig, RefusesSetting, StreamId,
 };
 use drasi_core::{
     evaluation::functions::FunctionRegistry, middleware::MiddlewareTypeRegistry,
@@ -61,27 +61,55 @@ struct SourceTransactionFields {
 }
 
 /// Reads a query configuration's execution settings
-/// ([`QUERY_EXECUTION_FIELDS`]); `field` returns a configuration field.
+/// ([`QUERY_EXECUTION_FIELDS`]); `field` returns a configuration field. A
+/// field of the wrong form is refused at that field
+/// ([`drasi_contracts::ConfigurationRefusal`]).
 pub fn query_execution_settings<'a>(
     field: impl Fn(&str) -> Option<&'a serde_json::Value>,
 ) -> anyhow::Result<QueryExecutionSettings> {
-    let mut execution: QueryExecutionSettings = serde_json::from_value(serde_json::Value::Object(
-        ["joins", "middleware", "inputs", "result"]
-            .into_iter()
-            .filter_map(|name| field(name).map(|value| (name.to_owned(), value.clone())))
-            .collect(),
-    ))
-    .map_err(|error| anyhow::anyhow!("invalid query execution settings: {error}"))?;
-    execution.source_transactions = field("sourceTransactions")
-        .map(|value| serde_json::from_value::<SourceTransactionFields>(value.clone()))
-        .transpose()
-        .map_err(|error| anyhow::anyhow!("invalid sourceTransactions: {error}"))?
-        .map(|limits| drasi_contracts::SourceTransactionLimits {
-            max_changes: limits.max_changes,
-            max_bytes: limits.max_bytes,
-            max_duration_ms: limits.max_duration_ms,
-        });
-    Ok(execution)
+    fn read<'a, T: serde::de::DeserializeOwned + Default>(
+        field: &impl Fn(&str) -> Option<&'a serde_json::Value>,
+        name: &str,
+    ) -> anyhow::Result<T> {
+        field(name)
+            .map(|value| serde_json::from_value(value.clone()))
+            .transpose()
+            .map_err(|error| anyhow::anyhow!("invalid {name}: {error}"))
+            .at_setting(name)
+            .map(Option::unwrap_or_default)
+    }
+    Ok(QueryExecutionSettings {
+        joins: read(&field, "joins")?,
+        middleware: read(&field, "middleware")?,
+        inputs: read(&field, "inputs")?,
+        result: read(&field, "result")?,
+        source_transactions: field("sourceTransactions")
+            .map(|value| serde_json::from_value::<SourceTransactionFields>(value.clone()))
+            .transpose()
+            .map_err(|error| anyhow::anyhow!("invalid sourceTransactions: {error}"))
+            .at_setting("sourceTransactions")?
+            .map(|limits| drasi_contracts::SourceTransactionLimits {
+                max_changes: limits.max_changes,
+                max_bytes: limits.max_bytes,
+                max_duration_ms: limits.max_duration_ms,
+            }),
+    })
+}
+
+/// Checks a query's text as its evaluator would parse it, refusing it at
+/// `query`. Pure: nothing is built.
+///
+/// # Errors
+///
+/// Returns a [`drasi_contracts::ConfigurationRefusal`] at `query` for text
+/// that does not parse in `language`.
+pub fn check_query_text(query: &str, language: GraphQueryLanguage) -> anyhow::Result<()> {
+    parser(language)
+        .0
+        .parse(query)
+        .map(drop)
+        .map_err(|error| anyhow::anyhow!("the query does not parse: {error}"))
+        .at_setting("query")
 }
 
 /// Writes `execution` as query configuration fields
@@ -128,20 +156,29 @@ pub trait QueryExecutionSettingsExt {
 }
 
 impl QueryExecutionSettingsExt for QueryExecutionSettings {
+    /// Each rule is refused at the field it checks: `joins`, `middleware`,
+    /// `result` and `inputs` (an input's pipeline names declared middleware).
     fn validate(&self, registry: Option<&MiddlewareTypeRegistry>) -> anyhow::Result<()> {
-        validate_query_joins(&self.joins)?;
-        let middleware = validate_middleware_configs(&self.middleware, registry)?;
-        self.result.validate()?;
+        validate_query_joins(&self.joins).at_setting("joins")?;
+        let middleware =
+            validate_middleware_configs(&self.middleware, registry).at_setting("middleware")?;
+        self.result.validate().at_setting("result")?;
         let mut inputs = BTreeSet::new();
         for input in &self.inputs {
-            input.validate()?;
+            input.validate().at_setting("inputs")?;
             if !inputs.insert(&input.component) {
-                anyhow::bail!("duplicate query input '{}'", input.component);
+                return Err(drasi_contracts::ConfigurationRefusal::at(
+                    "inputs",
+                    format!("duplicate query input '{}'", input.component),
+                )
+                .into());
             }
             for name in &input.pipeline {
-                if !middleware.contains(name.as_str()) {
-                    anyhow::bail!("input pipeline references undeclared middleware {name}");
-                }
+                drasi_contracts::ConfigurationRefusal::ensure(
+                    middleware.contains(name.as_str()),
+                    "inputs",
+                    format!("input pipeline references undeclared middleware {name}"),
+                )?;
             }
         }
         Ok(())

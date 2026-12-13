@@ -1133,3 +1133,95 @@ async fn output_identities_escape_key_separators() -> Result<()> {
     assert_eq!(rows["take/x%2Fy%25"].1["name"], "x/y%");
     Ok(())
 }
+
+#[test]
+fn the_optimizer_declares_a_volatile_output_and_applies_every_setting_in_place() {
+    use drasi_plugin_sdk::contracts::{Capability, Claim, FingerprintChange, IdentityGrade};
+    use drasi_plugin_sdk::testing::{claim_sets, KindDeclarations};
+    let declarations = KindDeclarations::new(&OptimizationTransformerFactory);
+    assert_eq!(
+        claim_sets(&declarations.declare(knapsack(10.0), &[])),
+        (
+            [
+                Claim::output(
+                    Capability::OutputIdentity(IdentityGrade::Volatile),
+                    PortId::output()
+                ),
+                Claim::output(Capability::StartingState, PortId::output()),
+            ]
+            .into(),
+            Default::default()
+        )
+    );
+    let mut relabelled = knapsack(10.0);
+    relabelled["sets"][0]["label"] = json!("Thing");
+    let mut slower = knapsack(10.0);
+    slower["timeLimitMs"] = json!(5);
+    let mut streamed = knapsack(10.0);
+    streamed["stream"] = json!("other/out");
+    for changed in [knapsack(4.0), relabelled, slower, streamed] {
+        assert_eq!(
+            declarations.change(knapsack(10.0), changed.clone(), &[]),
+            FingerprintChange::None,
+            "{changed}"
+        );
+    }
+}
+
+#[test]
+fn each_optimizer_refusal_lands_at_its_setting() {
+    use drasi_plugin_sdk::testing::KindDeclarations;
+    let declarations = KindDeclarations::new(&OptimizationTransformerFactory);
+    let change = |key: &str, value: Value| {
+        let mut configuration = knapsack(10.0);
+        configuration[key] = value;
+        configuration
+    };
+    for (configuration, field) in [
+        (change("maxDelayMs", json!(1)), "maxDelayMs"),
+        (change("statusLabel", json!("")), "statusLabel"),
+        (change("tolerance", json!(-1)), "tolerance"),
+        (change("variables", json!([])), "variables"),
+        (
+            change(
+                "sets",
+                json!([{"name": "items", "label": "Item"}, {"name": "items", "label": "B"}]),
+            ),
+            "sets[1]",
+        ),
+        (
+            change(
+                "variables",
+                json!([{"name": "take", "type": "binary", "over": "missing"}]),
+            ),
+            "variables[0]",
+        ),
+        (
+            change(
+                "constraints",
+                json!([{"name": "weight", "terms": [{"variable": "y"}], "op": "<=", "rhs": 1}]),
+            ),
+            "constraints[0]",
+        ),
+        (
+            change(
+                "scenarios",
+                json!([{"name": "loss", "set": "missing", "property": "p"}]),
+            ),
+            "scenarios[0]",
+        ),
+        (
+            change("provenance", json!({"set": "missing"})),
+            "provenance",
+        ),
+    ] {
+        assert_eq!(
+            declarations
+                .refusal(configuration.clone(), &[])
+                .field
+                .as_deref(),
+            Some(field),
+            "{configuration}"
+        );
+    }
+}

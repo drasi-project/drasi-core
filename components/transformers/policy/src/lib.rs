@@ -45,6 +45,14 @@ pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The transformer's factory kind.
 pub const STANDARD_POLICY: &str = "drasi.standard/policy";
 
+/// The current decisions `out` gives a new reader.
+fn starting_state() -> drasi_plugin_sdk::contracts::Claim {
+    drasi_plugin_sdk::contracts::Claim::output(
+        drasi_plugin_sdk::contracts::Capability::StartingState,
+        PortId::output(),
+    )
+}
+
 /// Constructs independent, initially empty policy transformers.
 pub struct PolicyTransformerFactory;
 
@@ -70,21 +78,24 @@ mod plugin_exports {
 }
 
 impl PolicyTransformerFactory {
-    /// The factory's own rules that its schema cannot express.
+    /// The factory's own rules that its schema cannot express, and the
+    /// Rego construction compiles.
     fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
-        config::PolicyConfig::parse(request.request.configuration.clone()).map(drop)
+        let config = config::PolicyConfig::parse(request.request.configuration.clone())?;
+        policy::CompiledPolicy::compile(&config).map(drop)
     }
 }
 
 impl Factory for PolicyTransformerFactory {
-    /// Describes a volatile transformer: outputs carry a new producer identity
-    /// on every construction.
+    /// Declares a volatile transformer: outputs carry a new producer
+    /// identity on every construction, and give a new reader the current
+    /// decisions.
     fn declare(
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
         self.check(request)?;
-        Ok(request.volatile_transformer())
+        Ok(request.volatile_transformer().providing(starting_state()))
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
@@ -105,7 +116,10 @@ impl Factory for PolicyTransformerFactory {
             .with_record_namespace(
                 drasi_plugin_sdk::contracts::definition::RecordNamespace::FromInput,
             )
-            .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::volatile_transformer())
+            .with_kind_capabilities(
+                drasi_plugin_sdk::wire::kind_lists::volatile_transformer()
+                    .with_provides(starting_state()),
+            )
     }
 
     fn update_planner(&self) -> Option<&dyn UpdatePlanner> {

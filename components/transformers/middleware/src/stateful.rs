@@ -129,9 +129,16 @@ fn definition() -> Schema {
 pub struct StatefulMiddlewareTransformerFactory;
 
 impl StatefulMiddlewareTransformerFactory {
-    /// The factory's own rules that its schema cannot express.
+    /// The factory's own rules that its schema cannot express: the
+    /// pipeline construction builds.
     fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
-        Configuration::parse(&request.request.configuration).map(drop)
+        let configuration = Configuration::parse(&request.request.configuration)?;
+        Pipeline::new(
+            Mode::Events,
+            &configuration.middleware,
+            &configuration.pipeline,
+        )
+        .map(drop)
     }
 }
 

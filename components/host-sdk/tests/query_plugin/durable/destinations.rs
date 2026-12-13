@@ -220,7 +220,8 @@ impl Fixture {
                     Arc::new(plugins::PluginProcessingResource::new(provider(
                         &root.join("query"),
                     )?)),
-                ),
+                )
+                .with_persistence(true),
             )?
             .source(
                 drasi_lib::graph::ComponentName::try_new("fixture-source-1")

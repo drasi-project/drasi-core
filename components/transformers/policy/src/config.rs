@@ -3,8 +3,8 @@
 
 //! Configuration, its published definition and update classification.
 
-use anyhow::{ensure, Context, Result};
-use drasi_plugin_sdk::contracts::StreamId;
+use anyhow::{Context, Result};
+use drasi_plugin_sdk::contracts::{ChangeClass, ConfigurationRefusal, RefusesSetting, StreamId};
 use drasi_plugin_sdk::{
     config::Field,
     config::Schema,
@@ -168,7 +168,10 @@ impl PolicyConfig {
                 .minimum(1)
                 .maximum(maximum)
         };
-        Schema::new([
+        // A running policy re-evaluates its retained inputs and emits only
+        // the changed decisions, so every setting but `labels` (inputs
+        // outside the old filter were never retained) applies in place.
+        let fields = [
             Field::new(
                 "stream",
                 String,
@@ -308,65 +311,84 @@ impl PolicyConfig {
                 256 * MIB,
                 "Largest canonical JSON data document, in bytes.",
             ),
-        ])
+        ];
+        Schema::new(fields.map(|field| match field.name() {
+            "stream" | "labels" => field,
+            _ => field.change(ChangeClass::Live),
+        }))
     }
 
-    /// Parses and validates everything except Rego compilation.
+    /// Parses and validates everything except Rego compilation, each rule
+    /// refused at its setting.
     pub(crate) fn parse(value: Value) -> Result<Self> {
         Self::definition().details().validate(&value)?;
         let config: Self =
             serde_json::from_value(value).context("invalid policy transformer configuration")?;
         config.templates()?;
-        ensure!(
+        ConfigurationRefusal::ensure(
             !config.modules.is_empty(),
-            "policy configuration needs at least one module"
-        );
+            "modules",
+            "policy configuration needs at least one module",
+        )?;
         let mut names = BTreeSet::new();
         let mut total = 0u64;
-        for module in &config.modules {
-            ensure!(
+        for (index, module) in config.modules.iter().enumerate() {
+            let at = format!("modules[{index}]");
+            ConfigurationRefusal::ensure(
                 !module.name.trim().is_empty(),
-                "policy module names must be nonempty"
-            );
-            ensure!(
+                &at,
+                "policy module names must be nonempty",
+            )?;
+            ConfigurationRefusal::ensure(
                 names.insert(module.name.as_str()),
-                "duplicate policy module name `{}`",
-                module.name
-            );
+                &at,
+                format!("duplicate policy module name `{}`", module.name),
+            )?;
             total = total.saturating_add(module.source.len() as u64);
         }
-        ensure!(
+        ConfigurationRefusal::ensure(
             total <= config.max_policy_bytes,
-            "policy modules total {total} bytes, above max_policy_bytes {}",
-            config.max_policy_bytes
-        );
-        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
+            "modules",
+            format!(
+                "policy modules total {total} bytes, above max_policy_bytes {}",
+                config.max_policy_bytes
+            ),
+        )?;
+        ConfigurationRefusal::ensure(
             config.query.starts_with("data.") && config.query.len() > 5,
             "query",
             "query must be a rule path starting with `data.`",
         )?;
-        ensure!(
+        ConfigurationRefusal::ensure(
             !config.output_label.is_empty(),
-            "output_label must be nonempty"
-        );
-        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
+            "outputLabel",
+            "outputLabel must be nonempty",
+        )?;
+        ConfigurationRefusal::ensure(
             config.labels.iter().all(|label| !label.is_empty()),
             "labels",
             "labels must be nonempty",
         )?;
         for name in config.output_properties.keys() {
-            ensure!(!name.is_empty(), "output property names must be nonempty");
-            ensure!(
+            ConfigurationRefusal::ensure(
+                !name.is_empty(),
+                "outputProperties",
+                "output property names must be nonempty",
+            )?;
+            ConfigurationRefusal::ensure(
                 !RESERVED.contains(&name.as_str()),
-                "output property `{name}` is reserved for the transformer"
-            );
+                "outputProperties",
+                format!("output property `{name}` is reserved for the transformer"),
+            )?;
         }
         Ok(config)
     }
 
     pub(crate) fn templates(&self) -> Result<Templates> {
         Ok(Templates {
-            input: Template::compile(&self.input, INPUT_ROOTS, true).context("input template")?,
+            input: Template::compile(&self.input, INPUT_ROOTS, true)
+                .context("input template")
+                .at_setting("input")?,
             output: self
                 .output_properties
                 .iter()
@@ -374,7 +396,8 @@ impl PolicyConfig {
                     Ok((
                         name.clone(),
                         Template::compile(value, OUTPUT_ROOTS, false)
-                            .with_context(|| format!("output property `{name}`"))?,
+                            .with_context(|| format!("output property `{name}`"))
+                            .at_setting(&format!("outputProperties.{name}"))?,
                     ))
                 })
                 .collect::<Result<_>>()?,

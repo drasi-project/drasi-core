@@ -233,7 +233,8 @@ async fn automatic_graph(persistent: bool) -> Result<()> {
             ResourceHandle::new(
                 ResourceRole::StateStore,
                 Arc::new(plugins::PluginProcessingResource::new(indexes)),
-            ),
+            )
+            .with_persistence(persistent),
         )?;
     let received = Arc::new(Mutex::new(Vec::new()));
     let notification = Arc::new(Notify::new());

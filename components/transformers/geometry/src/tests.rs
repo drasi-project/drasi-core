@@ -1230,3 +1230,92 @@ async fn in_place_update_respects_retained_state() -> Result<()> {
     assert_eq!(h.ids("Obstruction").await?.len(), 2);
     Ok(())
 }
+
+// ------------------------------------------------- declaration and fingerprints
+
+#[test]
+fn the_geometry_declares_the_claims_of_its_storage_profile_and_its_change_classes() {
+    use drasi_plugin_sdk::contracts::FingerprintChange;
+    use drasi_plugin_sdk::testing::{
+        assert_stateful_transformer_claims, assert_stateful_transformer_marks, KindDeclarations,
+    };
+    let factory = GeometryTransformerFactory;
+    let declarations = KindDeclarations::new(&factory);
+    assert_stateful_transformer_claims(&declarations, &move_a_wall());
+    // An in-place update may raise output retention.
+    assert_stateful_transformer_marks(&declarations, &move_a_wall(), true);
+    let bound: &[(&str, bool)] = &[("processing", true)];
+    for (setting, value, expected) in [
+        ("epsilon", json!(0.5), FingerprintChange::State),
+        ("ringClosure", json!("required"), FingerprintChange::State),
+        ("errorLabel", json!("Broken"), FingerprintChange::State),
+        // `report` emits records; `fail` and `skip` differ only in place,
+        // but the setting is classed by its strongest change.
+        ("invalidGeometry", json!("skip"), FingerprintChange::State),
+        (
+            "limits",
+            json!({"maxElements": 10, "maxVertices": 10, "maxOutputs": 10}),
+            FingerprintChange::None,
+        ),
+        ("stream", json!("other/out"), FingerprintChange::None),
+    ] {
+        let mut changed = move_a_wall();
+        changed[setting] = value;
+        assert_eq!(
+            declarations.change(move_a_wall(), changed, bound),
+            expected,
+            "{setting}"
+        );
+    }
+    let mut renamed = move_a_wall();
+    renamed["relations"][0]["label"] = json!("Blocked");
+    assert_eq!(
+        declarations.change(move_a_wall(), renamed, bound),
+        FingerprintChange::State
+    );
+}
+
+#[test]
+fn each_geometry_refusal_lands_at_its_setting() {
+    use drasi_plugin_sdk::testing::KindDeclarations;
+    let factory = GeometryTransformerFactory;
+    let declarations = KindDeclarations::new(&factory);
+    let bound: &[(&str, bool)] = &[("processing", true)];
+    let change = |pointer: &str, value: Value| {
+        let mut configuration = move_a_wall();
+        match pointer.rsplit_once('/') {
+            Some(("", key)) => configuration[key] = value,
+            _ => *configuration.pointer_mut(pointer).expect("setting") = value,
+        }
+        configuration
+    };
+    for (configuration, field) in [
+        (change("/epsilon", json!(-1.0)), "epsilon"),
+        (change("/errorLabel", json!("")), "errorLabel"),
+        (
+            change(
+                "/limits",
+                json!({"maxElements": 0, "maxVertices": 10, "maxOutputs": 10}),
+            ),
+            "limits.maxElements",
+        ),
+        (change("/sets/1/name", json!("journeys")), "sets[1]"),
+        (
+            change("/relations/0/right", json!("nowhere")),
+            "relations[0]",
+        ),
+        (
+            change("/relations/0/threshold", Value::Null),
+            "relations[0]",
+        ),
+    ] {
+        assert_eq!(
+            declarations
+                .refusal(configuration.clone(), bound)
+                .field
+                .as_deref(),
+            Some(field),
+            "{configuration}"
+        );
+    }
+}

@@ -290,6 +290,8 @@ impl ComponentFactory for ApplicationFactory {
     /// An application source publishes admitted input under its admission
     /// journal's restart-stable producer identity, and channel input under a
     /// new volatile identity on every construction. An application reaction
+    /// whose constructor declares a snapshot input (its descriptor has a
+    /// bootstrap input) requires its producers' starting state; any other
     /// declares nothing.
     fn declare(
         &self,
@@ -300,13 +302,21 @@ impl ComponentFactory for ApplicationFactory {
                 &request.specification.descriptor,
                 Self::bound(request.specification, ADMISSION_SLOT),
             ),
+            ComponentRole::Reaction => {
+                super::reaction::application_reaction_declaration(&request.specification.descriptor)
+            }
             _ => drasi_contracts::InstanceDeclaration::undeclared(),
         })
     }
 
+    /// A source's outputs carry a producer identity; a reaction with a
+    /// snapshot input requires `startingState` of its producers.
     fn kind_capabilities(&self) -> drasi_contracts::KindCapabilities {
         match self.descriptor.role {
             ComponentRole::Source => drasi_contracts::KindCapabilities::origin_outputs(),
+            ComponentRole::Reaction => drasi_contracts::KindCapabilities::new().with_may_require(
+                drasi_contracts::Claim::any_input(drasi_contracts::Capability::StartingState),
+            ),
             _ => drasi_contracts::KindCapabilities::new(),
         }
     }

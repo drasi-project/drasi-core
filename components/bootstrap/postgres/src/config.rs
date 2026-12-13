@@ -120,11 +120,15 @@ pub fn definition() -> drasi_plugin_sdk::config::Schema {
         .into_iter()
         .filter(|option| SHARED.contains(&option.name()))
         .collect();
+    // The selection decides what readers start from; bounds and deadlines
+    // only build the provider again. The shared options carry the marks of
+    // `drasi_postgres_common`.
+    let runtime = drasi_plugin_sdk::contracts::ChangeClass::Runtime;
     options.extend([
         Field::new("tables", ValueType::Array, true, "Tables to read, as schema.table (public may be omitted); at least one and at most maxTables."),
-        Field::new("maxTables", ValueType::Integer, false, "Most tables in the selection.").default(DEFAULT_MAX_TABLES as u64).minimum(1),
-        Field::new("ioTimeoutMs", ValueType::Integer, false, "Deadline for connecting and each catalog or row read.").default(DEFAULT_IO_TIMEOUT_MS).minimum(1),
-        Field::new("maxDurationMs", ValueType::Integer, false, "Deadline for the whole snapshot.").default(DEFAULT_MAX_DURATION_MS).minimum(1),
+        Field::new("maxTables", ValueType::Integer, false, "Most tables in the selection.").default(DEFAULT_MAX_TABLES as u64).minimum(1).change(runtime),
+        Field::new("ioTimeoutMs", ValueType::Integer, false, "Deadline for connecting and each catalog or row read.").default(DEFAULT_IO_TIMEOUT_MS).minimum(1).change(runtime),
+        Field::new("maxDurationMs", ValueType::Integer, false, "Deadline for the whole snapshot.").default(DEFAULT_MAX_DURATION_MS).minimum(1).change(runtime),
     ]);
     Schema::new(options)
 }

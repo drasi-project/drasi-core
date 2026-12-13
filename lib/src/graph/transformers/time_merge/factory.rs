@@ -342,7 +342,7 @@ impl ComponentFactory for SourceTimeMergeFactory {
         ))
     }
     fn kind_capabilities(&self) -> drasi_contracts::KindCapabilities {
-        drasi_contracts::KindCapabilities::origin_outputs()
+        super::super::built_in_kind_capabilities("storage")
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

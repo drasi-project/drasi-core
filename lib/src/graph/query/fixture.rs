@@ -190,7 +190,11 @@ pub(crate) struct ContinuousQueryTransformer {
 impl ContinuousQueryTransformer {
     /// What this query declares for its index provider.
     fn declaration(&self) -> drasi_contracts::InstanceDeclaration {
-        super::indexed_declaration(self.descriptor(), Some(!self.provider.is_volatile()))
+        super::indexed_declaration(
+            self.descriptor(),
+            Some(!self.provider.is_volatile()),
+            self.options.publication == QueryPublicationMode::Atomic,
+        )
     }
 
     pub(crate) async fn new(

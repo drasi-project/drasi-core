@@ -77,6 +77,30 @@ impl ConfigurationJournal {
     fn revision(&self) -> u64 {
         self.committed.borrow().revision
     }
+
+    /// The resource of this journal, which provides `persistence` exactly
+    /// when its store keeps the journal across a restart.
+    pub(crate) fn resource(self) -> crate::graph::ResourceHandle {
+        let durable = self.durable;
+        crate::graph::ResourceHandle::new(ResourceRole::Inspection, Arc::new(self))
+            .with_persistence(durable)
+    }
+}
+
+/// The declaration of a configuration-changes source: its output gives a
+/// new reader the current configuration (`startingState`), and carries a
+/// durable producer identity with `replay` when its journal is durable
+/// (it then provides `persistence`), a volatile one otherwise.
+fn declaration(
+    descriptor: &ComponentDescriptor,
+    durable: bool,
+) -> drasi_contracts::InstanceDeclaration {
+    drasi_contracts::InstanceDeclaration::origin_outputs(descriptor, durable).providing(
+        drasi_contracts::Claim::output(
+            drasi_contracts::Capability::StartingState,
+            PortId::output(),
+        ),
+    )
 }
 
 /// What a source and its readers share: the journal, the output's identity
@@ -266,6 +290,9 @@ impl Component for ConfigurationChangesSource {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
+    fn claims(&self) -> drasi_contracts::InstanceClaims {
+        declaration(&self.descriptor, self.output.journal.durable).claims()
+    }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -424,11 +451,23 @@ impl Default for ConfigurationChangesSourceFactory {
 
 #[async_trait]
 impl ComponentFactory for ConfigurationChangesSourceFactory {
+    /// Durable exactly when its bound journal is ([`declaration`]).
     fn declare(
         &self,
-        _request: &crate::graph::DeclareContext<'_>,
+        request: &crate::graph::DeclareContext<'_>,
     ) -> anyhow::Result<drasi_contracts::InstanceDeclaration> {
-        Ok(drasi_contracts::InstanceDeclaration::undeclared())
+        Ok(declaration(
+            &request.specification.descriptor,
+            request.bound_persistence("journal").unwrap_or(false),
+        ))
+    }
+    fn kind_capabilities(&self) -> drasi_contracts::KindCapabilities {
+        drasi_contracts::KindCapabilities::origin_outputs().with_provides(
+            drasi_contracts::Claim::output(
+                drasi_contracts::Capability::StartingState,
+                PortId::output(),
+            ),
+        )
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

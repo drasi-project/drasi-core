@@ -43,6 +43,7 @@ fn shutdown_ms() -> u64 {
 /// every level; an unknown key at any level is refused when parsed); its
 /// endpoints' authentication secrets are secret positions.
 pub fn definition() -> drasi_plugin_sdk::config::Schema {
+    use drasi_plugin_sdk::contracts::ChangeClass;
     use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
     use serde_json::json;
     let auth = Schema::new([
@@ -107,15 +108,16 @@ pub fn definition() -> drasi_plugin_sdk::config::Schema {
         Field::new("method", String, false, "GET, POST or PUT.").allowed([json!("GET"), json!("POST"), json!("PUT")]),
         Field::map("headers", false, "Request headers.", Field::item(String, "One header value.")),
         Field::new("body", Json, false, "JSON request body (POST and PUT)."),
-        Field::object("auth", false, "Authentication of the endpoint's requests.", auth),
+        // Credentials decide access, not what is read.
+        Field::object("auth", false, "Authentication of the endpoint's requests.", auth).change(ChangeClass::Runtime),
         Field::new("pagination", Object, false, "Pagination: {type: offsetLimit|pageNumber|cursor|linkHeader|nextUrl, ...} (see the README)."),
         Field::new("response", Object, true, "Response parsing and element mapping: {itemsPath, contentType, mappings} (see the README)."),
     ]);
     let settings = Schema::new([
         Field::array("endpoints", true, "HTTP endpoints to read, in order.", Field::item(Object, "One endpoint.").members(endpoint)),
-        Field::new("timeoutMs", Integer, false, "Deadline of one request, in milliseconds.").default(30_000).minimum(1),
-        Field::new("maxRetries", Integer, false, "Retries of a failed request.").default(3).minimum(0).maximum(100),
-        Field::new("retryDelayMs", Integer, false, "First retry delay ceiling; it doubles per retry, with jitter, up to 60 s, and a 429 or 503 response's Retry-After raises it.").default(1000).minimum(0),
+        Field::new("timeoutMs", Integer, false, "Deadline of one request, in milliseconds.").default(30_000).minimum(1).change(ChangeClass::Runtime),
+        Field::new("maxRetries", Integer, false, "Retries of a failed request.").default(3).minimum(0).maximum(100).change(ChangeClass::Runtime),
+        Field::new("retryDelayMs", Integer, false, "First retry delay ceiling; it doubles per retry, with jitter, up to 60 s, and a 429 or 503 response's Retry-After raises it.").default(1000).minimum(0).change(ChangeClass::Runtime),
         Field::new("maxPages", Integer, false, "Pages read from one endpoint at most.").default(10_000).minimum(1),
     ]);
     Schema::new(
@@ -131,7 +133,14 @@ pub fn definition() -> drasi_plugin_sdk::config::Schema {
             Field::new("httpVersion", String, false, "http1 (HTTP/1.1 only), http2 (HTTP/2 only: ALPN over TLS, prior knowledge over http://) or auto (HTTP/2 when the server offers it through ALPN).").default(json!(HttpVersion::default())).allowed(HttpVersion::VALUES.map(|version| json!(version))),
         ]
         .into_iter()
-        .chain(ClientTls::fields("The default roots are the bundled Mozilla roots.", true)),
+        .chain(ClientTls::fields("The default roots are the bundled Mozilla roots.", true))
+        .map(|field| match field.name() {
+            // What is read: the endpoints and the labels kept.
+            "settings" | "nodeLabels" | "relationLabels" => field,
+            // Bounds, buffering and the transport: a provider is built again
+            // with them, and its readers' starting state still applies.
+            _ => field.change(ChangeClass::Runtime),
+        }),
     )
 }
 

@@ -69,6 +69,14 @@ mod plugin_exports {
     drasi_plugin_sdk::export_plugin!(super::plugin());
 }
 
+/// The current solution `out` gives a new reader.
+fn starting_state() -> drasi_plugin_sdk::contracts::Claim {
+    drasi_plugin_sdk::contracts::Claim::output(
+        drasi_plugin_sdk::contracts::Capability::StartingState,
+        PortId::output(),
+    )
+}
+
 impl OptimizationTransformerFactory {
     /// The factory's own rules that its schema cannot express.
     fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
@@ -77,14 +85,15 @@ impl OptimizationTransformerFactory {
 }
 
 impl Factory for OptimizationTransformerFactory {
-    /// Describes a volatile transformer: outputs carry a new producer identity
-    /// on every construction.
+    /// Declares a volatile transformer: outputs carry a new producer
+    /// identity on every construction, and give a new reader the current
+    /// solution.
     fn declare(
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
         self.check(request)?;
-        Ok(request.volatile_transformer())
+        Ok(request.volatile_transformer().providing(starting_state()))
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
@@ -106,7 +115,10 @@ impl Factory for OptimizationTransformerFactory {
                 update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
                 ..Capabilities::default()
             })
-            .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::volatile_transformer())
+            .with_kind_capabilities(
+                drasi_plugin_sdk::wire::kind_lists::volatile_transformer()
+                    .with_provides(starting_state()),
+            )
     }
     fn create(
         &self,

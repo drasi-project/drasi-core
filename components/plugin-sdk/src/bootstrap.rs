@@ -85,7 +85,18 @@ pub struct BootstrapFactoryMetadata {
     /// library's coordinator through [`BootstrapFactory::create_with_source_bootstrap`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pairing: Option<BootstrapProtocol>,
+    /// The version of the fingerprints the Host computes from the schema's
+    /// change marks ([`crate::config::fingerprints`]). Raise it only when the
+    /// meaning of the fingerprints changes: a changed version is a state
+    /// change of every provider.
+    #[serde(default = "default_fingerprint_version")]
+    pub fingerprint_version: u32,
 }
+
+fn default_fingerprint_version() -> u32 {
+    1
+}
+
 impl BootstrapFactoryMetadata {
     /// Returns version `1` of the implementation `name` and of its configuration
     /// schema: an unpaired provider without source progress or independent
@@ -101,7 +112,14 @@ impl BootstrapFactoryMetadata {
             source_progress: false,
             independent_state: false,
             pairing: None,
+            fingerprint_version: default_fingerprint_version(),
         }
+    }
+
+    /// Sets the version of the fingerprints.
+    pub fn with_fingerprint_version(mut self, version: u32) -> Self {
+        self.fingerprint_version = version;
+        self
     }
 
     /// Checks the metadata's identity, configuration and declarations.
@@ -622,6 +640,7 @@ impl BootstrapFactory for PairedBootstrapFactory {
             source_progress: true,
             independent_state: false,
             pairing: Some(self.protocol.clone()),
+            fingerprint_version: default_fingerprint_version(),
         }
     }
     fn describe(

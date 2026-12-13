@@ -4,6 +4,7 @@
 //! Compilation and bounded, deterministic evaluation of the configured Rego.
 
 use anyhow::{bail, Context, Result};
+use drasi_plugin_sdk::contracts::{ConfigurationRefusal, RefusesSetting};
 use regorus::{
     utils::limits::ExecutionTimerConfig, Engine, PolicyLengthConfig, Rc as RegoRc, Value as Rego,
 };
@@ -64,12 +65,15 @@ impl CompiledPolicy {
     /// a non-rule query fail here rather than per record.
     pub(crate) fn compile(config: &PolicyConfig) -> Result<Self> {
         let data = canonical(&Value::Object(config.data.clone()));
-        anyhow::ensure!(
+        ConfigurationRefusal::ensure(
             data.len() as u64 <= config.max_data_bytes,
-            "policy data is {} bytes, above maxDataBytes {}",
-            data.len(),
-            config.max_data_bytes
-        );
+            "data",
+            format!(
+                "policy data is {} bytes, above maxDataBytes {}",
+                data.len(),
+                config.max_data_bytes
+            ),
+        )?;
         let mut engine = Engine::new();
         engine.set_rego_v0(config.rego_version == RegoVersion::V0);
         engine.set_strict_builtin_errors(config.strict_builtin_errors);
@@ -98,17 +102,20 @@ impl CompiledPolicy {
                 }),
             )?;
         }
-        for module in &config.modules {
+        for (index, module) in config.modules.iter().enumerate() {
             engine
                 .add_policy(module.name.clone(), module.source.clone())
-                .with_context(|| format!("invalid Rego module `{}`", module.name))?;
+                .with_context(|| format!("invalid Rego module `{}`", module.name))
+                .at_setting(&format!("modules[{index}]"))?;
         }
         engine
             .add_data(Rego::from_json_str(&data).context("invalid policy data")?)
-            .context("invalid policy data")?;
+            .context("invalid policy data")
+            .at_setting("data")?;
         engine
             .compile_with_entrypoint(&RegoRc::<str>::from(config.query.as_str()))
-            .with_context(|| format!("invalid policy query `{}`", config.query))?;
+            .with_context(|| format!("invalid policy query `{}`", config.query))
+            .at_setting("query")?;
         let hash = sha256_hex(
             canonical(&json!({
                 "regoVersion": config.rego_version,

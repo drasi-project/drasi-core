@@ -28,6 +28,17 @@ Every factory implements the required pure
 | `namespace` | `servedSource`, `own` | `servedSource`: records use the namespace (element IDs) and output stream of the source whose bootstrap input the provider is connected to. `own`: records carry their own identities. |
 | `identity` | an `ElementIdentity` or none | The element identities the provider produces, when they must equal the served source's (for example a SQLite file snapshot's tables and keys). |
 
+A provider claims no capability: its pairing and the namespace and identity it
+serves are relational facts, checked on its edge. The Host computes its
+fingerprints from the change marks of its published schema
+(`Field::change`, `x-drasi-change`) with
+`BootstrapFactoryMetadata::fingerprint_version`: mark `state` (the default)
+what decides the starting state readers get (the file, tables, labels, URL and
+mapping), and `runtime` what only builds the provider again (credentials,
+deadlines, bounds, buffering, the transport). Shared connection options carry
+the marks of the `*-common` crate that defines them. A secret never enters a
+fingerprint.
+
 The Host forwards the description unchanged as the node's
 `ComponentDescription`. `BootstrapFactoryMetadata::pairing` repeats the
 factory-level pairing (it selects how providers are created), and the SDK
@@ -214,6 +225,8 @@ the served source's in either case.
 
 Each provider crate covers:
 
+- the change class of each setting
+  (`drasi_plugin_sdk::testing::assert_bootstrap_changes`);
 - `describe` and `metadata` agree (`BootstrapFactoryMetadata::validate_description`),
   and configuration keys the graph relation or the paired source own are
   refused;

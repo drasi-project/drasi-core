@@ -100,16 +100,21 @@ impl QueryIndexProviderResource {
     }
 }
 
-/// The declaration of a component whose state and outputs follow what its
-/// index provider provides: on a provider with `persistence`, it provides
-/// `persistence` and its outputs a durable identity with `replay`; on
-/// another, its outputs a volatile identity; with no provider known,
-/// nothing. A query reads durable or quiescent initialization on its
-/// bootstrap input and serves its committed output snapshot on its
-/// bootstrap output.
+/// The declaration of a query whose state and outputs follow what its index
+/// provider provides, the same claims as the query plugin's own form
+/// (`drasi_plugin_sdk::transformer::declare`): its output always gives a new
+/// reader its current results (`startingState`); on a provider with
+/// `persistence`, it provides `persistence` and its outputs a durable
+/// identity with `replay` (and `atomicCommit` under `atomic` publication),
+/// and it requires `restartableOutput` of each producer it reads and
+/// `stableComponentIds`; on another, its outputs a volatile identity; with
+/// no provider known, no storage. A query reads durable or quiescent
+/// initialization on its bootstrap input and serves its committed output
+/// snapshot on its bootstrap output.
 pub(super) fn indexed_declaration(
     descriptor: &ComponentDescriptor,
     persistence: Option<bool>,
+    atomic: bool,
 ) -> drasi_contracts::InstanceDeclaration {
     use drasi_contracts::{Capability, Claim, IdentityGrade, InstanceDeclaration};
     let declaration = InstanceDeclaration::new(
@@ -118,15 +123,25 @@ pub(super) fn indexed_declaration(
             drasi_contracts::BootstrapInputDescription::DURABLE,
             drasi_contracts::BootstrapOutputDescription::OUTPUT_SNAPSHOT,
         ),
-    );
+    )
+    .providing_on_outputs(descriptor, Capability::StartingState);
     match persistence {
-        Some(true) => declaration
-            .providing(Claim::component(Capability::Persistence))
-            .providing_on_outputs(
-                descriptor,
-                Capability::OutputIdentity(IdentityGrade::Durable),
-            )
-            .providing_on_outputs(descriptor, Capability::Replay),
+        Some(true) => {
+            let declaration = declaration
+                .providing(Claim::component(Capability::Persistence))
+                .providing_on_outputs(
+                    descriptor,
+                    Capability::OutputIdentity(IdentityGrade::Durable),
+                )
+                .providing_on_outputs(descriptor, Capability::Replay)
+                .requiring_on_inputs(descriptor, Capability::RestartableOutput)
+                .requiring(Claim::component(Capability::StableComponentIds));
+            if atomic {
+                declaration.providing_on_outputs(descriptor, Capability::AtomicCommit)
+            } else {
+                declaration
+            }
+        }
         Some(false) => declaration.providing_on_outputs(
             descriptor,
             Capability::OutputIdentity(IdentityGrade::Volatile),
@@ -135,27 +150,40 @@ pub(super) fn indexed_declaration(
     }
 }
 
-/// The kind lists of a component declared by [`indexed_declaration`].
+/// The kind lists of a query declared by [`indexed_declaration`]: the query
+/// plugin's lists (`drasi_plugin_sdk::transformer::kind_capabilities`), so
+/// one kind publishes one set of lists for both of its forms.
 pub(super) fn indexed_kind_capabilities() -> drasi_contracts::KindCapabilities {
-    use drasi_contracts::{Capability, Claim, IdentityGrade, KindCapabilities};
+    use drasi_contracts::{Capability, Claim, IdentityGrade, KindCapabilities, PortId};
     KindCapabilities::new()
+        .with_provides(Claim::output(Capability::StartingState, PortId::output()))
         .with_may_provide(Claim::component(Capability::Persistence))
         .with_may_provide(Claim::any_output(Capability::OutputIdentity(
             IdentityGrade::Durable,
         )))
         .with_may_provide(Claim::any_output(Capability::Replay))
+        .with_may_provide(Claim::any_output(Capability::AtomicCommit))
+        .with_may_require(Claim::slot(Capability::Persistence, "processing"))
+        .with_may_require(Claim::any_input(Capability::RestartableOutput))
+        .with_may_require(Claim::component(Capability::StableComponentIds))
 }
 
 /// A query's declaration: [`indexed_declaration`] for its bound index
-/// provider. A bound `bootstrap` resource is the query's component-wide seed,
-/// so its connected inputs carry only the live suffix.
+/// provider and its publication. A bound `bootstrap` resource is the query's
+/// component-wide seed, so its connected inputs carry only the live suffix.
 pub(crate) fn query_declaration(
     specification: &super::ComponentSpecification,
     bound: &drasi_contracts::BoundClaims,
 ) -> drasi_contracts::InstanceDeclaration {
+    let atomic = !matches!(
+        specification.configuration.get("publication"),
+        Some(ConfigurationValue::Literal(serde_json::Value::String(publication)))
+            if publication == "nonAtomic"
+    );
     let mut declaration = indexed_declaration(
         &specification.descriptor,
         bound_persistence(bound, "indexes"),
+        atomic,
     );
     declaration.relations.local_seed = specification
         .dependencies

@@ -110,9 +110,10 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
     }
 
     /// The plugin's own declaration for this configuration, on the node's
-    /// bootstrap output; a provider claims nothing. A bootstrap provider's own
-    /// rules are those of its pure describer, which reads only its
-    /// configuration.
+    /// bootstrap output; a provider claims nothing (its pairing is a
+    /// relational fact). A bootstrap provider's own rules are those of its
+    /// pure describer, which reads only its configuration. Its fingerprints
+    /// are computed from its schema's change marks, secrets as placeholders.
     fn declare(
         &self,
         request: &drasi_lib::graph::DeclareContext<'_>,
@@ -122,12 +123,20 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
             .factory
             .describe(&configuration)
             .map_err(|error| drasi_contracts::ConfigurationRefusal::from_error(&error))?;
-        Ok(drasi_lib::graph::InstanceDeclaration::new(
+        let metadata = self.factory.metadata();
+        let mut declaration = drasi_lib::graph::InstanceDeclaration::new(
             BootstrapProviderComponent::declared_description(
                 &request.specification.descriptor,
                 output,
             ),
-        ))
+        );
+        declaration.fingerprints = Some(drasi_plugin_sdk::config::fingerprints(
+            &metadata.configuration,
+            metadata.fingerprint_version,
+            &configuration,
+            request.unresolved,
+        ));
+        Ok(declaration)
     }
 
     fn specification_from_config(

@@ -17,11 +17,14 @@
 # Note: drasi.mysql/transactions requires durable progress, so the source keeps it in store `source-progress`, a
 #   temporary RocksDB store (durable within a run, empty in the next, like the generator's memoryIndexes with
 #   persistent: false). The source has no `persistent` setting.
+# Note: complete source transactions (sourceTransactions) need atomic publication on a persistent store, which the
+#   query refuses at configuration (a temporary store is volatile), so both queries keep their state in store `queries`,
+#   a RocksDB store at MYSQL_INDEX_DIR (the drasi-server example needs the same change).
 # Note: password and the reaction's password are secret settings; they read the tests' JSON values from the
 #   environment (${env-json:...}), which a secret setting accepts (3.10).
 # Note: mysql-procedures only acts on changes after it starts (the tests count only post-start effects), so `bootstrap: none`.
 # Note: mysql-procedures' deliveryGuarantee is atLeastOnce: the plugin's default exactlyOnce refuses producers without a
-#   durable output identity, and both memory queries have none. The generator sets no guarantee.
+#   durable output identity, which the generator's memory queries lacked. The generator sets no guarantee.
 # Note: the generator's explicit mysql-source.snapshot -> query.bootstrap edges are the default `bootstrap: inputs`.
 # Note: dropped the generated plumbing: mysql-query-results (query-results outlet), mysql-results catalog, memory index
 #   resources, and the all-items/selected-items progress and mysql-consumers resources (derived from the stores).
@@ -36,10 +39,17 @@ instance:
 defaults:
   pipeCapacity: 8
   bootstrapPipeCapacity: 8
+parameters:
+  MYSQL_INDEX_DIR:
+    description: The persistent index directory of the queries.
 storage:
   source-progress:
     kind: drasi.rocksdb/indexes
     temporary: true
+  queries:
+    kind: drasi.rocksdb/indexes
+    config:
+      path: ${param:MYSQL_INDEX_DIR}
 sources:
   mysql-source:
     kind: drasi.mysql/transactions
@@ -63,6 +73,7 @@ transformers:
   all-items:
     kind: drasi.query/indexed
     inputs: [mysql-source]
+    storage: queries
     config:
       query: MATCH (n:items) RETURN n.id AS id,n.value AS value
       sourceTransactions: &source-transactions
@@ -73,6 +84,7 @@ transformers:
   selected-items:
     kind: drasi.query/indexed
     inputs: [mysql-source]
+    storage: queries
     config:
       query: MATCH (n:items) WHERE n.id >= 2 RETURN n.id AS id,n.value AS value
       sourceTransactions: *source-transactions

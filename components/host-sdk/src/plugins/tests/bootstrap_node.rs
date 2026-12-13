@@ -364,3 +364,65 @@ fn provider_nodes_validate_their_progress_dependencies() -> anyhow::Result<()> {
     assert!(node.validate(&specification).is_err());
     Ok(())
 }
+
+#[test]
+fn provider_nodes_declare_fingerprints_from_their_schema_marks() -> anyhow::Result<()> {
+    let plugin = crate::plugins::factory::tests::recovery_fixture()?;
+    let node = PluginBootstrapNodeFactory::new(plugin.bootstrap_factories()[0].clone());
+    let fingerprints = |configuration: Value| -> anyhow::Result<_> {
+        let specification =
+            node.specification_from_config(ComponentId::try_new(PROVIDER)?, configuration.into())?;
+        let values = match configuration_values(&specification) {
+            Some(values) => values,
+            None => anyhow::bail!("literal configuration"),
+        };
+        Ok(node
+            .declare(&drasi_lib::graph::DeclareContext {
+                specification: &specification,
+                component_name: None,
+                configuration: &values,
+                unresolved: &[],
+                inputs: &[],
+                bound: &BTreeMap::new(),
+            })?
+            .fingerprints
+            .expect("a provider node declares fingerprints"))
+    };
+    let durability = StorageDurability::LOCAL_PROCESS_RESTART;
+    let base = fingerprints(json!({"count": 2, "durability": durability}))?;
+    assert_eq!(
+        base,
+        fingerprints(json!({"count": 2, "durability": durability}))?
+    );
+    assert_eq!(
+        base.version,
+        node.bootstrap_factory().metadata().fingerprint_version
+    );
+    // An unmarked setting is state.
+    assert_eq!(
+        fingerprints(json!({"count": 3, "durability": durability}))?.change_from(&base),
+        drasi_contracts::FingerprintChange::State
+    );
+    Ok(())
+}
+
+fn configuration_values(
+    specification: &ComponentSpecification,
+) -> Option<BTreeMap<Arc<str>, Value>> {
+    specification
+        .configuration
+        .iter()
+        .map(|(name, value)| Some((name.clone(), value.literal()?)))
+        .collect()
+}
+
+#[test]
+fn a_query_kind_publishes_one_set_of_lists_for_both_of_its_forms() {
+    let factory = indexed_query_factory();
+    assert!(factory.supports_query_authoring());
+    // The published lists carry what the laws of the set imply.
+    assert_eq!(
+        ComponentFactory::kind_capabilities(factory.as_ref()).with_laws(),
+        factory.metadata().kind_capabilities.with_laws()
+    );
+}

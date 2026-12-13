@@ -372,6 +372,7 @@ impl sdk::BootstrapFactory for PairedFactory {
             source_progress: true,
             independent_state: false,
             pairing: Some(protocol()),
+            fingerprint_version: 1,
         }
     }
     fn describe(&self, _: &serde_json::Value) -> anyhow::Result<sdk::BootstrapOutputDescription> {

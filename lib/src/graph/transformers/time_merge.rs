@@ -1027,11 +1027,12 @@ impl Transformer for SourceTimeMergeTransformer {
     }
 }
 
-/// A persistent merge owns durable producer progress; a volatile merge
-/// starts a new producer incarnation on every construction.
+/// A persistent merge owns durable producer progress in its `storage`; a
+/// volatile merge starts a new producer incarnation on every construction
+/// ([`super::built_in_declaration`]).
 pub(in crate::graph) fn time_merge_declaration(
     descriptor: &ComponentDescriptor,
     persistent: bool,
 ) -> drasi_contracts::InstanceDeclaration {
-    drasi_contracts::InstanceDeclaration::origin_outputs(descriptor, persistent)
+    super::built_in_declaration(descriptor, persistent, "storage")
 }

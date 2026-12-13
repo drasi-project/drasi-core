@@ -23,6 +23,8 @@
 )]
 mod component;
 mod stateful;
+#[cfg(test)]
+mod tests;
 
 pub use stateful::{StatefulMiddlewareTransformerFactory, STANDARD_STATEFUL_MIDDLEWARE};
 
@@ -37,6 +39,14 @@ use std::sync::Arc;
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Factory kind of the stateless middleware transformer.
 pub const STANDARD_MIDDLEWARE: &str = "drasi.standard/middleware";
+
+/// The current state a transformer's `out` gives a new reader.
+fn starting_state() -> drasi_plugin_sdk::contracts::Claim {
+    drasi_plugin_sdk::contracts::Claim::output(
+        drasi_plugin_sdk::contracts::Capability::StartingState,
+        PortId::output(),
+    )
+}
 
 /// Stateless middleware. Its current state is its input's current state,
 /// transformed on read; [`StatefulMiddlewareTransformerFactory`] maintains that state.
@@ -75,15 +85,15 @@ impl MiddlewareTransformerFactory {
 }
 
 impl Factory for MiddlewareTransformerFactory {
-    /// Describes a volatile transformer: outputs carry a new producer identity
-    /// on every construction.
+    /// Declares a volatile transformer: outputs carry a new producer
+    /// identity on every construction, and give a new reader the current
+    /// state, which is its input's, transformed on read.
     fn declare(
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
         self.check(request)?;
-        serde_json::from_value::<component::Configuration>(request.request.configuration.clone())?;
-        Ok(request.volatile_transformer())
+        Ok(request.volatile_transformer().providing(starting_state()))
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
         definition()
@@ -101,7 +111,10 @@ impl Factory for MiddlewareTransformerFactory {
             .with_record_namespace(
                 drasi_plugin_sdk::contracts::definition::RecordNamespace::FromInput,
             )
-            .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::volatile_transformer())
+            .with_kind_capabilities(
+                drasi_plugin_sdk::wire::kind_lists::volatile_transformer()
+                    .with_provides(starting_state()),
+            )
     }
     fn create(
         &self,

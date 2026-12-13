@@ -373,10 +373,31 @@ async fn finish_callback(callback: &mut Callback) -> Result<()> {
     result
 }
 
+/// The declaration of an application reaction: with a snapshot input (a
+/// bootstrap input in its descriptor) it requires `startingState` of the
+/// producers of its data inputs; otherwise it claims nothing.
+pub(crate) fn application_reaction_declaration(
+    descriptor: &ComponentDescriptor,
+) -> drasi_contracts::InstanceDeclaration {
+    let declaration = drasi_contracts::InstanceDeclaration::undeclared();
+    if descriptor
+        .ports()
+        .iter()
+        .any(|port| port.kind() == PortKind::Bootstrap && port.direction() == PortDirection::Input)
+    {
+        declaration.requiring_on_inputs(descriptor, drasi_contracts::Capability::StartingState)
+    } else {
+        declaration
+    }
+}
+
 #[async_trait]
 impl Component for ApplicationReaction {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
+    }
+    fn claims(&self) -> drasi_contracts::InstanceClaims {
+        application_reaction_declaration(&self.descriptor).claims()
     }
     fn configuration(&self) -> Result<serde_json::Value> {
         let properties = self

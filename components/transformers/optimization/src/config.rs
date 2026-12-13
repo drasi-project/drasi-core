@@ -377,230 +377,270 @@ impl OptimizationConfig {
         self.scenario_time_limit_ms.unwrap_or(self.time_limit_ms)
     }
 
+    /// Each rule is refused at the setting it checks, an entry of a list
+    /// at its index.
     fn validate(&self) -> Result<()> {
+        use drasi_plugin_sdk::contracts::{ConfigurationRefusal as Refusal, RefusesSetting};
         if let Some(namespace) = &self.namespace {
-            ensure!(!namespace.is_empty(), "namespace must be nonempty");
+            Refusal::ensure(
+                !namespace.is_empty(),
+                "namespace",
+                "namespace must be nonempty",
+            )?;
         }
-        ensure!(
+        Refusal::ensure(
             self.max_delay_ms >= self.debounce_ms,
-            "maxDelayMs must be at least debounceMs"
-        );
-        ensure!(self.time_limit_ms > 0, "timeLimitMs must be positive");
-        ensure!(
+            "maxDelayMs",
+            "maxDelayMs must be at least debounceMs",
+        )?;
+        Refusal::ensure(
+            self.time_limit_ms > 0,
+            "timeLimitMs",
+            "timeLimitMs must be positive",
+        )?;
+        Refusal::ensure(
             self.scenario_time_limit_ms() > 0,
-            "scenarioTimeLimitMs must be positive"
-        );
-        ensure!(
+            "scenarioTimeLimitMs",
+            "scenarioTimeLimitMs must be positive",
+        )?;
+        Refusal::ensure(
             self.tolerance.is_finite() && self.tolerance >= 0.0,
-            "tolerance must be a nonnegative number"
-        );
-        drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
-            !self.status_label.is_empty() && !self.scenario_label.is_empty(),
-            "labels",
-            "labels must be nonempty",
+            "tolerance",
+            "tolerance must be a nonnegative number",
+        )?;
+        Refusal::ensure(
+            !self.status_label.is_empty(),
+            "statusLabel",
+            "statusLabel must be nonempty",
+        )?;
+        Refusal::ensure(
+            !self.scenario_label.is_empty(),
+            "scenarioLabel",
+            "scenarioLabel must be nonempty",
         )?;
         let mut sets = BTreeSet::new();
-        for set in &self.sets {
-            validate_name("set", &set.name)?;
-            match (&set.from, &set.expand) {
-                (None, None) => {
-                    ensure!(
+        for (index, set) in self.sets.iter().enumerate() {
+            let mut check = || -> Result<()> {
+                validate_name("set", &set.name)?;
+                match (&set.from, &set.expand) {
+                    (None, None) => {
+                        ensure!(
                         set.label.is_some() || set.namespace.is_some(),
                         "set {} must select records by label or namespace, or expand an earlier set",
                         set.name
                     );
-                    if let Some(key) = &set.key {
-                        ensure!(!key.is_empty(), "set {} key must be nonempty", set.name);
+                        if let Some(key) = &set.key {
+                            ensure!(!key.is_empty(), "set {} key must be nonempty", set.name);
+                        }
+                    }
+                    (Some(from), Some(expand)) => {
+                        ensure!(
+                            set.label.is_none() && set.namespace.is_none() && set.key.is_none(),
+                            "expanded set {} cannot select records or declare a key",
+                            set.name
+                        );
+                        ensure!(
+                            sets.contains(from.as_str()),
+                            "set {} expands {from}, which is not an earlier set",
+                            set.name
+                        );
+                        ensure!(
+                            !expand.count.is_empty() && !expand.index.is_empty(),
+                            "set {} expansion needs count and index properties",
+                            set.name
+                        );
+                    }
+                    _ => bail!(
+                        "set {} must declare both from and expand, or neither",
+                        set.name
+                    ),
+                }
+                // A set's conditions may refer to earlier sets only.
+                validate_conditions(&set.filter, &sets, &format!("set {}", set.name))?;
+                ensure!(sets.insert(set.name.as_str()), "duplicate set {}", set.name);
+                Ok(())
+            };
+            check().at_setting(&format!("sets[{index}]"))?;
+        }
+        Refusal::ensure(
+            !self.variables.is_empty(),
+            "variables",
+            "at least one variable is required",
+        )?;
+        let mut variables = BTreeMap::new();
+        for (index, variable) in self.variables.iter().enumerate() {
+            let mut check = || -> Result<()> {
+                validate_name("variable", &variable.name)?;
+                ensure!(
+                    !RESERVED_IDS.contains(&variable.name.as_str()),
+                    "variable name {} is reserved for status and scenario elements",
+                    variable.name
+                );
+                let context = format!("variable {}", variable.name);
+                match &variable.over {
+                    Some(over) => ensure!(
+                        sets.contains(over.as_str()),
+                        "{context} is over unknown set {over}"
+                    ),
+                    None => {
+                        ensure!(
+                            variable.filter.is_empty(),
+                            "{context} is scalar and cannot filter members"
+                        );
+                        for bound in [&variable.lower, &variable.upper].into_iter().flatten() {
+                            ensure!(
+                                matches!(bound, Quantity::Constant(_)),
+                                "{context} is scalar; its bounds must be constants"
+                            );
+                        }
                     }
                 }
-                (Some(from), Some(expand)) => {
+                if variable.kind == VariableType::Binary {
                     ensure!(
-                        set.label.is_none() && set.namespace.is_none() && set.key.is_none(),
-                        "expanded set {} cannot select records or declare a key",
-                        set.name
-                    );
-                    ensure!(
-                        sets.contains(from.as_str()),
-                        "set {} expands {from}, which is not an earlier set",
-                        set.name
-                    );
-                    ensure!(
-                        !expand.count.is_empty() && !expand.index.is_empty(),
-                        "set {} expansion needs count and index properties",
-                        set.name
+                        variable.lower.is_none() && variable.upper.is_none(),
+                        "{context} is binary and cannot declare bounds"
                     );
                 }
-                _ => bail!(
-                    "set {} must declare both from and expand, or neither",
-                    set.name
-                ),
-            }
-            // A set's conditions may refer to earlier sets only.
-            validate_conditions(&set.filter, &sets, &format!("set {}", set.name))?;
-            ensure!(sets.insert(set.name.as_str()), "duplicate set {}", set.name);
+                for bound in [&variable.lower, &variable.upper].into_iter().flatten() {
+                    validate_quantity(bound, &context)?;
+                }
+                if let Some(label) = &variable.output.label {
+                    ensure!(!label.is_empty(), "{context} output label must be nonempty");
+                }
+                validate_conditions(&variable.filter, &sets, &context)?;
+                ensure!(
+                    variables
+                        .insert(variable.name.as_str(), variable.over.is_some())
+                        .is_none(),
+                    "duplicate variable {}",
+                    variable.name
+                );
+                Ok(())
+            };
+            check().at_setting(&format!("variables[{index}]"))?;
         }
-        ensure!(
-            !self.variables.is_empty(),
-            "at least one variable is required"
-        );
-        let mut variables = BTreeMap::new();
-        for variable in &self.variables {
-            validate_name("variable", &variable.name)?;
-            ensure!(
-                !RESERVED_IDS.contains(&variable.name.as_str()),
-                "variable name {} is reserved for status and scenario elements",
-                variable.name
-            );
-            let context = format!("variable {}", variable.name);
-            match &variable.over {
-                Some(over) => ensure!(
-                    sets.contains(over.as_str()),
-                    "{context} is over unknown set {over}"
-                ),
-                None => {
+        let mut names = BTreeSet::new();
+        for (index, constraint) in self.constraints.iter().enumerate() {
+            let mut check = || -> Result<()> {
+                validate_name("constraint", &constraint.name)?;
+                let context = format!("constraint {}", constraint.name);
+                ensure!(
+                    names.insert(constraint.name.as_str()),
+                    "duplicate constraint {}",
+                    constraint.name
+                );
+                ensure!(
+                    !(constraint.for_each.is_some() && constraint.group_by.is_some()),
+                    "{context} cannot declare both forEach and groupBy"
+                );
+                let grouped = constraint.for_each.is_some() || constraint.group_by.is_some();
+                if let Some(for_each) = &constraint.for_each {
                     ensure!(
-                        variable.filter.is_empty(),
-                        "{context} is scalar and cannot filter members"
+                        sets.contains(for_each.as_str()),
+                        "{context} iterates unknown set {for_each}"
                     );
-                    for bound in [&variable.lower, &variable.upper].into_iter().flatten() {
+                } else {
+                    ensure!(
+                        constraint.filter.is_empty(),
+                        "{context} can filter only forEach members; filter terms instead"
+                    );
+                }
+                if let Some(group_by) = &constraint.group_by {
+                    ensure!(!group_by.is_empty(), "{context} groupBy must be nonempty");
+                }
+                ensure!(!constraint.terms.is_empty(), "{context} needs terms");
+                validate_conditions(&constraint.filter, &sets, &context)?;
+                validate_quantity(&constraint.rhs, &context)?;
+                if !grouped {
+                    ensure!(
+                        matches!(constraint.rhs, Quantity::Constant(_)),
+                        "{context} has no group; its rhs must be a constant"
+                    );
+                }
+                for term in &constraint.terms {
+                    validate_term(term, &variables, &sets, grouped, &context)?;
+                    if constraint.group_by.is_some() {
                         ensure!(
-                            matches!(bound, Quantity::Constant(_)),
-                            "{context} is scalar; its bounds must be constants"
+                            term.matches.is_empty(),
+                            "{context} groups by member properties; terms cannot match"
                         );
                     }
                 }
-            }
-            if variable.kind == VariableType::Binary {
-                ensure!(
-                    variable.lower.is_none() && variable.upper.is_none(),
-                    "{context} is binary and cannot declare bounds"
-                );
-            }
-            for bound in [&variable.lower, &variable.upper].into_iter().flatten() {
-                validate_quantity(bound, &context)?;
-            }
-            if let Some(label) = &variable.output.label {
-                ensure!(!label.is_empty(), "{context} output label must be nonempty");
-            }
-            validate_conditions(&variable.filter, &sets, &context)?;
-            ensure!(
-                variables
-                    .insert(variable.name.as_str(), variable.over.is_some())
-                    .is_none(),
-                "duplicate variable {}",
-                variable.name
-            );
-        }
-        let mut names = BTreeSet::new();
-        for constraint in &self.constraints {
-            validate_name("constraint", &constraint.name)?;
-            let context = format!("constraint {}", constraint.name);
-            ensure!(
-                names.insert(constraint.name.as_str()),
-                "duplicate constraint {}",
-                constraint.name
-            );
-            ensure!(
-                !(constraint.for_each.is_some() && constraint.group_by.is_some()),
-                "{context} cannot declare both forEach and groupBy"
-            );
-            let grouped = constraint.for_each.is_some() || constraint.group_by.is_some();
-            if let Some(for_each) = &constraint.for_each {
-                ensure!(
-                    sets.contains(for_each.as_str()),
-                    "{context} iterates unknown set {for_each}"
-                );
-            } else {
-                ensure!(
-                    constraint.filter.is_empty(),
-                    "{context} can filter only forEach members; filter terms instead"
-                );
-            }
-            if let Some(group_by) = &constraint.group_by {
-                ensure!(!group_by.is_empty(), "{context} groupBy must be nonempty");
-            }
-            ensure!(!constraint.terms.is_empty(), "{context} needs terms");
-            validate_conditions(&constraint.filter, &sets, &context)?;
-            validate_quantity(&constraint.rhs, &context)?;
-            if !grouped {
-                ensure!(
-                    matches!(constraint.rhs, Quantity::Constant(_)),
-                    "{context} has no group; its rhs must be a constant"
-                );
-            }
-            for term in &constraint.terms {
-                validate_term(term, &variables, &sets, grouped, &context)?;
-                if constraint.group_by.is_some() {
-                    ensure!(
-                        term.matches.is_empty(),
-                        "{context} groups by member properties; terms cannot match"
-                    );
-                }
-            }
+                Ok(())
+            };
+            check().at_setting(&format!("constraints[{index}]"))?;
         }
         let mut objectives = BTreeSet::new();
-        for objective in &self.objectives {
-            validate_name("objective", &objective.name)?;
-            ensure!(
-                objectives.insert(objective.name.as_str()),
-                "duplicate objective {}",
-                objective.name
-            );
-            ensure!(
-                !objective.terms.is_empty(),
-                "objective {} needs terms",
-                objective.name
-            );
-            for term in &objective.terms {
-                validate_term(
-                    term,
-                    &variables,
-                    &sets,
-                    false,
-                    &format!("objective {}", objective.name),
-                )?;
-            }
+        for (index, objective) in self.objectives.iter().enumerate() {
+            let mut check = || -> Result<()> {
+                validate_name("objective", &objective.name)?;
+                ensure!(
+                    objectives.insert(objective.name.as_str()),
+                    "duplicate objective {}",
+                    objective.name
+                );
+                ensure!(
+                    !objective.terms.is_empty(),
+                    "objective {} needs terms",
+                    objective.name
+                );
+                for term in &objective.terms {
+                    validate_term(
+                        term,
+                        &variables,
+                        &sets,
+                        false,
+                        &format!("objective {}", objective.name),
+                    )?;
+                }
+                Ok(())
+            };
+            check().at_setting(&format!("objectives[{index}]"))?;
         }
         let mut scenarios = BTreeSet::new();
-        for scenario in &self.scenarios {
-            validate_name("scenario", &scenario.name)?;
-            ensure!(
-                scenarios.insert(scenario.name.as_str()),
-                "duplicate scenario {}",
-                scenario.name
-            );
-            ensure!(
-                sets.contains(scenario.set.as_str()),
-                "scenario {} uses unknown set {}",
-                scenario.name,
-                scenario.set
-            );
-            ensure!(
-                !scenario.property.is_empty(),
-                "scenario {} needs a property",
-                scenario.name
-            );
-            for set in scenario.remove_from.iter().flatten() {
+        for (index, scenario) in self.scenarios.iter().enumerate() {
+            let mut check = || -> Result<()> {
+                validate_name("scenario", &scenario.name)?;
                 ensure!(
-                    sets.contains(set.as_str()),
-                    "scenario {} removes from unknown set {set}",
+                    scenarios.insert(scenario.name.as_str()),
+                    "duplicate scenario {}",
                     scenario.name
                 );
-            }
-            if let Some(remove_from) = &scenario.remove_from {
                 ensure!(
-                    !remove_from.is_empty(),
-                    "scenario {} removeFrom must be nonempty",
+                    sets.contains(scenario.set.as_str()),
+                    "scenario {} uses unknown set {}",
+                    scenario.name,
+                    scenario.set
+                );
+                ensure!(
+                    !scenario.property.is_empty(),
+                    "scenario {} needs a property",
                     scenario.name
                 );
-            }
+                for set in scenario.remove_from.iter().flatten() {
+                    ensure!(
+                        sets.contains(set.as_str()),
+                        "scenario {} removes from unknown set {set}",
+                        scenario.name
+                    );
+                }
+                if let Some(remove_from) = &scenario.remove_from {
+                    ensure!(
+                        !remove_from.is_empty(),
+                        "scenario {} removeFrom must be nonempty",
+                        scenario.name
+                    );
+                }
+                Ok(())
+            };
+            check().at_setting(&format!("scenarios[{index}]"))?;
         }
         if let Some(provenance) = &self.provenance {
-            ensure!(
+            Refusal::ensure(
                 sets.contains(provenance.set.as_str()),
-                "provenance uses unknown set {}",
-                provenance.set
-            );
+                "provenance",
+                format!("provenance uses unknown set {}", provenance.set),
+            )?;
         }
         Ok(())
     }
@@ -608,7 +648,10 @@ impl OptimizationConfig {
     pub(crate) fn definition() -> Schema {
         use ValueType::{Array, Integer, Json, String};
         let array = || constraint(json!({"type": "array", "items": {"type": "object"}}));
-        Schema::new([
+        // A running transformer retains every input record and re-solves
+        // after any change but its output stream, so every setting applies
+        // in place.
+        let fields = [
             Field::new(
                 "stream",
                 String,
@@ -764,7 +807,11 @@ impl OptimizationConfig {
                 "{set, properties?}: copies the set's first member (all non-$ properties, or the listed ones) onto the status and scenario elements as provenance.",
             )
             .try_constraint(constraint(json!({"type": "object"}))),
-        ])
+        ];
+        Schema::new(fields.map(|field| match field.name() {
+            "stream" => field,
+            _ => field.change(drasi_plugin_sdk::contracts::ChangeClass::Live),
+        }))
     }
 }
 

@@ -317,4 +317,27 @@ mod tests {
             .is_err());
         Ok(())
     }
+
+    #[test]
+    fn the_file_and_selection_are_state_and_bounds_are_runtime() {
+        use drasi_plugin_sdk::contracts::FingerprintChange::{Runtime, State};
+        drasi_plugin_sdk::testing::assert_bootstrap_changes(
+            &SqliteSnapshotFactory,
+            &json!({"path": "app.db"}),
+            &[
+                ("/path", json!("other.db"), State),
+                ("/tables", json!(["sensors"]), State),
+                (
+                    "/tableKeys",
+                    json!([{"table": "sensors", "keyColumns": ["id"]}]),
+                    State,
+                ),
+                ("/maxTables", json!(5), Runtime),
+                ("/maxBytes", json!(5), Runtime),
+                ("/maxDurationMs", json!(5), Runtime),
+                ("/outputCapacity", json!(5), Runtime),
+                ("/shutdownTimeoutMs", json!(5), Runtime),
+            ],
+        );
+    }
 }

@@ -44,6 +44,11 @@ use serde_json::Value;
 use std::time::Duration;
 
 use crate::config::ensure_camel_case;
+mod declaration;
+pub use declaration::{
+    assert_bootstrap_changes, assert_stateful_transformer_claims,
+    assert_stateful_transformer_marks, bootstrap_fingerprints, claim_sets, KindDeclarations,
+};
 mod providers;
 pub use providers::{identity_conformance, secret_store_conformance, ProviderUnderTest};
 

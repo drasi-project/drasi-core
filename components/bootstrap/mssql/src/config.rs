@@ -64,10 +64,13 @@ pub fn definition() -> Schema {
     let mut options = vec![
         Field::new("labels", ValueType::Array, false, "Upper bound on the tables read; each query's labels narrow it further. Empty reads every configured table.")
             .default(serde_json::json!([])),
+        // Only how long stop waits: the shared options carry the marks of
+        // `drasi_mssql_common`.
         Field::new("stopTimeoutMs", ValueType::Integer, false, "How long stop waits for snapshot cleanup.")
             .default(DEFAULT_STOP_TIMEOUT_MS)
             .minimum(1)
-            .maximum(MAX_STOP_TIMEOUT_MS),
+            .maximum(MAX_STOP_TIMEOUT_MS)
+            .change(drasi_plugin_sdk::contracts::ChangeClass::Runtime),
     ];
     options.extend(
         definition::options()

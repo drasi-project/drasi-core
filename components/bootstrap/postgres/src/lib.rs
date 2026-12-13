@@ -323,4 +323,19 @@ mod tests {
         }
         Ok(())
     }
+
+    #[test]
+    fn the_table_selection_is_state_and_bounds_are_runtime() {
+        use drasi_plugin_sdk::contracts::FingerprintChange::{Runtime, State};
+        drasi_plugin_sdk::testing::assert_bootstrap_changes(
+            &PostgresSnapshotFactory,
+            &serde_json::json!({"database": "db", "user": "reader", "tables": ["items"]}),
+            &[
+                ("/tables", serde_json::json!(["items", "orders"]), State),
+                ("/maxTables", serde_json::json!(5), Runtime),
+                ("/ioTimeoutMs", serde_json::json!(5), Runtime),
+                ("/maxDurationMs", serde_json::json!(5), Runtime),
+            ],
+        );
+    }
 }

@@ -291,3 +291,44 @@ fn client_settings_are_validated_and_environment_secret_names_are_refused() -> R
     );
     Ok(())
 }
+
+#[test]
+fn what_is_read_is_state_and_how_it_is_read_is_runtime() {
+    use drasi_plugin_sdk::contracts::FingerprintChange::{None, Runtime, State};
+    use drasi_plugin_sdk::testing::{assert_bootstrap_changes, bootstrap_fingerprints};
+    let endpoint = "/settings/endpoints/0";
+    assert_bootstrap_changes(
+        &HttpBootstrapFactory,
+        &configuration(),
+        &[
+            (
+                &format!("{endpoint}/url"),
+                json!("https://example.invalid/other"),
+                State,
+            ),
+            (&format!("{endpoint}/method"), json!("POST"), State),
+            (
+                &format!("{endpoint}/auth"),
+                json!({"type": "basic", "username": "reader"}),
+                Runtime,
+            ),
+            ("/nodeLabels", json!(["Item"]), State),
+            ("/settings/timeoutMs", json!(5), Runtime),
+            ("/settings/maxRetries", json!(0), Runtime),
+            ("/maxDurationMs", json!(5), Runtime),
+            ("/httpVersion", json!("http1"), Runtime),
+            ("/outputCapacity", json!(5), Runtime),
+        ],
+    );
+    // A secret never moves a fingerprint.
+    let with_token = |token: &str| {
+        let mut configuration = configuration();
+        configuration["settings"]["endpoints"][0]["auth"] =
+            json!({"type": "bearer", "token": token});
+        bootstrap_fingerprints(&HttpBootstrapFactory, &configuration, &[])
+    };
+    assert_eq!(
+        with_token("${secret:a}").change_from(&with_token("${secret:b}")),
+        None
+    );
+}

@@ -1010,7 +1010,7 @@ impl Component for TransactionTransformer {
     /// Construction requires persistent atomic storage: outputs carry the
     /// store's durable producer identity.
     fn claims(&self) -> drasi_contracts::InstanceClaims {
-        drasi_contracts::InstanceDeclaration::origin_outputs(self.descriptor(), true).claims()
+        super::built_in_declaration(self.descriptor(), true, "indexes").claims()
     }
     fn recovery_contract(&self) -> crate::graph::ComponentRecovery {
         self.processor().recovery_contract()
@@ -1205,24 +1205,25 @@ impl ComponentFactory for TransactionTransformerFactory {
         &self,
         request: &crate::graph::DeclareContext<'_>,
     ) -> anyhow::Result<drasi_contracts::InstanceDeclaration> {
-        Ok(drasi_contracts::InstanceDeclaration::origin_outputs(
+        Ok(super::built_in_declaration(
             &request.specification.descriptor,
             true,
+            "indexes",
         ))
     }
+    /// Always persistent: its `indexes` store must be persistent and atomic.
     fn kind_capabilities(&self) -> drasi_contracts::KindCapabilities {
-        drasi_contracts::KindCapabilities::new()
-            .with_provides(drasi_contracts::Claim::component(
-                drasi_contracts::Capability::Persistence,
-            ))
-            .with_provides(drasi_contracts::Claim::any_output(
-                drasi_contracts::Capability::OutputIdentity(
-                    drasi_contracts::IdentityGrade::Durable,
-                ),
-            ))
-            .with_provides(drasi_contracts::Claim::any_output(
-                drasi_contracts::Capability::Replay,
-            ))
+        use drasi_contracts::{Capability, Claim, IdentityGrade, KindCapabilities};
+        KindCapabilities::new()
+            .with_provides(Claim::component(Capability::Persistence))
+            .with_provides(Claim::any_output(Capability::OutputIdentity(
+                IdentityGrade::Durable,
+            )))
+            .with_provides(Claim::any_output(Capability::Replay))
+            .with_provides(Claim::any_output(Capability::AtomicCommit))
+            .with_requires(Claim::slot(Capability::Persistence, "indexes"))
+            .with_requires(Claim::any_input(Capability::RestartableOutput))
+            .with_requires(Claim::component(Capability::StableComponentIds))
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

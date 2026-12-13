@@ -216,3 +216,56 @@ async fn history_the_journal_no_longer_holds_is_a_gap() {
         retention
     );
 }
+
+#[tokio::test]
+async fn the_source_and_its_factory_claim_what_its_journal_keeps() {
+    use crate::graph::{ComponentFactory, DeclareContext};
+    use drasi_contracts::{Capability, Claim, IdentityGrade, KindSites, Site};
+    let factory = ConfigurationChangesSourceFactory::default();
+    let lists = factory.kind_capabilities();
+    for durable in [false, true] {
+        let (journal, _committed) = journal(0, durable).await;
+        let built = source(&journal);
+        let sites = KindSites::of(&built.descriptor).with_slots(["journal"]);
+        lists.validate(&sites).unwrap();
+        let specification = factory
+            .specification_from_config(
+                built.descriptor.id().clone(),
+                ConfigurationValue::Literal(serde_json::json!({"stream": "s/out"})),
+            )
+            .unwrap();
+        let bound = std::collections::BTreeMap::from([(
+            "journal".to_owned(),
+            journal.clone().resource().claims().to_vec(),
+        )]);
+        let declared = factory
+            .declare(&DeclareContext {
+                specification: &specification,
+                component_name: None,
+                configuration: &Default::default(),
+                unresolved: &[],
+                inputs: &[],
+                bound: &bound,
+            })
+            .unwrap();
+        assert_eq!(declared.claims(), built.claims(), "durable {durable}");
+        lists.admits(&declared.claims(), &sites).unwrap();
+        let claims = declared.claims();
+        let out = PortId::try_new(OUTPUT).unwrap();
+        assert!(claims.provides(Capability::StartingState, &Site::Output(out.clone())));
+        assert_eq!(
+            claims.output_identity(&out),
+            Some(if durable {
+                IdentityGrade::Durable
+            } else {
+                IdentityGrade::Volatile
+            })
+        );
+        assert_eq!(
+            claims
+                .provides
+                .contains(&Claim::component(Capability::Persistence)),
+            durable
+        );
+    }
+}

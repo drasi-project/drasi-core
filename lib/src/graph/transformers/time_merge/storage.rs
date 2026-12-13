@@ -80,8 +80,11 @@ impl SourceTimeMergeStorage {
 
     /// Bind with graph ownership and retain the actual provider as a resource
     /// dependency. Resource names do not prove transaction or storage ownership.
+    /// It provides `persistence`: [`Self::new`] refuses a volatile provider.
     pub fn resource(self: &Arc<Self>) -> ResourceHandle {
-        ResourceHandle::new(ResourceRole::IndexBackend, self.clone()).with_cleanup(self.clone())
+        ResourceHandle::new(ResourceRole::IndexBackend, self.clone())
+            .with_cleanup(self.clone())
+            .with_persistence(!self.provider.is_volatile())
     }
 
     pub(super) fn validate_owner(

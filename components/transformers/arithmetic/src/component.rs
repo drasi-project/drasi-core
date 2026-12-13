@@ -327,4 +327,64 @@ mod tests {
         .is_err());
         Ok(())
     }
+
+    #[test]
+    fn the_transformer_declares_only_a_volatile_output_and_every_setting_is_state() {
+        use drasi_plugin_sdk::contracts::{
+            Capability, Claim, FingerprintChange, IdentityGrade, PortId,
+        };
+        use drasi_plugin_sdk::testing::{claim_sets, KindDeclarations};
+        let declarations = KindDeclarations::new(&crate::ArithmeticTransformerFactory);
+        let base = serde_json::json!({"stream": "a/out", "add": 1});
+        assert_eq!(
+            claim_sets(&declarations.declare(base.clone(), &[])),
+            (
+                [Claim::output(
+                    Capability::OutputIdentity(IdentityGrade::Volatile),
+                    PortId::output()
+                )]
+                .into(),
+                Default::default()
+            )
+        );
+        for (setting, value, expected) in [
+            ("add", serde_json::json!(2), FingerprintChange::State),
+            ("multiply", serde_json::json!(3), FingerprintChange::State),
+            (
+                "field",
+                serde_json::json!("other"),
+                FingerprintChange::State,
+            ),
+            (
+                "counterProperty",
+                serde_json::json!("n"),
+                FingerprintChange::State,
+            ),
+            (
+                "stream",
+                serde_json::json!("b/out"),
+                FingerprintChange::None,
+            ),
+        ] {
+            let mut changed = base.clone();
+            changed[setting] = value;
+            assert_eq!(
+                declarations.change(base.clone(), changed, &[]),
+                expected,
+                "{setting}"
+            );
+        }
+        for (configuration, field) in [
+            (serde_json::json!({"stream": "a/out", "field": ""}), "field"),
+            (
+                serde_json::json!({"stream": "a/out", "field": "v", "counterProperty": "v"}),
+                "counterProperty",
+            ),
+        ] {
+            assert_eq!(
+                declarations.refusal(configuration, &[]).field.as_deref(),
+                Some(field)
+            );
+        }
+    }
 }

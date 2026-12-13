@@ -133,6 +133,40 @@ fn construction_rejects_what_binding_rejects() {
 }
 
 #[test]
+fn each_refusal_names_the_declaration_or_step_it_refuses() {
+    let field = |middleware: Value, steps: &[&str]| {
+        let error = pipeline(Mode::Events, middleware, steps)
+            .err()
+            .expect("refused");
+        ConfigurationRefusal::of(&error)
+            .and_then(|refusal| refusal.field.clone())
+            .unwrap_or_else(|| panic!("no setting named: {error:#}"))
+    };
+    let relabel = json!({"name": "other", "kind": "relabel",
+                         "config": {"labelMappings": {"Input": "Renamed"}}});
+    for (middleware, steps, expected) in [
+        (
+            json!([relabel.clone(), {"name": "x", "kind": "jq", "config": {}}]),
+            &["other"][..],
+            "middleware[1]",
+        ),
+        (
+            json!([minimal("map"), minimal("relabel")]),
+            &[][..],
+            "middleware[1]",
+        ),
+        (
+            json!([{"name": "x", "kind": "decoder", "config": {"targetProperty": "raw"}}]),
+            &["x"][..],
+            "middleware[0]",
+        ),
+        (json!([relabel]), &["other", "missing"][..], "pipeline[1]"),
+    ] {
+        assert_eq!(field(middleware.clone(), steps), expected, "{middleware}");
+    }
+}
+
+#[test]
 fn images_mode_declares_and_enforces_insert_only_map_rules() {
     let update_rules =
         json!([{"name": "m", "kind": "map", "config": {"Input": {"insert": [], "update": []}}}]);

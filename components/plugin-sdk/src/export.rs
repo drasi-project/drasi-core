@@ -103,6 +103,7 @@ mod definition_tests {
                 source_progress: false,
                 independent_state: false,
                 pairing: None,
+                fingerprint_version: 1,
             }
         }
 

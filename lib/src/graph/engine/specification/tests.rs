@@ -156,32 +156,37 @@ fn a_refusal_at_build_names_the_setting_and_its_references() {
 #[test]
 fn built_in_declarations_stay_within_their_kinds_lists() {
     let descriptor = descriptor();
-    let sites = KindSites::of(&descriptor).with_slots(["indexes", "source_progress"]);
+    let sites = KindSites::of(&descriptor).with_slots([
+        "indexes",
+        "source_progress",
+        "storage",
+        "processing",
+    ]);
     let cases: Vec<(&str, KindCapabilities, InstanceDeclaration)> = vec![
         (
             "time merge, persistent",
-            KindCapabilities::origin_outputs(),
+            crate::graph::transformers::built_in_kind_capabilities("storage"),
             crate::graph::transformers::time_merge::time_merge_declaration(&descriptor, true),
         ),
         (
             "time merge, volatile",
-            KindCapabilities::origin_outputs(),
+            crate::graph::transformers::built_in_kind_capabilities("storage"),
             crate::graph::transformers::time_merge::time_merge_declaration(&descriptor, false),
         ),
         (
             "query on a persistent store",
             crate::graph::query::indexed_kind_capabilities(),
-            crate::graph::query::indexed_declaration(&descriptor, Some(true)),
+            crate::graph::query::indexed_declaration(&descriptor, Some(true), true),
         ),
         (
             "query on memory",
             crate::graph::query::indexed_kind_capabilities(),
-            crate::graph::query::indexed_declaration(&descriptor, Some(false)),
+            crate::graph::query::indexed_declaration(&descriptor, Some(false), true),
         ),
         (
             "query with no store known",
             crate::graph::query::indexed_kind_capabilities(),
-            crate::graph::query::indexed_declaration(&descriptor, None),
+            crate::graph::query::indexed_declaration(&descriptor, None, true),
         ),
     ];
     for (name, lists, declaration) in cases {
@@ -196,16 +201,177 @@ fn built_in_declarations_stay_within_their_kinds_lists() {
             .unwrap_or_else(|defect| panic!("{name}: {defect}"));
     }
     let out = Site::Output(PortId::try_new("out").expect("port"));
-    let persistent = crate::graph::query::indexed_declaration(&descriptor, Some(true)).claims();
+    let persistent =
+        crate::graph::query::indexed_declaration(&descriptor, Some(true), true).claims();
     assert!(persistent.provides(Capability::Persistence, &Site::Component));
     assert!(persistent.provides(Capability::OutputIdentity(IdentityGrade::Durable), &out));
     assert!(persistent.provides(Capability::Replay, &out));
-    let memory = crate::graph::query::indexed_declaration(&descriptor, Some(false)).claims();
+    let memory = crate::graph::query::indexed_declaration(&descriptor, Some(false), true).claims();
     assert_eq!(
         memory.output_identity(&PortId::try_new("out").expect("port")),
         Some(IdentityGrade::Volatile)
     );
     assert!(!memory.provides(Capability::Persistence, &Site::Component));
+}
+
+/// The claims of every storage profile of the built-in transformers and of
+/// a declared query, each within its kind's lists.
+#[test]
+fn built_in_transformers_declare_the_claims_of_their_storage_profile() {
+    use crate::graph::transformers::{built_in_declaration, built_in_kind_capabilities};
+    use drasi_contracts::Claim;
+    use std::collections::BTreeSet;
+    let descriptor = descriptor();
+    let input = || PortId::try_new("in").expect("port");
+    let out = || PortId::try_new("out").expect("port");
+    let sites = KindSites::of(&descriptor).with_slots(["indexes", "storage", "processing"]);
+    let persistent = |slot: &str, starting_state: bool| {
+        let mut provides = BTreeSet::from([
+            Claim::component(Capability::Persistence),
+            Claim::output(Capability::OutputIdentity(IdentityGrade::Durable), out()),
+            Claim::output(Capability::Replay, out()),
+            Claim::output(Capability::AtomicCommit, out()),
+        ]);
+        if starting_state {
+            provides.insert(Claim::output(Capability::StartingState, out()));
+        }
+        let mut requires = BTreeSet::from([
+            Claim::input(Capability::RestartableOutput, input()),
+            Claim::component(Capability::StableComponentIds),
+        ]);
+        if !slot.is_empty() {
+            requires.insert(Claim::slot(Capability::Persistence, slot));
+        }
+        (provides, requires)
+    };
+    let volatile = |starting_state: bool| {
+        let mut provides = BTreeSet::from([Claim::output(
+            Capability::OutputIdentity(IdentityGrade::Volatile),
+            out(),
+        )]);
+        if starting_state {
+            provides.insert(Claim::output(Capability::StartingState, out()));
+        }
+        (provides, BTreeSet::new())
+    };
+    let cases: Vec<(&str, KindCapabilities, InstanceDeclaration, _)> = vec![
+        (
+            "durable middleware",
+            built_in_kind_capabilities("indexes"),
+            built_in_declaration(&descriptor, true, "indexes"),
+            persistent("indexes", false),
+        ),
+        (
+            "volatile middleware",
+            built_in_kind_capabilities("indexes"),
+            built_in_declaration(&descriptor, false, "indexes"),
+            volatile(false),
+        ),
+        (
+            "persistent time merge",
+            built_in_kind_capabilities("storage"),
+            crate::graph::transformers::time_merge::time_merge_declaration(&descriptor, true),
+            persistent("storage", false),
+        ),
+        (
+            "query on a persistent store, atomic",
+            crate::graph::query::indexed_kind_capabilities(),
+            crate::graph::query::indexed_declaration(&descriptor, Some(true), true),
+            persistent("", true),
+        ),
+        (
+            "query on a persistent store, non-atomic",
+            crate::graph::query::indexed_kind_capabilities(),
+            crate::graph::query::indexed_declaration(&descriptor, Some(true), false),
+            {
+                let (mut provides, requires) = persistent("", true);
+                provides.remove(&Claim::output(Capability::AtomicCommit, out()));
+                (provides, requires)
+            },
+        ),
+        (
+            "query on memory",
+            crate::graph::query::indexed_kind_capabilities(),
+            crate::graph::query::indexed_declaration(&descriptor, Some(false), true),
+            volatile(true),
+        ),
+    ];
+    for (name, lists, declaration, (provides, requires)) in cases {
+        lists
+            .validate(&sites)
+            .unwrap_or_else(|defect| panic!("{name}: {defect}"));
+        lists
+            .admits(&declaration.claims(), &sites)
+            .unwrap_or_else(|defect| panic!("{name}: {defect}"));
+        let claims = declaration.claims();
+        assert_eq!(
+            (
+                claims.provides.into_iter().collect::<BTreeSet<_>>(),
+                claims.requires.into_iter().collect::<BTreeSet<_>>()
+            ),
+            (provides, requires),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn an_application_reaction_with_a_snapshot_input_requires_starting_state() {
+    let factory = crate::application::ApplicationComponents::default()
+        .factories()
+        .expect("application factories")
+        .into_iter()
+        .find(|factory| factory.descriptor().role == ComponentRole::Reaction)
+        .expect("application reaction factory");
+    let schema = drasi_contracts::GraphChangeCodec::schema()
+        .descriptor()
+        .clone();
+    let input = || PortId::try_new("in").expect("port");
+    for snapshot in [false, true] {
+        let mut ports = vec![crate::graph::PortDescriptor::new(
+            input(),
+            PortDirection::Input,
+            schema.clone(),
+            crate::graph::PipeRequirements::default(),
+        )];
+        if snapshot {
+            ports.push(crate::graph::PortDescriptor::bootstrap(
+                PortId::try_new("bootstrap").expect("port"),
+                PortDirection::Input,
+                schema.clone(),
+                crate::graph::PipeRequirements::default(),
+            ));
+        }
+        let specification = ComponentSpecification {
+            descriptor: ComponentDescriptor::try_new(crate::test_fixtures::component_id(4), ports)
+                .expect("descriptor"),
+            role: ComponentRole::Reaction,
+            completion: None,
+            implementation: factory.descriptor().implementation.clone(),
+            configuration_version: 1,
+            configuration: BTreeMap::new(),
+            dependencies: BTreeMap::new(),
+        };
+        let declared = factory
+            .declare(&DeclareContext {
+                specification: &specification,
+                component_name: None,
+                configuration: &BTreeMap::new(),
+                unresolved: &[],
+                inputs: &[],
+                bound: &BTreeMap::new(),
+            })
+            .expect("declare");
+        kind_admits(factory.as_ref(), &specification, &declared).expect("within its lists");
+        assert_eq!(
+            declared.claims().requires,
+            if snapshot {
+                vec![drasi_contracts::Claim::input(Capability::StartingState, input())]
+            } else {
+                Vec::new()
+            }
+        );
+    }
 }
 
 #[test]

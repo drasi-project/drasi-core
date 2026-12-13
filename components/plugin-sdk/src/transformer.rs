@@ -314,13 +314,17 @@ impl Options {
     ///
     /// Returns an error for a field of the wrong type or an unknown value.
     pub fn parse(configuration: &serde_json::Value) -> Result<Self> {
+        use crate::contracts::ConfigurationRefusal;
         let flag = |name: &str| -> Result<bool> {
             configuration
                 .get(name)
                 .map(|value| {
-                    value
-                        .as_bool()
-                        .with_context(|| format!("{name} must be a boolean"))
+                    value.as_bool().ok_or_else(|| {
+                        anyhow::Error::from(ConfigurationRefusal::at(
+                            name,
+                            format!("{name} must be a boolean"),
+                        ))
+                    })
                 })
                 .transpose()
                 .map(Option::unwrap_or_default)
@@ -330,7 +334,13 @@ impl Options {
             None => false,
             Some(serde_json::Value::String(value)) if value == "atomic" => false,
             Some(serde_json::Value::String(value)) if value == "nonAtomic" => true,
-            _ => anyhow::bail!("publication must be 'atomic' or 'nonAtomic'"),
+            _ => {
+                return Err(ConfigurationRefusal::at(
+                    "publication",
+                    "publication must be 'atomic' or 'nonAtomic'",
+                )
+                .into())
+            }
         };
         let recovery = match configuration.get("recovery") {
             None => RecoveryPolicy::Strict,
@@ -338,7 +348,13 @@ impl Options {
             Some(serde_json::Value::String(value)) if value == "autoReset" => {
                 RecoveryPolicy::AutoReset
             }
-            _ => anyhow::bail!("recovery must be 'strict' or 'autoReset'"),
+            _ => {
+                return Err(ConfigurationRefusal::at(
+                    "recovery",
+                    "recovery must be 'strict' or 'autoReset'",
+                )
+                .into())
+            }
         };
         Ok(Self {
             bootstrap: flag("bootstrap")?,
@@ -348,13 +364,37 @@ impl Options {
             reset_configuration: flag("resetConfiguration")?,
         })
     }
+
+    /// Reads the options as [`Self::parse`] does and applies the runtime's
+    /// own rules that a schema cannot express, each refused at its setting:
+    /// `recovery: autoReset` needs a configured bootstrap to rebuild from.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`crate::contracts::ConfigurationRefusal`] at the refused
+    /// setting.
+    pub fn checked(configuration: &serde_json::Value) -> Result<Self> {
+        let options = Self::parse(configuration)?;
+        crate::contracts::ConfigurationRefusal::ensure(
+            options.recovery != RecoveryPolicy::AutoReset || options.bootstrap,
+            "recovery",
+            "recovery: autoReset requires a configured bootstrap to rebuild state from",
+        )?;
+        Ok(options)
+    }
 }
 
 /// Returns the runtime's optional configuration fields, for a factory's schema.
 /// `bootstrap`, `volatile` and `publication` are derived settings: DrasiLib
 /// fills them from the component's bootstrap, store and publication.
+/// `recovery` and `resetConfiguration` decide only what happens to retained
+/// state that cannot be reused, and `outboxCapacity` only how much output is
+/// retained (a restart keeps the newest), so a change of either rebuilds the
+/// component and keeps its state (`runtime`). A transformer that applies an
+/// output retention change in place marks `outboxCapacity` `live`.
 pub fn configuration_fields() -> [Field; 6] {
     use drasi_contracts::definition::DerivedSetting;
+    use drasi_contracts::ChangeClass;
     [
         Field::new(
             "bootstrap",
@@ -382,19 +422,22 @@ pub fn configuration_fields() -> [Field; 6] {
             ValueType::String,
             false,
             "Recovery policy for retained state that cannot be reused: strict (default) or autoReset.",
-        ),
+        )
+        .change(ChangeClass::Runtime),
         Field::new(
             "resetConfiguration",
             ValueType::Boolean,
             false,
             "Reset retained state when the configuration changed.",
-        ),
+        )
+        .change(ChangeClass::Runtime),
         Field::new(
             "outboxCapacity",
             ValueType::Integer,
             false,
             "Committed outputs retained for replay and restart delivery (default 1).",
-        ),
+        )
+        .change(ChangeClass::Runtime),
     ]
 }
 
@@ -424,38 +467,75 @@ pub fn capabilities(manages_updates: bool) -> Capabilities {
     }
 }
 
-/// Outputs follow what the host's bound processing provider provides: on a
-/// provider with `persistence`, the transformer provides `persistence` and
-/// its outputs a durable identity with `replay`; on another, its outputs a
-/// volatile identity. A configured bootstrap reads upstream state.
+/// Declares a stateful transformer from its shared options
+/// ([`Options::checked`]) and its bound `processing`:
+///
+/// - its output always gives a new reader its current contents
+///   (`startingState`, the state lane);
+/// - kept in memory (`volatile`), its output carries a volatile producer
+///   identity, new on every construction;
+/// - otherwise its state is persistent: it provides `persistence` and its
+///   output a durable identity with `replay` (and `atomicCommit` under
+///   atomic publication); it requires `persistence` of its `processing`
+///   resource, `restartableOutput` of each producer it reads (it resumes
+///   from the input position it committed) and `stableComponentIds` (its
+///   state is keyed by its ID).
+///
+/// The storage profile follows the `volatile` setting DrasiLib derives from
+/// the component's store, because the runtime refuses a `processing`
+/// resource whose profile differs; what the bound resources provide is not
+/// known when a configuration is first checked. Without `processing` bound
+/// it claims no storage. A configured bootstrap reads upstream state.
+///
+/// # Errors
+///
+/// Returns a [`crate::contracts::ConfigurationRefusal`] for an invalid
+/// shared option.
 pub fn declare(request: &DeclareRequest) -> Result<InstanceDeclaration> {
-    let relations = ComponentDescription::undeclared()
-        .with_upstream_initial_state(Options::parse(&request.request.configuration)?.bootstrap);
-    let declaration = InstanceDeclaration::new(relations);
-    Ok(match request.bound_persistence("processing") {
-        Some(true) => declaration
-            .providing(Claim::component(Capability::Persistence))
-            .providing_on_outputs(
-                &request.descriptor,
-                Capability::OutputIdentity(IdentityGrade::Durable),
-            )
-            .providing_on_outputs(&request.descriptor, Capability::Replay),
-        Some(false) => declaration.providing_on_outputs(
+    let options = Options::checked(&request.request.configuration)?;
+    let relations =
+        ComponentDescription::undeclared().with_upstream_initial_state(options.bootstrap);
+    let declaration = InstanceDeclaration::new(relations)
+        .providing(Claim::output(Capability::StartingState, PortId::output()));
+    if !request.bound("processing") {
+        return Ok(declaration);
+    }
+    if options.volatile {
+        return Ok(declaration.providing_on_outputs(
             &request.descriptor,
             Capability::OutputIdentity(IdentityGrade::Volatile),
-        ),
-        None => declaration,
+        ));
+    }
+    let declaration = declaration
+        .providing(Claim::component(Capability::Persistence))
+        .providing_on_outputs(
+            &request.descriptor,
+            Capability::OutputIdentity(IdentityGrade::Durable),
+        )
+        .providing_on_outputs(&request.descriptor, Capability::Replay)
+        .requiring(Claim::slot(Capability::Persistence, "processing"))
+        .requiring_on_inputs(&request.descriptor, Capability::RestartableOutput)
+        .requiring(Claim::component(Capability::StableComponentIds));
+    Ok(if options.non_atomic {
+        declaration
+    } else {
+        declaration.providing_on_outputs(&request.descriptor, Capability::AtomicCommit)
     })
 }
 
 /// The kind lists of a stateful transformer ([`declare`]).
 pub fn kind_capabilities() -> KindCapabilities {
     KindCapabilities::new()
+        .with_provides(Claim::output(Capability::StartingState, PortId::output()))
         .with_may_provide(Claim::component(Capability::Persistence))
         .with_may_provide(Claim::any_output(Capability::OutputIdentity(
             IdentityGrade::Durable,
         )))
         .with_may_provide(Claim::any_output(Capability::Replay))
+        .with_may_provide(Claim::any_output(Capability::AtomicCommit))
+        .with_may_require(Claim::slot(Capability::Persistence, "processing"))
+        .with_may_require(Claim::any_input(Capability::RestartableOutput))
+        .with_may_require(Claim::component(Capability::StableComponentIds))
 }
 
 /// Returns the retained output history a configuration names, defaulting to one.

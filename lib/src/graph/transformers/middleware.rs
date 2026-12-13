@@ -583,30 +583,18 @@ impl MiddlewareTransformer {
     }
 }
 
-/// The declaration of durable or volatile middleware: durable middleware owns
-/// persistent producer progress in its index provider, of which it requires
-/// `persistence`; volatile middleware starts a new producer incarnation on
-/// every construction.
+/// The declaration of a middleware transformer, durable exactly when its
+/// `indexes` store is ([`super::built_in_declaration`]).
 fn middleware_declaration(
     descriptor: &drasi_contracts::ComponentDescriptor,
     durable: bool,
 ) -> drasi_contracts::InstanceDeclaration {
-    let declaration = drasi_contracts::InstanceDeclaration::origin_outputs(descriptor, durable);
-    if durable {
-        declaration.requiring(drasi_contracts::Claim::slot(
-            drasi_contracts::Capability::Persistence,
-            "indexes",
-        ))
-    } else {
-        declaration
-    }
+    super::built_in_declaration(descriptor, durable, "indexes")
 }
 
 /// The kind lists of middleware ([`middleware_declaration`]).
 fn middleware_kind_capabilities() -> drasi_contracts::KindCapabilities {
-    drasi_contracts::KindCapabilities::origin_outputs().with_may_require(
-        drasi_contracts::Claim::slot(drasi_contracts::Capability::Persistence, "indexes"),
-    )
+    super::built_in_kind_capabilities("indexes")
 }
 
 #[async_trait]

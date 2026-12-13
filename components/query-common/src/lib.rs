@@ -27,9 +27,9 @@ pub mod query_state;
 mod recovery;
 
 pub use configuration::{
-    parser, query_builder, query_execution_fields, query_execution_settings, query_input_scope,
-    query_input_scopes, validate_middleware_configs, QueryExecutionSettingsExt, QueryInputScopes,
-    QUERY_EXECUTION_FIELDS,
+    check_query_text, parser, query_builder, query_execution_fields, query_execution_settings,
+    query_input_scope, query_input_scopes, validate_middleware_configs, QueryExecutionSettingsExt,
+    QueryInputScopes, QUERY_EXECUTION_FIELDS,
 };
 pub use definition::{
     query_descriptor, ContinuousQueryDefinition, QUERY_BOOTSTRAP_INPUT_PORT,

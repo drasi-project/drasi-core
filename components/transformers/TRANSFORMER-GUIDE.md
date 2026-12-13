@@ -115,9 +115,15 @@ edge when it binds; it never infers them later.
 
 | Transformer | Declaration | Kind lists |
 |---|---|---|
-| Volatile (new producer identity every construction) | `request.volatile_transformer()` (`middleware`, `arithmetic`). | `wire::kind_lists::volatile_transformer()` |
-| Output identity follows a bound resource | `drasi_plugin_sdk::transformer::declare(request)`, from `request.bound_persistence("processing")` (`query`). | `transformer::kind_capabilities()` |
+| Volatile (new producer identity every construction) | `request.volatile_transformer()` (`arithmetic`); one whose output serves a snapshot (`Capabilities::output_snapshots`) also provides `startingState` there (`middleware`, `policy`, `optimization`). | `wire::kind_lists::volatile_transformer()`, with `startingState` on `out` when it serves one |
+| Stateful (`transformer::StatefulTransformer`) | `drasi_plugin_sdk::transformer::declare(request)` (`query`, `view`, `geometry`, `stateful-middleware`): `startingState` on `out`; with the derived `volatile` setting, a volatile identity; otherwise `persistence`, a durable identity with `replay` (and `atomicCommit` under atomic publication), requiring `persistence` of `processing`, `restartableOutput` of each input's producer and `stableComponentIds`. | `transformer::kind_capabilities()` |
 | Output relays its input's progress | `InstanceDeclaration::new(ComponentDescription::undeclared().with_outputs(descriptor, OutputRelation::RELAY))` with `Capabilities::output_progress = Relay` (the transformer default); a relay output claims no identity. | none |
+
+Refuse a configuration at the setting a rule checks
+(`ConfigurationRefusal::at`, `RefusesSetting::at_setting`), an entry of a list
+at its index (`middleware[1]`, `pipeline[0]`). Check in `declare` everything
+construction would refuse from the configuration alone, such as a query's text
+or a policy's Rego, so a definition is refused before it is stored.
 
 Inputs are unkeyed unless declared. A transformer that deduplicates input by
 producer identity (exactly-once over a durable producer, or at-least-once
@@ -132,7 +138,17 @@ port.
 Mark each configuration field that can change without rebuilding state with
 `Field::change(ChangeClass::Runtime)` (a restart applies it) or
 `ChangeClass::Live` (applied in place); unmarked fields are `state`. The SDK
-computes the instance's fingerprints from these marks.
+computes the instance's fingerprints from these marks. Mark a field `live` only
+when the transformer's update planner applies it in place today; when a field
+is in place for some values and not others, mark it by its strongest change.
+The shared options of `transformer::configuration_fields()` are marked already
+(`recovery`, `resetConfiguration` and `outboxCapacity` are `runtime`; a
+transformer that raises retention in place marks `outboxCapacity` `live`).
+Derived settings never enter a fingerprint; a transformer whose derived
+setting carries authored meaning computes its own fingerprints with it (the
+query adds its declared `inputs`). Test lists, claims, marks and refusal
+locations with `drasi_plugin_sdk::testing::KindDeclarations`,
+`assert_stateful_transformer_claims` and `assert_stateful_transformer_marks`.
 
 Configuration that selects behaviour is declared in the configuration schema
 the factory publishes, so the graph rejects an unsupported definition when it

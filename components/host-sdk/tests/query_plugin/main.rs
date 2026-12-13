@@ -793,7 +793,8 @@ async fn graph_query(
                 Arc::new(
                     plugins::PluginProcessingResource::new(provider).with_publication(publication),
                 ),
-            ),
+            )
+            .with_persistence(persistent),
         )?;
     let mut graph = builder
         .source(

@@ -28,6 +28,8 @@
 mod component;
 mod indexed;
 mod observations;
+#[cfg(test)]
+mod tests;
 mod update;
 mod view;
 
@@ -36,6 +38,7 @@ use std::{num::NonZeroUsize, sync::Arc};
 use anyhow::Context;
 use drasi_core::{middleware::MiddlewareTypeRegistry, query::QueryEvaluator};
 use drasi_plugin_sdk::contracts::GraphQueryLanguage as QueryLanguage;
+use drasi_plugin_sdk::contracts::RefusesSetting;
 use drasi_plugin_sdk::contracts::{
     ComponentSemanticKind, ComponentUpdateMode, GraphChangeCodec, PortId, QueryDescription,
     QueryExecutionSettings, QueryRecoveryPolicy, StreamId,
@@ -103,6 +106,7 @@ drasi_plugin_sdk::export_plugin!(plugin());
 /// unregistered kind when it binds the query.
 fn query_configuration_schema(middleware: &MiddlewareTypeRegistry) -> Schema {
     use drasi_plugin_sdk::contracts::definition::DerivedSetting;
+    use drasi_plugin_sdk::contracts::ChangeClass;
     use ValueType::*;
     Schema::new([
         Field::new("query", String, true, "The continuous query text."),
@@ -143,11 +147,31 @@ fn query_configuration_schema(middleware: &MiddlewareTypeRegistry) -> Schema {
             false,
             "Result dataset settings, such as its label.",
         ),
-        Field::new(
+        // Whether source transactions are kept complete decides the results;
+        // their limits only bound admission.
+        Field::object(
             "sourceTransactions",
-            Object,
             false,
-            "Limits for complete source transactions (maxChanges, maxBytes, maxDurationMs).",
+            "Limits for complete source transactions (maxChanges, maxBytes, maxDurationMs); \
+             they require atomic publication on a persistent store.",
+            Schema::new([
+                Field::new(
+                    "maxChanges",
+                    Integer,
+                    true,
+                    "Most changes in one transaction.",
+                )
+                .change(ChangeClass::Runtime),
+                Field::new("maxBytes", Integer, true, "Most bytes in one transaction.")
+                    .change(ChangeClass::Runtime),
+                Field::new(
+                    "maxDurationMs",
+                    Integer,
+                    true,
+                    "Longest a transaction stays open, in milliseconds.",
+                )
+                .change(ChangeClass::Runtime),
+            ]),
         ),
         Field::new(
             "stream",
@@ -182,19 +206,22 @@ fn query_configuration_schema(middleware: &MiddlewareTypeRegistry) -> Schema {
             String,
             false,
             "Recovery policy: strict (default) or autoReset.",
-        ),
+        )
+        .change(ChangeClass::Runtime),
         Field::new(
             "resetConfiguration",
             Boolean,
             false,
             "Request a reset of retained state for a changed configuration.",
-        ),
+        )
+        .change(ChangeClass::Runtime),
         Field::new(
             "outboxCapacity",
             Integer,
             false,
             "Retained output capacity; a positive count, 1000 by default.",
-        ),
+        )
+        .change(ChangeClass::Live),
     ])
 }
 
@@ -226,6 +253,37 @@ impl IndexedQueryFactory {
     fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
         check_query(&request.request, &self.middleware)
     }
+
+    /// The fingerprints of the schema's change marks, with the query's
+    /// declared inputs in its state fingerprint: their producers, labels
+    /// and pipelines decide what the results hold, though `inputs` is a
+    /// setting DrasiLib derives. Whether an input bootstraps decides only
+    /// first initialization and is left out.
+    fn fingerprints(
+        &self,
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+        version: u32,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::Fingerprints> {
+        let mut schema = self.configuration().published();
+        let mut configuration = request.request.configuration.clone();
+        let execution = query_execution_settings(|name| request.request.configuration.get(name))?;
+        if let (Some(field), Some(values)) = (
+            schema.fields.get_mut("inputs"),
+            configuration.as_object_mut(),
+        ) {
+            field.derived = None;
+            values.insert(
+                "inputs".into(),
+                serde_json::to_value(execution.fingerprint_settings().inputs)?,
+            );
+        }
+        Ok(drasi_plugin_sdk::config::fingerprints(
+            &schema,
+            version,
+            &configuration,
+            &request.unresolved,
+        ))
+    }
 }
 
 impl Factory for IndexedQueryFactory {
@@ -241,7 +299,10 @@ impl Factory for IndexedQueryFactory {
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
         self.check(request)?;
-        transformer::declare(request)
+        let mut declaration = transformer::declare(request)?;
+        declaration.fingerprints =
+            Some(self.fingerprints(request, self.metadata().fingerprint_version)?);
+        Ok(declaration)
     }
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::transformer(QUERY_INDEXED, &self.configuration())
@@ -285,24 +346,39 @@ impl drasi_plugin_sdk::UpdatePlanner for IndexedQueryFactory {
     }
 }
 
-/// The checks construction makes of a query's own configuration.
+/// The checks construction makes of a query's own configuration, each
+/// refused at its setting, and the text parsed as the evaluator parses it.
+/// Complete source transactions need atomic publication on a persistent
+/// store.
 fn check_query(request: &CreateRequest, middleware: &MiddlewareTypeRegistry) -> anyhow::Result<()> {
-    query_configuration(request, middleware)?;
-    transformer::Options::parse(&request.configuration).map(drop)
+    let (definition, execution) = query_configuration(request, middleware)?;
+    drasi_query_common::check_query_text(&definition.query, definition.language)?;
+    let options = transformer::Options::checked(&request.configuration)?;
+    drasi_plugin_sdk::contracts::ConfigurationRefusal::ensure(
+        execution.source_transactions.is_none() || !(options.volatile || options.non_atomic),
+        "sourceTransactions",
+        "complete source transactions require atomic publication on a persistent store",
+    )
 }
 
 fn query_configuration(
     request: &CreateRequest,
     middleware: &MiddlewareTypeRegistry,
 ) -> anyhow::Result<(ContinuousQueryDefinition, QueryExecutionSettings)> {
-    let query = request.configuration["query"]
-        .as_str()
-        .ok_or_else(|| anyhow::anyhow!("query must be a string"))?;
+    let query = request.configuration["query"].as_str().ok_or_else(|| {
+        drasi_plugin_sdk::contracts::ConfigurationRefusal::at("query", "query must be a string")
+    })?;
     let language = match request.configuration.get("language") {
         None => QueryLanguage::Cypher,
         Some(serde_json::Value::String(language)) if language == "cypher" => QueryLanguage::Cypher,
         Some(serde_json::Value::String(language)) if language == "gql" => QueryLanguage::Gql,
-        Some(_) => anyhow::bail!("query language must be 'cypher' or 'gql'"),
+        Some(_) => {
+            return Err(drasi_plugin_sdk::contracts::ConfigurationRefusal::at(
+                "language",
+                "query language must be 'cypher' or 'gql'",
+            )
+            .into())
+        }
     };
     let execution = query_execution_settings(|name| request.configuration.get(name))?;
     execution.validate(Some(middleware))?;
@@ -316,7 +392,8 @@ fn query_configuration(
         .get("outboxCapacity")
         .map(|value| serde_json::from_value::<NonZeroUsize>(value.clone()))
         .transpose()
-        .context("invalid query output retention capacity")?
+        .context("invalid query output retention capacity")
+        .at_setting("outboxCapacity")?
         .unwrap_or(DEFAULT_OUTBOX_CAPACITY);
     let definition = ContinuousQueryDefinition {
         graph_id: request
