@@ -16,15 +16,19 @@
 //!
 //! [`RedbConfigurationStore`] is a transactional, encrypted desired-state store
 //! for DrasiLib management. One cloned store supports multiple instance IDs.
-//! The application supplies an external encryption key; definitions, receipts
-//! and snapshots are protected, and commits use immediate durability.
+//! The application supplies an external encryption key; definitions, journal
+//! entries, receipts and snapshots are protected, and commits use immediate
+//! durability.
 //!
-//! Accepted component-update plans and operation identities are committed with
-//! the target definition. Their pending records survive receipt expiry and are
-//! removed only by an exact, revision-checked completion acknowledgment. Completion
-//! does not rewrite retry receipts or saved snapshots. Configuration formats 7
-//! (indefinite receipts) and 8 (opt-in receipt expiry) include this update journal;
-//! older formats are rejected without migration or deletion of existing records.
+//! Each accepted configuration change is written as an immutable journal entry
+//! in the transaction that stores the target definition and the receipt, and
+//! every entry is kept. Accepted component-update plans and operation
+//! identities are the planned updates of those entries; they survive receipt
+//! expiry and are complete once an exact, revision-checked completion
+//! acknowledgment marks them. Completion does not rewrite journal entries,
+//! retry receipts or saved snapshots. Configuration formats 11 (indefinite
+//! receipts) and 12 (opt-in receipt expiry) include this journal; other formats
+//! are rejected without migration or deletion of existing records.
 //!
 //! ```no_run
 //! use drasi_config_store_redb::RedbConfigurationStore;

@@ -506,6 +506,36 @@ impl Management {
         self.request(|reply| Command::Register(factory, reply))
             .await
     }
+    /// The journaled configuration changes after `after_revision`.
+    pub(crate) async fn configuration_changes(
+        &self,
+        after_revision: u64,
+    ) -> Result<Vec<ConfigurationChange>> {
+        self.request(|reply| Command::ConfigurationChanges(after_revision, reply))
+            .await
+    }
+    /// Accepts `desired` with one-time `directives`.
+    #[cfg(test)]
+    pub(crate) async fn apply_directed(
+        &self,
+        expected: u64,
+        request: String,
+        desired: DesiredInstance,
+        directives: Vec<ChangeDirective>,
+    ) -> Result<AcceptanceReceipt> {
+        self.accept(
+            expected,
+            request,
+            AuthoringOperation::Directed {
+                input: ConfigurationRequest {
+                    desired: Some(desired),
+                    additions: Vec::new(),
+                },
+                directives,
+            },
+        )
+        .await
+    }
     pub(crate) async fn receipt(&self, id: String) -> Result<Option<AcceptanceReceipt>> {
         valid_name(&id)?;
         self.request(|reply| Command::Receipt(id, reply)).await

@@ -174,15 +174,22 @@ async fn persistent_builders_reject_initial_factories_without_invoking_them() ->
     assert!(!called.load(Ordering::SeqCst));
     Ok(())
 }
-#[derive(Default)]
 struct Stored {
-    current: CommittedConfiguration,
-    receipts: BTreeMap<String, (DesiredInstance, AcceptanceReceipt)>,
+    stored: StoredConfiguration,
     snapshots: BTreeMap<String, CommittedConfiguration>,
 }
 
-#[derive(Default)]
 struct DurableFixture(Mutex<Stored>);
+
+impl Default for DurableFixture {
+    fn default() -> Self {
+        Self(Mutex::new(Stored {
+            stored: StoredConfiguration::new(None, true),
+            snapshots: BTreeMap::new(),
+        }))
+    }
+}
+
 struct DurableStore(Arc<DurableFixture>);
 
 #[async_trait]
@@ -195,15 +202,16 @@ impl ConfigurationStore for DurableStore {
     }
 }
 
+impl DurableFixture {
+    fn stored(&self) -> std::sync::MutexGuard<'_, Stored> {
+        self.0.lock().expect("configuration batch identity fixture")
+    }
+}
+
 #[async_trait]
 impl ConfigurationSession for DurableFixture {
     async fn load(&self) -> anyhow::Result<CommittedConfiguration> {
-        Ok(self
-            .0
-            .lock()
-            .expect("configuration batch identity fixture")
-            .current
-            .clone())
+        self.stored().stored.load()
     }
     async fn commit(
         &self,
@@ -211,44 +219,17 @@ impl ConfigurationSession for DurableFixture {
         request: &str,
         desired: &DesiredInstance,
         creation: Option<&AcceptedComponentCreation>,
-        updates: &[AcceptedComponentUpdate],
+        change: Option<&drasi_contracts::configuration_change::ConfigurationChange>,
     ) -> anyhow::Result<AcceptanceReceipt> {
-        let mut state = self.0.lock().expect("configuration batch identity fixture");
-        if let Some((prior, receipt)) = state.receipts.get(request) {
-            anyhow::ensure!(
-                prior == desired
-                    && receipt.creation.as_ref() == creation
-                    && receipt.updates == updates,
-                ManagementError::RequestConflict
-            );
-            return Ok(receipt.clone());
-        }
-        anyhow::ensure!(
-            expected == state.current.revision,
-            ManagementError::RevisionConflict {
-                expected,
-                actual: state.current.revision,
-            }
-        );
-        if state.current.desired != *desired {
-            state.current = CommittedConfiguration {
-                revision: expected + 1,
-                desired: desired.clone(),
-                pending_updates: state.current.pending_updates.clone(),
-            };
-        }
-        state.current.pending_updates.extend_from_slice(updates);
-        let receipt = AcceptanceReceipt {
-            request_id: request.into(),
-            revision: state.current.revision,
-            durable: true,
-            creation: creation.cloned(),
-            updates: updates.to_vec(),
-        };
-        state
-            .receipts
-            .insert(request.into(), (desired.clone(), receipt.clone()));
-        Ok(receipt)
+        self.stored()
+            .stored
+            .commit(expected, request, desired, creation, change)
+    }
+    async fn configuration_changes(
+        &self,
+        after: u64,
+    ) -> anyhow::Result<Vec<drasi_contracts::configuration_change::ConfigurationChange>> {
+        self.stored().stored.configuration_changes(after)
     }
     async fn initialize_if_absent(
         &self,
@@ -263,47 +244,14 @@ impl ConfigurationSession for DurableFixture {
         expected: u64,
         updates: &[ComponentUpdateCompletion],
     ) -> anyhow::Result<CommittedConfiguration> {
-        let mut state = self.0.lock().expect("configuration batch identity fixture");
-        anyhow::ensure!(
-            state.current.revision == expected,
-            ManagementError::RevisionConflict {
-                expected,
-                actual: state.current.revision,
-            }
-        );
-        for update in updates {
-            if let Some(pending) = state
-                .current
-                .pending_updates
-                .iter()
-                .find(|pending| pending.component_id == update.component_id)
-            {
-                anyhow::ensure!(
-                    pending.operation_id == update.operation_id,
-                    ManagementError::RequestConflict
-                );
-            }
-        }
-        state.current.pending_updates.retain(|pending| {
-            !updates.iter().any(|update| {
-                update.component_id == pending.component_id
-                    && update.operation_id == pending.operation_id
-            })
-        });
-        Ok(state.current.clone())
+        self.stored().stored.complete_updates(expected, updates)
     }
     async fn receipt(&self, id: &str) -> anyhow::Result<Option<AcceptanceReceipt>> {
-        Ok(self
-            .0
-            .lock()
-            .expect("configuration batch identity fixture")
-            .receipts
-            .get(id)
-            .map(|(_, receipt)| receipt.clone()))
+        Ok(self.stored().stored.receipt(id))
     }
     async fn snapshot(&self, name: &str) -> anyhow::Result<CommittedConfiguration> {
-        let mut state = self.0.lock().expect("configuration batch identity fixture");
-        let saved = state.current.clone();
+        let mut state = self.stored();
+        let saved = state.stored.load()?;
         state.snapshots.insert(name.into(), saved.clone());
         Ok(saved)
     }

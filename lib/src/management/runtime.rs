@@ -16,6 +16,7 @@ use tokio::sync::{mpsc, oneshot, watch, RwLock};
 use super::*;
 use crate::error::{OperationFailures, RetainedError};
 use crate::graph::{instance::InstanceGraph, *};
+use drasi_contracts::configuration_change::{ChangeDirective, ConfigurationChange};
 
 mod prepare;
 mod update_planning;
@@ -31,6 +32,14 @@ use driver::*;
 
 pub(crate) enum AuthoringOperation {
     Definitions(ConfigurationRequest),
+    /// A request with one-time directives, which the configuration change
+    /// carries. Constructed only by tests until applying a definition takes
+    /// directives.
+    #[cfg(test)]
+    Directed {
+        input: ConfigurationRequest,
+        directives: Vec<ChangeDirective>,
+    },
     Topology(Box<dyn FnOnce(&mut ComponentIds) -> GraphResult<DesiredTopology> + Send>),
     Scoped(Box<dyn FnOnce(&mut ComponentIds) -> GraphResult<ComponentBatch> + Send>),
     Provided(ComponentBatch),
@@ -89,6 +98,8 @@ enum Command {
     ResolveForStart(oneshot::Sender<Result<()>>),
     Register(Arc<dyn ComponentFactory>, oneshot::Sender<Result<()>>),
     Receipt(String, oneshot::Sender<Result<Option<AcceptanceReceipt>>>),
+    /// The journaled changes after a revision.
+    ConfigurationChanges(u64, oneshot::Sender<Result<Vec<ConfigurationChange>>>),
     Snapshot(String, oneshot::Sender<Result<CommittedConfiguration>>),
     LoadSnapshot(
         String,

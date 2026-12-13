@@ -66,11 +66,15 @@ impl ConfigurationSession for ProbeSession {
         request_id: &str,
         desired: &DesiredInstance,
         creation: Option<&AcceptedComponentCreation>,
-        updates: &[AcceptedComponentUpdate],
+        change: Option<&ConfigurationChange>,
     ) -> Result<AcceptanceReceipt> {
         self.inner
-            .commit(expected_revision, request_id, desired, creation, updates)
+            .commit(expected_revision, request_id, desired, creation, change)
             .await
+    }
+
+    async fn configuration_changes(&self, after_revision: u64) -> Result<Vec<ConfigurationChange>> {
+        self.inner.configuration_changes(after_revision).await
     }
 
     async fn initialize_if_absent(

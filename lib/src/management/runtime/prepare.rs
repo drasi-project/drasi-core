@@ -43,6 +43,7 @@ impl Driver {
         let mut local_binding_owners = Vec::new();
         let mut cleanup = BTreeSet::new();
         let mut updated_helpers = BTreeSet::new();
+        let mut directives = Vec::new();
         let (input, graph_topology, request_digest) = match operation {
             AuthoringOperation::Definitions(input) => {
                 let request_digest = digest(b"definitions\0", &input)?;
@@ -53,6 +54,22 @@ impl Driver {
                     );
                     return Ok(receipt.clone());
                 }
+                (input, None, request_digest)
+            }
+            #[cfg(test)]
+            AuthoringOperation::Directed {
+                input,
+                directives: requested,
+            } => {
+                let request_digest = digest(b"directed\0", &(&input, &requested))?;
+                if let Some(receipt) = &prior {
+                    anyhow::ensure!(
+                        prior_creation(receipt)?.request_digest == request_digest,
+                        ManagementError::RequestConflict
+                    );
+                    return Ok(receipt.clone());
+                }
+                directives = requested;
                 (input, None, request_digest)
             }
             AuthoringOperation::Topology(construct) => {
@@ -333,6 +350,15 @@ impl Driver {
                     }),
                     "state removal requires removing the component definition"
                 );
+                if !delete_owned_resources.is_empty() {
+                    directives.push(ChangeDirective::EraseData(
+                        delete_owned_resources
+                            .iter()
+                            .cloned()
+                            .map(drasi_contracts::configuration_change::DataTargetId::Component)
+                            .collect(),
+                    ));
+                }
                 cleanup = delete_owned_resources;
                 let input = ConfigurationRequest {
                     desired: Some(desired),
@@ -489,7 +515,7 @@ impl Driver {
         self.pending_bindings.extend(local_binding_owners);
         let proposed = desired.clone();
         let result = self
-            .commit_prepared(expected, request, desired, Some(creation))
+            .commit_prepared(expected, request, desired, Some(creation), directives)
             .await;
         if result.is_ok()
             || !self.confirmed.load(Ordering::Acquire)

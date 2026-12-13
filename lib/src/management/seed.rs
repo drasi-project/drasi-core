@@ -111,10 +111,7 @@ async fn seeded(
                     allocations: ids.finish()?,
                     request_digest: digest(&desired)?,
                 };
-                Ok(InitialConfiguration {
-                    desired,
-                    creation: Some(creation),
-                })
+                InitialConfiguration::new(&request, desired, Some(creation))
             };
             match session
                 .initialize_if_absent(&request, Box::new(compile))

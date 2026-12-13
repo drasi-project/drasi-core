@@ -153,11 +153,9 @@ impl Factory {
             Some(core) => core
                 .desired_configuration()
                 .expect("managed update fixture"),
-            None => {
-                load(&self.data.path.with_extension("yaml"))
-                    .expect("managed update fixture")
-                    .current
-            }
+            None => load(&self.data.path.with_extension("yaml"))
+                .expect("managed update fixture")
+                .current(),
         };
         assert!(record
             .pending_updates
@@ -485,8 +483,8 @@ fn factory_plans_preserve_state_and_queue_ownership_on_both_runtimes() -> anyhow
                 assert_eq!(received(&mut output).await?, 1);
                 factory.gate.store(true, Ordering::Release);
                 let receipt = change(&core, "update", 2).await?;
-                assert_eq!(receipt.updates.len(), 1);
-                assert_eq!(receipt.updates[0].component_id, *original.id());
+                assert_eq!(receipt.updates()?.len(), 1);
+                assert_eq!(receipt.updates()?[0].component_id, *original.id());
                 tokio::time::timeout(Duration::from_secs(5), factory.entered.notified()).await?;
                 let waiter = {
                     let core = core.clone();
@@ -615,8 +613,8 @@ async fn uncertain_update_completion_is_confirmed_before_processing_resumes() ->
     completed(&core).await?;
     input.send(5)?;
     assert_eq!(received(&mut output).await?, 10);
-    assert!(load(&file.0)?.current.pending_updates.is_empty());
-    assert_eq!(load(&file.0)?.current.revision, receipt.revision);
+    assert!(load(&file.0)?.current().pending_updates.is_empty());
+    assert_eq!(load(&file.0)?.current().revision, receipt.revision);
     assert_eq!(
         factory
             .hooks()
@@ -651,6 +649,7 @@ async fn restart_recovery_retains_original_update_identity_and_compatible_state(
         assert_eq!(received(&mut output).await?, 4);
         store.reject_complete.store(true, Ordering::Release);
         let receipt = change(&core, "recover", 2).await?;
+        let operation = receipt.updates()?[0].operation_id.clone();
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 let events = factory
@@ -658,21 +657,22 @@ async fn restart_recovery_retains_original_update_identity_and_compatible_state(
                     .lock()
                     .expect("managed update fixture")
                     .clone();
-                if events.iter().any(|event| {
-                    event.operation.as_deref() == Some(receipt.updates[0].operation_id.as_str())
-                }) {
+                if events
+                    .iter()
+                    .any(|event| event.operation.as_deref() == Some(operation.as_str()))
+                {
                     break;
                 }
                 tokio::task::yield_now().await;
             }
         })
         .await?;
-        assert_eq!(load(&file.0)?.current.pending_updates, receipt.updates);
+        assert_eq!(load(&file.0)?.current().pending_updates, receipt.updates()?);
         core.shutdown().await?;
         drop(core);
         assert_eq!(
-            load(&file.0)?.current.pending_updates,
-            receipt.updates,
+            load(&file.0)?.current().pending_updates,
+            receipt.updates()?,
             "{mode:?}: shutdown must not forget an unconfirmed accepted operation"
         );
         assert_eq!(
@@ -708,10 +708,7 @@ async fn restart_recovery_retains_original_update_identity_and_compatible_state(
             .iter()
             .find(|event| event.operation.is_some())
             .unwrap_or_else(|| panic!("{mode:?}: restored operation was skipped: {events:?}"));
-        assert_eq!(
-            update.operation.as_deref(),
-            Some(receipt.updates[0].operation_id.as_str())
-        );
+        assert_eq!(update.operation.as_deref(), Some(operation.as_str()));
         let created = events
             .iter()
             .find(|event| event.hook == "create")
@@ -725,7 +722,7 @@ async fn restart_recovery_retains_original_update_identity_and_compatible_state(
             }
         );
         assert_eq!(created.generation, update.generation);
-        assert!(load(&file.0)?.current.pending_updates.is_empty());
+        assert!(load(&file.0)?.current().pending_updates.is_empty());
         restored.shutdown().await?;
     }
     Ok(())

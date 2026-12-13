@@ -65,7 +65,7 @@ pub(super) fn initialize_policy(
     Ok(())
 }
 
-fn instance_prefix(instance: &str) -> Result<String> {
+pub(super) fn instance_prefix(instance: &str) -> Result<String> {
     Ok(format!("[{},", serde_json::to_string(instance)?))
 }
 
@@ -174,7 +174,7 @@ pub(super) fn check_request(
 pub(super) fn validate_window(lease: &Lease) -> Result<()> {
     let transaction = lease.owner.database.begin_read()?;
     let window = read_window(lease, &transaction.open_table(METADATA)?)?;
-    let current = current(
+    let current = stored(
         &lease.owner,
         &transaction.open_table(CURRENT)?,
         &lease.instance,
@@ -369,7 +369,8 @@ enum RotationPhase {
 }
 
 impl RedbConfigurationStore {
-    /// Re-encrypts configuration, receipts, snapshots and metadata atomically.
+    /// Re-encrypts configuration, journal, receipts, snapshots and metadata
+    /// atomically.
     /// All sessions must be closed. Provision the replacement key externally
     /// first; retain both keys until success, or confirm which key opens the
     /// database after an uncertain result. This does not rotate processing state.
@@ -410,6 +411,7 @@ impl RedbConfigurationStore {
                 (REQUESTS, "request"),
                 (SNAPSHOTS, "snapshot"),
                 (METADATA, "metadata"),
+                (CHANGES, "change"),
             ] {
                 let mut table = transaction.open_table(definition)?;
                 let mut after: Option<String> = None;

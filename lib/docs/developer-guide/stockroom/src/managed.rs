@@ -595,8 +595,9 @@ mod tests {
                 .apply_desired_state(saved.revision, "relabel-alerts", desired)
                 .await?;
             // ANCHOR_END: relabel-alerts
-            let [update] = receipt.updates.as_slice() else {
-                anyhow::bail!("expected one accepted update: {:?}", receipt.updates);
+            let updates = receipt.updates()?;
+            let [update] = updates.as_slice() else {
+                anyhow::bail!("expected one accepted update: {updates:?}");
             };
             println!(
                 "Accepted revision {}: {:?} update with {:?} data.",

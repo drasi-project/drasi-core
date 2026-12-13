@@ -718,13 +718,13 @@ fn compose_component(
     desired: &mut DesiredInstance,
     record: change::ComponentRecord,
 ) -> anyhow::Result<()> {
-    let id = record.id;
+    let id = record.id.clone();
     anyhow::ensure!(
         record.descriptor.id() == &id,
         "its descriptor names component {}",
         record.descriptor.id()
     );
-    let construction = match (record.binding, record.kind, record.version) {
+    let construction = match (&record.binding, &record.kind, &record.version) {
         (Some(binding), None, None) => {
             anyhow::ensure!(
                 record.plugin.is_none()
@@ -734,38 +734,10 @@ fn compose_component(
                 "an object the program built has no factory settings"
             );
             ComponentConstruction::External {
-                binding: read::<BindingToken>(&Value::String(binding), "binding")?,
+                binding: read::<BindingToken>(&Value::String(binding.clone()), "binding")?,
             }
         }
-        (None, Some(kind), Some(version)) => {
-            ComponentConstruction::Factory(ComponentSpecification {
-                descriptor: record.descriptor.clone(),
-                role: record.role,
-                completion: record.completion,
-                implementation: {
-                    let implementation = ImplementationIdentity {
-                        name: Arc::from(kind),
-                        version: Arc::from(version),
-                        plugin: record.plugin,
-                    };
-                    implementation.validate()?;
-                    implementation
-                },
-                configuration_version: record
-                    .configuration_version
-                    .context("it has a factory and no configuration version")?,
-                configuration: record
-                    .config
-                    .into_iter()
-                    .map(|(key, value)| (Arc::from(key.as_str()), value))
-                    .collect(),
-                dependencies: record
-                    .dependencies
-                    .into_iter()
-                    .map(|(slot, resources)| (Arc::from(slot.as_str()), resources))
-                    .collect(),
-            })
-        }
+        (None, Some(_), Some(_)) => ComponentConstruction::Factory(record_specification(&record)?),
         _ => anyhow::bail!("it has neither a factory kind and version nor a binding"),
     };
     let topology = &mut desired.topology;
@@ -829,6 +801,40 @@ fn compose_component(
         desired.configuration.components.insert(id, facts);
     }
     Ok(())
+}
+
+/// The factory specification a component record holds.
+pub(super) fn record_specification(
+    record: &change::ComponentRecord,
+) -> anyhow::Result<ComponentSpecification> {
+    let (Some(kind), Some(version), None) = (&record.kind, &record.version, &record.binding) else {
+        anyhow::bail!("component {} is not built by a factory", record.id);
+    };
+    let implementation = ImplementationIdentity {
+        name: Arc::from(kind.as_str()),
+        version: Arc::from(version.as_str()),
+        plugin: record.plugin.clone(),
+    };
+    implementation.validate()?;
+    Ok(ComponentSpecification {
+        descriptor: record.descriptor.clone(),
+        role: record.role,
+        completion: record.completion,
+        implementation,
+        configuration_version: record
+            .configuration_version
+            .context("it has a factory and no configuration version")?,
+        configuration: record
+            .config
+            .iter()
+            .map(|(key, value)| (Arc::from(key.as_str()), value.clone()))
+            .collect(),
+        dependencies: record
+            .dependencies
+            .iter()
+            .map(|(slot, resources)| (Arc::from(slot.as_str()), resources.clone()))
+            .collect(),
+    })
 }
 
 impl From<&ComponentBindings> for change::ComponentBindings {

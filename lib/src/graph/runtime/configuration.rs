@@ -132,7 +132,7 @@ impl Runtime {
             "query replacement failed: {:?}",
             status.error
         );
-        owner.wait_updates(&receipt.updates).await?;
+        owner.wait_updates(&receipt.updates()?).await?;
         Ok(())
     }
 

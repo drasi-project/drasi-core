@@ -13,8 +13,20 @@ use std::{
 use anyhow::Result;
 use async_trait::async_trait;
 use drasi_config_store_redb::{ConfigurationStoreOptions, RedbConfigurationStore};
+use drasi_contracts::configuration_change::ConfigurationChange;
 use drasi_lib::{graph::*, management::*, DrasiLib};
 use serde_json::{json, Value};
+
+/// The first change of an instance, to `desired`, as request `request`.
+fn first_change(request: &str, desired: &DesiredInstance) -> Result<Option<ConfigurationChange>> {
+    Ok(configuration_change(
+        &CommittedConfiguration::default(),
+        desired,
+        request,
+        &[],
+        Vec::new(),
+    )?)
+}
 
 /// A source fed by the test, whose transport sequence continues across
 /// reopenings as a durable source's would. Its description is undeclared, so
@@ -968,7 +980,15 @@ async fn restoration_preserves_intent_when_secret_provider_or_factory_versions_a
         );
         let target = target.normalized()?;
         let session = store.open("restore").await?;
-        session.commit(0, "original", &target, None, &[]).await?;
+        session
+            .commit(
+                0,
+                "original",
+                &target,
+                None,
+                first_change("original", &target)?.as_ref(),
+            )
+            .await?;
         session.snapshot("original").await?;
         session.close().await?;
         let created = Arc::new(AtomicUsize::new(0));
@@ -1048,7 +1068,14 @@ async fn cancelled_restore_retains_lease_until_reconciliation_and_cleanup_finish
     )?);
     let target = desired(&[("restoring", 10, false)]).normalized()?;
     let seed = store.open("restore").await?;
-    seed.commit(0, "original", &target, None, &[]).await?;
+    seed.commit(
+        0,
+        "original",
+        &target,
+        None,
+        first_change("original", &target)?.as_ref(),
+    )
+    .await?;
     seed.close().await?;
     let entered = Arc::new(tokio::sync::Notify::new());
     let release = Arc::new(tokio::sync::Notify::new());
@@ -1295,7 +1322,15 @@ async fn stored_definitions_and_snapshots_are_encrypted_and_wrong_keys_fail() ->
         Arc::from("credential"),
         ConfigurationValue::Literal(json!(secret)),
     );
-    session.commit(0, "request", &definition, None, &[]).await?;
+    session
+        .commit(
+            0,
+            "request",
+            &definition,
+            None,
+            first_change("request", &definition)?.as_ref(),
+        )
+        .await?;
     session.snapshot("saved").await?;
     session.close().await?;
     drop((session, store));
@@ -1314,14 +1349,23 @@ async fn concurrent_revision_writers_cannot_overwrite_each_other() -> Result<()>
     let session = store.open("instance").await?;
     let one = desired(&[("one", 13, false)]);
     let two = desired(&[("two", 14, false)]);
+    let (first, second) = (first_change("a", &one)?, first_change("b", &two)?);
     let (a, b) = tokio::join!(
-        session.commit(0, "a", &one, None, &[]),
-        session.commit(0, "b", &two, None, &[])
+        session.commit(0, "a", &one, None, first.as_ref()),
+        session.commit(0, "b", &two, None, second.as_ref())
     );
     assert_ne!(a.is_ok(), b.is_ok());
     assert_eq!(session.load().await?.revision, 1);
     session.close().await?;
-    assert!(session.commit(1, "closed", &one, None, &[]).await.is_err());
+    let current = CommittedConfiguration {
+        revision: 1,
+        ..CommittedConfiguration::default()
+    };
+    let change = configuration_change(&current, &one, "closed", &[], Vec::new())?;
+    assert!(session
+        .commit(1, "closed", &one, None, change.as_ref())
+        .await
+        .is_err());
     let again = store.open("instance").await?;
     assert_eq!(again.load().await?.revision, 1);
     again.close().await?;
@@ -1409,11 +1453,15 @@ mod close_cancellation {
             request: &str,
             desired: &DesiredInstance,
             creation: Option<&AcceptedComponentCreation>,
-            updates: &[AcceptedComponentUpdate],
+            change: Option<&ConfigurationChange>,
         ) -> Result<AcceptanceReceipt> {
             self.inner
-                .commit(expected, request, desired, creation, updates)
+                .commit(expected, request, desired, creation, change)
                 .await
+        }
+
+        async fn configuration_changes(&self, after: u64) -> Result<Vec<ConfigurationChange>> {
+            self.inner.configuration_changes(after).await
         }
 
         async fn initialize_if_absent(
@@ -1628,9 +1676,13 @@ mod restore_errors {
             _: &str,
             _: &DesiredInstance,
             _: Option<&AcceptedComponentCreation>,
-            _: &[AcceptedComponentUpdate],
+            _: Option<&ConfigurationChange>,
         ) -> Result<AcceptanceReceipt> {
             panic!("failed restore must not commit configuration");
+        }
+
+        async fn configuration_changes(&self, _: u64) -> Result<Vec<ConfigurationChange>> {
+            panic!("failed restore must not read configuration changes");
         }
 
         async fn initialize_if_absent(
@@ -1803,7 +1855,7 @@ impl ConfigurationSession for FaultSession {
         id: &str,
         definition: &DesiredInstance,
         creation: Option<&AcceptedComponentCreation>,
-        updates: &[AcceptedComponentUpdate],
+        change: Option<&ConfigurationChange>,
     ) -> Result<AcceptanceReceipt> {
         let fault = self.fault.swap(0, Ordering::SeqCst);
         if fault == 1 {
@@ -1814,7 +1866,7 @@ impl ConfigurationSession for FaultSession {
         }
         let mut receipt = self
             .inner
-            .commit(expected, id, definition, creation, updates)
+            .commit(expected, id, definition, creation, change)
             .await?;
         if fault == 2 {
             anyhow::bail!("injected lost response after commit");
@@ -1833,6 +1885,9 @@ impl ConfigurationSession for FaultSession {
             _ => {}
         }
         Ok(receipt)
+    }
+    async fn configuration_changes(&self, after: u64) -> Result<Vec<ConfigurationChange>> {
+        self.inner.configuration_changes(after).await
     }
     async fn initialize_if_absent(
         &self,

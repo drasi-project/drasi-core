@@ -10,6 +10,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
+use drasi_contracts::configuration_change::ConfigurationChange;
+
 use super::{AcceptedComponentUpdate, ComponentUpdateCompletion, DesiredInstance};
 
 /// Storage guarantees chosen by the instance creator, never by component data.
@@ -51,8 +53,11 @@ pub struct CommittedConfiguration {
     pub revision: u64,
     /// Desired definitions, not the state of running components.
     pub desired: DesiredInstance,
-    /// Accepted operations not yet durably confirmed complete. Restoration must
-    /// retain these exact descriptions, plans and identities.
+    /// Accepted component updates not yet durably confirmed complete, by
+    /// component. A store keeps no separate list of them: they are the
+    /// planned component updates of its journal ([`ConfigurationChange`])
+    /// that no completion has marked ([`ConfigurationSession::complete_updates`]).
+    /// Restoration must retain these exact descriptions, plans and identities.
     pub pending_updates: Vec<AcceptedComponentUpdate>,
 }
 
@@ -69,9 +74,26 @@ pub struct AcceptanceReceipt {
     /// Complete assignments and request digest for an accepted authoring operation.
     /// Stored atomically with the definition and receipt, including after deletion.
     pub creation: Option<AcceptedComponentCreation>,
-    /// Exact new update assessments accepted by this request, retained after
-    /// completion or deletion so a retry never becomes a new operation.
-    pub updates: Vec<AcceptedComponentUpdate>,
+    /// The configuration change the request produced, with the component
+    /// updates it accepted, retained after completion or deletion so a retry
+    /// never becomes a new operation. None when the request changed nothing
+    /// and carried no directive, so it was not journaled.
+    pub change: Option<ConfigurationChange>,
+}
+
+impl AcceptanceReceipt {
+    /// The component updates the request accepted: each planned component
+    /// update of its change.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when a planned update's images do not describe a
+    /// factory component.
+    pub fn updates(&self) -> anyhow::Result<Vec<AcceptedComponentUpdate>> {
+        self.change
+            .as_ref()
+            .map_or_else(|| Ok(Vec::new()), super::journal::accepted_updates)
+    }
 }
 
 /// Identity assignment retained by the existing idempotency receipt owner.
@@ -139,6 +161,14 @@ pub enum ManagementError {
     /// The store requires an ID generated through its current request batch.
     #[error("this store requires an ID from new_configuration_request_id or ConfigurationSession::new_request_id")]
     GeneratedRequestIdRequired,
+    /// The journal no longer holds every change after the requested revision.
+    #[error("configuration changes after revision {requested} are no longer retained; the journal holds every change after revision {retained_after}")]
+    ChangesNotRetained {
+        /// The revision the caller asked for the changes after.
+        requested: u64,
+        /// The oldest revision after which every change is retained.
+        retained_after: u64,
+    },
     /// The current request batch cannot admit another new operation.
     #[error(
         "configuration request batch is full; obtain a new request ID before submitting new work"
@@ -159,7 +189,7 @@ pub enum ManagementError {
 }
 
 /// The first configuration of an instance, with the identities its request
-/// assigned.
+/// assigned and the change it makes to an empty configuration.
 #[derive(Debug, Clone)]
 pub struct InitialConfiguration {
     /// The desired state to store.
@@ -167,6 +197,38 @@ pub struct InitialConfiguration {
     /// The components the request added and the IDs it allocated, kept in the
     /// receipt as a commit keeps them.
     pub creation: Option<AcceptedComponentCreation>,
+    /// The change from an empty configuration to `desired`; None when
+    /// `desired` is empty.
+    pub change: Option<ConfigurationChange>,
+}
+
+impl InitialConfiguration {
+    /// The first configuration `desired`, seeded by request `request_id`,
+    /// with its change computed as every request's is
+    /// ([`super::configuration_change`]). Pass `desired` in normal form
+    /// ([`DesiredInstance::normalized`]), as a store stores it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `desired` cannot be split into records.
+    pub fn new(
+        request_id: &str,
+        desired: DesiredInstance,
+        creation: Option<AcceptedComponentCreation>,
+    ) -> anyhow::Result<Self> {
+        let change = super::configuration_change(
+            &CommittedConfiguration::default(),
+            &desired,
+            request_id,
+            &[],
+            Vec::new(),
+        )?;
+        Ok(Self {
+            desired,
+            creation,
+            change,
+        })
+    }
 }
 
 /// Builds an instance's first configuration. A store calls it only when it
@@ -205,12 +267,18 @@ pub trait ConfigurationSession: Send + Sync {
     }
 
     /// Atomically check the revision, store desired state, the optional creation
-    /// assignment and its idempotency receipt, and wait for durable completion.
-    /// Preserve `creation` exactly in the receipt, including after component
-    /// deletion. Identical request IDs, definitions and assignments return the
-    /// original receipt even if expected_revision is old.
-    /// Changed payload under an existing request ID must fail. Identical current
-    /// desired state may retain its revision but still records the new request.
+    /// assignment, the request's configuration change as an immutable journal
+    /// entry and its idempotency receipt, and wait for durable completion.
+    /// Preserve `creation` and `change` exactly in the receipt, including after
+    /// component deletion. Identical request IDs, definitions, assignments and
+    /// changes return the original receipt even if expected_revision is old.
+    /// Changed payload under an existing request ID must fail. Without a
+    /// `change`, `desired` must equal the current desired state: the request
+    /// keeps the revision, writes no journal entry and still records its
+    /// receipt. A change is from `expected_revision` to the next revision,
+    /// under `request_id`
+    /// ([`super::journal::committed_revision`]), and a planned component
+    /// update of a component whose earlier update is incomplete is refused.
     /// The default contract retains receipts indefinitely. An explicitly opted-in
     /// expiry mode must require generated, persisted-batch-scoped IDs and reject
     /// expired IDs in both commit and receipt lookup, never treat them as new.
@@ -220,14 +288,23 @@ pub trait ConfigurationSession: Send + Sync {
         request_id: &str,
         desired: &DesiredInstance,
         creation: Option<&AcceptedComponentCreation>,
-        updates: &[AcceptedComponentUpdate],
+        change: Option<&ConfigurationChange>,
     ) -> anyhow::Result<AcceptanceReceipt>;
+
+    /// The journaled changes after `after_revision`, oldest first. Entries
+    /// are never rewritten. Fails with
+    /// [`ManagementError::ChangesNotRetained`] when the store no longer holds
+    /// every change after that revision.
+    async fn configuration_changes(
+        &self,
+        after_revision: u64,
+    ) -> anyhow::Result<Vec<ConfigurationChange>>;
 
     /// Seeds an instance that has no configuration: when no commit was ever
     /// accepted for it, including an accepted empty definition, calls `seed`
-    /// and commits what it returns at revision zero under `request_id`, as
-    /// [`Self::commit`] does. Otherwise leaves the stored configuration
-    /// unchanged and never calls `seed`, so a stale seed can neither replace
+    /// and commits what it returns, with its change, at revision zero under
+    /// `request_id`, as [`Self::commit`] does. Otherwise leaves the stored
+    /// configuration unchanged and never calls `seed`, so a stale seed can neither replace
     /// nor prevent loading it. Returns the receipt when the instance was
     /// seeded, `None` when it already had a configuration.
     async fn initialize_if_absent(
@@ -237,8 +314,9 @@ pub trait ConfigurationSession: Send + Sync {
     ) -> anyhow::Result<Option<AcceptanceReceipt>>;
 
     /// Atomically acknowledge exact accepted executions before graph processing
-    /// resumes. Do not advance the desired revision or change definitions,
-    /// receipts or snapshots. Check the revision and reject a different pending
+    /// resumes, by marking their operations complete. Do not advance the
+    /// desired revision or change definitions, journal entries, receipts or
+    /// snapshots. Check the revision and reject a different pending
     /// operation for the same component. Repeating an already completed operation
     /// is harmless. Return the confirmed record; an uncertain result must never
     /// be interpreted by Core as permission to resume.

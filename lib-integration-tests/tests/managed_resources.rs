@@ -881,7 +881,7 @@ async fn resource_owner_update_preserves_stopped_consumer_intent() -> Result<()>
         .apply_desired_state(1, "stopped-owner-update", desired)
         .await?;
     assert!(
-        receipt.updates.is_empty(),
+        receipt.updates()?.is_empty(),
         "unchanged consumers are not configuration updates"
     );
     let status = core.reconcile_desired_state().await?;

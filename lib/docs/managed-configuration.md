@@ -346,7 +346,9 @@ graph lifecycle changes. It then reconciles in an owned task, so cancelling the
 caller waiting for a response or a reconciliation pass does not abandon accepted
 work.
 
-`AcceptanceReceipt` contains the request ID, definition revision and `durable`.
+`AcceptanceReceipt` contains the request ID, definition revision, `durable`
+and the configuration change the request produced (`change`; `updates()` lists
+the component updates it accepted).
 Acceptance does not mean readiness. `management_status().await` combines the last
 management pass with live component observations; `reconcile_desired_state()`
 waits for another pass. Inspect operation, resource and component failures rather than
@@ -363,9 +365,40 @@ ownership or that cancelled management close is fully resolved.
 
 Definition revisions differ from the ComputationGraph's `GraphRevision`.
 Expected-revision checks prevent lost concurrent updates. Reusing a request ID
-with the same definition returns its original receipt; different content under
-that ID is an error. An identical current target need not advance the definition
-revision or restart healthy components.
+with the same definition returns its original receipt and change; different
+content under that ID is an error. An identical current target keeps the
+definition revision, records no change and restarts no healthy component.
+
+### The configuration change journal
+
+Every accepted request, whichever API it arrives through (seeding,
+`apply_desired_state`, `apply_configuration`, `create_managed_component(s)`,
+`create_components`, `add_component`, `remove_component`, `restore_configuration_snapshot`, the
+query calls, the start-time resolution of references), is committed by one
+driver step that computes its configuration change
+(`management::configuration_change`): the operations from the current stored
+state to the proposed one, the plan of each accepted component update, and the
+request's one-time directives (a removal that erases data carries `eraseData`).
+The store writes the change as an immutable journal entry in the same
+transaction as the new state and the receipt, so each revision has exactly one
+entry. Folding `apply_change` over the journal from an empty configuration
+gives the stored state. A request that changes nothing and carries no directive
+keeps its revision and writes no entry; one with directives and no difference
+gets a revision and an entry.
+
+`configuration_changes(after_revision)` returns the changes after a revision,
+oldest first. The memory store keeps the latest 1024 entries, and keeps an older
+entry while one of its component updates is incomplete; asking for changes it
+no longer holds fails with `ManagementError::ChangesNotRetained`. The redb store
+keeps every entry.
+
+Accepted component updates are not a list of their own: they are the planned
+component updates of the journal that `complete_updates` has not marked
+complete (`CommittedConfiguration::pending_updates` derives them). After a
+crash the driver reloads the committed state and these incomplete updates, and
+reconciles as before. `StoredConfiguration` implements these rules for a store
+that keeps its records in memory or as one document; `management::journal`
+holds the checks a store with its own tables reuses.
 
 When a store reports an uncertain commit outcome, the API does not guess success
 or rejection. Use `configuration_receipt(request_id)` and the current committed
@@ -437,11 +470,13 @@ open the same redb file for each instance. redb holds the process-level database
 lock; concurrent independent processes sharing the file are not supported.
 
 Commits use redb transactions with `Durability::Immediate`. The current
-definition and request receipt commit together. Snapshots are atomic immutable
-copies of committed configuration. Request/snapshot records are retained; there
-is no automatic history pruning unless receipt expiry is explicitly enabled.
+definition, its journal entry and the request receipt commit together.
+Snapshots are atomic immutable copies of committed configuration.
+Request/snapshot records and journal entries are retained; there is no
+automatic history pruning unless receipt expiry is explicitly enabled, which
+expires receipts only. Databases in formats other than 11 and 12 are refused.
 
-All definition, receipt and snapshot values use authenticated XChaCha20-Poly1305
+All definition, journal, receipt and snapshot values use authenticated XChaCha20-Poly1305
 encryption. The host supplies a 32-byte key; no key or plaintext fallback is
 stored in the database. A key-check record rejects the wrong key at open.
 Instance/request/snapshot names remain visible as table keys. Use appropriate
@@ -501,7 +536,7 @@ receipts, processing state, or external effects.
 ### Encryption-key rotation
 
 `store.rotate_key(replacement_key).await` atomically re-encrypts all live values,
-including receipt-policy metadata, in one immediate-durability transaction.
+including journal entries and receipt-policy metadata, in one immediate-durability transaction.
 Close every configuration session first, normally through each instance's
 `shutdown().await`. Rotation refuses live sessions and blocks new opens until
 the actual storage worker finishes, even if its waiting caller is cancelled.
@@ -555,8 +590,8 @@ keeps the parameter declarations.
 Every `start()` resolves them again with the current environment and the
 `with_parameters` values, whether the configuration was seeded in this process
 or loaded from the store. A changed value is assessed through the component
-factory's update plan, as an apply would, then stored as a new revision and
-applied before anything starts. A reference that does not resolve, or a change
+factory's update plan, as an apply would, then stored as a new revision, with
+its journal entry, and applied before anything starts. A reference that does not resolve, or a change
 that is refused, refuses the start, naming the field and its reference.
 Environment references inside `config` and secret references stay references
 and resolve when their component is built.

@@ -183,11 +183,13 @@ update API. Graph component definitions use `apply_configuration`; queries use
 `update_query_by_name`/`update_query_by_id`. Memory-only constructor callbacks
 remain creation inputs.
 
-`AcceptanceReceipt.updates` retains accepted plans and operation IDs.
-`CommittedConfiguration.pending_updates` records unfinished execution, including
-current and proposed recipes, atomically with the target configuration.
-`ConfigurationSession::complete_updates` confirms exact operations without
-advancing the desired revision. Core gates processing until that confirmation;
+The request's configuration change (`AcceptanceReceipt.change`;
+`AcceptanceReceipt::updates`) retains accepted plans and operation IDs on its
+updated component operations, with the current and proposed recipes as their
+before and after images, and the store journals it atomically with the target
+configuration. `CommittedConfiguration.pending_updates` lists the unfinished
+ones, derived from the journal. `ConfigurationSession::complete_updates`
+confirms exact operations without advancing the desired revision. Core gates processing until that confirmation;
 an uncertain acknowledgement is resolved by authoritative readback. Historical
 configuration snapshots do not grant permission to replay their old update
 operations. Plugins with durable update effects must handle repeated operation

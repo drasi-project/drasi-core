@@ -14,28 +14,44 @@ use std::{
     time::Duration,
 };
 
+mod journal;
 mod updates;
 
 fn name(value: &str) -> ComponentName {
     ComponentName::try_new(value).expect("managed identity fixture")
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct Document {
-    current: CommittedConfiguration,
-    receipts: BTreeMap<String, (DesiredInstance, AcceptanceReceipt)>,
+    stored: StoredConfiguration,
     snapshots: BTreeMap<String, CommittedConfiguration>,
 }
 
+impl Default for Document {
+    fn default() -> Self {
+        Self {
+            stored: StoredConfiguration::new(None, true),
+            snapshots: BTreeMap::new(),
+        }
+    }
+}
+
+impl Document {
+    /// The committed configuration, with its incomplete updates.
+    fn current(&self) -> CommittedConfiguration {
+        self.stored.load().expect("managed identity fixture")
+    }
+}
+
 fn load(path: &Path) -> anyhow::Result<Document> {
-    Ok(yaml_serde::from_slice(&std::fs::read(path)?)?)
+    Ok(serde_json::from_slice(&std::fs::read(path)?)?)
 }
 
 fn save(path: &Path, value: &Document) -> anyhow::Result<()> {
     use std::io::Write;
     let staging = path.with_extension("next");
     let mut file = std::fs::File::create(&staging)?;
-    file.write_all(yaml_serde::to_string(value)?.as_bytes())?;
+    file.write_all(&serde_json::to_vec(value)?)?;
     file.sync_all()?;
     std::fs::rename(staging, path)?;
     Ok(())
@@ -104,7 +120,7 @@ impl ConfigurationStore for Provider {
 impl ConfigurationSession for Session {
     async fn load(&self) -> anyhow::Result<CommittedConfiguration> {
         let _lock = self.0.writes.lock().expect("managed identity fixture");
-        Ok(load(&self.0.path)?.current)
+        load(&self.0.path)?.stored.load()
     }
     async fn commit(
         &self,
@@ -112,7 +128,7 @@ impl ConfigurationSession for Session {
         request: &str,
         desired: &DesiredInstance,
         creation: Option<&AcceptedComponentCreation>,
-        updates: &[AcceptedComponentUpdate],
+        change: Option<&drasi_contracts::configuration_change::ConfigurationChange>,
     ) -> anyhow::Result<AcceptanceReceipt> {
         let _lock = self.0.writes.lock().expect("managed identity fixture");
         anyhow::ensure!(
@@ -120,58 +136,22 @@ impl ConfigurationSession for Session {
             "fixture rejected the configuration write"
         );
         let mut document = load(&self.0.path)?;
-        if let Some((prior, receipt)) = document.receipts.get(request) {
-            anyhow::ensure!(
-                prior == desired
-                    && receipt.creation.as_ref() == creation
-                    && receipt.updates == updates,
-                ManagementError::RequestConflict
-            );
-            return Ok(receipt.clone());
-        }
-        anyhow::ensure!(
-            document.current.revision == expected,
-            ManagementError::RevisionConflict {
-                expected,
-                actual: document.current.revision
-            }
-        );
-        let mut pending = document.current.pending_updates.clone();
-        for update in updates {
-            anyhow::ensure!(
-                !pending
-                    .iter()
-                    .any(|old| old.component_id == update.component_id),
-                "component already has an incomplete update"
-            );
-            pending.push(update.clone());
-        }
-        pending.sort_by(|left, right| left.component_id.cmp(&right.component_id));
-        if document.current.desired != *desired {
-            document.current = CommittedConfiguration {
-                revision: expected + 1,
-                desired: desired.clone(),
-                pending_updates: pending,
-            };
-        } else {
-            document.current.pending_updates = pending;
-        }
-        let receipt = AcceptanceReceipt {
-            request_id: request.into(),
-            revision: document.current.revision,
-            durable: true,
-            creation: creation.cloned(),
-            updates: updates.to_vec(),
-        };
-        document
-            .receipts
-            .insert(request.into(), (desired.clone(), receipt.clone()));
+        let receipt = document
+            .stored
+            .commit(expected, request, desired, creation, change)?;
         save(&self.0.path, &document)?;
         anyhow::ensure!(
             !self.0.lose_reply.swap(false, Ordering::SeqCst),
             "lost commit acknowledgement"
         );
         Ok(receipt)
+    }
+    async fn configuration_changes(
+        &self,
+        after: u64,
+    ) -> anyhow::Result<Vec<drasi_contracts::configuration_change::ConfigurationChange>> {
+        let _lock = self.0.writes.lock().expect("managed identity fixture");
+        load(&self.0.path)?.stored.configuration_changes(after)
     }
     async fn initialize_if_absent(
         &self,
@@ -192,50 +172,22 @@ impl ConfigurationSession for Session {
             "fixture rejected update completion"
         );
         let mut document = load(&self.0.path)?;
-        anyhow::ensure!(
-            document.current.revision == expected,
-            ManagementError::RevisionConflict {
-                expected,
-                actual: document.current.revision
-            }
-        );
-        for update in updates {
-            if let Some(pending) = document
-                .current
-                .pending_updates
-                .iter()
-                .find(|pending| pending.component_id == update.component_id)
-            {
-                anyhow::ensure!(
-                    pending.operation_id == update.operation_id,
-                    ManagementError::RequestConflict
-                );
-            }
-        }
-        document.current.pending_updates.retain(|pending| {
-            !updates.iter().any(|update| {
-                update.component_id == pending.component_id
-                    && update.operation_id == pending.operation_id
-            })
-        });
+        let current = document.stored.complete_updates(expected, updates)?;
         save(&self.0.path, &document)?;
         anyhow::ensure!(
             !self.0.lose_complete_reply.swap(false, Ordering::AcqRel),
             "lost update completion acknowledgement"
         );
-        Ok(document.current)
+        Ok(current)
     }
     async fn receipt(&self, request: &str) -> anyhow::Result<Option<AcceptanceReceipt>> {
         let _lock = self.0.writes.lock().expect("managed identity fixture");
-        Ok(load(&self.0.path)?
-            .receipts
-            .get(request)
-            .map(|(_, receipt)| receipt.clone()))
+        Ok(load(&self.0.path)?.stored.receipt(request))
     }
     async fn snapshot(&self, name: &str) -> anyhow::Result<CommittedConfiguration> {
         let _lock = self.0.writes.lock().expect("managed identity fixture");
         let mut document = load(&self.0.path)?;
-        let current = document.current.clone();
+        let current = document.stored.load()?;
         anyhow::ensure!(
             !document.snapshots.contains_key(name),
             ManagementError::SnapshotExists(name.into())
@@ -466,7 +418,7 @@ async fn component_removal_is_replayable_and_erases_state() -> anyhow::Result<()
         .remove_component(&ComponentId::generate(), ComponentRemoval::default())
         .await
         .is_err());
-    assert_eq!(load(&file.0)?.current.revision, committed.revision);
+    assert_eq!(load(&file.0)?.current().revision, committed.revision);
 
     let removal = ComponentRemoval {
         request_id: Some("remove-consumer".into()),

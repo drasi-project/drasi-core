@@ -28,6 +28,8 @@ pub use store::{
 mod authoring;
 mod change;
 pub use change::{apply_change, configuration_records, diff, diff_in_run};
+pub mod journal;
+pub use journal::{configuration_change, StoredConfiguration};
 pub(crate) mod memory;
 pub use authoring::{ConfigurationRequest, NewComponentDefinition};
 mod transitions;
@@ -897,6 +899,26 @@ impl crate::DrasiLib {
     ) -> crate::Result<Option<AcceptanceReceipt>> {
         self.management()?
             .receipt(request_id.into())
+            .await
+            .map_err(Into::into)
+    }
+
+    /// The configuration changes accepted after revision `after_revision`,
+    /// oldest first: one for each revision, each with the request that made
+    /// it (8.2). A request that changed nothing and carried no directive
+    /// kept its revision and made none.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error carrying [`ManagementError::ChangesNotRetained`] when
+    /// the configuration store no longer holds every change after that
+    /// revision, or when the instance is not initialized or the store fails.
+    pub async fn configuration_changes(
+        &self,
+        after_revision: u64,
+    ) -> crate::Result<Vec<drasi_contracts::configuration_change::ConfigurationChange>> {
+        self.management()?
+            .configuration_changes(after_revision)
             .await
             .map_err(Into::into)
     }

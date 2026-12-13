@@ -10,23 +10,40 @@ use std::{
 
 use async_trait::async_trait;
 
+use drasi_contracts::configuration_change::ConfigurationChange;
+
 use super::{
-    AcceptanceReceipt, AcceptedComponentCreation, AcceptedComponentUpdate, CommittedConfiguration,
+    AcceptanceReceipt, AcceptedComponentCreation, CommittedConfiguration,
     ComponentUpdateCompletion, ConfigurationSeed, ConfigurationSession,
     ConfigurationSnapshotSummary, ConfigurationStore, ConfigurationStoreGuarantees,
-    DesiredInstance, ManagementError,
+    DesiredInstance, ManagementError, StoredConfiguration,
 };
 
+/// The most journal entries the memory store keeps. An entry with an
+/// incomplete component update is kept beyond it until the update
+/// completes.
+pub(crate) const MEMORY_JOURNAL_RETENTION: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1023);
+
 /// One private storage owner per DrasiLib. This holds records, not runtime objects.
-#[derive(Default)]
 pub(crate) struct MemoryConfigStore {
     state: Arc<Mutex<State>>,
 }
 
-#[derive(Default)]
+impl Default for MemoryConfigStore {
+    fn default() -> Self {
+        Self {
+            state: Arc::new(Mutex::new(State {
+                stored: StoredConfiguration::new(Some(MEMORY_JOURNAL_RETENTION), false),
+                snapshots: BTreeMap::new(),
+                owner: None,
+                next_owner: 0,
+            })),
+        }
+    }
+}
+
 struct State {
-    current: CommittedConfiguration,
-    receipts: BTreeMap<String, (DesiredInstance, AcceptanceReceipt)>,
+    stored: StoredConfiguration,
     snapshots: BTreeMap<String, CommittedConfiguration>,
     owner: Option<u64>,
     next_owner: u64,
@@ -77,7 +94,7 @@ impl ConfigurationStore for MemoryConfigStore {
 #[async_trait]
 impl ConfigurationSession for Session {
     async fn load(&self) -> anyhow::Result<CommittedConfiguration> {
-        Ok(self.state()?.current.clone())
+        self.state()?.stored.load()
     }
 
     async fn commit(
@@ -86,59 +103,18 @@ impl ConfigurationSession for Session {
         request_id: &str,
         desired: &DesiredInstance,
         creation: Option<&AcceptedComponentCreation>,
-        updates: &[AcceptedComponentUpdate],
+        change: Option<&ConfigurationChange>,
     ) -> anyhow::Result<AcceptanceReceipt> {
-        let mut state = self.state()?;
-        if let Some((previous, receipt)) = state.receipts.get(request_id) {
-            anyhow::ensure!(
-                previous == desired
-                    && receipt.creation.as_ref() == creation
-                    && receipt.updates == updates,
-                ManagementError::RequestConflict
-            );
-            return Ok(receipt.clone());
-        }
-        anyhow::ensure!(
-            state.current.revision == expected_revision,
-            ManagementError::RevisionConflict {
-                expected: expected_revision,
-                actual: state.current.revision,
-            }
-        );
-        let revision = if state.current.desired == *desired {
-            expected_revision
-        } else {
-            expected_revision
-                .checked_add(1)
-                .ok_or_else(|| anyhow::anyhow!("configuration revision exhausted"))?
-        };
-        let receipt = AcceptanceReceipt {
-            request_id: request_id.into(),
-            revision,
-            durable: false,
-            creation: creation.cloned(),
-            updates: updates.to_vec(),
-        };
-        let mut pending = state.current.pending_updates.clone();
-        for update in updates {
-            anyhow::ensure!(
-                !pending
-                    .iter()
-                    .any(|old| old.component_id == update.component_id),
-                "component already has an incomplete accepted update"
-            );
-            pending.push(update.clone());
-        }
-        pending.sort_by(|left, right| left.component_id.cmp(&right.component_id));
-        state.current = CommittedConfiguration {
-            revision,
-            desired: desired.clone(),
-            pending_updates: pending,
-        };
-        state
-            .receipts
-            .insert(request_id.into(), (desired.clone(), receipt.clone()));
-        Ok(receipt)
+        self.state()?
+            .stored
+            .commit(expected_revision, request_id, desired, creation, change)
+    }
+
+    async fn configuration_changes(
+        &self,
+        after_revision: u64,
+    ) -> anyhow::Result<Vec<ConfigurationChange>> {
+        self.state()?.stored.configuration_changes(after_revision)
     }
 
     async fn initialize_if_absent(
@@ -148,7 +124,7 @@ impl ConfigurationSession for Session {
     ) -> anyhow::Result<Option<AcceptanceReceipt>> {
         // The session owns the instance, so nothing commits between the check
         // and the commit.
-        if !self.state()?.receipts.is_empty() {
+        if self.state()?.stored.is_configured() {
             return Ok(None);
         }
         let initial = seed()?;
@@ -157,7 +133,7 @@ impl ConfigurationSession for Session {
             request_id,
             &initial.desired,
             initial.creation.as_ref(),
-            &[],
+            initial.change.as_ref(),
         )
         .await
         .map(Some)
@@ -168,42 +144,13 @@ impl ConfigurationSession for Session {
         expected_revision: u64,
         updates: &[ComponentUpdateCompletion],
     ) -> anyhow::Result<CommittedConfiguration> {
-        let mut state = self.state()?;
-        anyhow::ensure!(
-            state.current.revision == expected_revision,
-            ManagementError::RevisionConflict {
-                expected: expected_revision,
-                actual: state.current.revision
-            }
-        );
-        for update in updates {
-            if let Some(pending) = state
-                .current
-                .pending_updates
-                .iter()
-                .find(|pending| pending.component_id == update.component_id)
-            {
-                anyhow::ensure!(
-                    pending.operation_id == update.operation_id,
-                    ManagementError::RequestConflict
-                );
-            }
-        }
-        state.current.pending_updates.retain(|pending| {
-            !updates.iter().any(|update| {
-                update.component_id == pending.component_id
-                    && update.operation_id == pending.operation_id
-            })
-        });
-        Ok(state.current.clone())
+        self.state()?
+            .stored
+            .complete_updates(expected_revision, updates)
     }
 
     async fn receipt(&self, request_id: &str) -> anyhow::Result<Option<AcceptanceReceipt>> {
-        Ok(self
-            .state()?
-            .receipts
-            .get(request_id)
-            .map(|(_, receipt)| receipt.clone()))
+        Ok(self.state()?.stored.receipt(request_id))
     }
 
     async fn snapshot(&self, name: &str) -> anyhow::Result<CommittedConfiguration> {
@@ -212,7 +159,7 @@ impl ConfigurationSession for Session {
             !state.snapshots.contains_key(name),
             ManagementError::SnapshotExists(name.into())
         );
-        let current = state.current.clone();
+        let current = state.stored.load()?;
         state.snapshots.insert(name.into(), current.clone());
         Ok(current)
     }

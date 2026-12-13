@@ -6945,7 +6945,8 @@ An update moves through three steps:
    provides no management, has not been constructed, or was busy with another
    operation. A rejected change leaves the accepted definition unchanged.
 2. **Accept.** The new revision and the plan are recorded together, with a
-   stable operation ID, in `receipt.updates`. This happens before any hook runs,
+   stable operation ID, in the configuration change the store journals with
+   the revision (`receipt.updates()`). This happens before any hook runs,
    so an update interrupted by a crash is resumed under the same operation ID
    when the configuration is reopened.
 3. **Apply.** The graph establishes the plan's boundary and performs it:

@@ -174,7 +174,7 @@ reinterpreted:
 - `DesiredInstance` is stored format 3. A record written by an earlier release,
   including one with legacy source and reaction records, fails with
   `UnsupportedDesiredInstanceVersion`.
-- The redb configuration store uses database formats 9 and 10. Earlier
+- The redb configuration store uses database formats 11 and 12. Earlier
   databases are refused at open with the supported formats and an instruction
   to use a fresh database.
 - State store and WAL data are not read. Journals, component state and consumer

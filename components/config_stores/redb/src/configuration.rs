@@ -3,7 +3,7 @@
 
 use drasi_contracts::sync::{MutexExt, RwLockExt};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -17,9 +17,10 @@ use chacha20poly1305::{
     aead::{Aead, AeadCore, KeyInit, OsRng, Payload},
     XChaCha20Poly1305, XNonce,
 };
+use drasi_contracts::configuration_change::ConfigurationChange;
 use drasi_lib::management::{
-    AcceptanceReceipt, AcceptedComponentCreation, AcceptedComponentUpdate, CommittedConfiguration,
-    ComponentUpdateCompletion, ConfigurationSeed, ConfigurationSession,
+    journal, AcceptanceReceipt, AcceptedComponentCreation, AcceptedComponentUpdate,
+    CommittedConfiguration, ComponentUpdateCompletion, ConfigurationSeed, ConfigurationSession,
     ConfigurationSnapshotSummary, ConfigurationStore, ConfigurationStoreGuarantees,
     DesiredInstance, InitialConfiguration, ManagementError,
 };
@@ -32,11 +33,14 @@ const REQUESTS: TableDefinition<&str, &[u8]> = TableDefinition::new("drasi.confi
 const SNAPSHOTS: TableDefinition<&str, &[u8]> =
     TableDefinition::new("drasi.configuration.snapshots");
 const METADATA: TableDefinition<&str, &[u8]> = TableDefinition::new("drasi.configuration.metadata");
+/// The journal: each instance's configuration changes, by revision. Every
+/// change is kept.
+const CHANGES: TableDefinition<&str, &[u8]> = TableDefinition::new("drasi.configuration.changes");
 const MAX_RECORD_BYTES: usize = 64 * 1024 * 1024;
-// Formats 9 and 10 store desired instances; databases in other formats are
-// refused.
-const UUID_CONFIGURATION_FORMAT: u32 = 9;
-const UUID_EXPIRING_CONFIGURATION_FORMAT: u32 = 10;
+// Formats 11 and 12 store desired instances with a journal of their
+// changes; databases in other formats are refused.
+const UUID_CONFIGURATION_FORMAT: u32 = 11;
+const UUID_EXPIRING_CONFIGURATION_FORMAT: u32 = 12;
 
 mod housekeeping;
 pub use housekeeping::ConfigurationStoreOptions;
@@ -48,6 +52,10 @@ struct DatabaseOwner {
     options: ConfigurationStoreOptions,
     rotating: AtomicBool,
     key_unconfirmed: AtomicBool,
+    /// Fails the next commit after it wrote the state and receipt and before
+    /// it wrote the journal entry.
+    #[cfg(test)]
+    fail_before_journal: AtomicBool,
 }
 
 /// Encrypted authoritative graph configuration, separate from processing state.
@@ -113,12 +121,7 @@ impl RedbConfigurationStore {
         let result = session
             .initialize_if_absent(
                 request_id,
-                Box::new(|| {
-                    Ok(InitialConfiguration {
-                        desired: seed()?,
-                        creation: None,
-                    })
-                }),
+                Box::new(|| InitialConfiguration::new(request_id, seed()?.normalized()?, None)),
             )
             .await
             .map(|receipt| receipt.is_some());
@@ -156,12 +159,15 @@ impl RedbConfigurationStore {
             options,
             rotating: AtomicBool::new(false),
             key_unconfirmed: AtomicBool::new(false),
+            #[cfg(test)]
+            fail_before_journal: AtomicBool::new(false),
         });
         let mut transaction = owner.database.begin_write()?;
         transaction.set_durability(Durability::Immediate);
         transaction.open_table(CURRENT)?;
         transaction.open_table(REQUESTS)?;
         transaction.open_table(SNAPSHOTS)?;
+        transaction.open_table(CHANGES)?;
         let version = {
             let mut metadata = transaction.open_table(METADATA)?;
             let existing = metadata
@@ -308,15 +314,80 @@ fn unseal_bytes(cipher: &XChaCha20Poly1305, context: &str, bytes: &[u8]) -> Resu
         })
 }
 
-fn current(
+/// An instance's committed state as stored. Its incomplete component updates
+/// are not a list of their own: they are the planned updates of the journal
+/// entries `open` names, less the operations marked complete there.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CurrentRecord {
+    revision: u64,
+    desired: DesiredInstance,
+    /// For each journal entry with an incomplete component update, by
+    /// revision, the operations of it that completed.
+    open: BTreeMap<u64, BTreeSet<String>>,
+}
+
+fn stored(
     owner: &DatabaseOwner,
     table: &impl ReadableTable<&'static str, &'static [u8]>,
     id: &str,
-) -> Result<CommittedConfiguration> {
+) -> Result<CurrentRecord> {
     match table.get(id)? {
         Some(value) => unseal(owner, &format!("current:{id}"), value.value()),
-        None => Ok(CommittedConfiguration::default()),
+        None => Ok(CurrentRecord::default()),
     }
+}
+
+fn change_key(instance: &str, revision: u64) -> Result<String> {
+    key(instance, &format!("{revision:020}"))
+}
+
+fn change(
+    owner: &DatabaseOwner,
+    changes: &impl ReadableTable<&'static str, &'static [u8]>,
+    instance: &str,
+    revision: u64,
+) -> Result<ConfigurationChange> {
+    let name = change_key(instance, revision)?;
+    let value = changes
+        .get(name.as_str())?
+        .with_context(|| format!("the journal has no change for revision {revision}"))?;
+    unseal(owner, &format!("change:{name}"), value.value())
+}
+
+/// The incomplete component updates of `record`, by component.
+fn incomplete(
+    owner: &DatabaseOwner,
+    changes: &impl ReadableTable<&'static str, &'static [u8]>,
+    instance: &str,
+    record: &CurrentRecord,
+) -> Result<Vec<AcceptedComponentUpdate>> {
+    let mut incomplete = Vec::new();
+    for (revision, completed) in &record.open {
+        let entry = change(owner, changes, instance, *revision)?;
+        incomplete.extend(
+            journal::accepted_updates(&entry)?
+                .into_iter()
+                .filter(|update| !completed.contains(&update.operation_id)),
+        );
+    }
+    incomplete.sort_by(|left, right| left.component_id.cmp(&right.component_id));
+    Ok(incomplete)
+}
+
+fn current(
+    owner: &DatabaseOwner,
+    table: &impl ReadableTable<&'static str, &'static [u8]>,
+    changes: &impl ReadableTable<&'static str, &'static [u8]>,
+    id: &str,
+) -> Result<CommittedConfiguration> {
+    let record = stored(owner, table, id)?;
+    let pending_updates = incomplete(owner, changes, id, &record)?;
+    Ok(CommittedConfiguration {
+        revision: record.revision,
+        desired: record.desired,
+        pending_updates,
+    })
 }
 
 #[derive(Serialize, Deserialize)]
@@ -374,8 +445,42 @@ impl ConfigurationSession for Session {
             current(
                 &lease.owner,
                 &transaction.open_table(CURRENT)?,
+                &transaction.open_table(CHANGES)?,
                 &lease.instance,
             )
+        })
+        .await
+    }
+
+    async fn configuration_changes(&self, after_revision: u64) -> Result<Vec<ConfigurationChange>> {
+        self.run(move |lease| {
+            let transaction = lease.owner.database.begin_read()?;
+            let changes = transaction.open_table(CHANGES)?;
+            let Some(first) = after_revision.checked_add(1) else {
+                return Ok(Vec::new());
+            };
+            let start = change_key(&lease.instance, first)?;
+            let prefix = housekeeping::instance_prefix(&lease.instance)?;
+            let mut result = Vec::new();
+            for row in changes.range(start.as_str()..)? {
+                let (name, value) = row?;
+                if !name.value().starts_with(&prefix) {
+                    break;
+                }
+                let entry: ConfigurationChange = unseal(
+                    &lease.owner,
+                    &format!("change:{}", name.value()),
+                    value.value(),
+                )?;
+                anyhow::ensure!(
+                    entry.revision >= first
+                        && name.value() == change_key(&lease.instance, entry.revision)?,
+                    "the journal entry {} disagrees with its key",
+                    name.value()
+                );
+                result.push(entry);
+            }
+            Ok(result)
         })
         .await
     }
@@ -398,10 +503,15 @@ impl ConfigurationSession for Session {
             return Ok(None);
         }
         let initial = seed()?;
-        let desired = initial.desired.normalized()?;
-        self.commit(0, request_id, &desired, initial.creation.as_ref(), &[])
-            .await
-            .map(Some)
+        self.commit(
+            0,
+            request_id,
+            &initial.desired,
+            initial.creation.as_ref(),
+            initial.change.as_ref(),
+        )
+        .await
+        .map(Some)
     }
 
     async fn commit(
@@ -410,12 +520,12 @@ impl ConfigurationSession for Session {
         request_id: &str,
         desired: &DesiredInstance,
         creation: Option<&AcceptedComponentCreation>,
-        updates: &[AcceptedComponentUpdate],
+        change: Option<&ConfigurationChange>,
     ) -> Result<AcceptanceReceipt> {
         let request_id = request_id.to_owned();
         let desired = desired.clone();
         let creation = creation.cloned();
-        let updates = updates.to_vec();
+        let change = change.cloned();
         self.run(move |lease| {
             let record_key = key(&lease.instance, &request_id)?;
             let mut transaction = lease.owner.database.begin_write()?;
@@ -436,7 +546,7 @@ impl ConfigurationSession for Session {
                     )?;
                     if prior.desired != desired
                         || prior.receipt.creation != creation
-                        || prior.receipt.updates != updates
+                        || prior.receipt.change != change
                     {
                         return Err(ManagementError::RequestConflict.into());
                     }
@@ -446,7 +556,8 @@ impl ConfigurationSession for Session {
                     window.accept(lease.owner.options)?;
                 }
                 let mut configurations = transaction.open_table(CURRENT)?;
-                let old = current(&lease.owner, &configurations, &lease.instance)?;
+                let mut changes = transaction.open_table(CHANGES)?;
+                let old = stored(&lease.owner, &configurations, &lease.instance)?;
                 if old.revision != expected_revision {
                     return Err(ManagementError::RevisionConflict {
                         expected: expected_revision,
@@ -454,38 +565,36 @@ impl ConfigurationSession for Session {
                     }
                     .into());
                 }
-                let revision = if desired == old.desired {
-                    old.revision
-                } else {
-                    old.revision
-                        .checked_add(1)
-                        .context("configuration revision exhausted")?
-                };
-                let mut pending = old.pending_updates;
-                for update in &updates {
-                    anyhow::ensure!(
-                        !pending
-                            .iter()
-                            .any(|previous| previous.component_id == update.component_id),
-                        "component already has an incomplete accepted update"
-                    );
-                    pending.push(update.clone());
+                let revision = journal::committed_revision(
+                    old.revision,
+                    &old.desired,
+                    &request_id,
+                    &desired,
+                    change.as_ref(),
+                )?;
+                let mut open = BTreeMap::new();
+                if let Some(change) = &change {
+                    let incomplete = incomplete(&lease.owner, &changes, &lease.instance, &old)?;
+                    if !journal::new_updates(&incomplete, change)?.is_empty() {
+                        open.insert(change.revision, BTreeSet::new());
+                    }
                 }
-                pending.sort_by(|left, right| left.component_id.cmp(&right.component_id));
+                let mut open_entries = old.open;
+                open_entries.append(&mut open);
                 receipt = AcceptanceReceipt {
                     request_id,
                     revision,
                     durable: true,
                     creation,
-                    updates,
+                    change: change.clone(),
                 };
                 let bytes = seal(
                     &lease.owner,
                     &format!("current:{}", lease.instance),
-                    &CommittedConfiguration {
+                    &CurrentRecord {
                         revision,
                         desired: desired.clone(),
-                        pending_updates: pending,
+                        open: open_entries,
                     },
                 )?;
                 configurations.insert(lease.instance.as_str(), bytes.as_slice())?;
@@ -498,6 +607,19 @@ impl ConfigurationSession for Session {
                     },
                 )?;
                 requests.insert(record_key.as_str(), bytes.as_slice())?;
+                #[cfg(test)]
+                anyhow::ensure!(
+                    !lease
+                        .owner
+                        .fail_before_journal
+                        .swap(false, Ordering::AcqRel),
+                    "injected failure between the configuration and its journal entry"
+                );
+                if let Some(change) = &change {
+                    let name = change_key(&lease.instance, change.revision)?;
+                    let bytes = seal(&lease.owner, &format!("change:{name}"), change)?;
+                    changes.insert(name.as_str(), bytes.as_slice())?;
+                }
                 if let Some(window) = window {
                     window.save(lease, &transaction)?;
                 }
@@ -522,7 +644,8 @@ impl ConfigurationSession for Session {
             let configuration;
             {
                 let mut table = transaction.open_table(CURRENT)?;
-                let mut record = current(&lease.owner, &table, &lease.instance)?;
+                let changes = transaction.open_table(CHANGES)?;
+                let mut record = stored(&lease.owner, &table, &lease.instance)?;
                 anyhow::ensure!(
                     record.revision == expected_revision,
                     ManagementError::RevisionConflict {
@@ -530,26 +653,31 @@ impl ConfigurationSession for Session {
                         actual: record.revision
                     }
                 );
-                for update in &updates {
-                    if let Some(pending) = record
-                        .pending_updates
-                        .iter()
-                        .find(|pending| pending.component_id == update.component_id)
-                    {
-                        anyhow::ensure!(
-                            pending.operation_id == update.operation_id,
-                            ManagementError::RequestConflict
+                let completed = journal::completed_operations(
+                    &incomplete(&lease.owner, &changes, &lease.instance, &record)?,
+                    &updates,
+                )?;
+                if !completed.is_empty() {
+                    let mut settled = Vec::new();
+                    for (revision, marks) in &mut record.open {
+                        let entry = change(&lease.owner, &changes, &lease.instance, *revision)?;
+                        let operations: Vec<_> = journal::accepted_updates(&entry)?
+                            .into_iter()
+                            .map(|update| update.operation_id)
+                            .collect();
+                        marks.extend(
+                            operations
+                                .iter()
+                                .filter(|operation| completed.contains(*operation))
+                                .cloned(),
                         );
+                        if operations.iter().all(|operation| marks.contains(operation)) {
+                            settled.push(*revision);
+                        }
                     }
-                }
-                let before = record.pending_updates.len();
-                record.pending_updates.retain(|pending| {
-                    !updates.iter().any(|update| {
-                        update.component_id == pending.component_id
-                            && update.operation_id == pending.operation_id
-                    })
-                });
-                if record.pending_updates.len() != before {
+                    for revision in settled {
+                        record.open.remove(&revision);
+                    }
                     let bytes = seal(
                         &lease.owner,
                         &format!("current:{}", lease.instance),
@@ -557,7 +685,12 @@ impl ConfigurationSession for Session {
                     )?;
                     table.insert(lease.instance.as_str(), bytes.as_slice())?;
                 }
-                configuration = record;
+                let pending_updates = incomplete(&lease.owner, &changes, &lease.instance, &record)?;
+                configuration = CommittedConfiguration {
+                    revision: record.revision,
+                    desired: record.desired,
+                    pending_updates,
+                };
             }
             transaction.commit().context(
                 "confirm component update completion; reload before resuming graph processing",
@@ -604,6 +737,7 @@ impl ConfigurationSession for Session {
                 configuration = current(
                     &lease.owner,
                     &transaction.open_table(CURRENT)?,
+                    &transaction.open_table(CHANGES)?,
                     &lease.instance,
                 )?;
                 let bytes = seal(
@@ -660,6 +794,64 @@ impl ConfigurationSession for Session {
         *closed = true;
         self.0.release();
         Ok(())
+    }
+}
+
+/// The change a request at `expected` makes from `current` to `desired`,
+/// as the configuration owner computes it.
+#[cfg(test)]
+fn test_change(
+    expected: u64,
+    current: &DesiredInstance,
+    request: &str,
+    desired: &DesiredInstance,
+    updates: &[AcceptedComponentUpdate],
+) -> Option<ConfigurationChange> {
+    drasi_lib::management::configuration_change(
+        &CommittedConfiguration {
+            revision: expected,
+            desired: current.clone(),
+            pending_updates: Vec::new(),
+        },
+        desired,
+        request,
+        updates,
+        Vec::new(),
+    )
+    .unwrap()
+}
+
+/// Commits `desired` with the change the configuration owner would pass:
+/// a replayed request's original change, else the change from the current
+/// state.
+#[cfg(test)]
+#[async_trait]
+trait CommitDesired {
+    async fn commit_desired(
+        &self,
+        expected: u64,
+        request: &str,
+        desired: &DesiredInstance,
+        creation: Option<&AcceptedComponentCreation>,
+    ) -> Result<AcceptanceReceipt>;
+}
+
+#[cfg(test)]
+#[async_trait]
+impl<T: ConfigurationSession + ?Sized> CommitDesired for T {
+    async fn commit_desired(
+        &self,
+        expected: u64,
+        request: &str,
+        desired: &DesiredInstance,
+        creation: Option<&AcceptedComponentCreation>,
+    ) -> Result<AcceptanceReceipt> {
+        let change = match self.receipt(request).await? {
+            Some(prior) => prior.change,
+            None => test_change(expected, &self.load().await?.desired, request, desired, &[]),
+        };
+        self.commit(expected, request, desired, creation, change.as_ref())
+            .await
     }
 }
 

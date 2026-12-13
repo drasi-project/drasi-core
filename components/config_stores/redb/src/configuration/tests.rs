@@ -89,22 +89,21 @@ async fn creation_receipt_preserves_assigned_uuid_after_deletion_and_reopen() ->
         let store = RedbConfigurationStore::new(&path, [18; 32])?;
         let session = store.open("instance").await?;
         let receipt = session
-            .commit(0, "create", &desired, Some(&creation), &[])
+            .commit_desired(0, "create", &desired, Some(&creation))
             .await?;
         assert_eq!(receipt.creation.as_ref(), Some(&creation));
         assert_eq!(session.load().await?.desired, desired);
         session.snapshot("original").await?;
         let deletion = session
-            .commit(
+            .commit_desired(
                 receipt.revision,
                 "delete",
                 &DesiredInstance::default(),
                 None,
-                &[],
             )
             .await?;
         session
-            .commit(deletion.revision, "replacement", &replacement, None, &[])
+            .commit_desired(deletion.revision, "replacement", &replacement, None)
             .await?;
         session.close().await?;
         receipt
@@ -114,7 +113,7 @@ async fn creation_receipt_preserves_assigned_uuid_after_deletion_and_reopen() ->
     assert_eq!(session.receipt("create").await?, Some(receipt.clone()));
     assert_eq!(
         session
-            .commit(0, "create", &desired, Some(&creation), &[])
+            .commit_desired(0, "create", &desired, Some(&creation))
             .await?,
         receipt
     );
@@ -145,7 +144,7 @@ async fn creation_receipt_preserves_assigned_uuid_after_deletion_and_reopen() ->
         }),
     ] {
         let error = session
-            .commit(0, "create", &desired, changed.as_ref(), &[])
+            .commit_desired(0, "create", &desired, changed.as_ref())
             .await
             .unwrap_err();
         assert!(matches!(
@@ -203,15 +202,14 @@ async fn batch_receipt_preserves_all_assignments_after_removal_and_reopen() -> R
         assert_eq!(store.guarantees(), ConfigurationStoreGuarantees::DURABLE);
         let session = store.open("instance").await?;
         let receipt = session
-            .commit(0, "batch", &desired, Some(&creation), &[])
+            .commit_desired(0, "batch", &desired, Some(&creation))
             .await?;
         session
-            .commit(
+            .commit_desired(
                 receipt.revision,
                 "remove",
                 &DesiredInstance::default(),
                 None,
-                &[],
             )
             .await?;
         session.close().await?;
@@ -222,7 +220,7 @@ async fn batch_receipt_preserves_all_assignments_after_removal_and_reopen() -> R
     assert_eq!(session.receipt("batch").await?, Some(receipt.clone()));
     assert_eq!(
         session
-            .commit(0, "batch", &desired, Some(&creation), &[])
+            .commit_desired(0, "batch", &desired, Some(&creation))
             .await?,
         receipt
     );
@@ -235,14 +233,14 @@ async fn batch_receipt_preserves_all_assignments_after_removal_and_reopen() -> R
 
 #[tokio::test]
 async fn previous_configuration_formats_are_rejected_without_rewriting_records() -> Result<()> {
-    for version in [1u32, 2, 3, 4, 5, 6, 7, 8] {
+    for version in [1u32, 2, 3, 4, 5, 6, 7, 8, 9, 10] {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("old-format.redb");
         let (marker, current_bytes) = {
             let store = RedbConfigurationStore::new(&path, [19; 32])?;
             let session = store.open("instance").await?;
             session
-                .commit(0, "original", &DesiredInstance::default(), None, &[])
+                .commit_desired(0, "original", &DesiredInstance::default(), None)
                 .await?;
             session.close().await?;
             let marker = seal(&store.owner, "drasi.configuration.key-check", &version)?;
@@ -264,7 +262,7 @@ async fn previous_configuration_formats_are_rejected_without_rewriting_records()
             .err()
             .expect("old identity format must reject");
         assert!(error.to_string().contains(&format!(
-            "unsupported configuration database format {version}; this release reads formats 9 and 10"
+            "unsupported configuration database format {version}; this release reads formats 11 and 12"
         )));
         assert!(error.to_string().contains("use a fresh database"));
         let database = Database::create(&path)?;
@@ -323,13 +321,7 @@ async fn initialization_preserves_accepted_empty_revision_zero_across_reopen() -
         session.close().await?;
         let external = store.open("external").await?;
         external
-            .commit(
-                0,
-                "accepted-elsewhere",
-                &DesiredInstance::default(),
-                None,
-                &[],
-            )
+            .commit_desired(0, "accepted-elsewhere", &DesiredInstance::default(), None)
             .await?;
         external.close().await?;
     }
@@ -381,5 +373,6 @@ async fn initialization_preserves_accepted_empty_revision_zero_across_reopen() -
     Ok(())
 }
 
+mod journal;
 mod reliability;
 mod update;

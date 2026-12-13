@@ -182,12 +182,19 @@ impl Driver {
         });
     }
 
+    /// Commits `desired` as the request `request`: every accepted request,
+    /// whichever API it arrived through, ends here (7.1). It checks the
+    /// request ID and revision, validates the transition, plans component
+    /// updates, computes the configuration change with its plans and
+    /// `directives` ([`super::super::configuration_change`]) and passes it to
+    /// the store's `commit`, which journals it with the new state.
     pub(super) async fn commit_prepared(
         &mut self,
         expected: u64,
         request: String,
         desired: DesiredInstance,
         creation: Option<AcceptedComponentCreation>,
+        directives: Vec<ChangeDirective>,
     ) -> Result<AcceptanceReceipt> {
         anyhow::ensure!(
             !request.is_empty() && request.len() <= 1024,
@@ -272,11 +279,20 @@ impl Driver {
         }
         // A verified-drain transition retires and reconstructs its recovery
         // domain, so its resources are not live updates.
-        let updates = match &prior_receipt {
-            Some(receipt) => receipt.updates.clone(),
+        let (updates, change) = match &prior_receipt {
+            Some(receipt) => (receipt.updates()?, receipt.change.clone()),
             None => {
-                self.plan_updates(&desired, &request, required_transition.as_ref())
-                    .await?
+                let updates = self
+                    .plan_updates(&desired, &request, required_transition.as_ref())
+                    .await?;
+                let change = super::super::configuration_change(
+                    &self.current,
+                    &desired,
+                    &request,
+                    &updates,
+                    directives,
+                )?;
+                (updates, change)
             }
         };
         let control = graph.get().await?.control();
@@ -323,7 +339,13 @@ impl Driver {
         }
         let result = self
             .store
-            .commit(expected, &request, &desired, creation.as_ref(), &updates)
+            .commit(
+                expected,
+                &request,
+                &desired,
+                creation.as_ref(),
+                change.as_ref(),
+            )
             .await;
         // Also resolves a backend error after a commit: never roll memory
         // backward or assume an uncertain commit was a rejection.
@@ -337,7 +359,7 @@ impl Driver {
         if let Ok(receipt) = &result {
             if receipt.request_id != request
                 || receipt.creation != creation
-                || receipt.updates != updates
+                || receipt.change != change
                 || receipt.durable != self.guarantees.durable
                 || receipt.revision > committed.revision
                 || receipt.revision == committed.revision && committed.desired != desired
@@ -718,9 +740,15 @@ impl Driver {
             }
         }
         let request = self.store.new_request_id().await?;
-        self.commit_prepared(self.current.revision, request, resolution.desired, None)
-            .await
-            .map_err(refused)?;
+        self.commit_prepared(
+            self.current.revision,
+            request,
+            resolution.desired,
+            None,
+            Vec::new(),
+        )
+        .await
+        .map_err(refused)?;
         let status = self.reconcile().await.map_err(refused)?;
         match status.error {
             Some(error) => Err(refused(anyhow::anyhow!(error))),
@@ -765,7 +793,13 @@ impl Driver {
                 // Binding names is a configuration write, not an in-memory restore
                 // shortcut. Confirm this write before compiling any constructors.
                 if let Err(error) = self
-                    .commit_prepared(self.current.revision, request, normalized.clone(), None)
+                    .commit_prepared(
+                        self.current.revision,
+                        request,
+                        normalized.clone(),
+                        None,
+                        Vec::new(),
+                    )
                     .await
                 {
                     if !self.confirmed.load(Ordering::Acquire) || self.current.desired != normalized
@@ -892,7 +926,14 @@ impl Driver {
                         Ok(Some(snapshot)) => {
                             match normalize_for_store(snapshot.desired, self.guarantees) {
                                 Ok(desired) => {
-                                    self.commit_prepared(expected, request, desired, None).await
+                                    self.commit_prepared(
+                                        expected,
+                                        request,
+                                        desired,
+                                        None,
+                                        Vec::new(),
+                                    )
+                                    .await
                                 }
                                 Err(error) => Err(error),
                             }
@@ -945,6 +986,10 @@ impl Driver {
                             });
                         }
                     }
+                }
+                Command::ConfigurationChanges(after, reply) => {
+                    let result = self.store.configuration_changes(after).await;
+                    let _ = reply.send(result);
                 }
                 Command::Receipt(id, reply) => {
                     let result = self.store.receipt(&id).await;

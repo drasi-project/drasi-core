@@ -793,16 +793,25 @@ async fn processing_continues_under_the_same_uuid_after_rename() -> anyhow::Resu
     Ok(())
 }
 
-#[derive(Default)]
 struct Store {
     state: Mutex<StoreState>,
     fail_after_commit: AtomicBool,
 }
 
-#[derive(Default)]
+impl Default for Store {
+    fn default() -> Self {
+        Self {
+            state: Mutex::new(StoreState {
+                stored: StoredConfiguration::new(None, true),
+                snapshots: BTreeMap::new(),
+            }),
+            fail_after_commit: AtomicBool::new(false),
+        }
+    }
+}
+
 struct StoreState {
-    current: CommittedConfiguration,
-    receipts: BTreeMap<String, (DesiredInstance, AcceptanceReceipt)>,
+    stored: StoredConfiguration,
     snapshots: BTreeMap<String, CommittedConfiguration>,
 }
 
@@ -822,12 +831,11 @@ impl ConfigurationStore for StoreOwner {
 #[async_trait]
 impl ConfigurationSession for Store {
     async fn load(&self) -> anyhow::Result<CommittedConfiguration> {
-        Ok(self
-            .state
+        self.state
             .lock()
             .expect("component creation identity fixture")
-            .current
-            .clone())
+            .stored
+            .load()
     }
     async fn commit(
         &self,
@@ -835,51 +843,29 @@ impl ConfigurationSession for Store {
         request: &str,
         desired: &DesiredInstance,
         creation: Option<&AcceptedComponentCreation>,
-        updates: &[AcceptedComponentUpdate],
+        change: Option<&drasi_contracts::configuration_change::ConfigurationChange>,
     ) -> anyhow::Result<AcceptanceReceipt> {
-        let mut state = self
+        let receipt = self
             .state
             .lock()
-            .expect("component creation identity fixture");
-        if let Some((prior, receipt)) = state.receipts.get(request) {
-            anyhow::ensure!(
-                prior == desired
-                    && receipt.creation.as_ref() == creation
-                    && receipt.updates == updates,
-                ManagementError::RequestConflict
-            );
-            return Ok(receipt.clone());
-        }
-        anyhow::ensure!(
-            expected == state.current.revision,
-            ManagementError::RevisionConflict {
-                expected,
-                actual: state.current.revision
-            }
-        );
-        if state.current.desired != *desired {
-            state.current = CommittedConfiguration {
-                revision: state.current.revision + 1,
-                desired: desired.clone(),
-                pending_updates: state.current.pending_updates.clone(),
-            };
-        }
-        state.current.pending_updates.extend_from_slice(updates);
-        let receipt = AcceptanceReceipt {
-            request_id: request.into(),
-            revision: state.current.revision,
-            durable: true,
-            creation: creation.cloned(),
-            updates: updates.to_vec(),
-        };
-        state
-            .receipts
-            .insert(request.into(), (desired.clone(), receipt.clone()));
+            .expect("component creation identity fixture")
+            .stored
+            .commit(expected, request, desired, creation, change)?;
         anyhow::ensure!(
             !self.fail_after_commit.swap(false, Ordering::SeqCst),
             "lost commit acknowledgement"
         );
         Ok(receipt)
+    }
+    async fn configuration_changes(
+        &self,
+        after: u64,
+    ) -> anyhow::Result<Vec<drasi_contracts::configuration_change::ConfigurationChange>> {
+        self.state
+            .lock()
+            .expect("component creation identity fixture")
+            .stored
+            .configuration_changes(after)
     }
     async fn initialize_if_absent(
         &self,
@@ -894,53 +880,26 @@ impl ConfigurationSession for Store {
         expected: u64,
         updates: &[ComponentUpdateCompletion],
     ) -> anyhow::Result<CommittedConfiguration> {
-        let mut state = self
-            .state
+        self.state
             .lock()
-            .expect("component creation identity fixture");
-        anyhow::ensure!(
-            state.current.revision == expected,
-            ManagementError::RevisionConflict {
-                expected,
-                actual: state.current.revision,
-            }
-        );
-        for update in updates {
-            if let Some(pending) = state
-                .current
-                .pending_updates
-                .iter()
-                .find(|pending| pending.component_id == update.component_id)
-            {
-                anyhow::ensure!(
-                    pending.operation_id == update.operation_id,
-                    ManagementError::RequestConflict
-                );
-            }
-        }
-        state.current.pending_updates.retain(|pending| {
-            !updates.iter().any(|update| {
-                update.component_id == pending.component_id
-                    && update.operation_id == pending.operation_id
-            })
-        });
-        Ok(state.current.clone())
+            .expect("component creation identity fixture")
+            .stored
+            .complete_updates(expected, updates)
     }
     async fn receipt(&self, request: &str) -> anyhow::Result<Option<AcceptanceReceipt>> {
         Ok(self
             .state
             .lock()
             .expect("component creation identity fixture")
-            .receipts
-            .get(request)
-            .map(|(_, receipt)| receipt.clone()))
+            .stored
+            .receipt(request))
     }
     async fn snapshot(&self, name: &str) -> anyhow::Result<CommittedConfiguration> {
         let mut state = self
             .state
             .lock()
             .expect("component creation identity fixture");
-        let current = state.current.clone();
+        let current = state.stored.load()?;
         state.snapshots.insert(name.into(), current.clone());
         Ok(current)
     }
@@ -1002,7 +961,9 @@ impl ComponentFactory for Factory {
             .state
             .lock()
             .expect("component creation identity fixture")
-            .current
+            .stored
+            .load()
+            .expect("component creation identity fixture")
             .desired
             .topology
             .components

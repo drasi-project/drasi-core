@@ -68,17 +68,18 @@ async fn accepted_updates_and_completion_survive_reopen_without_changing_receipt
     let receipt = {
         let store = RedbConfigurationStore::new(&path, [23; 32])?;
         let session = store.open("instance").await?;
-        let initial = session.commit(0, "initial", &before, None, &[]).await?;
+        let initial = session.commit_desired(0, "initial", &before, None).await?;
+        let change = test_change(
+            initial.revision,
+            &before,
+            "update",
+            &desired,
+            std::slice::from_ref(&update),
+        );
         let receipt = session
-            .commit(
-                initial.revision,
-                "update",
-                &desired,
-                None,
-                std::slice::from_ref(&update),
-            )
+            .commit(initial.revision, "update", &desired, None, change.as_ref())
             .await?;
-        assert_eq!(receipt.updates, vec![update.clone()]);
+        assert_eq!(receipt.updates()?, vec![update.clone()]);
         assert_eq!(
             session.snapshot("pending").await?.pending_updates,
             vec![update.clone()]
@@ -92,20 +93,53 @@ async fn accepted_updates_and_completion_survive_reopen_without_changing_receipt
         assert_eq!(session.load().await?.pending_updates, vec![update.clone()]);
         let mut conflicting = update.clone();
         conflicting.operation_id = "different-operation".into();
-        assert!(session
-            .commit(1, "update", &desired, None, &[conflicting.clone()])
-            .await
-            .is_err());
-        assert!(session
+        let replayed = test_change(1, &before, "update", &desired, &[conflicting.clone()]);
+        assert!(matches!(
+            session
+                .commit(1, "update", &desired, None, replayed.as_ref())
+                .await
+                .unwrap_err()
+                .downcast_ref(),
+            Some(ManagementError::RequestConflict)
+        ));
+        let ComponentConstruction::Factory(target) = &desired.topology.components[0].construction
+        else {
+            unreachable!("a factory component");
+        };
+        let mut next = target.clone();
+        next.configuration.insert(
+            "query".into(),
+            ConfigurationValue::Literal("MATCH (n:Other) RETURN n".into()),
+        );
+        let mut second = desired.clone();
+        second.topology.components[0].construction = ComponentConstruction::Factory(next.clone());
+        let mut again = conflicting.clone();
+        again.current = ComponentUpdateDefinition::Component(target.clone());
+        again.proposed = ComponentUpdateDefinition::Component(next);
+        let refused = session
             .commit(
                 receipt.revision,
                 "second-update",
-                &desired,
+                &second,
                 None,
-                &[conflicting]
+                test_change(
+                    receipt.revision,
+                    &desired,
+                    "second-update",
+                    &second,
+                    &[again],
+                )
+                .as_ref(),
             )
             .await
-            .is_err());
+            .unwrap_err();
+        assert!(
+            format!("{refused:#}").contains(&format!(
+                "component {} already has an incomplete accepted update (operation accepted-update)",
+                update.component_id
+            )),
+            "{refused:#}"
+        );
         let completion = ComponentUpdateCompletion {
             component_id: update.component_id.clone(),
             operation_id: update.operation_id.clone(),
@@ -151,7 +185,7 @@ async fn accepted_updates_and_completion_survive_reopen_without_changing_receipt
     assert!(session.load().await?.pending_updates.is_empty());
     assert_eq!(
         session
-            .commit(1, "update", &desired, None, &[update])
+            .commit(1, "update", &desired, None, receipt.change.as_ref())
             .await?,
         receipt
     );
@@ -173,16 +207,17 @@ async fn expiring_receipts_does_not_expire_an_unfinished_update() -> Result<()> 
     let session = store.open("instance").await?;
     let (before, desired, update) = update()?;
     let initial = session.new_request_id().await?;
-    let initial = session.commit(0, &initial, &before, None, &[]).await?;
+    let initial = session.commit_desired(0, &initial, &before, None).await?;
     let request = session.new_request_id().await?;
+    let change = test_change(
+        initial.revision,
+        &before,
+        &request,
+        &desired,
+        std::slice::from_ref(&update),
+    );
     let receipt = session
-        .commit(
-            initial.revision,
-            &request,
-            &desired,
-            None,
-            std::slice::from_ref(&update),
-        )
+        .commit(initial.revision, &request, &desired, None, change.as_ref())
         .await?;
     let _next = session.new_request_id().await?;
     assert!(matches!(

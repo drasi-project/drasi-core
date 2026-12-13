@@ -170,10 +170,11 @@ async fn managed_update_case() -> Result<()> {
         let accepted = core
             .apply_desired_state(current.revision, "update-counter", desired.clone())
             .await?;
-        assert_eq!(accepted.updates.len(), 1);
-        assert_eq!(accepted.updates[0].component_id, id);
+        let updates = accepted.updates()?;
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0].component_id, id);
         assert_eq!(
-            accepted.updates[0].plan,
+            updates[0].plan,
             ComponentUpdatePlan {
                 mode: ComponentUpdateMode::InPlace,
                 data: ComponentUpdateData::Preserve,
