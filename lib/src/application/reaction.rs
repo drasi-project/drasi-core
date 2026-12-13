@@ -7,15 +7,29 @@
 //! extra processing queue, subscription forwarder or callback task. Channel
 //! delivery is acceptance-only; callbacks complete at their returned future.
 //! Neither boundary establishes durable or exactly-once external effects.
+//!
+//! A reaction whose constructor declares a snapshot input
+//! ([`super::ApplicationConstructor::snapshot_input`]) receives its starting
+//! state at every start, before any change: for each input stream, one
+//! envelope on its bootstrap input port (`bootstrap`) holding the stream's
+//! whole current contents (no operations when its producer holds nothing),
+//! which replaces what the application holds for that stream. The changes
+//! after it follow on `in`, with no gap and no duplicate.
 
 use std::{
-    any::Any, collections::HashMap, future::Future, num::NonZeroUsize, panic::AssertUnwindSafe,
+    any::Any,
+    collections::{BTreeMap, HashMap},
+    future::Future,
+    num::NonZeroUsize,
+    panic::AssertUnwindSafe,
+    sync::Arc,
 };
 
 use crate::graph::{
-    Component, ComponentDescriptor, ComponentId, ComponentPanic, ComponentSemanticKind, Endpoint,
-    EnvelopeReaction, InputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
-    ReactionCompletion, SchemaDescriptor, StartContext, StopContext,
+    BootstrapPorts, Component, ComponentControl, ComponentDescriptor, ComponentId, ComponentPanic,
+    ComponentSemanticKind, Endpoint, EnvelopeReaction, InputBinding, InputEnvelope, OutputCursor,
+    PipeRequirements, PortDescriptor, PortDirection, PortId, PortKind, ReactionCompletion,
+    SchemaDescriptor, StartContext, StopContext, StreamId,
 };
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -85,8 +99,10 @@ enum Delivery {
 /// complete batch, use `ComponentBatch::builder().reaction(Box::new(reaction))`;
 /// when connecting to an existing node, use the node-first API below.
 /// The schema is explicit; use `QueryChangeCodec::schema().descriptor().clone()`
-/// for query results. Queries use the same transformer; connect their
-/// declared output and read initial rows through the query snapshot API.
+/// for query results. To start from a query's current results, declare the
+/// reaction in a graph definition with a snapshot input
+/// ([`super::snapshot_input`]) and build it for its context
+/// ([`Self::channel_for`], [`Self::callback_for`]).
 /// The external receiver/callback binding is deliberately not reconstructible
 /// from a configuration snapshot and never crosses a plugin ABI.
 ///
@@ -129,6 +145,22 @@ pub struct ApplicationReaction {
     delivery: Delivery,
     state: State,
     properties: Option<HashMap<String, serde_json::Value>>,
+    starting: StartingState,
+}
+
+/// What a reaction with a snapshot input needs to read its starting state.
+#[derive(Default)]
+struct StartingState {
+    /// The graph the reaction runs in; set for a reaction built for a
+    /// definition context.
+    graph: Option<Arc<str>>,
+    /// The bootstrap input of the snapshot input, when the descriptor has one.
+    port: Option<PortId>,
+    ports: Option<BootstrapPorts>,
+    control: Option<ComponentControl>,
+    bindings: Vec<InputBinding>,
+    /// Where this activation's starting state cut each producer's output.
+    cuts: BTreeMap<StreamId, OutputCursor>,
 }
 
 impl ApplicationReaction {
@@ -143,7 +175,13 @@ impl ApplicationReaction {
         schema: SchemaDescriptor,
         capacity: NonZeroUsize,
     ) -> Result<(Self, mpsc::Receiver<InputEnvelope>)> {
-        let descriptor = Self::descriptor_for(id, schema)?;
+        Self::channel_with(Self::descriptor_for(id, schema)?, capacity)
+    }
+
+    fn channel_with(
+        descriptor: ComponentDescriptor,
+        capacity: NonZeroUsize,
+    ) -> Result<(Self, mpsc::Receiver<InputEnvelope>)> {
         if capacity.get() > tokio::sync::Semaphore::MAX_PERMITS {
             return Err(ApplicationReactionError::Capacity {
                 capacity: capacity.get(),
@@ -158,6 +196,7 @@ impl ApplicationReaction {
                 delivery: Delivery::Channel(sender),
                 state: State::Stopped,
                 properties: None,
+                starting: StartingState::default(),
             },
             receiver,
         ))
@@ -172,17 +211,24 @@ impl ApplicationReaction {
     ///
     /// Callbacks must cooperate with the async runtime and must not spawn
     /// unowned work. Returning after queuing work does not confirm that work.
-    pub fn callback<F, Fut>(
-        id: ComponentId,
-        schema: SchemaDescriptor,
-        mut handler: F,
-    ) -> Result<Self>
+    pub fn callback<F, Fut>(id: ComponentId, schema: SchemaDescriptor, handler: F) -> Result<Self>
     where
         F: FnMut(InputEnvelope) -> Fut + Send + 'static,
         Fut: Future<Output = Result<()>> + Send + 'static,
     {
-        Ok(Self {
-            descriptor: Self::descriptor_for(id, schema)?,
+        Ok(Self::callback_with(
+            Self::descriptor_for(id, schema)?,
+            handler,
+        ))
+    }
+
+    fn callback_with<F, Fut>(descriptor: ComponentDescriptor, mut handler: F) -> Self
+    where
+        F: FnMut(InputEnvelope) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<()>> + Send + 'static,
+    {
+        Self {
+            descriptor,
             delivery: Delivery::Callback(Mutex::new(Callback {
                 handler: Box::new(move |input| Box::pin(handler(input))),
                 pending: None,
@@ -190,12 +236,15 @@ impl ApplicationReaction {
             })),
             state: State::Stopped,
             properties: None,
-        })
+            starting: StartingState::default(),
+        }
     }
 
     /// Returns a channel reaction ([`Self::channel`]) for the application
-    /// component `context` describes, with its ID and the input schema its
-    /// connections give it.
+    /// component `context` describes: its descriptor, and so its ID and the
+    /// input schema its connections give it. When its input is a snapshot
+    /// input, the starting state arrives on the channel first, on the
+    /// bootstrap input port (see the module documentation).
     ///
     /// # Errors
     ///
@@ -205,15 +254,15 @@ impl ApplicationReaction {
         context: &super::ApplicationContext,
         capacity: NonZeroUsize,
     ) -> Result<(Self, mpsc::Receiver<InputEnvelope>)> {
-        Self::channel(
-            context.component_id.clone(),
-            Self::input_schema(context)?,
-            capacity,
-        )
+        let (reaction, receiver) =
+            Self::channel_with(Self::context_descriptor(context)?, capacity)?;
+        Ok((reaction.for_context(context), receiver))
     }
 
     /// Returns a callback reaction ([`Self::callback`]) for the application
-    /// component `context` describes.
+    /// component `context` describes. When its input is a snapshot input,
+    /// the callback receives the starting state first, on the bootstrap
+    /// input port (see the module documentation).
     ///
     /// # Errors
     ///
@@ -223,21 +272,33 @@ impl ApplicationReaction {
         F: FnMut(InputEnvelope) -> Fut + Send + 'static,
         Fut: Future<Output = Result<()>> + Send + 'static,
     {
-        Self::callback(
-            context.component_id.clone(),
-            Self::input_schema(context)?,
-            handler,
-        )
+        Ok(Self::callback_with(Self::context_descriptor(context)?, handler).for_context(context))
     }
 
-    fn input_schema(context: &super::ApplicationContext) -> Result<SchemaDescriptor> {
-        context
-            .descriptor()
+    fn context_descriptor(context: &super::ApplicationContext) -> Result<ComponentDescriptor> {
+        let descriptor = context.descriptor().clone();
+        anyhow::ensure!(
+            descriptor.ports().first().is_some_and(|port| {
+                port.id().as_str() == INPUT_PORT
+                    && port.direction() == PortDirection::Input
+                    && port.kind() == PortKind::Data
+            }),
+            "an application reaction has the input port `in`"
+        );
+        Ok(descriptor)
+    }
+
+    fn for_context(mut self, context: &super::ApplicationContext) -> Self {
+        self.starting.graph = Some(Arc::from(context.graph_id.as_str()));
+        self.starting.port = self
+            .descriptor
             .ports()
             .iter()
-            .find(|port| port.direction() == PortDirection::Input)
-            .map(|port| port.schema().clone())
-            .context("an application reaction has the input port `in`")
+            .find(|port| {
+                port.kind() == PortKind::Bootstrap && port.direction() == PortDirection::Input
+            })
+            .map(|port| port.id().clone());
+        self
     }
 
     /// Expose explicit application metadata, not a serializable receiver or callback.
@@ -324,6 +385,27 @@ impl Component for ApplicationReaction {
         &self.descriptor
     }
 
+    /// A reaction with a snapshot input takes its bindings, to name the
+    /// stream of a producer whose current contents are empty.
+    fn binds_inputs(&self) -> bool {
+        self.starting.port.is_some()
+    }
+
+    async fn bind_inputs(&mut self, bindings: &[InputBinding]) -> Result<()> {
+        self.starting.bindings = bindings.to_vec();
+        Ok(())
+    }
+
+    fn bind_control(&mut self, control: ComponentControl) {
+        self.starting.control = Some(control);
+    }
+
+    fn bind_bootstrap(&mut self, ports: BootstrapPorts) {
+        if self.starting.port.is_some() {
+            self.starting.ports = Some(ports);
+        }
+    }
+
     crate::passive_component_lifecycle!(initialize, pause, resume);
 
     async fn start(&mut self, _context: &StartContext) -> Result<()> {
@@ -343,6 +425,13 @@ impl Component for ApplicationReaction {
             ),
         }
         self.state = State::Running;
+        if let Err(error) = self.deliver_starting_state().await {
+            self.state = match self.state {
+                State::Running => State::Stopped,
+                state => state,
+            };
+            return Err(error);
+        }
         Ok(())
     }
 
@@ -382,6 +471,16 @@ impl EnvelopeReaction for ApplicationReaction {
         if input.envelope.changes().schema() != port.schema() {
             return Err(ApplicationReactionError::SchemaMismatch.into());
         }
+        if self.covered(&input)? {
+            return Ok(());
+        }
+        self.deliver(input).await
+    }
+}
+
+impl ApplicationReaction {
+    /// Hands `input` to the application.
+    async fn deliver(&mut self, input: InputEnvelope) -> Result<()> {
         match &mut self.delivery {
             Delivery::Channel(sender) => sender
                 .send(input)
@@ -417,5 +516,6 @@ impl EnvelopeReaction for ApplicationReaction {
     }
 }
 
+mod starting_state;
 #[cfg(test)]
 mod tests;

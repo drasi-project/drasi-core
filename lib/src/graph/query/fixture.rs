@@ -151,8 +151,6 @@ pub(crate) struct ContinuousQueryTransformer {
     source_progress: Option<Arc<QuerySourceProgress>>,
     execution: QueryExecutionSettings,
     middleware: Option<Arc<drasi_core::middleware::MiddlewareTypeRegistry>>,
-    registration: Option<crate::graph::query::catalog::QueryRegistration>,
-    catalog: Option<crate::graph::QueryResultsCatalog>,
     api_configuration: Option<crate::config::ResolvedQueryConfig>,
     api_view: std::sync::OnceLock<Arc<crate::graph::QueryApi>>,
     metrics: Option<Arc<crate::metrics::QueryOutputMetrics>>,
@@ -162,7 +160,6 @@ pub(crate) struct ContinuousQueryTransformer {
     output_persistence_view: Arc<RwLock<Option<bool>>>,
     publication_identity: Arc<RwLock<Option<uuid::Uuid>>>,
     recovery_scope: Arc<str>,
-    default_dispatch_capacity: usize,
     declaration: Option<Arc<crate::graph::query::configuration::QueryDeclaration>>,
     scheduling: Option<Arc<crate::graph::QuerySchedulingResource>>,
     draining_futures: bool,
@@ -258,7 +255,6 @@ impl ContinuousQueryTransformer {
             output_reader,
             descriptor: definition.descriptor(),
             recovery_scope: Arc::from(definition.graph_id.as_str()),
-            default_dispatch_capacity: 1_000,
             declaration: None,
             definition,
             projector,
@@ -277,8 +273,6 @@ impl ContinuousQueryTransformer {
             source_progress: None,
             execution,
             middleware,
-            registration: None,
-            catalog: None,
             api_configuration: None,
             api_view: std::sync::OnceLock::new(),
             metrics: Some(Arc::new(crate::metrics::QueryOutputMetrics::new())),
@@ -319,13 +313,8 @@ impl ContinuousQueryTransformer {
         self.results.reader()
     }
 
-    #[cfg(test)]
-    pub(in crate::graph) fn output_owner(&self) -> QueryOutputOwner {
-        self.results.clone()
-    }
-
-    /// Bind identity to an enclosing instance/storage scope before registration
-    /// or activation. Factories supply their construction scope automatically;
+    /// Bind identity to an enclosing instance/storage scope before
+    /// activation. Factories supply their construction scope automatically;
     /// standalone queries otherwise use their definition's graph scope.
     pub(crate) fn with_recovery_scope(
         mut self,
@@ -335,15 +324,12 @@ impl ContinuousQueryTransformer {
         crate::graph::validate_identifier("query construction scope", &scope)?;
         {
             let state = self.results.state.read_checked("query output state")?;
-            if self.registration.is_some()
-                || state.recovery_ready
+            if state.recovery_ready
                 || state.sequence != 0
                 || !state.rows.is_empty()
                 || self.failure.load(Ordering::Acquire)
             {
-                anyhow::bail!(
-                    "query recovery scope must be selected before registration or activation"
-                );
+                anyhow::bail!("query recovery scope must be selected before activation");
             }
         }
         self.recovery_scope = scope;
@@ -361,38 +347,6 @@ impl ContinuousQueryTransformer {
         state.projector = self.projector.clone();
         state.identity = Some(identity);
         drop(state);
-        Ok(self)
-    }
-
-    pub(crate) fn with_result_catalog(
-        mut self,
-        catalog: &crate::graph::QueryResultsCatalog,
-    ) -> anyhow::Result<Self> {
-        self.api_view.take();
-        if catalog.graph_id() != self.definition.graph_id {
-            anyhow::bail!("query catalogue belongs to another graph");
-        }
-        let configuration = self.api_configuration()?;
-        let hash = self.definition.configuration_hash(&self.execution)?;
-        catalog.configure_delivery(&configuration, self.default_dispatch_capacity)?;
-        catalog.configure_metrics(
-            &configuration.id,
-            self.metrics.clone().expect("query metrics"),
-        )?;
-        self.delivery_sequence = catalog.transport_sequence(&self.definition.output_stream)?;
-        if let Some(metrics) = catalog.configured_metrics(&self.definition.id)? {
-            self.metrics = Some(metrics);
-        }
-        self.registration = Some(catalog.register(
-            self.definition.id.clone(),
-            self.output_reader.clone(),
-            self.source_progress.clone(),
-            hash,
-            self.publication_identity.clone(),
-            self.checkpoint_view.clone(),
-            self.output_persistence_view.clone(),
-        )?);
-        self.catalog = Some(catalog.clone());
         Ok(self)
     }
 
@@ -979,33 +933,9 @@ impl ContinuousQueryTransformer {
             metrics.record_live_results_count(state.rows.len());
         }
         let (outbox, live) = (state.outbox.len(), state.rows.len());
-        let head = if state.ready {
-            state
-                .identity
-                .as_ref()
-                .map(|identity| crate::observability::QueryHead {
-                    sequence: state.sequence,
-                    epoch: crate::observability::QueryEpoch {
-                        generation: state.generation,
-                        config_hash: identity.configuration_hash(),
-                        incarnation: identity.incarnation(),
-                    },
-                })
-        } else {
-            None
-        };
         drop(state);
         crate::observability::ComponentObservations::current_or_disabled()
             .query_state(outbox, live);
-        if let Some(entry) = self
-            .catalog
-            .as_ref()
-            .map(|catalog| catalog.get(&self.definition.id))
-            .transpose()?
-            .flatten()
-        {
-            entry.telemetry.publish(head);
-        }
         Ok(())
     }
 
@@ -1386,12 +1316,10 @@ impl Component for ContinuousQueryTransformer {
                 .get_or_init(|| {
                     Arc::new(crate::graph::QueryApi {
                         config,
-                        catalog: self.catalog.clone(),
                         metrics: self.metrics.clone().expect("query metrics"),
                         graph_progress: Default::default(),
-                        _registration: None,
                         output: Arc::new(crate::graph::query::api::QueryApiOutput::Local(
-                            crate::graph::query::catalog::LocalQueryOutput {
+                            crate::graph::query::api::LocalQueryOutput {
                                 config_hash: self
                                     .definition
                                     .configuration_hash(&self.execution)
@@ -1921,7 +1849,6 @@ impl crate::graph::QueryConstructor for EvaluatorConstructor {
         .with_recovery_scope(construction.instance_id)
         .map_err(ComponentCreationError::terminal)?;
         query.reset_configuration = construction.reset_configuration;
-        query.default_dispatch_capacity = construction.default_dispatch_capacity;
         query.declaration = construction.declaration;
         query.scheduling = construction.scheduling;
         if let Some(bootstrap) = construction.bootstrap {
@@ -1935,11 +1862,6 @@ impl crate::graph::QueryConstructor for EvaluatorConstructor {
         if let Some(config) = construction.configuration {
             query = query
                 .with_query_configuration(config)
-                .map_err(ComponentCreationError::terminal)?;
-        }
-        if let Some(catalog) = construction.catalog {
-            query = query
-                .with_result_catalog(&catalog)
                 .map_err(ComponentCreationError::terminal)?;
         }
         Ok(ConstructedComponent::transformer(Box::new(

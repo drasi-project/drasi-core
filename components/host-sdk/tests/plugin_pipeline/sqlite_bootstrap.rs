@@ -378,13 +378,17 @@ async fn hosted_file_snapshot() -> Result<()> {
         let mut actual = bootstrap_edges;
         actual.sort();
         assert_eq!(actual, expected);
-        let mut subscriptions = Vec::new();
+        let mut queries = Vec::new();
         for query in ["query", "observer"] {
             let query =
                 drasi_core_types::ComponentName::try_new(query).expect("fixture component name");
             tokio::time::timeout(TIMEOUT, core.component_by_name(&query)?.wait_started()).await??;
-            let subscription = core.subscribe_query_results_by_name(&query).await?;
-            let mut initial = subscription.snapshot.to_vec();
+            let mut initial = drasi_lib::test_support::results::query_rows_by_name(
+                &core,
+                query.as_str(),
+                TIMEOUT,
+            )
+            .await?;
             initial.sort_by_key(Value::to_string);
             assert_eq!(
                 initial,
@@ -393,7 +397,7 @@ async fn hosted_file_snapshot() -> Result<()> {
                     json!({"id":2,"value":"other"})
                 ]
             );
-            subscriptions.push((query, subscription));
+            queries.push(query);
         }
         for (statements, value, remove_primary) in [
             (
@@ -418,22 +422,23 @@ async fn hosted_file_snapshot() -> Result<()> {
                 .await?;
                 let removed = drasi_core_types::ComponentName::try_new("query")
                     .expect("fixture component name");
-                subscriptions.retain(|(query, _)| query != &removed);
+                queries.retain(|query| query != &removed);
             }
             execute(port, statements).await?;
-            for (query, subscription) in &mut subscriptions {
+            for query in &queries {
                 tokio::time::timeout(TIMEOUT, async {
                     loop {
-                        if core.get_query_results_by_name(query).await?
+                        if drasi_lib::test_support::results::query_rows_by_name(
+                            &core,
+                            query.as_str(),
+                            std::time::Duration::from_secs(10),
+                        )
+                        .await?
                             == vec![json!({"id":1,"value":value})]
                         {
                             return Ok::<_, anyhow::Error>(());
                         }
-                        subscription
-                            .stream
-                            .next()
-                            .await
-                            .context("query stream closed")??;
+                        tokio::time::sleep(Duration::from_millis(10)).await;
                     }
                 })
                 .await??;

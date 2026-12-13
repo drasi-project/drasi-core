@@ -15,6 +15,8 @@ drasi-host-sdk.workspace = true
 drasi-plugin-sdk.workspace = true
 drasi-contracts.workspace = true
 drasi-transformer-query = { path = "../components/transformers/query" }
+# Tests read query results through the results view reaction.
+drasi-test-components.workspace = true
 drasi-core.workspace = true
 drasi-core-types.workspace = true
 drasi-source-sqlite.workspace = true

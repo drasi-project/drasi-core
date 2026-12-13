@@ -1791,12 +1791,10 @@ Choose the boundary before choosing a recovery mechanism:
 
 | Need | Interface/path | Boundary and limits |
 |---|---|---|
-| One current query answer | `QueryApi` / `QueryResultsCatalog` snapshot | Current scoped rows at an output sequence/generation; no new evaluation |
-| Future notifications only | Connected output/outlet subscription | New events; connecting alone supplies no prior state |
-| Current query answer plus live changes | `subscribe_query_results_by_id` (or `_by_name`) | Opens live before snapshot, filters overlap, uses retained history for recoverable lag; connection-local |
+| Future notifications only | A reaction connected to the output | New events; connecting alone supplies no prior state |
+| Current query answer plus live changes | A reaction with a snapshot input | At every start, the inputs' current contents, then only the changes they do not cover |
 | Generic producer snapshot plus available history | `OutputHandle::catch_up` | Snapshot then replay suffix; detects gaps but does not follow later events |
 | Disposable current-plus-live generic view | `snapshot_and_follow` through a registered provider | Coherent snapshot/cursor plus bounded volatile tail; expiry/overflow are errors |
-| Durable query-result consumer | `QueryReplayTransformer` / `CheckpointedSink` with `ConsumerProgressStore` | Persists query identity/generation/position and explicit recovery decisions |
 | Operation-level business handling | `DeliveryRunner` and an actual completion-capable handler | Tracks unfinished operations; local ledger alone does not make external effects atomic |
 
 These services are not interchangeable. A browser view does not need durable
@@ -1807,9 +1805,8 @@ assumption that attaching a live pipe replays current state.
 
 ### 13.3 Reading ordinary results
 
-`QueryApi` and `QueryResultsCatalog` are read access to that same query state;
-they do not evaluate the query again. `QueryResultsOutlet` forwards query-output
-envelopes into catalog subscriptions.
+Query results leave DrasiLib only through a reaction. A reaction's starting
+state is read from the same query state; it does not evaluate the query again.
 
 At the ordinary boundary, typed result nodes become `ResultDiff` and
 `QueryResult`. The row signature accompanies the projected JSON data.
@@ -1825,9 +1822,9 @@ decode the nodes with `GraphChangeCodec::decode_element` or
 ### 13.4 The snapshot cut and live overlap
 
 Reading a snapshot and subscribing later can lose changes that occur between
-those actions. `subscribe_query_results_by_id` instead establishes the live reader
-before taking the snapshot, then filters out output already represented by that
-snapshot's sequence.
+those actions. A reaction's snapshot input instead establishes its live input
+before reading the starting state, then skips output already represented by
+that state's sequence.
 
 A snapshot through logical output 42 already represents changes through 42.
 If the live reader queued outputs 41, 42 and 43 while it was captured, install
@@ -1854,11 +1851,6 @@ Recovery-aware query-output paths distinguish:
 - **Ordinary change envelope:** differences to apply after the current boundary.
 - **Progress-only recovery envelope:** an explicit authorized skip decision,
   without claiming to replace rows or execute missing operations.
-
-`QueryReplayTransformer` and `CheckpointedSink` combine a source result view
-with a `ConsumerProgressStore`. `ConsumerCheckpoint` retains sequence,
-generation and actual query recovery identity. A normal checkpoint advance and
-an explicit snapshot/skip recovery decision are different store operations.
 
 A consumer must not identify a snapshot simply by seeing many additions, or a
 skip by seeing an empty batch. The markers and recovery decision establish the

@@ -8,7 +8,7 @@ use drasi_core::{
     graph::IndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_lib::{graph::*, management::*, DrasiLib};
+use drasi_lib::{graph::*, management::*, test_support::results, DrasiLib};
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -52,10 +52,8 @@ fn effect_sequences(root: &Path, instance: &str) -> Result<Vec<u64>> {
 
 struct Resources {
     root: PathBuf,
-    consumers: Arc<dyn IndexProvider>,
     indexes: BTreeMap<String, Arc<dyn IndexProvider>>,
     configuration: Arc<RedbConfigurationStore>,
-    catalogs: Mutex<BTreeMap<String, QueryResultsCatalog>>,
     channels: Mutex<BTreeMap<String, Weak<QosChannel>>>,
 }
 
@@ -71,18 +69,11 @@ impl Resources {
             .collect();
         Ok(Arc::new(Self {
             root: root.to_owned(),
-            consumers: Arc::new(
-                drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
-                    root.join("consumers"),
-                    drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
-                ),
-            ),
             indexes,
             configuration: Arc::new(RedbConfigurationStore::new(
                 root.join("config.redb"),
                 [37; 32],
             )?),
-            catalogs: Mutex::new(BTreeMap::new()),
             channels: Mutex::new(BTreeMap::new()),
         }))
     }
@@ -93,14 +84,6 @@ impl Resources {
             .get(&format!("{instance}/{resource}"))
             .and_then(Weak::upgrade)
             .context("QoS channel")
-    }
-    fn catalog(&self, instance: &str) -> Result<QueryResultsCatalog> {
-        self.catalogs
-            .lock()
-            .expect("query catalogs")
-            .get(instance)
-            .cloned()
-            .context("query catalog")
     }
     fn log(&self, instance: &str) -> PathBuf {
         self.root.join(format!("{instance}-input.log"))
@@ -336,26 +319,6 @@ impl ManagementResourceResolver for Resources {
                     QuerySourceProgress::new(graph_id, ComponentId::try_new(QUERY_ID)?)?,
                 ))),
             ),
-            "catalog" => {
-                let catalog = QueryResultsCatalog::new(graph_id)?;
-                self.catalogs
-                    .lock()
-                    .expect("query catalogs")
-                    .insert(instance.to_owned(), catalog.clone());
-                ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog))
-            }
-            "consumer" => ResourceHandle::new(
-                ResourceRole::Checkpoint,
-                Arc::new(DeliveryProgressResource(Arc::new(
-                    IndexDeliveryProgress::open(
-                        self.consumers.as_ref(),
-                        instance,
-                        &drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000000ee")
-                            .expect("fixture UUID"),
-                    )
-                    .await?,
-                ))),
-            ),
             kind @ ("output" | "incoming") => {
                 let channel = QosChannel::persistent(
                     if kind == "output" {
@@ -436,7 +399,7 @@ struct ReactionFactory(FactoryDescriptor);
 impl ReactionFactory {
     fn new() -> Result<Self> {
         Ok(Self(FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("test/checkpointed-reaction", "1")?,
+            implementation: ImplementationIdentity::try_new("test/recording-reaction", "1")?,
             role: ComponentRole::Reaction,
             configuration_version: 1,
             configuration: ConfigurationSchema {
@@ -451,12 +414,7 @@ impl ReactionFactory {
                 )]),
                 allow_additional: false,
             },
-            dependencies: BTreeMap::from([(
-                Arc::from("progress"),
-                ResourceRequirement::exactly_one::<DeliveryProgressResource>(
-                    ResourceRole::Checkpoint,
-                ),
-            )]),
+            dependencies: BTreeMap::new(),
         }))
     }
 }
@@ -478,25 +436,16 @@ impl ComponentFactory for ReactionFactory {
         &self,
         context: ConstructionContext,
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        let progress = context
-            .resources::<DeliveryProgressResource>("progress")
-            .map_err(ComponentCreationError::terminal)?
-            .pop()
-            .context("consumer progress")
-            .map_err(ComponentCreationError::terminal)?;
         let path = context.configuration()["path"]
             .as_str()
             .context("reaction path")
             .map_err(ComponentCreationError::terminal)?;
-        let reaction = CheckpointedReaction::new(
-            Box::new(RecordingReaction {
+        Ok(ConstructedComponent::reaction(Box::new(
+            RecordingReaction {
                 descriptor: context.specification.descriptor.clone(),
                 path: PathBuf::from(path),
-            }),
-            progress.0.clone(),
-        )
-        .map_err(ComponentCreationError::terminal)?;
-        Ok(ConstructedComponent::reaction(Box::new(reaction)))
+            },
+        )))
     }
 }
 
@@ -531,8 +480,6 @@ fn desired(root: &Path, instance: &str, durable_input: bool) -> Result<DesiredIn
         ("log", ResourceRole::StateStore, false),
         ("indexes", ResourceRole::IndexBackend, false),
         ("progress", ResourceRole::Checkpoint, false),
-        ("catalog", ResourceRole::QueryCatalog, false),
-        ("consumer", ResourceRole::Checkpoint, false),
         ("output", ResourceRole::StateStore, true),
     ] {
         topology.resources.push(ResourceSpecification {
@@ -593,7 +540,6 @@ fn desired(root: &Path, instance: &str, durable_input: bool) -> Result<DesiredIn
     query.dependencies = BTreeMap::from([
         (Arc::from("indexes"), vec![resource("indexes")]),
         (Arc::from("source_progress"), vec![resource("progress")]),
-        (Arc::from("catalog"), vec![resource("catalog")]),
     ]);
     let reaction = ComponentSpecification {
         descriptor: ComponentDescriptor::try_new(
@@ -613,7 +559,7 @@ fn desired(root: &Path, instance: &str, durable_input: bool) -> Result<DesiredIn
             Arc::from("path"),
             ConfigurationValue::Literal(json!(root.join(format!("{instance}.jsonl")))),
         )]),
-        dependencies: BTreeMap::from([(Arc::from("progress"), vec![resource("consumer")])]),
+        dependencies: BTreeMap::new(),
     };
     let source_id = source.descriptor.id().clone();
     let query_id = query.descriptor.id().clone();
@@ -698,28 +644,32 @@ async fn open_instance(
     Ok(core)
 }
 
-async fn wait_query(resources: &Resources, instance: &str, sequence: u64) -> Result<()> {
-    let catalog = resources.catalog(instance)?;
+async fn committed(core: &DrasiLib) -> Result<OutputSnapshot> {
+    results::query_snapshot(
+        &core.graph_control()?,
+        &ComponentId::try_new(QUERY_ID)?,
+        DEADLINE,
+    )
+    .await
+}
+
+async fn rows(core: &DrasiLib) -> Result<Vec<Value>> {
+    Ok(results::keyed_rows(&committed(core).await?)?
+        .into_values()
+        .collect())
+}
+
+async fn wait_query(core: &DrasiLib, instance: &str, sequence: u64) -> Result<()> {
     let mut last = None;
     tokio::time::timeout(DEADLINE, async {
         loop {
-            let snapshot = catalog
-                .snapshot(&ComponentId::try_new(QUERY_ID)?, DEADLINE)
-                .await?;
-            last = Some(snapshot.as_of_sequence);
-            anyhow::ensure!(
-                snapshot.as_of_sequence <= sequence,
-                "query recomputed committed input"
-            );
-            if snapshot.as_of_sequence == sequence {
-                assert_eq!(snapshot.rows.len(), 1);
-                let row = QueryChangeCodec::decode_row(
-                    snapshot.rows.values().next().context("aggregate row")?,
-                )?;
-                assert_eq!(
-                    QueryChangeCodec::row_values_to_json(&row.values),
-                    json!({"total":sequence as f64})
-                );
+            let snapshot = committed(core).await?;
+            let committed = snapshot.cursor().sequence();
+            last = Some(committed);
+            anyhow::ensure!(committed <= sequence, "query recomputed committed input");
+            if committed == sequence {
+                let rows: Vec<_> = results::keyed_rows(&snapshot)?.into_values().collect();
+                assert_eq!(rows, [json!({"total":sequence as f64})]);
                 return Ok::<_, anyhow::Error>(());
             }
             tokio::task::yield_now().await;
@@ -729,8 +679,13 @@ async fn wait_query(resources: &Resources, instance: &str, sequence: u64) -> Res
     .with_context(|| format!("{instance} query to commit {sequence}; last committed {last:?}"))?
 }
 
-async fn wait_delivery(resources: &Resources, instance: &str, sequence: u64) -> Result<()> {
-    wait_query(resources, instance, sequence).await?;
+async fn wait_delivery(
+    resources: &Resources,
+    core: &DrasiLib,
+    instance: &str,
+    sequence: u64,
+) -> Result<()> {
+    wait_query(core, instance, sequence).await?;
     let mut last = None;
     tokio::time::timeout(DEADLINE, async {
         loop {
@@ -822,24 +777,17 @@ async fn factory_lifecycle(durable_input: bool) -> Result<()> {
     }
     let configuration = core.desired_configuration()?;
     let right_configuration = right.desired_configuration()?;
-    for instance in ["left", "right"] {
+    for (instance, core) in [("left", &core), ("right", &right)] {
         resources.append(instance, 1).await?;
-        wait_delivery(&resources, instance, 1).await?;
+        wait_delivery(&resources, core, instance, 1).await?;
     }
     stage(&core, "source", false).await?;
     resources.append("left", 2).await?;
     resources.append("right", 2).await?;
-    wait_delivery(&resources, "right", 2).await?;
-    assert_eq!(
-        resources
-            .catalog("left")?
-            .snapshot(&ComponentId::try_new(QUERY_ID)?, DEADLINE)
-            .await?
-            .as_of_sequence,
-        1
-    );
+    wait_delivery(&resources, &right, "right", 2).await?;
+    assert_eq!(committed(&core).await?.cursor().sequence(), 1);
     stage(&core, "source", true).await?;
-    wait_delivery(&resources, "left", 2).await?;
+    wait_delivery(&resources, &core, "left", 2).await?;
     stage(&core, "query", false).await?;
     if durable_input {
         // The journal keeps what the source emits while the query is stopped.
@@ -863,11 +811,11 @@ async fn factory_lifecycle(durable_input: bool) -> Result<()> {
         stage(&core, "query", true).await?;
         resources.append("left", 3).await?;
     }
-    wait_delivery(&resources, "left", 3).await?;
+    wait_delivery(&resources, &core, "left", 3).await?;
     stage(&core, "reaction", false).await?;
     resources.append("left", 4).await?;
     resources.append("left", 5).await?;
-    wait_query(&resources, "left", 5).await?;
+    wait_query(&core, "left", 5).await?;
     assert_eq!(
         resources
             .channel("left", "output")?
@@ -877,7 +825,7 @@ async fn factory_lifecycle(durable_input: bool) -> Result<()> {
         3
     );
     resources.append("left", 6).await?;
-    wait_query(&resources, "left", 6).await?;
+    wait_query(&core, "left", 6).await?;
     // The stopped reaction keeps this journal full: interrupt, rather than request
     // a drain, to recover the producer's retained output in the next instance.
     core.graph_control()?.cancel();
@@ -900,16 +848,16 @@ async fn factory_lifecycle(durable_input: bool) -> Result<()> {
     );
     right.start().await?;
     let left = restored.graph_control()?;
-    wait_delivery(&resources, "left", 6)
+    wait_delivery(&resources, &restored, "left", 6)
         .await
         .with_context(|| format!("restore pending left output: {:?}", left.observed()))?;
-    wait_delivery(&resources, "right", 2).await?;
+    wait_delivery(&resources, &right, "right", 2).await?;
     resources.append("left", 7).await?;
     resources.append("right", 3).await?;
-    wait_delivery(&resources, "left", 7)
+    wait_delivery(&resources, &restored, "left", 7)
         .await
         .with_context(|| format!("resume fresh left input: {:?}", left.observed()))?;
-    wait_delivery(&resources, "right", 3).await?;
+    wait_delivery(&resources, &right, "right", 3).await?;
     restored.shutdown().await?;
     right.shutdown().await?;
     for (instance, count) in [("left", 7), ("right", 3)] {
@@ -931,7 +879,7 @@ async fn factory_restart_replays_input_accepted_while_the_query_was_stopped() ->
     assert!(core.reconcile_desired_state().await?.converged());
     core.start().await?;
     resources.append("left", 1).await?;
-    wait_delivery(&resources, "left", 1).await?;
+    wait_delivery(&resources, &core, "left", 1).await?;
     stage(&core, "query", false).await?;
     resources.append("left", 2).await?;
     tokio::time::timeout(DEADLINE, async {
@@ -950,11 +898,11 @@ async fn factory_restart_replays_input_accepted_while_the_query_was_stopped() ->
     let (core, resources) = open(directory.path(), true).await?;
     core.start().await?;
     let left = core.graph_control()?;
-    wait_delivery(&resources, "left", 2)
+    wait_delivery(&resources, &core, "left", 2)
         .await
         .with_context(|| format!("accepted input recovery: {:?}", left.observed()))?;
     resources.append("left", 3).await?;
-    wait_delivery(&resources, "left", 3)
+    wait_delivery(&resources, &core, "left", 3)
         .await
         .with_context(|| format!("fresh input after recovery: {:?}", left.observed()))?;
     core.shutdown().await?;
@@ -986,39 +934,22 @@ async fn factory_query_apis_restore_committed_results_without_a_second_evaluator
     );
     core.start().await?;
     resources.append("left", 1).await?;
-    wait_delivery(&resources, "left", 1).await?;
-    assert_eq!(
-        core.get_query_results_by_name(
-            &drasi_core::ComponentName::try_new("query").expect("fixture component name")
-        )
-        .await?,
-        vec![json!({"total":1.0})]
-    );
+    wait_delivery(&resources, &core, "left", 1).await?;
+    assert_eq!(rows(&core).await?, vec![json!({"total":1.0})]);
     let query = drasi_core::ComponentName::try_new("query").expect("fixture component name");
     let first = core.get_query_output_metrics_by_name(&query).await?;
     assert_eq!(first.outbox_latest_seq, 1);
-    let first_rows = core.get_query_results_by_name(&query).await?;
-    assert!(
-        core.subscribe_query_results_by_name(&query).await.is_err(),
-        "a result catalogue alone is not a subscription outlet"
-    );
+    let first_rows = rows(&core).await?;
     core.shutdown().await?;
-    assert!(core.get_query_results_by_name(&query).await.is_err());
     drop((core, resources));
     let (core, resources) = open(directory.path(), true).await?;
     core.start().await?;
     let restored = core.get_query_output_metrics_by_name(&query).await?;
     assert_eq!(restored.outbox_latest_seq, first.outbox_latest_seq);
-    assert_eq!(core.get_query_results_by_name(&query).await?, first_rows);
+    assert_eq!(rows(&core).await?, first_rows);
     resources.append("left", 2).await?;
-    wait_delivery(&resources, "left", 2).await?;
-    assert_eq!(
-        core.get_query_results_by_name(
-            &drasi_core::ComponentName::try_new("query").expect("fixture component name")
-        )
-        .await?,
-        vec![json!({"total":2.0})]
-    );
+    wait_delivery(&resources, &core, "left", 2).await?;
+    assert_eq!(rows(&core).await?, vec![json!({"total":2.0})]);
     assert_eq!(
         core.get_query_output_metrics_by_name(&query)
             .await?
@@ -1040,12 +971,12 @@ async fn source_restart_with_pipe_ahead_preserves_transport_identity_on_later_re
     assert!(core.reconcile_desired_state().await?.converged());
     core.start().await?;
     resources.append("left", 1).await?;
-    wait_delivery(&resources, "left", 1).await?;
+    wait_delivery(&resources, &core, "left", 1).await?;
     stage(&core, "reaction", false).await?;
     for sequence in 2..=4 {
         resources.append("left", sequence).await?;
     }
-    wait_query(&resources, "left", 4).await?;
+    wait_query(&core, "left", 4).await?;
     resources.append("left", 5).await?;
     tokio::time::timeout(DEADLINE, async {
         while resources
@@ -1063,7 +994,7 @@ async fn source_restart_with_pipe_ahead_preserves_transport_identity_on_later_re
     stage(&core, "source", false).await?;
     stage(&core, "source", true).await?;
     stage(&core, "reaction", true).await?;
-    wait_delivery(&resources, "left", 5).await?;
+    wait_delivery(&resources, &core, "left", 5).await?;
     // The restarted source resumes after the position already transported
     // into the pipe, so the pipe holds no duplicate of the unprocessed item.
     tokio::time::timeout(DEADLINE, async {
@@ -1083,7 +1014,7 @@ async fn source_restart_with_pipe_ahead_preserves_transport_identity_on_later_re
     core.start().await?;
     resources.append("left", 6).await?;
     let instance = core.graph_control()?;
-    wait_delivery(&resources, "left", 6)
+    wait_delivery(&resources, &core, "left", 6)
         .await
         .with_context(|| format!("transport identity after replay: {:?}", instance.observed()))?;
     core.shutdown().await?;
@@ -1106,9 +1037,9 @@ async fn factory_lifecycle_crash_worker() -> Result<()> {
         assert!(core.reconcile_desired_state().await?.converged());
         core.start().await?;
     }
-    for instance in ["left", "right"] {
+    for (instance, core) in [("left", &core), ("right", &right)] {
         resources.append(instance, 1).await?;
-        wait_delivery(&resources, instance, 1).await?;
+        wait_delivery(&resources, core, instance, 1).await?;
     }
     stage(&core, "query", false).await?;
     resources.append("left", 2).await?;
@@ -1172,12 +1103,12 @@ async fn process_restart_restores_bulk_factories_and_pending_input_without_resub
         assert!(core.reconcile_desired_state().await?.converged());
         core.start().await?;
     }
-    wait_delivery(&resources, "left", 2).await?;
-    wait_delivery(&resources, "right", 1).await?;
+    wait_delivery(&resources, &core, "left", 2).await?;
+    wait_delivery(&resources, &right, "right", 1).await?;
     resources.append("left", 3).await?;
     resources.append("right", 2).await?;
-    wait_delivery(&resources, "left", 3).await?;
-    wait_delivery(&resources, "right", 2).await?;
+    wait_delivery(&resources, &core, "left", 3).await?;
+    wait_delivery(&resources, &right, "right", 2).await?;
     core.shutdown().await?;
     right.shutdown().await?;
     for (instance, expected) in [("left", vec![1, 2, 3]), ("right", vec![1, 2])] {

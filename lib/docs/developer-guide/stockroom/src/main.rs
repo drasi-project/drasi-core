@@ -687,7 +687,7 @@ async fn add_low_stock_count(
     tokio::time::timeout(Duration::from_secs(10), query.wait_started())
         .await
         .context("wait for query 'low-stock-count' readiness")??;
-    Ok(core.get_query_results_by_name(&name).await?)
+    QueryReader::new(query.id().clone()).rows(core).await
 }
 // ANCHOR_END: late-query
 
@@ -790,13 +790,12 @@ fn query_factory() -> anyhow::Result<Arc<dyn ComponentFactory>> {
 }
 // ANCHOR_END: query-plugin
 
-/// A query declared from the query plugin, with the resources it uses: an
-/// index provider for its state and a result catalogue for its rows.
+/// A query declared from the query plugin, with the index provider it keeps
+/// its state in.
 pub(crate) struct PluginQuery {
     specification: ComponentSpecification,
     factory: Arc<dyn ComponentFactory>,
     indexes: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
-    catalog: QueryResultsCatalog,
 }
 
 impl PluginQuery {
@@ -822,15 +821,10 @@ impl PluginQuery {
             "indexes".into(),
             vec![ResourceId::try_new(format!("{id}-indexes"))?],
         );
-        specification.dependencies.insert(
-            "catalog".into(),
-            vec![ResourceId::try_new(format!("{id}-results"))?],
-        );
         Ok(Self {
             specification,
             factory,
             indexes,
-            catalog: QueryResultsCatalog::new(GRAPH)?,
         })
     }
 
@@ -848,10 +842,7 @@ impl PluginQuery {
     }
 
     pub(crate) fn results(&self) -> QueryReader {
-        QueryReader {
-            catalog: self.catalog.clone(),
-            id: self.id().clone(),
-        }
+        QueryReader::new(self.id().clone())
     }
 
     /// Declare the query and its resources in `batch`.
@@ -861,16 +852,10 @@ impl PluginQuery {
         name: &str,
     ) -> anyhow::Result<ComponentBatchBuilder> {
         let id = self.id().clone();
-        let resources = [
-            (
-                format!("{id}-indexes"),
-                QueryIndexProviderResource::handle(ResourceRole::IndexBackend, self.indexes),
-            ),
-            (
-                format!("{id}-results"),
-                ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(self.catalog)),
-            ),
-        ];
+        let resources = [(
+            format!("{id}-indexes"),
+            QueryIndexProviderResource::handle(ResourceRole::IndexBackend, self.indexes),
+        )];
         let mut batch = batch;
         for (resource, handle) in resources {
             let resource = ResourceId::try_new(resource)?;
@@ -891,30 +876,104 @@ impl PluginQuery {
     }
 }
 
-/// A query's committed rows, read from its result catalogue.
+/// A query's committed output: its current rows and retained changes, read
+/// as DrasiLib reads them for a reaction's starting state. The application
+/// itself receives the query's changes through its reactions.
 #[derive(Clone)]
 pub(crate) struct QueryReader {
-    catalog: QueryResultsCatalog,
     id: ComponentId,
 }
 
 impl QueryReader {
-    /// Wait until the query has recovered or initialized and published its rows.
-    pub(crate) async fn wait_ready(&self) -> anyhow::Result<()> {
-        self.snapshot().await.map(|_| ())
+    pub(crate) fn new(id: ComponentId) -> Self {
+        Self { id }
     }
 
-    pub(crate) async fn snapshot(&self) -> anyhow::Result<QueryResultSnapshot> {
-        self.catalog
-            .snapshot(&self.id, Duration::from_secs(10))
-            .await
+    fn output(&self, core: &DrasiLib) -> anyhow::Result<OutputHandle> {
+        Ok(core.output_catalogue()?.resolve(&OutputEndpoint::new(
+            self.id.clone(),
+            PortId::try_new("out")?,
+        ))?)
+    }
+
+    /// Wait until the query has recovered or initialized and published its rows.
+    pub(crate) async fn wait_ready(&self, core: &DrasiLib) -> anyhow::Result<()> {
+        self.snapshot(core).await.map(|_| ())
+    }
+
+    pub(crate) async fn snapshot(&self, core: &DrasiLib) -> anyhow::Result<OutputSnapshot> {
+        let output = self.output(core)?;
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                match output.snapshot().await {
+                    Err(OutputReadError::NotReady(_)) => {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                    result => return Ok(result?),
+                }
+            }
+        })
+        .await
+        .context("the query's output did not become ready")?
+    }
+
+    /// The query's current rows, each its values as JSON.
+    pub(crate) async fn rows(&self, core: &DrasiLib) -> anyhow::Result<Vec<serde_json::Value>> {
+        self.snapshot(core)
+            .await?
+            .records()
+            .values()
+            .map(|record| {
+                Ok(QueryChangeCodec::row_values_to_json(
+                    &QueryChangeCodec::decode_row(record)?.values,
+                ))
+            })
+            .collect()
     }
 
     #[cfg(all(test, feature = "persistence"))]
-    pub(crate) async fn replay(&self, after: u64) -> anyhow::Result<Vec<ChangeEnvelope>> {
-        self.catalog
-            .replay(&self.id, after, Duration::from_secs(10))
-            .await
+    pub(crate) async fn replay(
+        &self,
+        core: &DrasiLib,
+        after: u64,
+    ) -> anyhow::Result<Vec<ChangeEnvelope>> {
+        self.snapshot(core).await?;
+        let output = self.output(core)?;
+        let head = output.committed_head().await?;
+        Ok(output
+            .replay_after(&head.at_sequence(after))
+            .await?
+            .into_envelopes())
+    }
+}
+
+/// Publishes every query output it receives to the program's live stream.
+struct LiveResults {
+    descriptor: ComponentDescriptor,
+    events: broadcast::Sender<ChangeEnvelope>,
+}
+
+#[async_trait]
+impl Component for LiveResults {
+    fn description(&self) -> ComponentDescription {
+        ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+
+#[async_trait]
+impl EnvelopeSink for LiveResults {
+    fn completion(&self) -> SinkCompletion {
+        SinkCompletion::Handled
+    }
+
+    async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
+        // Nobody listening is not a failure: the stream is a live view.
+        let _ = self.events.send(input.envelope);
+        Ok(())
     }
 }
 
@@ -1004,8 +1063,7 @@ async fn build_application(
         let results = query.results();
         (query, results)
     };
-    let catalog = (scenario == Scenario::Stream).then(|| query.catalog.clone());
-    let events = catalog.as_ref().map(QueryResultsCatalog::subscribe);
+    let live = (scenario == Scenario::Stream).then(|| broadcast::channel(64));
     let query_component_id = query.id().clone();
     let alerts_component_id = alerts.descriptor().id().clone();
     let mut batch = query
@@ -1091,13 +1149,26 @@ async fn build_application(
         producers.push(("catalog", catalog_id.clone()));
         edges.push((catalog_id, query_component_id.clone()));
     }
-    if let Some(catalog) = catalog {
+    let events = if let Some((events, receiver)) = live {
         batch = batch.sink(
             ComponentName::try_new("live-results")?,
-            Box::new(QueryResultsOutlet::new(component_id(761), catalog)),
+            Box::new(LiveResults {
+                descriptor: descriptor(
+                    component_id(761),
+                    &[(
+                        "in",
+                        PortDirection::Input,
+                        QueryChangeCodec::schema().descriptor().clone(),
+                    )],
+                )?,
+                events,
+            }),
         );
         edges.push((query_component_id, component_id(761)));
-    }
+        Some(receiver)
+    } else {
+        None
+    };
     for (name, producer) in producers {
         batch = batch.bind_stream(
             endpoint(producer, "out")?,
@@ -1136,7 +1207,7 @@ async fn build_application(
             cli::wait_started(&core, component, Duration::from_secs(5)).await?;
         }
         results
-            .wait_ready()
+            .wait_ready(&core)
             .await
             .with_context(|| format!("wait for query '{query_name}' readiness"))?;
         health.check()?;
@@ -1951,7 +2022,7 @@ mod tests {
             for component in ["inventory", "low-stock", "alerts"] {
                 cli::wait_started(&core, component, Duration::from_secs(5)).await?;
             }
-            results.wait_ready().await?;
+            results.wait_ready(&core).await?;
             save(&path, &inventory(3)).await?;
             expect_view(
                 &mut reader,
@@ -2017,11 +2088,6 @@ mod tests {
                     vec![]
                 };
                 expect_view(&mut view, expected.clone()).await?;
-                ensure!(
-                    core.get_query_results_by_name(&ComponentName::try_new(scenario.query().0)?)
-                        .await?
-                        == expected
-                );
             }
             save(&path, &serde_json::json!([])).await?;
             let expected = if matches!(scenario, Scenario::Totals) {
@@ -2030,11 +2096,6 @@ mod tests {
                 vec![]
             };
             expect_view(&mut view, expected.clone()).await?;
-            ensure!(
-                core.get_query_results_by_name(&ComponentName::try_new(scenario.query().0)?)
-                    .await?
-                    == expected
-            );
             Ok(())
         }
         .await;
@@ -2265,12 +2326,12 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn outlet_stream_preserves_before_and_after() -> anyhow::Result<()> {
+    async fn live_stream_preserves_before_and_after() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("inventory.json");
         save(&path, &inventory(8)).await?;
         let (core, mut view, events, _) = build_application(&path, Scenario::Stream, None).await?;
-        let mut events = events.context("stream mode did not create an outlet")?;
+        let mut events = events.context("stream mode did not create its live results")?;
         let work = async {
             save(&path, &inventory(3)).await?;
             let added = tokio::time::timeout(Duration::from_secs(5), events.recv()).await??;

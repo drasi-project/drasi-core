@@ -131,17 +131,9 @@ async fn main() -> anyhow::Result<()> {
             .await?
             .ok_or_else(|| anyhow::anyhow!("output closed"))?;
         println!(
-            "ComputationGraph emitted {} result changes",
-            result.envelope.changes().operations().len()
-        );
-        println!(
-            "Current rows: {:?}",
-            drasi
-                .get_query_results_by_name(
-                    &drasi_core_types::ComponentName::try_new("orders-query")
-                        .expect("fixture component name")
-                )
-                .await?
+            "ComputationGraph emitted {} result changes: {:?}",
+            result.envelope.changes().operations().len(),
+            QueryChangeCodec::to_query_result(&result.envelope)?.results
         );
         println!(
             "Query metrics: {:?}",

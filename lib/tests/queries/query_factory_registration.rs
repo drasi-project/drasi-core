@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use drasi_lib::test_support::BuildWithQueries as _;
 use drasi_lib::{config::ComponentId, DrasiLib, Query};
 
 fn query() -> drasi_lib::config::QueryConfig {
@@ -14,7 +15,7 @@ fn query() -> drasi_lib::config::QueryConfig {
 
 #[tokio::test]
 async fn builder_queries_require_explicit_factory_registration() {
-    let result = DrasiLib::builder().with_query(query()).build().await;
+    let result = DrasiLib::builder().build_with_queries([query()]).await;
     let error = result
         .err()
         .expect("query builder must not select a built-in implementation");

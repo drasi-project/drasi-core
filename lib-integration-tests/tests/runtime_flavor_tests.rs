@@ -16,7 +16,7 @@ use drasi_lib::application::{ApplicationSource, ApplicationSourceHandle, Propert
 use drasi_lib::channels::ResultDiff;
 use drasi_lib::graph::{ComponentBatch, ComponentLifecycle, StreamId};
 use drasi_lib::{ComponentStatus, Query};
-use futures::StreamExt;
+use lib_integration_tests::BuildWithQueries as _;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -111,8 +111,7 @@ async fn run_source_query_diff_cycle(instance_id: &str) {
         lib_integration_tests::query_builder()
             .with_id(instance_id)
             .with_components(app_source)
-            .with_query(query)
-            .build()
+            .build_with_queries([query])
             .await
             .expect("build DrasiLib"),
     );
@@ -144,11 +143,9 @@ async fn run_source_query_diff_cycle(instance_id: &str) {
     .await
     .expect("component reaches Running");
 
-    let mut subscription = drasi
-        .subscribe_query_results_by_id(&query_id)
+    let mut subscription = lib_integration_tests::subscribe(&drasi, "flavor-query")
         .await
-        .expect("subscribe to query results")
-        .stream;
+        .expect("subscribe to query results");
 
     app_handle
         .send_node_insert(
@@ -213,13 +210,12 @@ async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
         let drasi = lib_integration_tests::query_builder()
             .with_id(format!("query-stop-{flavor}-{operation}"))
             .with_components(source)
-            .with_query(query(
-                drasi_core::ComponentName::try_new("query").expect("fixture component name"),
-            ))
-            .with_query(query(
-                drasi_core::ComponentName::try_new("sibling").expect("fixture component name"),
-            ))
-            .build()
+            .build_with_queries([
+                query(drasi_core::ComponentName::try_new("query").expect("fixture component name")),
+                query(
+                    drasi_core::ComponentName::try_new("sibling").expect("fixture component name"),
+                ),
+            ])
             .await?;
         drasi.start().await?;
         let sibling = drasi.component_by_name(
@@ -298,12 +294,7 @@ async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
                     .await?,
                 ComponentStatus::Running
             );
-            let mut results = drasi
-                .subscribe_query_results_by_name(
-                    &drasi_core::ComponentName::try_new("sibling").expect("fixture component name"),
-                )
-                .await?
-                .stream;
+            let mut results = lib_integration_tests::subscribe(&drasi, "sibling").await?;
             source_handle
                 .send_node_insert(
                     "item",
@@ -313,9 +304,7 @@ async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
                         .build(),
                 )
                 .await?;
-            let result = timeout(Duration::from_secs(5), results.next())
-                .await?
-                .ok_or_else(|| anyhow::anyhow!("sibling result stream ended"))??;
+            let result = results.receive().await?;
             assert_eq!(result.query_id, sibling_id);
             assert!(matches!(&result.results[..], [ResultDiff::Add { data, .. }]
                 if data == &serde_json::json!({"name": "widget"})));

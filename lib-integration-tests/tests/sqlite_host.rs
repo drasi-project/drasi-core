@@ -9,7 +9,6 @@ use anyhow::{Context, Result};
 use drasi_host_sdk::plugins::PluginLibrary;
 use drasi_lib::{graph::*, Query};
 use drasi_plugin_sdk::{wire::Scope, BootstrapSession, ServedSource};
-use futures::StreamExt;
 use serde_json::{json, Value};
 use std::{net::TcpListener, sync::Arc, time::Duration};
 
@@ -165,7 +164,7 @@ async fn snapshot_then_live(
         }
         core.add_components(pipeline.build()?).await?;
         core.start().await?;
-        let mut subscriptions = Vec::new();
+        let mut queries = Vec::new();
         for query in ["primary", "observer"] {
             let query_name = ComponentName::try_new(query)?;
             let query_id = core.component_by_name(&query_name)?.id().clone();
@@ -174,32 +173,26 @@ async fn snapshot_then_live(
                 core.component_by_id(&query_id)?.wait_started(),
             )
             .await??;
-            let subscription = core.subscribe_query_results_by_name(&query_name).await?;
             assert_eq!(
-                subscription.snapshot.to_vec(),
+                lib_integration_tests::query_rows(&core, query).await?,
                 initial,
                 "{name}/{query} bootstrap"
             );
-            subscriptions.push((query_name, subscription));
+            queries.push(query);
         }
         for (sql, expected) in [(mutation, vec![updated]), ("DELETE FROM items", Vec::new())] {
             execute(port, sql).await?;
-            for (query_name, subscription) in &mut subscriptions {
+            for query in &queries {
                 tokio::time::timeout(Duration::from_secs(5), async {
                     loop {
-                        let actual = core.get_query_results_by_name(query_name).await?;
-                        if actual == expected {
+                        if lib_integration_tests::query_rows(&core, query).await? == expected {
                             return Ok::<_, anyhow::Error>(());
                         }
-                        subscription
-                            .stream
-                            .next()
-                            .await
-                            .context("query reader closed")??;
+                        tokio::time::sleep(Duration::from_millis(10)).await;
                     }
                 })
                 .await
-                .with_context(|| format!("{name}/{query_name} did not reach {expected:?}"))??;
+                .with_context(|| format!("{name}/{query} did not reach {expected:?}"))??;
             }
         }
         let source = core.component_by_name(

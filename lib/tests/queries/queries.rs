@@ -202,7 +202,6 @@ async fn result_nodes_chain_into_another_query(
     let mut building = definition(building_query);
     building.id = id("building");
     building.output_stream = stream("building/out");
-    let catalog = QueryResultsCatalog::new("query-graph").unwrap();
     let building_events = Arc::new(Mutex::new(Vec::new()));
     let mut input = timed_source(rooms);
     input.keep_alive = true;
@@ -220,7 +219,7 @@ async fn result_nodes_chain_into_another_query(
         builder,
         ComponentName::try_new("building").unwrap(),
         &building,
-        plugin_query::Bindings::default().catalog(catalog.clone()),
+        plugin_query::Bindings::default(),
     )
     .unwrap()
     .fixture_reaction(Box::new(reaction("reaction", building_events.clone())))
@@ -237,14 +236,14 @@ async fn result_nodes_chain_into_another_query(
         Box::new(BoundedPipeConfig { capacity: 1 }),
     );
     let observed = building_events.clone();
-    let rows = observe(builder, move |_| {
+    let rows = observe(builder, move |control| {
         Box::pin(async move {
             let expected = serde_json::json!({"total": expected});
             let mut rows = Vec::new();
             tokio::time::timeout(Duration::from_secs(15), async {
                 loop {
                     if !observed.lock().unwrap().is_empty() {
-                        rows = plugin_query::rows(&catalog, &id("building")).await.unwrap();
+                        rows = plugin_query::rows(&control, &id("building")).await.unwrap();
                         if rows == [expected.clone()] {
                             break;
                         }
@@ -353,7 +352,7 @@ fn reaction(name: &str, events: Arc<Mutex<Vec<ChangeEnvelope>>>) -> Reaction {
 
 /// What a running plugin query published and retained.
 struct Observed {
-    snapshot: QueryResultSnapshot,
+    snapshot: plugin_query::Results,
     replay: Vec<ChangeEnvelope>,
     output: Vec<ChangeEnvelope>,
 }
@@ -366,7 +365,6 @@ async fn run_query(
     changes: Vec<SourceChange>,
     expected: usize,
 ) -> Observed {
-    let catalog = QueryResultsCatalog::new("query-graph").unwrap();
     let events = Arc::new(Mutex::new(Vec::new()));
     let mut input = source(changes);
     input.keep_alive = true;
@@ -374,9 +372,7 @@ async fn run_query(
         Graph::builder("query-graph").fixture_source(Box::new(input)),
         ComponentName::try_new("query").unwrap(),
         &definition,
-        plugin_query::Bindings::default()
-            .provider(provider)
-            .catalog(catalog.clone()),
+        plugin_query::Bindings::default().provider(provider),
     )
     .expect("plugin query")
     .fixture_reaction(Box::new(reaction("reaction", events.clone())))
@@ -397,11 +393,11 @@ async fn run_query(
                 observed.lock().unwrap().len() >= expected
             })
             .await;
-            let timeout = Duration::from_secs(5);
             let results = (
-                catalog.snapshot(&query, timeout).await.expect("snapshot"),
-                catalog
-                    .replay(&query, 0, timeout)
+                plugin_query::snapshot(&control, &query)
+                    .await
+                    .expect("snapshot"),
+                plugin_query::replay(&control, &query, 0)
                     .await
                     .expect("retained output"),
             );
@@ -557,7 +553,6 @@ async fn source_fanout_to_real_queries_and_multiple_reactions() {
         removed,
     ]);
     input.keep_alive = true;
-    let catalog = QueryResultsCatalog::new("query-graph").unwrap();
     let mut builder =
         Graph::builder("query-graph").bind_stream(endpoint("source", "out"), stream("source/out"));
     let mut owners = Vec::new();
@@ -572,9 +567,7 @@ async fn source_fanout_to_real_queries_and_multiple_reactions() {
             builder,
             ComponentName::try_new(name).unwrap(),
             &definition,
-            plugin_query::Bindings::default()
-                .progress(progress)
-                .catalog(catalog.clone()),
+            plugin_query::Bindings::default().progress(progress),
         )
         .unwrap()
         .connect(
@@ -612,12 +605,7 @@ async fn source_fanout_to_real_queries_and_multiple_reactions() {
         .await;
         let mut snapshots = Vec::new();
         for name in ["left", "right"] {
-            snapshots.push(
-                catalog
-                    .snapshot(&id(name), Duration::from_secs(5))
-                    .await
-                    .unwrap(),
-            );
+            snapshots.push(plugin_query::snapshot(&control, &id(name)).await.unwrap());
         }
         eventually("committed subscriber checkpoints", || {
             owners.iter().all(|owner| {
@@ -842,7 +830,6 @@ async fn independent_bootstrap_positions_filter_replay(relay: bool, positions: b
             );
     }
     let upstream = if relay { "relay" } else { "source" };
-    let catalog = QueryResultsCatalog::new("query-graph").unwrap();
     let mut owners = Vec::new();
     let mut observations = Vec::new();
     for (name, initial, position, logical) in [
@@ -861,7 +848,6 @@ async fn independent_bootstrap_positions_filter_replay(relay: bool, positions: b
             &definition,
             plugin_query::Bindings::default()
                 .progress(owner.clone())
-                .catalog(catalog.clone())
                 .bootstrap(Arc::new(SeedAtPosition {
                     name: initial,
                     logical,
@@ -894,7 +880,7 @@ async fn independent_bootstrap_positions_filter_replay(relay: bool, positions: b
         .iter()
         .map(|(name, events)| (if *name == "ahead" { 1 } else { 2 }, events.clone()))
         .collect::<Vec<_>>();
-    let rows = observe(builder.fixture_source(Box::new(input)), move |_| {
+    let rows = observe(builder.fixture_source(Box::new(input)), move |control| {
         Box::pin(async move {
             eventually("both queries' checkpoints at the last input", || {
                 reactions
@@ -935,7 +921,7 @@ async fn independent_bootstrap_positions_filter_replay(relay: bool, positions: b
             }
             let mut rows = Vec::new();
             for name in ["ahead", "behind"] {
-                rows.push(plugin_query::rows(&catalog, &id(name)).await.unwrap());
+                rows.push(plugin_query::rows(&control, &id(name)).await.unwrap());
             }
             rows
         })

@@ -356,7 +356,6 @@ impl QueryProbe {
             .unwrap_or("middleware"));
         let reaction = id("reaction");
         let progress = Arc::new(QuerySourceProgress::new(GRAPH, id("query"))?);
-        let catalog = QueryResultsCatalog::new(GRAPH)?;
         let events = Arc::new(std::sync::Mutex::new(Vec::new()));
         let descriptor = |id: ComponentId, port: &str, direction, schema: Arc<Schema>| {
             ComponentDescriptor::try_new(
@@ -398,8 +397,7 @@ impl QueryProbe {
             },
             plugin_query::Bindings::default()
                 .provider(self.provider.clone())
-                .progress(progress.clone())
-                .catalog(catalog.clone()),
+                .progress(progress.clone()),
         )?
         .reaction(
             ComponentName::try_new("reaction")?,
@@ -453,11 +451,14 @@ impl QueryProbe {
                 })
                 .await
                 .expect("query neither handled its input nor failed");
-                let rows = catalog
-                    .snapshot(&id("query"), std::time::Duration::from_millis(500))
-                    .await
-                    .map(|snapshot| snapshot.rows.len())
-                    .ok();
+                let rows = plugin_query::snapshot_within(
+                    &control,
+                    &id("query"),
+                    std::time::Duration::from_millis(500),
+                )
+                .await
+                .map(|snapshot| snapshot.rows.len())
+                .ok();
                 (failure, rows)
             })
         })

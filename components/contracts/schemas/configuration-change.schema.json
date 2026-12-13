@@ -681,16 +681,6 @@
           },
           "then": true
         },
-        "results": {
-          "description": "The `results` settings.",
-          "else": {
-            "$ref": "#/definitions/ResultsEntry"
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
         "snapshots": {
           "description": "The `snapshots` settings, with the outputs named by component ID.",
           "else": {
@@ -2378,20 +2368,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "The catalog of query results.",
-          "properties": {
-            "kind": {
-              "const": "queryCatalog",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
           "description": "The middleware registry.",
           "properties": {
             "kind": {
@@ -2518,49 +2494,6 @@
           },
           "required": [
             "kind"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "The current results and kept output of a port with query reads.\nDrasiLib resolves this kind itself.",
-          "properties": {
-            "component": {
-              "description": "The component whose output is read.",
-              "type": "string"
-            },
-            "kind": {
-              "const": "queryRecovery",
-              "type": "string"
-            },
-            "port": {
-              "description": "The output port.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "component",
-            "port"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "The position a reaction has handled. Its store is the entry's single\nresource dependency, of role `IndexBackend`.",
-          "properties": {
-            "component": {
-              "description": "The reaction whose progress is kept.",
-              "type": "string"
-            },
-            "kind": {
-              "const": "deliveryProgress",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "component"
           ],
           "type": "object"
         },
@@ -2821,108 +2754,6 @@
         "ownership",
         "binding"
       ],
-      "type": "object"
-    },
-    "ResultsEntry": {
-      "description": "`false`, `true` (every default), or results settings.",
-      "else": {
-        "$ref": "#/definitions/ResultsSettings"
-      },
-      "if": {
-        "type": "boolean"
-      },
-      "then": {
-        "type": "boolean"
-      }
-    },
-    "ResultsMode": {
-      "description": "How subscribers to a component's results are served.",
-      "oneOf": [
-        {
-          "const": "channel",
-          "description": "A queue per subscriber.",
-          "type": "string"
-        },
-        {
-          "const": "broadcast",
-          "description": "One queue, many receivers.",
-          "type": "string"
-        }
-      ]
-    },
-    "ResultsSettings": {
-      "additionalProperties": false,
-      "description": "How a component's current results are served.",
-      "properties": {
-        "capacity": {
-          "description": "The size of a subscriber's queue. Default 1000.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "mode": {
-          "description": "How subscribers are served. Default `channel`.",
-          "else": {
-            "else": {
-              "$ref": "#/definitions/ResultsMode"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "ports": {
-          "description": "The served ports. Default the primary output port.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "timeoutMs": {
-          "description": "How long a read waits for the starting state. Default 300000.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        }
-      },
       "type": "object"
     },
     "Retention": {

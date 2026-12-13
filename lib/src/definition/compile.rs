@@ -77,8 +77,7 @@ pub(super) use normal::{input_entry, secret_reference};
 pub(crate) use values::CONFIGURATION_RESOURCE;
 
 /// The kinds DrasiLib generates itself; a definition never names one.
-pub(super) const INTERNAL_KINDS: [&str; 2] =
-    [g::LIB_QUERY_RESULTS_OUTLET, g::LIB_QUERY_SCHEDULED_SOURCE];
+pub(super) const INTERNAL_KINDS: [&str; 1] = [g::LIB_QUERY_SCHEDULED_SOURCE];
 
 /// The prefix that begins the name of every component host `owner` adds
 /// (4.7), and no authored name: `<owner>.`.
@@ -107,6 +106,9 @@ pub struct CompileContext<'a> {
     /// The names under which the program supplies application components
     /// (`kind: application`).
     pub application_components: &'a BTreeSet<String>,
+    /// The names of the application reactions whose constructor declares a
+    /// snapshot input ([`crate::application::ApplicationConstructor::snapshot_input`]).
+    pub application_snapshot_inputs: &'a BTreeSet<String>,
     /// The parameter values given for this run. They are not stored.
     pub parameters: &'a BTreeMap<String, Value>,
     /// The directory where this instance may create temporary content, when
@@ -142,6 +144,7 @@ impl<'a> CompileContext<'a> {
             instance_id,
             graph_id: g::instance::components::INSTANCE_GRAPH_ID,
             application_components: &NO_NAMES,
+            application_snapshot_inputs: &NO_NAMES,
             parameters: &NO_VALUES,
             temporary_directory: None,
             external_ids: None,
@@ -205,6 +208,13 @@ impl<'a> CompileContext<'a> {
     /// The names of the application components the program supplies.
     pub fn with_application_components(mut self, names: &'a BTreeSet<String>) -> Self {
         self.application_components = names;
+        self
+    }
+
+    /// The names of the application reactions whose input is a snapshot
+    /// input (3.6).
+    pub fn with_application_snapshot_inputs(mut self, names: &'a BTreeSet<String>) -> Self {
+        self.application_snapshot_inputs = names;
         self
     }
 }
@@ -1101,16 +1111,6 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 self.issue(&location.key("description"), message);
             }
         }
-        if entry
-            .results
-            .as_ref()
-            .is_some_and(|results| *results != super::ResultsEntry::Enabled(false))
-        {
-            self.issue(
-                &location.key("results"),
-                "results reads are not yet available from a definition",
-            );
-        }
         if entry.admission.is_some() && member.section != RoleSection::Sources {
             self.issue(
                 &location.key("admission"),
@@ -1590,7 +1590,6 @@ impl<'d, 'c> Compiler<'d, 'c> {
                     }),
                     admission: entry.admission.clone(),
                     publication: entry.publication,
-                    results: entry.results.clone(),
                 },
                 origin: None,
                 isolation: entry.isolation.clone(),

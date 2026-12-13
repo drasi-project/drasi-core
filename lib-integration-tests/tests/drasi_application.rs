@@ -91,16 +91,10 @@ async fn scenario() -> Result<()> {
         .into(),
     )?;
     let indexes = ResourceId::try_new("query-indexes")?;
-    let catalog_id = ResourceId::try_new("query-catalog")?;
     let bootstrap_id = ResourceId::try_new("query-bootstrap")?;
-    for (name, id) in [
-        ("indexes", &indexes),
-        ("catalog", &catalog_id),
-        ("bootstrap", &bootstrap_id),
-    ] {
+    for (name, id) in [("indexes", &indexes), ("bootstrap", &bootstrap_id)] {
         query.dependencies.insert(Arc::from(name), vec![id.clone()]);
     }
-    let catalog = QueryResultsCatalog::new("plugin-application-trio")?;
     let (reaction, mut received) = ApplicationReaction::channel(
         reaction_id.clone(),
         QueryChangeCodec::schema().descriptor().clone(),
@@ -121,16 +115,6 @@ async fn scenario() -> Result<()> {
                 ResourceRole::IndexBackend,
                 Arc::new(InMemoryIndexProvider),
             ),
-        )?
-        .declare_resource(ResourceSpecification {
-            id: catalog_id.clone(),
-            role: ResourceRole::QueryCatalog,
-            ownership: ResourceOwnership::Borrowed,
-            binding: "query-catalog".into(),
-        })?
-        .provide_resource(
-            catalog_id,
-            ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog.clone())),
         )?
         .declare_resource(ResourceSpecification {
             id: bootstrap_id.clone(),
@@ -182,23 +166,18 @@ async fn scenario() -> Result<()> {
             PropertyMapBuilder::new().with_string("name", "Bob").build(),
         )
         .await?;
+    let run = graph.start()?;
+    let control = run.control();
     let current_rows = || async {
-        let mut rows = catalog
-            .snapshot(&query_id, Duration::from_secs(5))
-            .await?
-            .rows
-            .values()
-            .map(|record| {
-                Ok(QueryChangeCodec::row_values_to_json(
-                    &QueryChangeCodec::decode_row(record)?.values,
-                ))
-            })
-            .collect::<Result<Vec<_>>>()?;
+        let mut rows = drasi_lib::test_support::results::query_rows(
+            &control,
+            &query_id,
+            Duration::from_secs(5),
+        )
+        .await?;
         rows.sort_by_key(Value::to_string);
         Ok::<_, anyhow::Error>(rows)
     };
-    let run = graph.start()?;
-    let control = run.control();
     let exercise = async {
         let result = async {
             control.startup_report().await?;

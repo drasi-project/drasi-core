@@ -159,93 +159,13 @@ impl QueryMetrics {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct QueryEpoch {
-    pub generation: u64,
-    pub config_hash: u64,
-    pub incarnation: Option<uuid::Uuid>,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct QueryHead {
-    pub epoch: QueryEpoch,
-    pub sequence: u64,
-}
-
-#[derive(Debug, Default)]
-struct ProgressState {
-    head: Option<QueryHead>,
-    subscribers: Vec<Weak<ReactionSubscriptionMetrics>>,
-}
-
-/// Transient, subscription-bounded observations. No storage or processing owner.
-#[derive(Debug, Default)]
-pub(crate) struct QueryProgressObservations(Mutex<ProgressState>);
-
-impl QueryProgressObservations {
-    #[cfg(test)]
-    pub(crate) fn bind(
-        &self,
-        subscription: &Arc<ReactionSubscriptionMetrics>,
-        epoch: QueryEpoch,
-    ) -> Result<(), TelemetryError> {
-        if !subscription.observes_progress() {
-            return Ok(());
-        }
-        let mut state = self.0.lock_checked("telemetry detail metrics")?;
-        state
-            .subscribers
-            .retain(|subscriber| subscriber.strong_count() > 0);
-        if !state
-            .subscribers
-            .iter()
-            .any(|existing| existing.ptr_eq(&Arc::downgrade(subscription)))
-        {
-            state.subscribers.push(Arc::downgrade(subscription));
-        }
-        subscription.bind_epoch(epoch)?;
-        subscription.head(state.head)
-    }
-
-    pub(crate) fn publish(&self, head: Option<QueryHead>) {
-        let mut state = self.0.lock_recover();
-        state.head = head;
-        state.subscribers.retain(|subscriber| {
-            let Some(subscriber) = subscriber.upgrade() else {
-                return false;
-            };
-            if let Err(error) = subscriber.head(head) {
-                log::warn!("Cannot observe query checkpoint lag: {error}");
-            }
-            true
-        });
-    }
-}
-
-#[derive(Debug, Default)]
-struct CheckpointState {
-    epoch: Option<QueryEpoch>,
-    head: Option<QueryHead>,
-    checkpoint: Option<(u64, u64)>,
-    lag: Option<Gauge>,
-}
-
 #[derive(Debug)]
 pub(crate) struct ReactionSubscriptionMetrics {
     owner: Weak<ComponentObservations>,
-    config: GraphTelemetry,
-    labels: Vec<(String, String)>,
     rows: Counter,
-    checkpoint: Mutex<CheckpointState>,
 }
 
 impl ReactionSubscriptionMetrics {
-    fn observes_progress(&self) -> bool {
-        self.config
-            .policy()
-            .allows_metric(drasi_contracts::telemetry::metric_names::REACTION_CHECKPOINT_LAG)
-    }
-
     #[cfg(test)]
     pub(crate) fn new(
         owner: &Arc<ComponentObservations>,
@@ -261,15 +181,12 @@ impl ReactionSubscriptionMetrics {
         let labels = vec![("query_id".into(), query.into())];
         Ok(Arc::new(Self {
             owner: Arc::downgrade(owner),
-            config: config.clone(),
             rows: config
                 .register(
                     drasi_contracts::telemetry::metric_names::REACTION_RESULTS_PROCESSED,
-                    labels.clone(),
+                    labels,
                 )?
                 .counter()?,
-            labels,
-            checkpoint: Mutex::new(CheckpointState::default()),
         }))
     }
 
@@ -280,76 +197,6 @@ impl ReactionSubscriptionMetrics {
                 owner.handled_inputs(inputs);
             });
         }
-    }
-
-    #[cfg(test)]
-    fn bind_epoch(&self, epoch: QueryEpoch) -> Result<(), TelemetryError> {
-        let mut state = self.checkpoint.lock_checked("telemetry checkpoint")?;
-        if state.epoch != Some(epoch) {
-            state.epoch = Some(epoch);
-            state.checkpoint = None;
-        }
-        Ok(())
-    }
-
-    fn head(&self, head: Option<QueryHead>) -> Result<(), TelemetryError> {
-        let mut state = self.checkpoint.lock_checked("telemetry checkpoint")?;
-        state.head = head;
-        self.publish_lag(&mut state)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn checkpoint(&self, sequence: u64, config_hash: u64) -> Result<(), TelemetryError> {
-        let mut state = self.checkpoint.lock_checked("telemetry checkpoint")?;
-        state.checkpoint = Some((sequence, config_hash));
-        self.publish_lag(&mut state)
-    }
-
-    fn publish_lag(&self, state: &mut CheckpointState) -> Result<(), TelemetryError> {
-        if !self.observes_progress() {
-            return Ok(());
-        }
-        let Some((head, (sequence, hash), epoch)) = state
-            .head
-            .zip(state.checkpoint)
-            .zip(state.epoch)
-            .map(|((head, checkpoint), epoch)| (head, checkpoint, epoch))
-        else {
-            return Ok(());
-        };
-        if head.epoch != epoch || hash != epoch.config_hash || sequence > head.sequence {
-            return Ok(());
-        }
-        if !self
-            .config
-            .policy()
-            .allows_metric(drasi_contracts::telemetry::metric_names::REACTION_CHECKPOINT_LAG)
-        {
-            return Ok(());
-        }
-        let Some(owner) = self.owner.upgrade() else {
-            return Ok(());
-        };
-        let mut result = Ok(());
-        owner.update(|| {
-            if state.lag.is_none() {
-                match self
-                    .config
-                    .register(
-                        drasi_contracts::telemetry::metric_names::REACTION_CHECKPOINT_LAG,
-                        self.labels.clone(),
-                    )
-                    .and_then(|metric| metric.gauge())
-                {
-                    Ok(gauge) => state.lag = Some(gauge),
-                    Err(error) => result = Err(error),
-                }
-            }
-            if let Some(lag) = &state.lag {
-                lag.set((head.sequence - sequence) as f64);
-            }
-        });
-        result
     }
 }
 

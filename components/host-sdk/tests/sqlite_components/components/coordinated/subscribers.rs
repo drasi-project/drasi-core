@@ -488,17 +488,20 @@ struct Graph {
 
 impl Graph {
     async fn rows(&self, label: &str) -> Result<BTreeMap<i64, String>> {
-        self.core
-            .get_query_results_by_name(&name(label))
-            .await?
-            .into_iter()
-            .map(|row| {
-                Ok((
-                    row["id"].as_i64().context("row id")?,
-                    row["value"].as_str().context("row value")?.to_owned(),
-                ))
-            })
-            .collect()
+        drasi_lib::test_support::results::query_rows_by_name(
+            &self.core,
+            label,
+            SUBSCRIBERS_DEADLINE,
+        )
+        .await?
+        .into_iter()
+        .map(|row| {
+            Ok((
+                row["id"].as_i64().context("row id")?,
+                row["value"].as_str().context("row value")?.to_owned(),
+            ))
+        })
+        .collect()
     }
 
     /// Waits until each query's results are the committed rows.
@@ -561,19 +564,12 @@ impl Graph {
         Ok(())
     }
 
-    /// Subscribes `subscriber` to the running source. Its results are
-    /// recorded from a result subscription rather than a reaction, so that
-    /// removing it later leaves no dependent behind.
-    async fn subscribe(
-        &mut self,
-        layout: &Layout,
-        subscriber: &Subscriber,
-    ) -> Result<tokio::task::JoinHandle<Result<()>>> {
+    /// Subscribes `subscriber` to the running source, with its recorder.
+    async fn subscribe(&mut self, layout: &Layout, subscriber: &Subscriber) -> Result<()> {
         let (builder, owner) = branch(
             ComponentBatch::builder(),
             layout,
             subscriber,
-            false,
             &self.recorded,
         )?;
         let mut batch = builder.build()?;
@@ -590,42 +586,16 @@ impl Graph {
             observed.wait_for(|graph| graph.components.contains_key(&query)),
         )
         .await??;
-        self.started(&subscriber.label).await?;
-        let mut results = self
-            .core
-            .subscribe_query_results_by_id(&query)
-            .await?
-            .stream;
-        let path = layout.capture(&subscriber.label);
-        let recorded = self.recorded.clone();
-        Ok(tokio::spawn(async move {
-            while let Some(Ok(result)) = results.next().await {
-                let Some(ops) = ops(&result.results)? else {
-                    continue;
-                };
-                record(
-                    &path,
-                    &Delivered {
-                        generation: 0,
-                        sequence: result.sequence,
-                        ops,
-                        process: std::process::id(),
-                    },
-                    &recorded,
-                )?;
-            }
-            Ok(())
-        }))
+        self.started(&subscriber.label).await
     }
 }
 
-/// Adds one query, its edge from the source and, with `recorded`, its
-/// recorder, which announces each envelope on `announce`.
+/// Adds one query, its edge from the source and its recorder, which
+/// announces each envelope on `announce`.
 fn branch(
     builder: ComponentBatchBuilder,
     layout: &Layout,
     subscriber: &Subscriber,
-    recorded: bool,
     announce: &watch::Sender<()>,
 ) -> Result<(ComponentBatchBuilder, Arc<QuerySourceProgress>)> {
     let label = subscriber.label.as_str();
@@ -679,77 +649,39 @@ fn branch(
     let mut query = factory.specification_from_config(label_id(label), configuration.into())?;
     query.dependencies = BTreeMap::from([
         ("indexes".into(), vec![ResourceId::try_new(indexes)?]),
-        ("catalog".into(), vec![ResourceId::try_new("catalog")?]),
         (
             "source_progress".into(),
             vec![ResourceId::try_new(progress)?],
         ),
     ]);
     let pipe = || Box::new(BoundedPipeConfig { capacity: 8 });
-    let mut builder = builder
+    let builder = builder
         .component(name(label), query, factory)
         .bind_stream(at(label, "out"), StreamId::try_new(format!("{label}/out"))?)
         .connect(
             EdgeDefinition::new(at("source", "out"), at(label, "in")),
             pipe(),
         );
-    if !recorded {
-        // A results outlet serves the result subscription that records this
-        // query; unlike a reaction, it does not keep the query from being removed.
-        let outlet_factory = FactoryRegistry::standard()
-            .get(
-                &QueryResultsOutletFactory::default()
-                    .descriptor()
-                    .implementation,
-            )
-            .context("query results outlet factory")?
-            .clone();
-        let outlet = format!("{label}-results");
-        let specification = ComponentSpecification {
-            descriptor: QueryResultsOutlet::new(
-                label_id(&outlet),
-                QueryResultsCatalog::new(ComponentBatch::GRAPH_ID)?,
-            )
-            .descriptor()
-            .clone(),
-            role: ComponentRole::Reaction,
-            completion: Some(ReactionCompletion::Handled),
-            implementation: outlet_factory.descriptor().implementation.clone(),
-            configuration_version: 1,
-            configuration: BTreeMap::new(),
-            dependencies: BTreeMap::from([(
-                "catalog".into(),
-                vec![ResourceId::try_new("catalog")?],
-            )]),
-        };
-        builder = builder
-            .component(name(&outlet), specification, outlet_factory)
-            .connect(
-                EdgeDefinition::new(at(label, "out"), at(&outlet, "in")),
-                pipe(),
-            );
-    } else {
-        let capture = format!("{label}-capture");
-        let recorder = Recorder {
-            descriptor: ComponentDescriptor::try_new(
-                label_id(&capture),
-                vec![PortDescriptor::new(
-                    PortId::try_new("in")?,
-                    PortDirection::Input,
-                    QueryChangeCodec::schema().descriptor().clone(),
-                    PipeRequirements::default(),
-                )],
-            )?,
-            path: layout.capture(label),
-            recorded: announce.clone(),
-        };
-        builder = builder
-            .reaction(name(&capture), Box::new(recorder))
-            .connect(
-                EdgeDefinition::new(at(label, "out"), at(&capture, "in")),
-                pipe(),
-            );
-    }
+    let capture = format!("{label}-capture");
+    let recorder = Recorder {
+        descriptor: ComponentDescriptor::try_new(
+            label_id(&capture),
+            vec![PortDescriptor::new(
+                PortId::try_new("in")?,
+                PortDirection::Input,
+                QueryChangeCodec::schema().descriptor().clone(),
+                PipeRequirements::default(),
+            )],
+        )?,
+        path: layout.capture(label),
+        recorded: announce.clone(),
+    };
+    let builder = builder
+        .reaction(name(&capture), Box::new(recorder))
+        .connect(
+            EdgeDefinition::new(at(label, "out"), at(&capture, "in")),
+            pipe(),
+        );
     Ok((builder, owner))
 }
 
@@ -793,21 +725,6 @@ async fn build(layout: &Layout, subscribers: &[Subscriber]) -> Result<Graph> {
             rocks(layout.directory.join("view"))?,
         ),
     )?;
-    let catalog = ResourceId::try_new("catalog")?;
-    builder = builder
-        .declare_resource(ResourceSpecification {
-            id: catalog.clone(),
-            role: ResourceRole::QueryCatalog,
-            ownership: ResourceOwnership::Graph,
-            binding: "catalog".into(),
-        })?
-        .provide_resource(
-            catalog,
-            ResourceHandle::new(
-                ResourceRole::QueryCatalog,
-                Arc::new(QueryResultsCatalog::new(ComponentBatch::GRAPH_ID)?),
-            ),
-        )?;
     let mut source =
         source_factory.specification(label_id("source"), flat(&config, Some(layout.port), true))?;
     // The source keeps its port view in RocksDB: after a crash it starts at
@@ -828,7 +745,7 @@ async fn build(layout: &Layout, subscribers: &[Subscriber]) -> Result<Graph> {
     let recorded = watch::Sender::new(());
     let mut owners = BTreeMap::new();
     for subscriber in subscribers {
-        let (next, owner) = branch(builder, layout, subscriber, true, &recorded)?;
+        let (next, owner) = branch(builder, layout, subscriber, &recorded)?;
         builder = next;
         owners.insert(subscriber.label.clone(), owner);
     }
@@ -915,7 +832,7 @@ async fn independent(dynamic: bool) -> Result<()> {
             graph.subscribe(&layout, &late)
         );
         writes?;
-        let late_recorder = subscribed?;
+        subscribed?;
         graph
             .converge(&["control", "left", "memory", "right", "late"], &work)
             .await?;
@@ -946,12 +863,14 @@ async fn independent(dynamic: bool) -> Result<()> {
             .converge(&["control", "left", "memory", "right", "late"], &work)
             .await?;
 
-        // Unsubscribing releases the late subscriber.
+        // Unsubscribing releases the late subscriber: its recorder, then
+        // its query.
+        graph
+            .core
+            .remove_reaction_by_name(&name("late-capture"))
+            .await?;
         graph.core.remove_query_by_name(&name("late")).await?;
         let late_ended = work.count();
-        tokio::time::timeout(SUBSCRIBERS_DEADLINE, late_recorder)
-            .await
-            .context("the late subscriber's results did not end with it")???;
         work.commit(&layout, "e0").await?;
         graph
             .converge(&["control", "left", "memory", "right"], &work)

@@ -39,7 +39,9 @@ constructed object received it. Entries are keyed by component ID: a
 component recreated with the same ID finds the same entry, and one with a new
 ID starts a new one. `control::results_view(id)` is the results view with
 component ID `id`: `results()` its current results by input, `of(producer)`
-those of one producer's outputs, `events()` every change it applied in order,
+those of one producer's outputs, `rows(producer)` those as JSON rows (each
+element's properties) and `wait_rows(producer, condition, timeout)`,
+`events()` every change it applied in order,
 `subscribe()` its later changes, and `wait_until(condition, timeout)`. A
 statically linked plugin shares them with the test; a dynamically loaded
 library has its own.

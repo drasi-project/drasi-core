@@ -13,13 +13,15 @@
 // limitations under the License.
 
 //! Independent query pipelines sharing one source in a DrasiLib instance.
+//! Each query's results reach the program through its own application
+//! reaction.
 //! Run: cargo run -p drasi-examples --example graph_instance
 
 use anyhow::{Context, Result};
-use drasi_lib::application::{ApplicationSource, PropertyMapBuilder};
-use drasi_lib::{error::OperationFailures, graph::*, DrasiLib, Query};
-use futures::StreamExt;
+use drasi_lib::application::{ApplicationReaction, ApplicationSource, PropertyMapBuilder};
+use drasi_lib::{channels::QueryResult, error::OperationFailures, graph::*, DrasiLib, Query};
 use std::{num::NonZeroUsize, time::Duration};
+use tokio::sync::mpsc;
 
 const INSTANCE: &str = "parallel-example";
 
@@ -97,6 +99,31 @@ async fn run(drasi: &DrasiLib) -> Result<()> {
         )?)
         .build()?;
     drasi.add_components(pipeline).await?;
+    // Results leave the graph only through a reaction: each query feeds an
+    // application reaction whose channel the program reads.
+    let mut readers = ComponentBatch::builder();
+    let mut receivers = Vec::new();
+    for (name, query, id) in [("primary-results", 1, 3), ("observer-results", 2, 4)] {
+        let (reaction, receiver) = ApplicationReaction::channel(
+            component_id(id),
+            QueryChangeCodec::schema().descriptor().clone(),
+            NonZeroUsize::new(16).context("reaction capacity")?,
+        )?;
+        let input = reaction.input();
+        readers = readers
+            .reaction(ComponentName::try_new(name)?, Box::new(reaction))
+            .connect(
+                EdgeDefinition::new(
+                    Endpoint::new(component_id(query), PortId::try_new("out")?),
+                    input,
+                ),
+                Box::new(BoundedPipeConfig { capacity: 16 }),
+            );
+        receivers.push(receiver);
+    }
+    drasi.add_components(readers.build()?).await?;
+    let mut observer = receivers.pop().context("observer reader")?;
+    let mut primary = receivers.pop().context("primary reader")?;
     drasi.start().await?;
     for name in ["primary", "observer"] {
         tokio::time::timeout(
@@ -107,18 +134,6 @@ async fn run(drasi: &DrasiLib) -> Result<()> {
         )
         .await??;
     }
-    let mut primary = drasi
-        .subscribe_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("primary").expect("fixture component name"),
-        )
-        .await?
-        .stream;
-    let mut observer = drasi
-        .subscribe_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("observer").expect("fixture component name"),
-        )
-        .await?
-        .stream;
     input
         .send_node_insert(
             "one",
@@ -129,11 +144,10 @@ async fn run(drasi: &DrasiLib) -> Result<()> {
         )
         .await?;
     let (first, second) = tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::join!(primary.next(), observer.next())
+        tokio::join!(next(&mut primary), next(&mut observer))
     })
     .await?;
-    let first = first.context("primary reader closed")??;
-    let second = second.context("observer reader closed")??;
+    let (first, second) = (first?, second?);
     anyhow::ensure!(first.results == second.results, "query results differ");
     println!("Both queries produced: {:?}", second.results);
     println!(
@@ -155,22 +169,24 @@ async fn run(drasi: &DrasiLib) -> Result<()> {
                 .build(),
         )
         .await?;
-    let result = tokio::time::timeout(Duration::from_secs(5), primary.next())
-        .await?
-        .context("primary reader stopped")??;
+    let result = tokio::time::timeout(Duration::from_secs(5), next(&mut primary)).await??;
     println!("With the observer query stopped: {:?}", result.results);
     drasi
         .start_query_by_name(
             &drasi_core_types::ComponentName::try_new("observer").expect("fixture component name"),
         )
         .await?;
-    let resumed = tokio::time::timeout(Duration::from_secs(5), observer.next())
-        .await?
-        .context("observer reader stopped")??;
+    let resumed = tokio::time::timeout(Duration::from_secs(5), next(&mut observer)).await??;
     anyhow::ensure!(
         result.results == resumed.results,
         "buffered update was not preserved"
     );
     println!("After restarting the observer query: {:?}", resumed.results);
     Ok(())
+}
+
+/// The next result change a query's reaction received.
+async fn next(reader: &mut mpsc::Receiver<InputEnvelope>) -> Result<QueryResult> {
+    let input = reader.recv().await.context("the reaction stopped")?;
+    Ok(QueryChangeCodec::to_query_result(&input.envelope)?)
 }

@@ -281,10 +281,6 @@ pub struct ComponentEntry {
     /// The durable journal for writes a source accepts from outside the graph.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub admission: Option<Admission>,
-    /// Makes the component's current results readable through the API.
-    /// Default `false`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub results: Option<ResultsEntry>,
     /// Delivery tracking of a reaction.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivery: Option<Delivery>,
@@ -559,67 +555,6 @@ pub struct Admission {
     /// The largest entry accepted. Default 67108864.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_entry_bytes: Option<Setting<u64>>,
-}
-
-/// `results`: `false`, `true` or settings. `true` is the settings with every
-/// default.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(untagged)]
-pub enum ResultsEntry {
-    /// Whether the results are served with every default.
-    Enabled(bool),
-    /// The results are served with these settings.
-    Settings(ResultsSettings),
-}
-
-impl<'de> Deserialize<'de> for ResultsEntry {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Visitor;
-        impl<'de> de::Visitor<'de> for Visitor {
-            type Value = ResultsEntry;
-            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
-                formatter.write_str("a boolean or a results map")
-            }
-            fn visit_bool<E: de::Error>(self, value: bool) -> Result<Self::Value, E> {
-                Ok(ResultsEntry::Enabled(value))
-            }
-            fn visit_map<A: de::MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-                ResultsSettings::deserialize(de::value::MapAccessDeserializer::new(map))
-                    .map(ResultsEntry::Settings)
-            }
-        }
-        deserializer.deserialize_any(Visitor)
-    }
-}
-
-/// How a component's current results are served.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct ResultsSettings {
-    /// The served ports. Default the primary output port.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub ports: Vec<String>,
-    /// How long a read waits for the starting state. Default 300000.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub timeout_ms: Option<Setting<u64>>,
-    /// How subscribers are served. Default `channel`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mode: Option<Setting<ResultsMode>>,
-    /// The size of a subscriber's queue. Default 1000.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capacity: Option<Setting<u64>>,
-}
-
-/// How subscribers to a component's results are served.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub enum ResultsMode {
-    /// A queue per subscriber.
-    Channel,
-    /// One queue, many receivers.
-    Broadcast,
 }
 
 /// A reaction's delivery tracking. Every setting is required.

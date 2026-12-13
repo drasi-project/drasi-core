@@ -87,12 +87,29 @@ pub(crate) trait BuilderFixtures {
     }
     /// Declare a [`ComponentFixture`]; preconstructed components need external IDs.
     fn with_component_fixture(self, fixture: impl ComponentFixture) -> Self;
+    /// Build the instance and declare `queries` in it with
+    /// [`DrasiLib::add_query`].
+    async fn build_with_queries(
+        self,
+        queries: impl IntoIterator<Item = crate::config::QueryConfig>,
+    ) -> crate::Result<DrasiLib>;
 }
 
 impl BuilderFixtures for DrasiLibBuilder {
     fn with_component_fixture(self, fixture: impl ComponentFixture) -> Self {
         self.with_allow_external_component_ids(true)
             .with_components(fixture.batch())
+    }
+
+    async fn build_with_queries(
+        self,
+        queries: impl IntoIterator<Item = crate::config::QueryConfig>,
+    ) -> crate::Result<DrasiLib> {
+        let core = self.build().await?;
+        for query in queries {
+            core.add_query(query).await?;
+        }
+        Ok(core)
     }
 
     fn with_application_source(
@@ -108,7 +125,29 @@ impl BuilderFixtures for DrasiLibBuilder {
     }
 }
 
+/// A query's output as an application reaction receives it.
+pub(crate) struct QueryOutput(tokio::sync::mpsc::Receiver<crate::graph::InputEnvelope>);
+
+impl QueryOutput {
+    /// The next result the query published.
+    pub(crate) async fn recv(
+        &mut self,
+    ) -> anyhow::Result<std::sync::Arc<crate::channels::QueryResult>> {
+        let input = self
+            .0
+            .recv()
+            .await
+            .ok_or_else(|| anyhow::anyhow!("the query output reaction closed"))?;
+        Ok(std::sync::Arc::new(
+            crate::graph::QueryChangeCodec::to_query_result(&input.envelope)?,
+        ))
+    }
+}
+
 pub(crate) trait CoreFixtures {
+    /// Add a started application reaction `<query>-output` that receives
+    /// the output of the query named `query`.
+    async fn query_output(&self, query: &str) -> anyhow::Result<QueryOutput>;
     /// Add an [`application_source`]; the instance must permit external IDs.
     async fn add_application_source(
         &self,
@@ -151,6 +190,14 @@ pub(crate) trait CoreFixtures {
 }
 
 impl CoreFixtures for DrasiLib {
+    async fn query_output(&self, query: &str) -> anyhow::Result<QueryOutput> {
+        let (handle, receiver) = self
+            .add_application_reaction(&format!("{query}-output"), &[query], true)
+            .await?;
+        handle.wait_started().await?;
+        Ok(QueryOutput(receiver))
+    }
+
     async fn add_application_source(
         &self,
         name: &str,

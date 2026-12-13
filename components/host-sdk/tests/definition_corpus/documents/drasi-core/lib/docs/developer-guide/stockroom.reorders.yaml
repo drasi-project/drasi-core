@@ -4,8 +4,8 @@
 # Note: `inventory` and `alerts` are the program's own source and sink objects (kind application);
 #   with reorders: true the sink also prints `reorder created`, `reorder revised` (before -> after) and
 #   `reorder cancelled` for each result change. Fixture UUIDs are not pinned.
-# Note: the query is declared from the query plugin's factory with an in-memory index provider and a
-#   result catalogue; the program passes DrasiLib's query-construction keys outbox_capacity (128) and
+# Note: the query is declared from the query plugin's factory with an in-memory index provider;
+#   the program passes DrasiLib's query-construction keys outbox_capacity (128) and
 #   execution (defaults), here the plugin's outboxCapacity. It reads data edges only: bootstrap: none.
 #   Every connection is a bounded pipe of 8.
 # Note: excluded host setting: component logging (RUST_LOG, default warn).

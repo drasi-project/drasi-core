@@ -8,8 +8,8 @@ drasi-lib = { workspace = true, features = ["test-support"] }
 ```
 
 `drasi_lib::test_support::QueryTestControl` supplies an independent physical
-eligibility clock for a configured query added with `DrasiLibBuilder::with_query`.
-Attach it before building:
+eligibility clock for a configured query added with `DrasiLib::add_query`.
+Attach it, by the query's name, before building:
 
 ```rust,ignore
 let check = QueryTestControl::new(epoch_ms);
@@ -17,11 +17,11 @@ let deadline = QueryTestControl::new(epoch_ms);
 let lib = DrasiLib::builder()
     .with_query_factory(query_factory)
     .with_source_factory(ComponentName::try_new("events")?, true, make_source)
-    .with_query(check_query)
-    .with_query(deadline_query)
     .with_query_test_control_by_name(ComponentName::try_new("check")?, check.clone())
     .with_query_test_control_by_name(ComponentName::try_new("deadline")?, deadline.clone())
     .build().await?;
+lib.add_query(check_query).await?;
+lib.add_query(deadline_query).await?;
 ```
 
 After awaiting query readiness and establishing **query-applied input** ordering:

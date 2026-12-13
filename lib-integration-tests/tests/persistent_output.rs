@@ -24,9 +24,10 @@ use drasi_lib::{
         GraphChangeCodec, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
         StreamId,
     },
-    query_results::{SnapshotResponse, SnapshotStream},
+    test_support::results::{self, QueryResults},
     DrasiLib, Query, RecoveryPolicy, StorageBackendRef,
 };
+use lib_integration_tests::BuildWithQueries as _;
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -173,12 +174,11 @@ async fn build(
         .with_id(instance)
         .with_allow_external_component_ids(true)
         .with_components(source)
-        .with_query(query)
         .with_index_provider(
             "rocks",
             lib_integration_tests::rocksdb_indexes(root.join("indexes")),
         )
-        .build()
+        .build_with_queries([query])
         .await?;
     core.start().await?;
     ready_named(&core, &query_name).await?;
@@ -223,7 +223,7 @@ async fn insert(source: &FeedHandle, id: &str) -> Result<()> {
         .map_err(|_| anyhow::anyhow!("feed closed"))
 }
 
-async fn snapshot(core: &DrasiLib, minimum: u64) -> Result<SnapshotResponse> {
+async fn snapshot(core: &DrasiLib, minimum: u64) -> Result<QueryResults> {
     snapshot_named(
         core,
         &drasi_core::ComponentName::try_new(QUERY).expect("fixture component name"),
@@ -236,19 +236,16 @@ async fn snapshot_named(
     core: &DrasiLib,
     name: &drasi_core::ComponentName,
     minimum: u64,
-) -> Result<SnapshotResponse> {
+) -> Result<QueryResults> {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
-        let diagnostic = match core.subscribe_query_results_by_name(name).await {
-            Ok(subscription) if subscription.snapshot.as_of_sequence >= minimum => {
-                return Ok(subscription.snapshot)
-            }
-            Ok(subscription) => format!(
-                "output is only at sequence {}",
-                subscription.snapshot.as_of_sequence
-            ),
-            Err(error) => error.to_string(),
-        };
+        let diagnostic =
+            match results::query_results_by_name(core, name.as_str(), Duration::from_secs(1)).await
+            {
+                Ok(snapshot) if snapshot.as_of_sequence >= minimum => return Ok(snapshot),
+                Ok(snapshot) => format!("output is only at sequence {}", snapshot.as_of_sequence),
+                Err(error) => error.to_string(),
+            };
         if Instant::now() >= deadline {
             anyhow::bail!("query snapshot did not reach sequence {minimum}: {diagnostic}");
         }
@@ -263,12 +260,8 @@ async fn shutdown(core: DrasiLib, source: FeedHandle) -> Result<()> {
     Ok(())
 }
 
-async fn keyed(snapshot: SnapshotResponse) -> BTreeMap<u64, serde_json::Value> {
-    SnapshotStream::from_snapshot(snapshot)
-        .collect_keyed_vec()
-        .await
-        .into_iter()
-        .collect()
+async fn keyed(snapshot: QueryResults) -> BTreeMap<u64, serde_json::Value> {
+    snapshot.rows.into_iter().collect()
 }
 
 #[tokio::test]

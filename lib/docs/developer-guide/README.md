@@ -384,8 +384,10 @@ provider supplies the state needed to evaluate the query.
 `outbox_capacity` bounds retained query emissions for result replay; it is not the
 capacity of the connecting pipe. Chapter 6 separates the buffers and Part III
 adds durable delivery tracking.
-`query.results()` returns a `QueryReader` over the query's result catalogue,
-used to await readiness and inspect the maintained answer. Obtain it before
+`query.results()` returns a `QueryReader` over the query's committed output,
+read as DrasiLib reads a reaction's starting state, used to await readiness and
+inspect the maintained answer. The application receives the query's changes
+only through its reactions. Obtain it before
 adding the query to the component batch. Later lessons introduce configurable
 construction and query settings.
 
@@ -712,15 +714,15 @@ A UUID-looking name is still a name. The typed APIs make the choice explicit:
 let name = ComponentName::try_new("low-stock")?;
 let handle = core.component_by_name(&name)?;
 let id = handle.id().clone();
-let before = core.get_query_results_by_name(&name).await?;
+let before = core.get_query_status_by_name(&name).await?;
 
 core.rename_component_by_id(&id, ComponentName::try_new("needs-reorder")?)
     .await?;
-let after = core.get_query_results_by_id(&id).await?;
+let after = core.get_query_status_by_id(&id).await?;
 ```
 
-The two reads can see different data if input changes between them, but they
-address the same query. Names are unique across component kinds in an instance.
+The two calls can see different states if the query changes between them, but
+they address the same query. Names are unique across component kinds in an instance.
 Renaming does not change connections, saved state, or an already obtained handle.
 If another component later takes the old name, a new name lookup finds that
 new component; an ID lookup still identifies the original.
@@ -1104,9 +1106,9 @@ Choose a starting-state and completion contract before choosing an API:
 | Need | Interface | Starting state and failure policy |
 |---|---|---|
 | Inspect current rows once | `QueryReader::snapshot` or output-catalogue `snapshot()` | A point read, not a subscription |
-| Observe future query changes | Callback/channel, or `QueryResultsCatalog` plus connected outlet | No automatic current-state load; volatile channel/broadcast gaps need an explicit policy |
+| Observe future query changes | A callback or channel reaction connected to the query | No current-state load unless the application reaction declares a snapshot input; a volatile channel needs an explicit gap policy |
 | Display current contents and then follow changes | Output catalogue `snapshot_and_follow` | One coordinated snapshot/live cut, bounded volatile lease; rebuild on gap/expiry |
-| Restore a durable materialized view | `QueryReplayTransformer` plus `CheckpointedSink` and persisted view/progress | Strict replay or explicitly authorized snapshot replacement; Chapter 11 |
+| Restore a materialized view at every start | An application reaction with a snapshot input | The reaction receives its inputs' current contents at every start, then their changes; Chapter 11 |
 | Finish local durable work or a remote business effect | `DeliveryRunner` and the appropriate handler | Per-operation completion; remote effects additionally need destination idempotency/confirmation; Chapter 12 |
 
 The first Stockroom starts its sink before sending file data, so its live-only
@@ -1366,9 +1368,8 @@ for record in snapshot.rows.values() {
 
 `QueryResultSnapshot` contains the output's `projector`, keyed records, a
 logical output position, and a generation. The projector names the output scope
-even when the snapshot is empty. `core.get_query_results_by_name(&ComponentName::try_new("low-stock")?).await?` is a convenient JSON
-read for an inspection endpoint. Neither call executes the query again, and
-neither establishes a live subscription.
+even when the snapshot is empty. The read does not execute the query again
+and does not establish a live subscription.
 
 The query's logical sequence counts output emissions, not products, source
 events, or individual operations. Replay can use a fresh transport
@@ -1382,28 +1383,28 @@ Run `cargo run --locked -- stream`. Save a low-stock edit and see a logical
 query sequence and operation count. The application is reading query envelopes
 asynchronously rather than polling snapshots.
 
-The query already publishes its rows to its result catalogue. Construction
-subscribes to that catalogue and connects an outlet:
+Query results leave DrasiLib only through a reaction. Construction adds a
+`live-results` sink that forwards each query output it receives to a Tokio
+broadcast channel, and connects the query's output to `live-results/in`:
 
-<!-- illustration: live-catalog -->
+<!-- illustration: live-results -->
 ```rust
-let catalog = query.catalog.clone();
-let mut events = catalog.subscribe();
-let outlet = QueryResultsOutlet::new(
-    component_id(761),
-    catalog,
-);
+let (events, mut receiver) = broadcast::channel(64);
+let live = LiveResults {
+    descriptor: descriptor(
+        component_id(761),
+        &[("in", PortDirection::Input, QueryChangeCodec::schema().descriptor().clone())],
+    )?,
+    events,
+};
 ```
 
-Add `outlet` as a sink and connect the query's output to `live-results/in`.
-Subscribe before starting the graph, then await `events.recv()` in the
-application's event loop. Each returned `ChangeEnvelope` supports the same
-before/after decoding used for reorders. A reader handle alone does not publish
-these events; the connected outlet does.
+Await `receiver.recv()` in the application's event loop. Each returned
+`ChangeEnvelope` supports the same before/after decoding used for reorders.
 
-The catalog's subscription is a Tokio broadcast receiver that holds up to 256
-envelopes. It applies no backpressure: a reader that falls further behind
-receives `RecvError::Lagged` and has missed changes. Stockroom's stream lesson
+The broadcast channel holds up to 64 envelopes. It applies no backpressure: a
+reader that falls further behind receives `RecvError::Lagged` and has missed
+changes. Stockroom's stream lesson
 then stops with `live result stream closed or lagged; rebuild the view`; a
 long-lived viewer rebuilds through a coordinated path such as the one below.
 A broadcast receiver is not durable consumer progress.
@@ -1467,7 +1468,7 @@ Run tests from **your copied Stockroom project**:
 ```sh
 cargo test --locked
 cargo test --locked joined_view_changes
-cargo test --locked outlet_stream
+cargo test --locked live_stream
 ```
 
 The tests write to temporary inventory/catalog files and use `watch::wait_for`
@@ -1493,8 +1494,8 @@ Assert both the remaining view and the cancellation identity.
 
 **Summary.** A result view is keyed state, not a list of notifications.
 Use row identity, apply additions, before/after updates and deletions,
-and test both your current view and per-change actions. The outlet
-provides an asynchronous live stream; recovery adds a coordinated starting point.
+and test both your current view and per-change actions. A connected reaction
+provides an asynchronous live stream; a snapshot input adds the starting point.
 
 ## Part II - Compose and operate
 
@@ -2008,7 +2009,7 @@ async fn add_low_stock_count(
     tokio::time::timeout(Duration::from_secs(10), query.wait_started())
         .await
         .context("wait for query 'low-stock-count' readiness")??;
-    Ok(core.get_query_results_by_name(&name).await?)
+    QueryReader::new(query.id().clone()).rows(core).await
 }
 ```
 
@@ -2806,7 +2807,7 @@ Follow the missing-edge exercise through its distinct boundaries:
 |---|---|---|
 | `wait_created` | The requested generation is present as Created in a coherent registry publication | A connection, running worker or loaded query |
 | `wait_started` | That generation completed activation | Continuing health, queue drain, or business completion |
-| `QueryReader::wait_ready` | Query recovery/bootstrap initialization completed and its result catalogue serves its rows | All pending input replay, output handoffs or consumer work completed |
+| `QueryReader::wait_ready` | Query recovery/bootstrap initialization completed and its output serves its rows | All pending input replay, output handoffs or consumer work completed |
 | Business-state predicate with a deadline | The particular answer/state the application awaited | Completion of unrelated inputs, other branches or timers |
 
 In the exercise, the inventory object is realized and started while its output
@@ -3047,7 +3048,7 @@ process exits with status 1.
 | What is each component's current lifecycle, health, failure, and dependency wait? | `inspect_computation_graph`, then `ComputationInspector::snapshot` |
 | What changed, and in which order? | `ComputationInspector::subscribe` for the latest state; `history` for up to the latest 256 publications |
 | Which components, resources, and shared dependencies exist? | `inspect_computation_inventory` |
-| Which queries exist, and which rows do they hold? | `list_queries`, `get_query_results_by_name` |
+| Which queries exist, and what state are they in? | `list_queries`, `get_query_status_by_name` |
 
 Each *publication* from the inspector is one consistent `ComputationInspection`:
 a sequence number, the desired graph (what has been declared), and the observed
@@ -4013,12 +4014,10 @@ positions, not element namespaces. Retention is `Backpressure` or
 `PruneOldest`; pruned history fails explicitly for a lagging subscriber unless
 its pipe skips gaps with a notification.
 
-A consumer's handled position is kept by a `ConsumerProgressStore`.
-`IndexConsumerProgress` stores it in an index provider, committing each
-checkpoint and producer sequence in one provider transaction, so its
-durability is the provider's.
+A reaction that keeps a view does not store a handled position for DrasiLib:
+at every start its snapshot input gives it its inputs' current contents.
 
-An admission journal, query outbox, consumer progress store, and configuration store are not
+An admission journal, query outbox, and configuration store are not
 interchangeable. Each proves completion only at its own boundary.
 
 **Summary.** Persistence starts with a complete transaction owner and stable
@@ -5001,10 +5000,10 @@ sequenceDiagram
     C->>C: Discard covered output; handle later sequences in order
 ```
 
-The library supplies this machinery through `QueryReplayTransformer` and
-`CheckpointedSink`; the next section connects them. `QueryResultsCatalog` with a
-connected `QueryResultsOutlet` supports live query-result subscriptions.
-A result reader alone is not such an outlet.
+For an application reaction, DrasiLib supplies this machinery through a
+snapshot input: at every start the reaction receives each input's current
+contents, then only the changes that content does not already cover. Query
+results reach an application only through its reactions.
 
 `results.replay(after)` reads bounded retained output after a logical sequence.
 `recovery_view` reads a coherent recovery identity, snapshot, and optional
@@ -5018,78 +5017,29 @@ silently skip work. Stockroom's simple live-only view cannot apply either:
 stops it rather than pretending to implement recovery. Add a recovery-aware
 owner before accepting them.
 
-#### Recover a keyed view from a query outbox
+#### Recover a keyed view at every start
 
-An alternative for a restorable view is:
+An application reaction that keeps a view of a query declares a **snapshot
+input**: wrap its constructor in `drasi_lib::application::snapshot_input` and
+declare the reaction (`kind: application`) with the query as its input. At
+every start DrasiLib reads the query's current contents, as it does for a
+plugin reaction, and delivers them first: one envelope per input stream, on
+the reaction's `bootstrap` port, holding the input's whole contents. The
+reaction replaces what it holds for that input with it. It then receives only
+the changes that content does not already cover.
 
 ```text
-query -> QueryReplayTransformer -> CheckpointedSink -> saved view
+query -> application reaction (snapshot input) -> view
 ```
 
-The replay transformer uses query state and retained output rather than
-requiring a separate output journal. Replay and checkpointing must share the
-same progress store:
+The view needs no checkpoint of its own: after a restart, the starting state
+replaces it. Persist the view only when it must survive without its inputs;
+replacement then clears and rewrites its partition, and an interruption retries
+the replacement. A view that cannot take a replacement does not declare a
+snapshot input, and receives only changes.
 
-<!-- illustration: checkpointed-view -->
-```rust
-async fn recoverable_consumer(
-    inner: Box<dyn EnvelopeSink>,
-    results: Arc<dyn drasi_contracts::QueryRecoveryReader>,
-    indexes: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
-) -> anyhow::Result<(QueryReplayTransformer, CheckpointedSink)> {
-    ensure!(
-        inner.descriptor().id() == &component_id(759),
-        "consumer identity must match its progress scope"
-    );
-    // Progress in the index provider (for example RocksDB): each checkpoint
-    // and producer sequence commits in one provider transaction.
-    let progress: Arc<dyn ConsumerProgressStore> = Arc::new(
-        IndexConsumerProgress::open(indexes.as_ref(), INSTANCE, &component_id(759)).await?,
-    );
-    let replay = QueryReplayTransformer::with_reader(
-        component_id(770),
-        component_id(757),
-        StreamId::try_new("alert-replay/out")?,
-        results,
-        progress.clone(),
-        ConsumerRecoveryPolicy::Strict,
-    );
-    Ok((replay, CheckpointedSink::new(inner, progress)?))
-}
-```
-
-Connect query output to replay, connect replay to the sink, and bind
-`alert-replay/out`. The progress store declares its provider's durability.
-Erasing the sink (`StateIntent::Erase`) deletes its progress records first.
-By default a failed checkpoint write after handling fails the delivery, which
-is retried; `CheckpointedSink::checkpoint_failure_policy(AutoSkipGap)` keeps
-delivering instead and redelivers the unstored inputs after a restart.
-`inner` must complete its promised work before returning Handled. Stockroom's
-first `Alerts` handles a volatile view; adding a persistent checkpoint would
-not make its rows durable. A snapshot-restorable view must return a
-`SnapshotConsumer` from `EnvelopeSink::snapshot_consumer` for each input port
-that supports it; a port without one rejects snapshots.
-
-`CheckpointedSink` preserves input/control binding, readiness and batching, but
-checkpoints each handled input rather than bypassing progress for a whole batch.
-It cannot safely forward an inner retirement proof that excludes its progress
-store, or permanently delete inner state while retaining old checkpoints; those
-unsupported ownership combinations are explicit errors.
-
-Persist the view itself as well as its checkpoint. For a key/value-backed view,
-use stable record keys, idempotent upserts/deletes, and a dedicated data
-partition. If snapshot replacement clears and rewrites that partition, an
-interruption must retry the replacement before advancing progress. Keep its
-checkpoint records in a separate partition.
-
-Strict rejects a gap or incompatible identity. AutoReset replaces a supported
-view from a snapshot. AutoSkipGap explicitly skips unavailable history and
-requires the sink to allow that decision. Neither a progress marker nor an
-empty change set independently authorizes skipped work.
-
-Snapshots carry generation and recovery identity as well as sequence. Accept
-continuation only when those identities match. This restores materialized
-views; irreversible actions still need their destination-specific protocol.
+This restores materialized views; irreversible actions still need their
+destination-specific protocol.
 
 **Summary.** Durable handoff requires retained responsibility, stable identity,
 and truthful receipts at every boundary. Input admission, query output replay,
@@ -5184,11 +5134,11 @@ async fn stop(&mut self, _context: &StopContext) -> anyhow::Result<()> {
 }
 
 async fn dispose(&mut self, context: &DisposeContext) -> anyhow::Result<()> {
-    ensure!(
-        !context.erases_owned_state(),
-        "the alert consumer does not erase its saved reorders"
-    );
-    self.runner.lock().await.shutdown().await
+    let mut runner = self.runner.lock().await;
+    if context.erases_owned_state() {
+        runner.erase().await?;
+    }
+    runner.shutdown().await
 }
 ```
 
@@ -8112,7 +8062,7 @@ The book supplies the application path; the reference supplies the catalog.
 | Remove a component | `DrasiLib::remove_component`, `ComponentRemoval`; [removal and erase](#follow-an-object-from-creation-to-disposal) |
 | Shut down and confirm cleanup | `DrasiLib::shutdown_with_outcome`, `ShutdownOutcome`; [cleanup errors](#preserve-errors-across-cleanup) |
 | Change a running component's configuration | `ComponentFactory::plan_update`, `ComponentManagement`, `apply_desired_state`; plugin `UpdatePlanner`, `PluginManagement`; [assess and apply](#change-a-components-configuration) |
-| Configure and read a query | The query plugin's query factory, `QueryExecutionSettings`, `QueryResultsCatalog` |
+| Configure a query and receive its results | The query plugin's query factory, `QueryExecutionSettings`, an application reaction with a snapshot input |
 | Test time-dependent queries | `test-support`, `QueryTestControl`, `with_query_test_control_by_name`; [tests](../../tests/query_test_control.rs) |
 | Select inputs through the query API | `Query::from_input_by_name`, `from_input_port_by_name`; [chaining and initialization](#chain-maintained-outputs) |
 | Display current contents and follow changes | `DrasiLib::output_catalogue`, `snapshot_and_follow`; [volatile viewer](#open-a-current-plus-live-viewer) |
@@ -8126,7 +8076,7 @@ The book supplies the application path; the reference supplies the catalog.
 | Pair source-owned initialization | Paired provider node on the source's `bootstrap` input; [Host coordination](../../../components/host-sdk/README.md#source-bootstrap-coordination) |
 | Supply login credentials to a component | `IdentityProvider`, `IdentityResource`, `identity` recipe, `CredentialService`; [supply credentials](#supply-credentials-to-a-component) and [Host identity](../../../components/host-sdk/README.md#identity-and-credentials) |
 | Track ordinary handled input | `ComponentRecovery::with_volatile_input_progress`; [input-progress cases](../../tests/computation_input_progress.rs) |
-| Recover a result view | `QueryReplayTransformer`, `CheckpointedSink`, `ConsumerProgressStore` |
+| Recover a result view | `drasi_lib::application::snapshot_input`; [recover a keyed view](#recover-a-keyed-view-at-every-start) |
 | Complete consumer work | `DeliveryRunner`; [persistent Stockroom](stockroom/src/persistence.rs) |
 | Preserve transactions | `SourceTransactionBuilder`, `TransactionTransformer`, `SharedStorageGroup`; [transaction guide](../computation-graph-transactions.md) |
 | Supply state and credentials | Secret-store, identity and index provider plugins; `HostManagementResources::with_provider_instance`, `DrasiLibBuilder::with_index_provider`; [provider plugins](../../../components/host-sdk/README.md#provider-plugins-secret-stores-identity-providers-and-index-providers) |

@@ -3,9 +3,9 @@
 
 use crate::support as fixture_support;
 use crate::support::query as query_support;
+use crate::support::results;
 use async_trait::async_trait;
 use drasi_lib::{graph::*, management::*, DrasiLib, Query};
-use futures::StreamExt;
 use std::{
     collections::BTreeMap,
     sync::{
@@ -693,7 +693,6 @@ async fn processing_continues_under_the_same_uuid_after_rename() -> anyhow::Resu
         core.start().await?;
         query.wait_started().await?;
         reaction.wait_started().await?;
-        let mut subscription = core.subscribe_query_results_by_id(query.id()).await?;
         input
             .send_node_insert(
                 "one",
@@ -703,11 +702,6 @@ async fn processing_continues_under_the_same_uuid_after_rename() -> anyhow::Resu
                     .build(),
             )
             .await?;
-        subscription
-            .stream
-            .next()
-            .await
-            .expect("component creation identity fixture")?;
         assert_eq!(
             QueryChangeCodec::metadata(
                 &results
@@ -743,11 +737,6 @@ async fn processing_continues_under_the_same_uuid_after_rename() -> anyhow::Resu
                     .build(),
             )
             .await?;
-        subscription
-            .stream
-            .next()
-            .await
-            .expect("component creation identity fixture")?;
         assert_eq!(
             QueryChangeCodec::metadata(
                 &results
@@ -759,7 +748,7 @@ async fn processing_continues_under_the_same_uuid_after_rename() -> anyhow::Resu
             .query_id,
             query.id().clone()
         );
-        assert_eq!(core.get_query_results_by_id(query.id()).await?.len(), 2);
+        assert_eq!(results::snapshot(&core, "renamed-view").await?.len(), 2);
         assert_eq!(
             core.component_by_name(
                 &drasi_core_types::ComponentName::try_new("renamed-view")
@@ -776,7 +765,6 @@ async fn processing_continues_under_the_same_uuid_after_rename() -> anyhow::Resu
             )?
             .id()
         );
-        drop(subscription);
         core.stop().await?;
         core.start().await?;
         assert_eq!(
@@ -787,7 +775,7 @@ async fn processing_continues_under_the_same_uuid_after_rename() -> anyhow::Resu
             .id(),
             query.id()
         );
-        assert_eq!(core.get_query_results_by_id(query.id()).await?.len(), 2);
+        assert_eq!(results::snapshot(&core, "renamed-view").await?.len(), 2);
         core.shutdown().await?;
         Ok::<_, anyhow::Error>(())
     })

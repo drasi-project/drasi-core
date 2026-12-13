@@ -25,86 +25,6 @@ pub use drasi_contracts::{
 };
 use drasi_core::models::SourceMiddlewareConfig;
 
-/// How a query routes its live results to result subscribers.
-///
-/// It affects memory usage, throughput and fanout behavior. A query's inputs
-/// always backpressure; this mode applies only to its outbound results.
-///
-/// # Modes
-///
-/// ## Broadcast Mode
-///
-/// Uses a single shared channel with multiple receivers (1-to-N fanout):
-///
-/// ```text
-/// Query → [Broadcast Channel] → Subscriber 1
-///                             → Subscriber 2
-///                             → Subscriber 3
-/// ```
-///
-/// **Advantages**:
-/// - Lower memory usage (one copy of each result)
-/// - Better for high-fanout scenarios (many subscribers)
-///
-/// **Disadvantages**:
-/// - A lagging subscriber misses results and must recover from the outbox
-///
-/// ## Channel Mode (Default)
-///
-/// Uses dedicated channels per subscriber (1-to-1):
-///
-/// ```text
-/// Query → [Channel 1] → Subscriber 1
-///       → [Channel 2] → Subscriber 2
-/// ```
-///
-/// **Advantages**:
-/// - Subscribers process independently
-/// - Backpressure instead of loss
-///
-/// **Disadvantages**:
-/// - Higher memory usage (one buffer per subscriber)
-///
-/// # Configuration
-///
-/// ```yaml
-/// queries:
-///   - name: my_query
-///     query: "MATCH (n) RETURN n"
-///     inputs: [data_source]
-///     dispatchMode: broadcast  # or channel (default)
-/// ```
-///
-/// ```no_run
-/// use drasi_lib::{DispatchMode, DrasiLib, Query};
-///
-/// # async fn example(
-/// #     query_factory: std::sync::Arc<dyn drasi_lib::graph::ComponentFactory>,
-/// # ) -> Result<(), Box<dyn std::error::Error>> {
-/// let core = DrasiLib::builder()
-///     .with_query_factory(query_factory)
-///     .with_query(
-///         Query::cypher(drasi_lib::ComponentName::try_new("active_orders")?)
-///             .query("MATCH (o:Order) WHERE o.status = 'active' RETURN o")
-///             .with_input_by_name(drasi_lib::ComponentName::try_new("orders_db")?)
-///             .with_dispatch_mode(DispatchMode::Channel)
-///             .build()
-///     )
-///     .build()
-///     .await?;
-/// # Ok(())
-/// # }
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub enum DispatchMode {
-    /// Broadcast mode: single channel with multiple receivers (1-to-N fanout)
-    Broadcast,
-    /// Channel mode: dedicated channel per subscriber (1-to-1)
-    #[default]
-    Channel,
-}
-
 /// Query language for continuous queries
 ///
 /// Drasi supports two query languages for continuous query processing:
@@ -175,11 +95,11 @@ pub enum QueryLanguage {
 /// 1. **id**: Instance identifier (optional; default `drasi-lib`, as for the
 ///    builder)
 /// 2. **priorityQueueCapacity**: Default capacity of query input queues (optional)
-/// 3. **dispatchBufferCapacity**: Default capacity of query result buffers (optional)
-/// 4. the timeouts, in milliseconds (`activationTimeoutMs`, `startupTimeoutMs`,
+/// 3. the timeouts, in milliseconds (`activationTimeoutMs`, `startupTimeoutMs`,
 ///    `shutdownTimeoutMs`, `constructionTimeoutMs`,
 ///    `resourceConstructionTimeoutMs`, `cleanupTimeoutMs`; optional)
-/// 5. **queries**: Continuous queries to process data
+/// 4. **queries**: The instance's current queries, as
+///    [`crate::DrasiLib::current_config`] reports them
 ///
 /// Keys are camelCase; unknown keys are refused.
 ///
@@ -189,11 +109,7 @@ pub enum QueryLanguage {
 ///   input queue. Higher values buffer more events but consume more memory.
 ///   Default: 10000
 ///
-/// - **dispatchBufferCapacity**: Default capacity of each query's result dispatch
-///   buffer. Higher values improve throughput under load but consume more memory.
-///   Default: 1000
-///
-/// Individual queries can override these defaults by setting their own capacity values.
+/// Individual queries can override this default by setting their own capacity.
 ///
 /// # Thread Safety
 ///
@@ -261,9 +177,6 @@ pub struct DrasiLibConfig {
     /// Default input queue capacity of queries (default: 10000 if not specified).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority_queue_capacity: Option<usize>,
-    /// Default result dispatch buffer capacity of queries (default: 1000 if not specified).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dispatch_buffer_capacity: Option<usize>,
     /// Per-component activation deadline in milliseconds (default: 300000).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activation_timeout_ms: Option<u64>,
@@ -300,7 +213,6 @@ impl Default for DrasiLibConfig {
             id: default_instance_id(),
             allow_external_component_ids: false,
             priority_queue_capacity: None,
-            dispatch_buffer_capacity: None,
             activation_timeout_ms: None,
             startup_timeout_ms: None,
             shutdown_timeout_ms: None,
@@ -345,12 +257,6 @@ pub struct $name {
     /// Priority queue capacity for this query (default: server global, or 10000 if not specified)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority_queue_capacity: Option<usize>,
-    /// Dispatch buffer capacity for this query (default: server global, or 1000 if not specified)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dispatch_buffer_capacity: Option<usize>,
-    /// Dispatch mode for this query (default: Channel)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dispatch_mode: Option<DispatchMode>,
     /// Storage backend for this query (default: in-memory)
     /// Can reference a named backend or provide inline configuration
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -422,8 +328,6 @@ query_configuration!(
 /// - **joins**: Optional synthetic join definitions
 /// - **enableBootstrap**: Process initial data (default: true)
 /// - **priorityQueueCapacity**: Out-of-order event queue size (overrides global)
-/// - **dispatchBufferCapacity**: Output buffer size (overrides global)
-/// - **dispatchMode**: `broadcast` or `channel` routing
 /// - **storageBackend**, **recoveryPolicy**, **outboxCapacity**,
 ///   **bootstrapTimeoutMs** (milliseconds) and **bootstrapProvider**: see the fields
 ///
@@ -487,7 +391,6 @@ query_configuration!(
 ///     inputs:
 ///       - event_stream
 ///     priorityQueueCapacity: 100000  # Large queue for many out-of-order events
-///     dispatchBufferCapacity: 10000  # Large output buffer
 /// ```
 ///
 /// ## GQL Query
@@ -573,8 +476,6 @@ macro_rules! query_configuration_methods {
                     joins: self.joins,
                     enable_bootstrap: self.enable_bootstrap,
                     priority_queue_capacity: self.priority_queue_capacity,
-                    dispatch_buffer_capacity: self.dispatch_buffer_capacity,
-                    dispatch_mode: self.dispatch_mode,
                     storage_backend: self.storage_backend,
                     recovery_policy: self.recovery_policy,
                     outbox_capacity: self.outbox_capacity,
@@ -671,8 +572,6 @@ impl QuerySettings {
             joins: self.joins,
             enable_bootstrap: self.enable_bootstrap,
             priority_queue_capacity: self.priority_queue_capacity,
-            dispatch_buffer_capacity: self.dispatch_buffer_capacity,
-            dispatch_mode: self.dispatch_mode,
             storage_backend: self.storage_backend,
             recovery_policy: self.recovery_policy,
             outbox_capacity: self.outbox_capacity,
@@ -701,8 +600,6 @@ impl AssignedQueryConfig {
             joins: self.joins,
             enable_bootstrap: self.enable_bootstrap,
             priority_queue_capacity: self.priority_queue_capacity,
-            dispatch_buffer_capacity: self.dispatch_buffer_capacity,
-            dispatch_mode: self.dispatch_mode,
             storage_backend: self.storage_backend,
             recovery_policy: self.recovery_policy,
             outbox_capacity: self.outbox_capacity,
@@ -734,8 +631,6 @@ impl AssignedQueryConfig {
             joins: self.joins,
             enable_bootstrap: self.enable_bootstrap,
             priority_queue_capacity: self.priority_queue_capacity,
-            dispatch_buffer_capacity: self.dispatch_buffer_capacity,
-            dispatch_mode: self.dispatch_mode,
             storage_backend: self.storage_backend,
             recovery_policy: self.recovery_policy,
             outbox_capacity: self.outbox_capacity,
@@ -774,8 +669,6 @@ impl ResolvedQueryConfig {
             joins: self.joins,
             enable_bootstrap: self.enable_bootstrap,
             priority_queue_capacity: self.priority_queue_capacity,
-            dispatch_buffer_capacity: self.dispatch_buffer_capacity,
-            dispatch_mode: self.dispatch_mode,
             storage_backend: self.storage_backend,
             recovery_policy: self.recovery_policy,
             outbox_capacity: self.outbox_capacity,

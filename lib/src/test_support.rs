@@ -1,7 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Deterministic physical eligibility clocks for builder-declared queries.
+//! Deterministic physical eligibility clocks for queries
+//! [`crate::DrasiLib::add_query`] declares.
 //!
 //! Enable `drasi-lib/test-support` and attach a control with
 //! [`crate::DrasiLibBuilder::with_query_test_control_by_name`]. Drains use the existing
@@ -9,7 +10,8 @@
 //! a replacement runtime or changes to logical query time.
 //!
 //! [`lifecycle_contexts`] builds the hook contexts for tests that drive a
-//! component directly.
+//! component directly. [`results`] holds the current results of a
+//! producer in an application reaction, for tests that read them.
 
 use drasi_contracts::sync::MutexExt as _;
 use std::{
@@ -32,6 +34,35 @@ use crate::{
 
 pub mod lifecycle_contexts;
 pub mod reconciliation;
+pub mod results;
+
+/// Builds an instance, then declares queries in it with
+/// [`crate::DrasiLib::add_query`].
+#[allow(async_fn_in_trait)]
+pub trait BuildWithQueries {
+    /// Builds the instance, then declares `queries` in order.
+    ///
+    /// # Errors
+    ///
+    /// When the instance does not build or a query is not declared.
+    async fn build_with_queries(
+        self,
+        queries: impl IntoIterator<Item = crate::config::QueryConfig>,
+    ) -> Result<crate::DrasiLib>;
+}
+
+impl BuildWithQueries for crate::DrasiLibBuilder {
+    async fn build_with_queries(
+        self,
+        queries: impl IntoIterator<Item = crate::config::QueryConfig>,
+    ) -> Result<crate::DrasiLib> {
+        let core = self.build().await?;
+        for query in queries {
+            core.add_query(query).await?;
+        }
+        Ok(core)
+    }
+}
 
 /// Actual query output frontier after currently eligible scheduled work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,7 +73,7 @@ pub struct DrainReport {
     ///
     /// Output produced or replayed by the drain has reached the immediate outgoing
     /// pipes and its delivery-confirmation hook has succeeded. This does not fence
-    /// outlet subscribers, reactions, external effects or historical delivery.
+    /// reactions, external effects or historical delivery.
     pub output_sequence: u64,
     /// Reset generation to which the output sequence belongs.
     pub output_generation: u64,

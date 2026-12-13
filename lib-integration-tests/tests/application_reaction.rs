@@ -218,3 +218,82 @@ async fn query_awaits_application_callback_completion() {
     assert_eq!(received.len(), 1);
     assert_result(&received[0], "Alice");
 }
+
+/// An application reaction with a snapshot input starts from its query's
+/// current results, and starts from them again after a restart, so it holds
+/// every row once and receives no change twice.
+#[tokio::test(flavor = "current_thread")]
+async fn a_snapshot_input_starts_from_the_current_results_at_every_start() -> anyhow::Result<()> {
+    use drasi_lib::test_support::results::{self, ViewEvent};
+    let core = lib_integration_tests::query_builder()
+        .with_id("application-snapshot-input")
+        .build()
+        .await?;
+    let source_id = ComponentId::try_new("1f0c7a52-5b8e-4f43-9a3e-6a2d3f8e0b11")?;
+    let stream = StreamId::try_new(format!("{source_id}/out"))?;
+    let (source, people) = ApplicationSource::channel(
+        "application-snapshot-input",
+        ComponentBatch::GRAPH_ID,
+        source_id,
+        stream.clone(),
+        NonZeroUsize::new(16).expect("capacity"),
+    )?;
+    let output = source.output();
+    core.add_components(
+        ComponentBatch::builder()
+            .source(ComponentName::try_new("source")?, Box::new(source))
+            .bind_stream(output, stream)
+            .build()?,
+    )
+    .await?;
+    core.add_query(
+        Query::cypher(ComponentName::try_new("people")?)
+            .query("MATCH (p:Person) RETURN p.name AS name")
+            .with_input_by_name(ComponentName::try_new("source")?)
+            .enable_bootstrap(false)
+            .build(),
+    )
+    .await?;
+    core.start().await?;
+    let query = lib_integration_tests::component_id(&core, "people")?;
+    let rows = |count: usize| move |rows: &[serde_json::Value]| rows.len() == count;
+    let work = async {
+        insert_person(&people, "a", "Alice", 30).await?;
+        insert_person(&people, "b", "Bob", 40).await?;
+        results::wait_query_rows_by_name(&core, "people", Duration::from_secs(10), rows(2)).await?;
+
+        // A reaction added now starts from the two rows, not from nothing.
+        let view = results::add(&core, "view", &["people"]).await?;
+        view.wait_rows(query.as_str(), rows(2), Duration::from_secs(10))
+            .await?;
+        insert_person(&people, "c", "Carol", 50).await?;
+        view.wait_rows(query.as_str(), rows(3), Duration::from_secs(10))
+            .await?;
+
+        // A restart starts from the three rows again; the next change arrives once.
+        let name = ComponentName::try_new("view")?;
+        core.stop_reaction_by_name(&name).await?;
+        core.start_reaction_by_name(&name).await?;
+        insert_person(&people, "d", "Dan", 60).await?;
+        view.wait_rows(query.as_str(), rows(4), Duration::from_secs(10))
+            .await?;
+        let events = view.events();
+        let replaced: Vec<usize> = events
+            .iter()
+            .filter_map(|event| match event {
+                ViewEvent::Replaced { results, .. } => Some(results.len()),
+                ViewEvent::Changed { .. } => None,
+            })
+            .collect();
+        assert_eq!(replaced, [2, 3], "{events:?}");
+        let changed = events
+            .iter()
+            .filter(|event| matches!(event, ViewEvent::Changed { .. }))
+            .count();
+        assert_eq!(changed, 2, "{events:?}");
+        Ok::<_, anyhow::Error>(())
+    }
+    .await;
+    core.shutdown().await?;
+    work
+}

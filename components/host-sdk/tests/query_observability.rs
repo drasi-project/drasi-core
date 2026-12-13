@@ -7,6 +7,7 @@ use drasi_core::{
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_host_sdk::plugins::{self, PluginComponentProxy, PluginLibrary};
+use drasi_lib::test_support::BuildWithQueries as _;
 use drasi_lib::{graph::*, observability::*};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
@@ -674,10 +675,9 @@ fn component_logging() -> Result<ComponentLogRuntime> {
 }
 
 /// The ordinary-query host path used by drasi-server: a live source, the
-/// plugin's ordinary query factory and a result subscription. Its processing
+/// plugin's ordinary query factory, read from its output. Its processing
 /// work runs on a host runtime thread while the transform is polled elsewhere.
 async fn query_processes_sequential_inputs(instance: &str) -> Result<()> {
-    use futures::StreamExt;
     use std::collections::BTreeMap;
     const INPUTS: u64 = 5;
     const NAME: &str = "sequential";
@@ -748,20 +748,15 @@ async fn query_processes_sequential_inputs(instance: &str) -> Result<()> {
             )?),
         )
         .with_query_factory(loaded)
-        .with_query(
-            drasi_lib::Query::cypher(ComponentName::try_new(NAME)?)
-                .query("MATCH (n:Item) RETURN n.value AS value")
-                .with_input_by_name(ComponentName::try_new("source")?)
-                .enable_bootstrap(false)
-                .build(),
-        )
         .with_components(batch)
-        .build()
+        .build_with_queries([drasi_lib::Query::cypher(ComponentName::try_new(NAME)?)
+            .query("MATCH (n:Item) RETURN n.value AS value")
+            .with_input_by_name(ComponentName::try_new("source")?)
+            .enable_bootstrap(false)
+            .build()])
         .await?;
     let run = async {
         core.start().await?;
-        let name = ComponentName::try_new(NAME)?;
-        let mut results = core.subscribe_query_results_by_name(&name).await?.stream;
         for sequence in 1..=INPUTS {
             sender
                 .send(OutputEnvelope::new(
@@ -769,15 +764,15 @@ async fn query_processes_sequential_inputs(instance: &str) -> Result<()> {
                     input(sequence, &["Item"], 1)?.envelope,
                 ))
                 .await?;
-            tokio::time::timeout(Duration::from_secs(5), results.next())
-                .await
-                .with_context(|| format!("no result for input {sequence} of {INPUTS}"))?
-                .context("query result stream closed")??;
+            drasi_lib::test_support::results::wait_query_rows_by_name(
+                &core,
+                NAME,
+                Duration::from_secs(5),
+                |rows| rows.len() == sequence as usize,
+            )
+            .await
+            .with_context(|| format!("no result for input {sequence} of {INPUTS}"))?;
         }
-        anyhow::ensure!(
-            core.get_query_results_by_name(&name).await?.len() == INPUTS as usize,
-            "query lost sequential results"
-        );
         Ok::<_, anyhow::Error>(())
     }
     .await;

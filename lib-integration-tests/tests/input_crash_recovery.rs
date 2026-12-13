@@ -524,15 +524,12 @@ async fn fixture(
     )?;
     let query_indexes = ResourceId::try_new("query-indexes")?;
     let query_progress = ResourceId::try_new("query-progress")?;
-    let query_catalog = ResourceId::try_new("query-catalog")?;
     for (name, id) in [
         ("indexes", &query_indexes),
         ("source_progress", &query_progress),
-        ("catalog", &query_catalog),
     ] {
         query.dependencies.insert(Arc::from(name), vec![id.clone()]);
     }
-    let catalog = QueryResultsCatalog::new(GRAPH)?;
     let (sender, seen) = mpsc::channel(TOTAL as usize + 4);
     let journal_resource = ResourceId::try_new("journal")?;
     let mut builder = Graph::builder(GRAPH)
@@ -572,16 +569,6 @@ async fn fixture(
                 ResourceRole::Checkpoint,
                 Arc::new(QuerySourceProgressResource(progress.clone())),
             ),
-        )?
-        .declare_resource(ResourceSpecification {
-            id: query_catalog.clone(),
-            role: ResourceRole::QueryCatalog,
-            ownership: ResourceOwnership::Borrowed,
-            binding: "query-catalog".into(),
-        })?
-        .provide_resource(
-            query_catalog,
-            ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog.clone())),
         )?
         .source(
             drasi_lib::graph::ComponentName::try_new("fixture-source-1")
@@ -804,10 +791,7 @@ async fn fixture(
         graph,
         journal,
         admission,
-        rows: Rows {
-            catalog,
-            query: query_id,
-        },
+        rows: Rows { query: query_id },
         progress,
         seen,
         query_input,
@@ -875,30 +859,22 @@ async fn receive(seen: &mut mpsc::Receiver<Value>, sequence: u64) -> Result<()> 
     Ok(())
 }
 
-/// The query's committed rows, read through its results catalog.
+/// The query's committed rows, read from its output.
 struct Rows {
-    catalog: QueryResultsCatalog,
     query: ComponentId,
 }
 
 impl Rows {
-    async fn snapshot(&self) -> Result<drasi_contracts::QueryResultSnapshot> {
-        self.catalog.snapshot(&self.query, DEADLINE).await
+    async fn snapshot(&self, control: &GraphControl) -> Result<OutputSnapshot> {
+        drasi_lib::test_support::results::query_snapshot(control, &self.query, DEADLINE).await
     }
 }
 
-async fn result_rows(rows: &Rows) -> Result<Vec<Value>> {
-    let mut rows = rows
-        .snapshot()
-        .await?
-        .rows
-        .values()
-        .map(|record| {
-            Ok(QueryChangeCodec::row_values_to_json(
-                &QueryChangeCodec::decode_row(record)?.values,
-            ))
-        })
-        .collect::<Result<Vec<_>>>()?;
+async fn result_rows(rows: &Rows, control: &GraphControl) -> Result<Vec<Value>> {
+    let mut rows: Vec<_> =
+        drasi_lib::test_support::results::keyed_rows(&rows.snapshot(control).await?)?
+            .into_values()
+            .collect();
     rows.sort_by_key(|row| row["id"].as_str().expect("fixture row id").to_owned());
     Ok(rows)
 }
@@ -1045,7 +1021,7 @@ async fn worker(path: &Path, phase: &str, plan: Plan) -> Result<()> {
                 if crash {
                     fault.committed.notified().await;
                     assert_eq!(committed(&progress), PREFIX);
-                    assert_eq!(rows.snapshot().await?.as_of_sequence, PREFIX);
+                    assert_eq!(rows.snapshot(&control).await?.cursor().sequence(), PREFIX);
                     let state = journal.progress().await?;
                     assert_eq!(state.accepted, TOTAL);
                     tokio::time::timeout(DEADLINE, async {
@@ -1078,17 +1054,16 @@ async fn worker(path: &Path, phase: &str, plan: Plan) -> Result<()> {
                     Ok::<_, anyhow::Error>(())
                 }).await??;
             }
-            let snapshot = rows.snapshot().await?;
-            assert_eq!(snapshot.as_of_sequence, TOTAL);
-            assert_eq!(snapshot.generation, 0);
+            let snapshot = rows.snapshot(&control).await?;
+            assert_eq!(snapshot.cursor().sequence(), TOTAL);
             assert!(progress.snapshot().persistent);
             let expected = (1..=TOTAL).map(|sequence| json!({
                 "id": format!("item-{sequence:02}"), "value": sequence * 17,
             })).collect::<Vec<_>>();
-            assert_eq!(result_rows(&rows).await?, expected);
+            assert_eq!(result_rows(&rows, &control).await?, expected);
             write_json(&path.join("result.json"), &json!({
-                "pid": std::process::id(), "sequence": snapshot.as_of_sequence,
-                "generation": snapshot.generation, "rows": result_rows(&rows).await?,
+                "pid": std::process::id(), "sequence": snapshot.cursor().sequence(),
+                "rows": result_rows(&rows, &control).await?,
                 "query_committed": committed(&progress),
                 "input_accepted": journal.progress().await?.accepted,
                 "input_processed": journal.progress().await?.processed,
@@ -1369,7 +1344,6 @@ fn qualify(profile: Profile) -> Result<()> {
             assert_eq!(recovered["query_committed"], evidence["query_committed"]);
             for key in [
                 "sequence",
-                "generation",
                 "rows",
                 "query_committed",
                 "input_accepted",

@@ -18,6 +18,7 @@ use drasi_lib::application::{
     ApplicationBootstrapProvider, ApplicationReaction, ApplicationSource,
 };
 use drasi_lib::graph::*;
+use drasi_lib::test_support::results::query_rows;
 use std::{collections::BTreeSet, num::NonZeroUsize, path::Path, sync::Arc, time::Duration};
 use tokio::sync::RwLock;
 
@@ -122,24 +123,20 @@ async fn admit(
     }
 }
 
-async fn rows(catalog: &QueryResultsCatalog, expected: &[&str]) -> Result<()> {
+async fn rows(control: &GraphControl, expected: &[&str]) -> Result<()> {
     let expected: BTreeSet<String> = expected.iter().map(|name| (*name).to_owned()).collect();
     let query = ComponentId::try_new(QUERY)?;
     let mut last = BTreeSet::new();
     let reached = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             // A snapshot waits for a commit in flight; poll briefly.
-            let Ok(snapshot) = catalog.snapshot(&query, Duration::from_millis(200)).await else {
+            let Ok(rows) = query_rows(control, &query, Duration::from_millis(200)).await else {
                 continue;
             };
-            last = snapshot
-                .rows
-                .values()
+            last = rows
+                .iter()
                 .map(|row| {
-                    let values = QueryChangeCodec::row_values_to_json(
-                        &QueryChangeCodec::decode_row(row)?.values,
-                    );
-                    values["name"]
+                    row["name"]
                         .as_str()
                         .map(str::to_owned)
                         .context("row has a name")
@@ -180,7 +177,6 @@ async fn scenario(policy: &str) -> Result<()> {
         })
         .into(),
     )?;
-    let catalog = QueryResultsCatalog::new(GRAPH)?;
     let journal_id = ResourceId::try_new("journal")?;
     let mut builder = Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
@@ -195,11 +191,6 @@ async fn scenario(policy: &str) -> Result<()> {
             "indexes",
             ResourceRole::IndexBackend,
             QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider.clone()),
-        ),
-        (
-            "catalog",
-            ResourceRole::QueryCatalog,
-            ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog.clone())),
         ),
         (
             "bootstrap",
@@ -232,7 +223,7 @@ async fn scenario(policy: &str) -> Result<()> {
         size(64),
     )?;
     let reaction_input = reaction.input();
-    // Results are read from the catalogue; the reaction only drains them.
+    // Results are read from the query's output; the reaction only drains them.
     let drain = tokio::spawn(async move { while received.recv().await.is_some() {} });
     let mut graph = builder
         .source(ComponentName::try_new("input")?, Box::new(source))
@@ -279,7 +270,7 @@ async fn scenario(policy: &str) -> Result<()> {
                 }
             };
             send("committed").await?;
-            rows(&catalog, &["committed"]).await?;
+            rows(&control, &["committed"]).await?;
             let query = control.component_handle_by_id(&query_id)?;
             query.stop().await?;
             // The journal keeps only "retained" and "latest".
@@ -297,10 +288,10 @@ async fn scenario(policy: &str) -> Result<()> {
                 assert_eq!(journal.progress().await?.processed["query"], 1);
             } else {
                 restarted?;
-                rows(&catalog, &["committed", "pruned", "retained", "latest"]).await?;
+                rows(&control, &["committed", "pruned", "retained", "latest"]).await?;
                 send("after-reset").await?;
                 rows(
-                    &catalog,
+                    &control,
                     &["committed", "pruned", "retained", "latest", "after-reset"],
                 )
                 .await?;

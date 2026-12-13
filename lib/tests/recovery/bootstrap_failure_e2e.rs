@@ -18,7 +18,9 @@
 //! queries report `Error` and can be stopped, recreated
 //! and removed through both the query runtime and managed lifecycle APIs.
 
+use crate::support::results;
 use crate::support::runtime as runtime_support;
+use drasi_lib::test_support::BuildWithQueries as _;
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -306,8 +308,7 @@ async fn core_with_conflicting_query() -> Result<DrasiLib> {
         .with_allow_external_component_ids(true)
         .with_components(source_a)
         .with_components(source_b)
-        .with_query(query)
-        .build()
+        .build_with_queries([query])
         .await?;
     core.start().await?;
 
@@ -575,14 +576,10 @@ async fn bootstrap_rows_reach_the_snapshot_but_not_the_outbox() -> Result<()> {
     let (core, release) = core_with_gated_bootstrap_query().await?;
     release.notify_one();
     wait_for_query_status(&core, &gated(), ComponentStatus::Running).await?;
-    let snapshot = core
-        .subscribe_query_results_by_name(&gated())
-        .await?
-        .snapshot;
+    let snapshot = results::snapshot(&core, gated().as_str()).await?;
     assert_eq!(snapshot.as_of_sequence, 0);
-    let rows: Vec<_> = futures::StreamExt::collect(snapshot.stream_keyed()).await;
     assert_eq!(
-        rows.into_iter().map(|(_, row)| row).collect::<Vec<_>>(),
+        snapshot.to_vec(),
         vec![serde_json::json!({"name": "Alice"})]
     );
     let outbox = core.get_query_output_metrics_by_name(&gated()).await?;
@@ -596,7 +593,7 @@ async fn a_snapshot_is_not_served_before_the_bootstrap_completes() -> Result<()>
     let (core, release) = core_with_gated_bootstrap_query().await?;
     let early = tokio::time::timeout(
         Duration::from_secs(5),
-        core.get_query_results_by_name(&gated()),
+        results::output(&core, gated().as_str())?.snapshot(),
     )
     .await?;
     assert!(
@@ -605,7 +602,7 @@ async fn a_snapshot_is_not_served_before_the_bootstrap_completes() -> Result<()>
     );
     release.notify_one();
     wait_for_query_status(&core, &gated(), ComponentStatus::Running).await?;
-    assert!(core.get_query_results_by_name(&gated()).await.is_ok());
+    assert!(results::snapshot(&core, gated().as_str()).await.is_ok());
     core.shutdown().await?;
     Ok(())
 }

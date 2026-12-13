@@ -110,14 +110,9 @@ async fn backwards_timestamps_do_not_skip_unprocessed_source_changes() -> Result
         serde_json::json!({"query": "MATCH (n:Item) RETURN n", "stream": "query/out", "outboxCapacity": 8}).into(),
     )?;
     let indexes = ResourceId::try_new("query-indexes")?;
-    let catalog_id = ResourceId::try_new("query-catalog")?;
     query
         .dependencies
         .insert(Arc::from("indexes"), vec![indexes.clone()]);
-    query
-        .dependencies
-        .insert(Arc::from("catalog"), vec![catalog_id.clone()]);
-    let catalog = QueryResultsCatalog::new("order")?;
     let queue_id = ResourceId::try_new("inputs")?;
     let (output, mut received) = tokio::sync::mpsc::channel(8);
     let source_output = Endpoint::new(source_id.clone(), PortId::try_new("out")?);
@@ -142,16 +137,6 @@ async fn backwards_timestamps_do_not_skip_unprocessed_source_changes() -> Result
                 ResourceRole::IndexBackend,
                 Arc::new(InMemoryIndexProvider),
             ),
-        )?
-        .declare_resource(ResourceSpecification {
-            id: catalog_id.clone(),
-            role: ResourceRole::QueryCatalog,
-            ownership: ResourceOwnership::Borrowed,
-            binding: "query-catalog".into(),
-        })?
-        .provide_resource(
-            catalog_id,
-            ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog.clone())),
         )?
         .source(
             ComponentName::try_new("source")?,
@@ -223,11 +208,14 @@ async fn backwards_timestamps_do_not_skip_unprocessed_source_changes() -> Result
                 );
             }
             assert_eq!(
-                catalog
-                    .snapshot(&query_id, Duration::from_secs(5))
-                    .await?
-                    .rows
-                    .len(),
+                drasi_lib::test_support::results::query_snapshot(
+                    &control,
+                    &query_id,
+                    Duration::from_secs(5),
+                )
+                .await?
+                .records()
+                .len(),
                 2
             );
             Ok::<_, anyhow::Error>(())

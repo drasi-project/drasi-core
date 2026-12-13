@@ -5,6 +5,7 @@
 //! starts from the current configuration and sees one change set per
 //! revision, in order, so its results follow the configuration.
 
+use crate::support::results;
 use std::{collections::BTreeSet, num::NonZeroUsize, time::Duration};
 
 use anyhow::Context;
@@ -61,8 +62,13 @@ async fn rows(
     let reached = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             // A query an update restarts has no results until it runs.
-            if let Ok(results) = core.get_query_results_by_name(&name).await {
-                last = results.iter().map(|row| row.to_string()).collect();
+            if let Ok(Ok(snapshot)) = tokio::time::timeout(
+                Duration::from_millis(200),
+                results::snapshot(core, name.as_str()),
+            )
+            .await
+            {
+                last = snapshot.rows.values().map(|row| row.to_string()).collect();
             }
             if last == expected {
                 return Ok::<_, anyhow::Error>(());

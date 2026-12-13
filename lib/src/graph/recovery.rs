@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-pub(in crate::graph) mod consumer;
 pub(in crate::graph) mod producer_progress;
 pub(in crate::graph) mod source_progress;
 

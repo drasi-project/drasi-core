@@ -431,16 +431,6 @@
           },
           "then": true
         },
-        "results": {
-          "description": "Makes the component's current results readable through the API.\nDefault `false`.",
-          "else": {
-            "$ref": "#/definitions/ResultsEntry"
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
         "snapshots": {
           "description": "Readers of current output.",
           "else": {
@@ -1712,108 +1702,6 @@
             "$ref": "#/definitions/Guarantee"
           },
           "type": "array"
-        }
-      },
-      "type": "object"
-    },
-    "ResultsEntry": {
-      "description": "`false`, `true` (every default), or results settings.",
-      "else": {
-        "$ref": "#/definitions/ResultsSettings"
-      },
-      "if": {
-        "type": "boolean"
-      },
-      "then": {
-        "type": "boolean"
-      }
-    },
-    "ResultsMode": {
-      "description": "How subscribers to a component's results are served.",
-      "oneOf": [
-        {
-          "const": "channel",
-          "description": "A queue per subscriber.",
-          "type": "string"
-        },
-        {
-          "const": "broadcast",
-          "description": "One queue, many receivers.",
-          "type": "string"
-        }
-      ]
-    },
-    "ResultsSettings": {
-      "additionalProperties": false,
-      "description": "How a component's current results are served.",
-      "properties": {
-        "capacity": {
-          "description": "The size of a subscriber's queue. Default 1000.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "mode": {
-          "description": "How subscribers are served. Default `channel`.",
-          "else": {
-            "else": {
-              "$ref": "#/definitions/ResultsMode"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
-        },
-        "ports": {
-          "description": "The served ports. Default the primary output port.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "timeoutMs": {
-          "description": "How long a read waits for the starting state. Default 300000.",
-          "else": {
-            "else": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "if": {
-              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
-              "type": "string"
-            },
-            "then": {
-              "type": "string"
-            }
-          },
-          "if": {
-            "type": "null"
-          },
-          "then": true
         }
       },
       "type": "object"

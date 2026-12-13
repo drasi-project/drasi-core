@@ -197,17 +197,6 @@ impl ProcessingBinding {
         Ok(())
     }
 
-    pub(in crate::plugins) fn bind_transport(
-        &self,
-        counter: Arc<std::sync::atomic::AtomicU64>,
-    ) -> anyhow::Result<()> {
-        self.state
-            .progress
-            .as_ref()
-            .context("query transport requires its processing owner")?
-            .bind_transport(counter)
-    }
-
     pub(in crate::plugins) fn bind_clock(
         &self,
         clock: &Arc<drasi_lib::graph::QuerySchedulingResource>,

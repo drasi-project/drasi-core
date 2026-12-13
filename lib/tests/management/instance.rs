@@ -15,6 +15,7 @@
 #![cfg(test)]
 
 use crate::support::query as query_support;
+use drasi_lib::test_support::BuildWithQueries as _;
 
 use crate::support::graph_fixtures as graph_support;
 
@@ -791,9 +792,8 @@ async fn query_creation_failure_retains_component_resources_until_explicit_clean
     let drasi = DrasiLib::builder()
         .with_allow_external_component_ids(true)
         .with_query_factory(query_support::query_factory())
-        .with_query(query)
         .with_components(batch)
-        .build()
+        .build_with_queries([query])
         .await
         .expect("node-first builder retains failed query declarations");
     let query = drasi

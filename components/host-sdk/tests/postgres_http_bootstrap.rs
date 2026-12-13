@@ -447,7 +447,7 @@ fn bootstrap_factory(
     )))
 }
 
-/// Adds a query with its storage, progress, results outlet and edges.
+/// Adds a query with its storage, progress and edges.
 fn query(
     builder: ComponentBatchBuilder,
     label: &str,
@@ -500,47 +500,18 @@ fn query(
             "indexes".into(),
             vec![resource(&format!("{label}-indexes"))],
         ),
-        ("catalog".into(), vec![resource("catalog")]),
         (
             "source_progress".into(),
             vec![resource(&format!("{label}-progress"))],
         ),
     ]);
-    let outlets = FactoryRegistry::standard()
-        .get(
-            &QueryResultsOutletFactory::default()
-                .descriptor()
-                .implementation,
-        )
-        .cloned()
-        .context("query results outlet factory")?;
-    let results = format!("{label}-results");
-    let outlet = ComponentSpecification {
-        descriptor: QueryResultsOutlet::new(
-            id(&results),
-            QueryResultsCatalog::new(ComponentBatch::GRAPH_ID)?,
-        )
-        .descriptor()
-        .clone(),
-        role: ComponentRole::Reaction,
-        completion: Some(ReactionCompletion::Handled),
-        implementation: outlets.descriptor().implementation.clone(),
-        configuration_version: 1,
-        configuration: BTreeMap::new(),
-        dependencies: BTreeMap::from([("catalog".into(), vec![resource("catalog")])]),
-    };
     builder = builder
         .component(
             ComponentName::try_new(label)?,
             specification,
             query_factory()?,
         )
-        .component(ComponentName::try_new(results.clone())?, outlet, outlets)
-        .bind_stream(endpoint(label, "out"), stream(label))
-        .connect(
-            EdgeDefinition::new(endpoint(label, "out"), endpoint(&results, "in")),
-            Box::new(BoundedPipeConfig { capacity: 8 }),
-        );
+        .bind_stream(endpoint(label, "out"), stream(label));
     for input in inputs {
         builder = builder.connect(
             EdgeDefinition::new(endpoint(input, "out"), endpoint(label, "in")),
@@ -551,9 +522,9 @@ fn query(
 }
 
 async fn query_rows(core: &DrasiLib, label: &str) -> Result<Vec<Value>> {
-    let mut rows = core
-        .get_query_results_by_name(&ComponentName::try_new(label)?)
-        .await?;
+    let mut rows =
+        drasi_lib::test_support::results::query_rows_by_name(core, label, Duration::from_secs(10))
+            .await?;
     rows.sort_by_key(Value::to_string);
     Ok(rows)
 }
@@ -669,15 +640,6 @@ async fn composition(dynamic: bool) -> Result<()> {
                 QueryIndexProviderResource::handle(
                     ResourceRole::IndexBackend,
                     rocksdb(&directory.path().join("view"))?,
-                ),
-            ),
-            (
-                "catalog",
-                ResourceRole::QueryCatalog,
-                ResourceOwnership::Graph,
-                ResourceHandle::new(
-                    ResourceRole::QueryCatalog,
-                    Arc::new(QueryResultsCatalog::new(ComponentBatch::GRAPH_ID)?),
                 ),
             ),
         ] {

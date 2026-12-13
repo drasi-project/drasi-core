@@ -267,16 +267,6 @@ fn retention_policy(retention: drasi_contracts::resources::QosRetention) -> Rete
     }
 }
 
-/// Closes the delivery progress view a `deliveryProgress` entry opened.
-struct DeliveryProgressCleanup(Arc<IndexDeliveryProgress>);
-
-#[async_trait]
-impl ResourceCleanup for DeliveryProgressCleanup {
-    async fn shutdown(&self) -> Result<()> {
-        self.0.shutdown().await
-    }
-}
-
 /// Standard host-owned resource entries, including provider entries resolved
 /// from the plugin registry's provider factories. Supply a custom
 /// ManagementResourceResolver for other entry kinds; backend implementation
@@ -987,12 +977,6 @@ impl ManagementResourceResolver for HostManagementResources {
                     resource,
                     &dependencies,
                 )?,
-                ResourceEntry::DeliveryProgress { .. } => validate_store_entry(
-                    entry.kind_name(),
-                    ResourceRole::IndexBackend,
-                    resource,
-                    &dependencies,
-                )?,
                 ResourceEntry::SecretStore { provider } => self.validate_provider(
                     resource,
                     crate::plugins::ProviderCategory::SecretStore,
@@ -1138,26 +1122,6 @@ impl ManagementResourceResolver for HostManagementResources {
                 )
                 .with_capabilities(store.capabilities())
             }
-            // A store-like resource, so that a reaction reading a replay
-            // receives it as its store.
-            ResourceEntry::DeliveryProgress { component } => {
-                let store = store_dependency(
-                    entry.kind_name(),
-                    ResourceRole::IndexBackend,
-                    specification,
-                    dependencies,
-                )?;
-                let provider = store.get::<QueryIndexProviderResource>()?.0.clone();
-                let progress = Arc::new(
-                    IndexDeliveryProgress::open(provider.as_ref(), graph, component).await?,
-                );
-                ResourceHandle::new(
-                    ResourceRole::IndexBackend,
-                    Arc::new(DeliveryProgressResource(progress.clone())),
-                )
-                .with_capabilities(store.capabilities())
-                .with_cleanup(Arc::new(DeliveryProgressCleanup(progress)))
-            }
             ResourceEntry::SecretStore { provider } => {
                 self.resolve_provider(
                     (instance, graph),
@@ -1207,13 +1171,6 @@ impl ManagementResourceResolver for HostManagementResources {
                 drasi_lib::graph::QueryIndexProviderResource::handle(
                     ResourceRole::IndexBackend,
                     memory::provider(*enable_archive),
-                )
-            }
-            ResourceEntry::QueryCatalog {} => {
-                no_dependencies()?;
-                ResourceHandle::new(
-                    ResourceRole::QueryCatalog,
-                    Arc::new(QueryResultsCatalog::new(graph)?),
                 )
             }
             ResourceEntry::SharedStorage {
@@ -1279,7 +1236,6 @@ impl ManagementResourceResolver for HostManagementResources {
             }
             ResourceEntry::Inspection {}
             | ResourceEntry::ConfigurationJournal {}
-            | ResourceEntry::QueryRecovery { .. }
             | ResourceEntry::Scheduling { .. }
             | ResourceEntry::Custom { .. } => {
                 return Err(UnsupportedResourceEntry::new(entry).into())

@@ -100,13 +100,18 @@ impl Compiler<'_, '_> {
 
     /// The ports of an application component, which has no factory to
     /// declare them: a source's `out`, a transformer's `in` and `out`, a
-    /// reaction's `in` (an input's schema is its producers'), a bootstrap
-    /// provider's `snapshot`; a service has none.
+    /// reaction's `in` (an input's schema is its producers') and, when its
+    /// constructor declares a snapshot input, a bootstrap input for `in`, a
+    /// bootstrap provider's `snapshot`; a service has none.
     fn describe_application(&mut self, index: usize) {
         let member = &self.members[index];
         let Some(id) = member.id.clone() else {
             return;
         };
+        let snapshot_input = self
+            .context
+            .application_snapshot_inputs
+            .contains(member.name);
         let schema = g::GraphChangeCodec::schema().descriptor().clone();
         let port = |name: &str| g::PortId::try_new(name);
         let ports = match member.section {
@@ -118,13 +123,25 @@ impl Compiler<'_, '_> {
                     g::PipeRequirements::default(),
                 )]
             }),
-            super::RoleSection::Reactions => port("in").map(|id| {
-                vec![g::PortDescriptor::new(
-                    id,
+            super::RoleSection::Reactions => port("in").and_then(|id| {
+                let mut ports = vec![g::PortDescriptor::new(
+                    id.clone(),
                     g::PortDirection::Input,
-                    schema,
+                    schema.clone(),
                     g::PipeRequirements::default(),
-                )]
+                )];
+                if snapshot_input {
+                    ports.push(
+                        g::PortDescriptor::bootstrap(
+                            port(drasi_contracts::BOOTSTRAP_INPUT_PORT)?,
+                            g::PortDirection::Input,
+                            schema,
+                            g::PipeRequirements::default(),
+                        )
+                        .for_data_port(id),
+                    );
+                }
+                Ok(ports)
             }),
             super::RoleSection::BootstrapProviders => port(drasi_contracts::BOOTSTRAP_OUTPUT_PORT)
                 .map(|id| {
@@ -696,20 +713,30 @@ impl Compiler<'_, '_> {
             let ports = member
                 .ports()
                 .iter()
-                .map(|port| {
-                    if port.direction() == g::PortDirection::Input {
-                        g::PortDescriptor::new(
+                .map(|port| match (port.direction(), port.kind()) {
+                    // An application component's one bootstrap input is the
+                    // snapshot input of its one data input.
+                    (g::PortDirection::Input, g::PortKind::Bootstrap) => {
+                        Ok(g::PortDescriptor::bootstrap(
                             port.id().clone(),
                             g::PortDirection::Input,
                             schema.clone(),
                             g::PipeRequirements::default(),
                         )
-                    } else {
-                        port.clone()
+                        .for_data_port(g::PortId::try_new("in")?))
                     }
+                    (g::PortDirection::Input, _) => Ok(g::PortDescriptor::new(
+                        port.id().clone(),
+                        g::PortDirection::Input,
+                        schema.clone(),
+                        g::PipeRequirements::default(),
+                    )),
+                    _ => Ok(port.clone()),
                 })
-                .collect();
-            if let Ok(descriptor) = g::ComponentDescriptor::try_new(id, ports) {
+                .collect::<anyhow::Result<Vec<_>>>();
+            if let Ok(descriptor) =
+                ports.and_then(|ports| Ok(g::ComponentDescriptor::try_new(id, ports)?))
+            {
                 self.members[index].descriptor = Some(descriptor.with_semantic_kind(kind));
             }
         }

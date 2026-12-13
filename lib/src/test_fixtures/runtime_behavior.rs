@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use super::instance;
-use crate::test_fixtures::creation::BuilderFixtures;
+use crate::test_fixtures::creation::{BuilderFixtures, CoreFixtures};
 use crate::{
     application::ApplicationSourceHandle,
     channels::{QueryResult, ResultDiff},
@@ -42,34 +42,38 @@ fn input_origin(source_id: &crate::ComponentId) -> serde_json::Value {
     ))
 }
 
+/// An instance with an application source `source`, a query `query` reading
+/// it and an application reaction `output` receiving the query's output.
 async fn pipeline(
     text: &str,
-    capacity: usize,
-) -> (Arc<DrasiLib>, Arc<dyn Query>, ApplicationSourceHandle) {
+) -> (
+    Arc<DrasiLib>,
+    Arc<dyn Query>,
+    ApplicationSourceHandle,
+    tokio::sync::mpsc::Receiver<crate::graph::InputEnvelope>,
+) {
     let (builder, source) = DrasiLib::builder()
         .with_query_factory(crate::graph::test_query_factory())
         .with_id("runtime-parity")
         .with_application_source("source");
-    let core = Arc::new(
-        builder
-            .with_query(
-                crate::Query::cypher(
-                    drasi_core_types::ComponentName::try_new("query")
-                        .expect("fixture component name"),
-                )
-                .query(text)
-                .with_input_by_name(
-                    drasi_core_types::ComponentName::try_new("source")
-                        .expect("fixture component name"),
-                )
-                .enable_bootstrap(false)
-                .with_dispatch_buffer_capacity(capacity)
-                .build(),
-            )
-            .build()
-            .await
-            .unwrap(),
-    );
+    let core = Arc::new(builder.build().await.unwrap());
+    core.add_query(
+        crate::Query::cypher(
+            drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
+        )
+        .query(text)
+        .with_input_by_name(
+            drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
+        )
+        .enable_bootstrap(false)
+        .build(),
+    )
+    .await
+    .unwrap();
+    let (_, output) = core
+        .add_application_reaction("output", &["query"], true)
+        .await
+        .unwrap();
     let mut events = core.subscribe_all_component_events();
     core.start().await.unwrap();
     crate::test_fixtures::wait_for_component_status_by_name(
@@ -111,7 +115,7 @@ async fn pipeline(
             ComponentLifecycle::Running
         );
     }
-    (core, query, source)
+    (core, query, source, output)
 }
 
 async fn insert(source: &ApplicationSourceHandle, id: &str, name: &str) {
@@ -130,13 +134,15 @@ async fn insert(source: &ApplicationSourceHandle, id: &str, name: &str) {
         .unwrap();
 }
 
+/// The next query result the application reaction receives.
 async fn receive(
-    receiver: &mut dyn crate::query_results::ChangeReceiver<QueryResult>,
+    receiver: &mut tokio::sync::mpsc::Receiver<crate::graph::InputEnvelope>,
 ) -> Arc<QueryResult> {
-    tokio::time::timeout(Duration::from_secs(5), receiver.recv())
+    let input = tokio::time::timeout(Duration::from_secs(5), receiver.recv())
         .await
-        .expect("subscriber must make progress")
-        .unwrap()
+        .expect("the reaction must make progress")
+        .expect("the reaction's receiver closed");
+    Arc::new(crate::graph::QueryChangeCodec::to_query_result(&input.envelope).unwrap())
 }
 
 #[tokio::test]
@@ -187,17 +193,10 @@ async fn runtime_preserves_ordered_diffs_metadata_snapshots_and_outbox() {
     }
 
     async fn trace() -> serde_json::Value {
-        let (core, query, source) = pipeline("MATCH (n:Person) RETURN n.name AS name", 8).await;
+        let (core, query, source, mut output) =
+            pipeline("MATCH (n:Person) RETURN n.name AS name").await;
         let query_id = assigned_id(&core, "query");
         let source_id = assigned_id(&core, "source");
-        let mut output = query
-            .subscribe(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000365")
-                    .expect("fixture UUID"),
-            )
-            .await
-            .unwrap()
-            .receiver;
         let changes = [
             SourceChange::Insert {
                 element: person("one", "same", 1000),
@@ -221,7 +220,7 @@ async fn runtime_preserves_ordered_diffs_metadata_snapshots_and_outbox() {
         let mut identities = Vec::new();
         for (index, change) in changes.into_iter().enumerate() {
             source.send(change).await.unwrap();
-            let result = receive(output.as_mut()).await;
+            let result = receive(&mut output).await;
             assert_eq!(result.sequence, index as u64 + 1);
             assert_eq!(result.query_id, query_id);
             assert_eq!(result.results.len(), 1);
@@ -306,117 +305,13 @@ async fn runtime_preserves_ordered_diffs_metadata_snapshots_and_outbox() {
     assert_eq!(rebuilt, first);
 }
 
-async fn bounded_fanout() {
-    let (core, query, source) = pipeline("MATCH (n:Person) RETURN n.name AS name", 1).await;
-    let query_id = assigned_id(&core, "query");
-    let source_id = assigned_id(&core, "source");
-    let mut slow = query
-        .subscribe(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000366")
-                .expect("fixture UUID"),
-        )
-        .await
-        .unwrap()
-        .receiver;
-    let mut fast = query
-        .subscribe(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000367")
-                .expect("fixture UUID"),
-        )
-        .await
-        .unwrap()
-        .receiver;
-    insert(&source, "1", "Alice").await;
-    let first = receive(fast.as_mut()).await;
-    insert(&source, "2", "Bob").await;
-    let slow_first = receive(slow.as_mut()).await;
-    let second = receive(fast.as_mut()).await;
-    assert_eq!(first.sequence, 1);
-    assert_eq!(second.sequence, 2);
-    for result in [&first, &second] {
-        assert_eq!(result.query_id, query_id);
-        assert_eq!(result.results.len(), 1);
-        assert_eq!(
-            result.metadata,
-            HashMap::from([
-                ("input_origin".into(), input_origin(&source_id),),
-                ("processed_by".into(), json!("drasi-core")),
-                ("result_count".into(), json!(1)),
-            ])
-        );
-        let profiling = result.profiling.as_ref().expect("query profiling");
-        assert!(profiling.query_receive_ns.is_some());
-        assert!(profiling.query_core_call_ns.is_some());
-        assert!(profiling.query_core_return_ns.is_some());
-        assert!(profiling.query_send_ns.is_some());
-    }
-    assert_eq!(
-        serde_json::to_value(slow_first.as_ref()).unwrap(),
-        serde_json::to_value(first.as_ref()).unwrap()
-    );
-    assert_eq!(
-        serde_json::to_value(receive(slow.as_mut()).await.as_ref()).unwrap(),
-        serde_json::to_value(second.as_ref()).unwrap()
-    );
-    core.shutdown().await.unwrap();
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn bounded_fanout_preserves_complete_results_current_thread() {
-    bounded_fanout().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn bounded_fanout_preserves_complete_results_multi_thread() {
-    bounded_fanout().await;
-}
-
-#[tokio::test]
-async fn slow_subscriber_does_not_block_other_deliveries() {
-    let (core, query, source) = pipeline("MATCH (n:Person) RETURN n.name AS name", 1).await;
-    let mut slow = query
-        .subscribe(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000366")
-                .expect("fixture UUID"),
-        )
-        .await
-        .unwrap()
-        .receiver;
-    let mut fast = query
-        .subscribe(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000367")
-                .expect("fixture UUID"),
-        )
-        .await
-        .unwrap()
-        .receiver;
-    insert(&source, "1", "Alice").await;
-    assert_eq!(receive(fast.as_mut()).await.sequence, 1);
-    insert(&source, "2", "Bob").await;
-    assert_eq!(receive(fast.as_mut()).await.sequence, 2);
-    assert_eq!(receive(slow.as_mut()).await.sequence, 1);
-    assert_eq!(receive(slow.as_mut()).await.sequence, 2);
-    core.shutdown().await.unwrap();
-}
-
 #[tokio::test]
 async fn scheduled_query_result_preserves_origin_metadata_and_snapshot() {
-    let (core, query, source) = pipeline(
-        "MATCH (n:Person) WHERE drasi.trueLater(true, 2000) RETURN n.name AS name",
-        1,
-    )
-    .await;
-    let mut receiver = query
-        .subscribe(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000137")
-                .expect("fixture UUID"),
-        )
-        .await
-        .unwrap()
-        .receiver;
+    let (core, query, source, mut receiver) =
+        pipeline("MATCH (n:Person) WHERE drasi.trueLater(true, 2000) RETURN n.name AS name").await;
     let earliest = chrono::Utc::now();
     insert(&source, "1", "Alice").await;
-    let result = receive(receiver.as_mut()).await;
+    let result = receive(&mut receiver).await;
     assert_eq!(result.query_id, assigned_id(&core, "query"));
     assert_eq!(result.sequence, 1);
     assert_eq!(result.results.len(), 1);
@@ -526,21 +421,20 @@ async fn partially_started_instance_can_stop_its_successful_components() {
         .with_query_factory(crate::graph::test_query_factory())
         .with_components(bad)
         .with_application_source("good");
-    let core = builder
-        .with_query(
-            crate::Query::cypher(
-                drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-            )
-            .query("MATCH (n:Person) RETURN n.name AS name")
-            .with_input_by_name(
-                drasi_core_types::ComponentName::try_new("good").expect("fixture component name"),
-            )
-            .enable_bootstrap(false)
-            .build(),
+    let core = builder.build().await.unwrap();
+    core.add_query(
+        crate::Query::cypher(
+            drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         )
-        .build()
-        .await
-        .unwrap();
+        .query("MATCH (n:Person) RETURN n.name AS name")
+        .with_input_by_name(
+            drasi_core_types::ComponentName::try_new("good").expect("fixture component name"),
+        )
+        .enable_bootstrap(false)
+        .build(),
+    )
+    .await
+    .unwrap();
     let mut events = core.subscribe_all_component_events();
     assert!(core.start().await.is_err());
     crate::test_fixtures::wait_for_component_status_by_name(

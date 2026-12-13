@@ -21,6 +21,7 @@ use std::{sync::Arc, time::Duration};
 
 use crate::support as fixture_support;
 use crate::support::query as query_support;
+use crate::support::results;
 
 fn name(value: &str) -> ComponentName {
     ComponentName::try_new(value).expect("fixture component name")
@@ -75,10 +76,8 @@ async fn separately_assembled_pipelines_share_one_root_without_helper_collisions
             .await
             .unwrap();
         let before = query_graph.snapshot();
-        let mut readers = Vec::new();
         for id in ["first", "second"] {
             let pipeline = core.pipeline().unwrap();
-            let catalog = pipeline.catalog();
             let output = source_output(source.id());
             let mut config = query(id);
             config.inputs[0].component = ComponentReference::by_id(source.id().clone());
@@ -105,7 +104,6 @@ async fn separately_assembled_pipelines_share_one_root_without_helper_collisions
                 .wait_created()
                 .await
                 .unwrap();
-            readers.push((assigned.id, catalog));
         }
         let inventory = core.inspect_inventory().await.unwrap();
         assert_eq!(
@@ -138,27 +136,18 @@ async fn separately_assembled_pipelines_share_one_root_without_helper_collisions
             )
             .await
             .unwrap();
-        for (id, catalog) in readers {
+        for id in ["first", "second"] {
             loop {
-                let snapshot = catalog.snapshot(&id, Duration::from_secs(5)).await.unwrap();
+                let snapshot = results::snapshot(&core, id).await.unwrap();
                 if snapshot.as_of_sequence == 1 {
-                    assert_eq!(snapshot.rows.len(), 1);
-                    let row = QueryChangeCodec::decode_row(snapshot.rows.values().next().unwrap())
-                        .unwrap();
-                    assert_eq!(
-                        QueryChangeCodec::row_values_to_json(&row.values),
-                        serde_json::json!({"value":42})
-                    );
+                    assert_eq!(snapshot.to_vec(), vec![serde_json::json!({"value":42})]);
                     break;
                 }
                 tokio::task::yield_now().await;
             }
         }
         loop {
-            let rows = core
-                .get_query_results_by_name(&name("plain"))
-                .await
-                .unwrap();
+            let rows = results::snapshot(&core, "plain").await.unwrap().to_vec();
             if !rows.is_empty() {
                 assert_eq!(rows, vec![serde_json::json!({"value":42})]);
                 break;

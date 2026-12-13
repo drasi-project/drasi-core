@@ -180,7 +180,6 @@ async fn measure(
         "memory-provider-isolation",
         id.clone(),
     )?);
-    let catalog = QueryResultsCatalog::new("memory-provider-isolation")?;
     let results = Arc::new(Mutex::new(Vec::new()));
     let source_out = Endpoint::new(source.clone(), PortId::try_new("out")?);
     let builder = plugin_query::add(
@@ -210,8 +209,7 @@ async fn measure(
         plugin_query::Bindings::default()
             .provider(provider)
             .publication(QueryPublicationMode::NonAtomic)
-            .progress(owner.clone())
-            .catalog(catalog.clone()),
+            .progress(owner.clone()),
     )?
     .reaction(
         ComponentName::try_new("reaction")?,
@@ -240,7 +238,7 @@ async fn measure(
         Box::new(BoundedPipeConfig { capacity: 1 }),
     );
     let start = Instant::now();
-    let snapshot = graph_run::observe(builder, move |_| {
+    let snapshot = graph_run::observe(builder, move |control| {
         Box::pin(async move {
             graph_run::eventually("every update to be committed", || {
                 owner
@@ -250,8 +248,7 @@ async fn measure(
                     .any(|checkpoint| checkpoint.sequence == last)
             })
             .await;
-            catalog
-                .snapshot(&id, std::time::Duration::from_secs(5))
+            plugin_query::snapshot(&control, &id)
                 .await
                 .expect("snapshot")
         })

@@ -1,36 +1,12 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Generated components: scheduled sources (4.5), and `results`, which is
-//! refused while results reads from a definition are deferred.
+//! Generated components: scheduled sources (4.5).
 
 use super::*;
 
 fn generated(desired: &DesiredInstance, name: String) -> &DesiredComponent {
     component(desired, &name)
-}
-
-#[test]
-fn results_are_refused_until_reads_are_available() {
-    let error = compile_yaml(
-        r#"
-version: 1
-sources:
-  orders: {kind: test/feed}
-transformers:
-  totals: {kind: test/stateful, inputs: [orders], results: {capacity: 10}}
-  plain: {kind: test/stateful, inputs: [orders], results: true}
-  quiet: {kind: test/stateful, inputs: [orders], results: false}
-"#,
-    )
-    .unwrap_err();
-    for location in ["transformers.totals.results", "transformers.plain.results"] {
-        assert_eq!(
-            refused_at(&error, location),
-            "results reads are not yet available from a definition"
-        );
-    }
-    assert_eq!(error.issues.len(), 2, "{error}");
 }
 
 #[test]
@@ -147,9 +123,7 @@ transformers:
     assert_eq!(edge.policy.activation, ActivationCoupling::RequiresRunning);
     assert!(edge.policy.propagate_failure && edge.policy.fence_producer_on_failure);
 
-    // The graph has no catalog of results, so neither the component's
-    // optional `catalog` slot nor the source's is bound; the source starts
-    // with the component it serves.
+    // The source starts with the component it serves.
     let desired = compile_yaml(
         "version: 1\nsources:\n  orders: {kind: test/feed}\ntransformers:\n  later: {kind: test/scheduled, inputs: [orders], autoStart: false}\n",
     )
@@ -164,11 +138,8 @@ transformers:
 
 #[test]
 fn a_definition_cannot_name_an_internal_kind() {
-    let error = compile_yaml(
-        "version: 1\nsources:\n  tick: {kind: drasi.lib/query-scheduled-source}\nreactions:\n  out: {kind: drasi.lib/query-results-outlet}\n",
-    )
-    .unwrap_err();
-    for location in ["sources.tick.kind", "reactions.out.kind"] {
-        assert!(refused_at(&error, location).contains("is internal"));
-    }
+    let error =
+        compile_yaml("version: 1\nsources:\n  tick: {kind: drasi.lib/query-scheduled-source}\n")
+            .unwrap_err();
+    assert!(refused_at(&error, "sources.tick.kind").contains("is internal"));
 }

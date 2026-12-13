@@ -16,7 +16,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::schema::QueryConfig;
 use super::{ComponentId, ComponentName};
 use crate::component_events::ComponentStatus;
 use crate::indexes::IndexProviders;
@@ -211,41 +210,14 @@ impl From<super::AssignedQueryConfig> for QueryRuntime {
 
 /// Runtime configuration with applied defaults
 ///
-/// `RuntimeConfig` represents a fully-resolved configuration with all global defaults
-/// applied to individual components. It's created from [`DrasiLibConfig`](super::schema::DrasiLibConfig)
-/// and used internally by [`DrasiLib`](crate::DrasiLib) for execution.
+/// `RuntimeConfig` is the instance's resolved settings. It's created from
+/// [`DrasiLibConfig`](super::schema::DrasiLibConfig) and used internally by
+/// [`DrasiLib`](crate::DrasiLib) for execution. It holds no components: they
+/// are part of the instance's desired state.
 ///
-/// # Plugin Architecture
-///
-/// **Important**: drasi-lib has ZERO awareness of which plugins exist. Sources and
-/// reactions are passed as owned instances via `add_source()` and `add_reaction()`.
-/// Only queries are stored in RuntimeConfig.
-///
-/// # Default Application
-///
-/// When converting from `DrasiLibConfig` to `RuntimeConfig`, global capacity
-/// settings are applied to queries that don't specify their own values:
-///
-/// - **priorityQueueCapacity**: Applied to queries (default: 10000)
-/// - **dispatchBufferCapacity**: Applied to queries (default: 1000)
-///
-/// # Examples
-///
-/// ```yaml
-/// id: my-server
-/// priorityQueueCapacity: 50000  # Global default
-///
-/// queries:
-///   - name: q1
-///     query: "MATCH (n) RETURN n"
-///     inputs: [s1]
-///     # priorityQueueCapacity will be 50000 (inherited)
-///
-///   - name: q2
-///     query: "MATCH (m) RETURN m"
-///     inputs: [s1]
-///     priorityQueueCapacity: 100000  # Override global
-/// ```
+/// `priorityQueueCapacity` is the default input queue capacity of a query
+/// [`DrasiLib::add_query`](crate::DrasiLib::add_query) declares without its
+/// own (default: 10000).
 #[derive(Clone)]
 pub struct RuntimeConfig {
     /// Unique identifier for this DrasiLib instance
@@ -254,12 +226,8 @@ pub struct RuntimeConfig {
     pub allow_external_component_ids: bool,
     /// Index providers registered on the instance, for query storage
     pub index_providers: Arc<IndexProviders>,
-    /// Builder query configurations
-    pub queries: Vec<QueryConfig>,
     /// Original global priority queue capacity (before applying to queries)
     pub global_priority_queue_capacity: Option<usize>,
-    /// Original global dispatch buffer capacity (before applying to queries)
-    pub global_dispatch_buffer_capacity: Option<usize>,
     /// Per-component activation deadline in milliseconds, if set; `None` keeps
     /// the default (300000) and stays omitted in snapshots.
     pub activation_timeout_ms: Option<u64>,
@@ -286,14 +254,9 @@ impl std::fmt::Debug for RuntimeConfig {
         f.debug_struct("RuntimeConfig")
             .field("id", &self.id)
             .field("index_providers", &self.index_providers)
-            .field("queries", &self.queries)
             .field(
                 "global_priority_queue_capacity",
                 &self.global_priority_queue_capacity,
-            )
-            .field(
-                "global_dispatch_buffer_capacity",
-                &self.global_dispatch_buffer_capacity,
             )
             .field("activation_timeout_ms", &self.activation_timeout_ms)
             .field("startup_timeout_ms", &self.startup_timeout_ms)
@@ -322,34 +285,12 @@ impl RuntimeConfig {
     ) -> Self {
         // Preserve original global defaults for config snapshot round-tripping
         let global_priority_queue_capacity = config.priority_queue_capacity;
-        let global_dispatch_buffer_capacity = config.dispatch_buffer_capacity;
-
-        // Get the global defaults (or hardcoded fallbacks)
-        let global_priority_queue = global_priority_queue_capacity.unwrap_or(10000);
-        let global_dispatch_capacity = global_dispatch_buffer_capacity.unwrap_or(1000);
-
-        // Apply global defaults to queries
-        let queries = config
-            .queries
-            .into_iter()
-            .map(|mut q| {
-                if q.priority_queue_capacity.is_none() {
-                    q.priority_queue_capacity = Some(global_priority_queue);
-                }
-                if q.dispatch_buffer_capacity.is_none() {
-                    q.dispatch_buffer_capacity = Some(global_dispatch_capacity);
-                }
-                q
-            })
-            .collect();
 
         Self {
             id: config.id,
             allow_external_component_ids: config.allow_external_component_ids,
             index_providers: Arc::new(index_providers),
-            queries,
             global_priority_queue_capacity,
-            global_dispatch_buffer_capacity,
             activation_timeout_ms: config.activation_timeout_ms,
             startup_timeout_ms: config.startup_timeout_ms,
             shutdown_timeout_ms: config.shutdown_timeout_ms,

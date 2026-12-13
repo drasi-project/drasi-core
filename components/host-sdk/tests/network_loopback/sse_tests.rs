@@ -317,9 +317,7 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
                 let query_id = ids.allocate()?;
                 let reaction_id = ids.allocate()?;
                 let indexes_id = ResourceId::try_new("indexes")?;
-                let catalog_id = ResourceId::try_new("catalog")?;
                 let snapshots_id = ResourceId::try_new("snapshots")?;
-                let catalog = QueryResultsCatalog::new(graph_id.clone())?;
                 let snapshots = Arc::new(PluginOutputSnapshotsResource::new(
                     [OutputSelector::new(
                         query_id.clone(),
@@ -337,10 +335,8 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
                     })
                     .into(),
                 )?;
-                query_spec.dependencies = BTreeMap::from([
-                    ("indexes".into(), vec![indexes_id.clone()]),
-                    ("catalog".into(), vec![catalog_id.clone()]),
-                ]);
+                query_spec.dependencies =
+                    BTreeMap::from([("indexes".into(), vec![indexes_id.clone()])]);
                 let mut reaction_spec = reaction.specification(
             reaction_id.clone(),
             json!({
@@ -375,11 +371,6 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
                             ResourceRole::IndexBackend,
                             Arc::new(InMemoryIndexProvider),
                         ),
-                    ),
-                    (
-                        catalog_id,
-                        ResourceRole::QueryCatalog,
-                        ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog)),
                     ),
                     (
                         snapshots_id,

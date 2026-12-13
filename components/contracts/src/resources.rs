@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::data::{ComponentId, PortId, ResourceId};
+use crate::data::{ComponentId, ResourceId};
 use crate::{ImplementationIdentity, QueryPublicationMode};
 
 mod providers;
@@ -129,8 +129,6 @@ pub enum ResourceEntry {
     DeliveryReaction(DeliveryReaction),
     /// Readers of current output.
     OutputSnapshots(OutputSnapshots),
-    /// The catalog of query results.
-    QueryCatalog {},
     /// The middleware registry.
     Middleware {},
     /// The transactional transformer registry.
@@ -153,23 +151,6 @@ pub enum ResourceEntry {
     /// The instance's journal of configuration changes. DrasiLib resolves
     /// this kind itself.
     ConfigurationJournal {},
-    /// The current results and kept output of a port with query reads.
-    /// DrasiLib resolves this kind itself.
-    QueryRecovery {
-        /// The component whose output is read.
-        #[cfg_attr(feature = "schema", schemars(with = "String"))]
-        component: ComponentId,
-        /// The output port.
-        #[cfg_attr(feature = "schema", schemars(with = "String"))]
-        port: PortId,
-    },
-    /// The position a reaction has handled. Its store is the entry's single
-    /// resource dependency, of role `IndexBackend`.
-    DeliveryProgress {
-        /// The reaction whose progress is kept.
-        #[cfg_attr(feature = "schema", schemars(with = "String"))]
-        component: ComponentId,
-    },
     /// A component's queue of scheduled work. DrasiLib resolves this kind
     /// itself.
     Scheduling {
@@ -262,15 +243,12 @@ impl ResourceEntry {
             Self::SourceProgress { .. } => "sourceProgress",
             Self::DeliveryReaction(_) => "deliveryReaction",
             Self::OutputSnapshots(_) => "outputSnapshots",
-            Self::QueryCatalog {} => "queryCatalog",
             Self::Middleware {} => "middleware",
             Self::TransactionalTransformers {} => "transactionalTransformers",
             Self::SourceTimeMergeStorage(_) => "sourceTimeMergeStorage",
             Self::RetainedHistory { .. } => "retainedHistory",
             Self::Inspection {} => "inspection",
             Self::ConfigurationJournal {} => "configurationJournal",
-            Self::QueryRecovery { .. } => "queryRecovery",
-            Self::DeliveryProgress { .. } => "deliveryProgress",
             Self::Scheduling { .. } => "scheduling",
             Self::SharedStorage { .. } => "sharedStorage",
             Self::SharedQos(_) => "sharedQos",
@@ -283,10 +261,7 @@ impl ResourceEntry {
     pub fn resolved_by_drasi_lib(&self) -> bool {
         matches!(
             self,
-            Self::Inspection {}
-                | Self::ConfigurationJournal {}
-                | Self::QueryRecovery { .. }
-                | Self::Scheduling { .. }
+            Self::Inspection {} | Self::ConfigurationJournal {} | Self::Scheduling { .. }
         )
     }
 }

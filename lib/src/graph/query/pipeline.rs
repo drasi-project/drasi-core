@@ -135,13 +135,11 @@ const BOOTSTRAP_EDGE_CAPACITY: usize = 64;
 pub struct PipelineBuilder {
     graph_id: String,
     instance: Arc<str>,
-    catalog: QueryResultsCatalog,
     middleware: Arc<MiddlewareTypeRegistry>,
     query_factory: Option<Arc<dyn ComponentFactory>>,
     indexes: Arc<IndexProviders>,
     default_recovery: RecoveryPolicy,
     input_capacity: usize,
-    output_capacity: usize,
     graph_sources: BTreeMap<ComponentId, Option<Endpoint>>,
     bootstraps: BTreeMap<ComponentId, Arc<dyn SubscriberBootstrapProvider>>,
     queries: Vec<QueryConfig>,
@@ -213,18 +211,15 @@ impl PipelineBuilder {
         indexes: Arc<IndexProviders>,
         default_recovery: RecoveryPolicy,
         input_capacity: usize,
-        output_capacity: usize,
     ) -> GraphResult<Self> {
         Ok(Self {
             graph_id: graph_id.to_owned(),
             instance,
-            catalog: QueryResultsCatalog::new(graph_id)?,
             middleware,
             query_factory: None,
             indexes,
             default_recovery,
             input_capacity,
-            output_capacity,
             graph_sources: BTreeMap::new(),
             bootstraps: BTreeMap::new(),
             queries: Vec::new(),
@@ -239,13 +234,6 @@ impl PipelineBuilder {
         control: crate::test_support::QueryTestControl,
     ) -> Self {
         self.test_control = Some(control);
-        self
-    }
-    pub fn catalog(&self) -> QueryResultsCatalog {
-        self.catalog.clone()
-    }
-    pub(crate) fn with_catalog(mut self, catalog: QueryResultsCatalog) -> Self {
-        self.catalog = catalog;
         self
     }
     pub(crate) fn index_resource_id(query: &ComponentId) -> GraphResult<ResourceId> {
@@ -458,21 +446,6 @@ impl PipelineBuilder {
         }
         let mut builder = Graph::builder(self.graph_id.as_str());
         let assembly = self.queries.first().map(|query| &query.id);
-        let catalog_id = match assembly {
-            Some(query) => resource("query-catalog", query)?,
-            None => ResourceId::try_new("query-catalog")?,
-        };
-        builder = builder
-            .declare_resource(ResourceSpecification {
-                id: catalog_id.clone(),
-                role: ResourceRole::QueryCatalog,
-                ownership: ResourceOwnership::Borrowed,
-                binding: Arc::from("query-catalog"),
-            })?
-            .provide_resource(
-                catalog_id.clone(),
-                ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(self.catalog.clone())),
-            )?;
         let middleware_id = match assembly {
             Some(query) => resource("query-middleware", query)?,
             None => ResourceId::try_new("query-middleware")?,
@@ -492,45 +465,6 @@ impl PipelineBuilder {
                 ),
             )?;
         let query_factory = self.query_factory.clone();
-        let outlet_owner = self
-            .queries
-            .first()
-            .map(|query| ComponentId::try_new(query.id.as_str()))
-            .transpose()?;
-        let outlet_id = if let Some(owner) = &outlet_owner {
-            authorize_helper(
-                &mut ids,
-                owner,
-                ComponentId::derive_owned(owner, "query-results")?,
-            )?
-        } else {
-            match ids.as_deref_mut() {
-                Some(ids) => ids.allocate()?,
-                None => ComponentId::generate(),
-            }
-        };
-        let outlet_owner = outlet_owner.as_ref().unwrap_or(&outlet_id);
-        let outlet_factory = builtin_factory::<QueryResultsOutletFactory>();
-        builder = builder
-            .component(
-                ComponentName::try_new(format!("__internal/{outlet_owner}/results"))?,
-                ComponentSpecification {
-                    descriptor: QueryResultsOutlet::new(outlet_id.clone(), self.catalog.clone())
-                        .descriptor()
-                        .clone(),
-                    role: ComponentRole::Reaction,
-                    completion: Some(ReactionCompletion::Handled),
-                    implementation: outlet_factory.descriptor().implementation.clone(),
-                    configuration_version: 1,
-                    configuration: BTreeMap::new(),
-                    dependencies: BTreeMap::from([(
-                        Arc::from("catalog"),
-                        vec![catalog_id.clone()],
-                    )]),
-                },
-                outlet_factory,
-            )
-            .lifecycle_policy(outlet_id.clone(), LifecyclePolicy { auto_start: true });
         for (config, (query_id, execution, settings)) in self.queries.iter().zip(prepared) {
             let input_capacity = config
                 .priority_queue_capacity
@@ -623,10 +557,10 @@ impl PipelineBuilder {
                             Arc::from("stream"),
                             ConfigurationValue::Literal(scheduled_stream.as_str().into()),
                         )]),
-                        dependencies: BTreeMap::from([
-                            (Arc::from("scheduling"), vec![scheduling_id.clone()]),
-                            (Arc::from("catalog"), vec![catalog_id.clone()]),
-                        ]),
+                        dependencies: BTreeMap::from([(
+                            Arc::from("scheduling"),
+                            vec![scheduling_id.clone()],
+                        )]),
                     },
                     scheduled_factory,
                 )
@@ -859,7 +793,6 @@ impl PipelineBuilder {
                             (Arc::from("scheduling"), vec![scheduling_id]),
                             (Arc::from("source_progress"), vec![progress_id]),
                             (Arc::from("middleware"), vec![middleware_id.clone()]),
-                            (Arc::from("catalog"), vec![catalog_id.clone()]),
                         ]
                         .into_iter()
                         .chain(bootstrap_id.map(|id| (Arc::from("bootstrap"), vec![id])))
@@ -876,18 +809,7 @@ impl PipelineBuilder {
                         auto_start: config.auto_start,
                     },
                 )
-                .bind_stream(endpoint(query_id.clone(), "out"), stream)
-                .connect(
-                    EdgeDefinition::new(
-                        endpoint(query_id, "out"),
-                        endpoint(outlet_id.clone(), "in"),
-                    ),
-                    Box::new(BoundedPipeConfig {
-                        capacity: config
-                            .dispatch_buffer_capacity
-                            .unwrap_or(self.output_capacity),
-                    }),
-                );
+                .bind_stream(endpoint(query_id, "out"), stream);
         }
         let graph = builder.build()?;
         let mut batch = graph.into_component_batch()?;

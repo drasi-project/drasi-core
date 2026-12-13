@@ -260,7 +260,6 @@ YAML plugin kinds itself.
 | `with_allow_external_component_ids(allow)` | `false` | Immutable opt-in for caller-chosen UUIDs and preconstructed objects; does not waive reconstruction requirements |
 | `with_component_batch_factory(declare)` | No initial batch | Scope UUID allocation for deferred factories; accepted atomically with builder declarations in memory-only instances |
 | `with_priority_queue_capacity(n)` | 10,000 when no override is set | Default query input-queue capacity |
-| `with_dispatch_buffer_capacity(n)` | 1,000 when no override is set | Default runtime dispatch-buffer capacity |
 | `with_default_recovery_policy(policy)` | `RecoveryPolicy::Strict` | Query recovery default when the query has no override |
 | `with_activation_timeout_secs(seconds)` | 300 | Positive per-component deadline covering input binding, startup and output binding |
 | `with_startup_timeout_secs(seconds)` | 600 | Overall `start()` budget, including lifecycle-lock admission and managed reconciliation |
@@ -309,7 +308,6 @@ use drasi_lib::{DrasiLib, RecoveryPolicy};
 let builder = DrasiLib::builder()
     .with_id("orders-app")
     .with_priority_queue_capacity(10_000)
-    .with_dispatch_buffer_capacity(1_000)
     .with_default_recovery_policy(RecoveryPolicy::Strict);
 ```
 
@@ -341,8 +339,6 @@ form to address an ID explicitly.
 | `auto_start(value)` | `auto_start` | `true`; startup still needs creation and dependencies to succeed |
 | `enable_bootstrap(value)` | `enableBootstrap` | `true`; request initial data before live processing |
 | `with_priority_queue_capacity(n)` | `priority_queue_capacity` | Query override, then instance value, then 10,000 |
-| `with_dispatch_buffer_capacity(n)` | `dispatch_buffer_capacity` | Query override, then instance value, then 1,000 |
-| `with_dispatch_mode(mode)` | `dispatch_mode` | `DispatchMode::Channel` |
 | `with_storage_backend(backend)` | `storage_backend` | Instance default, otherwise in-memory |
 | `with_recovery_policy(policy)` | `recoveryPolicy` | Query override, then instance policy, then `strict` |
 | `with_outbox_capacity(n)` | `outboxCapacity` | 1,000 recent result emissions; minimum retained count is 1 |
@@ -370,7 +366,7 @@ settings are rejected rather than silently ignored.
 For example:
 
 ```rust,ignore
-use drasi_lib::{ComponentName, DispatchMode, Query, RecoveryPolicy};
+use drasi_lib::{ComponentName, Query, RecoveryPolicy};
 
 let query = Query::cypher(ComponentName::try_new("order-names")?)
     .query("MATCH (o:Order) RETURN o.name AS name")
@@ -379,8 +375,6 @@ let query = Query::cypher(ComponentName::try_new("order-names")?)
     .enable_bootstrap(false)
     .auto_start(true)
     .with_priority_queue_capacity(10_000)
-    .with_dispatch_buffer_capacity(1_000)
-    .with_dispatch_mode(DispatchMode::Channel)
     .with_outbox_capacity(2_000)
     .with_bootstrap_timeout_secs(60)
     .with_recovery_policy(RecoveryPolicy::Strict)
@@ -399,8 +393,6 @@ inputs:
 enableBootstrap: false
 auto_start: true
 priority_queue_capacity: 10000
-dispatch_buffer_capacity: 1000
-dispatch_mode: channel
 outboxCapacity: 2000
 bootstrapTimeoutSecs: 60
 recoveryPolicy: strict
@@ -465,20 +457,15 @@ that provider's transaction. Register implementations through
 `TransactionalTransformerRegistry`; ordinary transformer factories are not
 implicitly eligible.
 
-| Policy | Query source recovery | Reaction output recovery |
-|---|---|---|
-| `Strict` (`strict`) | Fail when saved progress cannot be honoured | Fail when missing output cannot be recovered |
-| `AutoReset` (`autoReset`) | Clear incompatible state and rebuild using supported bootstrap | Rebuild from a supported snapshot |
-| `AutoSkipGap` (`autoSkipGap`) | Not a `RecoveryPolicy` option for queries | Deliberately skip an unrecoverable gap; data can be lost |
+| Policy | Query source recovery |
+|---|---|
+| `Strict` (`strict`) | Fail when saved progress cannot be honoured |
+| `AutoReset` (`autoReset`) | Clear incompatible state and rebuild using supported bootstrap |
 
-Query policy comes from `with_recovery_policy` or the instance default.
-A reaction's policy is the `ConsumerRecoveryPolicy` of its consumer recovery; it is
-not set by `Query::with_recovery_policy`.
-
-For reactions, AutoSkipGap also applies when a query is reset or an in-memory
-query is rebuilt. It starts from the new query's current result position rather
-than rebuilding external state. That state can therefore remain incomplete or
-stale; choose AutoReset with a snapshot-capable reaction when it must be replaced.
+Query policy comes from `with_recovery_policy` or the instance default. A
+reaction has no recovery policy of its own: a reaction with a snapshot input
+receives its inputs' current contents at every start, including after a query
+reset or an in-memory query's rebuild.
 
 Do not treat restart as a way to reuse unrelated state under the same ID.
 Query reset/recreation identity and configuration checks protect against that.

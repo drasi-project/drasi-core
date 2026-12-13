@@ -202,15 +202,6 @@ async fn basic() -> anyhow::Result<()> {
         view.apply(&added)?;
         check_rows(&view.0.values().cloned().collect::<Vec<_>>(), Some(3))?;
         println!("basic: {:?}", describe(&added)?);
-        check_rows(
-            &core
-                .get_query_results_by_name(
-                    &drasi_core_types::ComponentName::try_new("low-stock")
-                        .expect("fixture component name"),
-                )
-                .await?,
-            Some(3),
-        )?;
 
         input
             .send_node_update("bolts", vec!["Product"], properties(2))
@@ -219,30 +210,12 @@ async fn basic() -> anyhow::Result<()> {
         view.apply(&updated)?;
         check_rows(&view.0.values().cloned().collect::<Vec<_>>(), Some(2))?;
         println!("basic: {:?}", describe(&updated)?);
-        check_rows(
-            &core
-                .get_query_results_by_name(
-                    &drasi_core_types::ComponentName::try_new("low-stock")
-                        .expect("fixture component name"),
-                )
-                .await?,
-            Some(2),
-        )?;
 
         input.send_delete("bolts", vec!["Product"]).await?;
         let deleted = next_result(&mut receiver).await?;
         view.apply(&deleted)?;
         check_rows(&view.0.values().cloned().collect::<Vec<_>>(), None)?;
         println!("basic: {:?}", describe(&deleted)?);
-        check_rows(
-            &core
-                .get_query_results_by_name(
-                    &drasi_core_types::ComponentName::try_new("low-stock")
-                        .expect("fixture component name"),
-                )
-                .await?,
-            None,
-        )?;
         Ok(())
     }
     .await;
@@ -485,6 +458,7 @@ async fn graph() -> anyhow::Result<()> {
         .build()
         .await?;
     let work = async {
+        let mut view = ResultView::default();
         core.start().await?;
         let metadata = ElementMetadata {
             reference: ElementReference {
@@ -532,16 +506,9 @@ async fn graph() -> anyhow::Result<()> {
         ] {
             input.send(change).await?;
             let result = next_result(&mut receiver).await?;
+            view.apply(&result)?;
             println!("graph: {label} {:?}", describe(&result)?);
-            check_rows(
-                &core
-                    .get_query_results_by_name(
-                        &drasi_core_types::ComponentName::try_new("low-stock")
-                            .expect("fixture component name"),
-                    )
-                    .await?,
-                quantity,
-            )?;
+            check_rows(&view.0.values().cloned().collect::<Vec<_>>(), quantity)?;
         }
         Ok(())
     }

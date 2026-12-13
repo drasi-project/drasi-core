@@ -299,7 +299,6 @@ pub(super) struct PersistentStockroom {
     core: DrasiLib,
     inventory: InventoryClient,
     hold: bool,
-    #[cfg(test)]
     results: QueryReader,
     #[cfg(test)]
     journal: Arc<QosChannel>,
@@ -574,19 +573,10 @@ impl PersistentStockroom {
                 cli::wait_started(&core, component, Duration::from_secs(10)).await?;
             }
             results
-                .wait_ready()
+                .wait_ready(&core)
                 .await
                 .context("wait for query 'low-stock' readiness")?;
-            let rows = results
-                .snapshot()
-                .await?
-                .rows
-                .values()
-                .map(|record| {
-                    QueryChangeCodec::decode_row(record)
-                        .map(|row| QueryChangeCodec::row_values_to_json(&row.values))
-                })
-                .collect::<std::result::Result<Vec<_>, _>>()?;
+            let rows = results.rows(&core).await?;
             println!("Restored low-stock: {}", serde_json::to_string(&rows)?);
             print_saved_reorders(&mut *runner.lock().await).await?;
             if pending_at_open == 0 {
@@ -607,7 +597,6 @@ impl PersistentStockroom {
             core,
             inventory,
             hold,
-            #[cfg(test)]
             results,
             #[cfg(test)]
             journal,
@@ -729,7 +718,7 @@ pub(super) async fn run(
                 result = app.completion.changed() => {
                     result.context("persistent alert owner closed")?;
                     println!("low-stock: {}", serde_json::to_string(
-                        &app.core.get_query_results_by_name(&ComponentName::try_new("low-stock")?).await?)?);
+                        &app.results.rows(&app.core).await?)?);
                 }
             }
         }
@@ -808,7 +797,7 @@ mod tests {
             .await??;
             let envelope = app
                 .results
-                .replay(0)
+                .replay(&app.core, 0)
                 .await?
                 .pop()
                 .context("missing saved query output")?;
@@ -839,9 +828,9 @@ mod tests {
             .await??;
             let record = app
                 .results
-                .snapshot()
+                .snapshot(&app.core)
                 .await?
-                .rows
+                .records()
                 .values()
                 .next()
                 .context("restored query has no product")?
@@ -945,7 +934,7 @@ mod tests {
                 }
             })
             .await??;
-            ensure!(!app.results.snapshot().await?.rows.is_empty());
+            ensure!(!app.results.snapshot(&app.core).await?.records().is_empty());
             ensure!(saved_reorders(&mut *app.runner.lock().await).await? == Some(Vec::new()));
             Ok(())
         }
@@ -961,9 +950,7 @@ mod tests {
             )
             .await??;
             ensure!(
-                app.core
-                    .get_query_results_by_name(&ComponentName::try_new("low-stock")?)
-                    .await?
+                app.results.rows(&app.core).await?
                     == vec![serde_json::json!({"sku":"bolts","quantity":3})]
             );
             ensure!(
@@ -984,9 +971,7 @@ mod tests {
             let progress = app.journal.progress().await?;
             ensure!(progress.processed.get("alerts").copied() == Some(progress.accepted));
             ensure!(
-                app.core
-                    .get_query_results_by_name(&ComponentName::try_new("low-stock")?)
-                    .await?
+                app.results.rows(&app.core).await?
                     == vec![serde_json::json!({"sku":"bolts","quantity":3})]
             );
             ensure!(

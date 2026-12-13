@@ -59,18 +59,15 @@ async fn get_graph_with_components() {
         .with_query_factory(crate::graph::test_query_factory())
         .with_id("graph-test")
         .with_graph_source("src1")
-        .with_query(
-            Query::cypher(
-                drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            )
-            .query("MATCH (n:Test) RETURN n")
-            .with_input_by_name(
-                drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
-            )
-            .auto_start(false)
-            .build(),
+        .build_with_queries([Query::cypher(
+            drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )
-        .build()
+        .query("MATCH (n:Test) RETURN n")
+        .with_input_by_name(
+            drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
+        )
+        .auto_start(false)
+        .build()])
         .await
         .unwrap();
 
@@ -100,18 +97,15 @@ async fn get_dependents_source_with_query() {
         .with_id("dep-test")
         .with_application_source("src1");
     let core = builder
-        .with_query(
-            Query::cypher(
-                drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            )
-            .query("MATCH (n:Test) RETURN n")
-            .with_input_by_name(
-                drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
-            )
-            .auto_start(false)
-            .build(),
+        .build_with_queries([Query::cypher(
+            drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )
-        .build()
+        .query("MATCH (n:Test) RETURN n")
+        .with_input_by_name(
+            drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
+        )
+        .auto_start(false)
+        .build()])
         .await
         .unwrap();
 
@@ -143,18 +137,15 @@ async fn get_dependents_leaf_returns_empty() {
         .with_query_factory(crate::graph::test_query_factory())
         .with_id("leaf-test")
         .with_graph_source("src1")
-        .with_query(
-            Query::cypher(
-                drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            )
-            .query("MATCH (n:Test) RETURN n")
-            .with_input_by_name(
-                drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
-            )
-            .auto_start(false)
-            .build(),
+        .build_with_queries([Query::cypher(
+            drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )
-        .build()
+        .query("MATCH (n:Test) RETURN n")
+        .with_input_by_name(
+            drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
+        )
+        .auto_start(false)
+        .build()])
         .await
         .unwrap();
 
@@ -179,18 +170,15 @@ async fn get_dependencies_query_depends_on_source() {
         .with_id("deps-test")
         .with_application_source("src1");
     let core = builder
-        .with_query(
-            Query::cypher(
-                drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            )
-            .query("MATCH (n:Test) RETURN n")
-            .with_input_by_name(
-                drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
-            )
-            .auto_start(false)
-            .build(),
+        .build_with_queries([Query::cypher(
+            drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )
-        .build()
+        .query("MATCH (n:Test) RETURN n")
+        .with_input_by_name(
+            drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
+        )
+        .auto_start(false)
+        .build()])
         .await
         .unwrap();
 
@@ -245,18 +233,15 @@ async fn can_remove_component_safe() {
         .with_query_factory(crate::graph::test_query_factory())
         .with_id("remove-safe")
         .with_graph_source("src1")
-        .with_query(
-            Query::cypher(
-                drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            )
-            .query("MATCH (n:Test) RETURN n")
-            .with_input_by_name(
-                drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
-            )
-            .auto_start(false)
-            .build(),
+        .build_with_queries([Query::cypher(
+            drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )
-        .build()
+        .query("MATCH (n:Test) RETURN n")
+        .with_input_by_name(
+            drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
+        )
+        .auto_start(false)
+        .build()])
         .await
         .unwrap();
 
@@ -276,18 +261,15 @@ async fn can_remove_component_unsafe_has_dependents() {
         .with_id("remove-unsafe")
         .with_application_source("src1");
     let core = builder
-        .with_query(
-            Query::cypher(
-                drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            )
-            .query("MATCH (n:Test) RETURN n")
-            .with_input_by_name(
-                drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
-            )
-            .auto_start(false)
-            .build(),
+        .build_with_queries([Query::cypher(
+            drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )
-        .build()
+        .query("MATCH (n:Test) RETURN n")
+        .with_input_by_name(
+            drasi_core_types::ComponentName::try_new("src1").expect("fixture component name"),
+        )
+        .auto_start(false)
+        .build()])
         .await
         .unwrap();
 

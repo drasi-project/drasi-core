@@ -60,11 +60,8 @@ pub struct QueryConstruction {
     pub middleware: Option<Arc<MiddlewareTypeRegistry>>,
     pub bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,
     pub source_progress: Option<Arc<QuerySourceProgress>>,
-    pub catalog: Option<QueryResultsCatalog>,
-    pub transport_sequence: Option<Arc<std::sync::atomic::AtomicU64>>,
     pub scheduling: Option<Arc<QuerySchedulingResource>>,
     pub configuration: Option<QueryConfig>,
-    pub default_dispatch_capacity: usize,
     pub reset_configuration: bool,
     /// Whether the query builds when it starts rather than when it is
     /// constructed: a declared query (one that carries its declaration) does.
@@ -180,20 +177,11 @@ impl QueryConstruction {
             .map_err(ComponentCreationError::terminal)?;
         let middleware = optional::<QueryMiddlewareResource>(&context, "middleware")?
             .map(|resource| resource.0.clone());
+        #[cfg(test)]
         let declaration = optional::<crate::graph::query::configuration::QueryDeclaration>(
             &context,
             "declaration",
         )?;
-        let default_dispatch_capacity = declaration
-            .as_ref()
-            .map_or(1000, |declaration| declaration.default_dispatch_capacity);
-        let catalog =
-            optional::<QueryResultsCatalog>(&context, "catalog")?.map(|catalog| (*catalog).clone());
-        let transport_sequence = catalog
-            .as_ref()
-            .map(|catalog| catalog.transport_sequence(&definition.output_stream))
-            .transpose()
-            .map_err(ComponentCreationError::terminal)?;
         let configuration: Option<QueryConfig> = config
             .get(QUERY_DECLARATION_FIELD)
             .map(|config| serde_json::from_value(config.clone()))
@@ -217,13 +205,10 @@ impl QueryConstruction {
                 .map(|resource| resource.0.clone()),
             source_progress: optional::<QuerySourceProgressResource>(&context, "source_progress")?
                 .map(|resource| resource.0.clone()),
-            catalog,
-            transport_sequence,
             scheduling: optional::<QuerySchedulingResource>(&context, "scheduling")?,
             // A declared query builds when it starts, once its inputs are wired.
             defer_build: configuration.is_some(),
             configuration,
-            default_dispatch_capacity,
             reset_configuration: config
                 .get("resetConfiguration")
                 .and_then(serde_json::Value::as_bool)

@@ -117,8 +117,8 @@ let batch = drasi.pipeline()?
 drasi.add_components(batch).await?;
 ```
 
-This reuses the existing query evaluator, ranked input, indexes, middleware,
-scheduling and result outlet. It does not create a Source-plugin reader, and
+This reuses the existing query evaluator, ranked input, indexes, middleware
+and scheduling. It does not create a Source-plugin reader, and
 query stop, replacement and removal do not own the source. Multiple
 queries can bind the same output. The source may be declared later: the required
 connection remains visible and resolves through the existing graph controller.
@@ -133,138 +133,28 @@ normal labels in the query text still work. These inputs use bounded graph
 pipes. A durable admitted source instead requires its actual QoS connections,
 as shown in the [admission documentation](computation-graph-qos.md).
 
-### Read live query results without a reaction
+### Read query results through a reaction
 
-For an application/API reader, subscribe directly to a query's existing result
-outlet instead of adding a temporary application reaction:
-
-The example uses `futures = "0.3"` for stream iteration.
-
-```rust,ignore
-use drasi_lib::ComponentName;
-use futures::StreamExt;
-
-let subscription = drasi
-    .subscribe_query_results_by_name(&ComponentName::try_new("order-names")?)
-    .await?;
-println!("Initial rows: {:?}", subscription.snapshot.to_vec());
-let mut results = subscription.stream;
-while let Some(result) = results.next().await {
-    let result = result?;
-    println!("{}: {:?}", result.query_id, result.results);
-}
-```
-
-Subscription waits for readiness and registers its reader before capturing an
-initial snapshot. Apply that snapshot first; the stream contains only changes
-after its `as_of_sequence`, with no snapshot/live gap or repeated earlier changes.
-Channel delivery applies the configured bounded backpressure; Broadcast delivery
-replays transport gaps from the existing query outbox and fails explicitly if
-the required history has been evicted. It never silently skips missing results.
-
-The stream adds no graph node, output edge, journal member or worker. Dropping it
-unregisters the reader synchronously, even without a first poll. The reader is
-bound to the query's component/output generation, so replacement, removal, reset
-or instance shutdown invalidates it rather than leaking old results. It is not
-a durable consumer checkpoint or confirmation of application-side effects.
-Reconnecting creates a fresh snapshot/stream pair, not a resume token for effects.
-Use an application reaction when application handling belongs in the graph.
-
-## Add a component and wait for readiness
-
-Successful addition means the node was accepted.
-Initialization or startup may still fail afterwards. The node and its error
-remain available for inspection.
-
-Missing dependencies are a waiting condition, not a terminal error. You can
-declare a reaction before its query or a query before its source. Inspect
-`component.observed()?.waiting_for` or
-`component.observed()?.waiting_reason()` to see what is missing. When the
-dependency becomes available, the graph constructs and starts eligible nodes
-without re-adding them or requesting a retry. Auto-start settings and explicit
-stops still apply. Unconnected ports need an explicit connection, not another
-component declaration with a guessed connection.
-
-`wait_created()` and `wait_started()` really wait for those states. Bound a
-wait with a timeout if the dependency may never be supplied; timing out the
-caller does not discard the node, its accepted configuration or its cleanup
-owner. A real constructor/processing failure is still an error and is not
-retried merely because an unrelated dependency changes.
-
-Use a handle when subsequent work requires successful creation or startup.
-In this example, `drasi` is running and a source named `orders` already exists:
-
-```rust,ignore
-use drasi_lib::{ComponentName, Query};
-use std::time::Duration;
-
-let component = drasi
-    .add_query_with_handle(
-        Query::cypher(ComponentName::try_new("order-names")?)
-            .query("MATCH (o:Order) RETURN o.name AS name")
-            .from_input_by_name(ComponentName::try_new("orders")?)
-            .enable_bootstrap(false)
-            .auto_start(false)
-            .build()?,
-    )
-    .await?;
-
-tokio::time::timeout(Duration::from_secs(30), component.wait_created()).await??;
-tokio::time::timeout(Duration::from_secs(30), component.start()).await??;
-```
-
-`start()` on the handle requests startup and waits for readiness.
-`wait_started()` only waits: it does not start an `auto_start = false` component.
-Use a caller timeout because a component can remain blocked waiting for a
-dependency.
-
-The standard `start_source`, `start_query` and `start_reaction` calls can return
-after the start request or hook, before readiness is confirmed. A partially
-failed instance start can leave independent components running.
-
-The same readiness rule applies to a newly added reaction. Wait for its component
-handle before producing events that it must receive; a fresh trigger reaction
-does not replay changes from before its subscription was attached.
-
-You can inspect the full component observation with `component.observed()`.
-A handle belongs to one particular instance of the component; replacing the
-component invalidates old handles, even if its name stays the same.
-
-Source/reaction constructors run before their objects are added. An error from
-such a constructor is different from a recorded initialization error.
-
-## Choose source order deliberately
-
-The order of `from_input_by_name` (and related input) calls is the tie-breaker
-when queued events have the same source-reported timestamp:
-
-```rust,ignore
-let query = Query::cypher(ComponentName::try_new("combined")?)
-    .query("MATCH (n:Item) RETURN n.name AS name")
-    .from_input_by_name(ComponentName::try_new("primary")?)
-    .from_input_by_name(ComponentName::try_new("secondary")?)
-    .build()?;
-```
-
-Here `primary` ranks before `secondary`. Within a source, its sequence number
-breaks remaining ties. This orders queued events, not events that have not
-arrived. See [ordering and buffers](computation-graph-configuration.md#ordering-and-buffers)
-before changing source order or queue sizes.
-
-## Read changes and current results
+Query results leave DrasiLib only through a reaction: there is no direct
+results read or subscription. An application reads them through an
+[application reaction](application-components.md#application-reaction). To
+start from the query's current answer, declare its constructor with
+`application::snapshot_input`: at every start it receives the query's current
+contents on its `bootstrap` port, then only the changes they do not cover.
 
 An application reaction receives `QueryResult` messages. Each has a query ID,
 a per-query sequence and a list of `ResultDiff` changes. A change is an addition,
 update, deletion, aggregation update or no-op; it is not just a JSON row.
 
-For a current view rather than the change stream:
+For a current view rather than the change stream, use a reaction with a
+snapshot input and keep the view in the application. The query's output
+metrics remain readable:
 
 ```rust,ignore
 let query_id = drasi
     .component_by_name(&ComponentName::try_new("order-names")?)?
     .id()
     .clone();
-let rows = drasi.get_query_results_by_id(&query_id).await?;
 let metrics = drasi.get_query_output_metrics_by_id(&query_id).await?;
 ```
 
@@ -274,17 +164,13 @@ create separate reactions if you need separate consumers.
 
 Queries assembled with `pipeline()` and an explicitly registered
 query factory, or with a supported query-authoring factory recipe, are listed by
-`list_queries()` and expose configuration, status, results,
-retained output, metrics, logs and events through the query APIs. These
-readers use the graph-owned query's existing state; reading does not construct a
-second evaluator. A stopped query remains discoverable, but result reads report
-that it is not running.
+`list_queries()` and expose configuration, status, metrics, logs and events
+through the query APIs. These readers use the graph-owned query's existing
+state; reading does not construct a second evaluator. A stopped query remains
+discoverable.
 
-Live subscriptions, the application reaction and Server's query attach stream require
-a connected query-results outlet. A result catalogue by itself provides lookup,
-not live delivery. Pipeline assembly supplies the outlet automatically.
-`start_query` and `stop_query` include the query's dedicated subscription readers,
-timer source and result outlet; they do not stop a shared application source or
+`start_query` and `stop_query` include the query's dedicated subscription
+readers and timer source; they do not stop a shared application source or
 another query's work.
 Pipeline queries also expose `update_query` and `remove_query`. Managed updates
 require an explicitly registered factory to assess the proposed change; creation

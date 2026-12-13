@@ -16,7 +16,6 @@
 
 pub(in crate::graph) mod api;
 pub(in crate::graph) mod bootstrap;
-pub(in crate::graph) mod catalog;
 pub(in crate::graph) mod configuration;
 pub(in crate::graph) mod construction;
 #[cfg(test)]
@@ -247,15 +246,6 @@ fn factory_descriptor(implementation: ImplementationIdentity) -> FactoryDescript
                             minimum: 0,
                             ..ResourceRequirement::exactly_one::<super::QuerySchedulingResource>(
                                 ResourceRole::FutureQueue,
-                            )
-                        },
-                    ),
-                    (
-                        Arc::from("catalog"),
-                        ResourceRequirement {
-                            minimum: 0,
-                            ..ResourceRequirement::exactly_one::<super::QueryResultsCatalog>(
-                                ResourceRole::QueryCatalog,
                             )
                         },
                     ),

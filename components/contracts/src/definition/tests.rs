@@ -55,7 +55,6 @@ transformers:
   late-by-customer:
     kind: drasi.query/indexed
     storage: memory
-    results: true
     inputs:
       - from: late-orders
         pipe: {capacity: 256}
@@ -104,7 +103,6 @@ fn the_complete_example_reads_every_section() {
         json!("${secret:PG_PASSWORD}")
     );
     let late = &definition.transformers["late-by-customer"];
-    assert_eq!(late.results, Some(ResultsEntry::Enabled(true)));
     assert_eq!(
         late.inputs,
         vec![InputEntry::Map(InputSettings {
@@ -192,10 +190,6 @@ fn an_unknown_key_is_refused_at_every_level_except_inside_config() {
             "activate",
         ),
         (
-            "version: 1\ntransformers: {t: {kind: k, results: {port: [out]}}}\n",
-            "port",
-        ),
-        (
             "version: 1\nstorage: {main: {kind: k, context: {}}}\n",
             "context",
         ),
@@ -221,7 +215,7 @@ fn shorthand_and_map_forms_read_the_same_settings() {
         "version: 1\n\
          defaults:\n  storage: {transformers: main}\n\
          instance:\n  telemetry: {sampling: 0.25}\n\
-         transformers:\n  t:\n    kind: k\n    bootstrap: none\n    results: {ports: [out], mode: broadcast}\n    inputs:\n      - {from: s, pipe: {kind: qos, storage: main, capacity: 4, start: {after: 7}}, policy: {stateTransfer: {temporaryFile: {maxFileBytes: 9}}}}\n",
+         transformers:\n  t:\n    kind: k\n    bootstrap: none\n    inputs:\n      - {from: s, pipe: {kind: qos, storage: main, capacity: 4, start: {after: 7}}, policy: {stateTransfer: {temporaryFile: {maxFileBytes: 9}}}}\n",
     )
     .unwrap();
     assert_eq!(
@@ -245,14 +239,6 @@ fn shorthand_and_map_forms_read_the_same_settings() {
     assert_eq!(
         entry.bootstrap,
         Some(BootstrapEntry::Mode(BootstrapMode::None))
-    );
-    assert_eq!(
-        entry.results,
-        Some(ResultsEntry::Settings(ResultsSettings {
-            ports: vec!["out".into()],
-            mode: Some(ResultsMode::Broadcast.into()),
-            ..ResultsSettings::default()
-        }))
     );
     let InputEntry::Map(input) = &entry.inputs[0] else {
         panic!("map input");

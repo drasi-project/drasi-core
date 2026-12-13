@@ -20,7 +20,7 @@ use async_trait::async_trait;
 use crate::query_results::{FetchError, OutboxResponse, SnapshotResponse};
 use crate::{
     component_events::ComponentStatus, config::AssignedQueryConfig as QueryConfig,
-    metrics::QueryOutputMetrics, query_results::QuerySubscriptionResponse,
+    metrics::QueryOutputMetrics,
 };
 
 /// The application-facing contract of a running query: lifecycle, results and
@@ -47,17 +47,6 @@ pub trait Query: Send + Sync {
     fn config(&self) -> &QueryConfig;
     /// Returns `self` for downcasting to the implementation type.
     fn as_any(&self) -> &dyn std::any::Any;
-
-    /// Returns the number of active subscription forwarders (not of configured sources).
-    async fn subscription_count(&self) -> usize {
-        0
-    }
-
-    /// Attaches a receiver and samples the output head atomically with publication.
-    ///
-    /// Persistent implementations must hydrate output before sampling the head.
-    async fn subscribe(&self, reaction_id: crate::ComponentId)
-        -> Result<QuerySubscriptionResponse>;
 
     /// Returns the live result set and its sequence once bootstrap completes.
     async fn fetch_snapshot(&self) -> Result<SnapshotResponse, FetchError>;
@@ -107,12 +96,6 @@ mod tests {
         }
         fn as_any(&self) -> &dyn std::any::Any {
             self
-        }
-        async fn subscribe(
-            &self,
-            _: drasi_core_types::ComponentId,
-        ) -> Result<QuerySubscriptionResponse> {
-            anyhow::bail!("test contract has no subscriptions")
         }
         async fn fetch_snapshot(&self) -> Result<SnapshotResponse, FetchError> {
             Err(FetchError::NotRunning {

@@ -176,7 +176,7 @@ struct Alerts {
     runner: Arc<Mutex<DeliveryRunner>>,
     contract: ComponentRecovery,
     stage: bool,
-    completed: mpsc::Sender<()>,
+    completed: mpsc::Sender<ChangeEnvelope>,
 }
 
 #[async_trait]
@@ -204,7 +204,7 @@ impl EnvelopeReaction for Alerts {
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         if self.stage {
-            self.completed.send(()).await?;
+            self.completed.send(input.envelope.clone()).await?;
             std::future::pending::<()>().await;
         }
         self.runner
@@ -212,7 +212,7 @@ impl EnvelopeReaction for Alerts {
             .await
             .deliver_transactional(&input, &SaveAlert)
             .await?;
-        self.completed.send(()).await?;
+        self.completed.send(input.envelope).await?;
         Ok(())
     }
 }
@@ -389,12 +389,7 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
         .await??;
         if stage {
             ensure!(
-                core.get_query_results_by_name(
-                    &drasi_core_types::ComponentName::try_new("low-stock")
-                        .expect("fixture component name")
-                )
-                .await?
-                .is_empty(),
+                outgoing.progress().await?.accepted == 0,
                 "stage requires a new directory"
             );
             let input = GraphChangeCodec::encode_change(
@@ -428,29 +423,23 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
                 && handled[0].completed_operations == 1
                 && delivery.processed.get("alerts").copied() == Some(delivery.accepted)
             {
-                ensure!(
-                    core.get_query_results_by_name(
-                        &drasi_core_types::ComponentName::try_new("low-stock")
-                            .expect("fixture component name")
-                    )
-                    .await?
-                        == vec![serde_json::json!({"sku":"bolts","quantity":3})],
-                    "completed alert has inconsistent query state"
-                );
                 println!("nothing pending; the retained alert was already handled");
                 return Ok(());
             }
         }
-        tokio::time::timeout(Duration::from_secs(10), completion.recv())
+        let alert = tokio::time::timeout(Duration::from_secs(10), completion.recv())
             .await?
             .context("alert output closed")?;
+        // The query's results reach the program only through its reaction.
+        let alert = QueryChangeCodec::to_query_result(&alert)?;
         ensure!(
-            core.get_query_results_by_name(
-                &drasi_core_types::ComponentName::try_new("low-stock")
-                    .expect("fixture component name")
-            )
-            .await?
-                == vec![serde_json::json!({"sku":"bolts","quantity":3})]
+            matches!(
+                &alert.results[..],
+                [drasi_lib::channels::ResultDiff::Add { data, .. }]
+                    if data == &serde_json::json!({"sku":"bolts","quantity":3})
+            ),
+            "unexpected alert: {:?}",
+            alert.results
         );
         if stage {
             ensure!(

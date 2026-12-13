@@ -106,7 +106,6 @@ async fn a_query_commits_a_source_progress_record_as_that_sources_checkpoint_wit
     let query_id = fixture_support::component_id(1);
     let reaction = fixture_support::component_id(2);
     let owner = Arc::new(QuerySourceProgress::new("query-graph", query_id.clone()).unwrap());
-    let catalog = QueryResultsCatalog::new("query-graph").unwrap();
     let key = SourceProgressKey::Source(source.clone());
     let at = chrono::DateTime::from_timestamp_millis(1000).unwrap();
 
@@ -165,9 +164,7 @@ async fn a_query_commits_a_source_progress_record_as_that_sources_checkpoint_wit
             .bind_stream(source_out.clone(), stream()),
         ComponentName::try_new("query").unwrap(),
         &definition,
-        plugin_query::Bindings::default()
-            .progress(owner.clone())
-            .catalog(catalog.clone()),
+        plugin_query::Bindings::default().progress(owner.clone()),
     )
     .unwrap()
     .reaction(
@@ -198,7 +195,7 @@ async fn a_query_commits_a_source_progress_record_as_that_sources_checkpoint_wit
     );
     let checkpoints = owner.clone();
     let delivered = events.clone();
-    let rows = graph_run::observe(builder, move |_| {
+    let rows = graph_run::observe(builder, move |control| {
         Box::pin(async move {
             graph_run::eventually("the progress record's checkpoint", || {
                 !delivered.lock().unwrap().is_empty()
@@ -214,8 +211,7 @@ async fn a_query_commits_a_source_progress_record_as_that_sources_checkpoint_wit
                 checkpoint.source_position.as_deref(),
                 Some(&b"position-2"[..])
             );
-            catalog
-                .snapshot(&query_id, std::time::Duration::from_secs(5))
+            plugin_query::snapshot(&control, &query_id)
                 .await
                 .unwrap()
                 .rows

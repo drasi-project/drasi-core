@@ -39,7 +39,7 @@ mod source;
 
 pub use bootstrap::{ApplicationBootstrapProvider, ApplicationBootstrapProviderBuilder};
 pub(crate) use constructor::ApplicationComponents;
-pub use constructor::{ApplicationConstructor, ApplicationContext};
+pub use constructor::{snapshot_input, ApplicationConstructor, ApplicationContext};
 pub(crate) mod kinds {
     pub(crate) use super::constructor::{
         implementation, is_application, ADMISSION_SLOT, IDENTITY_SLOT, STORAGE_SLOT, STREAMS_FIELD,

@@ -131,10 +131,8 @@ library's existing metrics. A query provider without this capability exposes no
 output metrics rather than meaningful-looking zero gauges.
 
 `QueryApi::recovery_reader()` exposes the existing recovery reader contract.
-`QueryReplayTransformer::with_reader` and `QueryResultsResource(reader)` accept
-that reader and reuse the same Strict, AutoReset and AutoSkipGap consumer policy
-and checkpointed reaction implementation. Contiguous live delivery reads only
-metadata; it does not transfer a complete result snapshot for each input.
+Contiguous live delivery reads only metadata; it does not transfer a complete
+result snapshot for each input.
 
 Recovery views remain readable after both plugin stop and actual Host resource
 cleanup complete. Incomplete/cancelled cleanup and uncertain query state remain
@@ -411,38 +409,17 @@ success. The host assembles only the caller's response, not another result store
 Cancellation and stop release the captured transfer, and an old transfer cannot
 continue after restart or replacement.
 
-### Ordinary live subscriptions and reactions
+### Reactions
 
-The Host can bind the existing graph-owned `QueryResultsCatalog` before
-registration/activation with
-`PluginComponentProxy::bind_query_catalog(catalog, dispatch_mode, capacity)`.
-Register that same catalogue as the resource of a `QueryResultsOutletFactory`
-component and connect the query's `out` port to the outlet. Merely exposing
-read providers does not create a subscription path.
-
-With that actual connection, `Query::subscribe`, `subscribe_query_results_by_id` and
-the application reaction use the existing library delivery implementation. Channel
-subscribers backpressure publication; broadcast subscribers recover lag from
-retained history or report an explicit gap. Snapshot attachment registers the
-receiver before awaiting its head, so intervening output cannot be lost.
-Cancellation removes the provisional receiver. Snapshot-only reads do not
-transfer retained history; reaction recovery uses a separately bounded coherent
-view of rows and history from one plugin publication.
-Ordinary snapshot/outbox reads and new subscriptions wait for bootstrap
-activation within the configured overall read deadline, rather than issuing an
-inactive read or exposing partial initialization.
-
-Subscriptions can wait through stop/start without reopening read services
-while stopped. A correctly coordinated persistent restart preserves the same
-query epoch; replacement, reset or shutdown invalidates stale readers.
-The coordinated SQLite source and its sole query-progress owner still need their
-existing paired lifecycle; the result adapter does not take over source ownership.
-
-`cargo test --locked -p lib-integration-tests --test query_result_subscriptions` exercises the existing ordinary
-contracts and actual loaded-query channel/broadcast, bootstrap waits, restart, snapshot/live races
-and HTTP-reaction delivery on both Tokio runtimes. It also checks cancellation,
-read deadlines and malformed replies. No renewing follow lease,
-forwarding worker or Host-side row cache implements these subscriptions.
+A query's results leave the graph only through reactions connected to its
+`out` port; there is no result catalogue, results outlet or subscription API.
+A reaction with a snapshot input receives the query's current contents at
+every start, read through the query's snapshot provider, then only the changes
+those contents do not cover. Snapshot reads wait for bootstrap activation
+within the configured overall read deadline, rather than issuing an inactive
+read or exposing partial initialization. A correctly coordinated persistent
+restart preserves the same query epoch; replacement, reset or shutdown
+invalidates stale readers.
 
 The current state format is **8**. Earlier experimental stores must not
 be adopted as the new scoped result representation; use fresh storage or the

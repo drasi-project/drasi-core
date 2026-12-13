@@ -22,22 +22,6 @@ fn registry() -> FactoryRegistry {
     for (_, factory) in FactoryRegistry::standard().implementations() {
         registry.register(factory.clone()).unwrap();
     }
-    let query_port = |name: &str, direction| {
-        PortDescriptor::new(
-            PortId::try_new(name).unwrap(),
-            direction,
-            QueryChangeCodec::schema().descriptor().clone(),
-            PipeRequirements::default(),
-        )
-    };
-    let mut querying = Fixture::new(
-        "test/querying",
-        "1",
-        ComponentRole::Transformer,
-        vec![data("in", Input), query_port("out", Output)],
-    )
-    .primaries(Some("in"), Some("out"));
-    querying.query_reads = true;
     let mut step = Fixture::new(
         "test/step",
         "1",
@@ -70,7 +54,7 @@ fn registry() -> FactoryRegistry {
         ],
     );
     rows.transactional = true;
-    for fixture in [querying, step, rows] {
+    for fixture in [step, rows] {
         registry.register(Arc::new(fixture)).unwrap();
     }
     registry
@@ -133,7 +117,6 @@ fn every_built_in_kind_publishes_a_described_schema() {
         "drasi.lib/source-time-merge",
         "drasi.lib/middleware-transformer",
         "drasi.lib/transaction-transformer",
-        "drasi.lib/query-replay",
     ] {
         let (_, factory) = standard
             .implementations()
@@ -172,7 +155,6 @@ fn every_built_in_kind_publishes_a_described_schema() {
         derived("drasi.lib/source-time-merge", "inputStreams"),
         json!("inputStreams")
     );
-    assert_eq!(derived("drasi.lib/query-replay", "inputs"), json!("inputs"));
     assert_eq!(
         derived("drasi.lib/transaction-transformer", "componentId"),
         json!("componentId")
@@ -568,90 +550,4 @@ fn transaction_refusals_are_located() {
         "transformers.normalize.storage",
     );
     assert!(message.contains("durable store"), "{message}");
-}
-
-const REPLAY: &str = "
-sources:
-  orders: {kind: test/feed}
-transformers:
-  alerts: {kind: test/querying, inputs: [orders]}
-  alerts-replay:
-    kind: drasi.lib/query-replay
-    inputs: [alerts]
-    config: {recovery: strict}
-reactions:
-  saved-view:
-    kind: application
-    completion: handled
-    inputs: [alerts-replay]
-    storage: main
-";
-
-#[test]
-fn a_replay_reads_its_producers_results_and_its_readers_progress() {
-    let desired = compile_built_ins(&format!("version: 1\n{STORE}{REPLAY}"), None).unwrap();
-    let (alerts, replay, view) = (
-        id(&desired, "alerts"),
-        id(&desired, "alerts-replay"),
-        id(&desired, "saved-view"),
-    );
-    assert_eq!(
-        setting(&desired, "alerts-replay", "inputs"),
-        json!([{"component": alerts.to_string(), "port": "out"}])
-    );
-    assert_eq!(
-        setting(&desired, "alerts-replay", "stream"),
-        json!(format!("{replay}/out"))
-    );
-    let results = bound(&desired, "alerts-replay", "results");
-    assert_eq!(
-        results,
-        &ResourceEntry::QueryRecovery {
-            component: alerts,
-            port: PortId::try_new("out").unwrap(),
-        }
-    );
-    assert!(results.resolved_by_drasi_lib());
-    assert_eq!(
-        bound(&desired, "alerts-replay", "progress"),
-        &ResourceEntry::DeliveryProgress { component: view }
-    );
-    // The reaction records its position in the same place.
-    assert_eq!(
-        specification(&desired, "saved-view").dependencies["storage"],
-        specification(&desired, "alerts-replay").dependencies["progress"]
-    );
-}
-
-#[test]
-fn replay_refusals_are_located() {
-    let text = |replay: String| format!("version: 1\n{STORE}{replay}");
-    let message = refused(
-        &text(REPLAY.replace("inputs: [alerts]", "inputs: [alerts, orders]")),
-        "transformers.alerts-replay.inputs",
-    );
-    assert!(message.contains("exactly one input"), "{message}");
-    let message = refused(
-        &text(REPLAY.replace("kind: test/querying", "kind: test/transformer")),
-        "transformers.alerts-replay.inputs",
-    );
-    assert!(message.contains("no query reads"), "{message}");
-    let two = format!(
-        "{REPLAY}  other: {{kind: application, completion: handled, inputs: [alerts-replay]}}\n"
-    );
-    let message = refused(&text(two), "reactions.saved-view.inputs");
-    assert!(message.contains("exactly one reader"), "{message}");
-    let plugin = REPLAY.replace(
-        "    kind: application
-    completion: handled
-    inputs: [alerts-replay]
-    storage: main",
-        "    kind: test/plain-reaction
-    inputs: [alerts-replay]",
-    );
-    let message = refused(&text(plugin), "reactions.saved-view.inputs");
-    assert!(
-        message.contains("only an application reaction"),
-        "{message}"
-    );
 }

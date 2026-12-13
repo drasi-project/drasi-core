@@ -14,7 +14,6 @@ pub struct Bindings {
     pub publication: QueryPublicationMode,
     pub progress: Option<Arc<QuerySourceProgress>>,
     pub bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,
-    pub catalog: Option<QueryResultsCatalog>,
     pub configuration: serde_json::Map<String, serde_json::Value>,
     pub factory: Option<Arc<dyn ComponentFactory>>,
     pub scheduling: Option<Arc<QuerySchedulingResource>>,
@@ -27,7 +26,6 @@ impl Default for Bindings {
             publication: QueryPublicationMode::Atomic,
             progress: None,
             bootstrap: None,
-            catalog: None,
             configuration: serde_json::Map::new(),
             factory: None,
             scheduling: None,
@@ -50,10 +48,6 @@ impl Bindings {
     }
     pub fn bootstrap(mut self, bootstrap: Arc<dyn SubscriberBootstrapProvider>) -> Self {
         self.bootstrap = Some(bootstrap);
-        self
-    }
-    pub fn catalog(mut self, catalog: QueryResultsCatalog) -> Self {
-        self.catalog = Some(catalog);
         self
     }
     pub fn scheduling(mut self, scheduling: Arc<QuerySchedulingResource>) -> Self {
@@ -192,40 +186,108 @@ pub fn add(
             .dependencies
             .insert(Arc::from("scheduling"), vec![id]);
     }
-    if let Some(catalog) = bindings.catalog {
-        let id = resource("query-catalog", definition)?;
-        builder = builder
-            .declare_resource(ResourceSpecification {
-                id: id.clone(),
-                role: ResourceRole::QueryCatalog,
-                ownership: ResourceOwnership::Borrowed,
-                binding: Arc::from(format!("query-catalog:{}", definition.id)),
-            })?
-            .provide_resource(
-                id.clone(),
-                ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog)),
-            )?;
-        specification
-            .dependencies
-            .insert(Arc::from("catalog"), vec![id]);
-    }
     let output = Endpoint::new(definition.id.clone(), PortId::try_new("out")?);
     Ok(builder
         .component(name, specification, factory)
         .bind_stream(output, definition.output_stream.clone()))
 }
 
-/// The rows of `query`'s current result snapshot, as JSON.
+/// A query's current results, read from its output in the graph.
+pub struct Results {
+    /// The result records by identity.
+    pub rows: im::HashMap<RecordId, Record>,
+    /// The output sequence the results reflect.
+    pub as_of_sequence: u64,
+    /// The output's dataset.
+    pub dataset: String,
+}
+
+impl Results {
+    /// Each result's properties, as JSON.
+    pub fn json(&self) -> anyhow::Result<Vec<serde_json::Value>> {
+        let projector = ResultNodeProjector::try_new(&self.dataset, None)?;
+        Ok(
+            QueryChangeCodec::snapshot_json_rows(&projector, self.rows.clone())?
+                .map(|(_, row)| row)
+                .collect(),
+        )
+    }
+}
+
+/// The `out` port of `query` in the graph `control` runs.
+pub fn output(control: &GraphControl, query: &ComponentId) -> anyhow::Result<OutputHandle> {
+    Ok(OutputCatalogue::new(control.clone())
+        .resolve(&OutputEndpoint::new(query.clone(), PortId::try_new("out")?))?)
+}
+
+/// The current results of `query`, once its output is ready (within
+/// `timeout`).
+pub async fn snapshot_within(
+    control: &GraphControl,
+    query: &ComponentId,
+    timeout: std::time::Duration,
+) -> anyhow::Result<Results> {
+    let snapshot = tokio::time::timeout(timeout, async {
+        loop {
+            let read = match OutputCatalogue::new(control.clone())
+                .resolve(&OutputEndpoint::new(query.clone(), PortId::try_new("out")?))
+            {
+                Ok(handle) => handle.snapshot().await,
+                Err(error) => Err(error),
+            };
+            match read {
+                Err(OutputReadError::NotReady(_)) => {
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await
+                }
+                result => return Ok::<_, anyhow::Error>(result?),
+            }
+        }
+    })
+    .await??;
+    Ok(Results {
+        rows: snapshot.records().clone(),
+        as_of_sequence: snapshot.cursor().sequence(),
+        dataset: snapshot.dataset().to_owned(),
+    })
+}
+
+/// The current results of `query`, once its output is ready (within five
+/// seconds).
+pub async fn snapshot(control: &GraphControl, query: &ComponentId) -> anyhow::Result<Results> {
+    snapshot_within(control, query, std::time::Duration::from_secs(5)).await
+}
+
+/// The rows of `query`'s current results, as JSON.
 pub async fn rows(
-    catalog: &QueryResultsCatalog,
+    control: &GraphControl,
     query: &ComponentId,
 ) -> anyhow::Result<Vec<serde_json::Value>> {
-    let snapshot = catalog
-        .snapshot(query, std::time::Duration::from_secs(5))
-        .await?;
-    Ok(
-        QueryChangeCodec::snapshot_json_rows(&snapshot.projector, snapshot.rows)?
-            .map(|(_, row)| row)
-            .collect(),
-    )
+    snapshot(control, query).await?.json()
+}
+
+/// The output `query` retains after its output sequence `after`, once its
+/// output is ready (within five seconds).
+pub async fn replay(
+    control: &GraphControl,
+    query: &ComponentId,
+    after: u64,
+) -> anyhow::Result<Vec<ChangeEnvelope>> {
+    replay_within(control, query, after, std::time::Duration::from_secs(5)).await
+}
+
+/// The output `query` retains after its output sequence `after`, once its
+/// output is ready (within `timeout`).
+pub async fn replay_within(
+    control: &GraphControl,
+    query: &ComponentId,
+    after: u64,
+    timeout: std::time::Duration,
+) -> anyhow::Result<Vec<ChangeEnvelope>> {
+    snapshot_within(control, query, timeout).await?;
+    let handle = output(control, query)?;
+    let head = handle.committed_head().await?;
+    Ok(handle
+        .replay_after(&head.at_sequence(after))
+        .await?
+        .into_envelopes())
 }

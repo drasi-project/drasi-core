@@ -606,7 +606,6 @@ impl<'a> Exporter<'a> {
                 IdentityBinding::None => super::NO_IDENTITY.to_owned(),
             }),
             admission: bindings.admission,
-            results: bindings.results,
             delivery: bindings.delivery,
             snapshots: bindings.snapshots.map(|snapshots| super::SnapshotsEntry {
                 outputs: snapshots

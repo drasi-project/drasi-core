@@ -111,6 +111,7 @@ impl Driver {
                 })
             })
             .collect();
+        let snapshot_inputs = self.applications.snapshot_inputs();
         let directory = self
             .temporary
             .area
@@ -121,6 +122,7 @@ impl Driver {
             .with_provider_registry(&self.temporary.providers)
             .with_parameters(&parameters)
             .with_application_components(&applications)
+            .with_application_snapshot_inputs(&snapshot_inputs)
             .with_current(base)
             .with_external_ids(control.allows_external_component_ids())
             .with_isolation(self.isolation.is_some())

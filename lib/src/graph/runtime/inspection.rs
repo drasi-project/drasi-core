@@ -136,13 +136,11 @@ impl Runtime {
         let kind = ComponentSemanticKind::for_component(node.role, &node.descriptor);
         if node.descriptor.semantic_kind().is_none() {
             if let Some(spec) = snapshot.specifications.get(node.descriptor.id()) {
-                // A query's own scheduled source and results outlet are part of
-                // the query, not components of their own.
-                if matches!(
-                    spec.implementation.name.as_ref(),
-                    crate::graph::query::scheduling::LIB_QUERY_SCHEDULED_SOURCE
-                        | crate::graph::query::catalog::LIB_QUERY_RESULTS_OUTLET
-                ) {
+                // A query's own scheduled source is part of the query, not
+                // a component of its own.
+                if spec.implementation.name.as_ref()
+                    == crate::graph::query::scheduling::LIB_QUERY_SCHEDULED_SOURCE
+                {
                     return None;
                 }
             }

@@ -529,7 +529,7 @@ fn port(
 struct Run {
     failure: Option<String>,
     outputs: Vec<ChangeEnvelope>,
-    snapshot: Option<QueryResultSnapshot>,
+    snapshot: Option<plugin_query::Results>,
     retained: Option<Vec<ChangeEnvelope>>,
     retained_after_first: Option<Vec<ChangeEnvelope>>,
 }
@@ -545,7 +545,6 @@ async fn run(
 ) -> Run {
     let source = fixture_support::component_id(77);
     let reaction = fixture_support::component_id(101);
-    let catalog = QueryResultsCatalog::new("faults").unwrap();
     let events = Arc::new(Mutex::new(Vec::new()));
     let builder = plugin_query::add(
         Graph::builder("faults")
@@ -567,7 +566,7 @@ async fn run(
             ),
         ComponentName::try_new("query").unwrap(),
         &definition,
-        bindings.catalog(catalog.clone()),
+        bindings,
     )
     .expect("plugin query")
     .reaction(
@@ -614,9 +613,16 @@ async fn run(
                 // and become ready, which a run with nothing to publish
                 // reaches only after `done` holds; the bound is a hang guard.
                 let ready = Duration::from_secs(15);
-                let snapshot = catalog.snapshot(&query_id(), ready).await.ok();
-                let retained = catalog.replay(&query_id(), 0, ready).await.ok();
-                let retained_after_first = catalog.replay(&query_id(), 1, ready).await.ok();
+                let snapshot = plugin_query::snapshot_within(&control, &query_id(), ready)
+                    .await
+                    .ok();
+                let retained = plugin_query::replay_within(&control, &query_id(), 0, ready)
+                    .await
+                    .ok();
+                let retained_after_first =
+                    plugin_query::replay_within(&control, &query_id(), 1, ready)
+                        .await
+                        .ok();
                 // The reaction can record an output before the query durably
                 // confirms its handoff; a cancellation in that window
                 // leaves the output unconfirmed for the next run. Stop
@@ -1059,8 +1065,9 @@ async fn recovery_io_failure_does_not_authorize_auto_reset_of_committed_state() 
     let snapshot = recovered.snapshot.expect("committed state retained");
     assert_eq!(snapshot.as_of_sequence, 1);
     assert_eq!(snapshot.rows.len(), 1);
-    assert_eq!(snapshot.generation, 0);
-    assert_eq!(recovered.retained.expect("outbox").len(), 1);
+    let retained = recovered.retained.expect("outbox");
+    assert_eq!(retained.len(), 1);
+    assert_eq!(QueryChangeCodec::query_generation(&retained[0]).unwrap(), 0);
 }
 
 #[tokio::test]

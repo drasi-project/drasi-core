@@ -1,14 +1,13 @@
 # Seed for drasi-core/lib/docs/developer-guide/stockroom/src/main.rs (instance stockroom, mode stream)
-# Runtime-only (not in the seed): the program subscribes to the query-results catalog's live broadcast
-#   and prints `stream sequence <n>: <m> operations` per output; the reader edits inventory.json;
+# Runtime-only (not in the seed): the program reads the live-results sink's broadcast and prints
+#   `stream sequence <n>: <m> operations` per output; the reader edits inventory.json;
 #   readiness waits, health reporting and Ctrl-C as in stockroom.default.yaml.
-# Note: the program connects the query to a QueryResultsOutlet sink (live-results, cid(761)) that publishes
-#   into the query's own result catalogue; DrasiLib serves every transformer's live results to the host, so
-#   neither appears in the seed.
+# Note: the program connects the query to its own live-results sink (cid(761)), which forwards each
+#   output to a broadcast channel; it is a program object, so it does not appear in the seed.
 # Note: `inventory` and `alerts` are the program's own source and sink objects (kind application);
 #   alerts keeps its view but does not print (display: false). Fixture UUIDs are not pinned.
-# Note: the query is declared from the query plugin's factory with an in-memory index provider and a
-#   result catalogue; the program passes DrasiLib's query-construction keys outbox_capacity (128) and
+# Note: the query is declared from the query plugin's factory with an in-memory index provider;
+#   the program passes DrasiLib's query-construction keys outbox_capacity (128) and
 #   execution (defaults), here the plugin's outboxCapacity. It reads data edges only: bootstrap: none.
 #   Every connection is a bounded pipe of 8.
 # Note: excluded host setting: component logging (RUST_LOG, default warn).

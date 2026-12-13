@@ -185,7 +185,6 @@ async fn raw_and_derived_diamond_inputs_keep_distinct_progress_without_losing_pr
     let endpoint =
         |id: &ComponentId, port: &str| Endpoint::new(id.clone(), PortId::try_new(port).unwrap());
     let edge = |from: Endpoint, to: Endpoint| EdgeDefinition::new(from, to);
-    let catalog = QueryResultsCatalog::new("provenance-diamond")?;
     let provenance = Arc::new(Mutex::new(Vec::new()));
     let mut builder = Graph::builder("provenance-diamond")
         .source(
@@ -226,7 +225,7 @@ async fn raw_and_derived_diamond_inputs_keep_distinct_progress_without_losing_pr
             "downstream/out",
             "MATCH (n:Derived) RETURN n.value AS value",
         ),
-        plugin_query::Bindings::default().catalog(catalog.clone()),
+        plugin_query::Bindings::default(),
     )?
     .connect(
         edge(endpoint(&source, "out"), endpoint(&upstream, "in")),
@@ -244,12 +243,12 @@ async fn raw_and_derived_diamond_inputs_keep_distinct_progress_without_losing_pr
         edge(endpoint(&relay, "out"), endpoint(&downstream, "in")),
         Box::new(BoundedPipeConfig { capacity: 1 }),
     );
-    let rows = graph_run::observe(builder, move |_| {
+    let rows = graph_run::observe(builder, move |control| {
         Box::pin(async move {
             let mut rows = Vec::new();
             let reached = tokio::time::timeout(std::time::Duration::from_secs(15), async {
                 loop {
-                    rows = plugin_query::rows(&catalog, &downstream).await.unwrap();
+                    rows = plugin_query::rows(&control, &downstream).await.unwrap();
                     if rows.len() == 2 {
                         break;
                     }

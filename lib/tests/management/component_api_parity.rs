@@ -3,6 +3,7 @@
 
 use crate::support as fixture_support;
 use crate::support::query as query_support;
+use crate::support::results;
 
 use std::{sync::Arc, time::Duration};
 
@@ -349,11 +350,7 @@ async fn preconstructed_query_exposes_its_existing_results_without_a_catalogue(
             .unwrap();
         assert_eq!(QueryChangeCodec::query_sequence(&event)?, 1);
         assert_eq!(
-            core.get_query_results_by_name(
-                &drasi_core_types::ComponentName::try_new("direct")
-                    .expect("fixture component name")
-            )
-            .await?,
+            results::snapshot(&core, "direct").await?.to_vec(),
             vec![json!({"value":42})]
         );
         let direct =
@@ -364,9 +361,7 @@ async fn preconstructed_query_exposes_its_existing_results_without_a_catalogue(
                 .outbox_size,
             1
         );
-        assert!(core.subscribe_query_results_by_name(&direct).await.is_err());
         core.shutdown().await?;
-        assert!(core.get_query_results_by_name(&direct).await.is_err());
         Ok::<_, anyhow::Error>(())
     })
     .await?

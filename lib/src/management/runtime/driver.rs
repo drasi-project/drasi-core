@@ -668,7 +668,6 @@ impl Driver {
                         temporary: Some(self.temporary.clone()),
                         graph: Some(super::GraphObjects {
                             inspector: control.inspector(),
-                            outputs: control.output_catalogue(),
                             journal: super::super::ConfigurationJournal::new(
                                 self.store.clone(),
                                 self.desired.subscribe(),

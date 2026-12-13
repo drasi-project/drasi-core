@@ -15,6 +15,7 @@
 //! Regressions for #680 through bootstrap, live diffs, and DrasiLib snapshots.
 
 use crate::support::{query as query_support, results};
+use drasi_lib::test_support::BuildWithQueries as _;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
@@ -26,7 +27,6 @@ use drasi_lib::{
     application::ApplicationBootstrapProvider,
     channels::ResultDiff,
     config::{QueryConfig, QueryJoinConfig, QueryJoinKeyConfig},
-    query_results::QueryResultSubscription,
     DrasiLib, Query,
 };
 use serde_json::{json, Value};
@@ -222,13 +222,11 @@ fn summary(total_value: f64, total_cost: f64, position_count: i64) -> Value {
 async fn assert_summary_snapshot(core: &DrasiLib, expected: Value) -> Result<u64> {
     let rows = results::keyed_snapshot(core, "portfolio-summary-query").await?;
     assert_eq!(
-        core.get_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("portfolio-summary-query")
-                .expect("fixture component name")
-        )
-        .await?,
+        results::snapshot(core, "portfolio-summary-query")
+            .await?
+            .to_vec(),
         vec![expected.clone()],
-        "get_query_results must return exactly the current aggregate (keyed snapshot: {rows:?})"
+        "the current results must be exactly the current aggregate (keyed: {rows:?})"
     );
     assert_eq!(
         rows.len(),
@@ -244,7 +242,7 @@ async fn assert_summary_snapshot(core: &DrasiLib, expected: Value) -> Result<u64
 }
 
 async fn assert_live_update(
-    subscription: &mut QueryResultSubscription,
+    subscription: &mut results::Subscription,
     signature: u64,
     before: Value,
     after: Value,
@@ -415,14 +413,11 @@ async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() 
     assert!(results::keyed_snapshot(&core, "portfolio-summary-query")
         .await?
         .is_empty());
-    assert!(core
-        .get_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("portfolio-summary-query")
-                .expect("fixture component name")
-        )
+    assert!(results::snapshot(&core, "portfolio-summary-query")
         .await?
+        .to_vec()
         .is_empty());
-    drop(subscription);
+    subscription.close(&core).await?;
 
     // Explicitly recreate the in-memory query, first from an empty portfolio,
     // then from a complete snapshot. Stop/start alone is not a reset contract.
@@ -449,12 +444,9 @@ async fn aggregate_snapshot_trading_bootstrap_updates_deletes_and_rebootstrap() 
     assert!(results::keyed_snapshot(&core, "portfolio-summary-query")
         .await?
         .is_empty());
-    assert!(core
-        .get_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("portfolio-summary-query")
-                .expect("fixture component name")
-        )
+    assert!(results::snapshot(&core, "portfolio-summary-query")
         .await?
+        .to_vec()
         .is_empty());
 
     core.remove_query_by_name(
@@ -569,12 +561,7 @@ async fn aggregate_snapshot_floor_comfort_keeps_independent_equal_valued_groups(
         assert_live_update(&mut subscription, signature, before, after.clone()).await?;
         expected.insert(signature, after);
         assert_eq!(results::keyed_snapshot(&core, "comfort").await?, expected);
-        let mut actual = core
-            .get_query_results_by_name(
-                &drasi_core_types::ComponentName::try_new("comfort")
-                    .expect("fixture component name"),
-            )
-            .await?;
+        let mut actual = results::snapshot(&core, "comfort").await?.to_vec();
         actual.sort_by_key(|row| row["FloorId"].as_str().unwrap().to_string());
         assert_eq!(
             actual,
@@ -594,12 +581,11 @@ async fn grouping_numeric_public_snapshot_updates_one_row() -> Result<()> {
     let core = DrasiLib::builder().with_allow_external_component_ids(true).with_query_factory(query_support::query_factory())
         .with_id("numeric-identity")
         .with_components(source)
-        .with_query(Query::cypher(drasi_core_types::ComponentName::try_new("numeric-summary").expect("fixture component name"))
+        .build_with_queries([Query::cypher(drasi_core_types::ComponentName::try_new("numeric-summary").expect("fixture component name"))
             .query("MATCH (p:Position) WITH p.group AS groupKey, sum(p.value) AS totalValue RETURN groupKey, totalValue")
             .with_input_by_name(drasi_core_types::ComponentName::try_new("numeric").expect("fixture component name"))
             .enable_bootstrap(false)
-            .build())
-        .build().await?;
+            .build()]).await?;
     core.start().await?;
     let mut subscription = results::subscribe(&core, "numeric-summary").await?;
     handle
@@ -632,11 +618,7 @@ async fn grouping_numeric_public_snapshot_updates_one_row() -> Result<()> {
         .await?;
     let update = results::next(&mut subscription).await?;
     assert_eq!(
-        core.get_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("numeric-summary")
-                .expect("fixture component name")
-        )
-        .await?,
+        results::snapshot(&core, "numeric-summary").await?.to_vec(),
         vec![json!({"groupKey": 1.0, "totalValue": 20.0})],
         "numeric representation changes must not retain old aggregate rows",
     );
@@ -663,11 +645,7 @@ async fn grouping_numeric_public_snapshot_updates_one_row() -> Result<()> {
     )
     .await?;
     assert_eq!(
-        core.get_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("numeric-summary")
-                .expect("fixture component name")
-        )
-        .await?,
+        results::snapshot(&core, "numeric-summary").await?.to_vec(),
         vec![json!({"groupKey": 1, "totalValue": 30.0})]
     );
     core.shutdown().await?;
@@ -682,20 +660,16 @@ async fn terminal_aggregate_public_notifications_skip_unchanged_zero() -> Result
         .with_query_factory(query_support::query_factory())
         .with_id("terminal-identity")
         .with_components(source)
-        .with_query(
-            Query::cypher(
-                drasi_core_types::ComponentName::try_new("terminal-summary")
-                    .expect("fixture component name"),
-            )
-            .query("MATCH (p:Position) RETURN sum(p.value) AS totalValue")
-            .with_input_by_name(
-                drasi_core_types::ComponentName::try_new("terminal")
-                    .expect("fixture component name"),
-            )
-            .enable_bootstrap(false)
-            .build(),
+        .build_with_queries([Query::cypher(
+            drasi_core_types::ComponentName::try_new("terminal-summary")
+                .expect("fixture component name"),
         )
-        .build()
+        .query("MATCH (p:Position) RETURN sum(p.value) AS totalValue")
+        .with_input_by_name(
+            drasi_core_types::ComponentName::try_new("terminal").expect("fixture component name"),
+        )
+        .enable_bootstrap(false)
+        .build()])
         .await?;
     core.start().await?;
     let mut subscription = results::subscribe(&core, "terminal-summary").await?;
@@ -712,11 +686,7 @@ async fn terminal_aggregate_public_notifications_skip_unchanged_zero() -> Result
         if after == &json!({"totalValue": 0.0}))
     );
     assert_eq!(
-        core.get_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("terminal-summary")
-                .expect("fixture component name")
-        )
-        .await?,
+        results::snapshot(&core, "terminal-summary").await?.to_vec(),
         vec![json!({"totalValue": 0.0})]
     );
 
@@ -741,11 +711,7 @@ async fn terminal_aggregate_public_notifications_skip_unchanged_zero() -> Result
     );
     assert_eq!(next.sequence, 2);
     assert_eq!(
-        core.get_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("terminal-summary")
-                .expect("fixture component name")
-        )
-        .await?,
+        results::snapshot(&core, "terminal-summary").await?.to_vec(),
         vec![json!({"totalValue": 5.0})]
     );
     handle
@@ -763,11 +729,7 @@ async fn terminal_aggregate_public_notifications_skip_unchanged_zero() -> Result
     }] if before == &json!({"totalValue": 5.0}) && after == &json!({"totalValue": 0.0}))
     );
     assert_eq!(
-        core.get_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("terminal-summary")
-                .expect("fixture component name")
-        )
-        .await?,
+        results::snapshot(&core, "terminal-summary").await?.to_vec(),
         vec![json!({"totalValue": 0.0})]
     );
     core.shutdown().await?;

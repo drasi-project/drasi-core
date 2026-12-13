@@ -185,20 +185,6 @@ impl OutputCatalogue {
         control.output_catalogue()
     }
 
-    /// The recovery reads of `endpoint`, a port with query reads, through
-    /// whichever producer generation the graph publishes for it. It holds no
-    /// producer, so it can be built before the producer exists; reads fail
-    /// with [`OutputReadError::NotReady`] until it is published.
-    pub(crate) fn query_recovery(
-        &self,
-        endpoint: OutputEndpoint,
-    ) -> Arc<dyn drasi_contracts::QueryRecoveryReader> {
-        Arc::new(PublishedQueryRecovery {
-            registry: self.registry.clone(),
-            endpoint,
-        })
-    }
-
     pub(crate) fn from_publications(
         registry: tokio::sync::watch::Receiver<Arc<GraphRegistrySnapshot>>,
         state: tokio::sync::watch::Receiver<GraphState>,
@@ -1069,73 +1055,5 @@ impl OutputHandle {
         let snapshot = self.snapshot().await?;
         let replay = self.replay_after(snapshot.cursor()).await?;
         Ok(OutputCatchUp { snapshot, replay })
-    }
-}
-
-/// [`OutputCatalogue::query_recovery`].
-struct PublishedQueryRecovery {
-    registry: tokio::sync::watch::Receiver<Arc<GraphRegistrySnapshot>>,
-    endpoint: OutputEndpoint,
-}
-
-impl PublishedQueryRecovery {
-    fn current(&self) -> ReadResult<Arc<dyn drasi_contracts::QueryRecoveryReader>> {
-        let publication = self.registry.borrow().clone();
-        let provider = match publication
-            .output_readers(&self.endpoint.component)
-            .and_then(|readers| readers.port(&self.endpoint.port))
-        {
-            Some(readers) => readers.upgrade_query()?,
-            None => None,
-        }
-        .ok_or_else(|| {
-            OutputReadError::NotReady(format!(
-                "{} port {} publishes no query reads yet",
-                self.endpoint.component, self.endpoint.port
-            ))
-        })?;
-        provider.recovery_reader().ok_or_else(|| {
-            OutputReadError::invalid(format!(
-                "{} port {} has no recovery reads",
-                self.endpoint.component, self.endpoint.port
-            ))
-        })
-    }
-}
-
-#[async_trait::async_trait]
-impl drasi_contracts::QueryRecoveryReader for PublishedQueryRecovery {
-    async fn recovery_head(&self) -> ReadResult<drasi_contracts::QueryRecoveryHead> {
-        self.current()?.recovery_head().await
-    }
-
-    async fn recovery_view(
-        &self,
-        after: Option<u64>,
-    ) -> ReadResult<drasi_contracts::QueryRecoveryView> {
-        self.current()?.recovery_view(after).await
-    }
-
-    async fn wait_recovery(
-        &self,
-        after: Option<&drasi_contracts::QueryRecoveryHead>,
-    ) -> ReadResult<drasi_contracts::QueryRecoveryHead> {
-        let mut publications = self.registry.clone();
-        loop {
-            publications.borrow_and_update();
-            match self.current() {
-                // A retired producer may be replaced by a later publication.
-                Ok(reader) => match reader.wait_recovery(after).await {
-                    Err(OutputReadError::Retired) => {}
-                    result => return result,
-                },
-                Err(OutputReadError::NotReady(_) | OutputReadError::Retired) => {}
-                Err(error) => return Err(error),
-            }
-            publications
-                .changed()
-                .await
-                .map_err(|_| OutputReadError::Retired)?;
-        }
     }
 }

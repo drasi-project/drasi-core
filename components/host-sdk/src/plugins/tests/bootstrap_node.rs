@@ -258,7 +258,15 @@ pub(crate) async fn run(
                 core.graph_control().map(|control| control.observed())
             )
         })??;
-        Ok::<_, anyhow::Error>(core.get_query_results_by_name(&name("query")?).await?.len())
+        Ok::<_, anyhow::Error>(
+            drasi_lib::test_support::results::query_rows_by_name(
+                &core,
+                name("query")?.as_str(),
+                std::time::Duration::from_secs(10),
+            )
+            .await?
+            .len(),
+        )
     }
     .await;
     core.shutdown().await?;

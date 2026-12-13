@@ -15,15 +15,12 @@ use std::{
 mod chain;
 mod crashes;
 mod joins;
-mod subscriptions;
 
 struct Graph {
     core: DrasiLib,
     query: ComponentHandle,
     source: ComponentHandle,
     reaction: ComponentHandle,
-    outlet: Option<ComponentHandle>,
-    catalog: Option<QueryResultsCatalog>,
     progress: Arc<QuerySourceProgress>,
     bootstrap_state: Arc<dyn BootstrapState>,
     provider: Arc<PluginBootstrapProxy>,
@@ -76,27 +73,7 @@ impl Graph {
         configuration: serde_json::Value,
         tables: Vec<String>,
     ) -> Result<Self> {
-        Self::with_delivery(
-            database,
-            indexes,
-            generation,
-            gate,
-            configuration,
-            tables,
-            None,
-        )
-        .await
-    }
-
-    async fn with_delivery(
-        database: &Path,
-        indexes: &Path,
-        generation: u64,
-        gate: Option<Arc<super::lifecycle::Gate>>,
-        mut configuration: serde_json::Value,
-        tables: Vec<String>,
-        delivery: Option<(drasi_lib::DispatchMode, usize)>,
-    ) -> Result<Self> {
+        let mut configuration = configuration;
         let core = DrasiLib::builder()
             .with_id(GRAPH)
             .with_allow_external_component_ids(true)
@@ -115,14 +92,6 @@ impl Graph {
             scope.clone(),
             provider(indexes)?,
         )?;
-        let catalog = match delivery {
-            Some((mode, capacity)) => {
-                let catalog = QueryResultsCatalog::new(scope.graph_id.as_str())?;
-                query.bind_query_catalog(catalog.clone(), mode, capacity)?;
-                Some(catalog)
-            }
-            None => None,
-        };
         let progress = query
             .processing_progress_owner()
             .context("missing local processing owner")?;
@@ -266,7 +235,7 @@ impl Graph {
                 .auto_start(false),
             )
             .await?;
-        let mut edges = vec![
+        let edges = vec![
             EdgeDefinition::new(
                 Endpoint::new(source.id().clone(), PortId::try_new("out")?),
                 Endpoint::new(query.id().clone(), PortId::try_new("in")?),
@@ -276,50 +245,6 @@ impl Graph {
                 Endpoint::new(reaction.id().clone(), PortId::try_new("in")?),
             ),
         ];
-        let outlet = if let Some(catalog) = &catalog {
-            let implementation = QueryResultsOutletFactory::default()
-                .descriptor()
-                .implementation
-                .clone();
-            let factory = FactoryRegistry::standard()
-                .get(&implementation)
-                .context("standard query results outlet factory missing")?
-                .clone();
-            let resource = ResourceId::try_new("plugin-query-results")?;
-            let mut specification = factory.specification_from_config(
-                ComponentId::try_new("c5195203-257d-50d6-941a-1b16e2e08fc0")?,
-                json!({}).into(),
-            )?;
-            specification
-                .dependencies
-                .insert("catalog".into(), vec![resource.clone()]);
-            let outlet = core
-                .add_component(
-                    ComponentAddition::from_specification(
-                        ComponentName::try_new("query-results")?,
-                        specification,
-                        factory,
-                    )
-                    .auto_start(false)
-                    .with_resource(
-                        ResourceSpecification {
-                            id: resource,
-                            role: ResourceRole::QueryCatalog,
-                            ownership: ResourceOwnership::Graph,
-                            binding: "plugin-query-results".into(),
-                        },
-                        ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog.clone())),
-                    ),
-                )
-                .await?;
-            edges.push(EdgeDefinition::new(
-                Endpoint::new(query.id().clone(), PortId::try_new("out")?),
-                Endpoint::new(outlet.id().clone(), PortId::try_new("in")?),
-            ));
-            Some(outlet)
-        } else {
-            None
-        };
         // This fixture binds SQLite's exact, progress-bound provider directly
         // to the first query. Its SQLite data pipe supplies live events only.
         crate::bootstrap::connect_relationships(
@@ -342,8 +267,6 @@ impl Graph {
             query,
             source,
             reaction,
-            outlet,
-            catalog,
             progress,
             bootstrap_state,
             provider,
@@ -356,9 +279,6 @@ impl Graph {
 
     async fn start(&self) -> Result<()> {
         self.reaction.start().await?;
-        if let Some(outlet) = &self.outlet {
-            outlet.start().await?;
-        }
         self.query.start().await?;
         self.provider.freeze_for_retirement()?.resume();
         self.source.start().await?;
@@ -631,10 +551,12 @@ async fn library_read_api() -> Result<()> {
             0
         );
         assert_eq!(
-            graph
-                .core
-                .get_query_results_by_name(&component_name()?)
-                .await?,
+            drasi_lib::test_support::results::query_rows_by_name(
+                &graph.core,
+                component_name()?.as_str(),
+                Duration::from_secs(10)
+            )
+            .await?,
             vec![json!({"total":30.0})]
         );
         assert_eq!(
@@ -650,10 +572,12 @@ async fn library_read_api() -> Result<()> {
             .await?;
         graph.output(0).await?;
         assert_eq!(
-            graph
-                .core
-                .get_query_results_by_name(&component_name()?)
-                .await?,
+            drasi_lib::test_support::results::query_rows_by_name(
+                &graph.core,
+                component_name()?.as_str(),
+                Duration::from_secs(10)
+            )
+            .await?,
             vec![json!({"total":32.0})]
         );
         let outbox = graph
@@ -674,11 +598,13 @@ async fn library_read_api() -> Result<()> {
                 && stopped.reset_generation == progress.reset_generation,
             "query stop discarded confirmed durable input progress"
         );
-        assert!(graph
-            .core
-            .get_query_results_by_name(&component_name()?)
-            .await
-            .is_err());
+        assert!(drasi_lib::test_support::results::query_snapshot_by_name(
+            &graph.core,
+            component_name()?.as_str(),
+            Duration::from_millis(200),
+        )
+        .await
+        .is_err());
         Ok::<_, anyhow::Error>(())
     }
     .await;

@@ -64,8 +64,6 @@ fn create_query_config_with_joins(
         // Application sources supply no initial state.
         enable_bootstrap: false,
         priority_queue_capacity: None,
-        dispatch_buffer_capacity: None,
-        dispatch_mode: None,
         storage_backend: None,
         recovery_policy: None,
         outbox_capacity: 1000,

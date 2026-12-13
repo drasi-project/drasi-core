@@ -104,8 +104,9 @@ Exact API state names and transitions are in the
 A query added through DrasiLib uses the explicitly registered query factory in
 the instance's ComputationGraph. The normal Host/Server implementation is the
 loadable query plugin, using shared query logic and the existing Core
-evaluator. Its source readers, scheduled-work source and
-result outlet are components in that same graph, not a private query graph.
+evaluator. Its source readers and scheduled-work source are components in
+that same graph, not a private query graph. Its results leave the graph only
+through reactions connected to it.
 
 The graph owns independently scheduled component tasks. Independent queries
 can therefore run on different workers in a multi-thread runtime. A

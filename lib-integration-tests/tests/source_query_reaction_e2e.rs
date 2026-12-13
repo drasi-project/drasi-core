@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! End-to-end integration tests for the data flow Source → Query → results:
+//! End-to-end integration tests for the data flow Source → Query → results,
+//! read through application results views:
 //! - dependencies declared out of order (a query before its named source)
 //!   activate the pipeline once the source arrives;
 //! - aggregation results are stored in the query's current results.
@@ -22,8 +23,8 @@
 
 use drasi_lib::application::{ApplicationSource, ApplicationSourceHandle};
 use drasi_lib::graph::{ComponentBatch, StreamId};
-use drasi_lib::{channels::ResultDiff, ComponentStatus, Query};
-use futures::StreamExt;
+use drasi_lib::test_support::results::ViewEvent;
+use drasi_lib::{ComponentStatus, Query};
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
@@ -219,11 +220,10 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
         )
     });
     assert!(query.observed().expect("query").waiting_for.is_empty());
-    let mut results = drasi
-        .subscribe_query_results_by_id(&query_id)
+    let view = lib_integration_tests::add_results_view(&drasi, "late-view", &["late-query"])
         .await
-        .expect("subscribe to query results")
-        .stream;
+        .expect("results view");
+    let mut results = view.subscribe();
     let mut captured = Vec::new();
 
     let metadata = ElementMetadata {
@@ -258,35 +258,31 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
         };
         injector.send(change).await.expect("source change");
         captured.push(
-            timeout(Duration::from_secs(5), results.next())
+            timeout(Duration::from_secs(5), results.recv())
                 .await
                 .expect("exact result delivery")
-                .expect("query result stream closed")
-                .expect("query result"),
+                .expect("results view closed"),
         );
         let expected: Vec<_> = value
             .into_iter()
             .map(|temperature| serde_json::json!({"temperature": temperature}))
             .collect();
-        assert_eq!(
-            drasi
-                .get_query_results_by_name(
-                    &drasi_core::ComponentName::try_new("late-query")
-                        .expect("fixture component name")
-                )
-                .await
-                .expect("query snapshot"),
-            expected
-        );
+        assert_eq!(view.rows(query_id.as_str()), expected);
     }
     drop(results);
     assert_eq!(captured.len(), 3);
-    assert!(captured
-        .iter()
-        .all(|result| result.query_id == query_id && result.results.len() == 1));
-    assert!(matches!(captured[0].results[0], ResultDiff::Add { .. }));
-    assert!(matches!(captured[1].results[0], ResultDiff::Update { .. }));
-    assert!(matches!(captured[2].results[0], ResultDiff::Delete { .. }));
+    let changed = |event: &ViewEvent| match event {
+        ViewEvent::Changed {
+            input,
+            before,
+            after,
+            ..
+        } if input.starts_with(query_id.as_str()) => Some((before.is_some(), after.is_some())),
+        _ => None,
+    };
+    assert_eq!(changed(&captured[0]), Some((false, true)), "an addition");
+    assert_eq!(changed(&captured[1]), Some((true, true)), "an update");
+    assert_eq!(changed(&captured[2]), Some((true, false)), "a deletion");
     drasi.shutdown().await.expect("complete cleanup");
 }
 
@@ -304,8 +300,8 @@ async fn late_dependencies_activate_the_query_multi_thread() {
     dependencies_arriving_out_of_order_activate_the_complete_pipeline(false, true).await;
 }
 
-/// Test that aggregation query results are stored in current_results and accessible
-/// via get_query_results().
+/// Aggregation results are stored in the query's current results: a results
+/// view added after they were produced starts from them.
 ///
 /// This validates that when a continuous query produces `Aggregation` results,
 /// they are stored in the query's result set — not silently discarded.
@@ -320,7 +316,11 @@ async fn test_aggregation_results_stored_in_current_results() {
     let drasi = lib_integration_tests::query_builder()
         .with_id("aggregation-results")
         .with_components(source)
-        .with_query(
+        .build()
+        .await
+        .unwrap();
+    drasi
+        .add_query(
             Query::cypher(
                 drasi_core::ComponentName::try_new("agg-query").expect("fixture component name"),
             )
@@ -334,7 +334,6 @@ async fn test_aggregation_results_stored_in_current_results() {
             .enable_bootstrap(false)
             .build(),
         )
-        .build()
         .await
         .unwrap();
 
@@ -364,11 +363,9 @@ async fn test_aggregation_results_stored_in_current_results() {
     )
     .await
     .expect("query reaches Running");
-    let mut results = drasi
-        .subscribe_query_results_by_id(&query_id)
+    let view = lib_integration_tests::add_results_view(&drasi, "agg-view", &["agg-query"])
         .await
-        .unwrap()
-        .stream;
+        .unwrap();
 
     // Insert a Product node
     let product = drasi_core::models::Element::Node {
@@ -419,34 +416,25 @@ async fn test_aggregation_results_stored_in_current_results() {
         .await
         .unwrap();
 
-    // Wait for the aggregation result to reach a result subscriber
-    timeout(Duration::from_secs(5), async {
-        loop {
-            let result = results.next().await.unwrap().unwrap();
-            if result
-                .results
-                .iter()
-                .any(|d| matches!(d, ResultDiff::Aggregation { .. }))
-            {
-                return;
-            }
-        }
-    })
+    // Wait for the aggregation result to reach the view.
+    view.wait_rows(
+        query_id.as_str(),
+        |rows| !rows.is_empty(),
+        Duration::from_secs(5),
+    )
     .await
     .expect("Timed out waiting for aggregation results");
 
-    // Now verify that get_query_results() returns the aggregation data.
-    // This is the key assertion: aggregation results must be stored in current_results.
-    let query_results = drasi
-        .get_query_results_by_name(
-            &drasi_core::ComponentName::try_new("agg-query").expect("fixture component name"),
-        )
+    // A view added now starts from the query's current results. This is the
+    // key assertion: aggregation results must be stored in current_results.
+    let stored = lib_integration_tests::add_results_view(&drasi, "agg-stored", &["agg-query"])
         .await
         .unwrap();
+    let query_results = stored.rows(query_id.as_str());
 
     assert!(
         !query_results.is_empty(),
-        "get_query_results() should return aggregation results, but got empty"
+        "the query's current results should hold the aggregation results, but are empty"
     );
 
     // Verify the aggregation result contains the expected data

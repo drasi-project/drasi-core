@@ -859,7 +859,6 @@ impl From<&ComponentBindings> for change::ComponentBindings {
             snapshots: bindings.snapshots.clone(),
             admission: bindings.admission.clone(),
             publication: bindings.publication,
-            results: bindings.results.clone(),
         }
     }
 }
@@ -876,7 +875,6 @@ impl From<&change::ComponentBindings> for ComponentBindings {
             snapshots: bindings.snapshots.clone(),
             admission: bindings.admission.clone(),
             publication: bindings.publication,
-            results: bindings.results.clone(),
         }
     }
 }

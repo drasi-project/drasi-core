@@ -624,26 +624,15 @@ and cannot discard unconfirmed output when its retention limit is reached.
 Replaying saved output uses new delivery numbers but preserves the batch identity
 and saved middleware position used by downstream queries.
 
-`QueryReplayTransformer` joins a snapshot or retained suffix to a live stream.
-It checks the query's identity as well as its sequence and output generation.
-Rebuilding an in-memory query creates a new identity; reopening the same
-persistent query retains its identity. Matching numbers alone are not enough
-to reuse a consumer checkpoint.
+A reaction's snapshot input joins the query's current contents to its live
+stream at every start. The query's identity, sequence and output generation
+identify its output: rebuilding an in-memory query creates a new identity;
+reopening the same persistent query retains its identity.
 Factory-created queries also include their owning instance's scope, so equal
 local query names in different instances do not share an identity. For directly
 constructed queries, give `ContinuousQueryDefinition.graph_id` a stable name
 that distinguishes the logical graph whose progress is being saved.
 
-Missing live results are recovered from retained history before later results
-are delivered. If that history is no longer available, Strict fails, AutoReset
-replaces the consumer's state from a snapshot, and AutoSkipGap deliberately skips
-the missing results. A changed query identity follows the same explicit policy;
-old results from a replaced query are not accepted as its replacement's results.
-
-`CheckpointedReaction` independently checks identity and sequence continuity and
-advances progress only after successful handling or snapshot replacement.
-Accepting an explicit skip requires `allow_skipped_resets`; it is not permission
-to silently advance past an unexplained missing result.
 The existing Reaction adapter records in-memory accepted positions;
 the reaction itself is responsible for saving successfully handled progress.
 Fresh trigger reactions capture the subscription-time query head.

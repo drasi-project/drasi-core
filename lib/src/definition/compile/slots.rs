@@ -19,8 +19,6 @@ use super::{failure_mode, inputs::Journal, lit, Compiler};
 use crate::graph as g;
 use crate::management::{references, ResourceOrigin, ResourceSetting};
 
-/// The resource of the graph's one catalog of results (5.3).
-const CATALOG_RESOURCE: &str = "query-catalog";
 /// The default capacity of an admission journal (3.5).
 pub(super) const ADMISSION_CAPACITY: u64 = 10_000;
 /// The default number of writers an admission journal keeps sessions for.
@@ -56,8 +54,6 @@ enum Binding {
     Middleware,
     /// The graph's `transactionalTransformers` entry.
     Transformers,
-    /// The graph's `queryCatalog` entry, when it has one.
-    Catalog,
     /// A `scheduling` entry for the component, served by a generated
     /// scheduled source.
     Scheduling,
@@ -69,11 +65,6 @@ enum Binding {
     /// A `sourceTimeMergeStorage` entry on the component's store, when it
     /// is durable.
     TimeMergeStorage,
-    /// A `queryRecovery` entry for the port the component's one input reads.
-    QueryRecovery,
-    /// A `deliveryProgress` entry on the store of the component's one
-    /// reader, which records its position there too.
-    ReaderProgress,
 }
 
 impl Binding {
@@ -93,13 +84,10 @@ impl Binding {
             ("output_snapshots", R::OutputCatalogue) => Self::OutputSnapshots,
             ("middleware", R::Middleware) => Self::Middleware,
             ("transformers", R::Component) => Self::Transformers,
-            ("catalog", R::QueryCatalog) => Self::Catalog,
             ("scheduling", R::FutureQueue) => Self::Scheduling,
             ("inspection", R::Inspection) => Self::Inspection,
             ("journal", R::Inspection) => Self::Journal,
             ("storage", R::IndexBackend) => Self::TimeMergeStorage,
-            ("results", R::LiveResults) => Self::QueryRecovery,
-            ("progress", R::IndexBackend) => Self::ReaderProgress,
             _ => return None,
         })
     }
@@ -327,10 +315,6 @@ impl Compiler<'_, '_> {
             if self.members[index].specification.is_none() {
                 continue;
             }
-            if self.members[index].entry.kind == g::LIB_QUERY_REPLAY && !self.replay(index) {
-                self.members[index].valid = false;
-                continue;
-            }
             self.bind_slots(index);
         }
     }
@@ -349,21 +333,7 @@ impl Compiler<'_, '_> {
         let role = member.section.role();
         let location = member.location.clone();
         let mut dependencies = std::collections::BTreeMap::new();
-        let reads_replay = self.members[index]
-            .inputs
-            .iter()
-            .any(|input| self.members[input.producer].entry.kind == g::LIB_QUERY_REPLAY);
-        let storage = if reads_replay {
-            if entry.delivery.is_some() {
-                self.issue(
-                    &location.key("delivery"),
-                    "a reaction that reads a `drasi.lib/query-replay` records how far it got in the replay's progress, so it takes no `delivery`",
-                );
-                self.members[index].valid = false;
-                return;
-            }
-            self.reader_progress(index)
-        } else if entry.delivery.is_some() {
+        let storage = if entry.delivery.is_some() {
             let slot = Arc::from(kinds::STORAGE_SLOT);
             match self.slot_resource(index, &id, &slot, Binding::Delivery) {
                 Ok(resource) => resource,
@@ -513,9 +483,6 @@ impl Compiler<'_, '_> {
                         Binding::DurableStore | Binding::DurableProgress => format!(
                             "kind `{kind}` needs a durable store, and store `{}` is volatile",
                             self.members[index].store
-                        ),
-                        Binding::ReaderProgress => format!(
-                            "kind `{kind}` keeps how far its reader got in that reader's store, and it has no reader to keep it for"
                         ),
                         _ => format!(
                             "kind `{kind}` needs its `{slot}` slot bound, and this definition gives nothing for it"
@@ -710,7 +677,6 @@ impl Compiler<'_, '_> {
                 g::ResourceRole::Component,
                 g::ResourceEntry::TransactionalTransformers {},
             )?),
-            Binding::Catalog => self.catalog_resource(),
             Binding::Inspection => Some(self.graph_resource(
                 "inspection",
                 g::ResourceRole::Inspection,
@@ -750,29 +716,6 @@ impl Compiler<'_, '_> {
                 );
                 Some(resource)
             }
-            Binding::QueryRecovery => {
-                let Some(input) = self.members[index].inputs.first() else {
-                    return Ok(None);
-                };
-                let port = input.from_port.clone();
-                let Some(component) = self.members[input.producer].id.clone() else {
-                    return Ok(None);
-                };
-                let resource = g::ResourceId::try_new(format!("query-recovery/{component}/{port}"))
-                    .map_err(|_| ())?;
-                self.resource(
-                    resource.clone(),
-                    g::ResourceRole::LiveResults,
-                    resource.as_str(),
-                    g::ResourceEntry::QueryRecovery { component, port },
-                    origin(),
-                );
-                Some(resource)
-            }
-            Binding::ReaderProgress => match self.readers(index).as_slice() {
-                [reader] => self.reader_progress(*reader),
-                _ => None,
-            },
             Binding::Scheduling => {
                 let resource = own("scheduling")?;
                 self.resource(
@@ -790,112 +733,6 @@ impl Compiler<'_, '_> {
         })
     }
 
-    /// A query replay's input and reader (4.5): it reads exactly one port
-    /// with query reads, and exactly one application reaction reads it,
-    /// recording how far it got in the progress the replay reads.
-    fn replay(&mut self, index: usize) -> bool {
-        let member = &self.members[index];
-        let location = member.location.clone();
-        let name = member.name.to_owned();
-        let mut ok = true;
-        match member.inputs.as_slice() {
-            [input] => {
-                let producer = &self.members[input.producer];
-                let reads = match (&producer.factory, &producer.specification) {
-                    (Some(factory), Some(specification)) => factory
-                        .query_read_ports(specification)
-                        .contains(&input.from_port),
-                    _ => false,
-                };
-                if !reads {
-                    let message = format!(
-                        "`{}` port `{}` has no query reads, so there are no results to replay",
-                        producer.name, input.from_port
-                    );
-                    self.issue(&location.key("inputs"), message);
-                    ok = false;
-                }
-            }
-            inputs => {
-                self.issue(
-                    &location.key("inputs"),
-                    format!(
-                        "a query replay reads exactly one input; it has {}",
-                        inputs.len()
-                    ),
-                );
-                ok = false;
-            }
-        }
-        let readers = self.readers(index);
-        match readers.as_slice() {
-            [reader] => {
-                let reader = &self.members[*reader];
-                if reader.section != RoleSection::Reactions || !reader.application {
-                    let at = reader.location.key("inputs");
-                    let message = format!(
-                        "`{name}` is a query replay, which brings a reaction up to date from the position that reaction records in the replay's progress; only an application reaction records it there"
-                    );
-                    self.issue(&at, message);
-                    ok = false;
-                }
-            }
-            [] => {
-                self.issue(
-                    &location,
-                    "a query replay has exactly one reader, a reaction, and nothing reads it",
-                );
-                ok = false;
-            }
-            readers => {
-                for reader in readers {
-                    let at = self.members[*reader].location.key("inputs");
-                    self.issue(
-                        &at,
-                        format!("`{name}` is a query replay, which has exactly one reader"),
-                    );
-                }
-                ok = false;
-            }
-        }
-        ok
-    }
-
-    /// The components that read an output of the member at `index`.
-    pub(super) fn readers(&self, index: usize) -> Vec<usize> {
-        self.members
-            .iter()
-            .enumerate()
-            .filter(|(_, member)| member.inputs.iter().any(|input| input.producer == index))
-            .map(|(reader, _)| reader)
-            .collect()
-    }
-
-    /// The `deliveryProgress` entry of the reaction at `reader`: the
-    /// position it has handled, kept in its store. A query replay it reads
-    /// reads the same entry.
-    pub(super) fn reader_progress(&mut self, reader: usize) -> Option<g::ResourceId> {
-        let member = &self.members[reader];
-        let component = member.id.clone()?;
-        let store = member.store.clone();
-        self.use_store(&store)?;
-        let resource = g::ResourceId::try_new(format!("delivery-progress/{component}")).ok()?;
-        self.store_dependency(&resource, &store);
-        self.resource(
-            resource.clone(),
-            g::ResourceRole::IndexBackend,
-            resource.as_str(),
-            g::ResourceEntry::DeliveryProgress {
-                component: component.clone(),
-            },
-            ResourceOrigin::Slot {
-                component,
-                slot: crate::application::kinds::STORAGE_SLOT.to_owned(),
-            },
-        );
-        Some(resource)
-    }
-
     /// A graph-wide entry, generated once.
     pub(super) fn graph_resource(
         &mut self,
@@ -906,14 +743,6 @@ impl Compiler<'_, '_> {
         let resource = g::ResourceId::try_new(name).map_err(|_| ())?;
         self.resource(resource.clone(), role, name, entry, ResourceOrigin::Graph);
         Ok(resource)
-    }
-
-    /// The graph's catalog of results. A definition generates none while
-    /// results reads from a definition are deferred.
-    pub(super) fn catalog_resource(&self) -> Option<g::ResourceId> {
-        g::ResourceId::try_new(CATALOG_RESOURCE)
-            .ok()
-            .filter(|resource| self.entries.contains_key(resource))
     }
 
     /// The `outputSnapshots` entry of a component that reads current

@@ -1035,10 +1035,8 @@ bounded query-view pages. `QueryViewProvider::recovery_reader()` supplies the
 read-only `QueryRecoveryReader` contract to recovery consumers. Recovery heads
 contain no rows; full views capture canonical rows and history together.
 
-An application may separately bind a query's read API to the existing
-graph-owned result catalogue and connect a real query-results outlet. Ordinary
-channel/broadcast subscriptions then use that existing delivery path, not plugin
-follow leases. This adds neither an evaluator nor mutable result state to the Host.
+Query results leave the graph only through reactions; there is no
+graph-owned result catalogue or results outlet to bind a query to.
 
 Records and envelopes use the existing codecs: snapshot records keep their
 schema-encoded payload, replayed envelopes are binary computation envelopes with

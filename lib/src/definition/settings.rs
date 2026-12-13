@@ -12,8 +12,8 @@ use serde::de::DeserializeOwned;
 use super::error::Location;
 use super::{
     Admission, BootstrapEntry, ComponentEntry, Defaults, DefinitionIssue, Delivery,
-    GraphDefinition, InputEntry, InstanceSettings, PipeEntry, PolicyEntry, ResultsEntry,
-    RoleSection, Setting, SnapshotsEntry, TelemetryEntry,
+    GraphDefinition, InputEntry, InstanceSettings, PipeEntry, PolicyEntry, RoleSection, Setting,
+    SnapshotsEntry, TelemetryEntry,
 };
 use crate::management::references::{self, Piece, Run};
 use crate::management::{ComponentBindings, DesiredInstance};
@@ -193,12 +193,6 @@ impl<'r> Settings<'r> {
     fn component(&mut self, entry: &mut ComponentEntry, at: &Location) {
         if let Some(admission) = &mut entry.admission {
             self.admission(admission, &at.key("admission"));
-        }
-        if let Some(ResultsEntry::Settings(results)) = &mut entry.results {
-            let at = at.key("results");
-            self.value(&mut results.timeout_ms, &at.key("timeoutMs"));
-            self.value(&mut results.mode, &at.key("mode"));
-            self.value(&mut results.capacity, &at.key("capacity"));
         }
         if let Some(delivery) = &mut entry.delivery {
             self.delivery(delivery, &at.key("delivery"));

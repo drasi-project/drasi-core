@@ -164,8 +164,8 @@ depend on `drasi-plugin-sdk` alone; the plugin ABI layout changed (rebuild
 every plugin); the bridge protocol is version 3. After Wave M: `QueryManager`,
 `SourceManager` and `ReactionManager` and the `*_manager()` accessors are
 removed (use the `DrasiLib` methods; `get_query_instance_by_*` and
-`stop_all` are gone, so Server's GPU example should use
-`get_query_results_by_name`); `DrasiLibConfig` and the query configuration
+`stop_all` are gone, so Server's GPU example should read results through a
+reaction); `DrasiLibConfig` and the query configuration
 use camelCase keys, refuse unknown keys and take millisecond timeouts
 (`*TimeoutMs`, builder `with_*_timeout_ms`); the default instance ID is
 `drasi-lib`; the profiler's `reportIntervalSecs` is `reportIntervalMs`.
@@ -711,12 +711,6 @@ far.
 - Component progress persistence is declared but not yet compared along an
   edge: nothing refuses a `Volatile` source feeding a query with durable
   progress (see [MY-36](#my-36)).
-- `CheckpointedReaction` and `QueryReplayTransformer` return
-  `ComponentDescription::undeclared()`. The graph therefore applies Stall to a
-  wrapped sink whose policy is Skip and treats its inputs as unkeyed, and the
-  replay transformer's outputs satisfy no keyed input
-  (`drasi-core/lib/src/graph/recovery/consumer/checkpointed.rs:71-72`,
-  `replay.rs:551`).
 - The in-process graph does not refuse a consumer that keys delivery on
   producer identity without declaring a keyed input; only the Host SDK refuses
   such consumers
@@ -831,29 +825,9 @@ using the system temporary directory, with a test for each.
 **Kind:** Improvement. **Area:** Core (`lib`), Host SDK and plugin SDK.
 **Priority:** Low. **Effort:** Medium.
 
-A `drasi.lib/query-replay` brings its reader up to date from the position the
-reader records in the replay's progress: a `deliveryProgress` entry in the
-reader's store, which the replay's `progress` slot and the reader's `storage`
-slot share. Only an application reaction records its position there. A plugin
-reaction with `delivery` keeps its position in its delivery ledger (the
-`deliveryReaction` entry), which the replay cannot read, so a definition that
-names a plugin reaction as a replay's reader is refused (decided
-6 December 2026), as is an application reaction with `delivery`.
-
-**What remains:** choose and implement one of:
-
-1. A Host SDK service through which a plugin reaction records its replay
-   progress in the `deliveryProgress` entry, beside its delivery ledger.
-2. The replay reads the position from the reader's delivery ledger instead of
-   a separate progress store.
-
-**Evidence:** the refusal is in the replay's reader check
-(`lib/src/definition/compile/slots.rs`, `Compiler::replay`) and in the
-application binding (`bind_application`).
-
-**Done when:** a plugin reaction with `delivery` that reads a replay is
-compiled, restarted and brought up to date without missing a change, with a
-test.
+**Resolved:** `drasi.lib/query-replay` and `CheckpointedReaction` were
+removed. A reaction, application or plugin, gets its inputs' current contents
+at every start through a snapshot input; no reaction records a replay position.
 
 <a id="cw-138"></a>
 
@@ -961,10 +935,8 @@ through its bootstrap request. These gaps remain:
 10. **SQL Server snapshot cleanup trusts a dropped connection** to end its
     session. MySQL verifies that the session ended; SQL Server would need
     extra server permissions to do the same.
-11. **Naming.** Done: the sink delivery-progress store is
-    `DeliveryProgressStore` (`IndexDeliveryProgress`,
-    `MemoryDeliveryProgress`); the stored `drasi.consumer-progress` index
-    scope keeps its name.
+11. **Naming.** Done: the sink delivery-progress store was removed with
+    `CheckpointedReaction`.
 
 **Evidence:** `drasi-core/lib/src/graph/engine/port_progress.rs`
 (`check_catch_up`); `drasi-core/lib/src/graph/bootstrap/provider.rs`
@@ -2022,22 +1994,11 @@ component appears to lack a capability, or a no-op default looks like success.
   objects or storage pointers across FFI. In-place updates
   (`assess`/`apply`), query processing/bootstrap/scheduling/output services and
   non-query scheduling are already negotiated; do not reopen them.
-- For `CheckpointedReaction`, add scoped progress-store deletion and combined
-  inner/wrapper retirement proof. Until then keep its explicit rejections; never
-  forward permanent deletion or a batch past the progress owner.
-
-**Example:** `CheckpointedReaction` hand-forwards about 30 methods to its inner
-reaction. A new defaulted hook added to `EnvelopeReaction` would not be
-forwarded unless someone remembers to add it. Separately, retiring a
-checkpointed reaction fails with "checkpointed reaction cannot forward
-retirement proof that excludes its progress store".
 
 **Evidence:**
 
 - `drasi-core/lib/src/graph/component/contract.rs`: traits with defaulted
   hooks.
-- `drasi-core/lib/src/graph/recovery/consumer/checkpointed.rs:20`
-  (`CheckpointedReaction`), `:39`, `:178` (explicit rejections).
 - `drasi-core/components/host-sdk/src/plugins/factory/component_factory.rs:178-193`:
   the fixed resource set.
 - `drasi-core/components/plugin-abi/src/lib.rs:245-250,324`:

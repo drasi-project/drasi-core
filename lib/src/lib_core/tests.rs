@@ -273,20 +273,17 @@ mod snapshot_tests {
             ))
             .with_application_source("app-source");
         let core = builder
-            .with_query(
-                Query::cypher(
-                    drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-                )
-                .query("MATCH (n:Person) RETURN n.name")
-                .enable_bootstrap(false)
-                .with_input_by_name(
-                    drasi_core_types::ComponentName::try_new("app-source")
-                        .expect("fixture component name"),
-                )
-                .auto_start(false)
-                .build(),
+            .build_with_queries([Query::cypher(
+                drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             )
-            .build()
+            .query("MATCH (n:Person) RETURN n.name")
+            .enable_bootstrap(false)
+            .with_input_by_name(
+                drasi_core_types::ComponentName::try_new("app-source")
+                    .expect("fixture component name"),
+            )
+            .auto_start(false)
+            .build()])
             .await
             .unwrap();
         core.start().await.unwrap();
@@ -660,7 +657,7 @@ mod snapshot_tests {
             ))
             .with_application_source("src-b");
         let core = builder
-            .with_query(
+            .build_with_queries([
                 Query::cypher(
                     drasi_core_types::ComponentName::try_new("qa").expect("fixture component name"),
                 )
@@ -672,8 +669,6 @@ mod snapshot_tests {
                 )
                 .auto_start(false)
                 .build(),
-            )
-            .with_query(
                 Query::cypher(
                     drasi_core_types::ComponentName::try_new("qb").expect("fixture component name"),
                 )
@@ -685,8 +680,7 @@ mod snapshot_tests {
                 )
                 .auto_start(false)
                 .build(),
-            )
-            .build()
+            ])
             .await
             .unwrap();
         core.start().await.unwrap();
@@ -750,19 +744,16 @@ mod snapshot_tests {
             .with_id("raw-config-test")
             .with_allow_external_component_ids(true)
             .with_components(propertied_source("pg-source", raw_config))
-            .with_query(
-                Query::cypher(
-                    drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-                )
-                .query("MATCH (n) RETURN n")
-                .with_input_by_name(
-                    drasi_core_types::ComponentName::try_new("pg-source")
-                        .expect("fixture component name"),
-                )
-                .auto_start(false)
-                .build(),
+            .build_with_queries([Query::cypher(
+                drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             )
-            .build()
+            .query("MATCH (n) RETURN n")
+            .with_input_by_name(
+                drasi_core_types::ComponentName::try_new("pg-source")
+                    .expect("fixture component name"),
+            )
+            .auto_start(false)
+            .build()])
             .await
             .unwrap();
         core.start().await.unwrap();
@@ -811,20 +802,17 @@ mod snapshot_tests {
             .with_id("raw-config-reaction-test")
             .with_application_source("pg-source");
         let core = builder
-            .with_query(
-                Query::cypher(
-                    drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-                )
-                .query("MATCH (n) RETURN n")
-                .enable_bootstrap(false)
-                .with_input_by_name(
-                    drasi_core_types::ComponentName::try_new("pg-source")
-                        .expect("fixture component name"),
-                )
-                .auto_start(false)
-                .build(),
+            .build_with_queries([Query::cypher(
+                drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             )
-            .build()
+            .query("MATCH (n) RETURN n")
+            .enable_bootstrap(false)
+            .with_input_by_name(
+                drasi_core_types::ComponentName::try_new("pg-source")
+                    .expect("fixture component name"),
+            )
+            .auto_start(false)
+            .build()])
             .await
             .unwrap();
         core.start().await.unwrap();
@@ -877,19 +865,16 @@ mod snapshot_tests {
             .with_id("camelcase-test")
             .with_allow_external_component_ids(true)
             .with_components(propertied_source("pg-source", raw_config))
-            .with_query(
-                Query::cypher(
-                    drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-                )
-                .query("MATCH (n) RETURN n")
-                .with_input_by_name(
-                    drasi_core_types::ComponentName::try_new("pg-source")
-                        .expect("fixture component name"),
-                )
-                .auto_start(false)
-                .build(),
+            .build_with_queries([Query::cypher(
+                drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             )
-            .build()
+            .query("MATCH (n) RETURN n")
+            .with_input_by_name(
+                drasi_core_types::ComponentName::try_new("pg-source")
+                    .expect("fixture component name"),
+            )
+            .auto_start(false)
+            .build()])
             .await
             .unwrap();
         core.start().await.unwrap();
@@ -936,19 +921,16 @@ mod snapshot_tests {
             .with_id("mixed-config-test")
             .with_allow_external_component_ids(true)
             .with_components(propertied_source("pg-source", raw_config))
-            .with_query(
-                Query::cypher(
-                    drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-                )
-                .query("MATCH (n) RETURN n")
-                .with_input_by_name(
-                    drasi_core_types::ComponentName::try_new("pg-source")
-                        .expect("fixture component name"),
-                )
-                .auto_start(false)
-                .build(),
+            .build_with_queries([Query::cypher(
+                drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             )
-            .build()
+            .query("MATCH (n) RETURN n")
+            .with_input_by_name(
+                drasi_core_types::ComponentName::try_new("pg-source")
+                    .expect("fixture component name"),
+            )
+            .auto_start(false)
+            .build()])
             .await
             .unwrap();
         core.start().await.unwrap();

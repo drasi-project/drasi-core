@@ -541,9 +541,7 @@ pub enum ResourceRole {
     Pipe,
     Checkpoint,
     Outbox,
-    LiveResults,
     FutureQueue,
-    QueryCatalog,
     OutputCatalogue,
     Component,
 }

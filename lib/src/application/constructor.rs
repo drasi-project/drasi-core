@@ -75,6 +75,36 @@ pub trait ApplicationConstructor: Send + Sync + 'static {
     /// An error fails this creation of the component, which the graph
     /// retries.
     fn construct(&self, context: ApplicationContext) -> anyhow::Result<ConstructedComponent>;
+
+    /// Whether the component is a reaction whose input is a snapshot input
+    /// (3.6): its descriptor has a bootstrap input for `in`, and at every
+    /// start it receives each producer's current contents, then the changes
+    /// after them. An [`ApplicationReaction`] built for the context does
+    /// this. Default: `false`, the reaction receives changes only. See
+    /// [`snapshot_input`].
+    ///
+    /// [`ApplicationReaction`]: crate::application::ApplicationReaction
+    fn snapshot_input(&self) -> bool {
+        false
+    }
+}
+
+/// The constructor `constructor` of an application reaction whose input is a
+/// snapshot input ([`ApplicationConstructor::snapshot_input`]).
+pub fn snapshot_input(constructor: impl ApplicationConstructor) -> impl ApplicationConstructor {
+    SnapshotInput(constructor)
+}
+
+struct SnapshotInput<C>(C);
+
+impl<C: ApplicationConstructor> ApplicationConstructor for SnapshotInput<C> {
+    fn construct(&self, context: ApplicationContext) -> anyhow::Result<ConstructedComponent> {
+        self.0.construct(context)
+    }
+
+    fn snapshot_input(&self) -> bool {
+        true
+    }
 }
 
 impl<F> ApplicationConstructor for F
@@ -146,6 +176,16 @@ impl ApplicationComponents {
 
     pub(crate) fn names(&self) -> BTreeSet<String> {
         self.0.read_recover().keys().cloned().collect()
+    }
+
+    /// The names whose constructor declares a snapshot input.
+    pub(crate) fn snapshot_inputs(&self) -> BTreeSet<String> {
+        self.0
+            .read_recover()
+            .iter()
+            .filter(|(_, constructor)| constructor.snapshot_input())
+            .map(|(name, _)| name.clone())
+            .collect()
     }
 
     /// The factories of the application kinds, which call these

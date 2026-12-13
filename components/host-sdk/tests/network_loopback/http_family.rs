@@ -601,9 +601,9 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
             core.start().await?;
             tokio::time::timeout(DEADLINE, core.component_by_name(&drasi_core_types::ComponentName::try_new("q").expect("fixture component name"))?.wait_started())
                 .await??;
-            let mut results = core.subscribe_query_results_by_name(&drasi_core_types::ComponentName::try_new("q").expect("fixture component name")).await?;
-            assert_eq!(results.snapshot.len(), 2);
-            let mut initial: Vec<_> = results.snapshot.to_vec().into_iter().map(|row| row["value"].as_i64().expect("snapshot value")).collect();
+            let snapshot = drasi_lib::test_support::results::query_rows_by_name(&core, "q", DEADLINE).await?;
+            assert_eq!(snapshot.len(), 2);
+            let mut initial: Vec<_> = snapshot.into_iter().map(|row| row["value"].as_i64().expect("snapshot value")).collect();
             initial.sort();
             assert_eq!(initial, [10, 20]);
             drasi_http_common::client::builder()?.build()?
@@ -619,17 +619,16 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
             tokio::time::timeout(DEADLINE, async {
                 loop {
                     let delivered = server.state.arrived.notified();
-                    let rows = core.get_query_results_by_name(&drasi_core_types::ComponentName::try_new("q").expect("fixture component name")).await?;
+                    let rows = drasi_lib::test_support::results::query_rows_by_name(&core, "q", std::time::Duration::from_secs(10)).await?;
                     let effect = server.state.requests.lock().unwrap().iter()
                         .any(|(_,path,_,body)| path == "/reaction" && body["operation"] == "REPLACE"
                             && body["before"]["value"] == 10 && body["after"]["value"] == 99);
                     if rows.len() == 2 && rows.iter().any(|row| row["value"] == 99) && effect {
                         break;
                     }
-                    tokio::select! {
-                        _ = delivered => {},
-                        result = results.stream.next() => { result.context("query results closed")??; },
-                    }
+                    // The query's results are read, not followed; poll them
+                    // while waiting for the reaction's effect.
+                    let _ = tokio::time::timeout(Duration::from_millis(50), delivered).await;
                 }
                 Result::<()>::Ok(())
             })

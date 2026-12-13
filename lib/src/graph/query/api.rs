@@ -13,9 +13,7 @@ use crate::{
     ComponentStatus,
 };
 
-#[cfg(test)]
-use crate::graph::query::catalog::LocalQueryOutput;
-use crate::graph::{QueryChangeCodec, QueryResultsCatalog};
+use crate::graph::QueryChangeCodec;
 #[cfg(test)]
 use drasi_contracts::QueryOutputView;
 use drasi_contracts::{
@@ -26,6 +24,20 @@ use drasi_contracts::{
 use drasi_query_common::QueryExecutionSettingsExt;
 #[cfg(test)]
 mod tests;
+
+/// The output of the unit-test query evaluator.
+#[cfg(test)]
+#[derive(Clone)]
+pub(in crate::graph) struct LocalQueryOutput {
+    pub config_hash: u64,
+    pub results: crate::graph::QueryResults,
+    pub reader: Arc<crate::graph::query_output::QueryOutputProvider>,
+    pub progress: Option<Arc<crate::graph::QuerySourceProgress>>,
+    pub incarnation: Arc<std::sync::RwLock<Option<uuid::Uuid>>>,
+    pub _checkpoint:
+        Arc<std::sync::RwLock<Option<Arc<dyn drasi_core::interface::CheckpointStore>>>>,
+    pub output_persistence: Arc<std::sync::RwLock<Option<bool>>>,
+}
 
 pub(in crate::graph) enum QueryApiOutput {
     /// The output of the unit-test query evaluator.
@@ -48,11 +60,9 @@ pub(in crate::graph) struct GraphQueryProgress {
 /// or perform lifecycle operations; the containing component remains the owner.
 pub struct QueryApi {
     pub(crate) config: QueryConfig,
-    pub(crate) catalog: Option<QueryResultsCatalog>,
     pub(crate) metrics: Arc<QueryOutputMetrics>,
     pub(in crate::graph) graph_progress: Arc<std::sync::Mutex<Option<GraphQueryProgress>>>,
     pub(in crate::graph) output: Arc<QueryApiOutput>,
-    pub(in crate::graph) _registration: Option<crate::graph::query::catalog::QueryRegistration>,
 }
 
 impl QueryApi {
@@ -272,61 +282,29 @@ impl QueryApi {
         )?;
         Ok(Arc::new(Self {
             config,
-            catalog: None,
             metrics: Arc::new(QueryOutputMetrics::new()),
             graph_progress: Default::default(),
             output: Arc::new(QueryApiOutput::Graph { reader, progress }),
-            _registration: None,
         }))
     }
 
-    /// Bind the read capability to an existing graph-owned result outlet.
-    /// Channel/broadcast delivery stays in that outlet, not in the read ABI.
-    pub fn with_graph_result_catalog(
-        &self,
-        catalog: QueryResultsCatalog,
-        mode: crate::DispatchMode,
-        capacity: usize,
-    ) -> anyhow::Result<Arc<Self>> {
-        let mut config = self.config.clone();
-        config.dispatch_mode = Some(mode);
-        config.dispatch_buffer_capacity = Some(capacity);
-        self.with_resolved_configuration(config, Some(catalog), capacity)
-    }
-
     /// Keep the ordinary declaration intact while binding the plugin's actual
-    /// read capability to the existing result outlet.
+    /// read capability.
     pub fn with_graph_configuration(
         &self,
         config: AssignedQueryConfig,
-        catalog: Option<QueryResultsCatalog>,
-        default_dispatch_capacity: usize,
     ) -> anyhow::Result<Arc<Self>> {
-        self.with_resolved_configuration(
-            config.into_resolved()?,
-            catalog,
-            default_dispatch_capacity,
-        )
-    }
-
-    fn with_resolved_configuration(
-        &self,
-        mut config: QueryConfig,
-        catalog: Option<QueryResultsCatalog>,
-        default_dispatch_capacity: usize,
-    ) -> anyhow::Result<Arc<Self>> {
+        let mut config = config.into_resolved()?;
         let reader = match self.output.as_ref() {
             QueryApiOutput::Graph { reader, .. } => reader,
             #[cfg(test)]
             QueryApiOutput::Local(_) => {
-                anyhow::bail!("linked queries bind their catalogue on the executing transformer")
+                anyhow::bail!(
+                    "linked queries bind their configuration on the executing transformer"
+                )
             }
         };
         let description = reader.description();
-        anyhow::ensure!(
-            self.catalog.is_none(),
-            "query result catalogue is already bound"
-        );
         anyhow::ensure!(
             config.id == self.config.id,
             "query declaration belongs to another component"
@@ -348,26 +326,11 @@ impl QueryApi {
             definition.configuration_hash(&execution)? == description.configuration_hash,
             "query configuration differs from the query"
         );
-        let registration = catalog
-            .as_ref()
-            .map(|catalog| {
-                anyhow::ensure!(
-                    catalog.graph_id() == description.graph_id,
-                    "query result catalogue belongs to another graph"
-                );
-                catalog.configure_delivery(&config, default_dispatch_capacity)?;
-                #[cfg(test)]
-                catalog.configure_metrics(&config.id, self.metrics.clone())?;
-                catalog.register_output(config.id.clone(), self.output.clone())
-            })
-            .transpose()?;
         Ok(Arc::new(Self {
             config,
-            catalog,
             metrics: self.metrics.clone(),
             graph_progress: self.graph_progress.clone(),
             output: self.output.clone(),
-            _registration: registration,
         }))
     }
 
@@ -559,66 +522,15 @@ impl QueryApi {
             }
         }
     }
-
-    pub(crate) async fn validate_subscription(
-        &self,
-        head: &crate::graph::query::catalog::QuerySubscriptionHead,
-    ) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            self.output.same_owner(&head.output),
-            "query output owner changed; recreate the subscription"
-        );
-        let (_, generation, incarnation) = self.output.head().await?;
-        anyhow::ensure!(
-            generation == head.generation
-                && incarnation == head.incarnation
-                && self.output.configuration_hash() == head.config_hash,
-            "query output generation changed; recreate the subscription"
-        );
-        Ok(())
-    }
 }
 
 impl QueryApiOutput {
-    pub(in crate::graph) fn same_owner(&self, other: &Self) -> bool {
-        match (self, other) {
-            #[cfg(test)]
-            (Self::Local(left), Self::Local(right)) => left.results.same_owner(&right.results),
-            (Self::Graph { reader: left, .. }, Self::Graph { reader: right, .. }) => {
-                Arc::ptr_eq(left, right)
-            }
-            #[cfg(test)]
-            _ => false,
-        }
-    }
-
     pub(in crate::graph) fn configuration_hash(&self) -> u64 {
         match self {
             #[cfg(test)]
             Self::Local(output) => output.config_hash,
             Self::Graph { reader, .. } => reader.description().configuration_hash,
         }
-    }
-
-    pub(in crate::graph) async fn wait_ready(&self) -> anyhow::Result<()> {
-        match self {
-            #[cfg(test)]
-            Self::Local(output) => {
-                if let Some(progress) = &output.progress {
-                    progress.wait_ready().await?;
-                }
-                output.results.wait_ready().await?;
-            }
-            Self::Graph {
-                reader, progress, ..
-            } => {
-                if let Some(progress) = progress {
-                    progress.wait_ready().await?;
-                }
-                reader.query_head().await?;
-            }
-        }
-        Ok(())
     }
 
     pub(in crate::graph) async fn head(&self) -> anyhow::Result<(u64, u64, Option<uuid::Uuid>)> {
@@ -644,14 +556,6 @@ impl QueryApiOutput {
         }
     }
 
-    #[cfg(test)]
-    pub(in crate::graph) async fn view(&self) -> anyhow::Result<QueryOutputView> {
-        match self {
-            Self::Local(output) => Ok(output.reader.query_view()?),
-            Self::Graph { reader, .. } => Ok(reader.query_view().await?.1),
-        }
-    }
-
     pub(in crate::graph) async fn snapshot(&self) -> anyhow::Result<QueryResultSnapshot> {
         match self {
             #[cfg(test)]
@@ -673,21 +577,6 @@ impl QueryApiOutput {
                 })
             }
         }
-    }
-
-    pub(in crate::graph) async fn replay(&self, after: u64) -> anyhow::Result<Vec<ChangeEnvelope>> {
-        let replay = match self {
-            #[cfg(test)]
-            Self::Local(output) => {
-                let (head, _) = output.reader.query_head()?;
-                output.reader.query_replay(&head.at_sequence(after))?.0
-            }
-            Self::Graph { reader, .. } => {
-                let (head, _) = reader.query_head().await?;
-                reader.query_replay(&head.at_sequence(after)).await?.0
-            }
-        };
-        Ok(replay.into_envelopes())
     }
 
     pub(in crate::graph) fn is_persistent(&self) -> anyhow::Result<bool> {

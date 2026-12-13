@@ -650,7 +650,12 @@ transformers:
     // provider would hold `bootstrap_` nodes.
     let rows = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
-            let rows = core.get_query_results_by_name(&name).await?;
+            let rows = drasi_lib::test_support::results::query_rows_by_name(
+                &core,
+                name.as_str(),
+                std::time::Duration::from_secs(10),
+            )
+            .await?;
             if !rows.is_empty() {
                 return anyhow::Ok(rows);
             }

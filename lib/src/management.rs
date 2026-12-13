@@ -1184,13 +1184,13 @@ mod tests {
     /// Every authored fact of 5.2 that has a new home.
     fn authored() -> DesiredInstance {
         use drasi_contracts::definition::{
-            Delivery, FailureScope, Publication, ResultsEntry, StorageDefault, TelemetryEntry,
+            Delivery, FailureScope, Publication, StorageDefault, TelemetryEntry,
             TelemetryProfileName,
         };
         let environment = ResourceId::try_new("environment").unwrap();
         let store = ResourceId::try_new("main-indexes").unwrap();
         let served = component("orders");
-        let outlet = component("orders-results");
+        let scheduled = component("orders-scheduled");
         let mut desired = DesiredInstance::default();
         desired.configuration.components = BTreeMap::from([
             (
@@ -1206,24 +1206,23 @@ mod tests {
                             receipts_per_stream: 16.into(),
                         }),
                         publication: Some(Publication::NonAtomic),
-                        results: Some(ResultsEntry::Enabled(true)),
                         ..Default::default()
                     },
                     ..Default::default()
                 },
             ),
             (
-                outlet.descriptor.id().clone(),
+                scheduled.descriptor.id().clone(),
                 ComponentRecord {
                     origin: Some(GeneratedFor {
                         component: served.descriptor.id().clone(),
-                        field: "results".into(),
+                        field: "scheduling".into(),
                     }),
                     ..Default::default()
                 },
             ),
         ]);
-        desired.topology.components = vec![served, outlet];
+        desired.topology.components = vec![served, scheduled];
         desired.topology.resources.push(ResourceSpecification {
             id: store.clone(),
             role: crate::graph::ResourceRole::IndexBackend,
@@ -1298,16 +1297,16 @@ mod tests {
                 "resource": "environment", "key": "env:DATA_PATH", "secret": false
             }})
         );
-        let outlet = record["topology"]["components"]
+        let scheduled = record["topology"]["components"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|component| component["name"] == "orders-results")
+            .find(|component| component["name"] == "orders-scheduled")
             .unwrap();
         assert_eq!(
-            record["configuration"]["components"][outlet["descriptor"]["id"].as_str().unwrap()]
+            record["configuration"]["components"][scheduled["descriptor"]["id"].as_str().unwrap()]
                 ["origin"]["field"],
-            "results"
+            "scheduling"
         );
         assert!(record["topology"].get("resource_origins").is_none());
         assert_eq!(

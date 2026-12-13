@@ -239,10 +239,6 @@ impl Runtime {
             BTreeMap::from([(id.clone(), observed.generation)])
         };
         let selected: BTreeSet<_> = members.keys().cloned().collect();
-        let outlet = QueryResultsOutletFactory::default()
-            .descriptor()
-            .implementation
-            .clone();
         let owner = self.configuration_owner()?;
         let owner = owner
             .get()
@@ -254,14 +250,6 @@ impl Runtime {
             .flat_map(|id| publication.desired.data_dependents(id))
             .filter(|id| !selected.contains(id))
             .filter(|id| configuration.owner(id).is_none())
-            .filter(|id| {
-                kind != "query"
-                    || publication
-                        .desired
-                        .specifications
-                        .get(id)
-                        .is_none_or(|spec| spec.implementation != outlet)
-            })
             .collect();
         anyhow::ensure!(
             dependents.is_empty(),

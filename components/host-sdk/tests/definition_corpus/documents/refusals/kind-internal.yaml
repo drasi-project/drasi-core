@@ -1,5 +1,5 @@
 # A kind DrasiLib generates itself.
-# expect: transformers.outlet.kind :: internal
+# expect: sources.scheduled.kind :: internal
 version: 1
-transformers:
-  outlet: {kind: drasi.lib/query-results-outlet}
+sources:
+  scheduled: {kind: drasi.lib/query-scheduled-source}

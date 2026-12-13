@@ -18,49 +18,6 @@ impl Runtime {
         );
         let query = id.clone();
         let mut members = super::super::graph_query::query_members(publication, &query);
-        let outlet_implementation = QueryResultsOutletFactory::default()
-            .descriptor()
-            .implementation
-            .clone();
-        let outlets: BTreeSet<_> = members
-            .keys()
-            .filter(|id| {
-                publication
-                    .desired
-                    .specifications
-                    .get(*id)
-                    .is_some_and(|spec| spec.implementation == outlet_implementation)
-            })
-            .cloned()
-            .collect();
-        let catalog_id = publication
-            .desired
-            .specifications
-            .get(&query)
-            .and_then(|spec| spec.dependencies.get("catalog"))
-            .and_then(|resources| resources.first())
-            .cloned()
-            .or_else(|| {
-                outlets.iter().find_map(|id| {
-                    publication
-                        .desired
-                        .specifications
-                        .get(id)
-                        .and_then(|spec| spec.dependencies.get("catalog"))
-                        .and_then(|resources| resources.first())
-                        .cloned()
-                })
-            });
-        let catalog = catalog_id
-            .as_ref()
-            .map(|id| {
-                publication
-                    .resource(id)?
-                    .get::<QueryResultsCatalog>()
-                    .map(|catalog| catalog.as_ref().clone())
-            })
-            .transpose()?;
-        members.retain(|id, _| !outlets.contains(id));
         let selected: BTreeSet<_> = members.keys().cloned().collect();
         let original = self.graph_query_configuration_at(publication, id)?;
         let seed = original
@@ -131,23 +88,9 @@ impl Runtime {
                                 && !pipe.drop_when_full && pipe.source_id.is_none()))),
             "query '{id}' has custom input connections; use graph topology operations"
         );
-        let mut batch = self.query_batch(&config, catalog).await?;
-        if !outlets.is_empty() {
-            let generated_outlets: BTreeSet<_> = batch.definition.components.iter()
-                .filter(|node| matches!(&node.construction, ComponentConstruction::Factory(spec) if spec.implementation == outlet_implementation))
-                .map(|node| node.descriptor.id().clone()).collect();
-            batch
-                .definition
-                .components
-                .retain(|node| !generated_outlets.contains(node.descriptor.id()));
-            batch
-                .definition
-                .relationships
-                .retain(|edge| !generated_outlets.contains(&edge.definition.to.component));
-        }
+        let mut batch = self.query_batch(&config).await?;
         for resource in &batch.definition.resources {
-            if (catalog_id.as_ref() == Some(&resource.id)
-                || resource.role == ResourceRole::Middleware)
+            if resource.role == ResourceRole::Middleware
                 && publication.desired.resources.get(&resource.id) == Some(resource)
             {
                 batch

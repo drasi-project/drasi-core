@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use futures::StreamExt;
+use drasi_lib::test_support::BuildWithQueries as _;
 use std::collections::BTreeMap;
 use tokio::sync::mpsc;
 
@@ -127,6 +127,39 @@ async fn emit(sender: &mpsc::Sender<OutputEnvelope>, value: i64, sequence: u64) 
 
 /// A DrasiLib builder whose queries persist through the RocksDB index
 /// provider plugin, as a host configures it, unless `volatile`.
+/// Waits until the query's one row has the total `expected`.
+async fn total(core: &drasi_lib::DrasiLib, expected: f64) -> Result<Vec<serde_json::Value>> {
+    total_of(core, component_name()?.as_str(), expected).await
+}
+
+/// Waits until the one row of the query named `query` has the total
+/// `expected`.
+async fn total_of(
+    core: &drasi_lib::DrasiLib,
+    query: &str,
+    expected: f64,
+) -> Result<Vec<serde_json::Value>> {
+    drasi_lib::test_support::results::wait_query_rows_by_name(
+        core,
+        query,
+        Duration::from_secs(5),
+        |rows| rows.len() == 1 && rows[0]["total"].as_f64() == Some(expected),
+    )
+    .await
+}
+
+/// The query's current results, with its progress.
+async fn current(
+    core: &drasi_lib::DrasiLib,
+) -> Result<drasi_lib::test_support::results::QueryResults> {
+    drasi_lib::test_support::results::query_results_by_name(
+        core,
+        component_name()?.as_str(),
+        Duration::from_secs(5),
+    )
+    .await
+}
+
 async fn builder(
     path: &Path,
     query_factory: Arc<dyn ComponentFactory>,
@@ -185,12 +218,10 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
         .with_outbox_capacity(8)
         .build();
     config.priority_queue_capacity = Some(16);
-    config.dispatch_buffer_capacity = Some(16);
     let core = builder(directory.path(), query_factory, volatile)
         .await?
-        .with_query(config.clone())
         .with_component_batch_factory(source)
-        .build()
+        .build_with_queries([config.clone()])
         .await?;
     let run = async {
         let query_id = core.component_by_name(&component_name()?)?.id().clone();
@@ -213,31 +244,16 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
         core.start().await?;
         let query_handle = core.component_by_name(&component_name()?)?;
         tokio::time::timeout(Duration::from_secs(5), query_handle.wait_started()).await??;
-        let mut subscription = core
-            .subscribe_query_results_by_name(&component_name()?)
-            .await?
-            .stream;
         emit(&sender, 5, 1).await?;
-        tokio::time::timeout(Duration::from_secs(5), subscription.next())
-            .await?
-            .context("query subscription closed")??;
-        let rows = core.get_query_results_by_name(&component_name()?).await?;
-        anyhow::ensure!(
-            rows.len() == 1 && rows[0]["total"].as_f64() == Some(5.0),
-            "unexpected query results: {rows:?}"
-        );
+        total(&core, 5.0)
+            .await
+            .context("unexpected query results")?;
         core.stop_query_by_name(&component_name()?).await?;
         core.start_query_by_name(&component_name()?).await?;
         emit(&sender, 7, 2).await?;
-        tokio::time::timeout(Duration::from_secs(5), subscription.next())
-            .await?
-            .context("restart closed query subscription")??;
-        let rows = core.get_query_results_by_name(&component_name()?).await?;
-        anyhow::ensure!(
-            rows.len() == 1 && rows[0]["total"].as_f64() == Some(7.0),
-            "query did not retain its indexed state across restart: {rows:?}"
-        );
-        core.get_query_results_by_name(&component_name()?).await?;
+        total(&core, 7.0)
+            .await
+            .context("query did not retain its indexed state across restart")?;
         let metrics = core
             .get_query_output_metrics_by_name(&component_name()?)
             .await?;
@@ -246,7 +262,6 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
         assert_eq!(metrics.outbox_size, 2);
         assert_eq!(metrics.outbox_earliest_seq, 1);
         assert_eq!(metrics.outbox_latest_seq, 2);
-        assert!(metrics.snapshot_fetch_count > 0);
         assert!(metrics.outer_transaction_duration_ns_last > 0);
         assert!(
             metrics.outer_transaction_duration_ns_max >= metrics.outer_transaction_duration_ns_last
@@ -266,40 +281,18 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
                 == implementation,
             "a query added after startup did not use the selected factory"
         );
-        let mut later = core
-            .subscribe_query_results_by_name(
-                &drasi_core_types::ComponentName::try_new("later-query")
-                    .expect("fixture component name"),
-            )
-            .await?
-            .stream;
         emit(&sender, 9, 3).await?;
-        tokio::time::timeout(Duration::from_secs(5), later.next())
-            .await?
-            .context("late query subscription closed")??;
-        let rows = core
-            .get_query_results_by_name(
-                &drasi_core_types::ComponentName::try_new("later-query")
-                    .expect("fixture component name"),
-            )
-            .await?;
-        anyhow::ensure!(
-            rows.len() == 1 && rows[0]["total"].as_f64() == Some(9.0),
-            "late query did not process source changes: {rows:?}"
-        );
-        tokio::time::timeout(Duration::from_secs(5), subscription.next())
-            .await?
-            .context("original query subscription closed")??;
+        total_of(&core, "later-query", 9.0)
+            .await
+            .context("late query did not process source changes")?;
+        total(&core, 9.0).await?;
         let source_generation = core
             .component_by_name(&ComponentName::try_new("source")?)?
             .generation();
         let sibling_generation = core
             .component_by_name(&ComponentName::try_new("later-query")?)?
             .generation();
-        let previous = core
-            .subscribe_query_results_by_name(&component_name()?)
-            .await?
-            .snapshot;
+        let previous = current(&core).await?;
         let mut changed = config.clone();
         changed.query =
             "MATCH (n:PluginItem) WHERE n.value > 8 RETURN sum(n.value) AS total".into();
@@ -308,10 +301,7 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
         core.component_by_name(&component_name()?)?
             .wait_started()
             .await?;
-        let reset = core
-            .subscribe_query_results_by_name(&component_name()?)
-            .await?
-            .snapshot;
+        let reset = current(&core).await?;
         assert!(reset.is_empty());
         assert!(reset.output_generation > previous.output_generation);
         assert_ne!(reset.config_hash, previous.config_hash);
@@ -321,26 +311,9 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
                 .outbox_latest_seq,
             reset.as_of_sequence
         );
-        let mut replacement = core
-            .subscribe_query_results_by_name(&component_name()?)
-            .await?
-            .stream;
         emit(&sender, 10, 4).await?;
-        tokio::time::timeout(Duration::from_secs(5), replacement.next())
-            .await?
-            .context("replacement query subscription closed")??;
-        assert_eq!(
-            core.get_query_results_by_name(&component_name()?).await?,
-            [json!({"total": 10.0})]
-        );
-        tokio::time::timeout(Duration::from_secs(5), later.next())
-            .await?
-            .context("sibling query subscription closed")??;
-        assert_eq!(
-            core.get_query_results_by_name(&ComponentName::try_new("later-query")?)
-                .await?,
-            [json!({"total": 10.0})]
-        );
+        total(&core, 10.0).await?;
+        total_of(&core, "later-query", 10.0).await?;
         assert_eq!(
             core.component_by_name(&ComponentName::try_new("source")?)?
                 .generation(),
@@ -368,22 +341,9 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
         core.component_by_name(&component_name()?)?
             .wait_started()
             .await?;
-        assert!(core
-            .get_query_results_by_name(&component_name()?)
-            .await?
-            .is_empty());
-        let mut replacement = core
-            .subscribe_query_results_by_name(&component_name()?)
-            .await?
-            .stream;
+        assert!(current(&core).await?.is_empty());
         emit(&sender, 11, 5).await?;
-        tokio::time::timeout(Duration::from_secs(5), replacement.next())
-            .await?
-            .context("stopped replacement query subscription closed")??;
-        assert_eq!(
-            core.get_query_results_by_name(&component_name()?).await?,
-            [json!({"total": 11.0})]
-        );
+        total(&core, 11.0).await?;
         let generation = core.component_by_name(&component_name()?)?.generation();
         core.update_query_by_name(&component_name()?, changed)
             .await?;
@@ -408,26 +368,18 @@ async fn configured_queries_transfer_large_results_and_retained_history() -> Res
     let (source, sender) = source()?;
     let core = builder(directory.path(), factory()?, true)
         .await?
-        .with_query(
-            drasi_lib::Query::cypher(component_name()?)
-                .query("MATCH (n:Item) RETURN n.value AS id, n.payload AS payload")
-                .with_input_by_name(
-                    drasi_core_types::ComponentName::try_new("source")
-                        .expect("fixture component name"),
-                )
-                .enable_bootstrap(false)
-                .with_outbox_capacity(BATCHES)
-                .build(),
-        )
         .with_component_batch_factory(source)
-        .build()
+        .build_with_queries([drasi_lib::Query::cypher(component_name()?)
+            .query("MATCH (n:Item) RETURN n.value AS id, n.payload AS payload")
+            .with_input_by_name(
+                drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
+            )
+            .enable_bootstrap(false)
+            .with_outbox_capacity(BATCHES)
+            .build()])
         .await?;
     let run = tokio::time::timeout(Duration::from_secs(120), async {
         core.start().await?;
-        let mut subscription = core
-            .subscribe_query_results_by_name(&component_name()?)
-            .await?
-            .stream;
         let send = async {
             let payload = "x".repeat(1024);
             for batch in 0..BATCHES {
@@ -465,17 +417,26 @@ async fn configured_queries_transfer_large_results_and_retained_history() -> Res
             }
             Ok::<_, anyhow::Error>(())
         };
-        let consume = async {
-            for _ in 0..BATCHES {
-                subscription
-                    .next()
-                    .await
-                    .context("result stream closed")??;
+        send.await?;
+        // Wait on the query's output position, not repeated large reads.
+        tokio::time::timeout(Duration::from_secs(60), async {
+            while core
+                .get_query_output_metrics_by_name(&component_name()?)
+                .await?
+                .outbox_latest_seq
+                < u64::try_from(BATCHES)?
+            {
+                tokio::time::sleep(Duration::from_millis(50)).await;
             }
             Ok::<_, anyhow::Error>(())
-        };
-        tokio::try_join!(send, consume)?;
-        let rows = core.get_query_results_by_name(&component_name()?).await?;
+        })
+        .await??;
+        let rows = drasi_lib::test_support::results::query_rows_by_name(
+            &core,
+            component_name()?.as_str(),
+            Duration::from_secs(60),
+        )
+        .await?;
         assert_eq!(rows.len(), BATCHES * ROWS_PER_BATCH);
         assert!(rows.len() > drasi_plugin_abi::output_reads::MAX_SNAPSHOT_RECORDS);
         let mut ids = std::collections::BTreeSet::new();
@@ -497,9 +458,6 @@ async fn configured_queries_transfer_large_results_and_retained_history() -> Res
                 .outbox_size,
             BATCHES
         );
-        let _late_subscription = core
-            .subscribe_query_results_by_name(&component_name()?)
-            .await?;
         Ok::<_, anyhow::Error>(())
     })
     .await;
@@ -560,28 +518,12 @@ async fn configured_non_atomic_query() -> Result<()> {
                 .as_ref(),
             drasi_transformer_query::QUERY_INDEXED,
         );
-        let mut subscription = core
-            .subscribe_query_results_by_name(&component_name()?)
-            .await?
-            .stream;
         emit(&sender, 5, 1).await?;
-        tokio::time::timeout(Duration::from_secs(5), subscription.next())
-            .await?
-            .context("query stream")??;
-        assert_eq!(
-            core.get_query_results_by_name(&component_name()?).await?[0]["total"].as_f64(),
-            Some(5.0)
-        );
+        total(&core, 5.0).await?;
         core.stop_query_by_name(&component_name()?).await?;
         core.start_query_by_name(&component_name()?).await?;
         emit(&sender, 7, 2).await?;
-        tokio::time::timeout(Duration::from_secs(5), subscription.next())
-            .await?
-            .context("restarted query stream")??;
-        assert_eq!(
-            core.get_query_results_by_name(&component_name()?).await?[0]["total"].as_f64(),
-            Some(7.0)
-        );
+        total(&core, 7.0).await?;
         Ok::<(), anyhow::Error>(())
     }
     .await;
@@ -636,16 +578,11 @@ async fn configured_query_clock(volatile: bool) -> Result<()> {
     let core = builder(directory.path(), query_factory, volatile)
         .await?
         .with_query_test_control_by_name(component_name()?, clock.clone())
-        .with_query(config)
         .with_component_batch_factory(source)
-        .build()
+        .build_with_queries([config])
         .await?;
     let run = async {
         core.start().await?;
-        let mut subscription = core
-            .subscribe_query_results_by_name(&component_name()?)
-            .await?
-            .stream;
         sender
             .send(OutputEnvelope {
                 port: PortId::try_new("out")?,
@@ -653,9 +590,14 @@ async fn configured_query_clock(volatile: bool) -> Result<()> {
                 execution_context: Default::default(),
             })
             .await?;
-        tokio::time::timeout(Duration::from_secs(5), subscription.next())
-            .await?
-            .context("temporal query subscription closed")??;
+        drasi_lib::test_support::results::wait_query_rows_by_name(
+            &core,
+            component_name()?.as_str(),
+            Duration::from_secs(5),
+            |rows| !rows.is_empty(),
+        )
+        .await
+        .context("the temporal query did not process its input")?;
         let before = clock.advance_to(1999, Duration::from_secs(5)).await?;
         anyhow::ensure!(
             before.physical_time_ms == 1999
@@ -674,7 +616,12 @@ async fn configured_query_clock(volatile: bool) -> Result<()> {
             due.output_sequence == 2 && due.output_generation == before.output_generation,
             "query did not drain its actual due work: {due:?}"
         );
-        let rows = core.get_query_results_by_name(&component_name()?).await?;
+        let rows = drasi_lib::test_support::results::query_rows_by_name(
+            &core,
+            component_name()?.as_str(),
+            Duration::from_secs(5),
+        )
+        .await?;
         anyhow::ensure!(
             rows.len() == 1 && rows[0]["expired"] == true,
             "missing expiry result: {rows:?}"

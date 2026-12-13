@@ -153,7 +153,6 @@ async fn run(
     let query = definition.id.clone();
     let source = fixture_support::component_id(1);
     let reaction = fixture_support::component_id(2);
-    let catalog = QueryResultsCatalog::new(graph).expect("catalog");
     let events = Arc::new(Mutex::new(Vec::new()));
     let source_out = Endpoint::new(source.clone(), PortId::try_new("out").unwrap());
     let builder = plugin_query::add(
@@ -175,8 +174,7 @@ async fn run(
         &definition,
         plugin_query::Bindings::default()
             .provider(provider)
-            .publication(publication)
-            .catalog(catalog.clone()),
+            .publication(publication),
     )
     .expect("plugin query")
     .reaction(
@@ -214,8 +212,12 @@ async fn run(
                         return (Some(failure), 0);
                     }
                     if delivered.lock().unwrap().len() >= expected {
-                        if let Ok(snapshot) =
-                            catalog.snapshot(&query, Duration::from_millis(50)).await
+                        if let Ok(snapshot) = plugin_query::snapshot_within(
+                            &control,
+                            &query,
+                            Duration::from_millis(50),
+                        )
+                        .await
                         {
                             return (None, snapshot.rows.len());
                         }

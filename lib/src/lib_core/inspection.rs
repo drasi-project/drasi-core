@@ -18,7 +18,6 @@ use futures::stream::{self, Stream};
 
 use crate::component_events::ComponentEvent;
 use crate::config::{DrasiLibConfig, RuntimeConfig};
-use crate::error::{DrasiError, OperationSubject};
 use crate::graph::runtime::Runtime;
 use crate::lib_core::component_ops::component_error;
 use crate::lib_core::state_guard::StateGuard;
@@ -205,52 +204,6 @@ impl InspectionApi {
             .map_err(|e| component_error(e, "query", id, "get_status"))
     }
 
-    /// Get the current result set for a running query
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let results = core.get_query_results_by_name(&drasi_lib::ComponentName::try_new("my-query")?).await?;
-    /// println!("Current results: {} items", results.len());
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub(crate) async fn get_query_results_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> crate::error::Result<Vec<serde_json::Value>> {
-        self.state_guard.require_initialized()?;
-
-        // Check preconditions explicitly instead of parsing error strings.
-        // First verify the query exists via its status.
-        let status = self.get_query_status_by_id(id).await?;
-
-        if status != crate::component_events::ComponentStatus::Running {
-            return Err(DrasiError::invalid_state(format!(
-                "Query '{id}' is not running"
-            )));
-        }
-
-        let query = self
-            .runtime
-            .query_instance(id)
-            .await
-            .map_err(|error| component_error(error, "query", id, "get_results"))?;
-        crate::queries::Query::fetch_snapshot(query.as_ref())
-            .await
-            .map(|snapshot| snapshot.to_vec())
-            .map_err(|e| {
-                DrasiError::operation_failed(
-                    "query",
-                    OperationSubject::Id(id.clone()),
-                    "get_results",
-                    e.to_string(),
-                )
-                .with_cause(e)
-            })
-    }
-
     /// Get the full configuration for a specific query
     ///
     /// This returns the complete query configuration including all fields like auto_start and joins,
@@ -372,7 +325,6 @@ impl InspectionApi {
             id: self.config.id.clone(),
             allow_external_component_ids: self.config.allow_external_component_ids,
             priority_queue_capacity: self.config.global_priority_queue_capacity,
-            dispatch_buffer_capacity: self.config.global_dispatch_buffer_capacity,
             activation_timeout_ms: self.config.activation_timeout_ms,
             startup_timeout_ms: self.config.startup_timeout_ms,
             shutdown_timeout_ms: self.config.shutdown_timeout_ms,

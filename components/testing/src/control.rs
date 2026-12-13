@@ -296,6 +296,22 @@ pub struct Image {
     pub properties: BTreeMap<String, String>,
 }
 
+impl Image {
+    /// The properties as one JSON object, each value parsed from its text.
+    ///
+    /// # Errors
+    ///
+    /// When a property's text is not JSON.
+    pub fn row(&self) -> anyhow::Result<serde_json::Value> {
+        Ok(serde_json::Value::Object(
+            self.properties
+                .iter()
+                .map(|(name, text)| Ok((name.clone(), serde_json::from_str(text)?)))
+                .collect::<anyhow::Result<_>>()?,
+        ))
+    }
+}
+
 /// The elements `received` leaves, by namespace and ID.
 pub fn fold(received: &[Received]) -> BTreeMap<(String, String), Image> {
     let mut state = BTreeMap::new();
@@ -406,6 +422,51 @@ impl ResultsView {
             .filter(|(input, _)| input.starts_with(&prefix))
             .flat_map(|(_, results)| results.clone())
             .collect())
+    }
+
+    /// The current results of the producer `producer` (by ID) as rows
+    /// ([`Image::row`]), in element order.
+    ///
+    /// # Errors
+    ///
+    /// When the lock is poisoned or a property is not JSON.
+    pub fn rows(&self, producer: &str) -> anyhow::Result<Vec<serde_json::Value>> {
+        self.of(producer)?.values().map(Image::row).collect()
+    }
+
+    /// Waits until `condition` holds for the rows of the producer `producer`
+    /// (by ID) and returns them.
+    ///
+    /// # Errors
+    ///
+    /// When it does not within `timeout`, naming the rows the view holds.
+    pub async fn wait_rows(
+        &self,
+        producer: &str,
+        mut condition: impl FnMut(&[serde_json::Value]) -> bool,
+        timeout: Duration,
+    ) -> anyhow::Result<Vec<serde_json::Value>> {
+        let mut version = self.version.subscribe();
+        let reached = tokio::time::timeout(timeout, async {
+            loop {
+                let rows = self.rows(producer)?;
+                if condition(&rows) {
+                    return Ok::<_, anyhow::Error>(rows);
+                }
+                version
+                    .changed()
+                    .await
+                    .map_err(|_| anyhow::anyhow!("the results view closed"))?;
+            }
+        })
+        .await;
+        match reached {
+            Ok(result) => result,
+            Err(_) => anyhow::bail!(
+                "the results view did not reach the expected rows of {producer}; it holds {:?}",
+                self.rows(producer)?
+            ),
+        }
     }
 
     /// How many events the view has applied (it starts at 0).

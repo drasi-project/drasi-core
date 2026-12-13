@@ -77,22 +77,6 @@ impl JsonSchema for BootstrapEntry {
     }
 }
 
-impl JsonSchema for ResultsEntry {
-    fn schema_name() -> Cow<'static, str> {
-        Cow::Borrowed("ResultsEntry")
-    }
-
-    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-        let scalar = json!({"type": "boolean"});
-        either(
-            "`false`, `true` (every default), or results settings.",
-            "boolean",
-            scalar,
-            generator.subschema_for::<ResultsSettings>().to_value(),
-        )
-    }
-}
-
 impl JsonSchema for StorageDefault {
     fn schema_name() -> Cow<'static, str> {
         Cow::Borrowed("StorageDefault")

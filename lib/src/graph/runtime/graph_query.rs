@@ -14,14 +14,12 @@ use crate::{
     graph::*,
     metrics::QueryOutputMetrics,
     queries::Query,
-    query_results::{ChangeReceiver, QueryResult, QuerySubscriptionResponse},
     query_results::{FetchError, OutboxResponse, SnapshotResponse},
     ComponentStatus,
 };
 use async_trait::async_trait;
 
 mod lifecycle;
-mod readers;
 mod update;
 
 pub(crate) use lifecycle::query_members;
@@ -29,7 +27,6 @@ use lifecycle::*;
 pub(super) use lifecycle::{
     query_needs_stop, query_resource_changes, remove_unused_resources, start_query, stop_query,
 };
-use readers::*;
 pub(crate) use update::GraphQueryUpdate;
 pub(crate) struct GraphQuery {
     pub(super) config: QueryConfig,
@@ -81,54 +78,6 @@ impl GraphQuery {
             "query read capability belongs to another component"
         );
         Ok(api)
-    }
-
-    async fn subscribe_graph(&self) -> anyhow::Result<GraphQueryReceiver> {
-        self.fetch_snapshot().await?;
-        let api = self.access()?;
-        let catalog = Runtime::graph_result_catalog(
-            &self.control.registry_snapshot(),
-            &self.config.id,
-            &api,
-        )?;
-        let (receiver, _) = catalog.subscribe_query_at_head(&self.config.id).await?;
-        self.handle.observed()?;
-        Ok(GraphQueryReceiver {
-            receiver,
-            handle: self.handle.clone(),
-            control: self.control.clone(),
-        })
-    }
-
-    pub(crate) async fn subscribe_results(
-        self: &Arc<Self>,
-    ) -> anyhow::Result<(
-        SnapshotResponse,
-        impl futures::Stream<Item = anyhow::Result<Arc<QueryResult>>> + Send + 'static,
-    )> {
-        let receiver = self.subscribe_graph().await?;
-        let head = receiver.receiver.head()?;
-        let snapshot = self.fetch_snapshot().await?;
-        anyhow::ensure!(
-            snapshot.output_generation == head.generation
-                && snapshot.as_of_sequence >= head.sequence,
-            "query output changed while establishing the snapshot subscription"
-        );
-        let reader = QueryResultReader {
-            query: self.clone(),
-            receiver,
-            generation: head.generation,
-            head,
-            sequence: snapshot.as_of_sequence,
-            replay: Vec::new().into_iter(),
-        };
-        Ok((
-            snapshot,
-            futures::stream::try_unfold(reader, |mut reader| async move {
-                let result = reader.recv().await?;
-                Ok(Some((result, reader)))
-            }),
-        ))
     }
 
     async fn guard<T>(
@@ -223,16 +172,6 @@ impl Query for GraphQuery {
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
-    async fn subscribe(&self, _: ComponentId) -> anyhow::Result<QuerySubscriptionResponse> {
-        let receiver = self.subscribe_graph().await?;
-        let as_of_sequence = receiver.receiver.head()?.sequence;
-        Ok(QuerySubscriptionResponse {
-            query_id: self.config.id.clone(),
-            receiver: Box::new(receiver),
-            as_of_sequence,
-        })
-    }
-
     async fn fetch_snapshot(&self) -> Result<SnapshotResponse, FetchError> {
         self.guard(async {
             let api = self.access().map_err(|error| {

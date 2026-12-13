@@ -174,7 +174,7 @@ struct Run {
     after: Option<Vec<String>>,
 }
 
-fn names(snapshot: &QueryResultSnapshot) -> Vec<String> {
+fn names(snapshot: &plugin_query::Results) -> Vec<String> {
     let mut rows = snapshot
         .rows
         .values()
@@ -199,7 +199,6 @@ async fn run(
 ) -> Run {
     let query = definition().id;
     let reaction = fixture_support::component_id(101);
-    let catalog = QueryResultsCatalog::new("source-transactions").unwrap();
     let results = Arc::new(Mutex::new(Vec::new()));
     let (release, gate) = tokio::sync::oneshot::channel();
     let builder = plugin_query::add(
@@ -227,7 +226,7 @@ async fn run(
             ),
         ComponentName::try_new("query").unwrap(),
         &definition(),
-        bindings.catalog(catalog.clone()),
+        bindings,
     )
     .expect("plugin query")
     .reaction(
@@ -258,11 +257,10 @@ async fn run(
     let (failure, before, after) = graph_run::observe_stoppable(builder, move |control| {
         Box::pin(async move {
             let read = |timeout| {
-                let catalog = catalog.clone();
+                let control = control.clone();
                 let query = query.clone();
                 async move {
-                    catalog
-                        .snapshot(&query, timeout)
+                    plugin_query::snapshot_within(&control, &query, timeout)
                         .await
                         .ok()
                         .map(|snapshot| names(&snapshot))

@@ -117,7 +117,6 @@ reactions:
     kind: test/plain-reaction
     version: "1"
     inputs: [{from: late, port: out, toPort: in}]
-    results: false
 transformers:
   late:
     kind: test/transformer

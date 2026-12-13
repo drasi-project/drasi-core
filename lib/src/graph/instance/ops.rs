@@ -496,7 +496,6 @@ impl DrasiLib {
             self.config.index_providers.clone(),
             self.config.default_recovery_policy.unwrap_or_default(),
             self.config.global_priority_queue_capacity.unwrap_or(10_000),
-            self.config.global_dispatch_buffer_capacity.unwrap_or(1_000),
         )
         .map(|builder| match self.graph_runtime.query_factory() {
             Some(factory) => builder.query_factory(factory),

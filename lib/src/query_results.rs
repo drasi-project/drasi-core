@@ -13,73 +13,15 @@
 // limitations under the License.
 
 //! Query-result exchange types used by the runtime, plugins and snapshot readers:
-//! snapshots, outbox reads and live result subscriptions.
+//! snapshots and outbox reads.
 //! Query execution and result-state ownership live in the graph runtime.
 
 use std::pin::Pin;
 use std::sync::Arc;
 
-use anyhow::Result;
-use async_trait::async_trait;
 use tokio_stream::Stream;
 
 pub use drasi_contracts::graph::exchange::{QueryResult, ResultDiff};
-
-use crate::observability::ExecutionContext;
-
-/// A delivered change and the execution context it was published under.
-#[derive(Clone, Debug)]
-pub struct ChangeMessage<T> {
-    /// The change.
-    pub payload: Arc<T>,
-    /// The tracing context the change was published under.
-    pub execution_context: ExecutionContext,
-}
-
-impl<T> ChangeMessage<T> {
-    /// Returns a message with this payload and context.
-    pub fn new(payload: Arc<T>, execution_context: ExecutionContext) -> Self {
-        Self {
-            payload,
-            execution_context,
-        }
-    }
-
-    /// Returns a message with this payload and the current execution context.
-    pub fn capture(payload: Arc<T>) -> Self {
-        Self::new(payload, ExecutionContext::current())
-    }
-}
-
-/// A receiver of a query's published changes.
-#[async_trait]
-pub trait ChangeReceiver<T>: Send + Sync
-where
-    T: Clone + Send + Sync + 'static,
-{
-    /// Receives the next change.
-    async fn recv(&mut self) -> Result<Arc<T>>;
-
-    /// Receives the next change with its execution context.
-    ///
-    /// A receiver without a portable context capability returns the default context.
-    async fn recv_message(&mut self) -> Result<ChangeMessage<T>> {
-        Ok(ChangeMessage::new(self.recv().await?, Default::default()))
-    }
-}
-
-/// A query's answer to a subscription: the receiver of its results and the
-/// result sequence at subscribe time.
-pub struct QuerySubscriptionResponse {
-    /// The query's UUID.
-    pub query_id: drasi_core_types::ComponentId,
-    /// The receiver of the query's results after `as_of_sequence`.
-    pub receiver: Box<dyn ChangeReceiver<QueryResult>>,
-    /// Query result sequence at subscribe time. Trigger fresh start uses this
-    /// as the skip cutoff so later live results already in `receiver` are not
-    /// dropped by a subsequent head sample.
-    pub as_of_sequence: u64,
-}
 
 /// Default outbox capacity if not configured.
 pub const DEFAULT_OUTBOX_CAPACITY: usize = 1000;
@@ -140,17 +82,6 @@ pub struct SnapshotResponse {
     pub config_hash: u64,
     /// Output generation at the time of the snapshot. `0` until a wipe/rebuild.
     pub output_generation: u64,
-}
-
-/// A consistent initial result set and changes strictly after its sequence.
-///
-/// Dropping the stream unregisters this connection-local reader. Neither the
-/// snapshot nor the reader is a durable consumer checkpoint.
-pub struct QueryResultSubscription {
-    /// The result set at subscribe time; apply it before the stream.
-    pub snapshot: SnapshotResponse,
-    /// The result changes after the snapshot's sequence.
-    pub stream: futures::stream::BoxStream<'static, crate::error::Result<Arc<QueryResult>>>,
 }
 
 impl SnapshotResponse {
@@ -217,17 +148,6 @@ pub struct OutboxResponse {
     pub config_hash: u64,
     /// Output generation. `0` until a wipe/rebuild.
     pub output_generation: u64,
-}
-
-impl OutboxResponse {
-    pub(crate) fn is_contiguous_after(&self, after: u64) -> bool {
-        let mut last = after;
-        self.results.iter().all(|result| {
-            let next = last.checked_add(1) == Some(result.sequence);
-            last = result.sequence;
-            next
-        }) && last == self.latest_sequence
-    }
 }
 
 /// Streaming snapshot response for the bootstrap path.

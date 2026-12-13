@@ -4,8 +4,8 @@
 # Note: `inventory`, `catalog` and `alerts` are the program's own source and sink objects (kind
 #   application); catalog.json is resolved next to the inventory file. Fixture UUIDs (catalog cid(763)
 #   and the others) are not pinned.
-# Note: the query is declared from the query plugin's factory with an in-memory index provider and a
-#   result catalogue; the program passes DrasiLib's query-construction keys outbox_capacity (128) and
+# Note: the query is declared from the query plugin's factory with an in-memory index provider;
+#   the program passes DrasiLib's query-construction keys outbox_capacity (128) and
 #   execution (the STORED_IN synthetic join), here the plugin's outboxCapacity and joins. It reads data
 #   edges only: bootstrap: none. Every connection is a bounded pipe of 8.
 # Note: excluded host setting: component logging (RUST_LOG, default warn).

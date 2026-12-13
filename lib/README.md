@@ -163,7 +163,10 @@ resources they use.
 ### Basic Example
 
 ```rust,ignore
-use drasi_lib::{ComponentName, DrasiLib, Query};
+use drasi_lib::application::{snapshot_input, ApplicationContext, ApplicationReaction};
+use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt as _};
+use drasi_lib::management::{ApplyMode, ApplyOptions};
+use drasi_lib::{graph::ConstructedComponent, ComponentName, DrasiLib, Query};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -171,33 +174,49 @@ async fn main() -> anyhow::Result<()> {
     let query_plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?;
-    // A ComponentBatch with a source named "sensors" and its reactions, built from
-    // plugin factories or constructed components (see the developer book).
+    // A ComponentBatch with a source named "sensors", built from plugin
+    // factories or constructed components (see the developer book).
     let components = my_components()?;
 
     let core = DrasiLib::builder()
         .with_id("my-app")
         .with_query_factory(query_plugin.query_factory()?)
         .with_components(components)
-        .with_query(
-            Query::cypher(ComponentName::try_new("high-temp")?)
-                .query("MATCH (s:Sensor) WHERE s.temperature > 75 RETURN s.id, s.temperature")
-                .with_input_by_name(ComponentName::try_new("sensors")?)
-                .build(),
-        )
         .build()
         .await?;
+    core.add_query(
+        Query::cypher(ComponentName::try_new("high-temp")?)
+            .query("MATCH (s:Sensor) WHERE s.temperature > 75 RETURN s.id, s.temperature")
+            .with_input_by_name(ComponentName::try_new("sensors")?)
+            .build(),
+    )
+    .await?;
+
+    // Results leave DrasiLib only through a reaction. This application
+    // reaction receives the query's current answer at every start (its
+    // snapshot input), then its changes.
+    core.supply_application_component(
+        "alerts",
+        snapshot_input(|context: ApplicationContext| {
+            let reaction = ApplicationReaction::callback_for(&context, |input| async move {
+                println!("{:?}", input.envelope);
+                Ok(())
+            })?;
+            Ok(ConstructedComponent::reaction(Box::new(reaction)))
+        }),
+    )?;
+    core.apply_definition(
+        &GraphDefinition::from_yaml(
+            "version: 1\nreactions:\n  alerts: {kind: application, completion: handled, inputs: [high-temp]}\n",
+        )?,
+        ApplyOptions { mode: ApplyMode::Merge, ..Default::default() },
+    )
+    .await?;
 
     core.start().await?;
 
-    // Read the current answer, then its changes, without a reaction.
-    let results = core
-        .subscribe_query_results_by_name(&ComponentName::try_new("high-temp")?)
-        .await?;
-
     // DrasiLib runs until you shut it down
     tokio::signal::ctrl_c().await?;
-    drop(results);
     core.shutdown().await?;
     Ok(())
 }
@@ -207,7 +226,7 @@ async fn main() -> anyhow::Result<()> {
 
 1. Sources begin ingesting data and publishing graph changes.
 2. Each query bootstraps (loads initial data), then continuously evaluates against live changes.
-3. Reactions and result subscribers receive every add/update/delete.
+3. Reactions receive every add/update/delete; a reaction with a snapshot input first receives its inputs' current contents.
 
 The [developer book](docs/developer-guide/README.md#1-run-your-first-application)
 builds a complete application this way, and
@@ -226,7 +245,6 @@ application source, a query and an application reaction.
 - [Runtime Management](#runtime-management)
 - [Component Lifecycle Events](#component-lifecycle-events)
 - [Component Dependency Graph](#component-dependency-graph)
-- [Dispatch Modes](#dispatch-modes)
 - [Query Storage](#query-storage)
 - [Logging](#logging)
 - [Middleware](#middleware)
@@ -249,7 +267,6 @@ let core = DrasiLib::builder()
     .with_definition_yaml(definition)            // Sources, queries and reactions, wired by name
     .with_application_component("orders", ctor)  // A `kind: application` component's constructor
     .with_priority_queue_capacity(50_000)         // Event queue depth (default: 10,000)
-    .with_dispatch_buffer_capacity(5_000)         // Channel buffer size (default: 1,000)
     .with_index_provider("rocks", index_provider) // Named query storage
     .build()
     .await?;
@@ -275,9 +292,7 @@ preconstructed objects with their own UUIDs requires
 | `with_definition_yaml(text)` / `with_definition_file(path)` | Seed the instance from a graph definition; a query is a `drasi.query/indexed` transformer | — |
 | `with_application_component(name, constructor)` | Constructor of a `kind: application` component of the definition | — |
 | `with_management_resources(Arc<dyn ManagementResourceResolver>)` | Resolves the resources the definition's components use | None |
-| `with_query(QueryConfig)` | Query config from `Query` builder; needs `with_query_factory` | — |
 | `with_priority_queue_capacity(usize)` | Default event queue capacity | `10,000` |
-| `with_dispatch_buffer_capacity(usize)` | Default channel buffer size | `1,000` |
 | `with_index_provider(name, Arc<dyn IndexProvider>)` | Register a named index provider for query storage | — |
 | `with_default_index_provider(name, Arc<dyn IndexProvider>)` | Register a provider as the default query storage | In-memory |
 | `with_configuration_store(...)` | Persist desired configuration (see [managed configuration](docs/managed-configuration.md)) | Not persisted |
@@ -327,8 +342,6 @@ let config = Query::gql(ComponentName::try_new("active-orders")?)
 | `enable_bootstrap(bool)` | Load initial data from sources | `true` |
 | `with_joins(Vec<QueryJoinConfig>)` | Synthetic joins for multi-source queries | `None` |
 | `with_priority_queue_capacity(usize)` | Override instance-level queue capacity | Inherited |
-| `with_dispatch_buffer_capacity(usize)` | Override instance-level buffer size | Inherited |
-| `with_dispatch_mode(DispatchMode)` | `Channel` (backpressure) or `Broadcast` (fanout) | `Channel` |
 | `with_outbox_capacity(usize)` | Number of recent results retained for reaction replay | `1,000` |
 | `with_storage_backend(StorageBackendRef)` | A named index provider or inline memory storage for this query | Instance default, otherwise in-memory |
 | `with_recovery_policy(RecoveryPolicy)` | Gap-recovery behavior for persistent queries (`Strict` fails on gap, `AutoReset` wipes + re-bootstraps) | `Strict` (via global default) |
@@ -515,12 +528,12 @@ let info = core.get_source_info_by_name(&source).await?;     // -> SourceRuntime
 let info = core.get_query_info_by_name(&query).await?;       // -> QueryRuntime
 let info = core.get_reaction_info_by_name(&reaction).await?; // -> ReactionRuntime
 
-// Get current query result set as a JSON snapshot
-let results: Vec<serde_json::Value> = core.get_query_results_by_name(&query).await?;
-
 // Use the typed identity variant when a ComponentId is already available
 let query_id = core.component_by_name(&query)?.id().clone();
-let results = core.get_query_results_by_id(&query_id).await?;
+let status = core.get_query_status_by_id(&query_id).await?;
+
+// Query results are not read from DrasiLib: they reach the application
+// through its reactions (see "Basic Example").
 
 // Get query configuration
 let config: AssignedQueryConfig = core.get_query_config_by_name(&query).await?;
@@ -652,29 +665,6 @@ All relationships are bidirectional (e.g., `Feeds` / `SubscribesTo`). Ownership 
 
 ---
 
-## Dispatch Modes
-
-Configure how query results are routed to result subscribers:
-
-| Mode | Backpressure | Message Loss | Best For |
-|------|-------------|--------------|----------|
-| **`Channel`** (default) | Yes — slow consumers block producers | None | Reliable delivery, different consumer speeds |
-| **`Broadcast`** | No — fast fire-and-forget | Possible if receivers lag | High fanout (many subscribers), uniform speeds |
-
-```rust
-use drasi_lib::DispatchMode;
-
-let channel = Query::cypher(ComponentName::try_new("my-query")?)
-    .with_dispatch_mode(DispatchMode::Channel)    // Default: dedicated channel per subscriber
-    .build();
-
-let broadcast = Query::cypher(ComponentName::try_new("my-query")?)
-    .with_dispatch_mode(DispatchMode::Broadcast)  // Shared broadcast channel
-    .build();
-```
-
----
-
 ## Query Storage
 
 By default, query indexes are held in memory. For persistent state that
@@ -705,16 +695,17 @@ let core = DrasiLib::builder()
     // 1. Register the provider under a name
     .with_index_provider("rocks", Arc::new(provider))
     .with_components(sensors)
-    .with_query(
-        Query::cypher(ComponentName::try_new("my-query")?)
-            .query("MATCH (n:Sensor) RETURN n")
-            .with_input_by_name(ComponentName::try_new("sensors")?)
-            // 2. Select it for a specific query by name
-            .with_storage_backend(StorageBackendRef::Named("rocks".to_string()))
-            .build(),
-    )
     .build()
     .await?;
+core.add_query(
+    Query::cypher(ComponentName::try_new("my-query")?)
+        .query("MATCH (n:Sensor) RETURN n")
+        .with_input_by_name(ComponentName::try_new("sensors")?)
+        // 2. Select it for a specific query by name
+        .with_storage_backend(StorageBackendRef::Named("rocks".to_string()))
+        .build(),
+)
+.await?;
 ```
 
 A host that constructs providers from plugins (`drasi_index_rocksdb::provider::plugin()`
@@ -1007,8 +998,8 @@ tokens, generations, event/trace IDs or row ordinals.
 Failed, dropped, partially handled and acceptance-only branches do not record a
 success. A live retry keeps the original start; successful completion records
 once before later checkpoint/acknowledgement work. Split worker batches retain
-stable original non-Noop row ordinals. Query-results outlets and
-application-channel forwarding are not terminal handling. Graph forwarding reactions
+stable original non-Noop row ordinals. Application-channel forwarding is not
+terminal handling. Graph forwarding reactions
 must override `observes_handled_branch_latency()` to return false; this does not
 change their existing delivery contract, counters or trace topology.
 
@@ -1367,9 +1358,10 @@ safe.
 
 ### Result Format
 
-Result subscribers receive `QueryResult` values containing a `query_id`, a per-query
-`sequence`, a `timestamp`, metadata, optional profiling and an ordered
-`Vec<ResultDiff>`. Each change is one of:
+`QueryChangeCodec::to_query_result` decodes a query output envelope a reaction
+receives into a `QueryResult`: a `query_id`, a per-query `sequence`, a
+`timestamp`, metadata, optional profiling and an ordered `Vec<ResultDiff>`.
+Each change is one of:
 
 | Variant | Data |
 |---|---|
@@ -1392,7 +1384,6 @@ declared programmatically or through [managed configuration](docs/managed-config
 ```yaml
 id: my-app
 priorityQueueCapacity: 50000
-dispatchBufferCapacity: 5000
 
 queries:
   - name: high-temp-alerts
@@ -1441,15 +1432,12 @@ let mut builder = DrasiLib::builder()
 if let Some(capacity) = config.priority_queue_capacity {
     builder = builder.with_priority_queue_capacity(capacity);
 }
-if let Some(capacity) = config.dispatch_buffer_capacity {
-    builder = builder.with_dispatch_buffer_capacity(capacity);
-}
-for q in &config.queries {
-    builder = builder.with_query(q.clone());
-}
 // A batch with sources named "sensors", "orders" and "customers" and the
 // application's reactions.
 let core = builder.with_components(components).build().await?;
+for q in &config.queries {
+    core.add_query(q.clone()).await?;
+}
 ```
 
 This excerpt uses in-memory indexes. Register the index providers that queries
@@ -1467,7 +1455,6 @@ Keys are camelCase and unknown keys are refused. Durations are milliseconds.
 | `id` | `id` | `String` | `drasi-lib` |
 | `allow_external_component_ids` | `allowExternalComponentIds` | `bool` | `false` |
 | `priority_queue_capacity` | `priorityQueueCapacity` | `Option<usize>` | `10,000` |
-| `dispatch_buffer_capacity` | `dispatchBufferCapacity` | `Option<usize>` | `1,000` |
 | `activation_timeout_ms` | `activationTimeoutMs` | `Option<u64>` | `300000` |
 | `startup_timeout_ms` | `startupTimeoutMs` | `Option<u64>` | `600000` |
 | `shutdown_timeout_ms` | `shutdownTimeoutMs` | `Option<u64>` | `60000` |
@@ -1475,7 +1462,7 @@ Keys are camelCase and unknown keys are refused. Durations are milliseconds.
 | `resource_construction_timeout_ms` | `resourceConstructionTimeoutMs` | `Option<u64>` | `30000` |
 | `cleanup_timeout_ms` | `cleanupTimeoutMs` | `Option<u64>` | `5000` |
 | `feedback_shutdown` | `feedbackShutdown` | `bool` | `false` |
-| `queries` | `queries` | `Vec<QueryConfig>` | `[]` |
+| `queries` | `queries` | `Vec<QueryConfig>` | `[]`; the builder does not read it (declare each with `add_query`); `current_config` reports the declared queries |
 
 ### `QueryConfig` Fields
 
@@ -1492,8 +1479,6 @@ Keys are camelCase and unknown keys are refused. Durations are milliseconds.
 | `enable_bootstrap` | `enableBootstrap` | `bool` | `true` |
 | `joins` | `joins` | `Option<Vec<QueryJoinConfig>>` | `None` |
 | `priority_queue_capacity` | `priorityQueueCapacity` | `Option<usize>` | Instance default, otherwise `10,000` |
-| `dispatch_buffer_capacity` | `dispatchBufferCapacity` | `Option<usize>` | Instance default, otherwise `1,000` |
-| `dispatch_mode` | `dispatchMode` | `Option<DispatchMode>` (`channel` or `broadcast`) | `channel` |
 | `storage_backend` | `storageBackend` | `Option<StorageBackendRef>` | Instance default, otherwise in-memory |
 | `outbox_capacity` | `outboxCapacity` | `usize` | `1,000` |
 | `bootstrap_timeout_ms` | `bootstrapTimeoutMs` | `u64` (milliseconds) | `300000` |

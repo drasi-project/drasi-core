@@ -412,8 +412,7 @@ pub(crate) fn factories() -> FactoryRegistry {
         vec![data("in", Input), data("out", Output)],
     )
     .primaries(Some("in"), Some("out"))
-    .slot("scheduling", R::FutureQueue, 0)
-    .slot("catalog", R::QueryCatalog, 0);
+    .slot("scheduling", R::FutureQueue, 0);
     let odd = Fixture::new("test/odd", "1", Transformer, vec![data("in", Input)]).slot(
         "gizmo",
         R::Component,

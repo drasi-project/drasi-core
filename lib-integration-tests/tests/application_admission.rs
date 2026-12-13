@@ -562,14 +562,9 @@ async fn query_contract() -> Result<()> {
         .into(),
     )?;
     let indexes = ResourceId::try_new("query-indexes")?;
-    let catalog_id = ResourceId::try_new("query-catalog")?;
     query
         .dependencies
         .insert(Arc::from("indexes"), vec![indexes.clone()]);
-    query
-        .dependencies
-        .insert(Arc::from("catalog"), vec![catalog_id.clone()]);
-    let catalog = QueryResultsCatalog::new(GRAPH)?;
     let (reaction, mut received) = ApplicationReaction::channel(
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000136")
             .expect("fixture UUID"),
@@ -599,16 +594,6 @@ async fn query_contract() -> Result<()> {
         .provide_resource(
             indexes,
             QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider),
-        )?
-        .declare_resource(ResourceSpecification {
-            id: catalog_id.clone(),
-            role: ResourceRole::QueryCatalog,
-            ownership: ResourceOwnership::Borrowed,
-            binding: "query-catalog".into(),
-        })?
-        .provide_resource(
-            catalog_id,
-            ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog.clone())),
         )?
         .source(
             drasi_lib::graph::ComponentName::try_new("fixture-source-2")
@@ -684,14 +669,13 @@ async fn query_contract() -> Result<()> {
                 })
                 .collect::<Result<Vec<_>>>()?;
             assert_eq!(delivered, [serde_json::json!({"count": 1})]);
-            let snapshot = catalog.snapshot(&query_id, Duration::from_secs(5)).await?;
-            assert_eq!(snapshot.rows.len(), 1);
-            let row = snapshot.rows.values().next().context("aggregate row")?;
-            assert_eq!(
-                QueryChangeCodec::row_values_to_json(&QueryChangeCodec::decode_row(row)?.values)
-                    ["count"],
-                1
-            );
+            let rows = drasi_lib::test_support::results::query_rows(
+                &control,
+                &query_id,
+                Duration::from_secs(5),
+            )
+            .await?;
+            assert_eq!(rows, [serde_json::json!({"count": 1})]);
             assert_eq!(admit(&admission, &session, 1, &event(1)?).await?, receipt);
             assert_eq!(journal.progress().await?.accepted, 1);
             Ok::<_, anyhow::Error>(())

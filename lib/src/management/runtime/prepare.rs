@@ -292,7 +292,6 @@ impl Driver {
                 )
             }
             AuthoringOperation::Initial {
-                queries,
                 graph_batches,
                 graph_factories,
             } => {
@@ -336,14 +335,6 @@ impl Driver {
                     )?;
                     local_binding_owners.push(owner);
                 }
-                self.prepare_queries(
-                    queries,
-                    &mut ids,
-                    &control,
-                    &mut graph_definition,
-                    &mut local_binding_owners,
-                )
-                .await?;
                 let request_digest = digest(
                     b"initial\0",
                     &(&input, &graph_definition.definition, ids.finish()?),
@@ -878,7 +869,7 @@ impl Driver {
             }
             let batch = self
                 .runtime
-                .query_batch_with_context(&query, None, Some(&declared), Some(&mut *ids))
+                .query_batch_with_context(&query, Some(&declared), Some(&mut *ids))
                 .await?;
             let (definition, owner) = self.prepare_bound_batch(batch, ids, control, true).await?;
             crate::graph::runtime::managed::merge(

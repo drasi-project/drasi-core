@@ -19,7 +19,6 @@ use drasi_core::{
     graph::IndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions};
 use drasi_lib::graph::*;
 
 mod reliability;
@@ -206,27 +205,29 @@ impl EnvelopeReaction for Reaction {
         ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
+        // A query replays an unconfirmed output under the same query
+        // sequence; the reaction records each sequence's effect once.
+        let sequence = QueryChangeCodec::query_sequence(&input.envelope)?;
+        let recorded = std::fs::read_to_string(&self.journal).unwrap_or_default();
+        if recorded
+            .lines()
+            .filter_map(|line| line.parse::<u64>().ok())
+            .any(|done| done >= sequence)
+        {
+            return Ok(());
+        }
         let mut file = OpenOptions::new()
             .create(true)
             .append(true)
             .open(&self.journal)?;
-        writeln!(
-            file,
-            "{}",
-            QueryChangeCodec::query_sequence(&input.envelope)?
-        )?;
+        writeln!(file, "{sequence}")?;
         file.sync_all()?;
         Ok(())
     }
 }
 
-async fn reaction(
-    root: &Path,
-    name: &str,
-    id: &ComponentId,
-    store: &dyn IndexProvider,
-) -> Result<CheckpointedReaction> {
-    let reaction = Reaction {
+async fn reaction(root: &Path, name: &str, id: &ComponentId) -> Result<Reaction> {
+    let mut reaction = Reaction {
         descriptor: ComponentDescriptor::try_new(
             id.clone(),
             vec![PortDescriptor::new(
@@ -238,18 +239,11 @@ async fn reaction(
         )?,
         journal: root.join(format!("{name}.effects")),
     };
-    let mut reaction = CheckpointedReaction::new(
-        Box::new(reaction),
-        Arc::new(IndexDeliveryProgress::open(store, "transaction-query", id).await?),
-    )?;
     reaction.start(&lifecycle_contexts::start()).await?;
     Ok(reaction)
 }
 
-async fn consume(
-    receiver: &mut dyn EnvelopeReceiver,
-    reaction: &mut CheckpointedReaction,
-) -> Result<()> {
+async fn consume(receiver: &mut dyn EnvelopeReceiver, reaction: &mut Reaction) -> Result<()> {
     let delivery = tokio::time::timeout(Duration::from_secs(3), receiver.receive())
         .await??
         .context("expected output delivery")?;
@@ -338,14 +332,10 @@ async fn query_handoff_worker() -> Result<()> {
         .complete(HandlingOutcome::Handled)
         .await?;
     assert_eq!(total(&query).await?, 1);
-    let store = RocksDbGraphIndexProvider::new(
-        root.join("consumers"),
-        RocksIndexOptions::new(false, false, Default::default()),
-    );
     for (name, id) in [("fast", component_id(0x504)), ("slow", component_id(0x505))] {
         let mut output_endpoint = endpoint(&outgoing, &definition("query"), name).await?;
         let mut receiver = output_endpoint.pipe.take_receiver()?;
-        let mut reaction = reaction(&root, name, &id, &store).await?;
+        let mut reaction = reaction(&root, name, &id).await?;
         let count = outgoing.progress().await?.accepted;
         for _ in 0..count {
             consume(receiver.as_mut(), &mut reaction).await?;

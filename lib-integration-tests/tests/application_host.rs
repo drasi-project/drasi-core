@@ -311,7 +311,6 @@ async fn relationship_direction() -> Result<()> {
             app.source.id().clone(),
             forward.id.clone(),
             ComponentId::derive_owned(&forward.id, "query-scheduled")?,
-            ComponentId::derive_owned(&forward.id, "query-results")?,
             app.core
                 .component_by_name(&component_name("forward-application")?)?
                 .id()
@@ -385,13 +384,13 @@ async fn relationship_direction() -> Result<()> {
                 Some(seed.clone()),
             )
             .await?;
-        assert!(app.core.get_query_results_by_name(&drasi_core::ComponentName::try_new("reverse").expect("fixture component name")).await?.is_empty());
+        assert!(lib_integration_tests::query_rows(&app.core, "reverse").await?.is_empty());
         let _seeded = app
             .query(drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-00000000045f").expect("fixture UUID"), drasi_lib::ComponentName::try_new("seeded").expect("fixture component name"), "MATCH (p:Person) RETURN p.name AS name", Some(seed))
             .await?;
-        assert_eq!(app.core.get_query_results_by_name(&drasi_core::ComponentName::try_new("seeded").expect("fixture component name")).await?.len(), 2);
+        assert_eq!(lib_integration_tests::query_rows(&app.core, "seeded").await?.len(), 2);
         assert_eq!(
-            app.core.get_query_results_by_name(&drasi_core::ComponentName::try_new("forward").expect("fixture component name")).await?,
+            lib_integration_tests::query_rows(&app.core, "forward").await?,
             [json!({"friend_name": "Robert"})]
         );
         Ok::<_, anyhow::Error>(())
@@ -441,7 +440,7 @@ async fn multiple_relationships() -> Result<()> {
             .clone();
         names.sort_by_key(Value::to_string);
         assert_eq!(names, [json!("Bob"), json!("Charlie"), json!("Diana")]);
-        assert_eq!(app.core.get_query_results_by_name(&drasi_core::ComponentName::try_new("friends").expect("fixture component name")).await?.len(), 1);
+        assert_eq!(lib_integration_tests::query_rows(&app.core, "friends").await?.len(), 1);
         Ok::<_, anyhow::Error>(())
     }.await;
     let cleanup = app.core.shutdown().await;
@@ -495,7 +494,7 @@ async fn query_reconfiguration() -> Result<()> {
             .await.expect_err("live input rebinding must be rejected before replacement");
         assert!(error.to_string().contains("cannot change live inputs"), "{error}");
         assert_eq!(names.observed()?.generation, generation);
-        assert_eq!(app.core.get_query_results_by_name(&component_name("names")?).await?,
+        assert_eq!(lib_integration_tests::query_rows(&app.core, "names").await?,
             [json!({"name":"Alice"})]);
         app.core
             .update_query_by_name(
@@ -580,9 +579,7 @@ async fn query_reconfiguration() -> Result<()> {
             .await
             .context("query did not deliver after restart")?;
         observer.row("name", json!("Charlie")).await?;
-        assert!(!app
-            .core
-            .get_query_results_by_name(&component_name("names")?)
+        assert!(!lib_integration_tests::query_rows(&app.core, "names")
             .await?
             .iter()
             .any(|row| row["name"] == json!("While paused")));
@@ -601,10 +598,10 @@ async fn query_reconfiguration() -> Result<()> {
         assert_eq!(app.source.observed()?.generation, source_generation);
         assert_eq!(app.core.component_by_id(&observer.id)?.observed()?.generation,
             observer_generation);
-        assert_eq!(app.core.get_query_results_by_name(&component_name("observer")?).await?.len(), 4);
+        assert_eq!(lib_integration_tests::query_rows(&app.core, "observer").await?.len(), 4);
         app.core.start_query_by_name(&component_name("names")?).await?;
         app.core.component_by_id(&output.id)?.wait_started().await?;
-        assert!(app.core.get_query_results_by_name(&component_name("names")?).await?.is_empty(),
+        assert!(lib_integration_tests::query_rows(&app.core, "names").await?.is_empty(),
             "streaming-only semantic replacement must clear incompatible rows");
         app.input.send_node_insert("four", vec!["Person"],
             PropertyMapBuilder::new().with_string("name", "David").build()).await?;
@@ -817,12 +814,8 @@ async fn late_source_case(
                     query.observed()
                 )
             })??;
-        let mut results = core
-            .subscribe_query_results_by_name(
-                &drasi_core::ComponentName::try_new("waiting").expect("fixture component name"),
-            )
-            .await.with_context(|| format!("late source subscription ({auto_start}, {explicit_stop}, {update}, {initial_source}): {:?}", query.observed()))?
-            .stream;
+        let mut results = lib_integration_tests::subscribe(&core, "waiting")
+            .await.with_context(|| format!("late source subscription ({auto_start}, {explicit_stop}, {update}, {initial_source}): {:?}", query.observed()))?;
         input
             .send_node_insert(
                 "late",
@@ -832,10 +825,7 @@ async fn late_source_case(
                     .build(),
             )
             .await?;
-        use futures::StreamExt;
-        let result = tokio::time::timeout(Duration::from_secs(5), results.next())
-            .await?
-            .context("query reader closed")??;
+        let result = results.receive().await?;
         let expected = if update {
             json!({"name":"Ready", "updated":true})
         } else {
@@ -1170,11 +1160,7 @@ async fn deferred_primary_preserves_resources() -> Result<()> {
         .await??;
         assert!(indexes.0.load(Ordering::SeqCst) > before_resume);
         assert_eq!(
-            app.core
-                .get_query_results_by_name(
-                    &drasi_core::ComponentName::try_new("names").expect("fixture component name")
-                )
-                .await?,
+            lib_integration_tests::query_rows(&app.core, "names").await?,
             [json!({"name":"Initial","updated":true})],
             "the explicit bootstrap and catalogue must survive deferred assembly"
         );
@@ -1266,10 +1252,7 @@ async fn bootstrap_survives_query_replacement() -> Result<()> {
             )
             .await?;
         assert_eq!(
-            app.core
-                .get_query_results_by_name(
-                    &drasi_core::ComponentName::try_new("seeded").expect("fixture component name")
-                )
+            lib_integration_tests::query_rows(&app.core, "seeded")
                 .await?,
             [json!({"name":"Initial"})]
         );
@@ -1337,7 +1320,7 @@ async fn bootstrap_survives_query_replacement() -> Result<()> {
                 }
             }
         }).await??;
-        let mut rows = app.core.get_query_results_by_name(&component_name("seeded")?).await?;
+        let mut rows = lib_integration_tests::query_rows(&app.core, "seeded").await?;
         rows.sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str()));
         assert_eq!(rows, [
             json!({"name":"During bootstrap","updated":true}),
@@ -1647,7 +1630,7 @@ fn configured_graph_seed_is_preserved_when_a_query_is_replaced() -> Result<()> {
                 .await?;
             first.wait_started().await?;
             assert_eq!(
-                app.core.get_query_results_by_name(&name).await?,
+                lib_integration_tests::query_rows(&app.core, name.as_str()).await?,
                 [json!({"name":"Seed row"})]
             );
             app.core
@@ -1658,7 +1641,7 @@ fn configured_graph_seed_is_preserved_when_a_query_is_replaced() -> Result<()> {
                 .await?;
             app.core.component_by_name(&name)?.wait_started().await?;
             assert_eq!(
-                app.core.get_query_results_by_name(&name).await?,
+                lib_integration_tests::query_rows(&app.core, name.as_str()).await?,
                 [json!({"name":"Seed row","revised":true})]
             );
             assert_eq!(

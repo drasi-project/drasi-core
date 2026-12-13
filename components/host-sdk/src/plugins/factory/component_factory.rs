@@ -176,18 +176,6 @@ impl ComponentFactory for PluginComponentFactory {
                 && specification.completion == self.metadata.completion,
             "factory implementation, version, role or completion mismatch"
         );
-        if specification.dependencies.contains_key("catalog") {
-            anyhow::ensure!(
-                !self.supports_query_authoring(),
-                "query '{}' is bound to host processing and has no result catalog; \
-                 a declared query (QueryConfig) binds its catalog",
-                specification.descriptor.id()
-            );
-            anyhow::bail!(
-                "implementation '{}' does not accept a query result catalog",
-                self.metadata.implementation.name
-            );
-        }
         // Every binding must name a declared service; required services must
         // be bound. Declared services combine freely: contradictory
         // declarations were refused when the plugin loaded.

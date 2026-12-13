@@ -671,7 +671,7 @@ async fn grpc_source_query_and_batched_reaction_execute_in_one_drasi_instance() 
                 }
             })
             .await??;
-            assert_eq!(core.get_query_results_by_name(&drasi_core_types::ComponentName::try_new("q").expect("fixture component name")).await?.len(), 7);
+            assert_eq!(drasi_lib::test_support::results::query_rows_by_name(&core, "q", DEADLINE).await?.len(), 7);
             assert!(receiver
                 .state
                 .requests

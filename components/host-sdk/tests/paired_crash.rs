@@ -150,7 +150,6 @@ fn id(name: &str) -> ComponentId {
         "source" => 0x51,
         "provider" => 0x52,
         "query" => 0x53,
-        "results" => 0x54,
         "capture" => 0x55,
         other => panic!("unknown fixture component {other}"),
     };
@@ -1098,17 +1097,20 @@ struct Graph {
 
 impl Graph {
     async fn rows(&self) -> Result<BTreeMap<i64, String>> {
-        self.core
-            .get_query_results_by_name(&component_name("query"))
-            .await?
-            .into_iter()
-            .map(|row| {
-                Ok((
-                    row["id"].as_i64().context("row id")?,
-                    row["value"].as_str().context("row value")?.to_owned(),
-                ))
-            })
-            .collect()
+        drasi_lib::test_support::results::query_rows_by_name(
+            &self.core,
+            "query",
+            Duration::from_secs(10),
+        )
+        .await?
+        .into_iter()
+        .map(|row| {
+            Ok((
+                row["id"].as_i64().context("row id")?,
+                row["value"].as_str().context("row value")?.to_owned(),
+            ))
+        })
+        .collect()
     }
 
     async fn wait_rows(&self, expected: &BTreeMap<i64, String>) -> Result<()> {
@@ -1220,26 +1222,7 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
         ResourceOwnership::Borrowed,
         QueryIndexProviderResource::handle(ResourceRole::IndexBackend, indexes),
     )?;
-    builder = provide(
-        builder,
-        "catalog",
-        ResourceRole::QueryCatalog,
-        ResourceOwnership::Graph,
-        ResourceHandle::new(
-            ResourceRole::QueryCatalog,
-            Arc::new(QueryResultsCatalog::new(ComponentBatch::GRAPH_ID)?),
-        ),
-    )?;
-    let factories = FactoryRegistry::standard();
     let query_factory = query_factory_for_builder()?;
-    let outlet_factory = factories
-        .get(
-            &QueryResultsOutletFactory::default()
-                .descriptor()
-                .implementation,
-        )
-        .context("query results outlet factory")?
-        .clone();
     let mut query = query_factory.specification_from_config(
         id("query"),
         json!({
@@ -1254,23 +1237,8 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
     )?;
     query.dependencies = BTreeMap::from([
         ("indexes".into(), vec![resource("indexes")]),
-        ("catalog".into(), vec![resource("catalog")]),
         ("source_progress".into(), vec![resource("progress")]),
     ]);
-    let results = ComponentSpecification {
-        descriptor: QueryResultsOutlet::new(
-            id("results"),
-            QueryResultsCatalog::new(ComponentBatch::GRAPH_ID)?,
-        )
-        .descriptor()
-        .clone(),
-        role: ComponentRole::Reaction,
-        completion: Some(ReactionCompletion::Handled),
-        implementation: outlet_factory.descriptor().implementation.clone(),
-        configuration_version: 1,
-        configuration: BTreeMap::new(),
-        dependencies: BTreeMap::from([("catalog".into(), vec![resource("catalog")])]),
-    };
     let capture = Capture {
         descriptor: ComponentDescriptor::try_new(
             id("capture"),
@@ -1288,7 +1256,6 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
         .component(component_name("provider"), provider_specification, provider)
         .component(component_name("source"), source, source_factory)
         .component(component_name("query"), query, query_factory)
-        .component(component_name("results"), results, outlet_factory)
         .reaction(component_name("capture"), Box::new(capture))
         .bind_stream(endpoint("source", "out"), StreamId::try_new(STREAM)?)
         .bind_stream(endpoint("query", "out"), StreamId::try_new("query/out")?)
@@ -1301,10 +1268,6 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
         )
         .connect(
             EdgeDefinition::new(endpoint("source", "out"), endpoint("query", "in")),
-            pipe(),
-        )
-        .connect(
-            EdgeDefinition::new(endpoint("query", "out"), endpoint("results", "in")),
             pipe(),
         )
         .connect(

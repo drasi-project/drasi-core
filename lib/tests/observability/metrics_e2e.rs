@@ -17,7 +17,9 @@
 //! These tests verify that metrics structs are correctly incremented during
 //! normal operation using DrasiLib's public API.
 
+use crate::support::results;
 use crate::support::runtime as runtime_support;
+use drasi_lib::test_support::BuildWithQueries as _;
 
 use anyhow::{Context, Result};
 use drasi_lib::application::{ApplicationSourceHandle, PropertyMapBuilder};
@@ -107,9 +109,7 @@ async fn query_progress_tracks_commits_not_output_counts() -> Result<()> {
         .with_allow_external_component_ids(true)
         .with_id("progress-test")
         .with_components(source)
-        .with_query(query.clone())
-        .with_query(waiting)
-        .build()
+        .build_with_queries([query.clone(), waiting])
         .await?;
     assert!(core.query_progress_metrics()?.is_empty());
     core.start().await?;
@@ -161,15 +161,7 @@ async fn query_progress_tracks_commits_not_output_counts() -> Result<()> {
         )
     })??;
     assert_eq!(completed.output_sequence, 3);
-    assert_eq!(
-        core.get_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("progress-query")
-                .expect("fixture component name")
-        )
-        .await?
-        .len(),
-        3
-    );
+    assert_eq!(results::snapshot(&core, "progress-query").await?.len(), 3);
     core.stop_query_by_name(
         &drasi_core_types::ComponentName::try_new("progress-query")
             .expect("fixture component name"),
@@ -251,8 +243,7 @@ async fn query_output_metrics_updated_after_events() -> Result<()> {
             .with_allow_external_component_ids(true)
             .with_id("metrics-test")
             .with_components(mock_source)
-            .with_query(query)
-            .build()
+            .build_with_queries([query])
             .await?,
     );
 
@@ -274,7 +265,7 @@ async fn query_output_metrics_updated_after_events() -> Result<()> {
     // Wait until the query has committed all three results.
     let q1 = drasi_core_types::ComponentName::try_new("q1").expect("fixture component name");
     timeout(Duration::from_secs(5), async {
-        while core.get_query_results_by_name(&q1).await?.len() < 3 {
+        while results::snapshot(&core, q1.as_str()).await?.len() < 3 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         Result::<_>::Ok(())

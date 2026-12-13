@@ -2100,15 +2100,23 @@ async fn factory_objects_in_persistent_builder_are_explicitly_rejected() -> Resu
         directory.path().join("config.redb"),
         [1; 32],
     )?);
+    let id = drasi_core::ComponentId::generate();
+    let stream = StreamId::try_new(format!("{id}/out"))?;
+    let (source, _handle) = drasi_lib::application::ApplicationSource::channel(
+        "not-a-recipe",
+        ComponentBatch::GRAPH_ID,
+        id,
+        stream.clone(),
+        std::num::NonZeroUsize::new(1).expect("capacity"),
+    )?;
+    let output = source.output();
+    let batch = ComponentBatch::builder()
+        .source(ComponentName::try_new("not-a-recipe")?, Box::new(source))
+        .bind_stream(output, stream)
+        .build()?;
     let result = lib_integration_tests::query_builder()
         .with_configuration_store(store)
-        .with_query(
-            drasi_lib::Query::cypher(
-                drasi_core::ComponentName::try_new("not-a-recipe").expect("fixture component name"),
-            )
-            .query("RETURN 1")
-            .build(),
-        )
+        .with_components(batch)
         .build()
         .await;
     assert!(result.is_err());

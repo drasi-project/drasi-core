@@ -3,6 +3,8 @@
 
 use crate::support as fixture_support;
 use crate::support::query as query_support;
+use crate::support::results;
+use drasi_lib::test_support::BuildWithQueries as _;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
@@ -269,8 +271,7 @@ async fn query_reaction_and_graph_selectors_support_names_and_ids() -> anyhow::R
     let core = builder()
         .with_allow_external_component_ids(true)
         .with_components(input)
-        .with_query(query_config)
-        .build()
+        .build_with_queries([query_config])
         .await?;
     let source = core.component_by_name(
         &drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
@@ -309,20 +310,7 @@ async fn query_reaction_and_graph_selectors_support_names_and_ids() -> anyhow::R
         core.get_query_status_by_id(query.id()).await?,
         ComponentStatus::Running
     );
-    assert!(core
-        .get_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("view").expect("fixture component name")
-        )
-        .await?
-        .is_empty());
-    assert!(core.get_query_results_by_id(query.id()).await?.is_empty());
-    assert!(core
-        .subscribe_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("view").expect("fixture component name")
-        )
-        .await?
-        .snapshot
-        .is_empty());
+    assert!(results::snapshot(&core, "view").await?.is_empty());
     assert_eq!(
         core.get_query_info_by_id(query.id()).await?.name,
         drasi_core_types::ComponentName::try_new("view").expect("fixture component name")

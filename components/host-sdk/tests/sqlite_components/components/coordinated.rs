@@ -368,26 +368,7 @@ async fn graph_with_options(
             factory,
         )
         .bind_stream(endpoint("source", "out"), StreamId::try_new("sqlite/out")?);
-    builder = provide(
-        builder,
-        "catalog",
-        ResourceRole::QueryCatalog,
-        ResourceOwnership::Graph,
-        ResourceHandle::new(
-            ResourceRole::QueryCatalog,
-            Arc::new(QueryResultsCatalog::new(ComponentBatch::GRAPH_ID)?),
-        ),
-    )?;
-    let factories = FactoryRegistry::standard();
     let query_factory = super::query_factory();
-    let outlet_factory = factories
-        .get(
-            &QueryResultsOutletFactory::default()
-                .descriptor()
-                .implementation,
-        )
-        .context("query results outlet factory")?
-        .clone();
     for name in &names {
         let indexes_id = format!("{name}-indexes");
         let indexes: Arc<dyn IndexProvider> =
@@ -410,38 +391,16 @@ async fn graph_with_options(
         }).into())?;
         query.dependencies = BTreeMap::from([
             ("indexes".into(), vec![resource(&indexes_id)?]),
-            ("catalog".into(), vec![resource("catalog")?]),
             (
                 "source_progress".into(),
                 vec![resource(&format!("{name}-progress"))?],
             ),
         ]);
-        let output = format!("{name}-results");
-        let reaction = ComponentSpecification {
-            descriptor: QueryResultsOutlet::new(
-                id(&output),
-                QueryResultsCatalog::new(ComponentBatch::GRAPH_ID)?,
-            )
-            .descriptor()
-            .clone(),
-            role: ComponentRole::Reaction,
-            completion: Some(ReactionCompletion::Handled),
-            implementation: outlet_factory.descriptor().implementation.clone(),
-            configuration_version: 1,
-            configuration: BTreeMap::new(),
-            dependencies: BTreeMap::from([("catalog".into(), vec![resource("catalog")?])]),
-        };
         builder = builder
             .component(
                 drasi_lib::graph::ComponentName::try_new(*name).expect("fixture component name"),
                 query,
                 query_factory.clone(),
-            )
-            .component(
-                drasi_lib::graph::ComponentName::try_new(output.as_str())
-                    .expect("fixture component name"),
-                reaction,
-                outlet_factory.clone(),
             )
             .bind_stream(
                 endpoint(name, "out"),
@@ -449,10 +408,6 @@ async fn graph_with_options(
             )
             .connect(
                 EdgeDefinition::new(endpoint("source", "out"), endpoint(name, "in")),
-                Box::new(BoundedPipeConfig { capacity: 8 }),
-            )
-            .connect(
-                EdgeDefinition::new(endpoint(name, "out"), endpoint(&output, "in")),
                 Box::new(BoundedPipeConfig { capacity: 8 }),
             );
     }
@@ -481,9 +436,12 @@ async fn wait_rows(graph: &Graph, expected: &[Value]) -> Result<()> {
         loop {
             let mut complete = true;
             for name in &graph.names {
-                let name = drasi_core_types::ComponentName::try_new(*name)
-                    .expect("fixture component name");
-                let mut actual = graph.core.get_query_results_by_name(&name).await?;
+                let mut actual = drasi_lib::test_support::results::query_rows_by_name(
+                    &graph.core,
+                    name,
+                    DEADLINE,
+                )
+                .await?;
                 actual.sort_by_key(|row| row["id"].as_i64());
                 complete &= actual == expected;
             }

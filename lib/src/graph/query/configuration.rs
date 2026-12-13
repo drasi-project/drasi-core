@@ -17,7 +17,6 @@ pub(crate) struct QueryDeclaration {
     pub(crate) failure: Option<Arc<crate::graph::GraphError>>,
     pub(crate) waiting: Vec<crate::graph::DependencyWait>,
     pub(crate) backend: Option<Arc<dyn drasi_core::graph::IndexProvider>>,
-    pub(crate) default_dispatch_capacity: usize,
     #[cfg(feature = "test-support")]
     pub(crate) test_control: Option<crate::test_support::QueryTestControl>,
 }
@@ -116,8 +115,6 @@ pub(crate) fn query_configuration(
         joins: (!execution.joins.is_empty()).then(|| execution.joins.clone()),
         enable_bootstrap: bootstrap,
         priority_queue_capacity: None,
-        dispatch_buffer_capacity: None,
-        dispatch_mode: None,
         storage_backend: None,
         recovery_policy,
         outbox_capacity: definition.outbox_capacity.get(),

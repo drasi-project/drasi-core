@@ -4133,6 +4133,7 @@ dependencies = [
  "drasi-lib",
  "drasi-plugin-sdk",
  "drasi-source-sqlite",
+ "drasi-test-components",
  "drasi-transformer-query",
  "futures",
  "rusqlite",

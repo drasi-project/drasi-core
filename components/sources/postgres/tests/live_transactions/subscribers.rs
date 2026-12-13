@@ -4,8 +4,8 @@
 //! One coordinated row source (`drasi.postgres/changes`) serving several
 //! subscribers, wired as a graph pairs them: the paired provider node on the
 //! source's bootstrap input, durable queries (RocksDB indexes and committed
-//! progress) and memory queries, each with its own results and a capture of
-//! every delivered result envelope.
+//! progress) and memory queries, each with a capture of every delivered
+//! result envelope.
 //!
 //! Subscribing, unsubscribing, stopping, restarting or catching up one query
 //! never restarts the walsender, never resets another query and never
@@ -123,9 +123,6 @@ impl Spec {
     }
     fn query(&self) -> ComponentId {
         component_id(self.number() << 8)
-    }
-    fn results(&self) -> ComponentId {
-        component_id((self.number() << 8) + 1)
     }
     fn capture(&self) -> ComponentId {
         component_id((self.number() << 8) + 2)
@@ -363,17 +360,6 @@ fn query_factory() -> Result<Arc<dyn ComponentFactory>> {
     Ok(FACTORY.get_or_init(|| factory).clone())
 }
 
-fn outlet_factory() -> Result<Arc<dyn ComponentFactory>> {
-    FactoryRegistry::standard()
-        .get(
-            &QueryResultsOutletFactory::default()
-                .descriptor()
-                .implementation,
-        )
-        .cloned()
-        .context("query results outlet factory")
-}
-
 fn provide(
     builder: ComponentBatchBuilder,
     id: &str,
@@ -391,8 +377,8 @@ fn provide(
         .provide_resource(resource(id), handle)?)
 }
 
-/// Adds one subscriber: its storage and progress, the query, its results
-/// outlet and its capture, connected to the source.
+/// Adds one subscriber: its storage and progress, the query and its
+/// capture, connected to the source.
 fn subscribe(
     builder: ComponentBatchBuilder,
     output: Output,
@@ -456,27 +442,11 @@ fn subscribe(
             "indexes".into(),
             vec![resource(&format!("indexes-{label}"))],
         ),
-        ("catalog".into(), vec![resource("catalog")]),
         (
             "source_progress".into(),
             vec![resource(&format!("progress-{label}"))],
         ),
     ]);
-    let outlet = outlet_factory()?;
-    let results = ComponentSpecification {
-        descriptor: QueryResultsOutlet::new(
-            spec.results(),
-            QueryResultsCatalog::new(ComponentBatch::GRAPH_ID)?,
-        )
-        .descriptor()
-        .clone(),
-        role: ComponentRole::Reaction,
-        completion: Some(ReactionCompletion::Handled),
-        implementation: outlet.descriptor().implementation.clone(),
-        configuration_version: 1,
-        configuration: BTreeMap::new(),
-        dependencies: BTreeMap::from([("catalog".into(), vec![resource("catalog")])]),
-    };
     let capture = Capture {
         descriptor: ComponentDescriptor::try_new(
             spec.capture(),
@@ -492,7 +462,6 @@ fn subscribe(
     };
     Ok(builder
         .component(name(label), query, query_factory()?)
-        .component(name(&format!("{label}-results")), results, outlet)
         .reaction(name(&format!("{label}-capture")), Box::new(capture))
         .bind_stream(
             endpoint(&spec.query(), "out"),
@@ -507,13 +476,6 @@ fn subscribe(
         .connect(
             EdgeDefinition::new(
                 endpoint(&spec.query(), "out"),
-                endpoint(&spec.results(), "in"),
-            ),
-            Box::new(BoundedPipeConfig { capacity: 8 }),
-        )
-        .connect(
-            EdgeDefinition::new(
-                endpoint(&spec.query(), "out"),
                 endpoint(&spec.capture(), "in"),
             ),
             Box::new(BoundedPipeConfig { capacity: 1 }),
@@ -521,7 +483,7 @@ fn subscribe(
 }
 
 /// The graph: the coordinated row source with its view kept in RocksDB, its
-/// paired provider node, a results catalog and the subscribers.
+/// paired provider node and the subscribers.
 pub(super) struct Graph {
     pub core: DrasiLib,
     output: Output,
@@ -687,16 +649,6 @@ impl Graph {
                 rocksdb(&directory.join("view"))?,
             ),
         )?;
-        builder = provide(
-            builder,
-            "catalog",
-            ResourceRole::QueryCatalog,
-            ResourceOwnership::Graph,
-            ResourceHandle::new(
-                ResourceRole::QueryCatalog,
-                Arc::new(QueryResultsCatalog::new(ComponentBatch::GRAPH_ID)?),
-            ),
-        )?;
         builder = builder
             .component(name("provider"), provider_specification, provider)
             .component(
@@ -788,15 +740,11 @@ impl Graph {
         Ok(())
     }
 
-    /// Unsubscribes: removes a subscriber's query, results and capture
+    /// Unsubscribes: removes a subscriber's query and capture
     /// from the desired topology and reconciles.
     pub async fn remove(&mut self, label: &str) -> Result<Subscriber> {
         let subscriber = self.subscribers.remove(label).context("subscriber")?;
-        let removed = [
-            subscriber.spec.query(),
-            subscriber.spec.results(),
-            subscriber.spec.capture(),
-        ];
+        let removed = [subscriber.spec.query(), subscriber.spec.capture()];
         let gone = |id: &ComponentId| removed.contains(id);
         let current = self.core.desired_configuration()?;
         let mut desired = current.desired;
@@ -861,8 +809,7 @@ impl Graph {
     }
 
     pub async fn rows(&self, label: &str) -> Result<BTreeMap<i64, String>> {
-        self.core
-            .get_query_results_by_name(&name(label))
+        drasi_lib::test_support::results::query_rows_by_name(&self.core, label, DEADLINE)
             .await?
             .into_iter()
             .map(|row| {

@@ -18,7 +18,7 @@ mod query_api_tests {
     use crate::config::{QueryConfig, QueryInputConfig, QueryLanguage};
 
     use crate::test_fixtures::creation::CoreFixtures;
-    use crate::test_fixtures::instance::{query_instance, start_query_and_wait_by_name};
+    use crate::test_fixtures::instance::start_query_and_wait_by_name;
     use crate::DrasiLib;
 
     use std::sync::Arc;
@@ -64,8 +64,6 @@ mod query_api_tests {
             joins: None,
             enable_bootstrap: true,
             priority_queue_capacity: None,
-            dispatch_buffer_capacity: None,
-            dispatch_mode: None,
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 1000,
@@ -101,8 +99,6 @@ mod query_api_tests {
             joins: None,
             enable_bootstrap: true,
             priority_queue_capacity: None,
-            dispatch_buffer_capacity: None,
-            dispatch_mode: None,
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 1000,
@@ -356,18 +352,6 @@ mod query_api_tests {
             .await
             .unwrap();
         assert_ne!(status, ComponentStatus::Error);
-        let query = query_instance(
-            &core,
-            &drasi_core_types::ComponentName::try_new("test-query")
-                .expect("fixture component name"),
-        )
-        .await
-        .unwrap();
-        assert_eq!(
-            query.subscription_count().await,
-            0,
-            "Waiting for another source must not leak partially started subscriptions"
-        );
         delete_query(
             &core,
             &graph,
@@ -909,8 +893,6 @@ mod query_core_tests {
                 joins: None,
                 enable_bootstrap: true,
                 priority_queue_capacity: None,
-                dispatch_buffer_capacity: None,
-                dispatch_mode: None,
                 storage_backend: None,
                 recovery_policy: None,
                 outbox_capacity: 1000,
@@ -937,8 +919,6 @@ mod query_core_tests {
             joins: None,
             enable_bootstrap: true,
             priority_queue_capacity: None,
-            dispatch_buffer_capacity: None,
-            dispatch_mode: None,
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 1000,
@@ -1000,8 +980,6 @@ mod output_state_integration_tests {
             joins: None,
             enable_bootstrap: true,
             priority_queue_capacity: None,
-            dispatch_buffer_capacity: None,
-            dispatch_mode: None,
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 1000,
@@ -1087,14 +1065,7 @@ mod output_state_integration_tests {
         assert!(outbox.results.is_empty());
         assert_eq!(outbox.latest_sequence, 0);
 
-        let mut output = query
-            .subscribe(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000365")
-                    .expect("fixture UUID"),
-            )
-            .await
-            .unwrap()
-            .receiver;
+        let mut output = core.query_output("live-query").await.unwrap();
         // Inject a live event via the source core
         let source_arc = source.clone();
         let mock_source = &source_arc;
@@ -1151,8 +1122,6 @@ mod output_state_integration_tests {
             joins: None,
             enable_bootstrap: false,
             priority_queue_capacity: None,
-            dispatch_buffer_capacity: None,
-            dispatch_mode: None,
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 2, // Very small — will evict quickly
@@ -1180,14 +1149,7 @@ mod output_state_integration_tests {
         .await
         .unwrap();
 
-        let mut output = query
-            .subscribe(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000365")
-                    .expect("fixture UUID"),
-            )
-            .await
-            .unwrap()
-            .receiver;
+        let mut output = core.query_output("gap-query").await.unwrap();
         // Inject multiple events to fill and overflow the outbox
         let source_arc = source.clone();
         let mock_source = &source_arc;
@@ -1322,8 +1284,6 @@ mod output_state_integration_tests {
             joins: None,
             enable_bootstrap: false,
             priority_queue_capacity: None,
-            dispatch_buffer_capacity: None,
-            dispatch_mode: None,
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 100,
@@ -1351,14 +1311,7 @@ mod output_state_integration_tests {
         )
         .await
         .unwrap();
-        let mut output = query
-            .subscribe(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000365")
-                    .expect("fixture UUID"),
-            )
-            .await
-            .unwrap()
-            .receiver;
+        let mut output = core.query_output("noop-query").await.unwrap();
 
         // Send a node with a different label (Vehicle) — should not match the query
         let source_arc = source.clone();

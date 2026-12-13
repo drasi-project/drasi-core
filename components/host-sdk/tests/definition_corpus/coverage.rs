@@ -21,14 +21,7 @@ const EXCLUDED: &[(&str, &str)] = &[
     ("ComponentEntry.isolation", ISOLATION),
     ("GraphDefinition.isolation", ISOLATION),
     ("IsolationGroup.description", ISOLATION),
-    ("ComponentEntry.results", DEFERRED),
-    ("ResultsSettings.capacity", DEFERRED),
-    ("ResultsSettings.mode", DEFERRED),
-    ("ResultsSettings.ports", DEFERRED),
-    ("ResultsSettings.timeoutMs", DEFERRED),
 ];
-
-const DEFERRED: &str = "`results` is deferred: a definition that sets it is refused (3.3)";
 
 const ISOLATION: &str =
     "the test host cannot run child instances, so it refuses `isolation` (4.6); \

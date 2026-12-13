@@ -13,8 +13,7 @@ use drasi_core::graph::IndexProvider;
 use drasi_host_sdk::plugins::PluginBootstrapNodeFactory;
 
 /// One subscriber of the `items` source: a query over `Items` reading its
-/// own input progress (`progress-<name>`) and published through its own
-/// results outlet (`results-<name>`).
+/// own input progress (`progress-<name>`).
 #[derive(Clone, Copy)]
 pub(crate) struct Subscriber {
     pub name: &'static str,
@@ -80,7 +79,7 @@ fn provide(
 }
 
 /// Builds the graph: the `items` source over `settings`, its paired provider
-/// node, and one query per subscriber with its results outlet, all keeping
+/// node, and one query per subscriber, all keeping
 /// their indexes in `indexes`. `extend` adds further components and edges.
 pub(crate) async fn graph(
     dynamic: bool,
@@ -124,16 +123,6 @@ pub(crate) async fn graph(
         ResourceOwnership::Borrowed,
         QueryIndexProviderResource::handle(ResourceRole::IndexBackend, indexes),
     )?;
-    builder = provide(
-        builder,
-        "catalog",
-        ResourceRole::QueryCatalog,
-        ResourceOwnership::Graph,
-        ResourceHandle::new(
-            ResourceRole::QueryCatalog,
-            Arc::new(QueryResultsCatalog::new(ComponentBatch::GRAPH_ID)?),
-        ),
-    )?;
     let provider = Arc::new(PluginBootstrapNodeFactory::new(bootstrap));
     let provider_specification =
         provider.specification_from_config(id("provider"), json!({}).into())?;
@@ -148,14 +137,6 @@ pub(crate) async fn graph(
             ),
             Box::new(BoundedPipeConfig { capacity: 8 }),
         );
-    let outlet_factory = FactoryRegistry::standard()
-        .get(
-            &QueryResultsOutletFactory::default()
-                .descriptor()
-                .implementation,
-        )
-        .context("query results outlet factory")?
-        .clone();
     let mut owners = BTreeMap::new();
     for subscriber in subscribers {
         let owner = Arc::new(QuerySourceProgress::new(
@@ -186,34 +167,13 @@ pub(crate) async fn graph(
         )?;
         query.dependencies = BTreeMap::from([
             ("indexes".into(), vec![resource("indexes")]),
-            ("catalog".into(), vec![resource("catalog")]),
             ("source_progress".into(), vec![resource(&progress)]),
         ]);
-        let results = format!("results-{}", subscriber.name);
-        let outlet = ComponentSpecification {
-            descriptor: QueryResultsOutlet::new(
-                id(&results),
-                QueryResultsCatalog::new(ComponentBatch::GRAPH_ID)?,
-            )
-            .descriptor()
-            .clone(),
-            role: ComponentRole::Reaction,
-            completion: Some(ReactionCompletion::Handled),
-            implementation: outlet_factory.descriptor().implementation.clone(),
-            configuration_version: 1,
-            configuration: BTreeMap::new(),
-            dependencies: BTreeMap::from([("catalog".into(), vec![resource("catalog")])]),
-        };
         builder = builder
             .component(component_name(subscriber.name), query, query_factory())
-            .component(component_name(&results), outlet, outlet_factory.clone())
             .bind_stream(endpoint(subscriber.name, "out"), stream(subscriber.name))
             .connect(
                 EdgeDefinition::new(endpoint("items", "out"), endpoint(subscriber.name, "in")),
-                Box::new(BoundedPipeConfig { capacity: 8 }),
-            )
-            .connect(
-                EdgeDefinition::new(endpoint(subscriber.name, "out"), endpoint(&results, "in")),
                 Box::new(BoundedPipeConfig { capacity: 8 }),
             );
         owners.insert(subscriber.name, owner);

@@ -71,9 +71,9 @@
 //! let core = DrasiLib::builder()
 //!     .with_query_factory(query_factory)
 //!     .with_index_provider("rocks", Arc::new(provider))
-//!     .with_query(query)
 //!     .build()
 //!     .await?;
+//! core.add_query(query).await?;
 //! # core.shutdown().await?;
 //! # Ok(())
 //! # }

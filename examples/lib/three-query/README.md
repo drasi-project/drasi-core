@@ -10,7 +10,6 @@ The example shows how to:
 - Load initial data with the built-in application bootstrap provider
 - Define multiple Cypher queries for continuous monitoring
 - Attach the log reaction plugin to print query results directly to the console
-- Expose a simple Results API to query current state
 
 The plugins are linked statically and registered with
 `DrasiLib::builder().with_component_factories(...)`.
@@ -169,22 +168,11 @@ Open `change.http` with the REST Client extension and click "Send Request" on an
 
 ### Viewing Results
 
-Query results can be retrieved via the Results API on port 8080:
-
-```bash
-# Get all stock prices
-curl http://localhost:8080/queries/all-prices/results
-
-# Get gainers
-curl http://localhost:8080/queries/gainers/results
-
-# Get high volume stocks
-curl http://localhost:8080/queries/high-volume/results
-```
-
-Changes are also printed to the console by the log reaction as they occur.
-
-See `results.http` for pre-built REST client requests.
+The log reaction prints each query's changes to the console as they occur.
+Query results leave DrasiLib only through a reaction: an application that
+needs the current results declares an application reaction with a snapshot
+input, which receives each input's current contents at every start and then
+its changes (see `lib/docs/application-components.md`).
 
 ## HTTP Endpoints
 
@@ -195,14 +183,6 @@ See `results.http` for pre-built REST client requests.
 | GET | /health | Health check |
 | POST | /sources/{sourceId}/events | Single event |
 | POST | /sources/{sourceId}/events/batch | Multiple events |
-
-### Results API (port 8080)
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | /queries/all-prices/results | Get all stock prices |
-| GET | /queries/gainers/results | Get stocks with gains |
-| GET | /queries/high-volume/results | Get high volume stocks |
 
 ## Event Format
 
@@ -243,7 +223,6 @@ See `results.http` for pre-built REST client requests.
 | `main.rs` | Example source code |
 | `bootstrap_data.jsonl` | Initial stock data |
 | `change.http` | REST client file for sending events |
-| `results.http` | REST client file for viewing query results |
 | `run.sh` | Shell script to run the example |
 
 ## Dependencies

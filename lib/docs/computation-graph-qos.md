@@ -744,20 +744,11 @@ separate short transaction, not a database transaction held open during business
 code. Replayed input is deduplicated by the processing transaction.
 
 An acceptance-only reaction queue cannot masquerade as a handled reaction.
-`CheckpointedReaction` wraps actual handling and persists its logical query progress
-after the side effect. Arbitrary external effects remain at-least-once unless the
-destination supplies idempotency or an appropriate transaction.
-The wrapper preserves input/control binding, readiness, inspection and batching.
-Batch handling advances checkpoints one input at a time; it does not delegate a
-whole batch past the checkpoint boundary. It rejects inner delivery-retirement
-proof that excludes the wrapper's progress store. Erasing disposal deletes the
-wrapper's progress records first (`DeliveryProgressStore::erase`, implemented by
-`IndexDeliveryProgress` and `MemoryDeliveryProgress`), so stale checkpoints
-cannot suppress replay; a store without scoped deletion refuses it. A failed
-checkpoint write after handling fails the delivery, which is retried, unless
-`checkpoint_failure_policy(ConsumerRecoveryPolicy::AutoSkipGap)` is selected:
-then the input is acknowledged, later checkpoints advance past it, and only a
-restart before the next successful write redelivers it.
+Arbitrary external effects remain at-least-once unless the destination supplies
+idempotency or an appropriate transaction: a query replays unconfirmed output
+under the same query sequence, so a reaction that records effects deduplicates
+by that sequence. A reaction that keeps a view declares a snapshot input and
+replaces its view at every start instead.
 
 For retained pipes, a generation revoked before commit rolls back staged data
 and permits rebinding after confirmed rollback. Cancellation, rollback failure

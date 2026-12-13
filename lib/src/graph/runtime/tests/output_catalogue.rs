@@ -1489,11 +1489,30 @@ async fn wait_for_records(handle: &OutputHandle, count: usize) -> OutputSnapshot
     .expect("query output must reach the expected rows")
 }
 
-async fn wait_for_count_rows(
-    core: &DrasiLib,
-    handle: &OutputHandle,
-    expected_counts: &[i64],
-) -> OutputSnapshot {
+/// The current rows of the query `name`, read from its output's snapshot.
+async fn query_rows(core: &DrasiLib, name: &str) -> Vec<serde_json::Value> {
+    let handle = core
+        .output_catalogue()
+        .unwrap()
+        .resolve(&endpoint_by_name(core, name, "out"))
+        .unwrap();
+    snapshot_rows(&handle.snapshot().await.unwrap())
+}
+
+/// The rows a query output's snapshot holds: each result's properties.
+fn snapshot_rows(snapshot: &OutputSnapshot) -> Vec<serde_json::Value> {
+    snapshot
+        .records()
+        .values()
+        .map(|record| {
+            let image = crate::graph::GraphChangeCodec::decode_element(record).unwrap();
+            let element = drasi_core::models::Element::try_from(&image).unwrap();
+            serde_json::Value::Object(serde_json::Map::from(element.properties()))
+        })
+        .collect()
+}
+
+async fn wait_for_count_rows(handle: &OutputHandle, expected_counts: &[i64]) -> OutputSnapshot {
     let expected = expected_counts
         .iter()
         .map(|count| serde_json::json!({ "count": count }))
@@ -1502,13 +1521,7 @@ async fn wait_for_count_rows(
         loop {
             match handle.snapshot().await {
                 Ok(snapshot) if snapshot.records().len() == expected.len() => {
-                    let mut rows = core
-                        .get_query_results_by_name(
-                            &drasi_core_types::ComponentName::try_new("derived")
-                                .expect("fixture component name"),
-                        )
-                        .await
-                        .unwrap();
+                    let mut rows = snapshot_rows(&snapshot);
                     rows.sort_by_key(|row| row["count"].as_i64());
                     if rows == expected {
                         return snapshot;
@@ -1623,16 +1636,8 @@ async fn query_outputs_use_the_common_providers_over_existing_query_state() {
             .collect::<Vec<_>>(),
         (first.cursor().sequence() + 1..=second.cursor().sequence()).collect::<Vec<_>>()
     );
-    // The legacy facade reads the same query state.
-    assert_eq!(
-        core.get_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("query").expect("fixture component name")
-        )
-        .await
-        .unwrap()
-        .len(),
-        2
-    );
+    // The query's current rows are the same query state.
+    assert_eq!(query_rows(&core, "query").await.len(), 2);
 
     let other_epoch = OutputCursor::try_new(
         GraphProducerIdentity::for_epoch(
@@ -1803,23 +1808,12 @@ async fn query_input_middleware_uses_the_upstream_component_for_snapshot_and_liv
         .unwrap();
     wait_for_records(&output, 1).await;
     assert_eq!(
-        core.get_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("normalized")
-                .expect("fixture component name")
-        )
-        .await
-        .unwrap(),
+        query_rows(&core, "normalized").await,
         [serde_json::json!({"name":"Alice","normalized":true})]
     );
     insert_person(&core, &component_id_by_name(&core, "source"), "two", "Bob").await;
     wait_for_records(&output, 2).await;
-    let mut rows = core
-        .get_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("normalized")
-                .expect("fixture component name"),
-        )
-        .await
-        .unwrap();
+    let mut rows = query_rows(&core, "normalized").await;
     rows.sort_by_key(|row| row["name"].as_str().unwrap().to_owned());
     assert_eq!(
         rows,
@@ -1894,11 +1888,7 @@ async fn configured_query_inputs_bootstrap_from_query_outputs_and_follow_live_ch
         .unwrap();
     assert_eq!(wait_for_records(&derived, 1).await.records().len(), 1);
     assert_eq!(
-        core.get_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("derived").expect("fixture component name")
-        )
-        .await
-        .unwrap(),
+        query_rows(&core, "derived").await,
         [serde_json::json!({"name":"Alice"})]
     );
 
@@ -1970,11 +1960,7 @@ async fn configured_query_inputs_bootstrap_from_query_outputs_and_follow_live_ch
         .unwrap();
     wait_for_records(&updated, 1).await;
     assert_eq!(
-        core.get_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("derived").expect("fixture component name")
-        )
-        .await
-        .unwrap(),
+        query_rows(&core, "derived").await,
         [serde_json::json!({"name":"Carol"})]
     );
     core.shutdown().await.unwrap();
@@ -2064,11 +2050,7 @@ async fn configured_query_inputs_can_be_declared_before_the_upstream_query() {
         .unwrap();
     wait_for_records(&derived, 1).await;
     assert_eq!(
-        core.get_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("derived").expect("fixture component name")
-        )
-        .await
-        .unwrap(),
+        query_rows(&core, "derived").await,
         [serde_json::json!({"name":"Alice"})]
     );
     core.shutdown().await.unwrap();
@@ -2202,17 +2184,16 @@ async fn persistent_query_inputs_replay_missed_changes_and_report_retention_gaps
     let handle = catalogue
         .resolve(&endpoint_by_name(&core, "derived", "out"))
         .unwrap();
-    let replayed = wait_for_count_rows(&core, &handle, &[2, 3]).await;
+    let replayed = wait_for_count_rows(&handle, &[2, 3]).await;
     original
         .cursor()
         .ensure_same_epoch(replayed.cursor())
         .unwrap();
     // Both replays leave two rows after the first insertion; wait for the update too.
-    let derived =
-        drasi_core_types::ComponentName::try_new("derived").expect("fixture component name");
+    let derived = "derived";
     let rows = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let mut rows = core.get_query_results_by_name(&derived).await.unwrap();
+            let mut rows = query_rows(&core, derived).await;
             rows.sort_by_key(|row| row["count"].as_i64());
             if rows == [serde_json::json!({"count":2}), serde_json::json!({"count":3})] {
                 break rows;
@@ -2257,17 +2238,12 @@ async fn persistent_query_inputs_replay_missed_changes_and_report_retention_gaps
     let handle = catalogue
         .resolve(&endpoint_by_name(&core, "derived", "out"))
         .unwrap();
-    let refreshed = wait_for_count_rows(&core, &handle, &[2, 8]).await;
+    let refreshed = wait_for_count_rows(&handle, &[2, 8]).await;
     assert!(matches!(
         replayed.cursor().ensure_same_epoch(refreshed.cursor()),
         Err(OutputReadError::EpochChanged { .. })
     ));
-    let mut rows = core
-        .get_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("derived").expect("fixture component name"),
-        )
-        .await
-        .unwrap();
+    let mut rows = query_rows(&core, "derived").await;
     rows.sort_by_key(|row| row["count"].as_i64());
     assert_eq!(
         rows,
@@ -2395,14 +2371,6 @@ async fn query_snapshot_follow_overflow_is_explicit_and_does_not_stall_queries()
         Err(OutputReadError::Gap { .. })
     ));
     assert!(matches!(follow.next().await, Err(OutputReadError::Retired)));
-    assert_eq!(
-        core.get_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("query").expect("fixture component name")
-        )
-        .await
-        .unwrap()
-        .len(),
-        2
-    );
+    assert_eq!(query_rows(&core, "query").await.len(), 2);
     core.shutdown().await.unwrap();
 }

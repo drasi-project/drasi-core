@@ -267,7 +267,12 @@ impl QueryRows {
                 let Some(owner) = core.upgrade() else {
                     return;
                 };
-                let values = owner.get_query_results_by_name(&name).await;
+                let values = drasi_lib::test_support::results::query_rows_by_name(
+                    &owner,
+                    name.as_str(),
+                    Duration::from_secs(1),
+                )
+                .await;
                 drop(owner);
                 match (current.upgrade(), values) {
                     (Some(rows), Ok(values)) => *rows.lock().expect("query rows") = values,

@@ -5,8 +5,7 @@
 //! for each component whose factory asks for its scheduled work to arrive on
 //! its input, by declaring a `scheduling` slot. A generated component is
 //! stored with the component and field it was generated for, and keeps its
-//! ID while that component keeps it. Results outlets (`results`, 3.3) are
-//! not generated yet: results reads from a definition are deferred.
+//! ID while that component keeps it.
 
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -123,11 +122,6 @@ impl Compiler<'_, '_> {
         source
             .dependencies
             .insert(Arc::from("scheduling"), vec![scheduling]);
-        if let Some(catalog) = self.catalog_resource() {
-            source
-                .dependencies
-                .insert(Arc::from("catalog"), vec![catalog]);
-        }
         let Ok(out) = g::PortId::try_new("out") else {
             return;
         };

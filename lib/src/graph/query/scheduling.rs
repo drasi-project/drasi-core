@@ -342,23 +342,12 @@ impl Default for QueryScheduledSourceFactory {
                     )]),
                     allow_additional: false,
                 },
-                dependencies: BTreeMap::from([
-                    (
-                        Arc::from("scheduling"),
-                        ResourceRequirement::exactly_one::<QuerySchedulingResource>(
-                            ResourceRole::FutureQueue,
-                        ),
+                dependencies: BTreeMap::from([(
+                    Arc::from("scheduling"),
+                    ResourceRequirement::exactly_one::<QuerySchedulingResource>(
+                        ResourceRole::FutureQueue,
                     ),
-                    (
-                        Arc::from("catalog"),
-                        ResourceRequirement {
-                            minimum: 0,
-                            ..ResourceRequirement::exactly_one::<QueryResultsCatalog>(
-                                ResourceRole::QueryCatalog,
-                            )
-                        },
-                    ),
-                ]),
+                )]),
             },
         }
     }
@@ -418,23 +407,8 @@ impl ComponentFactory for QueryScheduledSourceFactory {
                 ComponentCreationError::terminal(anyhow::anyhow!("missing scheduled stream"))
             })?;
         let stream = StreamId::try_new(stream).map_err(ComponentCreationError::terminal)?;
-        let mut source =
-            QueryScheduledSource::new(context.component_id.clone(), stream, scheduling)
-                .map_err(ComponentCreationError::terminal)?;
-        if context.specification.dependencies.contains_key("catalog") {
-            let catalog = context
-                .resources::<QueryResultsCatalog>("catalog")
-                .map_err(ComponentCreationError::terminal)?
-                .pop()
-                .ok_or_else(|| {
-                    ComponentCreationError::terminal(anyhow::anyhow!(
-                        "missing scheduled transport catalogue"
-                    ))
-                })?;
-            source.sequence = catalog
-                .transport_sequence(&source.stream)
-                .map_err(ComponentCreationError::terminal)?;
-        }
+        let source = QueryScheduledSource::new(context.component_id.clone(), stream, scheduling)
+            .map_err(ComponentCreationError::terminal)?;
         Ok(ConstructedComponent::source(Box::new(source)))
     }
 }

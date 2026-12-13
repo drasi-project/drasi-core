@@ -20,10 +20,10 @@ use super::super::{
     error::Location, Activation, Admission, BootstrapEntry, BootstrapMode, BootstrapProvider,
     ComponentEntry, Defaults, FailureScope, GapPolicy, GraphDefinition, IdentityProviderEntry,
     InputEntry, InputMerge, InputSettings, InstanceSettings, LagPolicy, LinkLimits, PipeEntry,
-    PipeKind, PluginConfig, PolicyEntry, ProviderSection, Publication, RecordNamespace,
-    ResultsEntry, Retention, RoleStorage, Sampling, SamplingName, SecretStoreEntry, Setting,
-    SnapshotDefaults, SnapshotsEntry, StateTransfer, StateTransferName, StepEntry, StorageDefault,
-    StoreEntry, SubscriptionStart, SubscriptionStartName, TelemetryEntry, TelemetryProfileName,
+    PipeKind, PluginConfig, PolicyEntry, ProviderSection, Publication, RecordNamespace, Retention,
+    RoleStorage, Sampling, SamplingName, SecretStoreEntry, Setting, SnapshotDefaults,
+    SnapshotsEntry, StateTransfer, StateTransferName, StepEntry, StorageDefault, StoreEntry,
+    SubscriptionStart, SubscriptionStartName, TelemetryEntry, TelemetryProfileName,
     APPLICATION_KIND, MEMORY_STORE, NO_IDENTITY,
 };
 use super::inputs::{InputFacts, DEFAULT_PIPE_CAPACITY};
@@ -165,16 +165,12 @@ impl Compiler<'_, '_> {
                 Some(default) => identity != default,
                 None => identity != NO_IDENTITY,
             });
-        let reads_replay = member
-            .facts
-            .iter()
-            .any(|input| self.members[input.producer].entry.kind == g::LIB_QUERY_REPLAY);
         // The store a component that names none uses: none at all for a
         // source with `admission`, whose state lives in its journal, and for
         // an application component with nothing to keep (3.5, 3.12).
         let default_store = (written.admission.is_none()
-            && (!member.application || written.delivery.is_some() || reads_replay))
-            .then(|| self.default_store(member.section));
+            && (!member.application || written.delivery.is_some()))
+        .then(|| self.default_store(member.section));
         let storage = written
             .storage
             .clone()
@@ -209,10 +205,6 @@ impl Compiler<'_, '_> {
                 .filter(|publication| *publication != Publication::Atomic),
             identity,
             admission: written.admission.as_ref().map(admission),
-            results: written
-                .results
-                .clone()
-                .filter(|results| *results != ResultsEntry::Enabled(false)),
             delivery: written.delivery.clone(),
             snapshots: written
                 .snapshots

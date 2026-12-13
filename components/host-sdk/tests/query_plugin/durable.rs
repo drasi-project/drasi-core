@@ -8,7 +8,6 @@ use std::path::Path;
 
 mod archives;
 mod bootstrap;
-mod consumer_replay;
 mod corrupt_recovery;
 mod destinations;
 mod input_middleware;

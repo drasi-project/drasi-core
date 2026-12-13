@@ -100,7 +100,7 @@ DrasiLib stores each resource's settings as a typed
 resolves the shared kinds and refuses any other kind by name with
 `drasi_lib::management::UnsupportedResourceEntry`: a `custom` kind it does not
 know, and the kinds DrasiLib resolves itself (`inspection`,
-`configurationJournal`, `queryRecovery`, `scheduling`).
+`configurationJournal`, `scheduling`).
 
 Three provider entries name their provider as a host instance or as a factory
 the graph constructs:
@@ -150,8 +150,7 @@ program keeps owning. `with_index_provider` and
 Entries built over a component's store take that store as their single
 `IndexBackend` dependency: `{"kind":"processing","publication":"atomic"}` is a
 stateful plugin's `PluginProcessingResource` (`processing` slot, `StateStore`
-role), and `{"kind":"deliveryProgress","component":<reaction>}` is the
-`DeliveryProgressResource` a `drasi.lib/query-replay` reads. `memoryIndexes`
+role). `memoryIndexes`
 takes `enableArchive` (keep element history for past-value functions). A `qos`
 entry's `channel` restates the QoS channel definition plus `maxEntryBytes`, the
 journal entry limit (default 64 MiB).
@@ -542,8 +541,7 @@ actual recovered state; the entry cannot supply checkpoints, readiness or
 durability claims. Resolution creates a separate owner per instance,
 not a global cache keyed by component names. Sources across the boundary
 must explicitly negotiate recovery-v1; plugin ABI compatibility is not
-recovery support. `{"kind":"queryCatalog"}` creates a catalog shared by queries
-and a result outlet through their `catalog` dependencies.
+recovery support.
 The `configuration` entry resolves environment references only; secrets come
 from `secretStore` resources, so stored entries never hold a secret value.
 Component configuration is still privileged; use an encrypted

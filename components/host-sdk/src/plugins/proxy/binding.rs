@@ -396,26 +396,6 @@ impl PluginComponentProxy {
         &self.metadata
     }
 
-    /// Bind an existing query-result catalogue before graph registration and activation.
-    /// An actual connected `QueryResultsOutlet` supplies live delivery and backpressure.
-    pub fn bind_query_catalog(
-        &mut self,
-        catalog: QueryResultsCatalog,
-        mode: drasi_lib::DispatchMode,
-        capacity: usize,
-    ) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            !self.activated && !self.pending,
-            "bind the query result catalogue before activation"
-        );
-        let api = self
-            .query_api
-            .as_ref()
-            .context("component does not expose a query read capability")?;
-        self.query_api = Some(api.with_graph_result_catalog(catalog, mode, capacity)?);
-        Ok(())
-    }
-
     pub(in crate::plugins) fn bind_query_construction(
         &mut self,
         construction: QueryConstruction,
@@ -435,24 +415,8 @@ impl PluginComponentProxy {
             .query_api
             .as_ref()
             .context("query has no query reader")?;
-        if let Some(counter) = &construction.transport_sequence {
-            self.processing
-                .as_ref()
-                .context("query transport requires indexed processing")?
-                .bind_transport(counter.clone())?;
-        }
         if let Some(config) = &construction.configuration {
-            self.query_api = Some(api.with_graph_configuration(
-                config.clone(),
-                construction.catalog.clone(),
-                construction.default_dispatch_capacity,
-            )?);
-        } else if let Some(catalog) = &construction.catalog {
-            self.query_api = Some(api.with_graph_result_catalog(
-                catalog.clone(),
-                drasi_lib::DispatchMode::Channel,
-                construction.default_dispatch_capacity,
-            )?);
+            self.query_api = Some(api.with_graph_configuration(config.clone())?);
         }
         self.query_construction = Some(Box::new(crate::plugins::factory::query::QueryBinding {
             construction,

@@ -34,10 +34,8 @@ impl Runtime {
     pub(in crate::graph::runtime) async fn query_batch(
         &self,
         config: &QueryConfig,
-        catalog: Option<QueryResultsCatalog>,
     ) -> anyhow::Result<ComponentBatch> {
-        self.query_batch_with_context(config, catalog, None, None)
-            .await
+        self.query_batch_with_context(config, None, None).await
     }
 
     /// Assembles one query's component batch.
@@ -49,7 +47,6 @@ impl Runtime {
     pub(crate) async fn query_batch_with_context(
         &self,
         config: &QueryConfig,
-        catalog: Option<QueryResultsCatalog>,
         declared: Option<&BTreeMap<ComponentId, super::super::managed::QueryInputDeclaration>>,
         mut ids: Option<&mut ComponentIds>,
     ) -> anyhow::Result<ComponentBatch> {
@@ -102,12 +99,8 @@ impl Runtime {
                 self.config.index_providers.clone(),
                 self.config.default_recovery_policy.unwrap_or_default(),
                 self.config.global_priority_queue_capacity.unwrap_or(10_000),
-                self.config.global_dispatch_buffer_capacity.unwrap_or(1_000),
             )?
             .query_factory(factory.clone());
-            if let Some(catalog) = catalog {
-                builder = builder.with_catalog(catalog);
-            }
             #[cfg(feature = "test-support")]
             if let Some(control) = &test_control {
                 builder = builder.with_test_control(control.clone());
@@ -270,10 +263,6 @@ impl Runtime {
                     failure,
                     waiting,
                     backend: backend.as_ref().map(|(_, provider)| provider.clone()),
-                    default_dispatch_capacity: self
-                        .config
-                        .global_dispatch_buffer_capacity
-                        .unwrap_or(1_000),
                     #[cfg(feature = "test-support")]
                     test_control,
                 }),

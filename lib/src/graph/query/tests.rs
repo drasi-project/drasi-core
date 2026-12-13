@@ -14,7 +14,6 @@
 
 //! Semantic fingerprint checks for the single query configuration record.
 use super::*;
-use crate::config::DispatchMode;
 use crate::config::{
     AssignedQueryConfig as QueryConfig, ComponentReference, QueryJoinConfig, QueryLanguage,
 };
@@ -66,8 +65,6 @@ fn base() -> QueryConfig {
         joins: None,
         enable_bootstrap: true,
         priority_queue_capacity: None,
-        dispatch_buffer_capacity: None,
-        dispatch_mode: None,
         storage_backend: None,
         recovery_policy: None,
         outbox_capacity: 1000,
@@ -231,22 +228,6 @@ fn priority_queue_capacity_change_same_hash() {
     let a = base();
     let mut b = base();
     b.priority_queue_capacity = Some(123456);
-    assert_eq!(compute_config_hash(&a), compute_config_hash(&b));
-}
-
-#[test]
-fn dispatch_buffer_capacity_change_same_hash() {
-    let a = base();
-    let mut b = base();
-    b.dispatch_buffer_capacity = Some(42);
-    assert_eq!(compute_config_hash(&a), compute_config_hash(&b));
-}
-
-#[test]
-fn dispatch_mode_change_same_hash() {
-    let a = base();
-    let mut b = base();
-    b.dispatch_mode = Some(DispatchMode::Broadcast);
     assert_eq!(compute_config_hash(&a), compute_config_hash(&b));
 }
 

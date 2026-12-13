@@ -109,7 +109,7 @@ impl EnvelopeSource for GatedFeed {
     }
 }
 
-fn rows(snapshot: &QueryResultSnapshot) -> BTreeMap<String, VariableValue> {
+fn rows(snapshot: &plugin_query::Results) -> BTreeMap<String, VariableValue> {
     snapshot
         .rows
         .values()
@@ -209,7 +209,6 @@ async fn persisted_model() {
         let progress = Arc::new(
             QuerySourceProgress::new(GRAPH, ComponentId::try_new(QUERY).unwrap()).unwrap(),
         );
-        let catalog = QueryResultsCatalog::new(GRAPH).unwrap();
         let source = ComponentId::try_new("00000000-0000-4000-8000-000000000003").unwrap();
         let source_out = Endpoint::new(source.clone(), PortId::try_new("out").unwrap());
         let (release, gate) = tokio::sync::oneshot::channel();
@@ -247,18 +246,16 @@ async fn persisted_model() {
             &definition(),
             plugin_query::Bindings::default()
                 .provider(provider.clone())
-                .progress(progress.clone())
-                .catalog(catalog.clone()),
+                .progress(progress.clone()),
         )
         .unwrap();
-        graph_run::observe(builder, move |_| {
+        graph_run::observe(builder, move |control| {
             Box::pin(async move {
                 let query = ComponentId::try_new(QUERY).unwrap();
                 // The read waits for the query's readiness after recovery;
                 // its bound is only a hang guard within the scenario's own.
                 let read = || async {
-                    catalog
-                        .snapshot(&query, Duration::from_secs(60))
+                    plugin_query::snapshot_within(&control, &query, Duration::from_secs(60))
                         .await
                         .unwrap()
                 };

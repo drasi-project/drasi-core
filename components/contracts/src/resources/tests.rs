@@ -45,12 +45,6 @@ fn entries_are_tagged_by_their_camel_case_kind() {
             json!({"kind": "configuration"}),
         ),
         (
-            ResourceEntry::DeliveryProgress {
-                component: component(),
-            },
-            json!({"kind": "deliveryProgress", "component": component().as_str()}),
-        ),
-        (
             ResourceEntry::DeliveryReaction(DeliveryReaction {
                 failure_scope: drasi_core_types::interface::FailureMode::PowerLoss,
                 max_streams: NonZeroUsize::MIN,
@@ -132,13 +126,7 @@ fn only_drasi_lib_objects_are_resolved_by_drasi_lib() {
         component: component()
     }
     .resolved_by_drasi_lib());
-    assert!(ResourceEntry::QueryRecovery {
-        component: component(),
-        port: crate::data::PortId::try_new("out").expect("port"),
-    }
-    .resolved_by_drasi_lib());
-    assert!(!ResourceEntry::QueryCatalog {}.resolved_by_drasi_lib());
-    assert_eq!(ResourceEntry::QueryCatalog {}.kind_name(), "queryCatalog");
+    assert!(!ResourceEntry::Middleware {}.resolved_by_drasi_lib());
 }
 
 #[test]

@@ -415,7 +415,11 @@ mod tests {
         let expected = vec![serde_json::json!({"sku":"bolts", "quantity":quantity})];
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                if core.get_query_results_by_name(&name).await? == expected {
+                if crate::QueryReader::new(core.component_by_name(&name)?.id().clone())
+                    .rows(core)
+                    .await?
+                    == expected
+                {
                     return Ok::<_, anyhow::Error>(());
                 }
                 tokio::task::yield_now().await;

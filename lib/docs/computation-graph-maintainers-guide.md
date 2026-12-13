@@ -184,10 +184,8 @@ flowchart TB
     R -->|owns| N[Transformers and services]
     Q -->|uses| EV[Shared drasi-core query evaluator]
     R --> TM[Scheduled-work source]
-    R --> OUT[Query-results outlet]
     S -->|graph changes| Q
     Q -->|graph changes| A
-    OUT -. read by subscribers .-> Q
 ```
 
 Solid arrows show ownership, not event delivery. A source can serve several
@@ -228,7 +226,7 @@ The type system keeps them apart: a UUID-shaped name is still a name.
 | Rule | Code |
 |---|---|
 | `DrasiLib` assigns UUIDs and checks that a constructor used the assigned ID. Supplying a preconstructed object or an explicit UUID requires `with_allow_external_component_ids(true)`, which is fixed when the instance is built. | [`builder.rs`](../src/builder.rs), [`computation/creation.rs`](../src/computation/creation.rs) (`ComponentIds`) |
-| Framework helpers, such as subscription readers, the scheduled-notification helper and the query-results outlet, get IDs derived from their owner's UUID and a fixed key (`ComponentId::derive_owned`), never from the owner's name. | [`pipeline.rs`](../src/computation/v1/pipeline.rs) |
+| Framework helpers, such as subscription readers and the scheduled-notification helper, get IDs derived from their owner's UUID and a fixed key (`ComponentId::derive_owned`), never from the owner's name. | [`pipeline.rs`](../src/computation/v1/pipeline.rs) |
 | In configuration, a string selects a component by name and `{"id": "<uuid>"}` selects it by ID (`ComponentReference`). Execution settings, fingerprints and plugin settings contain only resolved IDs. | [`config/input.rs`](../src/config/input.rs) |
 | A name reference waits as `DependencyWait::ComponentName` until a component with that name exists, then binds to that component's ID. A later rename, or reuse of the old name by another component, does not retarget it. | [`component_creation_identity.rs`](../tests/component_creation_identity.rs) |
 | `rename_component_by_id` and `rename_component_by_name` change graph-owned metadata and publish a new revision. No plugin callback or lifecycle operation runs, and running components keep their wiring and progress. | [`instance_ops.rs`](../src/computation/instance_ops.rs), [`graph/identity.rs`](../src/computation/v1/graph/identity.rs) |
@@ -492,9 +490,9 @@ Consider a source update that makes a product enter the low-stock result:
    emissions for the same input. Only after that work succeeds does it publish
    optional graph-owned handled-input progress and complete the upstream
    `Handled` acknowledgement.
-6. The query-results outlet and catalogue expose committed results to ordinary
-   subscriptions. The reaction adapter applies its declared handling and
-   recovery contract. Acceptance into a reaction's own queue is not proof that
+6. Reactions connected to the query receive its committed results; a reaction
+   with a snapshot input first receives the query's current contents. The
+   reaction adapter applies its declared handling contract. Acceptance into a reaction's own queue is not proof that
    an external effect completed.
 
 For a fully pipeline, replace steps 1, 2 and 6 with the source's and
@@ -1790,12 +1788,10 @@ does not require a second materialized view.
 
 | Need | Interface | What not to infer |
 |---|---|---|
-| One current query answer | `get_query_results_by_id` / `QueryResultsCatalog` snapshot | That all source input or downstream work is complete |
-| Future notifications only | A connected output or outlet subscription | That existing rows are loaded |
-| Current query answer and live changes | `subscribe_query_results_by_id` (or `_by_name`) | A durable consumer checkpoint or completed external effects |
+| Future notifications only | A reaction connected to the output | That existing rows are loaded |
+| Current query answer and live changes | A reaction with a snapshot input | Completed external effects |
 | Generic snapshot followed by available retained history | `OutputHandle::catch_up` | A gap-free subscription to future output |
 | Disposable generic current-plus-live view | `OutputHandle::snapshot_and_follow` | Crash-durable retention |
-| Durable query-result consumer | `QueryReplayTransformer` or `CheckpointedSink` with a durable `ConsumerProgressStore` (`IndexConsumerProgress` over a persistent index provider) | That destination business effects are atomic |
 | Per-operation handling recovery | `DeliveryRunner` with a completion-capable handler | Whole-batch or remote exactly-once execution |
 
 `config::QueryConfigurationSnapshot` describes a query's configuration and
@@ -1808,20 +1804,13 @@ capacities and lifetimes differ.
 ### Snapshot first is not automatically snapshot plus live
 
 **Case: a viewer connects while output changes.** Reading rows and only then
-subscribing loses updates between those two actions. The ordinary
-`subscribe_query_results_by_*` path subscribes first, captures a snapshot and
-filters the overlap. A snapshot through logical output 42 already covers queued
+subscribing loses updates between those two actions. A reaction's snapshot
+input establishes its live input first, reads the starting state and skips the
+overlap. A snapshot through logical output 42 already covers queued
 outputs 41 and 42; the viewer installs that snapshot and cursor and starts
 applying 43. Retained history can repair supported lag; missing history is an
 error, not permission to ignore it.
 
-Live query-result subscribers, including the application reaction, are
-observers, not delivery obligations. They backpressure the outlet while the
-query runs. When a stop is requested, the outlet releases them through its
-`ObserverDelivery`, so the stop's drain never waits for a subscriber that is not
-reading. A released subscriber without capacity receives its buffer, then
-`RecvError::Lagged`, and nothing more until it has read that gap; consumers
-recover from the outbox. A start, or a withdrawn stop, restores backpressure.
 Durable obligations, such as QoS journals and delivery runners, must not declare
 `ObserverDelivery`.
 
@@ -2766,8 +2755,7 @@ and everything it holds is erased. It returns an `AcceptanceReceipt`.
 | `request_id` | Idempotency key. A retry with the same ID and options returns the original receipt, even after the component is gone; a different operation under the same ID conflicts. `None` allocates a fresh ID. |
 | `expected_revision` | Reject the removal unless the accepted configuration is at this revision |
 
-A component that others depend on is rejected with "Depended on by: …"; a
-query's own results outlet does not count as a dependent
+A component that others depend on is rejected with "Depended on by: …"
 (`remove_requested` in
 [`runtime/configuration.rs`](../src/computation/runtime/configuration.rs)). The per-kind
 `remove_source_by_*`, `remove_reaction_by_*` and `remove_query_by_*`
@@ -3164,8 +3152,7 @@ reconstruction recipes distinct from opaque supplied objects.
 
 Instance-scoped `/api/v1/instances/{instanceId}/computation` inspection and the
 query APIs read the graph. Queries can be visible through
-read APIs; the application reaction and live subscriptions also require the
-query-results outlet and catalogue connection. An instance's `running` flag is not
+read APIs; their results reach an application only through its reactions. An instance's `running` flag is not
 every node's readiness, and separate instances do not produce one atomic
 inventory or progress snapshot. The
 [Server guide](https://github.com/drasi-project/drasi-server/blob/29ff787a28717bc760df9840d1f2264026a75263/README.md#native-computation-components)

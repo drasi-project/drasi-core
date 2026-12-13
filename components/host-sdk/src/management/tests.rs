@@ -455,34 +455,6 @@ async fn progress_recipes_create_distinct_owners_with_their_index_durability() -
     Ok(())
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn query_catalog_recipe_reconstructs_a_typed_catalog() -> Result<()> {
-    let resolver = HostManagementResources::new(
-        &crate::PluginRegistry::new(),
-        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
-    )?;
-    let specification = ResourceSpecification {
-        id: ResourceId::try_new("results")?,
-        role: ResourceRole::QueryCatalog,
-        ownership: ResourceOwnership::Graph,
-        binding: "results".into(),
-    };
-    let handle = resolver
-        .resolve(
-            "first",
-            "instance",
-            &specification,
-            &ResourceEntry::QueryCatalog {},
-        )
-        .await?;
-    handle.get::<QueryResultsCatalog>()?;
-    assert!(serde_json::from_value::<ResourceEntry>(
-        json!({"kind":"queryCatalog","graph":"other"})
-    )
-    .is_err());
-    Ok(())
-}
-
 fn host_resources() -> Result<HostManagementResources> {
     HostManagementResources::new(
         &crate::PluginRegistry::new(),
@@ -560,26 +532,6 @@ async fn processing_resolves_over_its_index_dependency_with_its_publication() ->
         .resolve("instance", "graph", &specification, &entry)
         .await
         .is_err());
-    Ok(())
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn delivery_progress_opens_over_its_index_dependency() -> Result<()> {
-    let resolver = host_resources()?;
-    let specification = declaration("progress", ResourceRole::IndexBackend)?;
-    let handle = resolver
-        .resolve_with_dependencies(
-            "instance",
-            "graph",
-            &specification,
-            &ResourceEntry::DeliveryProgress {
-                component: component_id(5),
-            },
-            &BTreeMap::from([(ResourceId::try_new("store")?, memory_store())]),
-        )
-        .await?;
-    handle.get::<DeliveryProgressResource>()?;
-    assert!(handle.has_cleanup());
     Ok(())
 }
 

@@ -2074,8 +2074,6 @@ mod tests {
                 ("joins", "Option < Vec < QueryJoinConfig > >"),
                 ("enable_bootstrap", "bool"),
                 ("priority_queue_capacity", "Option < usize >"),
-                ("dispatch_buffer_capacity", "Option < usize >"),
-                ("dispatch_mode", "Option < DispatchMode >"),
                 ("storage_backend", "Option < StorageBackendRef >"),
                 ("recovery_policy", "Option < RecoveryPolicy >"),
                 ("outbox_capacity", "usize"),

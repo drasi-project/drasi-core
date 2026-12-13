@@ -93,11 +93,7 @@ impl Runtime {
                 bindings: TopologyBindings::default(),
             });
         }
-        let catalog_id = dependency(original, "catalog")?;
         let middleware_id = dependency(original, "middleware")?;
-        let catalog = publication
-            .resource(&catalog_id)?
-            .get::<QueryResultsCatalog>()?;
         let middleware = publication
             .resource(&middleware_id)?
             .get::<QueryMiddlewareResource>()?;
@@ -108,15 +104,9 @@ impl Runtime {
             self.config.index_providers.clone(),
             self.config.default_recovery_policy.unwrap_or_default(),
             self.config.global_priority_queue_capacity.unwrap_or(10_000),
-            self.config.global_dispatch_buffer_capacity.unwrap_or(1_000),
         )?
-        .query_factory(factory)
-        .with_catalog(catalog.as_ref().clone());
+        .query_factory(factory);
         let timer = QueryScheduledSourceFactory::default()
-            .descriptor()
-            .implementation
-            .clone();
-        let outlet = QueryResultsOutletFactory::default()
             .descriptor()
             .implementation
             .clone();
@@ -307,10 +297,8 @@ impl Runtime {
         let ComponentConstruction::Factory(generated_spec) = &generated_query.construction else {
             anyhow::bail!("replacement query requires its factory");
         };
-        let mut remapped = BTreeMap::from([
-            (dependency(generated_spec, "catalog")?, catalog_id),
-            (dependency(generated_spec, "middleware")?, middleware_id),
-        ]);
+        let mut remapped =
+            BTreeMap::from([(dependency(generated_spec, "middleware")?, middleware_id)]);
         for key in ["bootstrap", "indexes"] {
             if let (Some(old), Some(new)) = (
                 original.dependencies.get(key).and_then(|ids| ids.first()),
@@ -324,17 +312,6 @@ impl Runtime {
                 }
             }
         }
-        let outlets: BTreeSet<_> = batch.definition.components.iter()
-            .filter(|node| matches!(&node.construction, ComponentConstruction::Factory(spec) if spec.implementation == outlet))
-            .map(|node| node.descriptor.id().clone()).collect();
-        batch
-            .definition
-            .components
-            .retain(|node| !outlets.contains(node.descriptor.id()));
-        batch
-            .definition
-            .relationships
-            .retain(|edge| !outlets.contains(&edge.definition.to.component));
         batch
             .definition
             .resources
@@ -353,13 +330,6 @@ impl Runtime {
             }
         }
         let mut members = query_members(&publication, &query_id);
-        members.retain(|member, _| {
-            publication
-                .desired
-                .specifications
-                .get(member)
-                .is_none_or(|spec| spec.implementation != outlet)
-        });
         let selected: BTreeSet<_> = members.keys().cloned().collect();
         let mut target = publication.desired.select(GraphSelection::All)?;
         let candidates = publication

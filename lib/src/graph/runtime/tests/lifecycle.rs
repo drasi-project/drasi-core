@@ -593,13 +593,12 @@ async fn quiesced_public_status_is_reconfiguring_not_running() {
 async fn quiesced_queries_keep_generation_fenced_snapshot_and_history_reads() {
     let core = builder()
         .with_graph_source("source")
-        .with_query(config(
+        .build_with_queries([config(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             Some(
                 drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
             ),
-        ))
-        .build()
+        )])
         .await
         .unwrap();
     core.start().await.unwrap();
@@ -621,14 +620,11 @@ async fn quiesced_queries_keep_generation_fenced_snapshot_and_history_reads() {
     )
     .await
     .unwrap();
-    let mut subscription = query
-        .subscribe(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000368")
-                .expect("fixture UUID"),
-        )
+    let (output, mut subscription) = core
+        .add_application_reaction("output", &["query"], true)
         .await
-        .unwrap()
-        .receiver;
+        .unwrap();
+    output.wait_started().await.unwrap();
     insert(&core, &component_id_by_name(&core, "source")).await;
     tokio::time::timeout(Duration::from_secs(5), subscription.recv())
         .await
@@ -757,20 +753,15 @@ async fn clean_restart_preserves_query_generation_and_snapshot() {
         let core = DrasiLib::builder()
             .with_query_factory(crate::graph::test_query_factory())
             .with_graph_source("source")
-            .with_query(
-                crate::Query::cypher(
-                    drasi_core_types::ComponentName::try_new("query")
-                        .expect("fixture component name"),
-                )
-                .query("MATCH (n:Person) RETURN n.name AS name")
-                .enable_bootstrap(false)
-                .with_input_by_name(
-                    drasi_core_types::ComponentName::try_new("source")
-                        .expect("fixture component name"),
-                )
-                .build(),
+            .build_with_queries([crate::Query::cypher(
+                drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             )
-            .build()
+            .query("MATCH (n:Person) RETURN n.name AS name")
+            .enable_bootstrap(false)
+            .with_input_by_name(
+                drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
+            )
+            .build()])
             .await
             .unwrap();
         let (_, mut output) = core
@@ -865,13 +856,14 @@ async fn query_component_ownership() {
     let core = builder()
         .with_id("query-ownership")
         .with_graph_source("source")
-        .with_query(query(
-            drasi_core_types::ComponentName::try_new("left").expect("fixture component name"),
-        ))
-        .with_query(query(
-            drasi_core_types::ComponentName::try_new("right").expect("fixture component name"),
-        ))
-        .build()
+        .build_with_queries([
+            query(
+                drasi_core_types::ComponentName::try_new("left").expect("fixture component name"),
+            ),
+            query(
+                drasi_core_types::ComponentName::try_new("right").expect("fixture component name"),
+            ),
+        ])
         .await
         .unwrap();
     let (left_reaction, mut left_output) = core
@@ -1128,22 +1120,12 @@ async fn many_queries_share_one_graph() {
                     .expect("fixture component name");
                 let handle = core.component_by_name(&name).unwrap();
                 handle.wait_started().await.unwrap();
-                let query = crate::test_fixtures::instance::query_instance(&core, &name)
+                let (output, receiver) = core
+                    .add_application_reaction(&format!("output-{index}"), &[name.as_str()], true)
                     .await
                     .unwrap();
-                receivers.push((
-                    handle.id().clone(),
-                    query
-                        .subscribe(
-                            drasi_core_types::ComponentId::try_new(
-                                "00000000-0000-0000-0000-000000000361",
-                            )
-                            .expect("fixture UUID"),
-                        )
-                        .await
-                        .unwrap()
-                        .receiver,
-                ));
+                output.wait_started().await.unwrap();
+                receivers.push((handle.id().clone(), receiver));
             }
             let startup = started.elapsed();
             let processing = std::time::Instant::now();
@@ -1158,7 +1140,8 @@ async fn many_queries_share_one_graph() {
             }
             for (id, mut receiver) in receivers {
                 for sequence in 1..=32 {
-                    let result = receiver.recv().await.unwrap();
+                    let input = receiver.recv().await.unwrap();
+                    let result = QueryChangeCodec::to_query_result(&input.envelope).unwrap();
                     assert_eq!(result.query_id, id);
                     assert_eq!(result.sequence, sequence);
                     assert!(matches!(&result.results[..],
@@ -1199,11 +1182,10 @@ async fn direct_and_factory_additions_preserve_one_root_and_existing_query_compo
     tokio::time::timeout(Duration::from_secs(10), async {
         let core = builder()
             .with_allow_external_component_ids(true)
-            .with_query(config(
+            .build_with_queries([config(
                 drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
                 None,
-            ))
-            .build()
+            )])
             .await
             .unwrap();
         let query = core
@@ -1488,14 +1470,13 @@ async fn stop_all_components_handles_already_stopped() {
 async fn load_configuration_creates_queries_from_config() {
     let core = builder()
         .with_graph_source("cfg-src")
-        .with_query(config(
+        .build_with_queries([config(
             drasi_core_types::ComponentName::try_new("cfg-query").expect("fixture component name"),
             Some(
                 drasi_core_types::ComponentName::try_new("cfg-src")
                     .expect("fixture component name"),
             ),
-        ))
-        .build()
+        )])
         .await
         .unwrap();
     let queries = core.list_queries().await.unwrap();

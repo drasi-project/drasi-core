@@ -13,19 +13,18 @@
 // limitations under the License.
 
 //! Query operations of [`DrasiLib`]: declaring, updating, removing, starting,
-//! stopping and inspecting queries and reading their results.
+//! stopping and inspecting queries.
 //! `ComponentName` selectors are exact current query names, including UUID-shaped names.
 //! Use the paired `_by_id` methods for explicit [`crate::config::ComponentId`]
 //! selection.
 
-use futures::{stream::Stream, StreamExt};
+use futures::stream::Stream;
 
 use crate::component_events::{ComponentEvent, ComponentStatus};
 use crate::config::{ComponentId, QueryConfig, QueryRuntime};
 use crate::error::Result;
 use crate::lib_core::component_ops::map_component_error;
 use crate::lib_core::DrasiLib;
-use crate::query_results::QueryResultSubscription;
 use crate::ComponentName;
 
 impl DrasiLib {
@@ -404,113 +403,6 @@ impl DrasiLib {
     /// this UUID.
     pub async fn get_query_status_by_id(&self, id: &ComponentId) -> Result<ComponentStatus> {
         self.inspection.get_query_status_by_id(id).await
-    }
-
-    /// Returns the current result rows of the running query with this name.
-    ///
-    /// The rows are read from the query's snapshot as JSON values. See
-    /// [`get_query_results_by_id`](Self::get_query_results_by_id).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
-    /// if no query has this name, and otherwise the errors of
-    /// [`get_query_results_by_id`](Self::get_query_results_by_id).
-    ///
-    /// # Example
-    /// ```no_run
-    /// # use drasi_lib::DrasiLib;
-    /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let results = core.get_query_results_by_name(&drasi_lib::ComponentName::try_new("my-query")?).await?;
-    /// println!("Current results: {} items", results.len());
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn get_query_results_by_name(
-        &self,
-        name: &ComponentName,
-    ) -> Result<Vec<serde_json::Value>> {
-        let id = self.resolve_component_name(name, "query")?;
-        self.get_query_results_by_id(&id).await
-    }
-
-    /// Returns the current result rows of the running query with this UUID.
-    ///
-    /// # Errors
-    ///
-    /// * [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if the
-    ///   instance is not initialized or the query is not `Running`.
-    /// * An error if no query has this UUID or its snapshot cannot be read
-    ///   (for example a bootstrap that does not finish within the query's
-    ///   bootstrap timeout).
-    pub async fn get_query_results_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> Result<Vec<serde_json::Value>> {
-        self.inspection.get_query_results_by_id(id).await
-    }
-
-    /// Subscribes to the results of the query with this name: a consistent
-    /// snapshot followed by its changes.
-    ///
-    /// No reaction or worker is involved.
-    ///
-    /// Registers the live reader before capturing the snapshot, then delivers
-    /// only changes after that snapshot's sequence. Apply `snapshot` first and
-    /// then consume `stream`; reconnecting creates a fresh snapshot/stream pair.
-    /// The query's configured delivery mode and capacity apply. Broadcast gaps
-    /// replay from retained output, or return an error if history is gone.
-    ///
-    /// This is a connection-local reader, not a durable consumer checkpoint.
-    /// Replacement, output reset and owner shutdown invalidate it. Dropping the
-    /// stream unregisters it synchronously, even if it was never polled.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DrasiError::ComponentNotFound`](crate::DrasiError::ComponentNotFound)
-    /// if no query has this name, and otherwise the errors of
-    /// [`subscribe_query_results_by_id`](Self::subscribe_query_results_by_id).
-    pub async fn subscribe_query_results_by_name(
-        &self,
-        name: &ComponentName,
-    ) -> Result<QueryResultSubscription> {
-        let id = self.resolve_component_name(name, "query")?;
-        self.subscribe_query_results_by_id(&id).await
-    }
-
-    /// Subscribes to the results of the query with this UUID.
-    ///
-    /// See [`subscribe_query_results_by_name`](Self::subscribe_query_results_by_name).
-    /// Errors while receiving arrive on the stream as
-    /// [`OperationFailed`](crate::DrasiError::OperationFailed) errors.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`DrasiError::InvalidState`](crate::DrasiError::InvalidState) if
-    /// the instance is not initialized, or an
-    /// [`OperationFailed`](crate::DrasiError::OperationFailed) error with the
-    /// cause if no query has this UUID or it has no connected result outlet.
-    pub async fn subscribe_query_results_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> Result<QueryResultSubscription> {
-        self.state_guard.require_initialized()?;
-        let result = async {
-            self.graph_runtime
-                .query(id)
-                .await?
-                .subscribe_results()
-                .await
-        }
-        .await;
-        let (snapshot, stream) = map_component_error(result, "query", id, "subscribe")?;
-        let id = id.clone();
-        Ok(QueryResultSubscription {
-            snapshot,
-            stream: stream
-                .map(move |result| map_component_error(result, "query", &id, "receive"))
-                .boxed(),
-        })
     }
 
     /// Returns the accepted configuration of the query with this name.

@@ -1,11 +1,11 @@
 # Seed for drasi-core/lib/docs/developer-guide/stockroom/src/main.rs (instance stockroom, mode default)
 # Runtime-only (not in the seed): the reader edits inventory.json; the program waits up to 5 s for each component
-#   to start and up to 10 s for the query's result catalogue to serve its rows, reports retrying, recovered and
+#   to start and up to 10 s for the query's output to serve its rows, reports retrying, recovered and
 #   failed components from the graph inspector's history, and stops on Ctrl-C.
 # Note: `inventory` and `alerts` are the program's own source and sink objects (kind application);
 #   fixture UUIDs (inventory cid(758), low-stock cid(757), alerts cid(759)) are not pinned.
-# Note: the query is declared from the query plugin's factory with an in-memory index provider and a
-#   result catalogue; the program passes DrasiLib's query-construction keys outbox_capacity (128) and
+# Note: the query is declared from the query plugin's factory with an in-memory index provider;
+#   the program passes DrasiLib's query-construction keys outbox_capacity (128) and
 #   execution (defaults), here the plugin's outboxCapacity. It reads data edges only, so it starts empty:
 #   bootstrap: none; the file's initial rows arrive as live inserts. Every connection is a bounded pipe of 8.
 # Note: excluded host setting: component logging (a ComponentLogRuntime filtered by RUST_LOG, default warn).

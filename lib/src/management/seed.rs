@@ -47,6 +47,8 @@ pub(crate) struct Seed<'a> {
     pub(crate) parameters: &'a BTreeMap<String, serde_json::Value>,
     pub(crate) temporary_directory: Option<&'a Path>,
     pub(crate) applications: &'a BTreeSet<String>,
+    /// The application reactions whose input is a snapshot input.
+    pub(crate) snapshot_inputs: &'a BTreeSet<String>,
     /// The names under which the program supplies application stores.
     pub(crate) stores: &'a BTreeSet<String>,
     /// Whether this process accepts component IDs DrasiLib did not allocate.
@@ -98,6 +100,7 @@ async fn seeded(
                     .with_provider_registry(seed.providers)
                     .with_parameters(seed.parameters)
                     .with_application_components(seed.applications)
+                    .with_application_snapshot_inputs(seed.snapshot_inputs)
                     .with_isolation(seed.isolation)
                     .with_host_owners(seed.host_owners);
                 if let Some(directory) = seed.temporary_directory {

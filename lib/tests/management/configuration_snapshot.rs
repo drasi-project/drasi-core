@@ -15,6 +15,7 @@
 use crate::support::graph_fixtures as graph_support;
 use crate::support::query as query_support;
 use drasi_lib::test_support::lifecycle_contexts;
+use drasi_lib::test_support::BuildWithQueries as _;
 
 use async_trait::async_trait;
 use drasi_lib::{graph::*, DrasiLib, Query};
@@ -114,15 +115,12 @@ async fn instance_snapshot_covers_configured_and_graph_components_without_pausin
     let core = DrasiLib::builder()
         .with_query_factory(query_support::query_factory())
         .with_id("configuration-owner")
-        .with_query(
-            Query::cypher(
-                drasi_core_types::ComponentName::try_new("plain").expect("fixture component name"),
-            )
-            .query("RETURN 1")
-            .auto_start(false)
-            .build(),
+        .build_with_queries([Query::cypher(
+            drasi_core_types::ComponentName::try_new("plain").expect("fixture component name"),
         )
-        .build()
+        .query("RETURN 1")
+        .auto_start(false)
+        .build()])
         .await
         .expect("instance");
     let factory = Arc::new(Factory::new(false));

@@ -1,12 +1,13 @@
 # Seed for drasi-core/examples/runtime/graph_instance.rs (instance parallel-example)
 # Runtime-only (not in the seed): pushes Order nodes through the source's handle ("one" {name: First
-#   order}, then "two" {name: Primary pipeline still running}); reads both queries' result streams
-#   (subscribe_query_results_by_name); stops `observer`, then restarts it and receives its buffered
-#   update; reads the graph revision.
+#   order}, then "two" {name: Primary pipeline still running}); reads both queries' results through
+#   an application reaction each (primary-results, observer-results); stops `observer`, then restarts
+#   it and receives its buffered update; reads the graph revision.
 # Note: `orders` is an ApplicationSource channel (capacity 16, stream orders/out) the program feeds
 #   through its handle; the program adds it, then a query pipeline (DrasiLib::pipeline) with both
 #   queries reading it as a graph source, before starting the instance.
-# Note: there is no reaction; the program subscribes to both queries' results.
+# Note: the two application reactions are the program's channel objects, added as a batch beside the
+#   pipeline.
 # Note: fixture UUIDs (orders cid(227), primary cid(1), observer cid(2)) are not pinned; nothing
 #   outside the graph uses them.
 

@@ -55,11 +55,9 @@ pub(crate) enum AuthoringOperation {
         configuration: crate::config::AssignedQueryConfig,
     },
     /// Query declarations, each assembled into a process-local component
-    /// batch. A temporary adapter for `DrasiLibBuilder::with_query` and
-    /// `DrasiLib::add_query` until graph definitions replace them.
+    /// batch, for `DrasiLib::add_query`.
     Queries(Vec<crate::config::QueryConfig>),
     Initial {
-        queries: Vec<crate::config::QueryConfig>,
         graph_batches: Vec<Arc<crate::graph::instance::PendingComponents>>,
         graph_factories: Vec<crate::graph::instance::components::ComponentBatchDeclaration>,
     },
@@ -260,14 +258,12 @@ pub(crate) type ApplicationStores =
     Arc<BTreeMap<String, Arc<dyn drasi_core::graph::IndexProvider>>>;
 
 /// The objects of the running instance that DrasiLib builds its own entries
-/// from: `inspection` from the inspector, `queryRecovery` from the
-/// published output readers, `configurationJournal` from the configuration
-/// store and the committed revisions. None holds a component or the
+/// from: `inspection` from the inspector, `configurationJournal` from the
+/// configuration store and the committed revisions. None holds a component or the
 /// graph's controller.
 #[derive(Clone)]
 pub(super) struct GraphObjects {
     pub(super) inspector: crate::graph::GraphInspector,
-    pub(super) outputs: crate::graph::OutputCatalogue,
     pub(super) journal: super::ConfigurationJournal,
 }
 
@@ -316,20 +312,6 @@ impl ManagedResource {
                     ResourceHandle::new(ResourceRole::Inspection, Arc::new(graph.journal.clone()))
                 })
             }
-            ResourceEntry::QueryRecovery { component, port } => expect(ResourceRole::LiveResults)
-                .map(|graph| {
-                    ResourceHandle::new(
-                        ResourceRole::LiveResults,
-                        Arc::new(crate::graph::QueryResultsResource(
-                            graph
-                                .outputs
-                                .query_recovery(crate::graph::OutputEndpoint::new(
-                                    component.clone(),
-                                    port.clone(),
-                                )),
-                        )),
-                    )
-                }),
             ResourceEntry::Indexes {
                 provider: drasi_contracts::resources::ProviderReference::Instance(name),
                 implementation: None,

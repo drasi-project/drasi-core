@@ -1,5 +1,6 @@
-# `results`, which this version does not have.
-# expect: transformers.totals.results :: results
+# `results`, which is not a field: results leave a graph only through a
+# reaction.
+# expect: transformers.totals.results :: unknown key
 version: 1
 sources:
   orders: {kind: application}

@@ -4,7 +4,7 @@
 //! Tier 3: documents that seed an instance and run. Each starts every
 //! component; where the document's sources can produce data in a test, the
 //! data flows to its end. The Host SDK's resolver resolves the resource
-//! entries (DrasiLib its own `inspection` and `queryRecovery`), the test is
+//! entries (DrasiLib its own `inspection`), the test is
 //! the program that supplies the application components and stores, and
 //! every document runs in its own directory below Cargo's temporary
 //! directory.
@@ -354,7 +354,12 @@ async fn results(
 ) -> anyhow::Result<Vec<serde_json::Value>> {
     let name = ComponentName::try_new(name)?;
     loop {
-        let rows = core.get_query_results_by_name(&name).await?;
+        let rows = drasi_lib::test_support::results::query_rows_by_name(
+            core,
+            name.as_str(),
+            std::time::Duration::from_secs(10),
+        )
+        .await?;
         if rows.len() >= count {
             return Ok(rows);
         }
@@ -465,7 +470,6 @@ async fn a_seeded_instance_exports_the_normal_form_of_its_definition() -> anyhow
         for document in [
             "drasi-core/examples/lib/builder.yaml",
             "built-ins/transaction-transformer.yaml",
-            "built-ins/query-replay.yaml",
         ] {
             let run = Run::new(document);
             let core = run.build().await?;
@@ -712,31 +716,6 @@ async fn a_transaction_runs_its_steps_in_one_commit() -> anyhow::Result<()> {
         assert_eq!(
             received.envelope.system().stream().as_str(),
             format!("{}/out", id(&core, "normalize")?)
-        );
-        core.shutdown().await?;
-        Ok(())
-    })
-    .await
-}
-
-/// The replay's two resources are built: the producer's results, which
-/// DrasiLib reads from the producer the graph publishes, and the progress
-/// the reaction records in its own store. A result passes through the
-/// replay to the reaction.
-#[tokio::test]
-async fn a_replay_and_its_reaction_share_the_reactions_progress() -> anyhow::Result<()> {
-    within("the query replay", async {
-        let run = Run::new("built-ins/query-replay.yaml");
-        let core = run.build().await?;
-        started(&core, &run.definition).await?;
-        run.program
-            .storage("saved-view")
-            .context("the reaction received its progress")?
-            .get::<DeliveryProgressResource>()?;
-        let received = carries(&run.program, &["orders"], "saved-view").await?;
-        assert_eq!(
-            received.envelope.system().stream().as_str(),
-            format!("{}/out", id(&core, "alerts-replay")?)
         );
         core.shutdown().await?;
         Ok(())

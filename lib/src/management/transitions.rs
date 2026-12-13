@@ -284,9 +284,6 @@ impl RecoveryTransitionRequired {
                                 std::sync::Arc::ptr_eq(actual, &progress.0))) || store_backed(id),
                             "checkpoint resource requires its actual processing owner");
                     }
-                    ResourceRole::QueryCatalog => {
-                        resource.get::<crate::graph::QueryResultsCatalog>()?;
-                    }
                     ResourceRole::SecretStore => {
                         resource.get::<crate::graph::ConfigurationResolverResource>()?;
                     }

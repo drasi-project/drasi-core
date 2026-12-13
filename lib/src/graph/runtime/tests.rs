@@ -188,13 +188,12 @@ struct SourceControl {
 async fn graph_registry_is_authoritative_for_owned_components() {
     let core = builder()
         .with_graph_source("source")
-        .with_query(config(
+        .build_with_queries([config(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             Some(
                 drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
             ),
-        ))
-        .build()
+        )])
         .await
         .unwrap();
     let (reaction, _output) = core
@@ -317,13 +316,12 @@ async fn public_operations_share_the_single_graph_runtime() {
     use futures::StreamExt;
     let core = builder()
         .with_graph_source("source")
-        .with_query(config(
+        .build_with_queries([config(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             Some(
                 drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
             ),
-        ))
-        .build()
+        )])
         .await
         .unwrap();
     let (_reaction, _output) = core
@@ -463,11 +461,6 @@ async fn public_operations_share_the_single_graph_runtime() {
     )
     .await
     .unwrap();
-    core.get_query_results_by_name(
-        &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-    )
-    .await
-    .unwrap();
     core.start().await.unwrap();
     core.stop().await.unwrap();
     let unchanged = core
@@ -502,11 +495,10 @@ async fn public_operations_share_the_single_graph_runtime() {
 #[tokio::test]
 async fn a_cloned_instance_shares_its_graph_backed_query() {
     let core = builder()
-        .with_query(config(
+        .build_with_queries([config(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             None,
-        ))
-        .build()
+        )])
         .await
         .unwrap();
     core.component_by_name(
@@ -667,8 +659,7 @@ async fn graph_activation_policy_controls_default_startup_and_configuration_read
     query.auto_start = true;
     let core = builder()
         .with_component_fixture(source)
-        .with_query(query)
-        .build()
+        .build_with_queries([query])
         .await
         .unwrap();
     for id in ["source", "query"] {
@@ -1334,7 +1325,7 @@ async fn invalid_query_addition_retains_the_original_declared_configuration() {
 }
 
 #[tokio::test]
-async fn builder_query_validation_failures_remain_on_declared_nodes() {
+async fn query_validation_failures_remain_on_declared_nodes() {
     use crate::indexes::StorageBackendRef;
 
     let mut syntax = config(
@@ -1355,27 +1346,20 @@ async fn builder_query_validation_failures_remain_on_declared_nodes() {
         None,
     );
     unknown_backend.storage_backend = Some(StorageBackendRef::Named("missing-backend".into()));
-    let mut capacity = config(
-        drasi_core_types::ComponentName::try_new("capacity").expect("fixture component name"),
-        None,
-    );
-    capacity.dispatch_buffer_capacity = Some(0);
-    let invalid = [
-        (syntax, ""),
-        (unknown_backend, "missing-backend"),
-        (capacity, "bounded pipe capacity"),
-    ];
-    let mut configured = builder()
-        .with_query(config(
-            drasi_core_types::ComponentName::try_new("valid").expect("fixture component name"),
-            None,
-        ))
-        .with_query(dependency);
-    for (query, _) in &invalid {
-        configured = configured.with_query(query.clone());
-    }
-    let core = configured
-        .build()
+    let invalid = [(syntax, ""), (unknown_backend, "missing-backend")];
+    let core = builder()
+        .build_with_queries(
+            [
+                config(
+                    drasi_core_types::ComponentName::try_new("valid")
+                        .expect("fixture component name"),
+                    None,
+                ),
+                dependency,
+            ]
+            .into_iter()
+            .chain(invalid.iter().map(|(query, _)| query.clone())),
+        )
         .await
         .expect("query-specific validation must happen after graph addition");
     let dependency = core
@@ -1394,16 +1378,7 @@ async fn builder_query_validation_failures_remain_on_declared_nodes() {
         assert_eq!(
             serde_json::to_value(core.get_query_config_by_name(&query.name).await.unwrap())
                 .unwrap(),
-            serde_json::to_value(
-                core.config
-                    .queries
-                    .iter()
-                    .find(|configured| configured.name == query.name)
-                    .unwrap()
-                    .clone()
-                    .with_assigned_id(handle.id().clone())
-            )
-            .unwrap(),
+            serde_json::to_value(&query).unwrap(),
         );
         tokio::time::timeout(Duration::from_secs(3), core.remove_query_by_id(&query.id))
             .await
@@ -1443,7 +1418,7 @@ async fn query_constructor_validation_happens_after_declaration() {
         drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
         None,
     );
-    invalid.dispatch_buffer_capacity = Some(0);
+    invalid.query = "this is not a query".into();
     let handle = core.add_query_with_handle(invalid).await.unwrap();
     assert_creation_failed(&core, &handle, "").await;
     assert_eq!(
@@ -1979,11 +1954,10 @@ async fn index_aliases_share_one_node_and_query_dependencies_follow_reconfigurat
         .with_default_index_provider("primary", primary.clone())
         .with_index_provider("alias", primary.clone())
         .with_index_provider("secondary", secondary)
-        .with_query(config(
+        .build_with_queries([config(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             None,
-        ))
-        .build()
+        )])
         .await
         .unwrap();
     let query = core
@@ -2118,20 +2092,23 @@ async fn inventory_includes_all_scopes_without_aliasing_names_or_retaining_remov
             "primary",
             Arc::new(drasi_core::graph::InMemoryIndexProvider),
         )
-        .with_query(config(
-            drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-            Some(
-                drasi_core_types::ComponentName::try_new("input").expect("fixture component name"),
+        .build_with_queries([
+            config(
+                drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
+                Some(
+                    drasi_core_types::ComponentName::try_new("input")
+                        .expect("fixture component name"),
+                ),
             ),
-        ))
-        .with_query(config(
-            drasi_core_types::ComponentName::try_new("unresolved").expect("fixture component name"),
-            Some(
-                drasi_core_types::ComponentName::try_new("missing")
+            config(
+                drasi_core_types::ComponentName::try_new("unresolved")
                     .expect("fixture component name"),
+                Some(
+                    drasi_core_types::ComponentName::try_new("missing")
+                        .expect("fixture component name"),
+                ),
             ),
-        ))
-        .build()
+        ])
         .await
         .unwrap();
     let handle = core
@@ -2851,13 +2828,12 @@ async fn source_retirement_rejects_bound_queries_without_retargeting_by_name() {
     );
     let core = builder()
         .with_graph_source("source")
-        .with_query(config(
+        .build_with_queries([config(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             Some(
                 drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
             ),
-        ))
-        .build()
+        )])
         .await
         .unwrap();
     let (_, mut output) = core
@@ -2918,15 +2894,20 @@ async fn recreated_consumers_release_the_retired_source_and_query_dependencies()
         .with_allow_external_component_ids(true)
         .with_graph_source("a")
         .with_graph_source("b")
-        .with_query(config(
-            drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            Some(drasi_core_types::ComponentName::try_new("a").expect("fixture component name")),
-        ))
-        .with_query(config(
-            drasi_core_types::ComponentName::try_new("q2").expect("fixture component name"),
-            Some(drasi_core_types::ComponentName::try_new("b").expect("fixture component name")),
-        ))
-        .build()
+        .build_with_queries([
+            config(
+                drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
+                Some(
+                    drasi_core_types::ComponentName::try_new("a").expect("fixture component name"),
+                ),
+            ),
+            config(
+                drasi_core_types::ComponentName::try_new("q2").expect("fixture component name"),
+                Some(
+                    drasi_core_types::ComponentName::try_new("b").expect("fixture component name"),
+                ),
+            ),
+        ])
         .await
         .unwrap();
     core.add_application_reaction("reaction", &["q1"], false)
@@ -3100,11 +3081,10 @@ async fn cancelled_replacement_caller_still_selects_the_committed_instance() {
 #[tokio::test]
 async fn retired_query_handles_cannot_operate_on_the_replacement_and_unbound_queries_stay_live() {
     let core = builder()
-        .with_query(config(
+        .build_with_queries([config(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             None,
-        ))
-        .build()
+        )])
         .await
         .unwrap();
     let old = crate::test_fixtures::instance::query_instance(
@@ -3140,16 +3120,16 @@ async fn retired_query_handles_cannot_operate_on_the_replacement_and_unbound_que
     )
     .await;
     assert!(old.stop().await.is_err());
-    let rows = tokio::time::timeout(
-        Duration::from_secs(2),
-        core.get_query_results_by_name(
-            &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
-        ),
-    )
-    .await
-    .unwrap()
-    .unwrap();
-    assert!(rows.is_empty());
+    // The replacement serves its (empty) current results as a starting state.
+    let view = crate::test_support::results::add(&core, "view", &["query"])
+        .await
+        .unwrap();
+    let query_id = component_id_by_name(&core, "query");
+    assert!(view.events().iter().any(|event| matches!(
+        event,
+        crate::test_support::results::ViewEvent::Replaced { input, results }
+            if input.starts_with(query_id.as_str()) && results.is_empty()
+    )));
     assert_eq!(
         core.get_query_status_by_name(
             &drasi_core_types::ComponentName::try_new("query").expect("fixture component name")
@@ -3224,9 +3204,8 @@ async fn early_query_activation_failure_is_visible_and_bulk_stop_allows_another_
     query_config.auto_start = true;
     let core = builder()
         .with_graph_source("source")
-        .with_query(query_config)
         .with_default_index_provider("persistent", Arc::new(DeferredPersistentProvider))
-        .build()
+        .build_with_queries([query_config])
         .await
         .unwrap();
     let error = core
@@ -3281,13 +3260,12 @@ async fn early_query_activation_failure_is_visible_and_bulk_stop_allows_another_
 async fn quiescing_a_query_pauses_its_independently_driven_graph() {
     let core = builder()
         .with_graph_source("source")
-        .with_query(config(
+        .build_with_queries([config(
             drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
             Some(
                 drasi_core_types::ComponentName::try_new("source").expect("fixture component name"),
             ),
-        ))
-        .build()
+        )])
         .await
         .unwrap();
     let (reaction, mut output) = core

@@ -307,9 +307,6 @@ pub use output::state_transfer::{
 pub use pipe::ranked::{RankedInputPipeConfig, RankedInputQueue};
 pub use pipe::shared_storage::SharedStorageGroup;
 pub use query::api::QueryApi;
-pub(crate) use query::catalog::LIB_QUERY_RESULTS_OUTLET;
-pub(crate) use query::catalog::{CatalogSubscription, QuerySubscriptionHead};
-pub use query::catalog::{QueryResultsCatalog, QueryResultsOutlet, QueryResultsOutletFactory};
 pub(crate) use query::configuration::QueryDeclaration;
 pub use query::configuration::{QueryExecutionSettings, QueryMiddlewareResource};
 pub use query::construction::{
@@ -480,9 +477,3 @@ pub use query::{
     GraphQueryLanguage, QueryHistoryError, QueryIndexProviderResource, QueryRecoveryView,
     QueryResultSnapshot, QueryResults,
 };
-pub use recovery::consumer::{
-    CheckpointedReaction, ConsumerCheckpoint, ConsumerRecoveryAction, ConsumerRecoveryDecision,
-    ConsumerRecoveryError, ConsumerRecoveryPolicy, DeliveryProgressResource, DeliveryProgressStore,
-    IndexDeliveryProgress, MemoryDeliveryProgress, QueryReplayFactory, QueryReplayTransformer,
-};
-pub(crate) use recovery::consumer::{QueryResultsResource, LIB_QUERY_REPLAY};

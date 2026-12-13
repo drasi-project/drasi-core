@@ -22,9 +22,7 @@ pub(crate) fn provider_resource(section: ProviderSection, name: &str) -> Option<
     ResourceId::try_new(format!("{prefix}/{name}")).ok()
 }
 use drasi_contracts::configuration_change::SnapshotsBinding;
-use drasi_contracts::definition::{
-    Admission, Delivery, ProviderSection, Publication, ResultsEntry,
-};
+use drasi_contracts::definition::{Admission, Delivery, ProviderSection, Publication};
 
 /// The configuration-only facts of a desired state, keyed by the component
 /// or resource they describe.
@@ -210,9 +208,6 @@ pub struct ComponentBindings {
     /// The `publication` mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publication: Option<Publication>,
-    /// The `results` settings.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub results: Option<ResultsEntry>,
 }
 
 impl ComponentBindings {

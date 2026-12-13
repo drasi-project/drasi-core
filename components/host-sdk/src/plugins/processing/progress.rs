@@ -74,7 +74,6 @@ pub(super) struct Progress {
     non_atomic: bool,
     deferred: Mutex<Option<Box<DeferredProgress>>>,
     bootstrap_ports: Mutex<Option<BootstrapPorts>>,
-    transport: std::sync::OnceLock<Arc<std::sync::atomic::AtomicU64>>,
 }
 
 #[derive(Clone)]
@@ -247,7 +246,6 @@ impl Progress {
             component,
             port,
             serial: tokio::sync::Mutex::new(()),
-            transport: std::sync::OnceLock::new(),
             non_atomic,
             deferred: Mutex::new(None),
             bootstrap_ports: Mutex::default(),
@@ -342,24 +340,10 @@ impl Progress {
         }
     }
 
-    pub(super) fn bind_transport(&self, counter: Arc<std::sync::atomic::AtomicU64>) -> Result<()> {
-        self.transport
-            .set(counter)
-            .map_err(|_| anyhow::anyhow!("query stream counter is already bound"))
-    }
-
     fn next_emission(&self, stored: u64) -> Result<u64> {
-        match self.transport.get() {
-            Some(counter) => counter
-                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
-                    current.max(stored).checked_add(1)
-                })
-                .map(|previous| previous.max(stored) + 1)
-                .map_err(|_| anyhow::anyhow!("query emission sequence exhausted")),
-            None => stored
-                .checked_add(1)
-                .context("query emission sequence exhausted"),
-        }
+        stored
+            .checked_add(1)
+            .context("query emission sequence exhausted")
     }
 
     pub(super) fn owner_reader(&self) -> Arc<QuerySourceProgress> {

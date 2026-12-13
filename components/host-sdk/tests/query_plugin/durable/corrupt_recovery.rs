@@ -1,7 +1,6 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use super::retained_recovery::{deliver, reaction, replay};
 use super::*;
 use drasi_core::{
     graph::{IndexProvider, Transaction},
@@ -117,15 +116,6 @@ async fn corrupted_state_recovery() -> Result<()> {
                 .recovery_reader()
                 .context("recovery reader")?;
             let initial = original_reader.recovery_head().await?;
-            let progress = Arc::new(MemoryDeliveryProgress::default());
-            let mut destination = reaction(progress.clone())?;
-            let mut consumer = replay(
-                original_reader,
-                progress.clone(),
-                ConsumerRecoveryPolicy::AutoReset,
-            )?;
-            consumer.start(&crate::hooks::start()).await?;
-            deliver(&mut destination, consumer.on_wakeup().await?).await?;
             original.stop(&crate::hooks::stop()).await?;
             drop(original);
 
@@ -277,20 +267,7 @@ async fn corrupted_state_recovery() -> Result<()> {
             assert_eq!(reset.generation, 1);
             assert_eq!(
                 reset.sequence, initial.sequence,
-                "reset cannot regress consumer progress"
-            );
-            let mut consumer = replay(reader, progress.clone(), ConsumerRecoveryPolicy::AutoReset)?;
-            consumer.start(&crate::hooks::start()).await?;
-            let reset_output = consumer.on_wakeup().await?;
-            assert!(QueryChangeCodec::is_snapshot(&reset_output[0].envelope));
-            deliver(&mut destination, reset_output).await?;
-            assert_eq!(
-                progress
-                    .load(&component_id()?)
-                    .await?
-                    .context("handled reset")?
-                    .generation,
-                1
+                "a reset cannot regress the output sequence"
             );
             repaired.stop(&crate::hooks::stop()).await?;
             drop(repaired);
@@ -320,13 +297,13 @@ async fn corrupted_state_recovery() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn auto_reset_corrupt_state_preserves_ownership_and_consumer_progress_current_thread(
+async fn auto_reset_corrupt_state_preserves_ownership_and_output_sequence_current_thread(
 ) -> Result<()> {
     tokio::time::timeout(Duration::from_secs(90), corrupted_state_recovery()).await?
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn auto_reset_corrupt_state_preserves_ownership_and_consumer_progress_multi_thread(
+async fn auto_reset_corrupt_state_preserves_ownership_and_output_sequence_multi_thread(
 ) -> Result<()> {
     tokio::time::timeout(Duration::from_secs(90), corrupted_state_recovery()).await?
 }

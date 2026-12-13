@@ -20,6 +20,7 @@
 use crate::support as fixture_support;
 use crate::support::query as query_support;
 use fixture_support::FixtureGraphBuilderExt as _;
+use query_support::plugin_query;
 
 use std::{
     num::NonZeroUsize,
@@ -376,26 +377,19 @@ fn reaction(name: &str) -> Reaction {
     }
 }
 
-/// A query plugin instance to declare in a graph, with its own results
-/// catalogue.
+/// A query plugin instance to declare in a graph.
 struct PluginQuery {
     definition: ContinuousQueryDefinition,
-    catalog: QueryResultsCatalog,
     bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,
 }
 
-/// A declared query's current results, read from its catalogue.
+/// A declared query, whose current results are read from its output.
 struct Results {
-    catalog: QueryResultsCatalog,
     id: ComponentId,
 }
 
 async fn query(name: &str, text: &str) -> (PluginQuery, Results) {
-    let catalog = QueryResultsCatalog::new("bootstrap-graph").unwrap();
-    let results = Results {
-        catalog: catalog.clone(),
-        id: id(name),
-    };
+    let results = Results { id: id(name) };
     let query = PluginQuery {
         definition: ContinuousQueryDefinition {
             graph_id: "bootstrap-graph".into(),
@@ -405,7 +399,6 @@ async fn query(name: &str, text: &str) -> (PluginQuery, Results) {
             output_stream: stream(&format!("{name}/out")),
             outbox_capacity: NonZeroUsize::new(8).unwrap(),
         },
-        catalog,
         bootstrap: None,
     };
     (query, results)
@@ -418,8 +411,8 @@ impl PluginQuery {
         self
     }
 
-    /// The query's specification and its resources: in-memory indexes, its
-    /// catalogue and any local seed.
+    /// The query's specification and its resources: in-memory indexes and
+    /// any local seed.
     fn parts(
         self,
     ) -> (
@@ -429,21 +422,14 @@ impl PluginQuery {
         let mut specification =
             query_support::query_specification(&self.definition, QueryPublicationMode::Atomic)
                 .unwrap();
-        let mut resources = vec![
-            (
-                "indexes",
+        let mut resources = vec![(
+            "indexes",
+            ResourceRole::IndexBackend,
+            QueryIndexProviderResource::handle(
                 ResourceRole::IndexBackend,
-                QueryIndexProviderResource::handle(
-                    ResourceRole::IndexBackend,
-                    Arc::new(InMemoryIndexProvider),
-                ),
+                Arc::new(InMemoryIndexProvider),
             ),
-            (
-                "catalog",
-                ResourceRole::QueryCatalog,
-                ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(self.catalog)),
-            ),
-        ];
+        )];
         if let Some(provider) = self.bootstrap {
             resources.push((
                 "bootstrap",
@@ -512,16 +498,8 @@ impl WithPluginQuery for GraphBuilder {
     }
 }
 
-async fn rows(results: &Results) -> Vec<serde_json::Value> {
-    let snapshot = results
-        .catalog
-        .snapshot(&results.id, Duration::from_secs(5))
-        .await
-        .unwrap();
-    let mut rows: Vec<_> = QueryChangeCodec::snapshot_json_rows(&snapshot.projector, snapshot.rows)
-        .unwrap()
-        .map(|(_, row)| row)
-        .collect();
+async fn rows(control: &GraphControl, results: &Results) -> Vec<serde_json::Value> {
+    let mut rows = plugin_query::rows(control, &results.id).await.unwrap();
     rows.sort_by_key(|row| row.to_string());
     rows
 }
@@ -591,14 +569,20 @@ async fn upstream_state_through_three_queries(transfer: StateTransfer) {
     let control = run.control();
     let (result, ()) = tokio::join!(run, async {
         wait_started(&control, &["upstream", "left", "right"]).await;
-        assert_eq!(rows(&people_rows).await, names(&["Alice"]));
-        assert_eq!(rows(&count_rows).await, [serde_json::json!({"total": 1})]);
-        assert_eq!(rows(&display_rows).await, [serde_json::json!({"total": 1})]);
+        assert_eq!(rows(&control, &people_rows).await, names(&["Alice"]));
+        assert_eq!(
+            rows(&control, &count_rows).await,
+            [serde_json::json!({"total": 1})]
+        );
+        assert_eq!(
+            rows(&control, &display_rows).await,
+            [serde_json::json!({"total": 1})]
+        );
         assert_eq!(seeded.sessions.lock().unwrap().len(), 1);
         source_handle.live.send(person("b", "Bob", 2)).unwrap();
         eventually!("three-query live suffix", {
-            rows(&people_rows).await == names(&["Alice", "Bob"])
-                && rows(&display_rows).await == [serde_json::json!({"total": 2})]
+            rows(&control, &people_rows).await == names(&["Alice", "Bob"])
+                && rows(&control, &display_rows).await == [serde_json::json!({"total": 2})]
         });
         control.cancel();
     });
@@ -692,8 +676,8 @@ async fn two_consumers_bootstrap_through_one_source_relay_with_their_own_session
     let control = run.control();
     let (result, ()) = tokio::join!(run, async {
         wait_started(&control, &["left", "right"]).await;
-        assert_eq!(rows(&left_results).await, names(&["Alice"]));
-        assert_eq!(rows(&right_results).await, names(&["Alice"]));
+        assert_eq!(rows(&control, &left_results).await, names(&["Alice"]));
+        assert_eq!(rows(&control, &right_results).await, names(&["Alice"]));
 
         let requests = handle.requests();
         assert_eq!(requests.len(), 2);
@@ -728,8 +712,8 @@ async fn two_consumers_bootstrap_through_one_source_relay_with_their_own_session
 
         handle.live.send(person("b", "Bob", 2)).unwrap();
         eventually!("live change", {
-            rows(&left_results).await == names(&["Alice", "Bob"])
-                && rows(&right_results).await == names(&["Alice", "Bob"])
+            rows(&control, &left_results).await == names(&["Alice", "Bob"])
+                && rows(&control, &right_results).await == names(&["Alice", "Bob"])
         });
         control.cancel();
     });
@@ -794,8 +778,8 @@ async fn bootstrap_from_two_shared_relaying_sources() {
     let control = run.control();
     let (result, ()) = tokio::join!(run, async {
         wait_started(&control, &["left", "right"]).await;
-        assert_eq!(rows(&left_results).await.len(), 64);
-        assert_eq!(rows(&right_results).await.len(), 64);
+        assert_eq!(rows(&control, &left_results).await.len(), 64);
+        assert_eq!(rows(&control, &right_results).await.len(), 64);
         control.cancel();
     });
     assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
@@ -821,14 +805,14 @@ async fn a_local_provider_is_exclusive_and_inputs_are_never_asked() {
     let control = run.control();
     let (result, ()) = tokio::join!(run, async {
         wait_started(&control, &["left"]).await;
-        assert_eq!(rows(&left_results).await, names(&["Carol"]));
+        assert_eq!(rows(&control, &left_results).await, names(&["Carol"]));
         assert!(handle.requests().is_empty());
         let sessions = seeded.sessions.lock().unwrap().clone();
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].consumer, id("left"));
         handle.live.send(person("d", "Dan", 2)).unwrap();
         eventually!("live change", {
-            rows(&left_results).await == names(&["Carol", "Dan"])
+            rows(&control, &left_results).await == names(&["Carol", "Dan"])
         });
         control.cancel();
     });
@@ -863,12 +847,12 @@ async fn a_direct_seed_wins_even_when_the_connected_output_has_current_state() -
     let control = run.control();
     let (outcome, ()) = tokio::join!(run, async {
         wait_started(&control, &["left"]).await;
-        assert_eq!(rows(&results).await, names(&["Carol"]));
+        assert_eq!(rows(&control, &results).await, names(&["Carol"]));
         assert!(handle.requests().is_empty());
         assert!(upstream_reads.sessions.lock().unwrap().is_empty());
         handle.live.send(person("d", "Dan", 2)).unwrap();
         eventually!("seeded component follows the same live input", {
-            rows(&results).await == names(&["Carol", "Dan"])
+            rows(&control, &results).await == names(&["Carol", "Dan"])
         });
         control.cancel();
     });
@@ -907,9 +891,9 @@ async fn source_relay_and_upstream_query_snapshot_merge() {
     let control = run.control();
     let (result, ()) = tokio::join!(run, async {
         wait_started(&control, &["upstream", "left"]).await;
-        assert_eq!(rows(&upstream_results).await, names(&["Alice"]));
+        assert_eq!(rows(&control, &upstream_results).await, names(&["Alice"]));
         assert_eq!(
-            rows(&left_results).await,
+            rows(&control, &left_results).await,
             [serde_json::json!({ "total": 2 })]
         );
         let consumers: Vec<_> = handle.requests().into_iter().map(|r| r.consumer).collect();
@@ -942,7 +926,7 @@ async fn a_restarted_consumer_bootstraps_again_before_live_changes() {
         wait_started(&control, &["left"]).await;
         handle.live.send(person("b", "Bob", 2)).unwrap();
         eventually!("live change", {
-            rows(&left_results).await == names(&["Alice", "Bob"])
+            rows(&control, &left_results).await == names(&["Alice", "Bob"])
         });
         let left = control.component_handle_by_id(&id("left")).unwrap();
         left.stop().await.unwrap();
@@ -951,10 +935,10 @@ async fn a_restarted_consumer_bootstraps_again_before_live_changes() {
         // The volatile query reset and bootstrapped from a fresh session.
         assert_eq!(seeded.sessions.lock().unwrap().len(), 2);
         assert_eq!(handle.requests().len(), 2);
-        assert_eq!(rows(&left_results).await, names(&["Alice"]));
+        assert_eq!(rows(&control, &left_results).await, names(&["Alice"]));
         handle.live.send(person("c", "Carol", 3)).unwrap();
         eventually!("live change after restart", {
-            rows(&left_results).await == names(&["Alice", "Carol"])
+            rows(&control, &left_results).await == names(&["Alice", "Carol"])
         });
         control.cancel();
     });
@@ -1036,7 +1020,7 @@ async fn late_subscription_during_scan(exhaust_window: bool) {
             handle.live.send(person(key, name, time)).unwrap();
         }
         eventually!("live changes", {
-            rows(&left_results).await == names(&["Alice", "Bob", "Carol"])
+            rows(&control, &left_results).await == names(&["Alice", "Bob", "Carol"])
         });
 
         let right_handle = control
@@ -1093,7 +1077,7 @@ async fn late_subscription_during_scan(exhaust_window: bool) {
             }
             eventually!(
                 "active subscriber passes the subscribing pipe's capacity before release",
-                rows(&left_results).await
+                rows(&control, &left_results).await
                     == names(&["Alice", "Bob", "Carol", "Dan", "Eve", "Finn"])
             );
             if exhaust_window {
@@ -1121,7 +1105,7 @@ async fn late_subscription_during_scan(exhaust_window: bool) {
             assert!(!right_handle.observed().unwrap().started);
             handle.live.send(person("g", "Gail", 7)).unwrap();
             eventually!("active subscriber continues after sibling overflows", {
-                rows(&left_results).await
+                rows(&control, &left_results).await
                     == names(&["Alice", "Bob", "Carol", "Dan", "Eve", "Finn", "Gail"])
             });
             control.cancel();
@@ -1141,13 +1125,14 @@ async fn late_subscription_during_scan(exhaust_window: bool) {
         assert_eq!(seeded.sessions.lock().unwrap().len(), 2);
         eventually!(
             "late subscriber keeps the change made during its scan",
-            rows(&right_results).await == names(&["Alice", "Dan", "Eve", "Finn"])
+            rows(&control, &right_results).await == names(&["Alice", "Dan", "Eve", "Finn"])
         );
         handle.live.send(person("g", "Gail", 7)).unwrap();
         eventually!("live change for both consumers after handoff", {
-            rows(&left_results).await
+            rows(&control, &left_results).await
                 == names(&["Alice", "Bob", "Carol", "Dan", "Eve", "Finn", "Gail"])
-                && rows(&right_results).await == names(&["Alice", "Dan", "Eve", "Finn", "Gail"])
+                && rows(&control, &right_results).await
+                    == names(&["Alice", "Dan", "Eve", "Finn", "Gail"])
         });
         control.cancel();
     });
@@ -1455,7 +1440,7 @@ async fn a_first_start_holds_live_changes_until_the_first_boundary() {
     let (result, ()) = tokio::join!(run, async {
         wait_started(&control, &["left"]).await;
         eventually!("held live change", {
-            rows(&left_results).await == names(&["Alice", "Bob"])
+            rows(&control, &left_results).await == names(&["Alice", "Bob"])
         });
         // Nothing was emitted before the first session's handover boundary.
         let handovers = handle.handovers();
@@ -1905,14 +1890,16 @@ async fn a_request_before_the_provider_starts_waits_for_it() {
         eventually!("relayed request", !handle.requests().is_empty());
         tokio::time::sleep(Duration::from_millis(50)).await;
         // The waiting query has not started, so it serves no rows yet.
-        assert!(left_results
-            .catalog
-            .snapshot(&left_results.id, Duration::from_millis(50))
-            .await
-            .map_or(true, |snapshot| snapshot.rows.is_empty()));
+        assert!(plugin_query::snapshot_within(
+            &control,
+            &left_results.id,
+            Duration::from_millis(50)
+        )
+        .await
+        .map_or(true, |snapshot| snapshot.rows.is_empty()));
         release.notify_one();
         wait_started(&control, &["provider", "left"]).await;
-        assert_eq!(rows(&left_results).await, names(&["Alice"]));
+        assert_eq!(rows(&control, &left_results).await, names(&["Alice"]));
         assert_eq!(seeded.sessions.lock().unwrap().len(), 1);
         control.cancel();
     });

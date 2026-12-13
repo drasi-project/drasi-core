@@ -21,7 +21,6 @@ drasi-index-rocksdb = { path = "../../../components/indexes/rocksdb" }
 
 tokio = { version = "1.6", features = ["full"] }
 anyhow = "1.0"
-axum = "0.7"
 serde_json = "1.0"
 tempfile = "3.8"
 

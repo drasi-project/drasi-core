@@ -151,8 +151,11 @@
 //! ## Inspection and events
 //!
 //! - The `list_*`, `get_*_info_*` and `get_*_status_*` methods describe
-//!   sources, queries and reactions; [`DrasiLib::get_query_results_by_name`]
-//!   and [`DrasiLib::subscribe_query_results_by_name`] read query results.
+//!   sources, queries and reactions. Query results leave DrasiLib only
+//!   through a reaction: an application receives them through an
+//!   [`application::ApplicationReaction`], declared with
+//!   [`application::snapshot_input`] to start from its inputs' current
+//!   contents.
 //! - [`DrasiLib::component_graph`] returns a read-only
 //!   [`ComponentGraphView`]; [`DrasiLib::graph`] returns its [`GraphSnapshot`].
 //!   [`DrasiLib::inspect_graph`], [`DrasiLib::inspect_inventory`] and
@@ -195,9 +198,9 @@
 //! #     query_id: &ComponentId,
 //! # ) -> Result<(), Box<dyn std::error::Error>> {
 //! core.start_source_by_name(&drasi_lib::ComponentName::try_new("my-source")?).await?;
-//! let rows = core.get_query_results_by_name(&drasi_lib::ComponentName::try_new("my-query")?).await?;
-//! let same_rows = core.get_query_results_by_id(query_id).await?;
-//! assert_eq!(rows, same_rows);
+//! let status = core.get_query_status_by_name(&drasi_lib::ComponentName::try_new("my-query")?).await?;
+//! let same_status = core.get_query_status_by_id(query_id).await?;
+//! assert_eq!(status, same_status);
 //! # Ok(())
 //! # }
 //! ```
@@ -263,6 +266,8 @@ pub mod test_support;
 mod test_support {
     #[allow(dead_code, reason = "unit tests use only some of the shared contexts")]
     pub(crate) mod lifecycle_contexts;
+    #[allow(dead_code, reason = "unit tests use only some of the results view")]
+    pub(crate) mod results;
 }
 
 pub mod component_events;
@@ -330,9 +335,6 @@ pub use component_events::ComponentEvent;
 
 /// The public component kind reported in events, logs and the graph view.
 pub use drasi_contracts::ComponentSemanticKind;
-
-/// How a query dispatches results to its subscribers (broadcast or per-subscriber channels).
-pub use config::DispatchMode;
 
 /// Captured component log records and their level.
 pub use observability::{LogLevel, LogMessage};

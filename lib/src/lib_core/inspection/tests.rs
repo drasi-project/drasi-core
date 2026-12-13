@@ -39,20 +39,17 @@ async fn build_with_source_and_query() -> DrasiLib {
         .with_query_factory(crate::graph::test_query_factory())
         .with_id("test")
         .with_graph_source("test-source")
-        .with_query(
-            Query::cypher(
-                drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-            )
-            .query("MATCH (n:Test) RETURN n")
-            .enable_bootstrap(false)
-            .with_input_by_name(
-                drasi_core_types::ComponentName::try_new("test-source")
-                    .expect("fixture component name"),
-            )
-            .auto_start(false)
-            .build(),
+        .build_with_queries([Query::cypher(
+            drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
         )
-        .build()
+        .query("MATCH (n:Test) RETURN n")
+        .enable_bootstrap(false)
+        .with_input_by_name(
+            drasi_core_types::ComponentName::try_new("test-source")
+                .expect("fixture component name"),
+        )
+        .auto_start(false)
+        .build()])
         .await
         .unwrap();
     core.start().await.unwrap();

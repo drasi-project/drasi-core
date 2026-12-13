@@ -563,69 +563,6 @@ async fn worker_effect_success_precedes_checkpointing_and_stale_updates_are_fenc
 }
 
 #[test]
-fn checkpoint_lag_requires_known_compatible_progress_and_tracks_both_owners() {
-    let metrics = RecordingMetrics::default();
-    let owner = owner(
-        &metrics,
-        TelemetryProfile::Persistence,
-        ComponentRole::Service,
-        ComponentSemanticKind::Reaction,
-    );
-    owner.bind_reaction_queries(&["query".into()]).unwrap();
-    let subscription = owner.reaction_subscription("query").unwrap();
-    let progress = QueryProgressObservations::default();
-    let epoch = QueryEpoch {
-        generation: 1,
-        config_hash: 9,
-        incarnation: Some(uuid::Uuid::new_v4()),
-    };
-    progress.bind(&subscription, epoch).unwrap();
-    progress.publish(Some(QueryHead {
-        epoch,
-        sequence: 10,
-    }));
-    assert!(metrics
-        .matching("drasi.reaction.checkpoint_lag", &[])
-        .is_empty());
-    subscription.checkpoint(7, 8).unwrap();
-    assert!(metrics
-        .matching("drasi.reaction.checkpoint_lag", &[])
-        .is_empty());
-    subscription.checkpoint(7, 9).unwrap();
-    progress.publish(Some(QueryHead {
-        epoch,
-        sequence: 12,
-    }));
-    subscription.checkpoint(12, 9).unwrap();
-    assert_eq!(
-        metrics.gauge_samples("drasi.reaction.checkpoint_lag", &[]),
-        vec![3.0, 5.0, 0.0]
-    );
-    progress.publish(None);
-    subscription.checkpoint(12, 9).unwrap();
-    progress.publish(Some(QueryHead {
-        epoch: QueryEpoch {
-            generation: 2,
-            ..epoch
-        },
-        sequence: 20,
-    }));
-    assert_eq!(
-        metrics.gauge_samples("drasi.reaction.checkpoint_lag", &[]),
-        vec![3.0, 5.0, 0.0]
-    );
-    owner.revoke();
-    progress.publish(Some(QueryHead {
-        epoch,
-        sequence: 20,
-    }));
-    assert_eq!(
-        metrics.gauge_samples("drasi.reaction.checkpoint_lag", &[]),
-        vec![3.0, 5.0, 0.0]
-    );
-}
-
-#[test]
 fn exclusions_leave_no_detail_observer_or_recorder_registrations() {
     let metrics = RecordingMetrics::default();
     let graph = TelemetryOptions::new(

@@ -23,6 +23,7 @@
 
 use crate::support as fixture_support;
 use crate::support::query as query_support;
+use crate::support::results;
 
 use std::{
     collections::BTreeMap,
@@ -580,11 +581,10 @@ impl Installed {
     }
 
     async fn values(&self, query: &drasi_core_types::ComponentName) -> Vec<i64> {
-        let mut values: Vec<_> = self
-            .core
-            .get_query_results_by_name(query)
+        let mut values: Vec<_> = results::snapshot(&self.core, query.as_str())
             .await
             .unwrap_or_else(|error| panic!("results of {query}: {error:#}"))
+            .to_vec()
             .iter()
             .map(|row| row["value"].as_i64().expect("integer result"))
             .collect();
@@ -648,10 +648,12 @@ impl Installed {
             }
         };
         assert!(
-            self.core
-                .get_query_results_by_name(&name)
-                .await
-                .map_or(true, |rows| rows.is_empty()),
+            tokio::time::timeout(
+                std::time::Duration::from_millis(200),
+                results::snapshot(&self.core, name.as_str()),
+            )
+            .await
+            .map_or(true, |rows| rows.map_or(true, |rows| rows.is_empty())),
             "query {name} must not process data"
         );
         failure

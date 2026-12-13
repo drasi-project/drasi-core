@@ -21,6 +21,7 @@ use drasi_core::{
 };
 use drasi_lib::application::{ApplicationBootstrapProvider, ApplicationSource};
 use drasi_lib::graph::*;
+use drasi_lib::test_support::results;
 use std::{num::NonZeroUsize, path::Path, sync::Arc, time::Duration};
 
 const GRAPH: &str = "source-recovery";
@@ -103,7 +104,6 @@ struct Run {
     graph: Graph,
     journals: Vec<Arc<QosChannel>>,
     admissions: Vec<Arc<SourceAdmission>>,
-    catalog: QueryResultsCatalog,
 }
 
 async fn open(directory: &Path, policy: &str) -> Result<Run> {
@@ -118,7 +118,6 @@ async fn open(directory: &Path, policy: &str) -> Result<Run> {
         })
         .into(),
     )?;
-    let catalog = QueryResultsCatalog::new(GRAPH)?;
     let query_input = Endpoint::new(ComponentId::try_new(QUERY)?, PortId::try_new("in")?);
     let mut builder = Graph::builder(GRAPH);
     // An empty bootstrap: a reset would lose the committed rows.
@@ -129,11 +128,6 @@ async fn open(directory: &Path, policy: &str) -> Result<Run> {
             lib_integration_tests::index_resource(lib_integration_tests::rocksdb_indexes(
                 directory.join("query"),
             )),
-        ),
-        (
-            "catalog",
-            ResourceRole::QueryCatalog,
-            ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog.clone())),
         ),
         (
             "bootstrap",
@@ -199,7 +193,6 @@ async fn open(directory: &Path, policy: &str) -> Result<Run> {
             .build()?,
         journals,
         admissions,
-        catalog,
     })
 }
 
@@ -235,25 +228,16 @@ async fn admit(
 }
 
 /// Wait until the query's committed rows are `expected` and return the snapshot.
-async fn rows(catalog: &QueryResultsCatalog, expected: &[&str]) -> Result<QueryResultSnapshot> {
+async fn rows(control: &GraphControl, expected: &[&str]) -> Result<OutputSnapshot> {
     let mut expected: Vec<_> = expected.iter().map(|name| name.to_string()).collect();
     expected.sort();
     tokio::time::timeout(DEADLINE, async {
         loop {
-            let snapshot = catalog
-                .snapshot(&ComponentId::try_new(QUERY)?, DEADLINE)
-                .await?;
-            let mut names = snapshot
-                .rows
+            let snapshot =
+                results::query_snapshot(control, &ComponentId::try_new(QUERY)?, DEADLINE).await?;
+            let mut names = results::keyed_rows(&snapshot)?
                 .values()
-                .map(|row| {
-                    Ok(QueryChangeCodec::row_values_to_json(
-                        &QueryChangeCodec::decode_row(row)?.values,
-                    )["name"]
-                        .as_str()
-                        .context("row name")?
-                        .to_string())
-                })
+                .map(|row| Ok(row["name"].as_str().context("row name")?.to_string()))
                 .collect::<Result<Vec<_>>>()?;
             names.sort();
             if names == expected {
@@ -290,7 +274,7 @@ async fn scenario(policy: &str) -> Result<()> {
     let work = async {
         control.startup_report().await?;
         admit(&run.admissions[0], &ACTIVE, 1, "committed").await?;
-        let before = rows(&run.catalog, &["committed"]).await?;
+        let before = rows(&control, &["committed"]).await?;
         control
             .component_handle_by_id(&ComponentId::try_new(QUERY)?)?
             .stop()
@@ -322,16 +306,16 @@ async fn scenario(policy: &str) -> Result<()> {
     let work = async {
         let result = async {
             control.startup_report().await?;
-            let recovered = rows(
-                &run.catalog,
-                &["committed", "active-missed", "quiet-missed"],
-            )
-            .await?;
+            let recovered = rows(&control, &["committed", "active-missed", "quiet-missed"]).await?;
             assert_eq!(
-                recovered.generation, before.generation,
+                recovered.cursor().epoch(),
+                before.cursor().epoch(),
                 "{policy}: a missing checkpoint of one input must not reset the query"
             );
-            assert_eq!(recovered.as_of_sequence, before.as_of_sequence + 2);
+            assert_eq!(
+                recovered.cursor().sequence(),
+                before.cursor().sequence() + 2
+            );
             for journal in &run.journals {
                 tokio::time::timeout(DEADLINE, async {
                     loop {
@@ -385,7 +369,7 @@ async fn late_subscriber_scenario(policy: &str) -> Result<()> {
     let control = running.control();
     let work = async {
         control.startup_report().await?;
-        let before = rows(&run.catalog, &["early"]).await?;
+        let before = rows(&control, &["early"]).await?;
         control
             .component_handle_by_id(&ComponentId::try_new(QUERY)?)?
             .stop()
@@ -418,12 +402,16 @@ async fn late_subscriber_scenario(policy: &str) -> Result<()> {
     let work = async {
         let result = async {
             control.startup_report().await?;
-            let recovered = rows(&run.catalog, &["early", "missed"]).await?;
+            let recovered = rows(&control, &["early", "missed"]).await?;
             assert_eq!(
-                recovered.generation, before.generation,
+                recovered.cursor().epoch(),
+                before.cursor().epoch(),
                 "{policy}: the returning subscriber must not bootstrap again"
             );
-            assert_eq!(recovered.as_of_sequence, before.as_of_sequence + 1);
+            assert_eq!(
+                recovered.cursor().sequence(),
+                before.cursor().sequence() + 1
+            );
             let progress = run.journals[0].progress().await?;
             assert_eq!(progress.processed["audit"], 0);
             anyhow::Ok(())

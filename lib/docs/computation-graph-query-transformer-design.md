@@ -204,8 +204,6 @@ snapshot-fetch counting use the existing library metrics.
 An optional recovery reader exposes positively retained canonical state after
 both plugin stop and actual Host cleanup complete. It never enables ordinary
 inactive snapshots or live leases, and failed/cancelled cleanup remains fenced.
-`QueryReplayTransformer` accepts the same read-only contract for shared and
-query state and retains its existing recovery policies and checkpointed sinks.
 Contiguous live delivery uses metadata-only heads, not full row transfers.
 Notification-driven waits survive clean stop/start; old transfers and removed
 owners remain fenced.
@@ -255,7 +253,7 @@ unavailable.
 | Source transactions | `computation_source_transactions` | Event versus net-transaction output, limits and logical/transport separation |
 | Bootstrap/reset | `computation_query_recovery`, `query_output_wipe`, bootstrap/crash cases | Completion/cursors, incomplete markers, new generations and no erased obligations |
 | Timers | `query_test_control`, shared temporal-retraction scenarios, scheduling | Actual commit/delivery frontier, independent clocks and no stale retraction |
-| Reads | `query_result_subscriptions`, Host read/follow and large-result cases | Complete data, coherent heads, no snapshot/live gaps and cleanup on cancellation |
+| Reads | Host read/follow and large-result cases, reaction starting state | Complete data, coherent heads, no snapshot/live gaps and cleanup on cancellation |
 | Query APIs | `component_api_parity`, configured-query cases, Server creation tests | Explicit selected factory, absent-plugin errors, add/update/clone/remove and retained configuration |
 
 ## Focused execution and final qualification

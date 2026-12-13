@@ -36,7 +36,7 @@ role is `ComponentRole::Reaction`; its plugins are `drasi-reaction-*` crates in
 completes for it: it declares `HostServices::delivery_reaction`
 (`DeliveryReactionMode::External` or `Transactional`), and the Host's
 `DeliveryRunner` hands it one operation at a time and keeps its delivery
-progress (`DeliveryProgressStore`). Example: `drasi.network/http-delivery`.
+progress. Example: `drasi.network/http-delivery`.
 Every other reaction acknowledges its own inputs.
 
 **Subscriber.** A component reading a source's output through an edge,
@@ -63,7 +63,7 @@ processed it.
 **Progress.** An acknowledged, persisted position: how far a subscriber or a
 reaction has durably handled its input. A source reads its subscribers'
 progress to resume and to prune history (`SourceProgressSnapshot`); a
-delivery reaction's progress is kept by the Host (`DeliveryProgressStore`).
+delivery reaction's progress is kept by the Host's `DeliveryRunner`.
 
 **Checkpoint.** An index-store commit point: the processing state of a query
 or transformer committed together with the input position it reflects

@@ -30,9 +30,9 @@ pub use runtime::{
 
 // Re-export schema types
 pub use schema::{
-    AssignedQueryConfig, ComponentId, ComponentName, ComponentReference, DispatchMode,
-    DrasiLibConfig, QueryConfig, QueryJoinConfig, QueryJoinKeyConfig, QueryLanguage,
-    QueryResultConfig, QuerySettings, ResolvedQueryConfig,
+    AssignedQueryConfig, ComponentId, ComponentName, ComponentReference, DrasiLibConfig,
+    QueryConfig, QueryJoinConfig, QueryJoinKeyConfig, QueryLanguage, QueryResultConfig,
+    QuerySettings, ResolvedQueryConfig,
 };
 
 // Re-export snapshot types

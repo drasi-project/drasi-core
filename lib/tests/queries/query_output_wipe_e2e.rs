@@ -15,6 +15,7 @@
 //! In-process wipe tests for #823 using a persistent RocksDB index.
 
 use crate::support::{query as query_support, results};
+use drasi_lib::test_support::BuildWithQueries as _;
 
 use anyhow::Result;
 use drasi_core::graph::IndexProvider;
@@ -222,9 +223,8 @@ async fn build_core(tmp: &TempDir, query_text: &str) -> Result<(DrasiLib, FeedHa
         .with_query_factory(query_support::query_factory())
         .with_id("query-output-wipe-e2e")
         .with_components(mock_source)
-        .with_query(persistent_query(query_text))
         .with_index_provider("rocks", rocks)
-        .build()
+        .build_with_queries([persistent_query(query_text)])
         .await?;
     core.start().await?;
     wait_for_status(
@@ -481,8 +481,7 @@ async fn volatile_recreation_and_removal_succeed() -> Result<()> {
         .with_query_factory(query_support::query_factory())
         .with_id("query-output-wipe-volatile")
         .with_components(mock_source)
-        .with_query(volatile_query(QUERY_V1))
-        .build()
+        .build_with_queries([volatile_query(QUERY_V1)])
         .await?;
     core.start().await?;
     wait_for_status(

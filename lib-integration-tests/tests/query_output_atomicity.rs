@@ -33,14 +33,14 @@ use drasi_lib::application::PropertyMapBuilder;
 use drasi_lib::graph::{
     GraphChangeCodec, QueryChangeCodec, Record, RecordImage, ResultNodeProjector,
 };
+use drasi_lib::test_support::results;
 use drasi_lib::{channels::ResultDiff, ComponentStatus};
 use drasi_lib::{DrasiLib, Query, RecoveryPolicy, StorageBackendRef};
-use futures::StreamExt;
+use lib_integration_tests::BuildWithQueries as _;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::time::timeout;
 
 const SOURCE_ID: &str = "people-source";
 const SOURCE_UUID: &str = "00000000-0000-0000-0000-000000000342";
@@ -288,18 +288,6 @@ async fn build_feed_core(
     let core = lib_integration_tests::query_builder()
         .with_id("query-output-atomicity")
         .with_components(source)
-        .with_query(
-            Query::cypher(drasi_core::ComponentName::try_new(QUERY_ID)?)
-                .with_id(drasi_core::ComponentId::try_new(QUERY_UUID)?)
-                .query(QUERY_TEXT)
-                .with_input_by_name(drasi_core::ComponentName::try_new(SOURCE_ID)?)
-                .auto_start(true)
-                .enable_bootstrap(false)
-                .with_outbox_capacity(32)
-                .with_storage_backend(StorageBackendRef::Named("rocks".to_string()))
-                .with_recovery_policy(RecoveryPolicy::Strict)
-                .build(),
-        )
         .with_index_provider(
             "rocks",
             Arc::new(index_observation::ObservedIndexProvider::new(
@@ -308,7 +296,18 @@ async fn build_feed_core(
                 drasi_core::ComponentId::try_new(QUERY_UUID)?,
             )),
         )
-        .build()
+        .build_with_queries(
+            [Query::cypher(drasi_core::ComponentName::try_new(QUERY_ID)?)
+                .with_id(drasi_core::ComponentId::try_new(QUERY_UUID)?)
+                .query(QUERY_TEXT)
+                .with_input_by_name(drasi_core::ComponentName::try_new(SOURCE_ID)?)
+                .auto_start(true)
+                .enable_bootstrap(false)
+                .with_outbox_capacity(32)
+                .with_storage_backend(StorageBackendRef::Named("rocks".to_string()))
+                .with_recovery_policy(RecoveryPolicy::Strict)
+                .build()],
+        )
         .await?;
     Ok((core, sender))
 }
@@ -316,13 +315,8 @@ async fn build_feed_core(
 async fn wait_for_snapshot_seq(core: &DrasiLib, min_seq: u64) -> Result<u64> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
-        let snapshot = core
-            .subscribe_query_results_by_name(
-                &drasi_core::ComponentName::try_new("people-query")
-                    .expect("fixture component name"),
-            )
-            .await?
-            .snapshot;
+        let snapshot =
+            results::query_results_by_name(core, "people-query", Duration::from_secs(1)).await?;
         if snapshot.as_of_sequence >= min_seq && !snapshot.to_vec().is_empty() {
             return Ok(snapshot.as_of_sequence);
         }
@@ -360,10 +354,7 @@ async fn happy_path_commits_source_checkpoint_result_sequence_outbox_and_live_ro
     let sequences = {
         let (core, source) = build_feed_core(&rocks).await?;
         start_running(&core).await?;
-        let mut results = core
-            .subscribe_query_results_by_name(&drasi_core::ComponentName::try_new(QUERY_ID)?)
-            .await?
-            .stream;
+        let mut results = lib_integration_tests::subscribe(&core, QUERY_ID).await?;
         source
             .send(drasi_core::models::SourceChange::Insert {
                 element: drasi_core::models::Element::Node {
@@ -386,10 +377,8 @@ async fn happy_path_commits_source_checkpoint_result_sequence_outbox_and_live_ro
 
         let people =
             drasi_core::ComponentName::try_new("people-query").expect("fixture component name");
-        let snapshot = core
-            .subscribe_query_results_by_name(&people)
-            .await?
-            .snapshot;
+        let snapshot =
+            results::query_results_by_name(&core, "people-query", Duration::from_secs(10)).await?;
         let outbox = core.get_query_output_metrics_by_name(&people).await?;
         assert_eq!(snapshot.as_of_sequence, 1);
         assert_eq!(snapshot.to_vec().len(), 1);
@@ -408,10 +397,7 @@ async fn happy_path_commits_source_checkpoint_result_sequence_outbox_and_live_ro
             ),
             (1, 1, 1)
         );
-        let delivered = timeout(Duration::from_secs(10), results.next())
-            .await
-            .context("query result")?
-            .context("query result stream closed")??;
+        let delivered = results.receive().await.context("query result")?;
         let profiling = delivered
             .profiling
             .as_ref()

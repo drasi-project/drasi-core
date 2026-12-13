@@ -368,20 +368,16 @@ async fn test_reaction_full_lifecycle_events() {
         .with_id("reaction-lifecycle-test")
         .with_application_source("r-src");
     let core = builder
-        .with_query(
-            Query::cypher(
-                drasi_core_types::ComponentName::try_new("r-query")
-                    .expect("fixture component name"),
-            )
-            .query("MATCH (n) RETURN n")
-            .enable_bootstrap(false)
-            .with_input_by_name(
-                drasi_core_types::ComponentName::try_new("r-src").expect("fixture component name"),
-            )
-            .auto_start(false)
-            .build(),
+        .build_with_queries([Query::cypher(
+            drasi_core_types::ComponentName::try_new("r-query").expect("fixture component name"),
         )
-        .build()
+        .query("MATCH (n) RETURN n")
+        .enable_bootstrap(false)
+        .with_input_by_name(
+            drasi_core_types::ComponentName::try_new("r-src").expect("fixture component name"),
+        )
+        .auto_start(false)
+        .build()])
         .await
         .unwrap();
 
@@ -874,20 +870,15 @@ async fn test_remove_query_with_dependent_reaction_fails() {
         .with_query_factory(crate::graph::test_query_factory())
         .with_id("dep2-test")
         .with_graph_source("dep2-src")
-        .with_query(
-            Query::cypher(
-                drasi_core_types::ComponentName::try_new("dep2-query")
-                    .expect("fixture component name"),
-            )
-            .query("MATCH (n) RETURN n")
-            .with_input_by_name(
-                drasi_core_types::ComponentName::try_new("dep2-src")
-                    .expect("fixture component name"),
-            )
-            .auto_start(false)
-            .build(),
+        .build_with_queries([Query::cypher(
+            drasi_core_types::ComponentName::try_new("dep2-query").expect("fixture component name"),
         )
-        .build()
+        .query("MATCH (n) RETURN n")
+        .with_input_by_name(
+            drasi_core_types::ComponentName::try_new("dep2-src").expect("fixture component name"),
+        )
+        .auto_start(false)
+        .build()])
         .await
         .unwrap();
 

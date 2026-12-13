@@ -15,9 +15,8 @@
 use std::sync::{Arc, OnceLock};
 
 use crate::graph::{
-    ComponentFactory, FactoryRegistry, MiddlewareTransformerFactory, QueryReplayFactory,
-    QueryResultsOutletFactory, SourceTimeMergeFactory, TopologySourceFactory,
-    TransactionTransformerFactory,
+    ComponentFactory, FactoryRegistry, MiddlewareTransformerFactory, SourceTimeMergeFactory,
+    TopologySourceFactory, TransactionTransformerFactory,
 };
 
 impl FactoryRegistry {
@@ -32,8 +31,6 @@ impl FactoryRegistry {
                     Arc::new(MiddlewareTransformerFactory::default()),
                     Arc::new(TransactionTransformerFactory::default()),
                     Arc::new(SourceTimeMergeFactory::default()),
-                    Arc::new(QueryReplayFactory::default()),
-                    Arc::new(QueryResultsOutletFactory::default()),
                     Arc::new(TopologySourceFactory::default()),
                     Arc::new(crate::management::ConfigurationChangesSourceFactory::default()),
                     Arc::new(crate::graph::QueryScheduledSourceFactory::default()),

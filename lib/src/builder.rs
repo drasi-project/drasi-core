@@ -79,7 +79,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::config::DispatchMode;
 use crate::config::{
     DrasiLibConfig, QueryConfig, QueryInputConfig, QueryJoinConfig, QueryLanguage,
     QueryResultConfig,
@@ -112,7 +111,7 @@ use drasi_core::models::SourceMiddlewareConfig;
 /// Each `with_*` setting is independent: calling it again replaces only that
 /// setting (the last call wins), whatever the order of the other calls. For
 /// example, the factory registry, configuration store and management
-/// resources are three settings. `with_query`, `with_components` and
+/// resources are three settings. `with_components` and
 /// `with_component_batch_factory` add to the instance instead, and
 /// `with_index_provider` adds or replaces the provider of one name.
 ///
@@ -121,10 +120,16 @@ use drasi_core::models::SourceMiddlewareConfig;
 /// DrasiLib has no built-in query evaluator. A graph definition
 /// ([`with_definition_yaml`](Self::with_definition_yaml)) declares a query as
 /// a transformer of the query plugin's kind, registered with
-/// [`with_component_factories`](Self::with_component_factories). A builder
-/// query declaration ([`with_query`](Self::with_query)) requires the
-/// plugin's query factory ([`with_query_factory`](Self::with_query_factory)),
-/// normally loaded through the Host SDK.
+/// [`with_component_factories`](Self::with_component_factories). A query
+/// [`DrasiLib::add_query`] declares requires the plugin's query factory
+/// ([`with_query_factory`](Self::with_query_factory)), normally loaded
+/// through the Host SDK.
+///
+/// # Results
+///
+/// Results leave the graph only through a reaction the graph declares, for
+/// example an application reaction
+/// ([`with_application_component`](Self::with_application_component)).
 ///
 /// # Example
 ///
@@ -175,7 +180,6 @@ pub struct DrasiLibBuilder {
     allow_external_component_ids: Option<bool>,
     server_id: Option<String>,
     priority_queue_capacity: Option<usize>,
-    dispatch_buffer_capacity: Option<usize>,
     activation_timeout_ms: Option<u64>,
     startup_timeout_ms: Option<u64>,
     shutdown_timeout_ms: Option<u64>,
@@ -183,7 +187,6 @@ pub struct DrasiLibBuilder {
     resource_construction_timeout_ms: Option<u64>,
     cleanup_timeout_ms: Option<u64>,
     feedback_shutdown: Option<bool>,
-    query_configs: Vec<QueryConfig>,
     query_factory: Option<Arc<dyn crate::graph::ComponentFactory>>,
     #[cfg(feature = "test-support")]
     query_test_controls: Vec<(ComponentName, crate::test_support::QueryTestControl)>,
@@ -317,8 +320,7 @@ impl DrasiLibBuilder {
     /// Use the query plugin's query factory (for example the Host SDK's
     /// `PluginLibrary::query_factory`). The factory must support query
     /// authoring; execution failures never fall back to another
-    /// implementation. Without a factory, building an instance with
-    /// [`with_query`](Self::with_query) declarations fails.
+    /// implementation. Without a factory, [`DrasiLib::add_query`] fails.
     pub fn with_query_factory(mut self, factory: Arc<dyn crate::graph::ComponentFactory>) -> Self {
         self.query_factory = Some(factory);
         self
@@ -438,7 +440,6 @@ impl DrasiLibBuilder {
             allow_external_component_ids: None,
             server_id: None,
             priority_queue_capacity: None,
-            dispatch_buffer_capacity: None,
             activation_timeout_ms: None,
             startup_timeout_ms: None,
             shutdown_timeout_ms: None,
@@ -446,7 +447,6 @@ impl DrasiLibBuilder {
             resource_construction_timeout_ms: None,
             cleanup_timeout_ms: None,
             feedback_shutdown: None,
-            query_configs: Vec::new(),
             query_factory: None,
             #[cfg(feature = "test-support")]
             query_test_controls: Vec::new(),
@@ -502,14 +502,6 @@ impl DrasiLibBuilder {
     /// A query's own setting overrides it. Default: 10,000 events.
     pub fn with_priority_queue_capacity(mut self, capacity: usize) -> Self {
         self.priority_queue_capacity = Some(capacity);
-        self
-    }
-
-    /// Sets the default result dispatch buffer capacity of queries.
-    ///
-    /// A query's own setting overrides it. Default: 1,000 results.
-    pub fn with_dispatch_buffer_capacity(mut self, capacity: usize) -> Self {
-        self.dispatch_buffer_capacity = Some(capacity);
         self
     }
 
@@ -683,17 +675,8 @@ impl DrasiLibBuilder {
         self
     }
 
-    /// Adds a query declaration.
-    ///
-    /// Requires a query factory ([`with_query_factory`](Self::with_query_factory)).
-    /// The query is validated and constructed when the instance is built;
-    /// failures stay on the query's node instead of failing `build`.
-    pub fn with_query(mut self, config: QueryConfig) -> Self {
-        self.query_configs.push(config);
-        self
-    }
-
-    /// Attaches a deterministic physical clock and output frontier to a builder query.
+    /// Attaches a deterministic physical clock and output frontier to the
+    /// query named `query_name` that [`DrasiLib::add_query`] declares.
     ///
     /// Requires `test-support`. Controls do not change query identities, source
     /// timestamps, logical evaluation clocks or queries without a control.
@@ -710,15 +693,14 @@ impl DrasiLibBuilder {
     /// Builds and initializes the instance.
     ///
     /// Validates the settings, installs logging, opens the configuration store
-    /// and accepts the builder's queries and components. The instance is
+    /// and accepts the builder's components. The instance is
     /// stopped: call [`DrasiLib::start`] to begin processing.
     ///
     /// # Errors
     ///
     /// * [`DrasiError::InvalidConfig`] if a persistent configuration store is
-    ///   combined with builder queries or components, queries are declared
-    ///   without a query factory, the configuration or the telemetry settings
-    ///   are invalid, or a test control names an unknown query.
+    ///   combined with builder components, the configuration or the
+    ///   telemetry settings are invalid, or two test controls name one query.
     /// * [`DrasiError::Validation`] if a timeout is zero or unrepresentable,
     ///   or the default index backend names no registered provider.
     /// * [`DrasiError::InvalidState`] if the component logging runtime is
@@ -732,8 +714,7 @@ impl DrasiLibBuilder {
             .store
             .as_ref()
             .is_some_and(|store| store.guarantees().requires_reconstructible_definitions)
-            && (!builder.query_configs.is_empty()
-                || !builder.component_batches.is_empty()
+            && (!builder.component_batches.is_empty()
                 || !builder.component_batch_factories.is_empty())
         {
             return Err(DrasiError::invalid_config(
@@ -782,6 +763,7 @@ impl DrasiLibBuilder {
             .clone();
         let providers = builder.provider_registry.clone().unwrap_or_default();
         let applications = builder.applications.names();
+        let snapshot_inputs = builder.applications.snapshot_inputs();
         // A named index provider supplies the definition's application store
         // of its name, ahead of the host's resolver.
         management.application_stores = Arc::new(
@@ -807,6 +789,7 @@ impl DrasiLibBuilder {
                 parameters: &management.parameters,
                 temporary_directory: builder.temporary_directory.as_deref(),
                 applications: &applications,
+                snapshot_inputs: &snapshot_inputs,
                 stores: &stores,
                 isolation: management.isolation.is_some(),
                 host_owners: &management.host_owners,
@@ -953,19 +936,10 @@ impl DrasiLibBuilder {
 
     /// The runtime configuration, telemetry and logging of the instance.
     fn runtime_settings(&mut self) -> Result<RuntimeSettings> {
-        if !self.query_configs.is_empty() && self.query_factory.is_none() {
-            let cause = crate::graph::QueryFactoryNotRegistered;
-            return Err(DrasiError::invalid_config(cause.to_string()).with_cause(cause));
-        }
         #[cfg(feature = "test-support")]
         let test_controls = {
             let mut controls = std::collections::BTreeMap::new();
             for (id, control) in std::mem::take(&mut self.query_test_controls) {
-                if !self.query_configs.iter().any(|query| query.name == id) {
-                    return Err(DrasiError::invalid_config(format!(
-                        "test control references unknown builder query '{id}'"
-                    )));
-                }
                 if controls.insert(id.clone(), control).is_some() {
                     return Err(DrasiError::invalid_config(format!(
                         "duplicate test control for query '{id}'"
@@ -985,7 +959,6 @@ impl DrasiLibBuilder {
                 .unwrap_or_else(crate::config::schema::default_instance_id),
             allow_external_component_ids: self.allow_external_component_ids.unwrap_or(false),
             priority_queue_capacity: self.priority_queue_capacity,
-            dispatch_buffer_capacity: self.dispatch_buffer_capacity,
             activation_timeout_ms: self.activation_timeout_ms,
             startup_timeout_ms: self.startup_timeout_ms,
             shutdown_timeout_ms: self.shutdown_timeout_ms,
@@ -993,13 +966,9 @@ impl DrasiLibBuilder {
             resource_construction_timeout_ms: self.resource_construction_timeout_ms,
             cleanup_timeout_ms: self.cleanup_timeout_ms,
             feedback_shutdown: self.feedback_shutdown.unwrap_or(false),
-            queries: self.query_configs.clone(),
+            queries: Vec::new(),
         };
-
-        // Query validation belongs to graph realization, after node declaration.
-        let mut validation_config = config.clone();
-        validation_config.queries.clear();
-        validation_config.validate()?;
+        config.validate()?;
 
         // A default must name a registered provider.
         let index_providers = crate::indexes::IndexProviders::new(
@@ -1136,8 +1105,6 @@ pub struct Query {
     joins: Option<Vec<QueryJoinConfig>>,
     enable_bootstrap: bool,
     priority_queue_capacity: Option<usize>,
-    dispatch_buffer_capacity: Option<usize>,
-    dispatch_mode: Option<DispatchMode>,
     storage_backend: Option<crate::indexes::StorageBackendRef>,
     recovery_policy: Option<crate::RecoveryPolicy>,
     outbox_capacity: usize,
@@ -1160,8 +1127,6 @@ impl Query {
             joins: None,
             enable_bootstrap: true,
             priority_queue_capacity: None,
-            dispatch_buffer_capacity: None,
-            dispatch_mode: None,
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: crate::query_results::DEFAULT_OUTBOX_CAPACITY,
@@ -1184,8 +1149,6 @@ impl Query {
             joins: None,
             enable_bootstrap: true,
             priority_queue_capacity: None,
-            dispatch_buffer_capacity: None,
-            dispatch_mode: None,
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: crate::query_results::DEFAULT_OUTBOX_CAPACITY,
@@ -1313,19 +1276,6 @@ impl Query {
         self
     }
 
-    /// Sets the capacity of the query's result dispatch buffer, overriding the
-    /// instance default.
-    pub fn with_dispatch_buffer_capacity(mut self, capacity: usize) -> Self {
-        self.dispatch_buffer_capacity = Some(capacity);
-        self
-    }
-
-    /// Sets how results are dispatched to subscribers.
-    pub fn with_dispatch_mode(mut self, mode: DispatchMode) -> Self {
-        self.dispatch_mode = Some(mode);
-        self
-    }
-
     /// Sets the query's storage: a named index provider or inline storage.
     ///
     /// Default: the instance's default provider, else in-memory storage.
@@ -1377,8 +1327,6 @@ impl Query {
             joins: self.joins,
             enable_bootstrap: self.enable_bootstrap,
             priority_queue_capacity: self.priority_queue_capacity,
-            dispatch_buffer_capacity: self.dispatch_buffer_capacity,
-            dispatch_mode: self.dispatch_mode,
             storage_backend: self.storage_backend,
             recovery_policy: self.recovery_policy,
             outbox_capacity: self.outbox_capacity,

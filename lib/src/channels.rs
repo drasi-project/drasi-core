@@ -17,7 +17,7 @@
 //! These public types are distinct from graph envelopes and ports in
 //! [`crate::graph`]; plugins use `drasi-contracts`. Component status and
 //! lifecycle events are in [`crate::component_events`]; query result
-//! subscriptions and `ChangeMessage` in [`crate::query_results`].
+//! snapshots in [`crate::query_results`].
 
 mod events;
 

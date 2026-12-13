@@ -222,8 +222,10 @@ async fn query_mutations(plugin: bool) -> Result<()> {
         .context("waiting for initial sibling result")?
         .context("initial sibling result")?;
     assert_eq!(
-        core.get_query_results_by_name(
-            &drasi_core::ComponentName::try_new("items").expect("fixture component name")
+        drasi_lib::test_support::results::query_rows_by_name(
+            &core,
+            "items",
+            std::time::Duration::from_secs(10)
         )
         .await?,
         vec![json!({"value":7})]
@@ -299,8 +301,10 @@ async fn query_mutations(plugin: bool) -> Result<()> {
         ComponentStatus::Running
     );
     assert_eq!(
-        core.get_query_results_by_name(
-            &drasi_core::ComponentName::try_new("items").expect("fixture component name")
+        drasi_lib::test_support::results::query_rows_by_name(
+            &core,
+            "items",
+            std::time::Duration::from_secs(10)
         )
         .await?,
         vec![json!({"value":7})]
@@ -332,11 +336,12 @@ async fn query_mutations(plugin: bool) -> Result<()> {
         &event.results[..],
         [drasi_lib::channels::ResultDiff::Add { data, .. }] if data == &json!({"value":13})
     ));
-    let rows = core
-        .get_query_results_by_name(
-            &drasi_core::ComponentName::try_new("items").expect("fixture component name"),
-        )
-        .await?;
+    let rows = drasi_lib::test_support::results::query_rows_by_name(
+        &core,
+        "items",
+        std::time::Duration::from_secs(10),
+    )
+    .await?;
     assert_eq!(rows.len(), 2);
     assert!(rows.contains(&json!({"value":7})));
     assert!(rows.contains(&json!({"value":13})));

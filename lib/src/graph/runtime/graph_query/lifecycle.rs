@@ -13,10 +13,6 @@ pub(crate) fn query_members(
         .descriptor()
         .implementation
         .clone();
-    let outlet = QueryResultsOutletFactory::default()
-        .descriptor()
-        .implementation
-        .clone();
     let owner = std::collections::BTreeSet::from([id.clone()]);
     let mut selected = vec![id.clone()];
     for edge in publication.desired.edges.iter() {
@@ -28,17 +24,6 @@ pub(crate) fn query_members(
                 .get(helper)
                 .is_some_and(|spec| spec.implementation == timer)
                 && publication.desired.data_dependents(helper) == owner
-            {
-                selected.push(helper.clone());
-            }
-        } else if &edge.definition.from.component == id {
-            let helper = &edge.definition.to.component;
-            if publication
-                .desired
-                .specifications
-                .get(helper)
-                .is_some_and(|spec| spec.implementation == outlet)
-                && publication.desired.data_dependencies(helper) == owner
             {
                 selected.push(helper.clone());
             }

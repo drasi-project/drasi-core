@@ -26,7 +26,6 @@ mod schema_tests {
                 "name": "q",
                 "query": "MATCH (n) RETURN n",
                 "autoStart": false,
-                "dispatchMode": "broadcast",
                 "bootstrapTimeoutMs": 2500
             }]
         }))
@@ -47,7 +46,7 @@ mod schema_tests {
         }
         for old in [
             json!({"auto_start": false}),
-            json!({"dispatch_mode": "broadcast"}),
+            json!({"dispatchMode": "broadcast"}),
             json!({"bootstrapTimeoutSecs": 300}),
             json!({"joins": [{"id": "J", "keys": [], "label": "x"}]}),
         ] {
@@ -134,7 +133,6 @@ mod schema_tests {
 
         assert_eq!(config.id, "default-server");
         assert!(config.priority_queue_capacity.is_none());
-        assert!(config.dispatch_buffer_capacity.is_none());
         assert!(config.queries.is_empty());
     }
 
@@ -244,8 +242,6 @@ mod schema_tests {
             joins: None,
             enable_bootstrap: true,
             priority_queue_capacity: None,
-            dispatch_buffer_capacity: None,
-            dispatch_mode: None,
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 1000,
@@ -306,8 +302,6 @@ mod persistence_tests {
             joins: None,
             enable_bootstrap: true,
             priority_queue_capacity: None,
-            dispatch_buffer_capacity: None,
-            dispatch_mode: None,
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 1000,
@@ -384,8 +378,6 @@ mod persistence_tests {
             joins: None,
             enable_bootstrap: true,
             priority_queue_capacity: None,
-            dispatch_buffer_capacity: None,
-            dispatch_mode: None,
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 1000,
@@ -444,8 +436,6 @@ mod runtime_tests {
             joins: None,
             enable_bootstrap: true,
             priority_queue_capacity: None,
-            dispatch_buffer_capacity: None,
-            dispatch_mode: None,
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 1000,
@@ -498,8 +488,6 @@ mod runtime_tests {
             }]),
             enable_bootstrap: true,
             priority_queue_capacity: None,
-            dispatch_buffer_capacity: None,
-            dispatch_mode: None,
             storage_backend: None,
             recovery_policy: None,
             outbox_capacity: 1000,
@@ -784,147 +772,11 @@ mod runtime_tests {
     }
 
     #[test]
-    fn test_runtime_config_from_drasi_lib_config() {
-        let config = DrasiLibConfig {
-            id: "test-server".to_string(),
-            allow_external_component_ids: false,
-            priority_queue_capacity: None,
-            dispatch_buffer_capacity: None,
-            activation_timeout_ms: None,
-            startup_timeout_ms: None,
-            shutdown_timeout_ms: None,
-            construction_timeout_ms: None,
-            resource_construction_timeout_ms: None,
-            cleanup_timeout_ms: None,
-            feedback_shutdown: false,
-            queries: vec![QueryConfig {
-                id: None,
-                name: drasi_core_types::ComponentName::try_new("q1")
-                    .expect("fixture component name"),
-                query: "MATCH (n) RETURN n".to_string(),
-                query_language: QueryLanguage::Cypher,
-                middleware: vec![],
-                inputs: vec![],
-                auto_start: true,
-                joins: None,
-                enable_bootstrap: true,
-                priority_queue_capacity: None,
-                dispatch_buffer_capacity: None,
-                dispatch_mode: None,
-                storage_backend: None,
-                recovery_policy: None,
-                outbox_capacity: 1000,
-                bootstrap_timeout_ms: 300_000,
-                result: Default::default(),
-                bootstrap_provider: None,
-            }],
-        };
-
-        let runtime_config = RuntimeConfig::from(config.clone());
-        assert_eq!(runtime_config.id, "test-server");
-        assert_eq!(runtime_config.queries.len(), 1);
-
-        // Verify defaults were applied
-        assert_eq!(
-            runtime_config.queries[0].priority_queue_capacity,
-            Some(10000)
-        );
-        assert_eq!(
-            runtime_config.queries[0].dispatch_buffer_capacity,
-            Some(1000)
-        );
-    }
-
-    #[test]
-    fn test_runtime_config_applies_global_defaults() {
-        let config = DrasiLibConfig {
-            id: "test-server".to_string(),
-            allow_external_component_ids: false,
-            priority_queue_capacity: Some(50000),
-            dispatch_buffer_capacity: Some(5000),
-            activation_timeout_ms: None,
-            startup_timeout_ms: None,
-            shutdown_timeout_ms: None,
-            construction_timeout_ms: None,
-            resource_construction_timeout_ms: None,
-            cleanup_timeout_ms: None,
-            feedback_shutdown: false,
-            queries: vec![
-                QueryConfig {
-                    id: None,
-                    name: drasi_core_types::ComponentName::try_new("q1")
-                        .expect("fixture component name"),
-                    query: "MATCH (n) RETURN n".to_string(),
-                    query_language: QueryLanguage::Cypher,
-                    middleware: vec![],
-                    inputs: vec![],
-                    auto_start: true,
-                    joins: None,
-                    enable_bootstrap: true,
-                    priority_queue_capacity: None,
-                    dispatch_buffer_capacity: None,
-                    dispatch_mode: None,
-                    storage_backend: None,
-                    recovery_policy: None,
-                    outbox_capacity: 1000,
-                    bootstrap_timeout_ms: 300_000,
-                    result: Default::default(),
-                    bootstrap_provider: None,
-                },
-                QueryConfig {
-                    id: None,
-                    name: drasi_core_types::ComponentName::try_new("q2")
-                        .expect("fixture component name"),
-                    query: "MATCH (m) RETURN m".to_string(),
-                    query_language: QueryLanguage::Cypher,
-                    middleware: vec![],
-                    inputs: vec![],
-                    auto_start: true,
-                    joins: None,
-                    enable_bootstrap: true,
-                    priority_queue_capacity: Some(100000), // Override global
-                    dispatch_buffer_capacity: None,
-                    dispatch_mode: None,
-                    storage_backend: None,
-                    recovery_policy: None,
-                    outbox_capacity: 1000,
-                    bootstrap_timeout_ms: 300_000,
-                    result: Default::default(),
-                    bootstrap_provider: None,
-                },
-            ],
-        };
-
-        let runtime_config = RuntimeConfig::from(config);
-
-        // q1 should inherit global defaults
-        assert_eq!(
-            runtime_config.queries[0].priority_queue_capacity,
-            Some(50000)
-        );
-        assert_eq!(
-            runtime_config.queries[0].dispatch_buffer_capacity,
-            Some(5000)
-        );
-
-        // q2 should keep its own priority_queue_capacity but inherit dispatch_buffer_capacity
-        assert_eq!(
-            runtime_config.queries[1].priority_queue_capacity,
-            Some(100000)
-        );
-        assert_eq!(
-            runtime_config.queries[1].dispatch_buffer_capacity,
-            Some(5000)
-        );
-    }
-
-    #[test]
     fn test_runtime_config_new_without_provider() {
         let config = DrasiLibConfig {
             id: "test-server".to_string(),
             allow_external_component_ids: false,
             priority_queue_capacity: None,
-            dispatch_buffer_capacity: None,
             activation_timeout_ms: None,
             startup_timeout_ms: None,
             shutdown_timeout_ms: None,
@@ -945,7 +797,6 @@ mod runtime_tests {
             id: "debug-test".to_string(),
             allow_external_component_ids: false,
             priority_queue_capacity: None,
-            dispatch_buffer_capacity: None,
             activation_timeout_ms: None,
             startup_timeout_ms: None,
             shutdown_timeout_ms: None,
@@ -1015,165 +866,6 @@ mod runtime_tests {
         let cloned = query_runtime.clone();
         assert_eq!(cloned.id, query_runtime.id);
         assert_eq!(cloned.query, query_runtime.query);
-    }
-}
-
-#[cfg(test)]
-mod dispatch_mode_tests {
-    use super::super::schema::*;
-    use crate::config::DispatchMode;
-
-    #[test]
-    fn test_query_config_with_dispatch_mode() {
-        let yaml = r#"
-            name: test_query
-            query: "RETURN 1"
-            inputs:
-              - component: source1
-                pipeline: []
-            dispatchMode: broadcast
-        "#;
-
-        let config: QueryConfig = yaml_serde::from_str(yaml).unwrap();
-        assert!(config.id.is_none());
-        assert_eq!(
-            config.name,
-            drasi_core_types::ComponentName::try_new("test_query").expect("fixture component name")
-        );
-        assert_eq!(config.dispatch_mode, Some(DispatchMode::Broadcast));
-        assert_eq!(
-            config.inputs[0].component.as_name().unwrap().as_str(),
-            "source1"
-        );
-    }
-
-    #[test]
-    fn test_query_config_without_dispatch_mode() {
-        let yaml = r#"
-            name: test_query
-            query: "RETURN 1"
-            inputs:
-              - component: source1
-                pipeline: []
-        "#;
-
-        let config: QueryConfig = yaml_serde::from_str(yaml).unwrap();
-        assert!(config.id.is_none());
-        assert_eq!(
-            config.name,
-            drasi_core_types::ComponentName::try_new("test_query").expect("fixture component name")
-        );
-        assert_eq!(config.dispatch_mode, None);
-        assert_eq!(
-            config.inputs[0].component.as_name().unwrap().as_str(),
-            "source1"
-        );
-    }
-
-    #[test]
-    fn test_query_config_with_channel_dispatch_mode() {
-        let yaml = r#"
-            name: test_query
-            query: "RETURN 1"
-            inputs:
-              - component: source1
-                pipeline: []
-            dispatchMode: channel
-        "#;
-
-        let config: QueryConfig = yaml_serde::from_str(yaml).unwrap();
-        assert!(config.id.is_none());
-        assert_eq!(
-            config.name,
-            drasi_core_types::ComponentName::try_new("test_query").expect("fixture component name")
-        );
-        assert_eq!(config.dispatch_mode, Some(DispatchMode::Channel));
-        assert_eq!(
-            config.inputs[0].component.as_name().unwrap().as_str(),
-            "source1"
-        );
-    }
-
-    #[test]
-    fn test_source_subscription_preserves_declared_order() {
-        let yaml = r#"
-            name: ordered_query
-            query: "MATCH (o:Order) RETURN o"
-            inputs:
-              - component: orders
-                pipeline: []
-              - customers
-        "#;
-
-        let config: QueryConfig = yaml_serde::from_str(yaml).unwrap();
-        assert_eq!(config.inputs.len(), 2);
-        assert_eq!(
-            config.inputs[0].component.as_name().unwrap().as_str(),
-            "orders"
-        );
-        assert_eq!(
-            config.inputs[1].component.as_name().unwrap().as_str(),
-            "customers"
-        );
-
-        let serialized = yaml_serde::to_string(&config).unwrap();
-        let round_trip: QueryConfig = yaml_serde::from_str(&serialized).unwrap();
-        assert_eq!(
-            round_trip.inputs[0].component.as_name().unwrap().as_str(),
-            "orders"
-        );
-        assert_eq!(
-            round_trip.inputs[1].component.as_name().unwrap().as_str(),
-            "customers"
-        );
-        let sources = serde_json::to_value(&config.inputs).unwrap();
-        for source in sources.as_array().unwrap() {
-            assert!(source.get("priority").is_none());
-        }
-    }
-
-    #[test]
-    fn test_full_config_with_mixed_query_dispatch_modes() {
-        let mut config = DrasiLibConfig::default();
-
-        // Note: Sources and reactions are now instance-based and not part of config.
-        // They are added to the instance as graph components.
-
-        let query = |name: &str, dispatch_mode| QueryConfig {
-            id: None,
-            name: drasi_core_types::ComponentName::try_new(name).expect("fixture component name"),
-            query: "MATCH (n) RETURN n".to_string(),
-            query_language: QueryLanguage::Cypher,
-            middleware: vec![],
-            inputs: vec![],
-            auto_start: true,
-            joins: None,
-            enable_bootstrap: true,
-            priority_queue_capacity: None,
-            dispatch_buffer_capacity: None,
-            dispatch_mode,
-            storage_backend: None,
-            recovery_policy: None,
-            outbox_capacity: 1000,
-            bootstrap_timeout_ms: 300_000,
-            result: Default::default(),
-            bootstrap_provider: None,
-        };
-        config
-            .queries
-            .push(query("channel-query", Some(DispatchMode::Channel)));
-        config
-            .queries
-            .push(query("broadcast-query", Some(DispatchMode::Broadcast)));
-        config.queries.push(query("default-query", None));
-
-        assert_eq!(config.queries.len(), 3);
-        assert_eq!(config.queries[0].dispatch_mode, Some(DispatchMode::Channel));
-        assert_eq!(
-            config.queries[1].dispatch_mode,
-            Some(DispatchMode::Broadcast)
-        );
-        assert_eq!(config.queries[2].dispatch_mode, None);
     }
 }
 

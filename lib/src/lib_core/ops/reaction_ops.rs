@@ -449,20 +449,17 @@ mod tests {
             .with_id("test")
             .with_application_source("test-source");
         let core = builder
-            .with_query(
-                Query::cypher(
-                    drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-                )
-                .query("MATCH (n:Test) RETURN n")
-                .with_input_by_name(
-                    drasi_core_types::ComponentName::try_new("test-source")
-                        .expect("fixture component name"),
-                )
-                .enable_bootstrap(false)
-                .auto_start(false)
-                .build(),
+            .build_with_queries([Query::cypher(
+                drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
             )
-            .build()
+            .query("MATCH (n:Test) RETURN n")
+            .with_input_by_name(
+                drasi_core_types::ComponentName::try_new("test-source")
+                    .expect("fixture component name"),
+            )
+            .enable_bootstrap(false)
+            .auto_start(false)
+            .build()])
             .await
             .unwrap();
         core.start().await.unwrap();

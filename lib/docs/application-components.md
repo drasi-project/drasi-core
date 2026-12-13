@@ -145,26 +145,46 @@ queuing work confirms only that queuing. Channel mode rejects completed-handling
 acknowledgement claims. Recovery evidence remains unknown unless a separate,
 properly integrated service supplies it.
 
-### Query readers without a reaction node
+### Snapshot input: start from the inputs' current contents
 
-Use `DrasiLib::subscribe_query_results(query_id)` when Rust code only needs a
-snapshot followed by query-result changes. This reads the query's existing result outlet
-without an application reaction, forwarding task or asynchronous drop cleanup.
-It honors the query's bounded delivery settings and replays Broadcast gaps from
-retained query output, failing explicitly if that history is unavailable.
-Apply the returned `snapshot` first, then consume `stream`; its changes are
-strictly after that snapshot's sequence. Dropping the stream unregisters it
-immediately. It has no durable consumer checkpoint, and each new connection
-starts from a fresh snapshot.
+Query results leave DrasiLib only through a reaction; DrasiLib has no direct
+results read or subscription. A reaction that keeps a view of its inputs
+declares a **snapshot input**, as a plugin reaction does: wrap its constructor
+in `drasi_lib::application::snapshot_input` and declare it in a definition
+(`kind: application`, `completion: handled` or `accepted`).
 
-Use `ApplicationReaction` instead when the application is a graph
-destination with an explicit schema, pipe and acceptance/handling boundary.
-See the [query-reader example](computation-graph-usage.md#read-live-query-results-without-a-reaction).
+```rust,ignore
+use drasi_lib::application::{snapshot_input, ApplicationContext, ApplicationReaction};
+use drasi_lib::graph::ConstructedComponent;
+
+let core = DrasiLib::builder()
+    .with_component_factories(factories)
+    .with_application_component(
+        "alerts",
+        snapshot_input(|context: ApplicationContext| {
+            let (reaction, receiver) = ApplicationReaction::channel_for(&context, capacity)?;
+            hand_to_application(receiver);
+            Ok(ConstructedComponent::reaction(Box::new(reaction)))
+        }),
+    )
+    .with_definition_yaml(definition) // reactions: alerts: {kind: application, completion: accepted, inputs: [high-temp]}
+    .build()
+    .await?;
+```
+
+At every start, before any change, the reaction receives each input's current
+contents: exactly one envelope per input stream, on the input port `bootstrap`,
+holding the input's whole contents (an empty input gives an empty envelope).
+It replaces what the reaction holds for that input. The reaction then receives
+on `in` only the changes those contents do not already cover, so a restart
+neither duplicates nor loses a change. Use `ApplicationReaction::channel_for`
+or `callback_for` so the reaction takes the descriptor its declaration gives it.
+A reaction without a snapshot input receives only changes made after it starts.
 
 ### Query wiring
 
 Queries a graph definition declares (`drasi.query/indexed` transformers),
-`.with_query(...)` declarations and explicit query pipelines all create query
+`DrasiLib::add_query` declarations and explicit query pipelines all create query
 components in the instance graph with declared `out` ports.
 Connect using the actual query component ID and its port, not a private graph.
 The following example explicitly assembles a query pipeline on an
@@ -281,9 +301,9 @@ with the live input when that boundary matters. Data is memory-only and does
 not survive process restart unless the application reconstructs it.
 
 Bootstrap initializes the query's result snapshot. It does not emit those rows
-as live reaction events. To read an initial result set followed by live changes,
-use `DrasiLib::subscribe_query_results`; application reactions consume
-actual subsequent graph output.
+as live reaction events. A reaction that needs the initial result set followed
+by live changes declares a snapshot input; other reactions consume only
+subsequent graph output.
 
 ## Tests and examples
 

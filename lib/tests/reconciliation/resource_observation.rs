@@ -1026,11 +1026,8 @@ async fn weak_graph_publications_do_not_retain_shared_identity_owners() {
 #[test]
 fn standard_registry_keeps_every_built_in_factory_registered() {
     let mut registry = FactoryRegistry::standard();
-    let factories: Vec<Arc<dyn ComponentFactory>> = vec![
-        Arc::new(QueryReplayFactory::default()),
-        Arc::new(QueryResultsOutletFactory::default()),
-        Arc::new(TopologySourceFactory::default()),
-    ];
+    let factories: Vec<Arc<dyn ComponentFactory>> =
+        vec![Arc::new(TopologySourceFactory::default())];
     for factory in factories {
         assert!(matches!(
             registry.register(factory),

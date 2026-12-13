@@ -79,14 +79,13 @@ pub(crate) async fn build(
         for batch in &graph_batches {
             batch.attach_control(core.instance_graph.get().await?.control());
         }
-        if !config.queries.is_empty() || !graph_batches.is_empty() || !graph_factories.is_empty() {
+        if !graph_batches.is_empty() || !graph_factories.is_empty() {
             let owner = core
                 .management
                 .get()
                 .ok_or_else(|| anyhow::anyhow!("configuration owner is unavailable"))?;
             let receipt = owner
                 .accept_auto(crate::management::AuthoringOperation::Initial {
-                    queries: config.queries.clone(),
                     graph_batches,
                     graph_factories,
                 })
@@ -472,47 +471,6 @@ impl Runtime {
     fn notify(&self) {
         self.changed
             .send_modify(|value| *value = value.wrapping_add(1));
-    }
-
-    pub(super) fn graph_result_catalog(
-        publication: &GraphRegistrySnapshot,
-        id: &ComponentId,
-        api: &QueryApi,
-    ) -> anyhow::Result<QueryResultsCatalog> {
-        anyhow::ensure!(
-            &api.config.id == id,
-            "query read capability belongs to another component"
-        );
-        let catalog = api
-            .catalog
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("Query '{id}' has no configured result outlet"))?;
-        let outlet_factory = QueryResultsOutletFactory::default()
-            .descriptor()
-            .implementation
-            .clone();
-        let connected = publication
-            .desired
-            .edges
-            .iter()
-            .filter(|edge| &edge.definition.from.component == id)
-            .filter_map(|edge| {
-                publication
-                    .desired
-                    .specifications
-                    .get(&edge.definition.to.component)
-            })
-            .filter(|spec| spec.implementation == outlet_factory)
-            .flat_map(|spec| spec.dependencies.get("catalog").into_iter().flatten());
-        for resource in connected {
-            let supplied = publication
-                .resource(resource)?
-                .get::<QueryResultsCatalog>()?;
-            if supplied.same_registry(catalog) {
-                return Ok(catalog.clone());
-            }
-        }
-        anyhow::bail!("Query '{id}' has no configured result subscription outlet");
     }
 
     pub(crate) async fn add_query(

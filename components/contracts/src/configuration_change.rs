@@ -32,7 +32,7 @@ use serde_json::Value;
 use crate::data::{ComponentId, PortId, ResourceId, StreamId};
 use crate::definition::{
     Admission, Defaults, Delivery, InputMerge, InstanceSettings, IsolationGroup,
-    ParameterDefinition, ProviderSection, Publication, ResultsEntry, Setting,
+    ParameterDefinition, ProviderSection, Publication, Setting,
 };
 use crate::resources::{OutputSnapshotSelector, ResourceEntry};
 use crate::{
@@ -432,9 +432,6 @@ pub struct ComponentBindings {
     /// The `publication` mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publication: Option<Publication>,
-    /// The `results` settings.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub results: Option<ResultsEntry>,
 }
 
 impl ComponentBindings {

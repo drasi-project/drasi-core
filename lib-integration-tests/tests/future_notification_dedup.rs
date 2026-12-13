@@ -1,3 +1,4 @@
+use lib_integration_tests::BuildWithQueries as _;
 use std::{sync::Arc, time::Duration};
 
 use drasi_core::models::{
@@ -7,7 +8,6 @@ use drasi_lib::application::{ApplicationSource, ApplicationSourceHandle};
 use drasi_lib::graph::{ComponentBatch, StreamId};
 use drasi_lib::{channels::ResultDiff, ComponentStatus};
 use drasi_lib::{test_support::QueryTestControl, Query};
-use futures::StreamExt;
 use serde_json::json;
 use tokio::time::timeout;
 
@@ -95,12 +95,11 @@ async fn run_future_notification_dedup(runtime: &str) {
         let drasi = lib_integration_tests::query_builder()
             .with_id(format!("future-dedup-{runtime}-{source_id}"))
             .with_components(source)
-            .with_query(query)
             .with_query_test_control_by_name(
                 drasi_core::ComponentName::try_new("deadlines").expect("fixture component name"),
                 clock.clone(),
             )
-            .build()
+            .build_with_queries([query])
             .await
             .expect("build timer fixture");
         drasi.start().await.expect("start timer fixture");
@@ -122,13 +121,9 @@ async fn run_future_notification_dedup(runtime: &str) {
             .await
             .expect("component did not start");
         }
-        let mut subscription = drasi
-            .subscribe_query_results_by_name(
-                &drasi_core::ComponentName::try_new("deadlines").expect("fixture component name"),
-            )
+        let mut subscription = lib_integration_tests::subscribe(&drasi, "deadlines")
             .await
-            .expect("subscribe to query results")
-            .stream;
+            .expect("subscribe to query results");
 
         for index in 0..129 {
             source_handle

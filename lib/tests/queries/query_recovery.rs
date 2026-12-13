@@ -16,6 +16,7 @@
 
 use crate::support as fixture_support;
 use crate::support::query as query_support;
+use crate::support::results;
 use fixture_support::graph_run;
 use query_support::plugin_query;
 
@@ -129,101 +130,6 @@ fn definition(query: &str) -> ContinuousQueryDefinition {
     }
 }
 
-#[derive(Default)]
-struct ConsumerState {
-    rows: std::sync::Mutex<std::collections::HashMap<RecordId, Record>>,
-    snapshots: AtomicUsize,
-    fail_snapshot: std::sync::atomic::AtomicBool,
-    handled: AtomicUsize,
-}
-
-struct RecoveryReaction {
-    descriptor: ComponentDescriptor,
-    state: Arc<ConsumerState>,
-    batching: bool,
-}
-
-impl RecoveryReaction {
-    fn new(state: Arc<ConsumerState>) -> Self {
-        Self {
-            descriptor: ComponentDescriptor::try_new(
-                fixture_support::component_id(101),
-                vec![PortDescriptor::new(
-                    PortId::try_new("in").expect("port"),
-                    PortDirection::Input,
-                    QueryChangeCodec::schema().descriptor().clone(),
-                    PipeRequirements::default(),
-                )],
-            )
-            .expect("descriptor"),
-            state,
-            batching: false,
-        }
-    }
-    fn apply(&self, input: &ChangeEnvelope, reset: bool) {
-        let mut rows = self.state.rows.lock().expect("rows");
-        if reset {
-            rows.clear();
-        }
-        for operation in input.changes().operations() {
-            match operation {
-                ChangeOperation::Added { after, .. } | ChangeOperation::Updated { after, .. } => {
-                    rows.insert(after.identity().clone(), after.clone());
-                }
-                ChangeOperation::Deleted { identity, .. } => {
-                    rows.remove(identity.identity());
-                }
-            }
-        }
-    }
-}
-
-#[async_trait]
-impl Component for RecoveryReaction {
-    fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
-    }
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    drasi_lib::passive_component_lifecycle!();
-}
-
-#[async_trait]
-impl EnvelopeReaction for RecoveryReaction {
-    fn batching(&self) -> anyhow::Result<Option<ReactionBatching>> {
-        Ok(self.batching.then_some(ReactionBatching {
-            max_inputs: 4,
-            max_operations: 16,
-            max_bytes: 65536,
-            max_delay_ms: 10,
-        }))
-    }
-    fn completion(&self) -> ReactionCompletion {
-        ReactionCompletion::Handled
-    }
-    fn snapshot_consumer(&mut self, _port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
-        Some(self)
-    }
-    async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
-        self.state.handled.fetch_add(1, Ordering::SeqCst);
-        self.apply(&input.envelope, false);
-        Ok(())
-    }
-}
-
-#[async_trait]
-impl SnapshotConsumer for RecoveryReaction {
-    async fn replace_snapshot(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
-        if self.state.fail_snapshot.swap(false, Ordering::SeqCst) {
-            anyhow::bail!("snapshot handler failed");
-        }
-        self.apply(&input.envelope, true);
-        self.state.snapshots.fetch_add(1, Ordering::SeqCst);
-        Ok(())
-    }
-}
-
 struct Feed {
     descriptor: ComponentDescriptor,
     events: VecDeque<ChangeEnvelope>,
@@ -299,7 +205,7 @@ fn single_port(
 struct Run {
     failure: Option<String>,
     outputs: Vec<ChangeEnvelope>,
-    snapshot: Option<QueryResultSnapshot>,
+    snapshot: Option<plugin_query::Results>,
 }
 
 /// Run the plugin query `text` with `bindings` over `inputs` (emitted by
@@ -315,7 +221,6 @@ async fn run(
     let query = definition.id.clone();
     let source = fixture_support::component_id(77);
     let reaction = fixture_support::component_id(101);
-    let catalog = QueryResultsCatalog::new("recovery").unwrap();
     let events = Arc::new(Mutex::new(Vec::new()));
     let endpoint =
         |id: &ComponentId, port: &str| Endpoint::new(id.clone(), PortId::try_new(port).unwrap());
@@ -339,7 +244,7 @@ async fn run(
             ),
         ComponentName::try_new("query").unwrap(),
         &definition,
-        bindings.catalog(catalog.clone()),
+        bindings,
     )
     .expect("plugin query")
     .reaction(
@@ -379,10 +284,10 @@ async fn run(
             })
             .await
             .expect("query neither published nor failed");
-            let snapshot = catalog
-                .snapshot(&query, Duration::from_millis(500))
-                .await
-                .ok();
+            let snapshot =
+                plugin_query::snapshot_within(&control, &query, Duration::from_millis(500))
+                    .await
+                    .ok();
             if failure.is_none() {
                 // The reaction can record an output before the query durably
                 // confirms its handoff; a cancellation in that window replays
@@ -531,56 +436,6 @@ async fn bootstrap_is_separate_from_creation_and_filters_covered_live_input() {
     assert_eq!(snapshot.as_of_sequence, 1);
 }
 
-#[tokio::test]
-async fn checkpointed_batches_record_each_handled_prefix_and_deduplicate_replay() {
-    let produced = run(
-        "MATCH (n:Person) RETURN n.name AS name",
-        bootstrap(Arc::new(AtomicUsize::new(0))),
-        vec![envelope(2, "Alicia", true), envelope(3, "Carol", true)],
-        Some(2),
-    )
-    .await;
-    assert_eq!(produced.failure, None);
-    let inputs: Vec<_> = produced
-        .outputs
-        .into_iter()
-        .map(|envelope| InputEnvelope {
-            execution_context: Default::default(),
-            port: PortId::try_new("in").unwrap(),
-            envelope,
-        })
-        .collect();
-    assert_eq!(inputs.len(), 2);
-    let state = Arc::new(ConsumerState::default());
-    let mut inner = RecoveryReaction::new(state.clone());
-    inner.batching = true;
-    let progress = Arc::new(MemoryDeliveryProgress::default());
-    let mut reaction = CheckpointedReaction::new(Box::new(inner), progress.clone()).unwrap();
-    let retry = inputs
-        .iter()
-        .map(|input| InputEnvelope {
-            execution_context: Default::default(),
-            port: input.port.clone(),
-            envelope: input.envelope.clone(),
-        })
-        .collect();
-    reaction.handle_batch(inputs).await.unwrap();
-    assert_eq!(
-        progress
-            .load(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
-                    .expect("fixture UUID")
-            )
-            .await
-            .unwrap()
-            .unwrap()
-            .sequence,
-        2
-    );
-    reaction.handle_batch(retry).await.unwrap();
-    assert_eq!(state.handled.load(Ordering::SeqCst), 2);
-}
-
 struct LateBindingSource {
     descriptor: ComponentDescriptor,
     receiver: tokio::sync::mpsc::UnboundedReceiver<ChangeEnvelope>,
@@ -693,7 +548,7 @@ async fn bootstrapped_query_delivers_live_updates_to_second_batch_consumers() ->
                 )))?;
                 core.component_by_name(&drasi_core_types::ComponentName::try_new("query").expect("fixture component name"))?.wait_started().await?;
                 let output = core.get_query_output_metrics_by_name(&drasi_core_types::ComponentName::try_new("query").expect("fixture component name")).await?;
-                assert_eq!(core.get_query_results_by_name(&drasi_core_types::ComponentName::try_new("query").expect("fixture component name")).await?.len(), 1);
+                assert_eq!(results::snapshot(&core, "query").await?.len(), 1);
                 assert_eq!(output.outbox_latest_seq, 0);
             }
             let (late_sender, mut late_receiver) = tokio::sync::mpsc::unbounded_channel();

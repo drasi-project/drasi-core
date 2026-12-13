@@ -12,8 +12,8 @@
 # Note: webhook's `outputs` alias names low-stock, which the program addresses by its fixture UUID
 #   cid(757); in the seed the alias names the query and DrasiLib resolves it. No UUID is pinned.
 # Note: `inventory` and `alerts` are the program's own source and sink objects (kind application).
-# Note: the query is declared from the query plugin's factory with an in-memory index provider and a
-#   result catalogue; the program passes DrasiLib's query-construction keys outbox_capacity (128) and
+# Note: the query is declared from the query plugin's factory with an in-memory index provider;
+#   the program passes DrasiLib's query-construction keys outbox_capacity (128) and
 #   execution (defaults), here the plugin's outboxCapacity. It reads data edges only: bootstrap: none.
 #   Every connection is a bounded pipe of 8.
 # Note: excluded host setting: component logging (RUST_LOG, default warn).

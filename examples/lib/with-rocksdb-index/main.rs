@@ -52,11 +52,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axum::{
-    extract::{Path as UrlPath, State},
-    routing::get,
-    Json, Router,
-};
 use drasi_core::graph::IndexProvider;
 use drasi_core::interface::FailureMode;
 use drasi_core::models::{
@@ -339,17 +334,6 @@ async fn run(core: &Arc<DrasiLib>, data_dir: &Path) -> Result<()> {
 
     core.start().await?;
 
-    // =========================================================================
-    // Step 6: Start Results API Server
-    // =========================================================================
-    // A simple HTTP server on port 8080 to view query results via REST API.
-
-    let results_api = Router::new()
-        .route("/queries/:name/results", get(get_query_results))
-        .with_state(core.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:8080").await?;
-    let api_handle = tokio::spawn(async move { axum::serve(listener, results_api).await });
-
     println!("\n----------------------------------------");
     println!(" RocksDB Index Example Started!");
     println!("----------------------------------------");
@@ -362,15 +346,11 @@ async fn run(core: &Arc<DrasiLib>, data_dir: &Path) -> Result<()> {
     println!("----------------------------------------");
     println!(" Query: all-prices");
     println!("----------------------------------------");
-    println!(" Results API: http://localhost:8080"); // DevSkim: ignore DS162092
-    println!("   GET /queries/all-prices/results");
-    println!("----------------------------------------");
     println!(" Press Ctrl+C to stop");
     println!("----------------------------------------\n");
 
     // Wait for shutdown signal
     tokio::signal::ctrl_c().await?;
-    api_handle.abort();
     Ok(())
 }
 
@@ -403,15 +383,3 @@ fn initial_data(path: &Path, source: &ComponentId) -> Result<Vec<SourceChange>> 
     Ok(changes)
 }
 
-/// Answers `GET /queries/:name/results`.
-async fn get_query_results(
-    State(core): State<Arc<DrasiLib>>,
-    UrlPath(name): UrlPath<String>,
-) -> Result<Json<Vec<serde_json::Value>>, (axum::http::StatusCode, String)> {
-    let name = ComponentName::try_new(name)
-        .map_err(|e| (axum::http::StatusCode::BAD_REQUEST, e.to_string()))?;
-    core.get_query_results_by_name(&name)
-        .await
-        .map(Json)
-        .map_err(|e| (axum::http::StatusCode::NOT_FOUND, e.to_string()))
-}

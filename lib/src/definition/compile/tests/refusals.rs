@@ -15,7 +15,7 @@ sources:
   b: {kind: test/versioned}
   c: {kind: test/versioned, version: "3"}
   d: {kind: test/reaction}
-  e: {kind: drasi.lib/query-results-outlet}
+  e: {kind: drasi.lib/query-scheduled-source}
   f: {kind: test/versioned, version: "2"}
 transformers:
   g: {kind: test/slotted}
@@ -89,7 +89,6 @@ transformers:
     kind: test/transformer
     storage: missing
     identity: someone
-    results: true
     controlInputs: [ghost]
     inputs: [{from: orders, pipe: {kind: retained, storage: memory, capacity: 4}}]
   tail:
@@ -129,10 +128,6 @@ reactions:
         (
             "transformers.late.identity",
             "identity provider `someone` is not declared",
-        ),
-        (
-            "transformers.late.results",
-            "results reads are not yet available from a definition",
         ),
         (
             "transformers.late.controlInputs[0]",
