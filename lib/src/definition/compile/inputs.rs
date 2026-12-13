@@ -42,7 +42,7 @@ pub(super) struct Channel {
 }
 
 impl Compiler<'_, '_> {
-    fn pipe_capacity(&self) -> u64 {
+    pub(super) fn pipe_capacity(&self) -> u64 {
         self.definition
             .defaults
             .as_ref()
@@ -308,13 +308,21 @@ impl Compiler<'_, '_> {
                 supplies,
                 &field("policy"),
             );
-            let Some(pipe) = self.pipe(
-                settings.pipe.as_ref(),
-                producer,
-                &from_port,
-                &consumer_id,
-                &field("pipe"),
-            ) else {
+            let edge = g::EdgeDefinition::new(
+                from.clone(),
+                g::Endpoint::new(consumer_id.clone(), to_port.clone()),
+            );
+            let pipe = match self.members[producer].journal.clone() {
+                Some(journal) => self.journal_pipe(
+                    settings.pipe.as_ref(),
+                    &journal,
+                    &consumer_id,
+                    &field("pipe"),
+                    &settings.from,
+                ),
+                None => self.pipe(settings.pipe.as_ref(), producer, &edge, &field("pipe")),
+            };
+            let Some(pipe) = pipe else {
                 continue;
             };
             resolved.push(Input {
@@ -324,10 +332,7 @@ impl Compiler<'_, '_> {
                 config,
                 supplies,
                 relationship: g::DesiredRelationship {
-                    definition: g::EdgeDefinition::new(
-                        from,
-                        g::Endpoint::new(consumer_id, to_port),
-                    ),
+                    definition: edge,
                     policy,
                     pipe,
                 },
@@ -472,15 +477,64 @@ impl Compiler<'_, '_> {
         }
     }
 
+    /// The pipe of an input that reads a source with `admission`: the
+    /// source's journal, read with a strict gap policy (3.5).
+    fn journal_pipe(
+        &mut self,
+        entry: Option<&PipeEntry>,
+        journal: &Journal,
+        consumer: &g::ComponentId,
+        location: &Location,
+        source: &str,
+    ) -> Option<g::DesiredPipe> {
+        let default = PipeEntry::default();
+        let entry = entry.unwrap_or(&default);
+        let mut ok = true;
+        for (key, present) in [
+            ("kind", entry.kind.is_some()),
+            ("capacity", entry.capacity.is_some()),
+            ("maxBytes", entry.max_bytes.is_some()),
+            ("lagPolicy", entry.lag_policy.is_some()),
+            ("storage", entry.storage.is_some()),
+            ("retention", entry.retention.is_some()),
+            ("gapPolicy", entry.gap_policy.is_some()),
+            ("maxEntryBytes", entry.max_entry_bytes.is_some()),
+            ("recovery", entry.recovery.is_some()),
+        ] {
+            if present {
+                self.issue(
+                    &location.key(key),
+                    format!(
+                        "`{source}` has `admission`, so this input reads its journal and its pipe may set only `subscriber` and `start`"
+                    ),
+                );
+                ok = false;
+            }
+        }
+        ok.then(|| {
+            g::DesiredPipe::Qos(
+                journal.definition.pipe(
+                    journal.resource.clone(),
+                    entry
+                        .subscriber
+                        .clone()
+                        .unwrap_or_else(|| consumer.to_string()),
+                    subscription_start(entry.start.as_ref()),
+                ),
+            )
+        })
+    }
+
     /// The stored pipe of one input (3.5).
     fn pipe(
         &mut self,
         entry: Option<&PipeEntry>,
         producer: usize,
-        port: &g::PortId,
-        consumer: &g::ComponentId,
+        edge: &g::EdgeDefinition,
         location: &Location,
     ) -> Option<g::DesiredPipe> {
+        let port = &edge.from.port;
+        let consumer = &edge.to.component;
         let default = PipeEntry::default();
         let entry = entry.unwrap_or(&default);
         let kind = entry.kind.unwrap_or(PipeKind::Bounded);
@@ -564,11 +618,10 @@ impl Compiler<'_, '_> {
                 })
             }
             PipeKind::Retained => {
-                self.issue(
-                    &location.key("kind"),
-                    "`retained` pipes are not compiled: no resource entry kind builds their history store",
-                );
-                None
+                if !ok {
+                    return None;
+                }
+                self.retained(entry, edge, location)
             }
             PipeKind::Qos => {
                 if !ok {
@@ -683,6 +736,9 @@ impl Compiler<'_, '_> {
                     return None;
                 };
                 let durable = !volatile;
+                if durable {
+                    self.store_dependency(&resource, &storage);
+                }
                 self.resource(
                     resource.clone(),
                     g::ResourceRole::StateStore,
@@ -698,7 +754,7 @@ impl Compiler<'_, '_> {
                             },
                             max_entry_bytes: entry.max_entry_bytes.map(|_| max_entry),
                         },
-                        provider: durable.then(|| storage.clone()),
+                        provider: None,
                         recovery,
                     },
                     g::ResourceOrigin::Channel {
@@ -733,15 +789,7 @@ impl Compiler<'_, '_> {
                 .subscriber
                 .clone()
                 .unwrap_or_else(|| consumer.to_string()),
-            match entry.start {
-                None | Some(SubscriptionStart::Named(SubscriptionStartName::Earliest)) => {
-                    g::SubscriptionStart::Earliest
-                }
-                Some(SubscriptionStart::Named(SubscriptionStartName::Latest)) => {
-                    g::SubscriptionStart::Latest
-                }
-                Some(SubscriptionStart::After(after)) => g::SubscriptionStart::After(after.after),
-            },
+            subscription_start(entry.start.as_ref()),
         );
         if entry.gap_policy == Some(GapPolicy::SkipWithNotification) {
             pipe.gap_policy = g::ReplayGapPolicy::SkipWithNotification;
@@ -870,6 +918,107 @@ impl Compiler<'_, '_> {
             }
         }
         self.issues.extend(issues);
+    }
+}
+
+impl Compiler<'_, '_> {
+    /// A `retained` pipe and the history entry generated for it, kept in the
+    /// pipe's store.
+    fn retained(
+        &mut self,
+        entry: &PipeEntry,
+        edge: &g::EdgeDefinition,
+        location: &Location,
+    ) -> Option<g::DesiredPipe> {
+        let Some(storage) = entry.storage.clone() else {
+            self.issue(
+                &location.key("storage"),
+                "a retained pipe names its `storage`",
+            );
+            return None;
+        };
+        let Some(volatile) = self.stores.get(&storage).map(|store| store.volatile) else {
+            self.issue(&location.key("storage"), super::undeclared_store(&storage));
+            return None;
+        };
+        let Some(capacity) = entry.capacity else {
+            self.issue(
+                &location.key("capacity"),
+                "a retained pipe names its `capacity`",
+            );
+            return None;
+        };
+        let Some(capacity) = usize::try_from(capacity).ok().and_then(NonZeroUsize::new) else {
+            self.issue(&location.key("capacity"), "capacity is at least 1");
+            return None;
+        };
+        let retention = entry.retention.unwrap_or(Retention::Backpressure);
+        let resource = g::ResourceId::try_new(format!(
+            "retained/{}/{}/{}/{}",
+            edge.to.component, edge.to.port, edge.from.component, edge.from.port
+        ))
+        .ok()?;
+        let durable = !volatile;
+        if durable {
+            self.store_dependency(&resource, &storage);
+        }
+        self.resource(
+            resource.clone(),
+            g::ResourceRole::StateStore,
+            resource.as_str(),
+            g::ResourceEntry::RetainedHistory {
+                capacity,
+                retention: match retention {
+                    Retention::Backpressure => QosRetention::Backpressure,
+                    Retention::PruneOldest => QosRetention::PruneOldest,
+                },
+                durable,
+            },
+            g::ResourceOrigin::Pipe { edge: edge.clone() },
+        );
+        Some(g::DesiredPipe::Retained(g::RetainedPipeConfig {
+            resource,
+            capacity,
+            durable,
+            retention: match retention {
+                Retention::Backpressure => g::RetentionPolicy::Backpressure,
+                Retention::PruneOldest => g::RetentionPolicy::PruneOldest,
+            },
+            gap_policy: match entry.gap_policy {
+                Some(GapPolicy::SkipWithNotification) => g::ReplayGapPolicy::SkipWithNotification,
+                _ => g::ReplayGapPolicy::Strict,
+            },
+        }))
+    }
+
+    /// Records that `resource` is kept in store `storage`, generating the
+    /// store's entry.
+    pub(super) fn store_dependency(&mut self, resource: &g::ResourceId, storage: &str) {
+        if let Some(store) = self.use_store(storage) {
+            self.dependencies
+                .entry(resource.clone())
+                .or_default()
+                .insert(store, g::ResourceRole::IndexBackend);
+        }
+    }
+}
+
+/// A source's admission journal: the one channel every reader reads.
+#[derive(Clone)]
+pub(super) struct Journal {
+    pub(super) resource: g::ResourceId,
+    pub(super) definition: g::QosChannelDefinition,
+}
+
+fn subscription_start(start: Option<&SubscriptionStart>) -> g::SubscriptionStart {
+    match start {
+        None | Some(SubscriptionStart::Named(SubscriptionStartName::Earliest)) => {
+            g::SubscriptionStart::Earliest
+        }
+        Some(SubscriptionStart::Named(SubscriptionStartName::Latest)) => {
+            g::SubscriptionStart::Latest
+        }
+        Some(SubscriptionStart::After(after)) => g::SubscriptionStart::After(after.after),
     }
 }
 

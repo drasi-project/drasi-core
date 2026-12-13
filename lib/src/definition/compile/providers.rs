@@ -72,8 +72,18 @@ impl Compiler<'_, '_> {
                 context: None,
             });
         }
-        self.stores
-            .insert(MEMORY_STORE.into(), Store { volatile: true });
+        if let Some(resource) = resource_id(ProviderSection::Storage, MEMORY_STORE) {
+            self.stores.insert(
+                MEMORY_STORE.into(),
+                Store {
+                    volatile: true,
+                    resource,
+                    entry: g::ResourceEntry::MemoryIndexes {
+                        enable_archive: false,
+                    },
+                },
+            );
+        }
         let mut seen: BTreeMap<&str, ProviderSection> = BTreeMap::new();
         let mut valid = BTreeSet::new();
         for (index, provider) in declared.iter().enumerate() {
@@ -195,16 +205,12 @@ impl Compiler<'_, '_> {
                         .collect(),
                 );
             }
-            self.stores
-                .insert(provider.name.to_owned(), Store { volatile: true });
-            self.resource(
-                resource,
-                g::ResourceRole::IndexBackend,
-                provider.name,
-                g::ResourceEntry::MemoryIndexes { enable_archive },
-                g::ResourceOrigin::Provider {
-                    section: provider.section,
-                    name: provider.name.to_owned(),
+            self.stores.insert(
+                provider.name.to_owned(),
+                Store {
+                    volatile: true,
+                    resource,
+                    entry: g::ResourceEntry::MemoryIndexes { enable_archive },
                 },
             );
             self.record(provider, config);
@@ -256,19 +262,18 @@ impl Compiler<'_, '_> {
                         .is_some_and(|descriptor| descriptor.volatile),
                     ProviderReference::Instance(_) => false,
                 };
-                self.stores
-                    .insert(provider.name.to_owned(), Store { volatile });
-                self.resource(
-                    resource,
-                    g::ResourceRole::IndexBackend,
-                    provider.name,
-                    g::ResourceEntry::Indexes {
-                        provider: reference,
-                        implementation: None,
-                        configuration_version: None,
-                        temporary: provider.temporary.unwrap_or(false),
+                self.stores.insert(
+                    provider.name.to_owned(),
+                    Store {
+                        volatile,
+                        resource,
+                        entry: g::ResourceEntry::Indexes {
+                            provider: reference,
+                            implementation: None,
+                            configuration_version: None,
+                            temporary: provider.temporary.unwrap_or(false),
+                        },
                     },
-                    origin,
                 );
             }
         }
@@ -421,6 +426,26 @@ impl Compiler<'_, '_> {
             declarations.insert(configuration, g::ResourceRole::SecretStore);
         }
         declarations
+    }
+}
+
+impl Compiler<'_, '_> {
+    /// The resource of store `name`, generating its entry on first use: an
+    /// entry exists only for a store some component, pipe or journal uses.
+    pub(super) fn use_store(&mut self, name: &str) -> Option<g::ResourceId> {
+        let store = self.stores.get(name)?;
+        let (resource, entry) = (store.resource.clone(), store.entry.clone());
+        self.resource(
+            resource.clone(),
+            g::ResourceRole::IndexBackend,
+            name,
+            entry,
+            g::ResourceOrigin::Provider {
+                section: ProviderSection::Storage,
+                name: name.to_owned(),
+            },
+        );
+        Some(resource)
     }
 }
 

@@ -18,9 +18,11 @@ use crate::graph::*;
 use crate::management::DesiredInstance;
 
 mod connections;
+mod generated;
 mod identity;
 mod references;
 mod refusals;
+mod slots;
 
 const INSTANCE: &str = "test-instance";
 
@@ -92,6 +94,19 @@ impl Fixture {
             namespace: None,
             late_port: false,
         }
+    }
+
+    fn slot(mut self, name: &str, role: ResourceRole, minimum: usize) -> Self {
+        self.descriptor.dependencies.insert(
+            Arc::from(name),
+            ResourceRequirement {
+                role,
+                minimum,
+                maximum: Some(1),
+                concrete_type: None,
+            },
+        );
+        self
     }
 
     fn field(mut self, name: &str, field: ConfigurationField) -> Self {
@@ -303,6 +318,57 @@ pub(super) fn factories() -> FactoryRegistry {
             concrete_type: None,
         },
     );
+    use ResourceRole as R;
+    // Host SDK plugin slots (5.3).
+    let stateful = Fixture::new(
+        "test/stateful",
+        "1",
+        Transformer,
+        vec![data("in", Input), data("out", Output)],
+    )
+    .primaries(Some("in"), Some("out"))
+    .field("volatile", derived("volatile"))
+    .field("publication", derived("publication"))
+    .slot("processing", R::StateStore, 1)
+    .slot("input_progress", R::Checkpoint, 0)
+    .slot("identity", R::Identity, 0)
+    .slot("output_snapshots", R::OutputCatalogue, 0);
+    let admitting = Fixture::new("test/admitting", "1", Source, vec![data("out", Output)])
+        .field("stream", derived("stream"))
+        .slot("admission", R::StateStore, 0)
+        .slot("state", R::IndexBackend, 0);
+    let wide = Fixture::new(
+        "test/wide-source",
+        "1",
+        Source,
+        vec![data("out", Output), data("audit", Output)],
+    )
+    .primaries(None, Some("out"))
+    .slot("admission", R::StateStore, 0);
+    let progressing = Fixture::new(
+        "test/progress-source",
+        "1",
+        Source,
+        vec![data("out", Output)],
+    )
+    .slot("source_progress", R::IndexBackend, 0);
+    let delivering = Fixture::new("test/delivering", "1", Reaction, vec![data("in", Input)])
+        .slot("delivery", R::IndexBackend, 1)
+        .slot("state", R::IndexBackend, 0);
+    let scheduled = Fixture::new(
+        "test/scheduled",
+        "1",
+        Transformer,
+        vec![data("in", Input), data("out", Output)],
+    )
+    .primaries(Some("in"), Some("out"))
+    .slot("scheduling", R::FutureQueue, 0)
+    .slot("catalog", R::QueryCatalog, 0);
+    let odd = Fixture::new("test/odd", "1", Transformer, vec![data("in", Input)]).slot(
+        "gizmo",
+        R::Component,
+        0,
+    );
     let mut registry = FactoryRegistry::default();
     for fixture in [
         source,
@@ -312,6 +378,13 @@ pub(super) fn factories() -> FactoryRegistry {
         provider,
         feed,
         slotted,
+        stateful,
+        admitting,
+        wide,
+        progressing,
+        delivering,
+        scheduled,
+        odd,
         Fixture::new("test/versioned", "1", Source, vec![data("out", Output)]),
         Fixture::new("test/versioned", "2", Source, vec![data("out", Output)]),
     ] {

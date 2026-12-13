@@ -161,6 +161,8 @@ pub enum ResourceOrigin {
         port: PortId,
         storage: String,
     },
+    /// The history of the `retained` pipe of one connection.
+    Pipe { edge: EdgeDefinition },
     /// The graph as a whole, for a graph-wide entry such as `configuration`.
     Graph,
 }

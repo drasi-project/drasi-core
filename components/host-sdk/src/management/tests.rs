@@ -26,6 +26,10 @@ fn persistent_recipes_stay_protected_without_live_handles_and_fast_recipes_remai
         durable: false,
         retention: RetentionPolicy::Backpressure,
     };
+    let durable = QosChannelDefinition {
+        durable: true,
+        ..definition.clone()
+    };
     let query = component_id(46);
     for (recipe, role, protected) in [
         (
@@ -49,9 +53,14 @@ fn persistent_recipes_stay_protected_without_live_handles_and_fast_recipes_remai
             false,
         ),
         (
-            json!({"kind":"qos","channel":definition.settings(None),"provider":"unavailable"}),
+            json!({"kind":"qos","channel":durable.settings(None),"provider":"unavailable"}),
             ResourceRole::StateStore,
             true,
+        ),
+        (
+            json!({"kind":"retainedHistory","capacity":4,"retention":"backpressure","durable":false}),
+            ResourceRole::StateStore,
+            false,
         ),
     ] {
         let mut previous = drasi_lib::management::DesiredInstance::default().topology;
@@ -689,5 +698,119 @@ async fn memory_indexes_keep_element_history_when_archive_is_enabled() -> Result
         );
     }
     assert_eq!(archived, [false, true]);
+    Ok(())
+}
+
+/// A durable channel or history on a store a definition declares is kept in
+/// the store's `indexes` resource, its single dependency, not in a named
+/// host provider.
+#[tokio::test(flavor = "current_thread")]
+async fn journals_on_a_declared_store_are_kept_in_its_resource() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let resolver = host_resources()?;
+    let store_id = ResourceId::try_new("storage/main")?;
+    let store = QueryIndexProviderResource::handle(
+        ResourceRole::IndexBackend,
+        Arc::new(drasi_index_rocksdb::testing::provider(directory.path())),
+    );
+    let stores = BTreeMap::from([(store_id.clone(), store)]);
+    let definition = QosChannelDefinition {
+        stream: StreamId::try_new("source/out")?,
+        capacity: const { NonZeroUsize::new(4).expect("capacity") },
+        durable: true,
+        retention: RetentionPolicy::Backpressure,
+    };
+    let channel = ResourceEntry::Qos {
+        channel: definition.settings(None),
+        provider: None,
+        recovery: None,
+    };
+    let journal = declaration("journal", ResourceRole::StateStore)?;
+    let source = drasi_lib::graph::GraphChangeCodec::encode_futures_due(
+        StreamId::try_new("source/out")?,
+        1,
+        chrono::Utc::now(),
+    )?;
+    {
+        let handle = resolver
+            .resolve_with_dependencies("instance", "graph", &journal, &channel, &stores)
+            .await?;
+        let qos = handle.get::<QosChannel>()?;
+        assert_eq!(qos.publish(&source).await?.position(), Some(1));
+        qos.shutdown().await?;
+    }
+    // The channel reopens from the store with what it accepted.
+    let handle = resolver
+        .resolve_with_dependencies("instance", "graph", &journal, &channel, &stores)
+        .await?;
+    let qos = handle.get::<QosChannel>()?;
+    assert_eq!(qos.progress().await?.accepted, 1);
+    qos.shutdown().await?;
+    // Without its store, or with the store of a volatile channel, the entry
+    // is refused.
+    assert!(resolver
+        .resolve("instance", "graph", &journal, &channel)
+        .await
+        .is_err());
+    let volatile = ResourceEntry::Qos {
+        channel: QosChannelDefinition {
+            durable: false,
+            ..definition
+        }
+        .settings(None),
+        provider: None,
+        recovery: None,
+    };
+    assert!(resolver
+        .resolve_with_dependencies("instance", "graph", &journal, &volatile, &stores)
+        .await
+        .is_err());
+
+    let history = ResourceEntry::RetainedHistory {
+        capacity: const { NonZeroUsize::new(8).expect("capacity") },
+        retention: drasi_contracts::resources::QosRetention::PruneOldest,
+        durable: true,
+    };
+    let declared = declaration("history", ResourceRole::StateStore)?;
+    let handle = resolver
+        .resolve_with_dependencies("instance", "graph", &declared, &history, &stores)
+        .await?;
+    let retained = handle.get::<RetainedStoreResource>()?;
+    assert!(retained.0.durable());
+    assert_eq!(retained.0.capacity().get(), 8);
+    assert_eq!(retained.0.retention_policy(), RetentionPolicy::PruneOldest);
+    assert!(handle.has_cleanup());
+    retained.0.shutdown().await?;
+    let memory = resolver
+        .resolve(
+            "instance",
+            "graph",
+            &declared,
+            &ResourceEntry::RetainedHistory {
+                capacity: const { NonZeroUsize::new(8).expect("capacity") },
+                retention: drasi_contracts::resources::QosRetention::Backpressure,
+                durable: false,
+            },
+        )
+        .await?;
+    assert!(!memory.get::<RetainedStoreResource>()?.0.durable());
+
+    // The transition check applies the same rule before acceptance.
+    let mut desired = drasi_lib::management::DesiredInstance::default().topology;
+    for (declared, entry) in [(journal.clone(), channel), (declared.clone(), history)] {
+        desired.resources.push(declared.clone());
+        desired
+            .resource_configurations
+            .insert(declared.id.clone(), entry);
+    }
+    let empty = drasi_lib::management::DesiredInstance::default().topology;
+    assert!(resolver.validate_transition(&empty, &desired).is_err());
+    for id in [&journal.id, &declared.id] {
+        desired.resource_dependencies.insert(
+            id.clone(),
+            BTreeMap::from([(store_id.clone(), ResourceRole::IndexBackend)]),
+        );
+    }
+    resolver.validate_transition(&empty, &desired)?;
     Ok(())
 }

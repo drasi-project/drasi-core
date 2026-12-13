@@ -220,8 +220,9 @@ storage:
 identityProviders:
   login: {kind: test/identity, context: {tenant: shop}}
 transformers:
-  late: {kind: test/transformer, storage: scratch, identity: login}
-  kept: {kind: test/transformer, storage: shared}
+  late: {kind: test/stateful, storage: scratch, identity: login}
+  kept: {kind: test/stateful, storage: shared}
+  past: {kind: test/stateful, storage: history}
 "#,
     )
     .unwrap();
@@ -258,6 +259,19 @@ transformers:
     assert_eq!(
         component(&desired, "late").bindings.identity,
         Some(IdentityBinding::Provider("login".into()))
+    );
+    let late = id(&desired, "late");
+    let ComponentConstruction::Factory(specification) = &component(&desired, "late").construction
+    else {
+        panic!("late has a factory");
+    };
+    assert_eq!(
+        specification.dependencies["identity"],
+        vec![ResourceId::try_new("identity/login").unwrap()]
+    );
+    assert_eq!(
+        specification.dependencies["processing"],
+        vec![ResourceId::try_new(format!("processing/{late}")).unwrap()]
     );
     let names: Vec<_> = desired
         .providers

@@ -10,10 +10,13 @@
 //! bootstrap and control inputs into connections. It changes nothing and
 //! reports every problem it finds at its place in the document.
 //!
-//! Binding the dependency slots of plugin factories to generated entries,
-//! admission journals, results outlets, scheduled sources and the built-in
-//! kinds' settings are later stages: a definition that needs one is refused
-//! at the field that asks for it.
+//! It then generates each source's admission journal, binds every
+//! factory's dependency slots to generated resource entries on the
+//! component's store and identity (5.3), and generates a scheduled source
+//! for each component whose factory asks for one (4.5). An entry exists only
+//! for a store something uses. `results` is refused at the field: results
+//! reads from a definition are deferred. The built-in kinds' settings are a
+//! later stage.
 
 use std::{
     cell::Cell,
@@ -31,9 +34,11 @@ use super::{
 use crate::graph::{self as g, ComponentFactory, FactoryRegistry};
 use crate::management::{DesiredInstance, DesiredProvider};
 
+mod generated;
 mod inputs;
 mod providers;
 mod settings;
+mod slots;
 #[cfg(test)]
 mod tests;
 mod values;
@@ -165,10 +170,14 @@ fn compile_into(
     compiler.providers();
     compiler.defaults();
     compiler.declare();
-    compiler.identify(ids);
+    let mut ids = ids;
+    compiler.identify(ids.as_deref_mut());
     compiler.describe();
+    compiler.admission();
     compiler.connect();
     compiler.settle();
+    compiler.bind();
+    compiler.generate(ids);
     compiler.wire();
     if !compiler.issues.is_empty() {
         return Err(DefinitionError {
@@ -178,9 +187,12 @@ fn compile_into(
     compiler.assemble()
 }
 
-/// A store a definition can name: `memory` or a declared one.
+/// A store a definition can name: `memory` or a declared one. Its entry is
+/// generated when something uses it ([`Compiler::use_store`]).
 struct Store {
     volatile: bool,
+    resource: g::ResourceId,
+    entry: g::ResourceEntry,
 }
 
 /// One declared component.
@@ -208,6 +220,8 @@ struct Member<'d> {
     /// Whether any input supplies starting state, or a provider does.
     bootstrap: bool,
     store: String,
+    /// The admission journal of a source with `admission`.
+    journal: Option<inputs::Journal>,
 }
 
 impl Member<'_> {
@@ -254,6 +268,15 @@ pub(super) struct Compiler<'d, 'c> {
     relationships: Vec<g::DesiredRelationship>,
     control_connections: Vec<(g::ComponentId, g::ComponentId)>,
     channels: BTreeMap<inputs::ChannelKey, inputs::Channel>,
+    /// Each generated entry's dependencies on other resources.
+    dependencies: BTreeMap<g::ResourceId, BTreeMap<g::ResourceId, g::ResourceRole>>,
+    /// The components DrasiLib generated, with their stored form.
+    generated: Vec<g::DesiredComponent>,
+    /// Components with `waitForReaders`.
+    readiness: BTreeSet<g::ComponentId>,
+    /// Components whose `scheduling` slot is bound, with its entry; each is
+    /// served by a generated scheduled source.
+    scheduled: Vec<(usize, g::ResourceId)>,
 }
 
 impl<'d, 'c> Compiler<'d, 'c> {
@@ -276,6 +299,10 @@ impl<'d, 'c> Compiler<'d, 'c> {
             relationships: Vec::new(),
             control_connections: Vec::new(),
             channels: BTreeMap::new(),
+            dependencies: BTreeMap::new(),
+            generated: Vec::new(),
+            readiness: BTreeSet::new(),
+            scheduled: Vec::new(),
         }
     }
 
@@ -424,6 +451,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                     .storage
                     .clone()
                     .unwrap_or_else(|| self.default_store(section)),
+                journal: None,
             };
             if let Err(error) = g::ComponentName::try_new(name.as_str()) {
                 self.issue(&location, format!("invalid component name: {error}"));
@@ -546,20 +574,20 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 self.issue(&location.key("description"), message);
             }
         }
-        if entry.admission.is_some() {
-            self.issue(
-                &location.key("admission"),
-                if member.section == RoleSection::Sources {
-                    "`admission` journals are not compiled yet; this definition cannot use one"
-                } else {
-                    "`admission` applies only to a source"
-                },
-            );
-        }
-        if entry.results.is_some() {
+        if entry
+            .results
+            .as_ref()
+            .is_some_and(|results| *results != super::ResultsEntry::Enabled(false))
+        {
             self.issue(
                 &location.key("results"),
-                "`results` outlets are not compiled yet; this definition cannot use one",
+                "results reads are not yet available from a definition",
+            );
+        }
+        if entry.admission.is_some() && member.section != RoleSection::Sources {
+            self.issue(
+                &location.key("admission"),
+                "`admission` applies only to a source",
             );
         }
         if entry.delivery.is_some() && member.section != RoleSection::Reactions {
@@ -902,11 +930,14 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 });
             }
         }
+        topology.components.append(&mut self.generated);
         topology.relationships = std::mem::take(&mut self.relationships);
         topology.control_connections = std::mem::take(&mut self.control_connections);
         topology.resources = std::mem::take(&mut self.resources);
         topology.resource_configurations = std::mem::take(&mut self.entries);
         topology.resource_origins = std::mem::take(&mut self.origins);
+        topology.resource_dependencies = std::mem::take(&mut self.dependencies);
+        topology.readiness_required = std::mem::take(&mut self.readiness);
         if let Some(defaults) = &self.definition.defaults {
             topology.requirements = g::PipeRequirements::new(
                 defaults

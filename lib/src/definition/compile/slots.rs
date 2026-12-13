@@ -1,0 +1,697 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! Admission journals (3.5), dependency slots and the resource entries bound
+//! to them (5.3), and `waitForReaders` (3.3).
+//!
+//! A slot is looked up by its name and role together, because one name can
+//! mean two things: `source_progress` is a store for a Host SDK plugin and
+//! saved input positions for DrasiLib's own transformers.
+
+use std::{num::NonZeroUsize, sync::Arc};
+
+use drasi_contracts::resources::{
+    DeliveryReaction, OutputSnapshotSelector, OutputSnapshots, QosChannelSettings, QosRecovery,
+    QosRetention,
+};
+
+use super::super::{error::Location, Admission, Retention, RoleSection, NO_IDENTITY};
+use super::{failure_mode, inputs::Journal, Compiler};
+use crate::graph as g;
+
+/// The resource of the graph's one catalog of results (5.3).
+const CATALOG_RESOURCE: &str = "query-catalog";
+/// The default capacity of an admission journal (3.5).
+const ADMISSION_CAPACITY: u64 = 10_000;
+/// The default number of writers an admission journal keeps sessions for.
+const ADMISSION_MAX_PRODUCERS: u64 = 64;
+/// The default number of retry receipts kept per writer.
+const ADMISSION_RECEIPTS: u64 = 128;
+/// The default limits of a reader of current output (3.9).
+const SNAPSHOT_MAX_READERS: u64 = 16;
+const SNAPSHOT_TIMEOUT_MS: u64 = 300_000;
+
+/// What a dependency slot is bound to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Binding {
+    /// A `processing` entry on the component's store, with its publication.
+    Processing,
+    /// The component's store itself, for component state.
+    State,
+    /// The component's store, when it is durable.
+    DurableStore,
+    /// A `sourceProgress` entry on the component's store, when it is durable.
+    DurableProgress,
+    /// A `sourceProgress` entry on the component's store.
+    InputProgress,
+    /// The source's admission journal.
+    Admission,
+    /// The component's identity provider.
+    Identity,
+    /// A `deliveryReaction` entry on the component's store.
+    Delivery,
+    /// An `outputSnapshots` entry.
+    OutputSnapshots,
+    /// The graph's `middleware` entry.
+    Middleware,
+    /// The graph's `transactionalTransformers` entry.
+    Transformers,
+    /// The graph's `queryCatalog` entry, when it has one.
+    Catalog,
+    /// A `scheduling` entry for the component, served by a generated
+    /// scheduled source.
+    Scheduling,
+}
+
+impl Binding {
+    /// The binding of the slot `name` with `role`; `None` for a slot no
+    /// definition can bind.
+    fn of(name: &str, role: g::ResourceRole) -> Option<Self> {
+        use g::ResourceRole as R;
+        Some(match (name, role) {
+            ("processing", R::StateStore) => Self::Processing,
+            ("state", R::IndexBackend) => Self::State,
+            ("source_progress" | "indexes", R::IndexBackend) => Self::DurableStore,
+            ("source_progress", R::Checkpoint) => Self::DurableProgress,
+            ("input_progress", R::Checkpoint) => Self::InputProgress,
+            ("admission", R::StateStore) => Self::Admission,
+            ("identity", R::Identity) => Self::Identity,
+            ("delivery", R::IndexBackend) => Self::Delivery,
+            ("output_snapshots", R::OutputCatalogue) => Self::OutputSnapshots,
+            ("middleware", R::Middleware) => Self::Middleware,
+            ("transformers", R::Component) => Self::Transformers,
+            ("catalog", R::QueryCatalog) => Self::Catalog,
+            ("scheduling", R::FutureQueue) => Self::Scheduling,
+            _ => return None,
+        })
+    }
+
+    /// Whether the slot keeps something in the component's store.
+    fn uses_store(self) -> bool {
+        matches!(
+            self,
+            Self::Processing
+                | Self::State
+                | Self::DurableStore
+                | Self::DurableProgress
+                | Self::InputProgress
+                | Self::Delivery
+        )
+    }
+}
+
+/// Whether `factory` declares the slot `name` with `role`.
+pub(super) fn declares(
+    factory: &dyn g::ComponentFactory,
+    name: &str,
+    role: g::ResourceRole,
+) -> bool {
+    factory
+        .dependency_slots()
+        .get(name)
+        .is_some_and(|requirement| requirement.role == role)
+}
+
+fn positive(value: u64) -> Option<NonZeroUsize> {
+    usize::try_from(value).ok().and_then(NonZeroUsize::new)
+}
+
+impl Compiler<'_, '_> {
+    /// Each source's admission journal: one `qos` channel on the source's
+    /// output port, in the admission's store (3.5).
+    pub(super) fn admission(&mut self) {
+        for index in 0..self.members.len() {
+            let member = &self.members[index];
+            let Some(admission) = member.entry.admission.clone() else {
+                continue;
+            };
+            if !member.valid || member.section != RoleSection::Sources {
+                continue;
+            }
+            let (Some(id), Some(_)) = (member.id.clone(), member.descriptor.as_ref()) else {
+                continue;
+            };
+            let location = member.location.key("admission");
+            let kind = member.entry.kind.clone();
+            let admits = member.application
+                || member.factory.as_deref().is_some_and(|factory| {
+                    declares(factory, "admission", g::ResourceRole::StateStore)
+                });
+            if !admits {
+                self.issue(
+                    &location,
+                    format!("kind `{kind}` does not admit writes from outside the graph"),
+                );
+                continue;
+            }
+            let outputs: Vec<g::PortId> = member
+                .ports()
+                .iter()
+                .filter(|port| {
+                    port.direction() == g::PortDirection::Output && port.kind().is_data()
+                })
+                .map(|port| port.id().clone())
+                .collect();
+            let [port] = outputs.as_slice() else {
+                self.issue(
+                    &location,
+                    format!(
+                        "a source with `admission` has exactly one output port; kind `{kind}` has {}",
+                        outputs.len()
+                    ),
+                );
+                continue;
+            };
+            let port = port.clone();
+            let Some(stream) = member.streams.get(&port).cloned() else {
+                continue;
+            };
+            if let Some(journal) = self.journal(&id, &port, stream, &admission, &location) {
+                self.members[index].journal = Some(journal);
+            }
+        }
+    }
+
+    fn journal(
+        &mut self,
+        component: &g::ComponentId,
+        port: &g::PortId,
+        stream: g::StreamId,
+        admission: &Admission,
+        location: &Location,
+    ) -> Option<Journal> {
+        let storage = admission.storage.clone();
+        let Some(volatile) = self.stores.get(&storage).map(|store| store.volatile) else {
+            self.issue(&location.key("storage"), super::undeclared_store(&storage));
+            return None;
+        };
+        let mut limit = |key: &str, value: Option<u64>, default: u64| {
+            let limit = positive(value.unwrap_or(default));
+            if limit.is_none() {
+                self.issue(&location.key(key), format!("{key} is at least 1"));
+            }
+            limit
+        };
+        let capacity = limit("capacity", admission.capacity, ADMISSION_CAPACITY);
+        let max_producers = limit(
+            "maxProducers",
+            admission.max_producers,
+            ADMISSION_MAX_PRODUCERS,
+        );
+        let receipts = limit(
+            "receiptsPerProducer",
+            admission.receipts_per_producer,
+            ADMISSION_RECEIPTS,
+        );
+        let max_entry_bytes = match admission.max_entry_bytes {
+            None => None,
+            Some(bytes) => Some(limit("maxEntryBytes", Some(bytes), bytes)?),
+        };
+        let (capacity, max_producers, receipts) = (capacity?, max_producers?, receipts?);
+        let retention = admission.retention.unwrap_or(Retention::Backpressure);
+        let durable = !volatile;
+        let resource = g::ResourceId::try_new(format!("qos/{component}/{port}/{storage}")).ok()?;
+        if durable {
+            self.store_dependency(&resource, &storage);
+        }
+        self.resource(
+            resource.clone(),
+            g::ResourceRole::StateStore,
+            resource.as_str(),
+            g::ResourceEntry::Qos {
+                channel: QosChannelSettings {
+                    stream: stream.clone(),
+                    capacity,
+                    durable,
+                    retention: match retention {
+                        Retention::Backpressure => QosRetention::Backpressure,
+                        Retention::PruneOldest => QosRetention::PruneOldest,
+                    },
+                    max_entry_bytes,
+                },
+                provider: None,
+                recovery: Some(QosRecovery::Admission {
+                    component: component.clone(),
+                    failure_scope: failure_mode(
+                        admission
+                            .failure_scope
+                            .unwrap_or(super::super::FailureScope::ProcessRestart),
+                    ),
+                    max_producers,
+                    receipts_per_producer: receipts,
+                }),
+            },
+            g::ResourceOrigin::Channel {
+                component: component.clone(),
+                port: port.clone(),
+                storage,
+            },
+        );
+        Some(Journal {
+            resource,
+            definition: g::QosChannelDefinition {
+                stream,
+                capacity,
+                durable,
+                retention: match retention {
+                    Retention::Backpressure => g::RetentionPolicy::Backpressure,
+                    Retention::PruneOldest => g::RetentionPolicy::PruneOldest,
+                },
+            },
+        })
+    }
+
+    /// Binds every plugin component's dependency slots (5.3), refuses the
+    /// fields that do not apply to it (3.3) and records `waitForReaders`.
+    pub(super) fn bind(&mut self) {
+        for index in 0..self.members.len() {
+            if !self.members[index].valid {
+                continue;
+            }
+            self.wait_for_readers(index);
+            if self.members[index].application || self.members[index].specification.is_none() {
+                continue;
+            }
+            self.bind_slots(index);
+        }
+    }
+
+    fn wait_for_readers(&mut self, index: usize) {
+        let member = &self.members[index];
+        let Some(wait) = member.entry.wait_for_readers else {
+            return;
+        };
+        if !member
+            .ports()
+            .iter()
+            .any(|port| port.direction() == g::PortDirection::Output)
+        {
+            let location = member.location.key("waitForReaders");
+            let message = format!(
+                "`waitForReaders` applies to a component with output ports; kind `{}` has none",
+                member.entry.kind
+            );
+            self.issue(&location, message);
+            return;
+        }
+        if let (true, Some(id)) = (wait, member.id.clone()) {
+            self.readiness.insert(id);
+        }
+    }
+
+    fn bind_slots(&mut self, index: usize) {
+        let member = &self.members[index];
+        let (Some(factory), Some(id)) = (member.factory.clone(), member.id.clone()) else {
+            return;
+        };
+        let location = member.location.clone();
+        let entry = member.entry;
+        let kind = entry.kind.clone();
+        let mut bound = std::collections::BTreeMap::new();
+        let mut uses_store = member.takes(super::DerivedSetting::Volatile);
+        let mut failed = false;
+        let provider = member.section == RoleSection::BootstrapProviders;
+        for (slot, requirement) in factory.dependency_slots() {
+            // A bootstrap provider's `source_progress` is the progress of the
+            // source it serves, not an entry of its own (9.4, unsettled).
+            let binding = Binding::of(slot, requirement.role)
+                .filter(|_| !(provider && slot.as_ref() == "source_progress"));
+            let Some(binding) = binding else {
+                self.issue(
+                    &location.key("kind"),
+                    format!(
+                        "kind `{kind}` has the dependency slot `{slot}` ({:?}), which a definition cannot bind; such a factory is used through the low-level API",
+                        requirement.role
+                    ),
+                );
+                failed = true;
+                continue;
+            };
+            uses_store |= binding.uses_store();
+            match self.slot_resource(index, &id, slot, binding) {
+                Ok(Some(resource)) => {
+                    if requirement.maximum.is_some_and(|maximum| maximum < 1) {
+                        self.issue(
+                            &location.key("kind"),
+                            format!("kind `{kind}` accepts no resource in its `{slot}` slot"),
+                        );
+                        failed = true;
+                    }
+                    bound.insert(slot.clone(), vec![resource]);
+                }
+                Ok(None) if requirement.minimum > 0 => {
+                    let message = match binding {
+                        Binding::Delivery => format!("kind `{kind}` needs `delivery`"),
+                        Binding::Identity => format!("kind `{kind}` needs `identity`"),
+                        Binding::Admission => format!("kind `{kind}` needs `admission`"),
+                        _ => format!(
+                            "kind `{kind}` needs its `{slot}` slot bound, and this definition gives nothing for it"
+                        ),
+                    };
+                    self.issue(&location, message);
+                    failed = true;
+                }
+                Ok(None) => {}
+                Err(()) => failed = true,
+            }
+        }
+        self.fields_that_do_not_apply(index, &factory, uses_store);
+        if failed {
+            self.members[index].valid = false;
+            return;
+        }
+        let Some(specification) = self.members[index].specification.as_mut() else {
+            return;
+        };
+        specification.dependencies.extend(bound);
+        if let Err(error) = factory.validate(specification) {
+            let message = format!("{error:#}");
+            self.issue(&location.key("kind"), message);
+            self.members[index].valid = false;
+        }
+    }
+
+    /// The resource bound to one slot, generating its entry; `Ok(None)` when
+    /// the definition gives nothing for it, `Err` after reporting a problem.
+    fn slot_resource(
+        &mut self,
+        index: usize,
+        id: &g::ComponentId,
+        slot: &Arc<str>,
+        binding: Binding,
+    ) -> Result<Option<g::ResourceId>, ()> {
+        let member = &self.members[index];
+        let entry = member.entry;
+        let store = member.store.clone();
+        let journal = member
+            .journal
+            .as_ref()
+            .map(|journal| journal.resource.clone());
+        let delivery_location = member.location.key("delivery");
+        let volatile = self.stores.get(&store).is_none_or(|store| store.volatile);
+        let origin = || g::ResourceOrigin::Slot {
+            component: id.clone(),
+            slot: slot.to_string(),
+        };
+        let own = |prefix: &str| g::ResourceId::try_new(format!("{prefix}/{id}")).map_err(|_| ());
+        Ok(match binding {
+            Binding::Processing => {
+                let resource = own("processing")?;
+                self.store_dependency(&resource, &store);
+                self.resource(
+                    resource.clone(),
+                    g::ResourceRole::StateStore,
+                    resource.as_str(),
+                    g::ResourceEntry::Processing {
+                        publication: match entry.publication {
+                            Some(super::super::Publication::NonAtomic) => {
+                                g::QueryPublicationMode::NonAtomic
+                            }
+                            _ => g::QueryPublicationMode::Atomic,
+                        },
+                    },
+                    origin(),
+                );
+                Some(resource)
+            }
+            Binding::State => {
+                if journal.is_some() && entry.storage.is_none() {
+                    None
+                } else {
+                    self.use_store(&store)
+                }
+            }
+            Binding::DurableStore => {
+                if volatile {
+                    None
+                } else {
+                    self.use_store(&store)
+                }
+            }
+            Binding::DurableProgress | Binding::InputProgress => {
+                if binding == Binding::DurableProgress && volatile {
+                    return Ok(None);
+                }
+                let Some(indexes) = self.use_store(&store) else {
+                    return Ok(None);
+                };
+                let resource = own("source-progress")?;
+                self.store_dependency(&resource, &store);
+                self.resource(
+                    resource.clone(),
+                    g::ResourceRole::Checkpoint,
+                    resource.as_str(),
+                    g::ResourceEntry::SourceProgress {
+                        component: id.clone(),
+                        indexes,
+                    },
+                    origin(),
+                );
+                Some(resource)
+            }
+            Binding::Admission => journal,
+            Binding::Identity => {
+                let name = match &entry.identity {
+                    Some(name) if name == NO_IDENTITY => None,
+                    Some(name) => Some(name.clone()),
+                    None => self
+                        .definition
+                        .defaults
+                        .as_ref()
+                        .and_then(|defaults| defaults.identity.clone()),
+                };
+                name.and_then(|name| self.identity_providers.get(&name).cloned())
+            }
+            Binding::Delivery => {
+                let Some(delivery) = entry.delivery.clone() else {
+                    return Ok(None);
+                };
+                let location = delivery_location;
+                let max_streams = positive(delivery.max_streams);
+                let receipts = positive(delivery.receipts_per_stream);
+                let (Some(max_streams), Some(receipts_per_stream)) = (max_streams, receipts) else {
+                    for (key, value) in
+                        [("maxStreams", max_streams), ("receiptsPerStream", receipts)]
+                    {
+                        if value.is_none() {
+                            self.issue(&location.key(key), format!("{key} is at least 1"));
+                        }
+                    }
+                    return Err(());
+                };
+                let resource = own("delivery")?;
+                self.store_dependency(&resource, &store);
+                self.resource(
+                    resource.clone(),
+                    g::ResourceRole::IndexBackend,
+                    resource.as_str(),
+                    g::ResourceEntry::DeliveryReaction(DeliveryReaction {
+                        failure_scope: failure_mode(delivery.failure_scope),
+                        max_streams,
+                        receipts_per_stream,
+                    }),
+                    origin(),
+                );
+                Some(resource)
+            }
+            Binding::OutputSnapshots => {
+                let Some(snapshots) = self.output_snapshots(index)? else {
+                    return Ok(None);
+                };
+                let resource = own("output-snapshots")?;
+                self.resource(
+                    resource.clone(),
+                    g::ResourceRole::OutputCatalogue,
+                    resource.as_str(),
+                    g::ResourceEntry::OutputSnapshots(snapshots),
+                    origin(),
+                );
+                Some(resource)
+            }
+            Binding::Middleware => Some(self.graph_resource(
+                "middleware",
+                g::ResourceRole::Middleware,
+                g::ResourceEntry::Middleware {},
+            )?),
+            Binding::Transformers => Some(self.graph_resource(
+                "transactional-transformers",
+                g::ResourceRole::Component,
+                g::ResourceEntry::TransactionalTransformers {},
+            )?),
+            Binding::Catalog => self.catalog_resource(),
+            Binding::Scheduling => {
+                let resource = own("scheduling")?;
+                self.resource(
+                    resource.clone(),
+                    g::ResourceRole::FutureQueue,
+                    resource.as_str(),
+                    g::ResourceEntry::Scheduling {
+                        component: id.clone(),
+                    },
+                    origin(),
+                );
+                self.scheduled.push((index, resource.clone()));
+                Some(resource)
+            }
+        })
+    }
+
+    /// A graph-wide entry, generated once.
+    pub(super) fn graph_resource(
+        &mut self,
+        name: &str,
+        role: g::ResourceRole,
+        entry: g::ResourceEntry,
+    ) -> Result<g::ResourceId, ()> {
+        let resource = g::ResourceId::try_new(name).map_err(|_| ())?;
+        self.resource(
+            resource.clone(),
+            role,
+            name,
+            entry,
+            g::ResourceOrigin::Graph,
+        );
+        Ok(resource)
+    }
+
+    /// The graph's catalog of results. A definition generates none while
+    /// results reads from a definition are deferred.
+    pub(super) fn catalog_resource(&self) -> Option<g::ResourceId> {
+        g::ResourceId::try_new(CATALOG_RESOURCE)
+            .ok()
+            .filter(|resource| self.entries.contains_key(resource))
+    }
+
+    /// The `outputSnapshots` entry of a component that reads current
+    /// output: its `snapshots`, with `defaults.snapshots` and the
+    /// component's inputs as defaults.
+    fn output_snapshots(&mut self, index: usize) -> Result<Option<OutputSnapshots>, ()> {
+        let member = &self.members[index];
+        let location = member.location.key("snapshots");
+        let authored = member.entry.snapshots.clone().unwrap_or_default();
+        let defaults = self
+            .definition
+            .defaults
+            .as_ref()
+            .and_then(|defaults| defaults.snapshots)
+            .unwrap_or_default();
+        let max_readers = authored
+            .max_readers
+            .or(defaults.max_readers)
+            .unwrap_or(SNAPSHOT_MAX_READERS);
+        let timeout_ms = authored
+            .timeout_ms
+            .or(defaults.timeout_ms)
+            .unwrap_or(SNAPSHOT_TIMEOUT_MS);
+        let mut outputs = Vec::new();
+        let mut failed = false;
+        if authored.outputs.is_empty() {
+            for input in &member.inputs {
+                if let Some(component) = self.members[input.producer].id.clone() {
+                    outputs.push(OutputSnapshotSelector {
+                        component,
+                        port: Some(input.from_port.clone()),
+                    });
+                }
+            }
+        } else {
+            let mut issues = Vec::new();
+            for (position, output) in authored.outputs.iter().enumerate() {
+                let at = location.key("outputs").index(position);
+                let Some((name, port)) = self.producer_name(output) else {
+                    issues.push((
+                        at,
+                        format!("`{output}` names no component declared in this definition"),
+                    ));
+                    continue;
+                };
+                let producer = &self.members[self.by_name[name]];
+                let Some(component) = producer.id.clone() else {
+                    continue;
+                };
+                let port = match port {
+                    None => None,
+                    Some(port) => match producer.ports().iter().find(|known| {
+                        known.id().as_str() == port
+                            && known.direction() == g::PortDirection::Output
+                            && known.kind().is_data()
+                    }) {
+                        Some(known) => Some(known.id().clone()),
+                        None => {
+                            issues.push((
+                                at,
+                                format!(
+                                    "`{name}` (kind `{}`) has no data output port `{port}`",
+                                    producer.entry.kind
+                                ),
+                            ));
+                            continue;
+                        }
+                    },
+                };
+                outputs.push(OutputSnapshotSelector { component, port });
+            }
+            for (at, message) in issues {
+                self.issue(&at, message);
+                failed = true;
+            }
+        }
+        let max_readers = match usize::try_from(max_readers).ok().filter(|value| *value > 0) {
+            Some(value) => value,
+            None => {
+                self.issue(&location.key("maxReaders"), "maxReaders is at least 1");
+                return Err(());
+            }
+        };
+        if failed {
+            return Err(());
+        }
+        Ok((!outputs.is_empty()).then_some(OutputSnapshots {
+            outputs,
+            timeout_ms,
+            max_readers,
+        }))
+    }
+
+    /// The authored fields that do not apply to a plugin component (3.3).
+    fn fields_that_do_not_apply(
+        &mut self,
+        index: usize,
+        factory: &Arc<dyn g::ComponentFactory>,
+        uses_store: bool,
+    ) {
+        let member = &self.members[index];
+        let entry = member.entry;
+        let location = member.location.clone();
+        let kind = entry.kind.clone();
+        let mut issues = Vec::new();
+        let slot = |name: &str, role| declares(factory.as_ref(), name, role);
+        if entry.delivery.is_some() && !slot("delivery", g::ResourceRole::IndexBackend) {
+            issues.push((
+                "delivery",
+                format!("kind `{kind}` has no delivery tracking"),
+            ));
+        }
+        if entry.snapshots.is_some() && !slot("output_snapshots", g::ResourceRole::OutputCatalogue)
+        {
+            issues.push((
+                "snapshots",
+                format!("kind `{kind}` reads no current output"),
+            ));
+        }
+        if entry
+            .identity
+            .as_deref()
+            .is_some_and(|identity| identity != NO_IDENTITY)
+            && !slot("identity", g::ResourceRole::Identity)
+        {
+            issues.push(("identity", format!("kind `{kind}` takes no credentials")));
+        }
+        if entry.storage.is_some() && !uses_store {
+            issues.push(("storage", format!("kind `{kind}` keeps no state")));
+        }
+        for (field, message) in issues {
+            self.issue(&location.key(field), message);
+        }
+    }
+}

@@ -295,6 +295,10 @@ pub struct ComponentEntry {
     /// When an application reaction completes an input.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub completion: Option<Completion>,
+    /// Whether the component waits until the components that read its
+    /// output are ready before it produces. Default `false`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_for_readers: Option<bool>,
 }
 
 /// The kind word that declares a component, store or provider the program

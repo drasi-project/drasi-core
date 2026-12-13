@@ -183,19 +183,14 @@ fn a_definition_compiles_to_components_connections_and_derived_settings() {
         desired.topology.requirements,
         PipeRequirements::new([PipeCapability::FifoPerStream])
     );
+    // No slot keeps anything in `main`, so it has no entry; the store is
+    // still declared.
     let store = ResourceId::try_new("storage/main").unwrap();
-    assert_eq!(
-        desired.topology.resource_origins[&store],
-        ResourceOrigin::Provider {
-            section: super::super::super::ProviderSection::Storage,
-            name: "main".into()
-        }
-    );
-    assert!(matches!(
-        &desired.topology.resource_configurations[&store],
-        ResourceEntry::Indexes { provider: drasi_contracts::resources::ProviderReference::Factory(selector), temporary: false, .. }
-            if selector.kind == "test/indexes" && selector.version.as_deref() == Some("1")
-    ));
+    assert!(!desired
+        .topology
+        .resource_configurations
+        .contains_key(&store));
+    assert!(desired.topology.resources.is_empty());
     assert_eq!(desired.providers.len(), 1);
     assert_eq!(
         desired.providers[0].description.as_deref(),
@@ -306,8 +301,18 @@ transformers:
     assert_eq!(a.definition.stream.as_str(), format!("{orders}/out"));
     assert!(matches!(
         &desired.topology.resource_configurations[&channel],
-        ResourceEntry::Qos { channel, provider: Some(provider), recovery: None }
-            if channel.capacity.get() == 100 && channel.durable && provider == "main"
+        ResourceEntry::Qos { channel, provider: None, recovery: None }
+            if channel.capacity.get() == 100 && channel.durable
+    ));
+    // A durable channel is kept in its store's `indexes` resource.
+    let store = ResourceId::try_new("storage/main").unwrap();
+    assert_eq!(
+        desired.topology.resource_dependencies[&channel],
+        BTreeMap::from([(store.clone(), ResourceRole::IndexBackend)])
+    );
+    assert!(matches!(
+        desired.topology.resource_configurations[&store],
+        ResourceEntry::Indexes { .. }
     ));
     assert_eq!(
         desired.topology.resource_origins[&channel],

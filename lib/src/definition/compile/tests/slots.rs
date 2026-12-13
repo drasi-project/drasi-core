@@ -1,0 +1,515 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! Dependency slots bound to generated entries (5.3), admission journals
+//! (3.5), `retained` pipes, `waitForReaders`, and the fields that do not
+//! apply to a component (3.3).
+
+use drasi_contracts::resources::{
+    DeliveryReaction, OutputSnapshotSelector, OutputSnapshots, QosRecovery, QosRetention,
+};
+use drasi_core_types::interface::FailureMode;
+use serde_json::json;
+
+use super::*;
+
+fn resource(name: impl Into<String>) -> ResourceId {
+    ResourceId::try_new(name.into()).unwrap()
+}
+
+fn dependencies<'d>(
+    desired: &'d DesiredInstance,
+    name: &str,
+) -> &'d BTreeMap<Arc<str>, Vec<ResourceId>> {
+    match &component(desired, name).construction {
+        ComponentConstruction::Factory(specification) => &specification.dependencies,
+        ComponentConstruction::External { .. } => panic!("`{name}` has no factory"),
+    }
+}
+
+fn on_store(store: &str) -> BTreeMap<ResourceId, ResourceRole> {
+    BTreeMap::from([(
+        resource(format!("storage/{store}")),
+        ResourceRole::IndexBackend,
+    )])
+}
+
+const SLOTS: &str = r#"
+version: 1
+defaults:
+  identity: login
+  snapshots: {maxReaders: 4}
+storage:
+  main: {kind: test/indexes, config: {path: /data}}
+  unused: {kind: test/indexes, config: {path: /other}}
+identityProviders:
+  login: {kind: test/identity}
+sources:
+  orders: {kind: test/feed}
+  tracked: {kind: test/progress-source, storage: main}
+transformers:
+  totals:
+    kind: test/stateful
+    storage: main
+    publication: nonAtomic
+    inputs: [orders]
+    snapshots: {timeoutMs: 1000}
+reactions:
+  alerts:
+    kind: test/delivering
+    storage: main
+    inputs: [totals]
+    delivery: {failureScope: powerLoss, maxStreams: 8, receiptsPerStream: 32}
+"#;
+
+#[test]
+fn plugin_slots_are_bound_to_entries_on_the_component_s_store() {
+    let desired = compile_yaml(SLOTS).unwrap();
+    let topology = &desired.topology;
+    let (totals, alerts, orders) = (
+        id(&desired, "totals"),
+        id(&desired, "alerts"),
+        id(&desired, "orders"),
+    );
+    let main = resource("storage/main");
+    let processing = resource(format!("processing/{totals}"));
+    let progress = resource(format!("source-progress/{totals}"));
+    let snapshots = resource(format!("output-snapshots/{totals}"));
+    let delivery = resource(format!("delivery/{alerts}"));
+    assert_eq!(
+        dependencies(&desired, "totals"),
+        &BTreeMap::from([
+            (Arc::from("identity"), vec![resource("identity/login")]),
+            (Arc::from("input_progress"), vec![progress.clone()]),
+            (Arc::from("output_snapshots"), vec![snapshots.clone()]),
+            (Arc::from("processing"), vec![processing.clone()]),
+        ])
+    );
+    assert_eq!(
+        dependencies(&desired, "alerts"),
+        &BTreeMap::from([
+            (Arc::from("delivery"), vec![delivery.clone()]),
+            (Arc::from("state"), vec![main.clone()]),
+        ])
+    );
+    assert_eq!(
+        dependencies(&desired, "tracked"),
+        &BTreeMap::from([(Arc::from("source_progress"), vec![main.clone()])])
+    );
+
+    // `publication` goes to the plugin and to the processing entry alike.
+    assert_eq!(
+        topology.resource_configurations[&processing],
+        ResourceEntry::Processing {
+            publication: QueryPublicationMode::NonAtomic
+        }
+    );
+    assert_eq!(
+        configuration(&desired, "totals")["publication"],
+        literal(json!("nonAtomic"))
+    );
+    assert_eq!(
+        topology.resource_configurations[&progress],
+        ResourceEntry::SourceProgress {
+            component: totals.clone(),
+            indexes: main.clone()
+        }
+    );
+    assert_eq!(
+        topology.resource_configurations[&snapshots],
+        ResourceEntry::OutputSnapshots(OutputSnapshots {
+            outputs: vec![OutputSnapshotSelector {
+                component: orders,
+                port: Some(PortId::try_new("out").unwrap()),
+            }],
+            timeout_ms: 1000,
+            max_readers: 4,
+        })
+    );
+    assert_eq!(
+        topology.resource_configurations[&delivery],
+        ResourceEntry::DeliveryReaction(DeliveryReaction {
+            failure_scope: FailureMode::PowerLoss,
+            max_streams: 8.try_into().unwrap(),
+            receipts_per_stream: 32.try_into().unwrap(),
+        })
+    );
+    for (entry, role) in [
+        (&processing, ResourceRole::StateStore),
+        (&progress, ResourceRole::Checkpoint),
+        (&delivery, ResourceRole::IndexBackend),
+    ] {
+        assert_eq!(topology.resource_dependencies[entry], on_store("main"));
+        assert_eq!(
+            topology
+                .resources
+                .iter()
+                .find(|declared| &declared.id == entry)
+                .unwrap()
+                .role,
+            role
+        );
+    }
+    assert!(!topology.resource_dependencies.contains_key(&snapshots));
+    assert_eq!(
+        topology.resource_origins[&processing],
+        ResourceOrigin::Slot {
+            component: totals.clone(),
+            slot: "processing".into()
+        }
+    );
+    assert_eq!(
+        topology.resource_origins[&delivery],
+        ResourceOrigin::Slot {
+            component: alerts,
+            slot: "delivery".into()
+        }
+    );
+    // Only stores in use have entries.
+    assert!(topology.resource_configurations.contains_key(&main));
+    assert!(!topology
+        .resource_configurations
+        .contains_key(&resource("storage/unused")));
+    assert!(!topology
+        .resource_configurations
+        .contains_key(&resource("storage/memory")));
+}
+
+#[test]
+fn optional_slots_follow_the_store_and_the_identity() {
+    let desired = compile_yaml(
+        r#"
+version: 1
+defaults: {identity: login}
+identityProviders:
+  login: {kind: test/identity}
+sources:
+  orders: {kind: test/feed}
+  tracked: {kind: test/progress-source}
+transformers:
+  totals: {kind: test/stateful, identity: none, inputs: [orders]}
+"#,
+    )
+    .unwrap();
+    let totals = id(&desired, "totals");
+    // A volatile store keeps no source progress across a crash, so the slot
+    // is left unbound; input progress is kept for the life of the process.
+    assert!(dependencies(&desired, "tracked").is_empty());
+    let slots = dependencies(&desired, "totals");
+    assert!(!slots.contains_key("identity"));
+    assert_eq!(
+        slots["input_progress"],
+        vec![resource(format!("source-progress/{totals}"))]
+    );
+    assert_eq!(
+        desired.topology.resource_configurations[&resource("storage/memory")],
+        ResourceEntry::MemoryIndexes {
+            enable_archive: false
+        }
+    );
+    assert_eq!(
+        desired.topology.resource_dependencies[&resource(format!("processing/{totals}"))],
+        on_store("memory")
+    );
+}
+
+#[test]
+fn slots_and_fields_a_component_cannot_use_are_refused() {
+    let error = compile_yaml(
+        r#"
+version: 1
+identityProviders:
+  login: {kind: test/identity}
+sources:
+  orders: {kind: test/feed, storage: memory, waitForReaders: true}
+transformers:
+  odd: {kind: test/odd, inputs: [orders]}
+  plain:
+    kind: test/transformer
+    identity: login
+    snapshots: {maxReaders: 2}
+    inputs: [orders]
+reactions:
+  missing: {kind: test/delivering, inputs: [orders]}
+  zero:
+    kind: test/delivering
+    inputs: [orders]
+    delivery: {failureScope: processRestart, maxStreams: 0, receiptsPerStream: 1}
+  last: {kind: test/plain-reaction, waitForReaders: true, inputs: [orders]}
+"#,
+    )
+    .unwrap_err();
+    assert_eq!(
+        refused_at(&error, "transformers.odd.kind"),
+        "kind `test/odd` has the dependency slot `gizmo` (Component), which a definition cannot bind; such a factory is used through the low-level API"
+    );
+    assert_eq!(
+        refused_at(&error, "reactions.missing"),
+        "kind `test/delivering` needs `delivery`"
+    );
+    assert_eq!(
+        refused_at(&error, "reactions.zero.delivery.maxStreams"),
+        "maxStreams is at least 1"
+    );
+    assert_eq!(
+        refused_at(&error, "transformers.plain.identity"),
+        "kind `test/transformer` takes no credentials"
+    );
+    assert_eq!(
+        refused_at(&error, "transformers.plain.snapshots"),
+        "kind `test/transformer` reads no current output"
+    );
+    assert_eq!(
+        refused_at(&error, "sources.orders.storage"),
+        "kind `test/feed` keeps no state"
+    );
+    assert_eq!(
+        refused_at(&error, "reactions.last.waitForReaders"),
+        "`waitForReaders` applies to a component with output ports; kind `test/plain-reaction` has none"
+    );
+    assert_eq!(error.issues.len(), 7, "{error}");
+}
+
+#[test]
+fn wait_for_readers_is_stored_as_readiness() {
+    let desired = compile_yaml(
+        r#"
+version: 1
+sources:
+  orders: {kind: test/feed, waitForReaders: true}
+  quiet: {kind: test/feed, waitForReaders: false}
+reactions:
+  log: {kind: test/plain-reaction, inputs: [orders, quiet]}
+"#,
+    )
+    .unwrap();
+    assert_eq!(
+        desired.topology.readiness_required,
+        [id(&desired, "orders")].into()
+    );
+}
+
+const ADMISSION: &str = r#"
+version: 1
+storage:
+  main: {kind: test/indexes, config: {path: /data}}
+sources:
+  api:
+    kind: test/admitting
+    admission: {storage: main, capacity: 50, maxProducers: 2, failureScope: powerLoss}
+  idle:
+    kind: test/admitting
+    storage: main
+    admission: {storage: memory}
+transformers:
+  a: {kind: test/stateful, inputs: [api]}
+  b: {kind: test/stateful, inputs: [{from: api, pipe: {subscriber: b-reader, start: latest}}]}
+"#;
+
+#[test]
+fn a_source_with_admission_gets_one_journal_that_every_reader_reads() {
+    let desired = compile_yaml(ADMISSION).unwrap();
+    let topology = &desired.topology;
+    let (api, idle) = (id(&desired, "api"), id(&desired, "idle"));
+    let journal = resource(format!("qos/{api}/out/main"));
+    assert_eq!(
+        topology.resource_configurations[&journal],
+        ResourceEntry::Qos {
+            channel: drasi_contracts::resources::QosChannelSettings {
+                stream: StreamId::try_new(format!("{api}/out")).unwrap(),
+                capacity: 50.try_into().unwrap(),
+                durable: true,
+                retention: QosRetention::Backpressure,
+                max_entry_bytes: None,
+            },
+            provider: None,
+            recovery: Some(QosRecovery::Admission {
+                component: api.clone(),
+                failure_scope: FailureMode::PowerLoss,
+                max_producers: 2.try_into().unwrap(),
+                receipts_per_producer: 128.try_into().unwrap(),
+            }),
+        }
+    );
+    assert_eq!(topology.resource_dependencies[&journal], on_store("main"));
+    assert_eq!(
+        topology.resource_origins[&journal],
+        ResourceOrigin::Channel {
+            component: api.clone(),
+            port: PortId::try_new("out").unwrap(),
+            storage: "main".into(),
+        }
+    );
+    // The source's own state lives in the journal's store: `state` is left
+    // unbound when the source names no `storage`.
+    assert_eq!(
+        dependencies(&desired, "api"),
+        &BTreeMap::from([(Arc::from("admission"), vec![journal.clone()])])
+    );
+    let idle_journal = resource(format!("qos/{idle}/out/memory"));
+    assert_eq!(
+        dependencies(&desired, "idle"),
+        &BTreeMap::from([
+            (Arc::from("admission"), vec![idle_journal.clone()]),
+            (Arc::from("state"), vec![resource("storage/main")]),
+        ])
+    );
+    assert!(matches!(
+        &topology.resource_configurations[&idle_journal],
+        ResourceEntry::Qos { channel, .. } if !channel.durable
+    ));
+    assert!(!topology.resource_dependencies.contains_key(&idle_journal));
+    for (reader, subscriber, start) in [
+        (
+            "a",
+            id(&desired, "a").to_string(),
+            SubscriptionStart::Earliest,
+        ),
+        ("b", "b-reader".to_owned(), SubscriptionStart::Latest),
+    ] {
+        let DesiredPipe::Qos(pipe) = &relationship(&desired, "api", reader).pipe else {
+            panic!("{reader} reads the journal");
+        };
+        assert_eq!(pipe.resource, journal);
+        assert_eq!(pipe.subscriber, subscriber);
+        assert_eq!(pipe.start, start);
+        assert_eq!(pipe.gap_policy, ReplayGapPolicy::Strict);
+        assert!(pipe.definition.durable);
+    }
+    // A source with admission that nothing reads is valid.
+    assert!(!topology
+        .relationships
+        .iter()
+        .any(|edge| edge.definition.from.component == idle));
+}
+
+#[test]
+fn admission_refusals_name_their_field() {
+    let error = compile_yaml(
+        r#"
+version: 1
+sources:
+  api: {kind: test/admitting, admission: {storage: memory}}
+  feed: {kind: test/feed, admission: {storage: memory}}
+  wide: {kind: test/wide-source, admission: {storage: memory}}
+  lost: {kind: test/admitting, admission: {storage: nowhere, capacity: 0}}
+transformers:
+  a: {kind: test/stateful, inputs: [{from: api, pipe: {kind: qos, capacity: 4, subscriber: x}}]}
+"#,
+    )
+    .unwrap_err();
+    for key in ["kind", "capacity"] {
+        assert_eq!(
+            refused_at(&error, &format!("transformers.a.inputs[0].pipe.{key}")),
+            "`api` has `admission`, so this input reads its journal and its pipe may set only `subscriber` and `start`"
+        );
+    }
+    assert_eq!(
+        refused_at(&error, "sources.feed.admission"),
+        "kind `test/feed` does not admit writes from outside the graph"
+    );
+    assert_eq!(
+        refused_at(&error, "sources.wide.admission"),
+        "a source with `admission` has exactly one output port; kind `test/wide-source` has 2"
+    );
+    assert!(refused_at(&error, "sources.lost.admission.storage")
+        .contains("store `nowhere` is not declared"));
+    assert_eq!(error.issues.len(), 5, "{error}");
+}
+
+#[test]
+fn an_application_source_takes_admission() {
+    let desired = compile_against(
+        r#"
+version: 1
+sources:
+  app: {kind: application, admission: {storage: memory}}
+transformers:
+  log: {kind: test/transformer, inputs: [app]}
+"#,
+        None,
+        &["app"],
+    )
+    .unwrap();
+    let app = id(&desired, "app");
+    let DesiredPipe::Qos(pipe) = &relationship(&desired, "app", "log").pipe else {
+        panic!("the reaction reads the journal");
+    };
+    assert_eq!(pipe.resource, resource(format!("qos/{app}/out/memory")));
+}
+
+#[test]
+fn a_retained_pipe_keeps_its_history_in_its_store() {
+    let desired = compile_yaml(
+        r#"
+version: 1
+storage:
+  main: {kind: test/indexes, config: {path: /data}}
+sources:
+  orders: {kind: test/feed}
+transformers:
+  kept:
+    kind: test/transformer
+    inputs:
+      - {from: orders, pipe: {kind: retained, storage: main, capacity: 10, retention: pruneOldest, gapPolicy: skipWithNotification}}
+  brief:
+    kind: test/transformer
+    inputs: [{from: orders, pipe: {kind: retained, storage: memory, capacity: 5}}]
+"#,
+    )
+    .unwrap();
+    let (orders, kept, brief) = (
+        id(&desired, "orders"),
+        id(&desired, "kept"),
+        id(&desired, "brief"),
+    );
+    let history = resource(format!("retained/{kept}/in/{orders}/out"));
+    assert_eq!(
+        relationship(&desired, "orders", "kept").pipe,
+        DesiredPipe::Retained(RetainedPipeConfig {
+            resource: history.clone(),
+            capacity: 10.try_into().unwrap(),
+            durable: true,
+            retention: RetentionPolicy::PruneOldest,
+            gap_policy: ReplayGapPolicy::SkipWithNotification,
+        })
+    );
+    let topology = &desired.topology;
+    assert_eq!(
+        topology.resource_configurations[&history],
+        ResourceEntry::RetainedHistory {
+            capacity: 10.try_into().unwrap(),
+            retention: QosRetention::PruneOldest,
+            durable: true,
+        }
+    );
+    assert_eq!(topology.resource_dependencies[&history], on_store("main"));
+    assert_eq!(
+        topology.resource_origins[&history],
+        ResourceOrigin::Pipe {
+            edge: relationship(&desired, "orders", "kept").definition.clone()
+        }
+    );
+    let volatile = resource(format!("retained/{brief}/in/{orders}/out"));
+    assert_eq!(
+        topology.resource_configurations[&volatile],
+        ResourceEntry::RetainedHistory {
+            capacity: 5.try_into().unwrap(),
+            retention: QosRetention::Backpressure,
+            durable: false,
+        }
+    );
+    assert!(!topology.resource_dependencies.contains_key(&volatile));
+    assert!(!topology
+        .resource_configurations
+        .contains_key(&resource("storage/memory")));
+
+    let error = compile_yaml(
+        "version: 1\nsources:\n  orders: {kind: test/feed}\ntransformers:\n  r: {kind: test/transformer, inputs: [{from: orders, pipe: {kind: retained, storage: memory}}]}\n",
+    )
+    .unwrap_err();
+    assert_eq!(
+        refused_at(&error, "transformers.r.inputs[0].pipe.capacity"),
+        "a retained pipe names its `capacity`"
+    );
+}

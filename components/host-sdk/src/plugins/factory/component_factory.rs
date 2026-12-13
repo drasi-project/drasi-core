@@ -51,6 +51,11 @@ impl ComponentFactory for PluginComponentFactory {
     fn primary_ports(&self) -> PortPrimaries {
         self.metadata.capabilities.primary_ports.clone()
     }
+    /// The plugin's own services, without the resources of a query
+    /// factory's declared-query face.
+    fn dependency_slots(&self) -> &BTreeMap<Arc<str>, ResourceRequirement> {
+        &self.descriptor.dependencies
+    }
     fn binds_inputs(&self) -> bool {
         self.metadata.capabilities.binds_inputs
     }

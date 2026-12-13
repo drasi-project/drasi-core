@@ -39,10 +39,9 @@ transformers:
         "kind `test/reaction` is a Reaction component; declare it under reactions"
     );
     assert!(refused_at(&error, "sources.e.kind").contains("is internal"));
-    assert!(refused_at(&error, "transformers.g.kind")
-        .contains("needs its `processing` dependency bound"));
     assert!(error.at("sources.f").is_none() && error.at("sources.f.kind").is_none());
-    assert_eq!(error.issues.len(), 6, "{error}");
+    assert!(error.at("transformers.g").is_none() && error.at("transformers.g.kind").is_none());
+    assert_eq!(error.issues.len(), 5, "{error}");
 }
 
 #[test]
@@ -118,7 +117,10 @@ reactions:
         ("sources.orders.inputs", "has no input port"),
         ("sources.orders.streams.late", "is not a data output port"),
         ("sources.orders.bootstrap", "a source has no inputs"),
-        ("sources.orders.admission", "not compiled yet"),
+        (
+            "sources.orders.admission",
+            "does not admit writes from outside the graph",
+        ),
         ("sources.orders.completion", "declares its own"),
         (
             "transformers.late.storage",
@@ -128,14 +130,13 @@ reactions:
             "transformers.late.identity",
             "identity provider `someone` is not declared",
         ),
-        ("transformers.late.results", "not compiled yet"),
+        (
+            "transformers.late.results",
+            "results reads are not yet available from a definition",
+        ),
         (
             "transformers.late.controlInputs[0]",
             "`ghost` names no component",
-        ),
-        (
-            "transformers.late.inputs[0].pipe.kind",
-            "`retained` pipes are not compiled",
         ),
         (
             "transformers.tail.inputs[0].pipe.storage",
@@ -150,7 +151,10 @@ reactions:
         let message = refused_at(&error, location);
         assert!(message.contains(expected), "{location}: {message}");
     }
-    assert!(error.at("reactions.log.delivery").is_none());
+    assert_eq!(
+        refused_at(&error, "reactions.log.delivery"),
+        "kind `test/plain-reaction` has no delivery tracking"
+    );
 }
 
 #[test]

@@ -29,6 +29,7 @@ const INSTANCE: &str = "definition-e2e";
 /// DrasiLib derives for it.
 struct Fixture {
     descriptor: FactoryDescriptor,
+    schema: SchemaDescriptor,
     source: Mutex<Option<ApplicationSourceHandle>>,
     reaction: Mutex<Option<mpsc::Receiver<InputEnvelope>>>,
     labels: Mutex<Option<serde_json::Value>>,
@@ -36,10 +37,20 @@ struct Fixture {
 
 impl Fixture {
     fn new(role: ComponentRole) -> Arc<Self> {
-        let (name, field, setting) = if role == ComponentRole::Source {
-            ("test/definition-source", "stream", "stream")
+        let name = if role == ComponentRole::Source {
+            "test/definition-source"
         } else {
-            ("test/definition-reaction", "outputs", "inputLabels")
+            "test/definition-reaction"
+        };
+        Self::reading(role, name, GraphChangeCodec::schema().descriptor().clone())
+    }
+
+    /// A source, or a reaction whose input takes records of `schema`.
+    fn reading(role: ComponentRole, name: &str, schema: SchemaDescriptor) -> Arc<Self> {
+        let (field, setting) = if role == ComponentRole::Source {
+            ("stream", "stream")
+        } else {
+            ("outputs", "inputLabels")
         };
         Arc::new(Self {
             descriptor: FactoryDescriptor {
@@ -66,6 +77,7 @@ impl Fixture {
                 },
                 dependencies: BTreeMap::new(),
             },
+            schema,
             source: Mutex::new(None),
             reaction: Mutex::new(None),
             labels: Mutex::new(None),
@@ -122,7 +134,7 @@ impl ComponentFactory for Fixture {
                     } else {
                         PortDirection::Input
                     },
-                    GraphChangeCodec::schema().descriptor().clone(),
+                    self.schema.clone(),
                     PipeRequirements::default(),
                 )],
             )?
@@ -170,7 +182,7 @@ impl ComponentFactory for Fixture {
                     context.configuration().get("outputs").cloned();
                 let (reaction, receiver) = ApplicationReaction::channel(
                     context.component_id.clone(),
-                    GraphChangeCodec::schema().descriptor().clone(),
+                    self.schema.clone(),
                     capacity,
                 )?;
                 *self.reaction.lock().expect("definition fixture") = Some(receiver);
@@ -286,4 +298,119 @@ async fn a_compiled_definition_carries_data() -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(30), definition_flows())
         .await
         .context("the compiled definition did not carry data in time")?
+}
+
+/// A Host SDK plugin component, the query plugin, on a durable store the
+/// definition declares: its `processing` slot is bound to a `processing`
+/// entry on the store, the Host SDK resolver builds it, and it starts.
+async fn plugin_on_a_declared_store() -> anyhow::Result<()> {
+    use drasi_host_sdk::management::{ApplicationProvider, HostManagementResources};
+    let directory = tempfile::tempdir()?;
+    let source = Fixture::new(ComponentRole::Source);
+    let reaction = Fixture::reading(
+        ComponentRole::Reaction,
+        "test/definition-results",
+        QueryChangeCodec::schema().descriptor().clone(),
+    );
+    let mut factories = crate::support::query::registry();
+    factories.register(source.clone())?;
+    factories.register(reaction.clone())?;
+    let resources = HostManagementResources::new(
+        &drasi_host_sdk::PluginRegistry::new(),
+        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+    )?
+    .with_application_provider(
+        "main",
+        ApplicationProvider::Indexes(Arc::new(drasi_index_rocksdb::testing::provider(
+            directory.path(),
+        ))),
+    )?;
+    let core = DrasiLib::builder()
+        .with_id(INSTANCE)
+        .with_component_factories(factories.clone())
+        .with_management_resources(Arc::new(resources))
+        .build()
+        .await?;
+    core.start().await?;
+    let definition = GraphDefinition::from_yaml(
+        r#"
+version: 1
+storage:
+  main: {kind: application}
+sources:
+  orders: {kind: test/definition-source}
+transformers:
+  big:
+    kind: drasi.query/indexed
+    storage: main
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) WHERE o.total > 5 RETURN o.total AS total"}
+reactions:
+  watch: {kind: test/definition-results, inputs: [big]}
+"#,
+    )?;
+    let compiled = Arc::new(Mutex::new(None));
+    let revision = core.desired_configuration()?.revision;
+    core.create_managed_components(revision, "seed", {
+        let compiled = compiled.clone();
+        let factories = factories.clone();
+        move |ids| {
+            let desired =
+                compile_with_ids(&definition, &CompileContext::new(&factories, INSTANCE), ids)
+                    .map_err(|error| GraphError::Component {
+                        component: ComponentId::generate(),
+                        operation: "compile the definition",
+                        source: error.into(),
+                    })?;
+            *compiled.lock().expect("definition fixture") = Some(desired.clone());
+            Ok(desired.topology)
+        }
+    })
+    .await?;
+    let desired = compiled
+        .lock()
+        .expect("definition fixture")
+        .take()
+        .context("the definition was compiled")?;
+    let big = desired
+        .topology
+        .components
+        .iter()
+        .find(|component| component.name.as_str() == "big")
+        .context("big")?;
+    let ComponentConstruction::Factory(specification) = &big.construction else {
+        anyhow::bail!("the query has a factory");
+    };
+    let processing = ResourceId::try_new(format!("processing/{}", big.descriptor.id()))?;
+    assert_eq!(
+        specification.dependencies["processing"],
+        vec![processing.clone()]
+    );
+    assert_eq!(
+        desired.topology.resource_dependencies[&processing],
+        std::collections::BTreeMap::from([(
+            ResourceId::try_new("storage/main")?,
+            ResourceRole::IndexBackend
+        )])
+    );
+    let status = core.reconcile_desired_state().await?;
+    anyhow::ensure!(status.applied && status.error.is_none(), "{status:?}");
+    // The query's processing resource resolves on the store and it starts.
+    // Its input is not checked here: the query kind's declared-query face
+    // publishes `inputs` without the derived marker, so a definition does
+    // not fill it yet.
+    for name in ["orders", "big", "watch"] {
+        core.component_by_name(&ComponentName::try_new(name)?)?
+            .wait_started()
+            .await?;
+    }
+    core.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_plugin_on_a_declared_durable_store_runs() -> anyhow::Result<()> {
+    tokio::time::timeout(Duration::from_secs(60), plugin_on_a_declared_store())
+        .await
+        .context("the plugin on a declared store did not run in time")?
 }

@@ -830,6 +830,13 @@ pub trait ComponentFactory: Send + Sync {
     ) -> Option<drasi_contracts::definition::RecordNamespace> {
         None
     }
+    /// The dependency slots a graph definition binds for this factory's
+    /// components, by name. The default is every dependency the descriptor
+    /// declares; a factory whose descriptor also accepts resources of
+    /// another construction path publishes only its own slots.
+    fn dependency_slots(&self) -> &BTreeMap<Arc<str>, ResourceRequirement> {
+        &self.descriptor().dependencies
+    }
     /// Describe a stored configuration (literals, and references at any
     /// depth, which stay unresolved) using the factory's actual ports and
     /// schemas, without constructing a component, opening resources or

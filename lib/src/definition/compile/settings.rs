@@ -49,18 +49,6 @@ impl Compiler<'_, '_> {
         let entry = member.entry;
         let descriptor = factory.descriptor();
         let mut failed = false;
-        for (slot, requirement) in &descriptor.dependencies {
-            if requirement.minimum > 0 {
-                self.issue(
-                    &location.key("kind"),
-                    format!(
-                        "kind `{}` needs its `{slot}` dependency bound to a resource, which a definition cannot bind yet",
-                        entry.kind
-                    ),
-                );
-                failed = true;
-            }
-        }
         let derived: BTreeMap<Arc<str>, DerivedSetting> = descriptor
             .configuration
             .fields
@@ -71,6 +59,7 @@ impl Compiler<'_, '_> {
             && !derived
                 .values()
                 .any(|setting| *setting == DerivedSetting::Publication)
+            && !factory.dependency_slots().contains_key("processing")
         {
             self.issue(
                 &location.key("publication"),

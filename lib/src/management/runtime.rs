@@ -214,6 +214,15 @@ impl ResourceConstructor for ManagedResource {
         &self,
         dependencies: &BTreeMap<ResourceId, ResourceHandle>,
     ) -> Result<ResourceHandle> {
+        // A component's queue of scheduled work is DrasiLib's own object.
+        if let crate::graph::ResourceEntry::Scheduling { .. } = &self.entry {
+            anyhow::ensure!(
+                dependencies.is_empty()
+                    && self.specification.role == crate::graph::ResourceRole::FutureQueue,
+                "a `scheduling` entry is a FutureQueue resource without dependencies"
+            );
+            return Ok(Arc::new(crate::graph::QuerySchedulingResource::default()).resource());
+        }
         self.resolver
             .resolve_with_dependencies(
                 &self.instance_id,

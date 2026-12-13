@@ -106,6 +106,8 @@ pub enum ResourceEntry {
         /// The channel's stream and retention settings.
         channel: QosChannelSettings,
         /// The host index provider instance that stores a durable channel.
+        /// Without one, a durable channel is stored in the entry's single
+        /// resource dependency, a store of role `IndexBackend`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         provider: Option<String>,
         /// Client admission or output replay receipts.
@@ -134,6 +136,17 @@ pub enum ResourceEntry {
     TransactionalTransformers {},
     /// A time merge's durable buffer.
     SourceTimeMergeStorage(SourceTimeMergeStorage),
+    /// The history a `retained` pipe keeps. A durable history is stored in
+    /// the entry's single resource dependency, a store of role
+    /// `IndexBackend`; a volatile one is kept in memory and has none.
+    RetainedHistory {
+        /// The number of entries kept.
+        capacity: std::num::NonZeroUsize,
+        /// What the history does when it is full.
+        retention: QosRetention,
+        /// Whether the history is kept in a durable store.
+        durable: bool,
+    },
     /// The graph's own inspector. DrasiLib resolves this kind itself.
     Inspection {},
     /// The current results and kept output of a port with query reads.
@@ -251,6 +264,7 @@ impl ResourceEntry {
             Self::Middleware {} => "middleware",
             Self::TransactionalTransformers {} => "transactionalTransformers",
             Self::SourceTimeMergeStorage(_) => "sourceTimeMergeStorage",
+            Self::RetainedHistory { .. } => "retainedHistory",
             Self::Inspection {} => "inspection",
             Self::QueryRecovery { .. } => "queryRecovery",
             Self::DeliveryProgress { .. } => "deliveryProgress",

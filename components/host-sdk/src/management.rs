@@ -218,6 +218,55 @@ fn store_dependency<'a>(
         .with_context(|| format!("the `{kind}` store dependency is unavailable"))
 }
 
+/// A journal (`qos` or `retainedHistory`) is stored in a named host index
+/// provider or in its single store dependency when durable, and has no
+/// storage when volatile.
+fn validate_journal_storage(
+    kind: &str,
+    durable: bool,
+    named: bool,
+    dependencies: &BTreeMap<ResourceId, ResourceRole>,
+) -> Result<()> {
+    if !durable {
+        anyhow::ensure!(
+            !named && dependencies.is_empty(),
+            "a volatile `{kind}` entry must not declare durable storage"
+        );
+    } else if named {
+        anyhow::ensure!(
+            dependencies.is_empty(),
+            "a `{kind}` entry stored in a host index provider takes no resource dependencies"
+        );
+    } else {
+        anyhow::ensure!(
+            dependencies.len() == 1
+                && dependencies
+                    .values()
+                    .all(|role| *role == ResourceRole::IndexBackend),
+            "a durable `{kind}` entry requires a host index provider or exactly one IndexBackend store dependency"
+        );
+    }
+    Ok(())
+}
+
+/// The index provider of an entry's single store dependency.
+fn store_provider(
+    dependencies: &BTreeMap<ResourceId, ResourceHandle>,
+) -> Result<Arc<dyn drasi_core::graph::IndexProvider>> {
+    let store = dependencies
+        .values()
+        .next()
+        .context("the journal's store dependency is unavailable")?;
+    Ok(store.get::<QueryIndexProviderResource>()?.0.clone())
+}
+
+fn retention_policy(retention: drasi_contracts::resources::QosRetention) -> RetentionPolicy {
+    match retention {
+        drasi_contracts::resources::QosRetention::Backpressure => RetentionPolicy::Backpressure,
+        drasi_contracts::resources::QosRetention::PruneOldest => RetentionPolicy::PruneOldest,
+    }
+}
+
 /// Closes the delivery progress view a `deliveryProgress` entry opened.
 struct DeliveryProgressCleanup(Arc<IndexDeliveryProgress>);
 
@@ -551,6 +600,7 @@ impl HostManagementResources {
         channel: &drasi_contracts::resources::QosChannelSettings,
         provider: Option<&str>,
         recovery: Option<&QosRecovery>,
+        dependencies: &BTreeMap<ResourceId, ResourceHandle>,
     ) -> Result<ResourceHandle> {
         anyhow::ensure!(
             specification.role == ResourceRole::StateStore,
@@ -565,10 +615,20 @@ impl HostManagementResources {
             .map(|recovery| QosRecoveryOptions::from_entry(recovery, instance, graph))
             .unwrap_or_default();
         recovery.validate(&definition)?;
+        validate_journal_storage(
+            "qos",
+            definition.durable,
+            provider.is_some(),
+            &dependency_roles(dependencies),
+        )?;
         let channel = if definition.durable {
-            let indexes = provider
-                .and_then(|name| self.index_provider(name))
-                .context("durable QoS requires a registered index provider")?;
+            let indexes = match provider {
+                Some(name) => self
+                    .index_provider(name)
+                    .context("durable QoS requires a registered index provider")?
+                    .clone(),
+                None => store_provider(dependencies)?,
+            };
             anyhow::ensure!(
                 !indexes.is_volatile(),
                 "durable QoS cannot use volatile indexes"
@@ -585,13 +645,55 @@ impl HostManagementResources {
             )
             .await?
         } else {
-            anyhow::ensure!(
-                provider.is_none(),
-                "volatile QoS must not declare durable storage"
-            );
             QosChannel::volatile(definition)?
         };
         Ok(channel.resource())
+    }
+
+    /// Resolve a `retainedHistory` entry: an indexed journal in its store when
+    /// durable, else a history in memory.
+    async fn resolve_retained_history(
+        &self,
+        (instance, graph): (&str, &str),
+        specification: &ResourceSpecification,
+        (capacity, retention, durable): (std::num::NonZeroUsize, RetentionPolicy, bool),
+        dependencies: &BTreeMap<ResourceId, ResourceHandle>,
+    ) -> Result<ResourceHandle> {
+        anyhow::ensure!(
+            specification.role == ResourceRole::StateStore
+                && specification.ownership == ResourceOwnership::Graph,
+            "retained history requires a graph-owned state-store declaration"
+        );
+        validate_journal_storage(
+            "retainedHistory",
+            durable,
+            false,
+            &dependency_roles(dependencies),
+        )?;
+        let store: Arc<dyn RetainedEnvelopeStore> = if durable {
+            let provider = store_provider(dependencies)?;
+            anyhow::ensure!(
+                !provider.is_volatile(),
+                "durable retained history cannot use volatile indexes"
+            );
+            let scope = format!("retained/{}/{instance}/{graph}", instance.len());
+            let component = managed_resource_component_id(instance, graph, &specification.id)?;
+            let indexes = provider.create_indexes(&scope, &component).await?;
+            Arc::new(IndexedEnvelopeStore::try_new(
+                indexes,
+                Arc::new(
+                    self.factories
+                        .envelope_codec(drasi_contracts::resources::DEFAULT_MAX_ENTRY_BYTES)?,
+                ),
+                specification.id.as_str(),
+                capacity,
+                retention,
+            )?)
+        } else {
+            Arc::new(MemoryEnvelopeStore::new(capacity, retention))
+        };
+        let resource = Arc::new(RetainedStoreResource(store));
+        Ok(ResourceHandle::new(ResourceRole::StateStore, resource.clone()).with_cleanup(resource))
     }
 
     /// Resolve a `sharedStorage` entry.
@@ -639,8 +741,9 @@ impl HostManagementResources {
             | ResourceEntry::DeliveryReaction(_)
             | ResourceEntry::SourceTimeMergeStorage(_) => true,
             ResourceEntry::Qos {
-                provider, recovery, ..
-            } => provider.is_some() || recovery.is_some(),
+                channel, recovery, ..
+            } => channel.durable || recovery.is_some(),
+            ResourceEntry::RetainedHistory { durable, .. } => *durable,
             _ => false,
         }
     }
@@ -856,6 +959,17 @@ impl ManagementResourceResolver for HostManagementResources {
                     time_merge::validate(config, resource, &dependencies)?;
                     time_merge::validate_owner(config, &resource.id, desired)?;
                 }
+                ResourceEntry::Qos {
+                    channel, provider, ..
+                } => validate_journal_storage(
+                    entry.kind_name(),
+                    channel.durable,
+                    provider.is_some(),
+                    &dependencies,
+                )?,
+                ResourceEntry::RetainedHistory { durable, .. } => {
+                    validate_journal_storage(entry.kind_name(), *durable, false, &dependencies)?
+                }
                 _ => {}
             }
         }
@@ -1043,13 +1157,26 @@ impl ManagementResourceResolver for HostManagementResources {
                 provider,
                 recovery,
             } => {
-                no_dependencies()?;
                 self.resolve_qos(
                     (instance, graph),
                     specification,
                     channel,
                     provider.as_deref(),
                     recovery.as_ref(),
+                    dependencies,
+                )
+                .await?
+            }
+            ResourceEntry::RetainedHistory {
+                capacity,
+                retention,
+                durable,
+            } => {
+                self.resolve_retained_history(
+                    (instance, graph),
+                    specification,
+                    (*capacity, retention_policy(*retention), *durable),
+                    dependencies,
                 )
                 .await?
             }

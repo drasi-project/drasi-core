@@ -374,6 +374,13 @@
             "string",
             "null"
           ]
+        },
+        "waitForReaders": {
+          "description": "Whether the component waits until the components that read its\noutput are ready before it produces. Default `false`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "required": [

@@ -97,6 +97,16 @@ impl PluginComponentFactory {
                 >(ResourceRole::OutputCatalogue)),
             );
         }
+        if services.component_state {
+            descriptor.dependencies.insert(
+                "state".into(),
+                optional(
+                    ResourceRequirement::exactly_one::<QueryIndexProviderResource>(
+                        ResourceRole::IndexBackend,
+                    ),
+                ),
+            );
+        }
         if metadata.capabilities.indexed_processing {
             descriptor.dependencies.insert(
                 "processing".into(),
