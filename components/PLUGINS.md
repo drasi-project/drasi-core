@@ -5,7 +5,10 @@ family and role per crate**. A family's mode-specific factories share its librar
 unrelated components do not. Build and load only the components your solution
 uses; there is no standard or network bundle.
 Each dynamic library owns its configuration, factory, implementation and export.
-Shared crates contain helpers, not additional registered components.
+Shared crates contain helpers, not additional registered components. The one
+exception is [drasi-test-components](testing): the deterministic test source,
+transformers and reactions are one family for tests only, driven together
+through one in-process control.
 
 The dynamic plugins depend on `drasi-plugin-sdk` alone and reach the
 lightweight `drasi-contracts` and `drasi-core-types` packages through its
@@ -52,6 +55,7 @@ checks every plugin library independently, including its build dependencies.
 | Reaction | [drasi-reaction-bridge](reactions/bridge) | `drasi.bridge/reaction` | Static Rust factory |
 | Secret store provider | [drasi-secret-store-file](secret_stores/file) | `drasi.file/secret-store` | Dynamic or Rust SDK |
 | Identity provider | [drasi-identity-test-fixture](identity/test-fixture) | `drasi.test/identity` | Dynamic or Rust SDK; tests only |
+| Source, bootstrap, transformers and reactions | [drasi-test-components](testing) | `drasi.test/sequence`, `drasi.test/sequence-bootstrap`, `drasi.test/keyed-total`, `drasi.test/map-filter`, `drasi.test/recorder`, `drasi.test/delivery-recorder` | Dynamic or Rust SDK; deterministic, tests only |
 | Index provider | `drasi-index-rocksdb`, `drasi-index-garnet` (`provider::plugin()`) | `drasi.rocksdb/indexes`, `drasi.garnet/indexes` | Static only |
 
 Production components follow the

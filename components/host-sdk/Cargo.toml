@@ -131,6 +131,8 @@ drasi-transformer-middleware = { path = "../transformers/middleware" }
 drasi-transformer-optimization = { path = "../transformers/optimization" }
 drasi-transformer-policy = { path = "../transformers/policy" }
 drasi-transformer-view = { path = "../transformers/view" }
+# The migration suite runs graphs of the deterministic test components.
+drasi-test-components = { workspace = true }
 
 [[example]]
 name = "scheduling_fixture"

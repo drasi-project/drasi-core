@@ -88,6 +88,9 @@ members = [
   # Identity providers
   "components/identity/test-fixture",
 
+  # Test components (tests only; no production registry includes them)
+  "components/testing",
+
   # Host SDK (host-side plugin loading and proxy types)
   "components/host-sdk",
   "components/instance-host",
@@ -166,6 +169,7 @@ drasi-reaction-storedproc-mssql = { path = "components/reactions/storedproc-mssq
 drasi-reaction-storedproc-postgres = { version = "0.11.3", path = "components/reactions/storedproc-postgres" }
 drasi-secret-store-file = { version = "0.11.3", path = "components/secret_stores/file" }
 drasi-identity-test-fixture = { path = "components/identity/test-fixture" }
+drasi-test-components = { path = "components/testing" }
 drasi-host-sdk = { version = "0.11.3", path = "components/host-sdk" }
 drasi-http-common = { version = "0.11.3", path = "components/http-common" }
 drasi-grpc-common = { version = "0.11.3", path = "components/grpc-common" }

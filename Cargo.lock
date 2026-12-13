@@ -1631,6 +1631,7 @@ dependencies = [
  "drasi-source-otel",
  "drasi-source-postgres",
  "drasi-source-sqlite",
+ "drasi-test-components",
  "drasi-transformer-arithmetic",
  "drasi-transformer-geometry",
  "drasi-transformer-middleware",
@@ -2557,6 +2558,19 @@ dependencies = [
  "handlebars",
  "serde_json",
  "thiserror 2.0.20",
+]
+
+[[package]]
+name = "drasi-test-components"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-plugin-sdk",
+ "futures",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

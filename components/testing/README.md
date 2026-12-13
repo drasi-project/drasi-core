@@ -1,0 +1,108 @@
+# drasi-test-components
+
+Deterministic test components with no external dependencies: real plugins on
+the plugin SDK, loaded through the Host SDK like any other, for tests of
+component graphs and of changes to their configuration. No production
+registry includes them, and the crate is not published. They are one crate
+because they are one family: a test drives them together through one
+in-process control (`control`) and computes what it expects from one script
+(`script`).
+
+| Kind | Role | What it does |
+|---|---|---|
+| `drasi.test/sequence` | source | Emits a scripted sequence of row inserts, updates and deletes, one step at a time when a test asks |
+| `drasi.test/sequence-bootstrap` | bootstrap provider | Serves the rows of its source's last emitted step |
+| `drasi.test/keyed-total` | transformer | A per-group running total on the SDK's stateful transformer runtime |
+| `drasi.test/map-filter` | transformer | A stateless filter and map |
+| `drasi.test/recorder` | reaction | Records every change it receives, then completes it (`handled`) |
+| `drasi.test/delivery-recorder` | reaction | The same, with the host's delivery tracking (`delivery`) |
+
+## The script
+
+Step `n` of a sequence source is a pure function of its `seed`, `keys`,
+`groups`, `n` and the rows the earlier steps left (`script::step`): it
+inserts, replaces or deletes one row `k<i>` (`i < keys`) with properties
+`key`, `group` (`g<i mod groups>`) and `value` (1 to 100), labelled `label`.
+
+## Test control
+
+`control::source(id)` controls the sequence source with component ID `id`:
+`emit(n, timeout)` asks for `n` more steps and waits until they are emitted,
+`request(n)` asks without waiting (for steps during a change), and
+`published()` is the last emitted position and rows. Nothing is emitted that
+was not asked for, so a source's output never depends on a clock.
+`control::recording(id)` is what the recorder with component ID `id`
+received: every change in order with its before and after image, the
+envelope's stream and sequence, the delivery ID (delivery recorder) and which
+constructed object received it. Entries are keyed by component ID: a
+component recreated with the same ID finds the same entry, and one with a new
+ID starts a new one. A statically linked plugin shares them with the test; a
+dynamically loaded library has its own.
+
+## Sequence source
+
+Each step is one envelope; its record namespace is its component ID.
+
+- Without `admission`, the host pulls each step. The source keeps its
+  position and rows in its component state; when that state does not survive
+  (a memory store), a recreated source resumes at the position it last
+  published, as a live reader resumes at its external system's head. A
+  reader's starting state comes from `drasi.test/sequence-bootstrap`, named
+  as the source's `bootstrap` provider, which serves the rows of the last
+  emitted step.
+- With `admission`, a worker admits each step to the source's journal under
+  the source's own producer, with the position as the producer sequence and
+  the state in the same transaction, so a crash neither loses nor repeats a
+  step. Readers read the journal from its start.
+
+| Setting | Update |
+|---|---|
+| `seed`, `label` | in place, for later steps |
+| `keys`, `groups` | restart |
+
+## Keyed total
+
+Keeps the latest image of every input element and, per value of `groupBy`,
+the sum of `sum` times `scale` and the element count, and publishes one node
+per group (ID the group; `group`, `total`, `count`; labelled `label`). An
+update of an element it does not hold counts as an insert, and a delete of
+one it does not hold changes nothing. Its state is durable on a durable store
+and volatile on a memory store.
+
+| Setting | Plan |
+|---|---|
+| `label` | in place, preserve (later outputs carry the new label) |
+| `tag` (free text) | recreate, preserve |
+| `groupBy`, `sum`, `scale` | recreate; rebootstrap when `bootstrap` is set, else reset |
+
+## Map-filter
+
+Passes the changes of the elements `k<n>` with `n mod modulus = remainder`,
+relabels them `label` and multiplies `value` by `scale`. It keeps element
+identities, keeps no state and supplies no starting state.
+
+| Setting | Plan |
+|---|---|
+| `modulus`, `remainder` | in place (later changes use the new rule) |
+| `scale` | restart |
+| `label` | recreate |
+
+## Recorders
+
+Both record every change in order. With `journal`, each record is also
+appended to that file as a JSON line before the input completes, and a
+started recorder whose in-process recording is empty reads the file back, so
+a test can read what a process that crashed received
+(`recorder::read_journal`).
+
+| Setting | Plan |
+|---|---|
+| `note` | in place |
+| `journal` | restart |
+| `onPermanentFailure` | recreate |
+
+## Where it is used
+
+The Host SDK's `migration` test target runs graphs of these components beside
+an oracle that simulates the graph from the script, through configuration
+changes of every kind.
