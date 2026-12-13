@@ -86,11 +86,11 @@ impl Driver {
     }
 
     /// Has the isolation host run each group's share of `configuration`,
-    /// with the accepted directives a child carries out. With `retain`, it
-    /// then stops the children of the groups `configuration` does not have;
-    /// without, a group the isolation groups last ran and `configuration`
-    /// does not have runs an empty share, so that its bridge reactions stop
-    /// while their sources run.
+    /// with the accepted directives a child carries out. A group the
+    /// isolation groups last ran and `configuration` does not have runs an
+    /// empty share, so that its child erases the components it ran and its
+    /// bridge reactions stop while their sources run. With `retain`, it then
+    /// stops the children of the groups `configuration` does not have.
     pub(super) async fn push_shares(
         &mut self,
         configuration: &DesiredInstance,
@@ -105,10 +105,8 @@ impl Driver {
             );
             return Ok(());
         };
-        if !retain {
-            if let Some(applied) = &self.isolated_applied {
-                groups.extend(isolation::groups(applied));
-            }
+        if let Some(applied) = &self.isolated_applied {
+            groups.extend(isolation::groups(applied));
         }
         let mut failures = Vec::new();
         for group in &groups {

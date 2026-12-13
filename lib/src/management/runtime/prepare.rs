@@ -545,7 +545,8 @@ impl Driver {
         };
         self.pending_bindings.extend(local_binding_owners);
         let proposed = desired.clone();
-        // Deleting a component erases everything it holds.
+        // Deleting a component erases everything it holds; a child
+        // instance erases the isolated components it ran.
         let deleted: BTreeSet<ComponentId> = self
             .current
             .desired
@@ -554,11 +555,12 @@ impl Driver {
             .iter()
             .map(|node| node.descriptor.id())
             .filter(|id| {
-                !proposed
-                    .topology
-                    .components
-                    .iter()
-                    .any(|node| node.descriptor.id() == *id)
+                crate::management::isolation::group_of(&self.current.desired, id).is_none()
+                    && !proposed
+                        .topology
+                        .components
+                        .iter()
+                        .any(|node| node.descriptor.id() == *id)
             })
             .cloned()
             .collect();

@@ -171,7 +171,8 @@ pub fn accepted_updates(
 
 /// The one-time operations `change` accepts that are executed after its
 /// commit, one for each component: the erasure of everything each component
-/// it deletes holds, and the `replace` or `restart` of each component the
+/// it deletes holds (a child instance erases the isolated components it
+/// ran, in its own change), and the `replace` or `restart` of each component the
 /// change gives no planned update. Each has an operation ID derived from the
 /// request, the action and the component.
 pub fn accepted_directives(change: &ConfigurationChange) -> Vec<AcceptedDirective> {
@@ -191,9 +192,10 @@ pub fn accepted_directives(change: &ConfigurationChange) -> Vec<AcceptedDirectiv
         .operations
         .iter()
         .filter_map(|operation| match operation {
+            // A child instance erases the components it ran (4.6).
             ConfigurationOperation::Deleted {
                 before: ChangeRecord::Component(component),
-            } => Some(&component.id),
+            } if component.isolation.is_none() => Some(&component.id),
             _ => None,
         })
         .collect();
