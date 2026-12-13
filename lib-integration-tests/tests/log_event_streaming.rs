@@ -20,41 +20,17 @@
 //! - The streaming APIs work correctly for sources, queries, and reactions
 
 use async_trait::async_trait;
-use drasi_lib::application::ApplicationSource;
+use drasi_lib::application::{ApplicationContext, ApplicationSource};
 use drasi_lib::graph::{
-    Component, ComponentBatch, ComponentDescriptor, ComponentSemanticKind, DesiredPipe,
-    DesiredRelationship, EdgeDefinition, Endpoint, EnvelopeReaction, EnvelopeSource,
-    GraphChangeCodec, InputEnvelope, OutputEnvelope, PipeRequirements, PortDescriptor,
-    PortDirection, PortId, QueryChangeCodec, ReactionCompletion, RelationshipPolicy, StartContext,
+    Component, ComponentBatch, ComponentDescriptor, ConstructedComponent, Endpoint,
+    EnvelopeReaction, EnvelopeSource, GraphChangeCodec, InputEnvelope, OutputEnvelope,
+    PipeRequirements, PortDescriptor, PortDirection, PortId, ReactionCompletion, StartContext,
     StopContext, StreamId,
 };
-use drasi_lib::{ComponentStatus, LogLevel, Query};
+use drasi_lib::{ComponentStatus, LogLevel};
 use std::num::NonZeroUsize;
 use std::time::Duration;
 use tokio::time::timeout;
-
-/// Built-in graph input named `name`, ready to add to the instance `scope`.
-fn application_input(scope: &str, name: &str, id: &str) -> ComponentBatch {
-    let id = drasi_core::ComponentId::try_new(id).expect("fixture UUID");
-    let stream = StreamId::try_new(format!("{id}/out")).expect("source stream");
-    let (source, _) = ApplicationSource::channel(
-        scope,
-        ComponentBatch::GRAPH_ID,
-        id,
-        stream.clone(),
-        NonZeroUsize::new(16).expect("capacity"),
-    )
-    .expect("application source");
-    let output = source.output();
-    ComponentBatch::builder()
-        .source(
-            drasi_core::ComponentName::try_new(name).expect("fixture component name"),
-            Box::new(source),
-        )
-        .bind_stream(output, stream)
-        .build()
-        .expect("source batch")
-}
 
 // ============================================================================
 // Test Source Implementation
@@ -102,8 +78,13 @@ impl TestSource {
 
 #[async_trait]
 impl Component for TestSource {
+    /// A volatile source, as an application source is declared.
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::undeclared()
+        drasi_lib::graph::ComponentDescription::new(drasi_lib::graph::ProgressPersistence::Volatile)
+            .with_outputs(
+                &self.descriptor,
+                drasi_lib::graph::OutputDescription::VOLATILE,
+            )
     }
 
     fn descriptor(&self) -> &ComponentDescriptor {
@@ -145,42 +126,6 @@ impl EnvelopeSource for TestSource {
 /// A reaction that logs during its lifecycle operations.
 struct TestReaction {
     descriptor: ComponentDescriptor,
-}
-
-impl TestReaction {
-    fn new(id: drasi_core::ComponentId) -> Self {
-        Self {
-            descriptor: ComponentDescriptor::try_new(
-                id,
-                vec![PortDescriptor::new(
-                    port("in"),
-                    PortDirection::Input,
-                    QueryChangeCodec::schema().descriptor().clone(),
-                    PipeRequirements::default(),
-                )],
-            )
-            .expect("reaction descriptor")
-            .with_semantic_kind(ComponentSemanticKind::Reaction),
-        }
-    }
-
-    /// A batch adding this reaction under `name`, reading the output of `query`.
-    fn batch(self, name: &str, query: &drasi_core::ComponentId) -> ComponentBatch {
-        let input = Endpoint::new(self.descriptor.id().clone(), port("in"));
-        let mut batch = ComponentBatch::builder()
-            .reaction(
-                drasi_core::ComponentName::try_new(name).expect("fixture component name"),
-                Box::new(self),
-            )
-            .build()
-            .expect("reaction batch");
-        batch.definition.relationships.push(DesiredRelationship {
-            definition: EdgeDefinition::new(Endpoint::new(query.clone(), port("out")), input),
-            pipe: DesiredPipe::Bounded { capacity: 16 },
-            policy: RelationshipPolicy::default(),
-        });
-        batch
-    }
 }
 
 #[async_trait]
@@ -227,6 +172,53 @@ impl EnvelopeReaction for TestReaction {
 // ============================================================================
 // Helpers
 // ============================================================================
+
+/// A definition of the source `source`, the query `query` reading it and,
+/// when given, the reaction `reaction` reading the query.
+fn definition(source: &str, query: &str, reaction: Option<&str>) -> String {
+    let mut text = format!(
+        r#"
+version: 1
+sources:
+  {source}: {{kind: application}}
+transformers:
+  {query}:
+    kind: drasi.query/indexed
+    bootstrap: none
+    inputs: [{source}]
+    config: {{query: "MATCH (n) RETURN n"}}
+"#
+    );
+    if let Some(reaction) = reaction {
+        text.push_str(&format!(
+            "reactions:\n  {reaction}: {{kind: application, completion: handled, inputs: [{query}]}}\n"
+        ));
+    }
+    text
+}
+
+/// A builder for `definition` whose source is a logging [`TestSource`] and
+/// whose reaction, if any, is a logging [`TestReaction`].
+fn logging(definition: &str, source: &str, reaction: Option<&str>) -> drasi_lib::DrasiLibBuilder {
+    let builder = lib_integration_tests::definition_builder(definition).with_application_component(
+        source,
+        |context: ApplicationContext| {
+            Ok(ConstructedComponent::source(Box::new(TestSource {
+                descriptor: context.descriptor().clone(),
+            })))
+        },
+    );
+    match reaction {
+        Some(reaction) => {
+            builder.with_application_component(reaction, |context: ApplicationContext| {
+                Ok(ConstructedComponent::reaction(Box::new(TestReaction {
+                    descriptor: context.descriptor().clone(),
+                })))
+            })
+        }
+        None => builder,
+    }
+}
 
 // ============================================================================
 // Tests
@@ -370,29 +362,20 @@ async fn test_source_event_streaming() {
 /// Test that query events are captured and can be streamed.
 #[tokio::test]
 async fn test_query_event_streaming() {
-    let source = application_input(
-        "query-event-streaming",
+    let drasi = lib_integration_tests::definition_builder(&definition(
         "query-event-source",
-        "00000000-0000-0000-0000-0000000003d7",
-    );
-
-    let query = Query::cypher(
-        drasi_core::ComponentName::try_new("test-query-events").expect("fixture component name"),
-    )
-    .with_input_by_name(
-        drasi_core::ComponentName::try_new("query-event-source").expect("fixture component name"),
-    )
-    .query("MATCH (n) RETURN n")
-    .enable_bootstrap(false)
-    .build();
-
-    let drasi = lib_integration_tests::query_builder()
-        .with_id("query-event-streaming")
-        .with_components(source)
-        .with_query(query)
-        .build()
-        .await
-        .expect("Failed to build DrasiLib");
+        "test-query-events",
+        None,
+    ))
+    .with_id("query-event-streaming")
+    .with_application_component("query-event-source", |context: ApplicationContext| {
+        let (source, _) =
+            ApplicationSource::channel_for(&context, NonZeroUsize::new(16).expect("capacity"))?;
+        Ok(ConstructedComponent::source(Box::new(source)))
+    })
+    .build()
+    .await
+    .expect("Failed to build DrasiLib");
 
     // Subscribe to query events BEFORE starting
     let (initial_events, mut event_receiver) = drasi
@@ -453,29 +436,20 @@ async fn test_query_event_streaming() {
 /// Test that query logs are captured and can be streamed.
 #[tokio::test]
 async fn test_query_log_streaming() {
-    let source = application_input(
-        "query-log-streaming",
+    let drasi = lib_integration_tests::definition_builder(&definition(
         "query-log-source",
-        "00000000-0000-0000-0000-0000000003d8",
-    );
-
-    let query = Query::cypher(
-        drasi_core::ComponentName::try_new("test-query-logs").expect("fixture component name"),
-    )
-    .with_input_by_name(
-        drasi_core::ComponentName::try_new("query-log-source").expect("fixture component name"),
-    )
-    .query("MATCH (n) RETURN n")
-    .enable_bootstrap(false)
-    .build();
-
-    let drasi = lib_integration_tests::query_builder()
-        .with_id("query-log-streaming")
-        .with_components(source)
-        .with_query(query)
-        .build()
-        .await
-        .expect("Failed to build DrasiLib");
+        "test-query-logs",
+        None,
+    ))
+    .with_id("query-log-streaming")
+    .with_application_component("query-log-source", |context: ApplicationContext| {
+        let (source, _) =
+            ApplicationSource::channel_for(&context, NonZeroUsize::new(16).expect("capacity"))?;
+        Ok(ConstructedComponent::source(Box::new(source)))
+    })
+    .build()
+    .await
+    .expect("Failed to build DrasiLib");
 
     drasi.start().await.expect("Failed to start DrasiLib");
 
@@ -515,37 +489,18 @@ async fn test_query_log_streaming() {
 /// Test that reaction events are captured and can be streamed.
 #[tokio::test]
 async fn test_reaction_event_streaming() {
-    let source = TestSource::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003da")
-            .expect("fixture UUID"),
-    );
-
-    let query_id = drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000a7c01")
-        .expect("fixture UUID");
-    let query = Query::cypher(
-        drasi_core::ComponentName::try_new("reaction-event-query").expect("fixture component name"),
+    let drasi = logging(
+        &definition(
+            "reaction-event-source",
+            "reaction-event-query",
+            Some("test-reaction-events"),
+        ),
+        "reaction-event-source",
+        Some("test-reaction-events"),
     )
-    .with_id(query_id.clone())
-    .enable_bootstrap(false)
-    .with_input_by_name(
-        drasi_core::ComponentName::try_new("reaction-event-source")
-            .expect("fixture component name"),
-    )
-    .query("MATCH (n) RETURN n")
-    .build();
-
-    let reaction = TestReaction::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000448")
-            .expect("fixture UUID"),
-    );
-
-    let drasi = lib_integration_tests::query_builder()
-        .with_components(source.batch("reaction-event-source"))
-        .with_query(query)
-        .with_components(reaction.batch("test-reaction-events", &query_id))
-        .build()
-        .await
-        .expect("Failed to build DrasiLib");
+    .build()
+    .await
+    .expect("Failed to build DrasiLib");
 
     // Subscribe to reaction events BEFORE starting
     let (initial_events, mut event_receiver) = drasi
@@ -606,36 +561,18 @@ async fn test_reaction_event_streaming() {
 /// Test that reaction logs are captured and can be streamed.
 #[tokio::test]
 async fn test_reaction_log_streaming() {
-    let source = TestSource::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003db")
-            .expect("fixture UUID"),
-    );
-
-    let query_id = drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000a7c02")
-        .expect("fixture UUID");
-    let query = Query::cypher(
-        drasi_core::ComponentName::try_new("reaction-log-query").expect("fixture component name"),
+    let drasi = logging(
+        &definition(
+            "reaction-log-source",
+            "reaction-log-query",
+            Some("test-reaction-logs"),
+        ),
+        "reaction-log-source",
+        Some("test-reaction-logs"),
     )
-    .with_id(query_id.clone())
-    .enable_bootstrap(false)
-    .with_input_by_name(
-        drasi_core::ComponentName::try_new("reaction-log-source").expect("fixture component name"),
-    )
-    .query("MATCH (n) RETURN n")
-    .build();
-
-    let reaction = TestReaction::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000449")
-            .expect("fixture UUID"),
-    );
-
-    let drasi = lib_integration_tests::query_builder()
-        .with_components(source.batch("reaction-log-source"))
-        .with_query(query)
-        .with_components(reaction.batch("test-reaction-logs", &query_id))
-        .build()
-        .await
-        .expect("Failed to build DrasiLib");
+    .build()
+    .await
+    .expect("Failed to build DrasiLib");
 
     // Subscribe to logs BEFORE starting
     let (_initial_logs, mut log_receiver) = drasi
@@ -683,37 +620,18 @@ async fn test_reaction_log_streaming() {
 /// Test full lifecycle with log and event streaming for all component types.
 #[tokio::test]
 async fn test_full_lifecycle_streaming() {
-    let source = TestSource::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003dc")
-            .expect("fixture UUID"),
-    );
-
-    let query_id = drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000a7c03")
-        .expect("fixture UUID");
-    let query = Query::cypher(
-        drasi_core::ComponentName::try_new("full-lifecycle-query").expect("fixture component name"),
+    let drasi = logging(
+        &definition(
+            "full-lifecycle-source",
+            "full-lifecycle-query",
+            Some("full-lifecycle-reaction"),
+        ),
+        "full-lifecycle-source",
+        Some("full-lifecycle-reaction"),
     )
-    .with_id(query_id.clone())
-    .enable_bootstrap(false)
-    .with_input_by_name(
-        drasi_core::ComponentName::try_new("full-lifecycle-source")
-            .expect("fixture component name"),
-    )
-    .query("MATCH (n) RETURN n")
-    .build();
-
-    let reaction = TestReaction::new(
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000044a")
-            .expect("fixture UUID"),
-    );
-
-    let drasi = lib_integration_tests::query_builder()
-        .with_components(source.batch("full-lifecycle-source"))
-        .with_query(query)
-        .with_components(reaction.batch("full-lifecycle-reaction", &query_id))
-        .build()
-        .await
-        .expect("Failed to build DrasiLib");
+    .build()
+    .await
+    .expect("Failed to build DrasiLib");
 
     // Subscribe to all event streams
     let (_source_events, mut source_event_rx) = drasi

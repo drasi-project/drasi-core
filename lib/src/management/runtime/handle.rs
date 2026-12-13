@@ -81,6 +81,7 @@ impl Management {
             transition: None,
             parameters: options.parameters,
             temporary: options.temporary,
+            application_stores: options.application_stores,
         };
         let weak_runtime = Arc::downgrade(&driver.runtime);
         let (commands, receive) = mpsc::channel(32);

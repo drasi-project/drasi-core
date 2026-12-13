@@ -15,68 +15,38 @@
 //! Public inspection contracts retained after the mutable ComponentGraph
 //! implementation was removed.
 
-use crate::support as fixture_support;
+use crate::support::definition;
 use crate::support::query as query_support;
 
 use drasi_lib::{
     component_graph::RelationshipKind, graph::GraphEntityId, ComponentGraphView, ComponentStatus,
-    DrasiLib, Query,
+    DrasiLib,
 };
 use std::time::Duration;
 use tokio::time::timeout;
 
-fn application_source(
-    name: &str,
-    id: &str,
-) -> (
-    drasi_lib::graph::ComponentBatch,
-    drasi_lib::application::ApplicationSourceHandle,
-) {
-    use drasi_lib::graph::{ComponentBatch, ComponentId, StreamId};
-    let id = ComponentId::try_new(id).expect("fixture UUID");
-    let stream = StreamId::try_new(format!("{id}/out")).expect("source stream");
-    let (source, handle) = drasi_lib::application::ApplicationSource::channel(
-        name,
-        ComponentBatch::GRAPH_ID,
-        id,
-        stream.clone(),
-        std::num::NonZeroUsize::new(64).expect("capacity"),
-    )
-    .expect("application source");
-    let output = source.output();
-    let batch = ComponentBatch::builder()
-        .source(
-            drasi_core_types::ComponentName::try_new(name).expect("fixture component name"),
-            Box::new(source),
-        )
-        .bind_stream(output, stream)
-        .build()
-        .expect("source batch");
-    (batch, handle)
-}
-
 #[tokio::test]
 async fn graph_snapshots_and_events_follow_the_controller_without_a_mutable_shadow() {
     timeout(Duration::from_secs(10), async {
-        let (source, _input) = application_source("source", "00000000-0000-0000-0000-0000000003a1");
-        let core = DrasiLib::builder()
-            .with_allow_external_component_ids(true)
-            .with_query_factory(query_support::query_factory())
-            .with_id("inspection-contract")
-            .with_components(source)
-            .with_query(
-                Query::cypher(
-                    drasi_core_types::ComponentName::try_new("query")
-                        .expect("fixture component name"),
-                )
-                .query("MATCH (n:Item) RETURN n.name AS name")
-                .with_input_by_name(
-                    drasi_core_types::ComponentName::try_new("source")
-                        .expect("fixture component name"),
-                )
-                .enable_bootstrap(false)
-                .build(),
+        let application = definition::Application::default();
+        let core = application
+            .source(
+                definition::builder(
+                    r#"
+version: 1
+sources:
+  source: {kind: application}
+transformers:
+  query:
+    kind: drasi.query/indexed
+    bootstrap: none
+    inputs: [source]
+    config: {query: "MATCH (n:Item) RETURN n.name AS name"}
+"#,
+                ),
+                "source",
             )
+            .with_id("inspection-contract")
             .build()
             .await
             .unwrap();
@@ -262,57 +232,37 @@ async fn full_pipeline_preserves_main_ownership_subscription_and_removal_results
     use std::collections::BTreeSet;
 
     timeout(Duration::from_secs(10), async {
-        let (source1, _input1) =
-            application_source("source-1", "00000000-0000-0000-0000-0000000003a2");
-        let (source2, _input2) =
-            application_source("source-2", "00000000-0000-0000-0000-0000000003a3");
-        let core = DrasiLib::builder()
-            .with_allow_external_component_ids(true)
-            .with_query_factory(query_support::query_factory())
-            .with_id("test-instance")
-            .with_components(source1)
-            .with_components(source2)
-            .with_query(
-                Query::cypher(
-                    drasi_core_types::ComponentName::try_new("query-1")
-                        .expect("fixture component name"),
-                )
-                .query("MATCH (n:Item) RETURN n.name AS name")
-                .with_input_by_name(
-                    drasi_core_types::ComponentName::try_new("source-1")
-                        .expect("fixture component name"),
-                )
-                .with_input_by_name(
-                    drasi_core_types::ComponentName::try_new("source-2")
-                        .expect("fixture component name"),
-                )
-                .enable_bootstrap(false)
-                .build(),
-            )
-            .with_query(
-                Query::cypher(
-                    drasi_core_types::ComponentName::try_new("query-2")
-                        .expect("fixture component name"),
-                )
-                .query("MATCH (n:Item) RETURN n")
-                .with_input_by_name(
-                    drasi_core_types::ComponentName::try_new("source-1")
-                        .expect("fixture component name"),
-                )
-                .enable_bootstrap(false)
-                .build(),
-            )
+        let application = definition::Application::default();
+        let mut builder = definition::builder(
+            r#"
+version: 1
+sources:
+  source-1: {kind: application}
+  source-2: {kind: application}
+transformers:
+  query-1:
+    kind: drasi.query/indexed
+    bootstrap: none
+    inputs: [source-1, source-2]
+    config: {query: "MATCH (n:Item) RETURN n.name AS name"}
+  query-2:
+    kind: drasi.query/indexed
+    bootstrap: none
+    inputs: [source-1]
+    config: {query: "MATCH (n:Item) RETURN n"}
+reactions:
+  reaction-1: {kind: application, completion: accepted, inputs: [query-1, query-2]}
+"#,
+        )
+        .with_id("test-instance");
+        for source in ["source-1", "source-2"] {
+            builder = application.source(builder, source);
+        }
+        let core = application
+            .reaction(builder, "reaction-1")
             .build()
             .await
             .unwrap();
-        fixture_support::add_application_reaction(
-            &core,
-            "reaction-1",
-            &["query-1", "query-2"],
-            true,
-        )
-        .await
-        .unwrap();
         for id in ["source-1", "source-2", "query-1", "query-2", "reaction-1"] {
             core.component_by_name(
                 &drasi_core_types::ComponentName::try_new(id).expect("fixture component name"),

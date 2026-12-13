@@ -407,6 +407,31 @@ impl super::QueryAuthoring for ContinuousQueryFactory {
         self.constructor.query_descriptor(id)
     }
 
+    fn query_specification(
+        &self,
+        id: ComponentId,
+        configuration: ConfigurationValue,
+    ) -> anyhow::Result<ComponentSpecification> {
+        let mut configuration: BTreeMap<Arc<str>, serde_json::Value> =
+            serde_json::from_value(super::literal_configuration(configuration)?)?;
+        configuration
+            .entry(Arc::from("stream"))
+            .or_insert_with(|| serde_json::json!(format!("{id}/out")));
+        drasi_query_common::query_execution_settings(|name| configuration.get(name))?;
+        Ok(ComponentSpecification {
+            descriptor: super::QueryAuthoring::query_descriptor(self, id)?,
+            role: self.descriptor.role,
+            completion: None,
+            implementation: self.descriptor.implementation.clone(),
+            configuration_version: self.descriptor.configuration_version,
+            configuration: configuration
+                .into_iter()
+                .map(|(key, value)| (key, ConfigurationValue::Literal(value)))
+                .collect(),
+            dependencies: BTreeMap::new(),
+        })
+    }
+
     fn query_configuration(
         &self,
         spec: &ComponentSpecification,
@@ -467,24 +492,7 @@ impl ComponentFactory for ContinuousQueryFactory {
         id: ComponentId,
         configuration: ConfigurationValue,
     ) -> anyhow::Result<ComponentSpecification> {
-        let mut configuration: BTreeMap<Arc<str>, serde_json::Value> =
-            serde_json::from_value(super::literal_configuration(configuration)?)?;
-        configuration
-            .entry(Arc::from("stream"))
-            .or_insert_with(|| serde_json::json!(format!("{id}/out")));
-        drasi_query_common::query_execution_settings(|name| configuration.get(name))?;
-        Ok(ComponentSpecification {
-            descriptor: super::QueryAuthoring::query_descriptor(self, id)?,
-            role: self.descriptor.role,
-            completion: None,
-            implementation: self.descriptor.implementation.clone(),
-            configuration_version: self.descriptor.configuration_version,
-            configuration: configuration
-                .into_iter()
-                .map(|(key, value)| (key, ConfigurationValue::Literal(value)))
-                .collect(),
-            dependencies: BTreeMap::new(),
-        })
+        super::QueryAuthoring::query_specification(self, id, configuration)
     }
     fn validate_scope(
         &self,

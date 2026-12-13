@@ -14,6 +14,7 @@ mod producer_provenance;
 mod queries;
 mod query_codec;
 mod query_configuration;
+mod query_definition_wakeup;
 mod query_factory_registration;
 mod query_faults;
 mod query_input_ports;

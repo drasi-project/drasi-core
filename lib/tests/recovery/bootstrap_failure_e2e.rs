@@ -419,24 +419,24 @@ async fn managed_query_stop_after_duplicate_label_failure() -> Result<()> {
 
 #[tokio::test]
 async fn query_runtime_stop_preserves_successful_restart() -> Result<()> {
-    let (source, _handle) =
-        application_source("test-source", "00000000-0000-0000-0000-000000000393");
-    let core = runtime_support::builder()
-        .with_allow_external_component_ids(true)
-        .with_components(source)
-        .with_query(
-            Query::cypher(
-                drasi_core_types::ComponentName::try_new("restart-query")
-                    .expect("fixture component name"),
-            )
-            .query("MATCH (n:Sensor) RETURN n")
-            .with_input_by_name(
-                drasi_core_types::ComponentName::try_new("test-source")
-                    .expect("fixture component name"),
-            )
-            .enable_bootstrap(false)
-            .auto_start(false)
-            .build(),
+    let application = crate::support::definition::Application::default();
+    let core = application
+        .source(
+            crate::support::definition::builder(
+                r#"
+version: 1
+sources:
+  test-source: {kind: application}
+transformers:
+  restart-query:
+    kind: drasi.query/indexed
+    autoStart: false
+    bootstrap: none
+    inputs: [test-source]
+    config: {query: "MATCH (n:Sensor) RETURN n"}
+"#,
+            ),
+            "test-source",
         )
         .build()
         .await?;

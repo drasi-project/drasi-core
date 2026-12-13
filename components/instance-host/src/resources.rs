@@ -42,6 +42,10 @@ impl InstanceResources {
 
 #[async_trait]
 impl ManagementResourceResolver for InstanceResources {
+    fn application_stores(&self) -> std::collections::BTreeSet<String> {
+        self.inner.application_stores()
+    }
+
     fn validate_transition(
         &self,
         previous: &DesiredTopology,

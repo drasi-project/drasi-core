@@ -22,6 +22,15 @@ pub struct QueryFactoryNotRegistered;
 pub trait QueryAuthoring: Send + Sync {
     fn query_descriptor(&self, id: ComponentId) -> anyhow::Result<ComponentDescriptor>;
 
+    /// The specification of a declared query from its configuration: the
+    /// query plugin's settings and, under [`QUERY_DECLARATION_FIELD`], its
+    /// declaration. Its stream defaults to `<component>/out`.
+    fn query_specification(
+        &self,
+        id: ComponentId,
+        configuration: ConfigurationValue,
+    ) -> anyhow::Result<ComponentSpecification>;
+
     fn query_configuration(
         &self,
         specification: &ComponentSpecification,

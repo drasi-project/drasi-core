@@ -30,23 +30,42 @@
 //!
 //! # Examples
 //!
-//! ## Basic Query Declaration
+//! ## An instance seeded from a graph definition
 //!
 //! ```no_run
-//! use drasi_lib::{DrasiLib, Query};
+//! use drasi_lib::application::{ApplicationContext, ApplicationSource};
+//! use drasi_lib::graph::{ConstructedComponent, FactoryRegistry};
+//! use drasi_lib::management::ManagementResourceResolver;
+//! use drasi_lib::DrasiLib;
+//! use std::{num::NonZeroUsize, sync::Arc};
 //!
 //! # async fn example(
-//! #     query_factory: std::sync::Arc<dyn drasi_lib::graph::ComponentFactory>,
+//! #     factories: FactoryRegistry,
+//! #     resources: Arc<dyn ManagementResourceResolver>,
 //! # ) -> Result<(), Box<dyn std::error::Error>> {
-//! // The query plugin's factory, for example from the Host SDK.
+//! // `factories` registers the query plugin's `drasi.query/indexed` kind and
+//! // `resources` resolves the query's store, for example both through the
+//! // Host SDK.
 //! let core = DrasiLib::builder()
 //!     .with_id("my-server")
-//!     .with_query_factory(query_factory)
-//!     .with_query(
-//!         Query::cypher(drasi_lib::ComponentName::try_new("my-query")?)
-//!             .query("MATCH (n:Person) RETURN n")
-//!             .with_input_by_name(drasi_lib::ComponentName::try_new("events")?)
-//!             .build()
+//!     .with_component_factories(factories)
+//!     .with_management_resources(resources)
+//!     .with_application_component("events", |context: ApplicationContext| {
+//!         let capacity = NonZeroUsize::new(64).expect("nonzero");
+//!         let (source, _input) = ApplicationSource::channel_for(&context, capacity)?;
+//!         Ok(ConstructedComponent::source(Box::new(source)))
+//!     })
+//!     .with_definition_yaml(
+//!         r#"
+//! version: 1
+//! sources:
+//!   events: {kind: application}
+//! transformers:
+//!   my-query:
+//!     kind: drasi.query/indexed
+//!     inputs: [events]
+//!     config: {query: "MATCH (n:Person) RETURN n"}
+//! "#,
 //!     )
 //!     .build()
 //!     .await?;
@@ -99,27 +118,50 @@ use drasi_core::models::SourceMiddlewareConfig;
 ///
 /// # Queries
 ///
-/// DrasiLib has no built-in query evaluator: declaring a query
-/// ([`with_query`](Self::with_query)) requires a query factory
-/// ([`with_query_factory`](Self::with_query_factory)), normally the query
-/// plugin's factory loaded through the Host SDK.
+/// DrasiLib has no built-in query evaluator. A graph definition
+/// ([`with_definition_yaml`](Self::with_definition_yaml)) declares a query as
+/// a transformer of the query plugin's kind, registered with
+/// [`with_component_factories`](Self::with_component_factories). A builder
+/// query declaration ([`with_query`](Self::with_query)) requires the
+/// plugin's query factory ([`with_query_factory`](Self::with_query_factory)),
+/// normally loaded through the Host SDK.
 ///
 /// # Example
 ///
 /// ```no_run
-/// use drasi_lib::{DrasiLib, Query};
+/// use drasi_lib::application::{ApplicationContext, ApplicationSource};
+/// use drasi_lib::graph::{ConstructedComponent, FactoryRegistry};
+/// use drasi_lib::management::ManagementResourceResolver;
+/// use drasi_lib::DrasiLib;
+/// use std::{num::NonZeroUsize, sync::Arc};
 ///
 /// # async fn example(
-/// #     query_factory: std::sync::Arc<dyn drasi_lib::graph::ComponentFactory>,
+/// #     factories: FactoryRegistry,
+/// #     resources: Arc<dyn ManagementResourceResolver>,
 /// # ) -> Result<(), Box<dyn std::error::Error>> {
+/// // `factories` registers the query plugin's `drasi.query/indexed` kind and
+/// // `resources` resolves the query's store, for example both through the
+/// // Host SDK.
 /// let core = DrasiLib::builder()
 ///     .with_id("my-server")
-///     .with_query_factory(query_factory)
-///     .with_query(
-///         Query::cypher(drasi_lib::ComponentName::try_new("my-query")?)
-///             .query("MATCH (n) RETURN n")
-///             .with_input_by_name(drasi_lib::ComponentName::try_new("my-source")?)
-///             .build()
+///     .with_component_factories(factories)
+///     .with_management_resources(resources)
+///     .with_application_component("my-source", |context: ApplicationContext| {
+///         let capacity = NonZeroUsize::new(64).expect("nonzero");
+///         let (source, _input) = ApplicationSource::channel_for(&context, capacity)?;
+///         Ok(ConstructedComponent::source(Box::new(source)))
+///     })
+///     .with_definition_yaml(
+///         r#"
+/// version: 1
+/// sources:
+///   my-source: {kind: application}
+/// transformers:
+///   my-query:
+///     kind: drasi.query/indexed
+///     inputs: [my-source]
+///     config: {query: "MATCH (n) RETURN n"}
+/// "#,
 ///     )
 ///     .build()
 ///     .await?;
@@ -455,6 +497,13 @@ impl DrasiLibBuilder {
     /// ([`crate::indexes::StorageBackendRef::Named`]). Each query uses its own
     /// namespace of the provider, scoped by instance, graph and query.
     ///
+    /// The provider also supplies a graph definition's store of the same
+    /// name declared `kind: application` (`storage: {rocks: {kind:
+    /// application}}`), ahead of a host resolver that supplies that name too
+    /// ([`ManagementResourceResolver::application_stores`](crate::management::ManagementResourceResolver::application_stores)).
+    /// `build` refuses a configuration with an application store that
+    /// neither supplies.
+    ///
     /// Without a provider, queries keep their storage in memory.
     ///
     /// # Example
@@ -707,6 +756,21 @@ impl DrasiLibBuilder {
             .clone();
         let providers = builder.provider_registry.clone().unwrap_or_default();
         let applications = builder.applications.names();
+        // A named index provider supplies the definition's application store
+        // of its name, ahead of the host's resolver.
+        management.application_stores = Arc::new(
+            builder
+                .index_providers
+                .iter()
+                .map(|(name, provider)| (name.clone(), provider.clone()))
+                .collect(),
+        );
+        let stores = management
+            .application_stores
+            .keys()
+            .cloned()
+            .chain(management.resources.application_stores())
+            .collect();
         let opened = crate::management::seed::open(
             &store,
             &id,
@@ -717,6 +781,7 @@ impl DrasiLibBuilder {
                 parameters: &management.parameters,
                 temporary_directory: builder.temporary_directory.as_deref(),
                 applications: &applications,
+                stores: &stores,
                 allow_external_ids: builder.allow_external_component_ids.unwrap_or_else(|| {
                     definition
                         .as_ref()

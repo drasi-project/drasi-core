@@ -314,26 +314,26 @@ async fn query_output_metrics_updated_after_events() -> Result<()> {
 /// Test: Query output metrics returns ComponentNotFound for non-existent query.
 #[tokio::test]
 async fn query_output_metrics_error_for_nonexistent() -> Result<()> {
-    let (mock_source, _handle) =
-        application_source("test-source", "00000000-0000-0000-0000-000000000405");
-
-    let query = Query::cypher(
-        drasi_core_types::ComponentName::try_new("q1").expect("fixture component name"),
-    )
-    .query("MATCH (p:Person) RETURN p.name AS name")
-    .with_input_by_name(
-        drasi_core_types::ComponentName::try_new("test-source").expect("fixture component name"),
-    )
-    .auto_start(true)
-    .enable_bootstrap(false)
-    .build();
-
+    let application = crate::support::definition::Application::default();
     let core = Arc::new(
-        runtime_support::builder()
-            .with_allow_external_component_ids(true)
+        application
+            .source(
+                crate::support::definition::builder(
+                    r#"
+version: 1
+sources:
+  test-source: {kind: application}
+transformers:
+  q1:
+    kind: drasi.query/indexed
+    bootstrap: none
+    inputs: [test-source]
+    config: {query: "MATCH (p:Person) RETURN p.name AS name"}
+"#,
+                ),
+                "test-source",
+            )
             .with_id("no-metrics-test")
-            .with_components(mock_source)
-            .with_query(query)
             .build()
             .await?,
     );

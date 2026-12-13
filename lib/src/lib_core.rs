@@ -90,25 +90,39 @@ pub struct ShutdownOutcome {
 /// ## Builder Pattern
 ///
 /// ```no_run
-/// use drasi_lib::{DrasiLib, Query};
+/// use drasi_lib::application::{ApplicationContext, ApplicationSource};
+/// use drasi_lib::graph::{ConstructedComponent, FactoryRegistry};
+/// use drasi_lib::management::ManagementResourceResolver;
+/// use drasi_lib::DrasiLib;
+/// use std::{num::NonZeroUsize, sync::Arc};
 ///
 /// # async fn example(
-/// #     query_factory: std::sync::Arc<dyn drasi_lib::graph::ComponentFactory>,
-/// #     components: drasi_lib::graph::ComponentBatch,
+/// #     factories: FactoryRegistry,
+/// #     resources: Arc<dyn ManagementResourceResolver>,
 /// # ) -> Result<(), Box<dyn std::error::Error>> {
-/// // `components` holds an "events" source and a "notifications" reaction
-/// // reading "my-query", e.g. built-in application components or plugins.
+/// // `factories` registers the query plugin's `drasi.query/indexed` kind and
+/// // `resources` resolves the query's store, for example both through the
+/// // Host SDK.
 /// let core = DrasiLib::builder()
 ///     .with_id("my-server")
-///     .with_query_factory(query_factory)
-///     .with_allow_external_component_ids(true)
-///     .with_components(components)
-///     .with_query(
-///         Query::cypher(drasi_lib::ComponentName::try_new("my-query")?)
-///             .query("MATCH (n:Person) RETURN n.name, n.age")
-///             .with_input_by_name(drasi_lib::ComponentName::try_new("events")?)
-///             .auto_start(true)
-///             .build()
+///     .with_component_factories(factories)
+///     .with_management_resources(resources)
+///     .with_application_component("events", |context: ApplicationContext| {
+///         let capacity = NonZeroUsize::new(64).expect("nonzero");
+///         let (source, _input) = ApplicationSource::channel_for(&context, capacity)?;
+///         Ok(ConstructedComponent::source(Box::new(source)))
+///     })
+///     .with_definition_yaml(
+///         r#"
+/// version: 1
+/// sources:
+///   events: {kind: application}
+/// transformers:
+///   my-query:
+///     kind: drasi.query/indexed
+///     inputs: [events]
+///     config: {query: "MATCH (n:Person) RETURN n.name, n.age"}
+/// "#,
 ///     )
 ///     .build()
 ///     .await?;
@@ -1136,24 +1150,45 @@ impl DrasiLib {
 
     /// Returns a builder for a new `DrasiLib` instance.
     ///
-    /// The builder adds queries and graph components (sources, transformers
-    /// and reactions, through `with_components()`) and sets instance options.
+    /// The builder seeds the instance from a graph definition, adds builder
+    /// queries and graph components (sources, transformers and reactions,
+    /// through `with_components()`) and sets instance options.
     ///
     /// # Example
     /// ```no_run
-    /// use drasi_lib::{DrasiLib, Query};
+    /// use drasi_lib::application::{ApplicationContext, ApplicationSource};
+    /// use drasi_lib::graph::{ConstructedComponent, FactoryRegistry};
+    /// use drasi_lib::management::ManagementResourceResolver;
+    /// use drasi_lib::DrasiLib;
+    /// use std::{num::NonZeroUsize, sync::Arc};
     ///
     /// # async fn example(
-    /// #     query_factory: std::sync::Arc<dyn drasi_lib::graph::ComponentFactory>,
+    /// #     factories: FactoryRegistry,
+    /// #     resources: Arc<dyn ManagementResourceResolver>,
     /// # ) -> Result<(), Box<dyn std::error::Error>> {
+    /// // `factories` registers the query plugin's `drasi.query/indexed` kind and
+    /// // `resources` resolves the query's store, for example both through the
+    /// // Host SDK.
     /// let core = DrasiLib::builder()
     ///     .with_id("my-server")
-    ///     .with_query_factory(query_factory)
-    ///     .with_query(
-    ///         Query::cypher(drasi_lib::ComponentName::try_new("my-query")?)
-    ///             .query("MATCH (n) RETURN n")
-    ///             .with_input_by_name(drasi_lib::ComponentName::try_new("events")?)
-    ///             .build()
+    ///     .with_component_factories(factories)
+    ///     .with_management_resources(resources)
+    ///     .with_application_component("events", |context: ApplicationContext| {
+    ///         let capacity = NonZeroUsize::new(64).expect("nonzero");
+    ///         let (source, _input) = ApplicationSource::channel_for(&context, capacity)?;
+    ///         Ok(ConstructedComponent::source(Box::new(source)))
+    ///     })
+    ///     .with_definition_yaml(
+    ///         r#"
+    /// version: 1
+    /// sources:
+    ///   events: {kind: application}
+    /// transformers:
+    ///   my-query:
+    ///     kind: drasi.query/indexed
+    ///     inputs: [events]
+    ///     config: {query: "MATCH (n) RETURN n"}
+    /// "#,
     ///     )
     ///     .build()
     ///     .await?;

@@ -163,8 +163,9 @@ See the [query-reader example](computation-graph-usage.md#read-live-query-result
 
 ### Query wiring
 
-Ordinary `.with_query(...)` declarations and explicit query pipelines
-both create query components in the instance graph with declared `out` ports.
+Queries a graph definition declares (`drasi.query/indexed` transformers),
+`.with_query(...)` declarations and explicit query pipelines all create query
+components in the instance graph with declared `out` ports.
 Connect using the actual query component ID and its port, not a private graph.
 The following example explicitly assembles a query pipeline on an
 initialized, not-yet-started instance with a source named `source`:

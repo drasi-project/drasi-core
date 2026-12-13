@@ -205,8 +205,10 @@ impl Runtime {
                         )?);
                     }
                 }
-                let specification =
-                    factory.specification_from_config(id.clone(), deferred.into())?;
+                let specification = factory
+                    .query_authoring()
+                    .context("query factory does not author declared queries")?
+                    .query_specification(id.clone(), deferred.into())?;
                 anyhow::ensure!(
                     specification.descriptor.id() == &id,
                     "query factory substituted its assigned UUID"

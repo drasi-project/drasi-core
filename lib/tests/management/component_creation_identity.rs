@@ -607,21 +607,25 @@ async fn named_query_inputs_wait_then_bind_once_across_rename_and_name_reuse() -
 async fn fresh_instances_allocate_new_ids_and_explicit_query_ids_require_opt_in(
 ) -> anyhow::Result<()> {
     async fn build() -> anyhow::Result<DrasiLib> {
-        Ok(DrasiLib::builder()
-            .with_query_factory(query_support::query_factory())
-            .with_query(
-                Query::cypher(
-                    drasi_core_types::ComponentName::try_new("view")
-                        .expect("fixture component name"),
-                )
-                .query("MATCH (n) RETURN n")
-                .with_input_by_name(
-                    drasi_core_types::ComponentName::try_new("orders")
-                        .expect("fixture component name"),
-                )
-                .auto_start(false)
-                .build(),
+        let application = crate::support::definition::Application::default();
+        Ok(application
+            .source(
+                crate::support::definition::builder(
+                    r#"
+version: 1
+sources:
+  orders: {kind: application}
+transformers:
+  view:
+    kind: drasi.query/indexed
+    autoStart: false
+    inputs: [orders]
+    config: {query: "MATCH (n) RETURN n"}
+"#,
+                ),
+                "orders",
             )
+            .with_query_factory(query_support::query_factory())
             .build()
             .await?)
     }

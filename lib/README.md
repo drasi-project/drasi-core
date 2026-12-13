@@ -244,10 +244,10 @@ Create a DrasiLib instance with `DrasiLib::builder()`:
 ```rust,ignore
 let core = DrasiLib::builder()
     .with_id("my-app")                           // Builder default: "drasi-lib"
-    .with_query_factory(query_plugin.query_factory()?) // Explicit native query selection
-    .with_component_factories(factories)         // Plugin factories for managed components
-    .with_components(batch)                      // Graph components and their connections
-    .with_query(query_config)                    // Add a query (see Query Builder)
+    .with_component_factories(factories)         // Plugin factories, the query plugin's included
+    .with_management_resources(resources)        // Resolves the stores the definition uses
+    .with_definition_yaml(definition)            // Sources, queries and reactions, wired by name
+    .with_application_component("orders", ctor)  // A `kind: application` component's constructor
     .with_priority_queue_capacity(50_000)         // Event queue depth (default: 10,000)
     .with_dispatch_buffer_capacity(5_000)         // Channel buffer size (default: 1,000)
     .with_index_provider("rocks", index_provider) // Named query storage
@@ -272,7 +272,10 @@ preconstructed objects with their own UUIDs requires
 | `with_components(ComponentBatch)` | Graph components, resources and connections added at build (chainable) | — |
 | `with_component_batch_factory(...)` | A batch built from the identities DrasiLib assigns | — |
 | `with_allow_external_component_ids(bool)` | Permit caller-assigned UUIDs and preconstructed objects | `false` |
-| `with_query(QueryConfig)` | Query config from `Query` builder | — |
+| `with_definition_yaml(text)` / `with_definition_file(path)` | Seed the instance from a graph definition; a query is a `drasi.query/indexed` transformer | — |
+| `with_application_component(name, constructor)` | Constructor of a `kind: application` component of the definition | — |
+| `with_management_resources(Arc<dyn ManagementResourceResolver>)` | Resolves the resources the definition's components use | None |
+| `with_query(QueryConfig)` | Query config from `Query` builder; needs `with_query_factory` | — |
 | `with_priority_queue_capacity(usize)` | Default event queue capacity | `10,000` |
 | `with_dispatch_buffer_capacity(usize)` | Default channel buffer size | `1,000` |
 | `with_index_provider(name, Arc<dyn IndexProvider>)` | Register a named index provider for query storage | — |

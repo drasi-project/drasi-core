@@ -6,6 +6,7 @@
 
 #![allow(dead_code)]
 
+pub mod definition;
 pub mod feed;
 pub mod graph_fixtures;
 pub mod graph_run;

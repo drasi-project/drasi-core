@@ -6,9 +6,9 @@
 //!
 //! The document types live in `drasi_contracts::definition` and are
 //! re-exported here. This module reads and writes them as YAML
-//! ([`GraphDefinitionExt`]); loading fills `${definition:dir}` and checks
+//! ([`GraphDefinitionExt`](crate::definition::GraphDefinitionExt)); loading fills `${definition:dir}` and checks
 //! the document's structure, reporting every problem with its location in
-//! the document. [`compile`] turns a loaded definition into the desired state
+//! the document. [`compile`](fn@crate::definition::compile) turns a loaded definition into the desired state
 //! it describes, resolving its environment and parameter references with the
 //! values of this run.
 

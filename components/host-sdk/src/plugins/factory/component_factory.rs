@@ -78,18 +78,15 @@ impl ComponentFactory for PluginComponentFactory {
     fn transactional_step(&self) -> bool {
         self.metadata.capabilities.transactional
     }
-    /// A query factory describes a declared query (its stream defaults to
-    /// `<component>/out`); bind `processing` to the specification to run
-    /// the plugin configuration directly.
+    /// The plugin's own specification: its stored configuration, references
+    /// kept, run with `processing` bound. A query factory's declared queries
+    /// are described through [`ComponentFactory::query_authoring`] instead.
     fn specification_from_config(
         &self,
         id: ComponentId,
         configuration: ConfigurationValue,
     ) -> anyhow::Result<ComponentSpecification> {
-        match self.query_authoring.get() {
-            Some(query) => query.face.specification_from_config(id, configuration),
-            None => self.specification(id, configuration),
-        }
+        self.specification(id, configuration)
     }
     fn record_schemas(&self) -> Vec<Arc<Schema>> {
         self.schemas.clone()

@@ -41,30 +41,53 @@ Add the source and reaction plugin crates your application uses, plus
 `drasi-host-sdk` and `drasi-transformer-query`. Keep the Drasi dependencies
 from the same checkout; the complete example above already does so.
 
-Register the plugins' factories, take the query factory from the query plugin,
-and declare the components in a `ComponentBatch`. This excerpt assumes
-`factories` (a `FactoryRegistry` with the plugins registered), `query_factory`,
-`components` and `query_config` have already been created.
-`with_component_batch_factory` instead builds the batch from DrasiLib-assigned
-UUIDs; preconstructed objects with their own UUIDs require
-`with_allow_external_component_ids(true)`:
+Register the plugins' factories, including the query plugin's, and seed the
+instance from a graph definition that declares the sources, the queries
+(transformers of the query plugin's kind, `drasi.query/indexed`) and the
+reactions, wired by name. This excerpt assumes `factories` (a
+`FactoryRegistry` with the plugins registered, for example through
+`PluginLibrary::register_factories`) and `resources` (the Host SDK's
+`HostManagementResources`, which resolves the stores the definition's
+components use) have already been created; the plugin kinds and their
+`config` are illustrative. DrasiLib assigns every component's UUID:
 
 ```rust,ignore
 use drasi_lib::DrasiLib;
+use std::sync::Arc;
 
 let drasi = DrasiLib::builder()
     .with_component_factories(factories)
-    .with_query_factory(query_factory)
-    .with_components(components)
-    .with_query(query_config)
+    .with_management_resources(Arc::new(resources))
+    .with_definition_yaml(
+        r#"
+version: 1
+sources:
+  prices:
+    kind: drasi.network/http-source
+    config: {host: 0.0.0.0, port: 9000}
+transformers:
+  all-prices:
+    kind: drasi.query/indexed
+    inputs: [prices]
+    config: {query: "MATCH (p:Price) RETURN p.symbol AS symbol, p.price AS price"}
+reactions:
+  log:
+    kind: drasi.standard/log
+    inputs: [all-prices]
+"#,
+    )
     .build()
     .await?;
 
 drasi.start().await?;
 ```
 
+A program can instead declare preconstructed components in a
+`ComponentBatch` (`with_components`), or build the batch from
+DrasiLib-assigned UUIDs (`with_component_batch_factory`); preconstructed
+objects with their own UUIDs require `with_allow_external_component_ids(true)`.
 `examples/lib/builder/main.rs` registers the HTTP source and log reaction
-plugins this way.
+plugins' factories.
 
 The add, update, remove, status and result APIs use the instance's ComputationGraph.
 

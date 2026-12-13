@@ -204,19 +204,39 @@ pub enum QueryLanguage {
 /// Use `DrasiLib::builder()` to create instances:
 ///
 /// ```no_run
-/// use drasi_lib::{DrasiLib, Query};
+/// use drasi_lib::application::{ApplicationContext, ApplicationSource};
+/// use drasi_lib::graph::{ConstructedComponent, FactoryRegistry};
+/// use drasi_lib::management::ManagementResourceResolver;
+/// use drasi_lib::DrasiLib;
+/// use std::{num::NonZeroUsize, sync::Arc};
 ///
 /// # async fn example(
-/// #     query_factory: std::sync::Arc<dyn drasi_lib::graph::ComponentFactory>,
+/// #     factories: FactoryRegistry,
+/// #     resources: Arc<dyn ManagementResourceResolver>,
 /// # ) -> Result<(), Box<dyn std::error::Error>> {
+/// // `factories` registers the query plugin's `drasi.query/indexed` kind and
+/// // `resources` resolves the query's store, for example both through the
+/// // Host SDK.
 /// let core = DrasiLib::builder()
 ///     .with_id("my-server")
-///     .with_query_factory(query_factory)
-///     .with_query(
-///         Query::cypher(drasi_lib::ComponentName::try_new("my-query")?)
-///             .query("MATCH (n) RETURN n")
-///             .with_input_by_name(drasi_lib::ComponentName::try_new("my-source")?)
-///             .build()
+///     .with_component_factories(factories)
+///     .with_management_resources(resources)
+///     .with_application_component("my-source", |context: ApplicationContext| {
+///         let capacity = NonZeroUsize::new(64).expect("nonzero");
+///         let (source, _input) = ApplicationSource::channel_for(&context, capacity)?;
+///         Ok(ConstructedComponent::source(Box::new(source)))
+///     })
+///     .with_definition_yaml(
+///         r#"
+/// version: 1
+/// sources:
+///   my-source: {kind: application}
+/// transformers:
+///   my-query:
+///     kind: drasi.query/indexed
+///     inputs: [my-source]
+///     config: {query: "MATCH (n) RETURN n"}
+/// "#,
 ///     )
 ///     .build()
 ///     .await?;

@@ -64,11 +64,14 @@
 //! instead, and [`DrasiLibBuilder::with_index_provider`] adds or replaces the
 //! provider of one name.
 //!
-//! DrasiLib has no built-in query evaluator. Queries declared with
-//! [`DrasiLibBuilder::with_query`] or [`DrasiLib::add_query`] need a query
-//! factory: the query plugin's factory
-//! (`drasi-transformer-query`, for example through the Host SDK's
-//! `PluginLibrary::query_factory`), registered with
+//! DrasiLib has no built-in query evaluator. A graph definition
+//! ([`DrasiLibBuilder::with_definition_yaml`]) declares a query as a
+//! transformer of the query plugin's kind, `drasi.query/indexed`, which must
+//! be registered with [`DrasiLibBuilder::with_component_factories`] (for
+//! example through the Host SDK's `PluginLibrary::register_factories`).
+//! Queries declared with [`DrasiLibBuilder::with_query`] or
+//! [`DrasiLib::add_query`] need the plugin's query factory
+//! (`PluginLibrary::query_factory`), registered with
 //! [`DrasiLibBuilder::with_query_factory`] or [`DrasiLib::register_query_factory`].
 //!
 //! [`DrasiLibBuilder::build`] validates the settings, opens the configuration
@@ -78,24 +81,39 @@
 //! [`DrasiLib::shutdown`] releases the instance for good.
 //!
 //! ```no_run
-//! use drasi_lib::{graph::ComponentFactory, ComponentName, DrasiLib, Query};
-//! use std::sync::Arc;
+//! use drasi_lib::application::{ApplicationContext, ApplicationSource};
+//! use drasi_lib::graph::{ConstructedComponent, FactoryRegistry};
+//! use drasi_lib::management::ManagementResourceResolver;
+//! use drasi_lib::DrasiLib;
+//! use std::{num::NonZeroUsize, sync::Arc};
 //!
 //! # async fn example(
-//! #     query_factory: Arc<dyn ComponentFactory>,
-//! #     components: drasi_lib::graph::ComponentBatch,
+//! #     factories: FactoryRegistry,
+//! #     resources: Arc<dyn ManagementResourceResolver>,
 //! # ) -> Result<(), Box<dyn std::error::Error>> {
-//! // `components` declares a source named "events", for example a plugin
-//! // source or a built-in application source.
+//! // `factories` registers the query plugin's `drasi.query/indexed` kind and
+//! // `resources` resolves the query's store, for example both through the
+//! // Host SDK.
 //! let core = DrasiLib::builder()
 //!     .with_id("my-server")
-//!     .with_query_factory(query_factory)
-//!     .with_components(components)
-//!     .with_query(
-//!         Query::cypher(ComponentName::try_new("my-query")?)
-//!             .query("MATCH (n:Person) RETURN n.name")
-//!             .with_input_by_name(ComponentName::try_new("events")?)
-//!             .build(),
+//!     .with_component_factories(factories)
+//!     .with_management_resources(resources)
+//!     .with_application_component("events", |context: ApplicationContext| {
+//!         let capacity = NonZeroUsize::new(64).expect("nonzero");
+//!         let (source, _input) = ApplicationSource::channel_for(&context, capacity)?;
+//!         Ok(ConstructedComponent::source(Box::new(source)))
+//!     })
+//!     .with_definition_yaml(
+//!         r#"
+//! version: 1
+//! sources:
+//!   events: {kind: application}
+//! transformers:
+//!   my-query:
+//!     kind: drasi.query/indexed
+//!     inputs: [events]
+//!     config: {query: "MATCH (n:Person) RETURN n.name"}
+//! "#,
 //!     )
 //!     .build()
 //!     .await?;
@@ -124,8 +142,8 @@
 //! persistent store restores its definitions when the instance is built, so
 //! the builder then refuses initial queries and components. Definitions are
 //! accepted with [`DrasiLib::apply_desired_state`],
-//! [`DrasiLib::create_managed_component`], [`DrasiLib::create_managed_query`]
-//! and [`DrasiLib::apply_configuration`], and removed with
+//! [`DrasiLib::create_managed_component`] and
+//! [`DrasiLib::apply_configuration`], and removed with
 //! [`DrasiLib::remove_component`]. A receipt means accepted, not ready:
 //! [`DrasiLib::management_status`] and [`DrasiLib::reconcile_desired_state`]
 //! report how far the graph has applied it.

@@ -47,7 +47,10 @@ pub(crate) mod temporary;
 mod updates;
 pub use updates::{AcceptedComponentUpdate, ComponentUpdateCompletion, ComponentUpdateDefinition};
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use async_trait::async_trait;
 pub(crate) use runtime::{compose_definition, equivalent};
@@ -373,6 +376,16 @@ pub trait ManagementResourceResolver: Send + Sync {
         Ok(())
     }
 
+    /// The names under which this resolver supplies a store object: an
+    /// `indexes` entry naming a host instance, which is what a definition's
+    /// `kind: application` store compiles to. The builder refuses a
+    /// configuration with an application store that neither this resolver
+    /// nor the builder's index providers supply. The default supplies none;
+    /// wrappers must forward it.
+    fn application_stores(&self) -> BTreeSet<String> {
+        BTreeSet::new()
+    }
+
     /// Constructs the resource for `specification` from its persisted
     /// resource `entry`.
     async fn resolve(
@@ -424,6 +437,7 @@ pub fn resource_constructor(
         entry,
         temporary: None,
         graph: None,
+        application_stores: None,
     })
 }
 
@@ -500,6 +514,9 @@ pub(crate) struct ManagementOptions {
     pub(crate) outcome: SeedOutcome,
     /// The constructors of application components.
     pub(crate) applications: crate::application::ApplicationComponents,
+    /// The builder's named index providers, which supply the definition's
+    /// `kind: application` stores of the same names.
+    pub(crate) application_stores: runtime::ApplicationStores,
 }
 
 impl Default for ManagementOptions {
@@ -517,6 +534,7 @@ impl Default for ManagementOptions {
             },
             outcome: SeedOutcome::NoDefinition,
             applications: Default::default(),
+            application_stores: Default::default(),
         }
     }
 }

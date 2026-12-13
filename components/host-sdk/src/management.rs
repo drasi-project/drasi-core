@@ -922,6 +922,16 @@ impl ConfigurationResolver for HostConfigurationResolver {
 
 #[async_trait]
 impl ManagementResourceResolver for HostManagementResources {
+    /// The instances that hold an index provider: application providers
+    /// (`with_application_provider`) and provider instances the host built.
+    fn application_stores(&self) -> std::collections::BTreeSet<String> {
+        self.instances
+            .iter()
+            .filter(|(_, instance)| instance.indexes().is_some())
+            .map(|(name, _)| name.clone())
+            .collect()
+    }
+
     /// Secret-store and identity providers hold no recoverable state, so a
     /// changed entry recreates the resource and its users keep their state.
     fn plan_update(

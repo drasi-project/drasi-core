@@ -209,7 +209,15 @@ pub(super) struct ManagedResource {
     pub(super) temporary: Option<super::temporary::TemporaryStores>,
     /// The graph's own objects; `None` outside an instance.
     pub(super) graph: Option<GraphObjects>,
+    /// The builder's named index providers; `None` outside an instance.
+    pub(super) application_stores: Option<ApplicationStores>,
 }
+
+/// The index providers the program gave the builder by name
+/// (`DrasiLibBuilder::with_index_provider`). Each supplies the definition's
+/// `kind: application` store of its name, ahead of the host's resolver.
+pub(crate) type ApplicationStores =
+    Arc<BTreeMap<String, Arc<dyn drasi_core::graph::IndexProvider>>>;
 
 /// The objects of the running graph that DrasiLib builds its own entries
 /// from: `inspection` from the inspector, `queryRecovery` from the
@@ -275,6 +283,26 @@ impl ManagedResource {
                         )),
                     )
                 }),
+            ResourceEntry::Indexes {
+                provider: drasi_contracts::resources::ProviderReference::Instance(name),
+                implementation: None,
+                configuration_version: None,
+                temporary: false,
+            } => {
+                let provider = self.application_stores.as_ref()?.get(name)?;
+                if dependencies.is_empty() && self.specification.role == ResourceRole::IndexBackend
+                {
+                    Ok(crate::graph::QueryIndexProviderResource::handle(
+                        ResourceRole::IndexBackend,
+                        provider.clone(),
+                    )
+                    .with_shared_identity(provider.clone()))
+                } else {
+                    Err(anyhow::anyhow!(
+                        "the application store `{name}` is an IndexBackend resource without dependencies"
+                    ))
+                }
+            }
             _ => return None,
         })
     }

@@ -47,6 +47,8 @@ pub(crate) struct Seed<'a> {
     pub(crate) parameters: &'a BTreeMap<String, serde_json::Value>,
     pub(crate) temporary_directory: Option<&'a Path>,
     pub(crate) applications: &'a BTreeSet<String>,
+    /// The names under which the program supplies application stores.
+    pub(crate) stores: &'a BTreeSet<String>,
     /// Whether this process accepts component IDs DrasiLib did not allocate.
     pub(crate) allow_external_ids: bool,
 }
@@ -148,8 +150,8 @@ fn digest(desired: &DesiredInstance) -> anyhow::Result<[u8; 32]> {
 }
 
 /// Refuses a stored configuration this run cannot give what it needs: a
-/// constructor for each application component, and the temporary directory
-/// of a temporary store.
+/// constructor for each application component, the object of each
+/// application store, and the temporary directory of a temporary store.
 fn check_run(desired: &DesiredInstance, seed: &Seed<'_>) -> anyhow::Result<()> {
     let declared: BTreeSet<String> = desired
         .topology
@@ -176,6 +178,19 @@ fn check_run(desired: &DesiredInstance, seed: &Seed<'_>) -> anyhow::Result<()> {
             "the program supplies constructors for application components the configuration does not declare: {}",
             extra.join(", ")
         ));
+    }
+    for provider in &desired.providers {
+        if provider.section == crate::definition::ProviderSection::Storage
+            && provider.kind == crate::definition::APPLICATION_KIND
+            && !seed.stores.contains(&provider.name)
+        {
+            problems.push(format!(
+                "{}.{}.kind: the program supplies no store `{}`; an application store is supplied with `DrasiLibBuilder::with_index_provider` or by the host's resolver",
+                provider.section.key(),
+                provider.name,
+                provider.name
+            ));
+        }
     }
     if seed.temporary_directory.is_none() {
         for provider in &desired.providers {

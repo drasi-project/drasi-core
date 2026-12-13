@@ -16,6 +16,288 @@ use drasi_config_store_redb::{ConfigurationStoreOptions, RedbConfigurationStore}
 use drasi_lib::{graph::*, management::*, DrasiLib};
 use serde_json::{json, Value};
 
+/// A source fed by the test, whose transport sequence continues across
+/// reopenings as a durable source's would. Its description is undeclared, so
+/// a persistent query may read it.
+struct FedInput {
+    descriptor: ComponentDescriptor,
+    stream: StreamId,
+    receiver: tokio::sync::mpsc::Receiver<i64>,
+    sequence: Arc<std::sync::atomic::AtomicU64>,
+}
+
+#[async_trait]
+impl Component for FedInput {
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
+    }
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+    drasi_lib::passive_component_lifecycle!();
+}
+
+#[async_trait]
+impl EnvelopeSource for FedInput {
+    async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
+        let Some(value) = self.receiver.recv().await else {
+            return Ok(None);
+        };
+        let sequence = self.sequence.fetch_add(1, Ordering::SeqCst) + 1;
+        let change = drasi_core::models::SourceChange::Insert {
+            element: drasi_core::models::Element::Node {
+                metadata: drasi_core::models::ElementMetadata {
+                    reference: drasi_core::models::ElementReference::new(
+                        "source",
+                        &value.to_string(),
+                    ),
+                    labels: Arc::from([Arc::from("Item")]),
+                    effective_from: sequence,
+                },
+                properties: drasi_core::models::ElementPropertyMap::from(json!({"value": value})),
+            },
+        };
+        Ok(Some(OutputEnvelope {
+            execution_context: Default::default(),
+            port: PortId::try_new("out")?,
+            envelope: GraphChangeCodec::encode_changes(
+                std::slice::from_ref(&change),
+                self.stream.clone(),
+                sequence,
+                None,
+            )?,
+        }))
+    }
+}
+
+struct FedInputFactory {
+    descriptor: FactoryDescriptor,
+    sender: std::sync::Mutex<Option<tokio::sync::mpsc::Sender<i64>>>,
+    sequence: Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl FedInputFactory {
+    fn new() -> Result<Self> {
+        Ok(Self {
+            descriptor: FactoryDescriptor {
+                implementation: ImplementationIdentity::try_new("test/durable-query-input", "1")?,
+                role: ComponentRole::Source,
+                configuration_version: 1,
+                configuration: ConfigurationSchema::default(),
+                dependencies: BTreeMap::new(),
+            },
+            sender: std::sync::Mutex::new(None),
+            sequence: Arc::default(),
+        })
+    }
+
+    async fn send(&self, value: i64) -> Result<()> {
+        let sender = self
+            .sender
+            .lock()
+            .expect("sender")
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("the input was not built"))?;
+        sender
+            .send(value)
+            .await
+            .map_err(|_| anyhow::anyhow!("the input closed"))
+    }
+}
+
+#[async_trait]
+impl ComponentFactory for FedInputFactory {
+    fn describe(
+        &self,
+        _context: &drasi_lib::graph::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        Ok(drasi_lib::graph::ComponentDescription::undeclared())
+    }
+    fn descriptor(&self) -> &FactoryDescriptor {
+        &self.descriptor
+    }
+    fn specification_from_config(
+        &self,
+        id: ComponentId,
+        _configuration: ConfigurationValue,
+    ) -> Result<ComponentSpecification> {
+        Ok(ComponentSpecification {
+            descriptor: ComponentDescriptor::try_new(
+                id,
+                vec![PortDescriptor::new(
+                    PortId::try_new("out")?,
+                    PortDirection::Output,
+                    GraphChangeCodec::schema().descriptor().clone(),
+                    PipeRequirements::default(),
+                )],
+            )?
+            .with_semantic_kind(ComponentSemanticKind::Source),
+            role: ComponentRole::Source,
+            completion: None,
+            implementation: self.descriptor.implementation.clone(),
+            configuration_version: 1,
+            configuration: BTreeMap::new(),
+            dependencies: BTreeMap::new(),
+        })
+    }
+    fn validate(&self, specification: &ComponentSpecification) -> Result<()> {
+        anyhow::ensure!(
+            specification.descriptor.ports().len() == 1,
+            "expected one query input"
+        );
+        Ok(())
+    }
+    async fn create(
+        &self,
+        context: ConstructionContext,
+    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
+        let (sender, receiver) = tokio::sync::mpsc::channel(8);
+        *self.sender.lock().expect("sender") = Some(sender);
+        let stream = StreamId::try_new(format!("{}/out", context.component_id))
+            .map_err(ComponentCreationError::terminal)?;
+        Ok(ConstructedComponent::source(Box::new(FedInput {
+            descriptor: context.specification.descriptor.clone(),
+            stream,
+            receiver,
+            sequence: self.sequence.clone(),
+        })))
+    }
+}
+
+/// A query on a durable store reading a source, and a reaction reading the
+/// query.
+const DURABLE_QUERY: &str = r#"
+version: 1
+instance: {id: durable-query-update}
+storage:
+  main: {kind: drasi.rocksdb/indexes, config: {path: indexes}}
+sources:
+  source: {kind: test/durable-query-input}
+transformers:
+  query:
+    kind: drasi.query/indexed
+    storage: main
+    bootstrap: none
+    inputs: [source]
+    config: {query: "MATCH (n:Item) RETURN n.value AS value"}
+reactions:
+  watch: {kind: application, completion: accepted, inputs: [query]}
+"#;
+
+/// The inputs of each reaction the application builds.
+type Outputs = Arc<std::sync::Mutex<Vec<tokio::sync::mpsc::Receiver<InputEnvelope>>>>;
+
+/// The query's output (identity, generation, sequence) for the next change
+/// the reaction receives that carries a result.
+async fn next_output(
+    output: &mut tokio::sync::mpsc::Receiver<InputEnvelope>,
+) -> Result<(QueryRecoveryIdentity, u64, u64)> {
+    tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            let input = output
+                .recv()
+                .await
+                .ok_or_else(|| anyhow::anyhow!("the reaction closed"))?;
+            let envelope = &input.envelope;
+            if QueryChangeCodec::is_progress_only(envelope)
+                || QueryChangeCodec::is_snapshot(envelope)
+                || QueryChangeCodec::to_query_result(envelope)?
+                    .results
+                    .is_empty()
+            {
+                continue;
+            }
+            return Ok((
+                QueryRecoveryIdentity::from_envelope(envelope)?,
+                QueryChangeCodec::query_generation(envelope)?,
+                QueryChangeCodec::query_sequence(envelope)?,
+            ));
+        }
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn durable_definition_query_reopens_its_output_without_a_reset() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let store = Arc::new(RedbConfigurationStore::new(
+        directory.path().join("config.redb"),
+        [27; 32],
+    )?);
+    let input = Arc::new(FedInputFactory::new()?);
+    let open = |outputs: &Outputs| -> Result<drasi_lib::DrasiLibBuilder> {
+        let mut factories = lib_integration_tests::query_registry();
+        factories.register(input.clone())?;
+        let mut plugins = drasi_host_sdk::PluginRegistry::new();
+        plugins.register_plugin(drasi_host_sdk::plugins::PluginLibrary::from_definition(
+            drasi_index_rocksdb::provider::plugin()?,
+        )?)?;
+        let resources = drasi_host_sdk::management::HostManagementResources::new(
+            &plugins,
+            Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+        )?
+        .with_storage_root(directory.path());
+        let outputs = outputs.clone();
+        Ok(DrasiLib::builder()
+            .with_component_factories(factories)
+            .with_provider_registry(plugins.provider_registry()?.definition_registry()?)
+            .with_management_resources(Arc::new(resources))
+            .with_configuration_store(store.clone())
+            .with_application_component(
+                "watch",
+                move |context: drasi_lib::application::ApplicationContext| {
+                    let (reaction, receiver) =
+                        drasi_lib::application::ApplicationReaction::channel_for(
+                            &context,
+                            std::num::NonZeroUsize::new(64).expect("capacity"),
+                        )?;
+                    outputs.lock().expect("outputs").push(receiver);
+                    Ok(ConstructedComponent::reaction(Box::new(reaction)))
+                },
+            )
+            .with_definition_yaml(DURABLE_QUERY))
+    };
+    let outputs = Outputs::default();
+    let started = |core: &DrasiLib| {
+        let core = core.clone();
+        async move {
+            for name in ["source", "query", "watch"] {
+                core.component_by_name(&component_name(name))?
+                    .wait_started()
+                    .await?;
+            }
+            Ok::<_, anyhow::Error>(())
+        }
+    };
+    let core = open(&outputs)?.build().await?;
+    assert_eq!(core.seed_outcome(), SeedOutcome::Seeded { revision: 1 });
+    core.start().await?;
+    started(&core).await?;
+    let mut output = outputs.lock().expect("outputs").pop().expect("reaction");
+    input.send(2).await?;
+    let (seeded, seeded_generation, seeded_sequence) = next_output(&mut output).await?;
+    assert!(core.desired_configuration()?.pending_updates.is_empty());
+    core.shutdown().await?;
+    drop(output);
+
+    let reopened = open(&outputs)?.build().await?;
+    assert!(matches!(
+        reopened.seed_outcome(),
+        SeedOutcome::Stored { .. }
+    ));
+    assert!(reopened.desired_configuration()?.pending_updates.is_empty());
+    reopened.start().await?;
+    started(&reopened).await?;
+    let mut output = outputs.lock().expect("outputs").pop().expect("reaction");
+    input.send(3).await?;
+    let (recovered, recovered_generation, recovered_sequence) = next_output(&mut output).await?;
+    assert_eq!(recovered.configuration_hash(), seeded.configuration_hash());
+    assert_eq!(recovered_generation, seeded_generation);
+    assert_eq!(recovered_sequence, seeded_sequence + 1);
+    reopened.shutdown().await?;
+    Ok(())
+}
+
 fn component_id(value: u128) -> ComponentId {
     ComponentId::try_new(format!("{value:032x}")).expect("numeric fixture UUID")
 }

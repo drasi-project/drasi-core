@@ -396,9 +396,6 @@ reactions:
     let status = core.reconcile_desired_state().await?;
     anyhow::ensure!(status.applied && status.error.is_none(), "{status:?}");
     // The query's processing resource resolves on the store and it starts.
-    // Its input is not checked here: the query kind's declared-query face
-    // publishes `inputs` without the derived marker, so a definition does
-    // not fill it yet.
     for name in ["orders", "big", "watch"] {
         core.component_by_name(&ComponentName::try_new(name)?)?
             .wait_started()
@@ -413,4 +410,188 @@ async fn a_plugin_on_a_declared_durable_store_runs() -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(60), plugin_on_a_declared_store())
         .await
         .context("the plugin on a declared store did not run in time")?
+}
+
+/// The query kind's settings that DrasiLib derives from the graph.
+async fn derived_query_settings() -> anyhow::Result<()> {
+    use crate::support::definition;
+    const GRAPH: &str = r#"
+version: 1
+sources:
+  orders: {kind: application}
+transformers:
+  big:
+    kind: drasi.query/indexed
+    publication: nonAtomic
+    inputs: [{from: orders, config: {nodes: [Order]}}]
+    config:
+      query: "MATCH (o:Order) WHERE o.total > 5 RETURN o.total AS total"
+      language: ${env:DRASI_DEFINITION_TEST_UNSET_LANGUAGE:-cypher}
+reactions:
+  watch: {kind: application, completion: accepted, inputs: [big]}
+"#;
+    // An author never writes a derived setting.
+    let error = definition::builder(&GRAPH.replace(
+        "      language:",
+        "      stream: elsewhere\n      language:",
+    ))
+    .build()
+    .await
+    .err()
+    .context("an authored derived setting is refused")?;
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("transformers.big.config.stream") && message.contains("derived"),
+        "{message}"
+    );
+
+    let application = definition::Application::default();
+    let core = application
+        .reaction(
+            application.source(definition::builder(GRAPH), "orders"),
+            "watch",
+        )
+        .build()
+        .await?;
+    let desired = core.desired_configuration()?.desired;
+    let big = desired
+        .topology
+        .components
+        .iter()
+        .find(|component| component.name.as_str() == "big")
+        .context("big")?;
+    let ComponentConstruction::Factory(specification) = &big.construction else {
+        anyhow::bail!("the query has a factory");
+    };
+    let setting = |name: &str| specification.configuration.get(name).cloned();
+    let orders = definition::id(&core, "orders");
+    assert_eq!(
+        setting("inputs"),
+        Some(ConfigurationValue::Literal(serde_json::json!([
+            {"component": orders.to_string(), "port": "out", "nodes": ["Order"]}
+        ])))
+    );
+    assert_eq!(
+        setting("stream"),
+        Some(ConfigurationValue::Literal(serde_json::json!(format!(
+            "{}/out",
+            big.descriptor.id()
+        ))))
+    );
+    assert_eq!(
+        setting("bootstrap"),
+        Some(ConfigurationValue::Literal(serde_json::json!(false)))
+    );
+    assert_eq!(
+        setting("volatile"),
+        Some(ConfigurationValue::Literal(serde_json::json!(true)))
+    );
+    assert_eq!(
+        setting("publication"),
+        Some(ConfigurationValue::Literal(serde_json::json!("nonAtomic")))
+    );
+    // The plugin's own form keeps a reference until the query is built.
+    assert!(
+        matches!(
+            setting("language"),
+            Some(ConfigurationValue::Fallback { ref key, .. })
+                if key.as_ref() == "env:DRASI_DEFINITION_TEST_UNSET_LANGUAGE"
+        ),
+        "{:?}",
+        setting("language")
+    );
+    core.start().await?;
+    for name in ["orders", "big", "watch"] {
+        core.component_by_name(&ComponentName::try_new(name)?)?
+            .wait_started()
+            .await?;
+    }
+    application
+        .input("orders")
+        .send_node_insert(
+            "order-1",
+            vec!["Order"],
+            PropertyMapBuilder::new().with_integer("total", 7).build(),
+        )
+        .await?;
+    let received = application
+        .output("watch")
+        .recv()
+        .await
+        .context("the reaction closed")?;
+    assert_eq!(
+        received.envelope.system().stream().as_str(),
+        format!("{}/out", big.descriptor.id())
+    );
+    core.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_definition_fills_the_query_kinds_derived_settings() -> anyhow::Result<()> {
+    tokio::time::timeout(Duration::from_secs(60), derived_query_settings())
+        .await
+        .context("the definition's query did not carry data in time")?
+}
+
+/// A definition's application store, supplied by the builder's index
+/// provider of the same name, ahead of the host resolver's.
+async fn builder_supplied_store() -> anyhow::Result<()> {
+    use crate::support::definition;
+    const GRAPH: &str = r#"
+version: 1
+storage:
+  main: {kind: application}
+sources:
+  orders: {kind: application}
+transformers:
+  big:
+    kind: drasi.query/indexed
+    storage: main
+    inputs: [orders]
+    config: {query: "MATCH (o:Order) WHERE o.total > 5 RETURN o.total AS total"}
+"#;
+    let application = definition::Application::default();
+    // Neither the builder nor the host's resolver supplies `main`.
+    let error = application
+        .source(definition::builder(GRAPH), "orders")
+        .build()
+        .await
+        .err()
+        .context("an application store nobody supplies is refused")?;
+    let message = format!("{error:#}");
+    assert!(message.contains("storage.main.kind"), "{message}");
+
+    // Both supply it: the query opens its indexes in the builder's.
+    let (builders, hosts) = (tempfile::tempdir()?, tempfile::tempdir()?);
+    let host = definition::host_resources().with_application_provider(
+        "main",
+        drasi_host_sdk::management::ApplicationProvider::Indexes(Arc::new(
+            drasi_index_rocksdb::testing::provider(hosts.path()),
+        )),
+    )?;
+    let core = application
+        .source(definition::builder(GRAPH), "orders")
+        .with_management_resources(Arc::new(host))
+        .with_index_provider(
+            "main",
+            Arc::new(drasi_index_rocksdb::testing::provider(builders.path())),
+        )
+        .build()
+        .await?;
+    core.start().await?;
+    core.component_by_name(&ComponentName::try_new("big")?)?
+        .wait_started()
+        .await?;
+    assert!(std::fs::read_dir(builders.path())?.next().is_some());
+    assert!(std::fs::read_dir(hosts.path())?.next().is_none());
+    core.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_builders_index_provider_supplies_an_application_store() -> anyhow::Result<()> {
+    tokio::time::timeout(Duration::from_secs(60), builder_supplied_store())
+        .await
+        .context("the query on the builder's store did not start in time")?
 }

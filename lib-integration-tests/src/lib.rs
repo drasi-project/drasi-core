@@ -3,19 +3,48 @@
 
 use std::sync::{Arc, OnceLock};
 
-use drasi_lib::graph::ComponentFactory;
+use drasi_lib::graph::{ComponentFactory, FactoryRegistry};
+
+fn query_plugin() -> &'static Arc<drasi_host_sdk::plugins::PluginLibrary> {
+    static PLUGIN: OnceLock<Arc<drasi_host_sdk::plugins::PluginLibrary>> = OnceLock::new();
+    PLUGIN.get_or_init(|| {
+        drasi_host_sdk::plugins::PluginLibrary::from_definition(
+            drasi_transformer_query::plugin().expect("query definition"),
+        )
+        .expect("query ABI")
+    })
+}
 
 pub fn query_factory() -> Arc<dyn ComponentFactory> {
     static FACTORY: OnceLock<Arc<dyn ComponentFactory>> = OnceLock::new();
     FACTORY
-        .get_or_init(|| {
-            let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
-                drasi_transformer_query::plugin().expect("query definition"),
-            )
-            .expect("query ABI");
-            plugin.query_factory().expect("query factory")
-        })
+        .get_or_init(|| query_plugin().query_factory().expect("query factory"))
         .clone()
+}
+
+/// The standard kinds plus the query plugin's kinds.
+pub fn query_registry() -> FactoryRegistry {
+    let mut registry = FactoryRegistry::standard();
+    query_plugin()
+        .register_factories(&mut registry)
+        .expect("query plugin factories");
+    registry
+}
+
+/// A builder for an instance seeded from the graph definition `yaml`, whose
+/// queries are `drasi.query/indexed` transformers; the host's resolver
+/// resolves the definition's resource entries.
+pub fn definition_builder(yaml: &str) -> drasi_lib::DrasiLibBuilder {
+    drasi_lib::DrasiLib::builder()
+        .with_component_factories(query_registry())
+        .with_management_resources(Arc::new(
+            drasi_host_sdk::management::HostManagementResources::new(
+                &drasi_host_sdk::PluginRegistry::new(),
+                Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+            )
+            .expect("host resources"),
+        ))
+        .with_definition_yaml(yaml)
 }
 
 pub fn query_builder() -> drasi_lib::DrasiLibBuilder {

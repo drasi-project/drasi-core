@@ -3,7 +3,7 @@
 
 //! Compiling a definition into the desired state it describes (section 5).
 //!
-//! [`compile`] resolves every kind to a registered factory, matches entries
+//! [`compile`](fn@compile) resolves every kind to a registered factory, matches entries
 //! to the current components and assigns IDs, declares the stores and
 //! providers with their resource entries, turns each component's `config`
 //! into stored values with its derived settings, and resolves inputs,
@@ -162,7 +162,7 @@ pub fn compile(
     compile_into(definition, context, None)
 }
 
-/// Compiles `definition` as [`compile`] does, taking the ID of each new
+/// Compiles `definition` as [`compile`](fn@compile) does, taking the ID of each new
 /// component from `ids`, the allocator of a DrasiLib configuration request
 /// ([`crate::DrasiLib::create_managed_components`]). DrasiLib accepts a new
 /// component only with an ID it allocated, unless the instance allows
@@ -170,7 +170,7 @@ pub fn compile(
 ///
 /// # Errors
 ///
-/// As for [`compile`]; an `id` the instance does not have is refused unless
+/// As for [`compile`](fn@compile); an `id` the instance does not have is refused unless
 /// the instance allows external IDs.
 pub fn compile_with_ids(
     definition: &GraphDefinition,

@@ -175,15 +175,22 @@ impl PluginComponentFactory {
         // One kind describes both forms: the plugin's own fields and
         // `processing` binding, and the declaration's fields and resources.
         // Each form checks its own fields; the kind requires only the fields
-        // both forms require.
+        // both forms require. A field the plugin marks as derived keeps the
+        // plugin's declaration, marker included, so a graph definition fills
+        // it in.
         let mut descriptor = face.descriptor().clone();
         for (name, field) in descriptor.configuration.fields.iter_mut() {
-            field.required &= self
-                .descriptor
-                .configuration
-                .fields
-                .get(name)
-                .is_some_and(|own| own.required);
+            let own = self.descriptor.configuration.fields.get(name);
+            field.required &= own.is_some_and(|own| own.required);
+            if let Some(own) = own.filter(|_| {
+                self.metadata
+                    .configuration
+                    .fields
+                    .get(name.as_ref())
+                    .is_some_and(|published| published.derived.is_some())
+            }) {
+                field.constraint = own.constraint.clone();
+            }
         }
         for (name, field) in &self.descriptor.configuration.fields {
             descriptor
@@ -378,16 +385,20 @@ impl QueryConstructor for PluginQueryConstructor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::Context as _;
 
     #[test]
     fn query_update_planning_uses_the_plugin_factory_and_keeps_host_settings() -> anyhow::Result<()>
     {
         let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
         let factory = plugin.query_factory()?;
-        let current = factory.specification_from_config(
-            ComponentId::try_new("a6e2d3f0-21c4-4322-a751-9b76a553d83a")?,
-            serde_json::json!({"query": "MATCH (n) RETURN n", "outboxCapacity": 2}).into(),
-        )?;
+        let current = factory
+            .query_authoring()
+            .context("declared queries")?
+            .query_specification(
+                ComponentId::try_new("a6e2d3f0-21c4-4322-a751-9b76a553d83a")?,
+                serde_json::json!({"query": "MATCH (n) RETURN n", "outboxCapacity": 2}).into(),
+            )?;
         let mut proposed = current.clone();
         proposed.configuration.insert(
             "outboxCapacity".into(),
@@ -414,19 +425,19 @@ mod tests {
         let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
         let factory = plugin.query_factory()?;
         let id = ComponentId::try_new("0f5b1c4e-8a7d-4b0e-9f3a-2c6d1e7b9a40")?;
-        let declared = factory.specification_from_config(
-            id.clone(),
-            serde_json::json!({
-                "query": "MATCH (n:Item) RETURN n.value AS value",
-                "outboxCapacity": 4,
-                "resetConfiguration": true,
-                "inputs": [{"component": "ad36f7ff-c730-5bd6-b6ac-c37c06772842"}],
-                "sourceTransactions": {"maxChanges": 8, "maxBytes": 4096, "maxDurationMs": 1000},
-            })
-            .into(),
-        )?;
+        let configuration = serde_json::json!({
+            "query": "MATCH (n:Item) RETURN n.value AS value",
+            "outboxCapacity": 4,
+            "resetConfiguration": true,
+            "inputs": [{"component": "ad36f7ff-c730-5bd6-b6ac-c37c06772842"}],
+            "sourceTransactions": {"maxChanges": 8, "maxBytes": 4096, "maxDurationMs": 1000},
+        });
+        let declared = factory
+            .query_authoring()
+            .context("declared queries")?
+            .query_specification(id.clone(), configuration.clone().into())?;
         factory.validate(&declared)?;
-        let mut direct = declared.clone();
+        let mut direct = factory.specification_from_config(id.clone(), configuration.into())?;
         direct.dependencies.insert(
             "processing".into(),
             vec![ResourceId::try_new("processing")?],
@@ -455,10 +466,13 @@ mod tests {
     fn semantic_query_updates_distinguish_streaming_reset_and_bootstrap() -> anyhow::Result<()> {
         let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
         let factory = plugin.query_factory()?;
-        let mut current = factory.specification_from_config(
-            ComponentId::try_new("2bf52676-2c7d-4c33-aa78-a0765a72c020")?,
-            serde_json::json!({"query": "MATCH (n:Item) RETURN n.value AS value"}).into(),
-        )?;
+        let mut current = factory
+            .query_authoring()
+            .context("declared queries")?
+            .query_specification(
+                ComponentId::try_new("2bf52676-2c7d-4c33-aa78-a0765a72c020")?,
+                serde_json::json!({"query": "MATCH (n:Item) RETURN n.value AS value"}).into(),
+            )?;
         let mut proposed = current.clone();
         proposed.configuration.insert(
             "query".into(),
@@ -492,10 +506,13 @@ mod tests {
     fn the_query_factory_accepts_a_catalog_binding_under_its_own_kind() -> anyhow::Result<()> {
         let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
         let factory = plugin.query_factory()?;
-        let mut specification = factory.specification_from_config(
-            ComponentId::try_new("6b0e3c2d-5f0a-4a8e-9a43-0b3f53d9f1a2")?,
-            serde_json::json!({"query": "MATCH (n) RETURN n"}).into(),
-        )?;
+        let mut specification = factory
+            .query_authoring()
+            .context("declared queries")?
+            .query_specification(
+                ComponentId::try_new("6b0e3c2d-5f0a-4a8e-9a43-0b3f53d9f1a2")?,
+                serde_json::json!({"query": "MATCH (n) RETURN n"}).into(),
+            )?;
         assert_eq!(
             specification.implementation.name.as_ref(),
             drasi_transformer_query::QUERY_INDEXED
@@ -511,14 +528,17 @@ mod tests {
     fn registered_plugins_restore_declared_queries() -> anyhow::Result<()> {
         let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
         let authoring = plugin.query_factory()?;
-        let specification = authoring.specification_from_config(
-            ComponentId::try_new("585170f0-3260-46db-afcd-fc33b43573b6")?,
-            serde_json::json!({
-                "query": "MATCH (n:Item) RETURN n.value AS value",
-                "inputs": [{"component": "ad36f7ff-c730-5bd6-b6ac-c37c06772842"}]
-            })
-            .into(),
-        )?;
+        let specification = authoring
+            .query_authoring()
+            .context("declared queries")?
+            .query_specification(
+                ComponentId::try_new("585170f0-3260-46db-afcd-fc33b43573b6")?,
+                serde_json::json!({
+                    "query": "MATCH (n:Item) RETURN n.value AS value",
+                    "inputs": [{"component": "ad36f7ff-c730-5bd6-b6ac-c37c06772842"}]
+                })
+                .into(),
+            )?;
         let mut plugins = crate::PluginRegistry::new();
         plugins.register_plugin(plugin.clone())?;
         let registry = plugins.factory_registry()?;

@@ -33,6 +33,7 @@ pub(super) struct Driver {
     /// The parameter values of this run; never stored.
     pub(super) parameters: BTreeMap<String, serde_json::Value>,
     pub(super) temporary: super::super::temporary::TemporaryStores,
+    pub(super) application_stores: super::ApplicationStores,
 }
 
 pub(super) struct PendingRealization {
@@ -536,6 +537,7 @@ impl Driver {
                             inspector: control.inspector(),
                             outputs: control.output_catalogue(),
                         }),
+                        application_stores: Some(self.application_stores.clone()),
                     }),
                 );
             }
