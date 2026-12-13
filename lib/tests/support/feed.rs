@@ -24,12 +24,16 @@ struct Feed {
     stream: StreamId,
     receiver: tokio::sync::mpsc::Receiver<SourceChange>,
     sequence: u64,
+    claims: drasi_contracts::InstanceClaims,
 }
 
 #[async_trait::async_trait]
 impl Component for Feed {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
+    }
+    fn claims(&self) -> drasi_contracts::InstanceClaims {
+        self.claims.clone()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -112,6 +116,36 @@ impl FeedHandle {
     }
 }
 
+/// A feed for the application source `context` describes, numbering its
+/// changes from 1 in each construction. It claims what the application
+/// source kind declares (a volatile output identity) but marks no changes.
+pub fn feed_for(
+    context: &drasi_lib::application::ApplicationContext,
+) -> anyhow::Result<(Box<dyn EnvelopeSource>, FeedHandle)> {
+    let stream = context
+        .stream("out")
+        .ok_or_else(|| anyhow::anyhow!("an application source has the output port `out`"))?
+        .clone();
+    let (sender, receiver) = tokio::sync::mpsc::channel(64);
+    Ok((
+        Box::new(Feed {
+            descriptor: context.descriptor().clone(),
+            stream,
+            receiver,
+            sequence: 0,
+            claims: drasi_contracts::InstanceDeclaration::origin_outputs(
+                context.descriptor(),
+                false,
+            )
+            .claims(),
+        }),
+        FeedHandle {
+            namespace: Arc::from(context.name.as_str()),
+            sender,
+        },
+    ))
+}
+
 /// A feed named `name` with the fixed component `id`, ready to add to an
 /// instance (which must allow external component IDs).
 pub fn feed_source(name: &str, id: &str) -> (ComponentBatch, FeedHandle) {
@@ -140,6 +174,7 @@ pub fn feed_source_after(name: &str, id: &str, sequence: u64) -> (ComponentBatch
         stream: stream.clone(),
         receiver,
         sequence,
+        claims: Default::default(),
     };
     let batch = ComponentBatch::builder()
         .source(

@@ -11,6 +11,7 @@ mod journal_budgets;
 mod outbox_serialization_throughput_probe;
 mod pipe_profiles;
 mod qos_late_subscribers;
+mod qos_producer_restart;
 mod reaction_batching;
 mod reaction_delivery_failures;
 mod retained_pipes;
