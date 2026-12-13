@@ -78,7 +78,7 @@ pub use topology::{
 pub(crate) use update_plan::comparable_inputs;
 pub use update_plan::{
     change_class, plan_for_change, specification_fallback, specification_fingerprints,
-    state_rebuild, UpdateSide, SPECIFICATION_FINGERPRINT_VERSION,
+    state_rebuild, takes_starting_state, UpdateSide, SPECIFICATION_FINGERPRINT_VERSION,
 };
 
 use super::{

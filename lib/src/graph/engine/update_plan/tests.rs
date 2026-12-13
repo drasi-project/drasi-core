@@ -247,7 +247,6 @@ fn the_class_follows_the_fingerprints_and_the_graph_facts() {
 
 #[test]
 fn a_state_change_rebootstraps_only_a_reconstructing_factory_with_a_starting_state() {
-    let proposed = specification("storage/main");
     for (reconstructs, starting, expected) in [
         (true, true, ComponentUpdateData::Rebootstrap),
         (true, false, ComponentUpdateData::Reset),
@@ -255,7 +254,7 @@ fn a_state_change_rebootstraps_only_a_reconstructing_factory_with_a_starting_sta
         (false, false, ComponentUpdateData::Reset),
     ] {
         assert_eq!(
-            state_rebuild(&Probe::new(reconstructs, false), &proposed, starting),
+            state_rebuild(&Probe::new(reconstructs, false), starting),
             expected,
             "{reconstructs} {starting}"
         );

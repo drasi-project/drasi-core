@@ -124,8 +124,14 @@ can still abort it.
 
 ## Management
 
-The factory plans updates (`Factory::update_planner`) and the live object
-exports `PluginManagement`. Supported modes are `InPlace` and `Recreate`.
+Updates are planned from the fingerprints the schema's change marks give
+(spec 7.3): a `live` field changes no fingerprint and is applied where the live
+object takes it, a `runtime` field restarts or recreates the component keeping
+its state, and a `state` field recreates it with its state reset. The live
+object's `PluginManagement::assess` may only lower the boundary within that
+class, and `apply` checks it again.
+The live object exports `PluginManagement` and the live update mode is
+`InPlace`; a change it does not take is a recreation.
 
 | Change | Boundary |
 |---|---|

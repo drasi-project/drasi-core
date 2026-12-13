@@ -134,11 +134,9 @@ fn fingerprint_change(
     }
 }
 
-/// Whether an input of `component` gives it a starting state.
+/// Whether `component` takes a starting state ([`crate::graph::takes_starting_state`]).
 fn starting_state(desired: &DesiredInstance, component: &ComponentId) -> bool {
-    desired.topology.relationships.iter().any(|edge| {
-        &edge.definition.to.component == component && edge.policy.initial_state != Some(false)
-    })
+    crate::graph::takes_starting_state(&desired.topology, component)
 }
 
 fn operation_id(request: &str, component: &ComponentId) -> String {
@@ -1046,11 +1044,8 @@ impl Driver {
             if moved.contains(id) {
                 change = crate::graph::FingerprintChange::State;
             }
-            let rebuild = crate::graph::state_rebuild(
-                factory.as_ref(),
-                proposed,
-                starting_state(desired, id),
-            );
+            let rebuild =
+                crate::graph::state_rebuild(factory.as_ref(), starting_state(desired, id));
             let mut plan = {
                 match control.assess_component_update(id, || {
                     // An application component is the program's object: the
@@ -1219,11 +1214,7 @@ impl Driver {
                     self.factories
                         .get(&specification.implementation)
                         .map(|factory| {
-                            crate::graph::state_rebuild(
-                                factory.as_ref(),
-                                specification,
-                                starting_state,
-                            )
+                            crate::graph::state_rebuild(factory.as_ref(), starting_state)
                         })
                 })
                 .unwrap_or(if starting_state {
@@ -1519,7 +1510,7 @@ impl Driver {
         );
         let plan = crate::graph::plan_for_change(
             change,
-            crate::graph::state_rebuild(factory.as_ref(), proposed, starting_state(desired, id)),
+            crate::graph::state_rebuild(factory.as_ref(), starting_state(desired, id)),
             &crate::graph::LiveAnswer::Assessed(None),
             &[],
         );

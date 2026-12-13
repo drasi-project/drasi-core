@@ -185,7 +185,7 @@ async fn draining_replacement() -> TestResult<()> {
                         inputs: &[],
                     },
                 ),
-                state_rebuild(factory.as_ref(), proposed, false),
+                state_rebuild(factory.as_ref(), false),
                 &LiveAnswer::Assessed(None),
                 &[],
             )

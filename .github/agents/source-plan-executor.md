@@ -72,7 +72,7 @@ Implement the plugins **exactly as specified** in the plan:
 - Verify discovery with `cargo run -p xtask -- list-plugins`
 
 #### Factory and configuration
-- A configuration-only `Factory` with `declare` (the instance's claims: persistence, output identity and replay, input and slot requirements), kind lists in `FactoryMetadata::with_kind_capabilities` (`wire::kind_lists`), change marks on fields that need no rebuild, `configuration_details` for every field, and `update_planner`
+- A configuration-only `Factory` with `declare` (the instance's claims: persistence, output identity and replay, input and slot requirements), kind lists in `FactoryMetadata::with_kind_capabilities` (`wire::kind_lists`), change marks on every field (`live`, `runtime`, or none for a state field; the graph plans updates from the fingerprints they give), and `configuration_details` for every field
 - lowerCamelCase keys, `#[serde(deny_unknown_fields)]` on every configuration struct, defaults equal to the serde defaults, secrets marked `Field::secret()` and redacted in `Debug`
 - Declare every Host service once in `Capabilities::services`; read the bound services from `ServiceBindings` in `Factory::create`
 
@@ -94,7 +94,7 @@ Implement the plugins **exactly as specified** in the plan:
 - Use the shared mapping crate so element IDs and types match the source exactly
 
 #### Management
-- `UpdatePlanner::assess` is pure (configuration only); classify each field as Pause, Stop or Replace
+- `PluginManagement::assess` is pure (configuration only); it may only lower the boundary within the field's change class (Pause for `live`, Stop for `runtime`, Replace otherwise); capabilities list only the `InPlace` and `Restart` update modes
 - `PluginManagement::apply` checks the current configuration, the plan and the proposed configuration before changing anything, and returns `Refused` otherwise
 - `configuration()` returns exactly the configuration the object runs with
 

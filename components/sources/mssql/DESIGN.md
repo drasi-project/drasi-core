@@ -345,19 +345,23 @@ instead. Typed failures (`SchemaChanged`, `PositionUnavailable`,
 
 ## Management
 
-The factory's `UpdatePlanner::assess` and `PluginManagement` classify every
-field (table in [CONFIGURATION.md](CONFIGURATION.md#settings)); assessment is
-pure.
+Updates are planned from the fingerprints the schema's change marks give
+(spec 7.3): a `live` field is applied where the live object takes it, a
+`runtime` field restarts or recreates the source keeping its state, and a
+`state` field recreates it as a new source is. `PluginManagement::assess` may
+only lower the boundary within that class, and `apply` checks it again.
+`PluginManagement` classifies every field (table in
+[CONFIGURATION.md](CONFIGURATION.md#settings)); assessment is pure.
 
 - **InPlace** (after a completed pause): `pollIntervalMs`, `maxRows`,
   `maxBytes`, `reconnectBudgetMs`; the worker reads them before each poll or
   reconnect.
 - **Restart** (while stopped): connection, TLS, credentials, timeouts,
   `serverTimeZone`, `startPosition`.
-- **Unsupported**: `stream`, `database`, `tables`, `tableKeys`,
-  `barrierTable` — what cursors and markers are bound to. The source does not
-  claim a Recreate plan because it cannot coordinate the downstream rebuild
-  a new binding needs.
+- **State**: `stream`, `database`, `tables`, `tableKeys`, `barrierTable` —
+  what cursors and markers are bound to. A change builds the source again as a
+  new one is; it cannot rebuild its cursors for the new binding, so remove it
+  (with erase) and add a new one instead.
 
 `apply` refuses when the current configuration no longer matches, the plan
 changed, the proposal is invalid, or the boundary was not established.

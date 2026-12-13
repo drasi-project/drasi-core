@@ -615,8 +615,35 @@ fn alert_label(configuration: &BTreeMap<Arc<str>, serde_json::Value>) -> String 
         .to_owned()
 }
 
+/// The live reaction takes a label change at a pause and no other change.
+fn alert_assessment(
+    current: &ComponentSpecification,
+    proposed: &ComponentSpecification,
+) -> Option<Assessment> {
+    let without_label = |specification: &ComponentSpecification| {
+        let mut configuration = specification.configuration.clone();
+        configuration.remove("label");
+        configuration
+    };
+    Some(if without_label(current) == without_label(proposed) {
+        Assessment::supported(UpdateBoundary::Pause, ComponentUpdateData::Preserve)
+    } else {
+        Assessment::Unsupported {
+            reason: "an alert takes only a label change while it runs".into(),
+        }
+    })
+}
+
 #[async_trait]
 impl ComponentManagement for Alerts {
+    fn assess(
+        &self,
+        current: &ComponentSpecification,
+        proposed: &ComponentSpecification,
+    ) -> anyhow::Result<Option<Assessment>> {
+        Ok(alert_assessment(current, proposed))
+    }
+
     async fn apply(
         &mut self,
         _context: &ApplyContext,

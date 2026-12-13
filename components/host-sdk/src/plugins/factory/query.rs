@@ -220,14 +220,6 @@ impl QueryConstructor for PluginQueryConstructor {
             .upgrade()
             .is_some_and(|factory| factory.supports_query_authoring())
     }
-    /// The `bootstrap` the query plugin is configured with: its declaration
-    /// loads initial state, or it binds a bootstrap provider.
-    fn starting_state(&self, specification: &ComponentSpecification) -> Option<bool> {
-        configuration_for_update(specification, None, None)
-            .ok()?
-            .get("bootstrap")?
-            .as_bool()
-    }
     /// The query plugin's own fingerprints of the declared query, from its
     /// configuration as resolved now.
     fn fingerprints(
@@ -384,11 +376,7 @@ mod tests {
         );
         plan_for_change(
             change,
-            state_rebuild(
-                factory,
-                proposed,
-                current.dependencies.contains_key("bootstrap"),
-            ),
+            state_rebuild(factory, current.dependencies.contains_key("bootstrap")),
             &drasi_lib::graph::LiveAnswer::Assessed(live.cloned()),
             &[],
         )

@@ -261,9 +261,16 @@ disposal has nothing to remove and is idempotent.
 
 ## Management
 
-Both factories plan updates (`Factory::update_planner`, `UpdatePlanner::assess`) and
-both live objects export `PluginManagement` with the same pure classification.
-The strongest boundary among the changed fields wins.
+Updates are planned from the fingerprints the schema's change marks give
+(spec 7.3): a `live` field changes no fingerprint and is applied where the live
+object takes it, a `runtime` field restarts or recreates the component keeping
+its state, and a `state` field recreates it with its state reset. The live
+object's `PluginManagement::assess` may only lower the boundary within that
+class, and `apply` checks it again.
+Both live objects export `PluginManagement` with the same pure classification;
+the strongest boundary among the changed fields wins. Pause fields are `live`,
+Stop fields `runtime`; `onPermanentFailure` is `runtime`, and `outputs` is in
+no fingerprint but taken by no live object.
 
 HTTP reaction:
 

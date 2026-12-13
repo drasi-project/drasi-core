@@ -2722,8 +2722,9 @@ neither is `Recreate`/`Preserve`, which the live object may lower to any
 boundary. The live object is asked through its optional `ComponentManagement`
 (`management()`) when idle, and through `ComponentManagement::live_assessor`
 while it runs; one that cannot be asked takes the cheapest boundary its kind
-declares (`ComponentFactory::live_update_modes`), checked again at apply. There
-is no factory planner. (`graph::engine::update_plan`). `validate_update_plan` then
+declares (`ComponentFactory::live_update_modes`), checked again at apply.
+Planning lives in `graph::engine::update_plan`; there is no factory planner.
+`validate_update_plan` then
 checks the data contract: `Reset` needs `Recreate` of the same implementation;
 `Rebootstrap` needs a factory that rebuilds state, `Recreate` and stable
 bindings. Plugins compute their fingerprints from their schema marks and take

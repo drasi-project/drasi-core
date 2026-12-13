@@ -9,9 +9,9 @@ configuration schema (`Factory::configuration`). See [DESIGN.md](DESIGN.md) for 
 
 | Field | Type | Default | Range / rule | Secret | Update |
 |---|---|---|---|---|---|
-| `host` | string | `localhost` | nonempty | no | Unsupported |
-| `port` | integer | `3306` | 1..=65535 | no | Unsupported |
-| `database` | string | required | letters, digits, `_`; at most 64 | no | Unsupported |
+| `host` | string | `localhost` | nonempty | no | State |
+| `port` | integer | `3306` | 1..=65535 | no | State |
+| `database` | string | required | letters, digits, `_`; at most 64 | no | State |
 | `user` | string | empty | required unless activation credentials are bound | no | Restart |
 | `password` | string | empty | ignored with activation credentials | **yes** | Restart |
 | `sslMode` | string | `require` | `require` (TLS with certificate chain and host-name verification), `disable` (plaintext; refused for a non-loopback `host` unless `allowRemotePlaintext`). `prefer`, which the sources accept, is refused: a reaction would silently send data unencrypted to a server that does not offer TLS | no | Restart |
@@ -22,9 +22,9 @@ configuration schema (`Factory::configuration`). See [DESIGN.md](DESIGN.md) for 
 | `outputs` | object | `{}` | alias → `{component, port?}` | no | Replace |
 | `routes` | object | `{}` | alias → `{added?, updated?, deleted?}`; each `{template}`; keys must match an output | no | In place |
 | `defaultTemplate` | object | none | `{added?, updated?, deleted?}` | no | In place |
-| `progressTable` | string | `drasi_delivery_progress` | `table` (in `database`) or `schema.table`, lowercase identifiers (schema ≤ 63 bytes, table ≤ 51 bytes); the dead-letter table `<table>_dead_letter` sits beside it | no | Unsupported |
+| `progressTable` | string | `drasi_delivery_progress` | `table` (in `database`) or `schema.table`, lowercase identifiers (schema ≤ 63 bytes, table ≤ 51 bytes); the dead-letter table `<table>_dead_letter` sits beside it | no | State |
 | `maxStreams` | integer | `4096` | 1..=1000000 | no | In place |
-| `deliveryGuarantee` | string | `exactlyOnce` | `exactlyOnce`, `atLeastOnce` (see Delivery guarantee) | no | Replace |
+| `deliveryGuarantee` | string | `exactlyOnce` | `exactlyOnce`, `atLeastOnce` (see Delivery guarantee) | no | State |
 | `onPermanentFailure` | string | `stall` | `stall`, `skip` (see Permanent failures) | no | Replace |
 | `commandTimeoutMs` | integer | `30000` | 1..=3600000 | no | In place |
 | `connectTimeoutMs` | integer | `10000` | 1..=3600000 | no | In place |
@@ -222,8 +222,8 @@ outside MySQL.
 |---|---|
 | In place (Pause) | `routes`, `defaultTemplate`, `maxStreams`, `commandTimeoutMs`, `connectTimeoutMs`, `shutdownTimeoutMs` |
 | Restart (Stop) | `user`, `password`, `sslMode`, `allowRemotePlaintext`, `tlsCaPem`, `tlsClientCertificatePem`, `tlsClientPrivateKeyPem`, `maxProtocolBytes` |
-| Replace | `outputs`, changed incoming edges, `deliveryGuarantee`, `onPermanentFailure` (declared in the description) |
-| Unsupported | `host`, `port`, `database`, `progressTable`, the graph identity (they locate the receipts; remove with Erase and add again) |
+| Replace | `outputs`, changed incoming edges, `onPermanentFailure` (declared in the description) |
+| State (recreate, reset) | `deliveryGuarantee`, `host`, `port`, `database`, `progressTable` (they decide or locate the receipts; the reaction is built as a new one is; with work in flight, remove with Erase and add again) |
 
 An unchanged configuration is an in-place no-op. A proposed configuration that
 fails validation, or whose routes name no proposed output, is rejected.

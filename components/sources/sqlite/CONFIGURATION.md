@@ -27,8 +27,8 @@ it must be durable.
 
 | Field | Type | Default | Range | Update |
 |---|---|---|---|---|
-| `stream` | string, derived | — | stream identifier. Derived: in a graph definition DrasiLib fills it with the stream of the `out` port (`<component id>/out` unless the definition's `streams` field names one) and refuses a definition that writes it; a host building the configuration by hand outside a definition supplies it. | unsupported |
-| `coordinatedSnapshot` | boolean | `false` | — | unsupported |
+| `stream` | string, derived | — | stream identifier. Derived: in a graph definition DrasiLib fills it with the stream of the `out` port (`<component id>/out` unless the definition's `streams` field names one) and refuses a definition that writes it; a host building the configuration by hand outside a definition supplies it. | state |
+| `coordinatedSnapshot` | boolean | `false` | — | state |
 | `maxJournalTransactions` | integer | `10000` | ≥ 1 | restart, increase only |
 | `maxJournalBytes` | integer | `268435456` (256 MiB) | ≥ 1 | restart, increase only |
 | `stoppedHistoryLimitBytes` | integer | absent (up to `maxJournalBytes`) | ≥ 0. While every subscriber is stopped, the bytes of transactions the journal keeps; the oldest beyond it are retired, and a full journal retires its oldest instead of refusing a write. A subscriber that returns behind them takes a new snapshot (AutoReset) or fails (Strict). | restart |
@@ -66,9 +66,9 @@ check does not apply to them.
 
 | Field | Type | Default | Range | Update |
 |---|---|---|---|---|
-| `path` | string | in-memory database | nonempty | unsupported |
-| `tables` | array of strings | `[]` (all ordinary tables) | no `__drasi_` names, no duplicates | unsupported |
-| `tableKeys` | array of `{"table", "keyColumns"}` | `[]` | tables must be selected | unsupported |
+| `path` | string | in-memory database | nonempty | state |
+| `tables` | array of strings | `[]` (all ordinary tables) | no `__drasi_` names, no duplicates | state |
+| `tableKeys` | array of `{"table", "keyColumns"}` | `[]` | tables must be selected | state |
 | `maxTransactionChanges` | integer | `10000` | ≥ 1 | restart (journal: increase only) |
 | `maxTransactionBytes` | integer | `16777216` (16 MiB) | 1..=2147483647 | restart (journal: increase only) |
 | `maxTransactionDurationMs` | integer | `30000` | 1..=2147483647 | restart |
@@ -213,8 +213,9 @@ Coordinated replay for any number of queries (pair with
 See [DESIGN.md](DESIGN.md#management) for the classification. In short:
 token rotation applies in place after a Pause; every other supported change
 applies at a restart; identity fields (`stream`, `path`, `tables`,
-`tableKeys`, `coordinatedSnapshot`), journal limit decreases and any change to
-a coordinated source are unsupported.
+`tableKeys`, `coordinatedSnapshot`) are state fields, which recreate the source
+as a new one is; journal limit decreases and any change to a coordinated source
+also need a recreation.
 
 ## Removal and erase
 

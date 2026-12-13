@@ -358,18 +358,24 @@ source wrote into user tables; those are the application's data.
 
 ## Management
 
-The factory's `UpdatePlanner::assess` and `PluginManagement::assess` are pure:
-they parse the current and proposed configuration and classify each changed
-field by the weakest safe boundary; the strongest wins.
+Updates are planned from the fingerprints the schema's change marks give
+(spec 7.3): a `live` field is applied where the live object takes it, a
+`runtime` field restarts or recreates the source keeping its state, and a
+`state` field recreates it as a new source is. `PluginManagement::assess` may
+only lower the boundary within that class, and `apply` checks it again.
+`PluginManagement::assess` is pure: it parses the current and proposed
+configuration and classifies each changed field by the weakest safe boundary;
+the strongest wins.
 
 | Boundary | Fields |
 |---|---|
 | InPlace (Pause) | `authToken`, `authTokenSecondary` (token rotation; the listener reads the token store per request) |
 | Restart (Stop) | `maxTransactionDurationMs`, `maxSqlBytes`, `commandCapacity`, `outputCapacity`, `shutdownTimeoutMs`, `walMode`, `initSql`, `restApi`, `restHost`, `restPort`, `allowUnauthenticated`, `tlsCertificatePem`, `tlsPrivateKeyPem`, `tlsClientCaPem`, `maxRequestBytes`, `requestTimeoutMs`, `maxConnections`, `pageSize`, `sqlApi`; adding or removing `authToken`; `maxTransactionChanges` and `maxTransactionBytes` (journal factories: increase only); `maxJournalTransactions`, `maxJournalBytes` (increase only), `stoppedHistoryLimitBytes` |
-| Unsupported | `stream`, `path`, `tables`, `tableKeys`, `coordinatedSnapshot`; decreasing a journal limit; any change to a coordinated source |
+| Recreate | `stream`, `path`, `tables`, `tableKeys`, `coordinatedSnapshot` (state fields); decreasing a journal limit; any change to a coordinated source |
 
-Unsupported changes need removal (with erase for a journal factory) and a new
-source. Journal limits may only grow so a retained record always stays
+A state change builds the source again as a new one is; its journal is not
+rebuilt, so for a journal factory remove it (with erase) and add a new source
+instead. Journal limits may only grow so a retained record always stays
 replayable. A coordinated source must match its coordinator exactly.
 
 `apply` refuses (leaving the object unchanged) when the request's current

@@ -31,10 +31,10 @@ credentials then replace `user` and `password` for each activation.
 
 | Field | Type | Default | Range and notes | Secret | Update |
 |---|---|---|---|---|---|
-| `stream` | string | derived | Output stream identifier on every change. Derived: in a graph definition DrasiLib fills it with the stream of the `out` port (`<component id>/out` unless the definition's `streams` field names one) and refuses a definition that writes it; a host building the configuration by hand outside a definition supplies it. | | unsupported |
+| `stream` | string | derived | Output stream identifier on every change. Derived: in a graph definition DrasiLib fills it with the stream of the `out` port (`<component id>/out` unless the definition's `streams` field names one) and refuses a definition that writes it; a host building the configuration by hand outside a definition supplies it. | | state |
 | `host` | string | `localhost` | Host name or address (≤ 253 bytes). Also the endpoint given to an identity provider. Not part of the cursor binding. | | Restart |
 | `port` | integer | `1433` | 1..=65535. | | Restart |
-| `database` | string | required | ≤ 128 characters. | | unsupported |
+| `database` | string | required | ≤ 128 characters. | | state |
 | `user` | string | none | SQL login; required unless an activation identity is bound. | | Restart |
 | `password` | string | none | Secret reference; required unless an activation identity is bound. | yes | Restart |
 | `encryption` | string | `required` | `required` (TLS for the session, certificate verified), `loginOnly` (TLS for the login packet only) or `disabled` (plaintext). The last two log a warning. | | Restart |
@@ -44,10 +44,10 @@ credentials then replace `user` and `password` for each activation.
 | `connectTimeoutMs` | integer | `15000` | 1..=3600000. TCP, TLS and login of one attempt. | | Restart |
 | `commandTimeoutMs` | integer | `30000` | 1..=3600000. Each server round trip. Pause waits up to this long for an in-flight query; Stop abandons it at once. With `connectTimeoutMs`, it is the I/O timeout that bounds a snapshot's cleanup attempts. | | Restart |
 | `serverTimeZone` | string | detected | A `sys.time_zone_info` name (`UTC`, `Pacific Standard Time`) for converting commit times to UTC. Detected with `CURRENT_TIMEZONE_ID()` on SQL Server 2022 and Azure SQL; **required on older servers**. | | Restart |
-| `tables` | array of strings | `[]` | `table` (in `dbo`) or `schema.table`; bracket-quote other names (`[Sales Ops].[Order Lines]`). At most 256, no duplicates, not `barrierTable`. Empty selects every CDC-enabled table except `barrierTable`; a capture instance on a new table then stops the source with `SchemaChanged`. | | unsupported |
-| `tableKeys` | array | `[]` | `{"table": "schema.table", "keyColumns": ["a", "b"]}` for tables without a primary key, or to override one. Columns nonempty, unique and captured. | | unsupported |
+| `tables` | array of strings | `[]` | `table` (in `dbo`) or `schema.table`; bracket-quote other names (`[Sales Ops].[Order Lines]`). At most 256, no duplicates, not `barrierTable`. Empty selects every CDC-enabled table except `barrierTable`; a capture instance on a new table then stops the source with `SchemaChanged`. | | state |
+| `tableKeys` | array | `[]` | `{"table": "schema.table", "keyColumns": ["a", "b"]}` for tables without a primary key, or to override one. Columns nonempty, unique and captured. | | state |
 | `startPosition` | string | `current` | Where a source whose port view has no committed cursor starts: `current` (the CDC maximum LSN at its first start) or `beginning` (each capture instance's oldest retained change). No effect once cursors exist. | | Restart |
-| `barrierTable` | string | none | Administrator-provisioned CDC table with a `token uniqueidentifier` column. When set, the paired `drasi.mssql/coordinated-bootstrap` provider (which takes no configuration), opened by the source's coordinator with this table and the source's settings and credentials, gives a new subscriber a gap-free snapshot. Without it the same provider starts a new subscriber with the live stream, without a snapshot. Either way the source declares the `drasi.protocol.mssql.coordinated-changes` coordination protocol, without requiring the provider, and the provider catches a returning subscriber up from the CDC change tables. Excluded from an all-tables selection; erasing removal deletes this source's leftover markers from it. | | unsupported |
+| `barrierTable` | string | none | Administrator-provisioned CDC table with a `token uniqueidentifier` column. When set, the paired `drasi.mssql/coordinated-bootstrap` provider (which takes no configuration), opened by the source's coordinator with this table and the source's settings and credentials, gives a new subscriber a gap-free snapshot. Without it the same provider starts a new subscriber with the live stream, without a snapshot. Either way the source declares the `drasi.protocol.mssql.coordinated-changes` coordination protocol, without requiring the provider, and the provider catches a returning subscriber up from the CDC change tables. Excluded from an all-tables selection; erasing removal deletes this source's leftover markers from it. | | state |
 | `pollIntervalMs` | integer | `1000` | 1..=3600000. Delay before polling again after a page with no change. | | InPlace |
 | `maxRows` | integer | `10000` | 1..=1000000. Page size: change groups read and changes emitted per poll. | | InPlace |
 | `maxBytes` | integer | `67108864` | 1024..=268435456. Record payload bytes per page (both images of an update count); one change must fit. | | InPlace |
@@ -109,9 +109,10 @@ completed pause and take effect at the next poll; Restart changes are
 applied while stopped and take effect at the next start, which resumes at
 the port view's confirmed cursor (a host rename keeps cursors, because
 the binding uses the database's `service_broker_guid`, not the endpoint).
-Unsupported fields are what committed cursors and owned markers are bound
-to: remove the source with erase and add it again, which rebuilds downstream
-queries from a new snapshot. The source's progress is its own port view, which
+State fields are what committed cursors and owned markers are bound to: a
+change recreates the source as a new one is and rebuilds downstream queries
+from a new snapshot. To delete the old markers, remove the source with erase and
+add it again instead. The source's progress is its own port view, which
 the graph keeps from its subscribers' saved progress; the optional
 `source_progress` binding names the IndexBackend resource that keeps it. It is
 not configuration.

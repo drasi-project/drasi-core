@@ -131,10 +131,6 @@ impl ComponentFactory for PluginComponentFactory {
     }
     /// A stateful transformer rebuilds its own state from its inputs or
     /// provider when an update directive resets it.
-    fn starting_state(&self, specification: &ComponentSpecification) -> Option<bool> {
-        self.declared_query(specification)?
-            .starting_state(specification)
-    }
     fn supports_state_reconstruction(&self) -> bool {
         if self
             .query_authoring

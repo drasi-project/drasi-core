@@ -433,7 +433,7 @@ pub(crate) use engine::CreationCheck;
 pub(crate) use engine::RejectedResources;
 pub use engine::{
     change_class, plan_for_change, specification_fallback, specification_fingerprints,
-    state_rebuild, UpdateSide, SPECIFICATION_FINGERPRINT_VERSION,
+    state_rebuild, takes_starting_state, UpdateSide, SPECIFICATION_FINGERPRINT_VERSION,
 };
 pub(crate) use engine::{
     configuration_settings, kind_admits, literal_configuration, literal_setting,

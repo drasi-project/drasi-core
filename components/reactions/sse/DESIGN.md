@@ -193,9 +193,16 @@ lifecycle path relies on it: Stop always joins.
 
 ## Management
 
-The factory plans updates (`Factory::update_planner`, `UpdatePlanner::assess`) and
-the instance exports `PluginManagement`. Capabilities declare `management`
-and update modes `InPlace`, `Restart` and `Recreate`.
+Updates are planned from the fingerprints the schema's change marks give
+(spec 7.3): a `live` field changes no fingerprint and is applied where the live
+object takes it, a `runtime` field restarts or recreates the component keeping
+its state, and a `state` field recreates it with its state reset. The live
+object's `PluginManagement::assess` may only lower the boundary within that
+class, and `apply` checks it again.
+The instance exports `PluginManagement`; capabilities declare `management` and
+the live update modes `InPlace` and `Restart`. In the table, Pause fields are
+`live` and Stop fields `runtime`; `outputs` is in no fingerprint, but no live
+object takes it, so it is a recreation.
 
 | Boundary | Fields |
 |---|---|

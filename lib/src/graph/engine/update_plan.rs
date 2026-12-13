@@ -140,42 +140,78 @@ pub(crate) fn comparable_inputs(
     }
 }
 
-/// What a state change does with the data of a component of `factory`
-/// built from `proposed`: rebootstrap when the factory rebuilds its state
-/// and the component gets a starting state, else reset (the state is erased
-/// and the component starts as a new one does). Whether it gets a starting
-/// state is the factory's answer ([`ComponentFactory::starting_state`]),
-/// else its derived `bootstrap` setting when its configuration has one, else
-/// `starting_state`, whether an input gives one.
-pub fn state_rebuild(
-    factory: &dyn ComponentFactory,
-    proposed: &ComponentSpecification,
-    starting_state: bool,
-) -> ComponentUpdateData {
-    let derived = factory
-        .descriptor()
-        .configuration
-        .fields
-        .iter()
-        .find(|(_, field)| {
-            crate::definition::derived_setting(field)
-                == Some(drasi_contracts::definition::DerivedSetting::Bootstrap)
-        })
-        .and_then(|(name, _)| match proposed.configuration.get(name) {
-            Some(ConfigurationValue::Literal(serde_json::Value::Bool(bootstrap))) => {
-                Some(*bootstrap)
-            }
-            _ => None,
-        });
-    let starting_state = factory
-        .starting_state(proposed)
-        .or(derived)
-        .unwrap_or(starting_state);
+/// What a state change does with the data of a component of `factory`:
+/// rebootstrap when the factory rebuilds its state and the component takes
+/// a starting state (`starting_state`, [`takes_starting_state`]), else reset
+/// (the state is erased and the component starts as a new one does).
+pub fn state_rebuild(factory: &dyn ComponentFactory, starting_state: bool) -> ComponentUpdateData {
     if factory.supports_state_reconstruction() && starting_state {
         ComponentUpdateData::Rebootstrap
     } else {
         ComponentUpdateData::Reset
     }
+}
+
+/// Whether `component` takes a starting state in `topology`, as its build
+/// finds it: from a bound bootstrap provider (its `bootstrap` dependency),
+/// a seed on a bootstrap input, or an input that asks its producer for one
+/// (`initialState: true`, or by default on an output with a state lane).
+/// The compile derives a component's `bootstrap` setting from the same
+/// facts, and checks along a relay chain that the producer gives it (M1.d).
+pub fn takes_starting_state(
+    topology: &crate::graph::DesiredTopology,
+    component: &crate::graph::ComponentId,
+) -> bool {
+    use crate::graph::{ComponentConstruction, PortDirection, PortKind};
+    let node = |id: &crate::graph::ComponentId| {
+        topology
+            .components
+            .iter()
+            .find(|node| node.descriptor.id() == id)
+    };
+    let Some(consumer) = node(component) else {
+        return false;
+    };
+    if let ComponentConstruction::Factory(specification) = &consumer.construction {
+        if specification
+            .dependencies
+            .get("bootstrap")
+            .is_some_and(|resources| !resources.is_empty())
+        {
+            return true;
+        }
+    }
+    let lane = |descriptor: &crate::graph::ComponentDescriptor,
+                port: &crate::graph::PortId,
+                direction: PortDirection| {
+        descriptor
+            .state_port_for(port)
+            .is_some_and(|state| state.direction() == direction)
+    };
+    topology
+        .relationships
+        .iter()
+        .chain(&topology.boundary_relationships)
+        .filter(|edge| &edge.definition.to.component == component)
+        .any(|edge| {
+            let seed = consumer.descriptor.ports().iter().any(|port| {
+                port.id() == &edge.definition.to.port && port.kind() == PortKind::Bootstrap
+            });
+            seed || edge.policy.initial_state == Some(true)
+                || edge.policy.initial_state.is_none()
+                    && node(&edge.definition.from.component).is_some_and(|producer| {
+                        lane(
+                            &producer.descriptor,
+                            &edge.definition.from.port,
+                            PortDirection::Output,
+                        )
+                    })
+                    && lane(
+                        &consumer.descriptor,
+                        &edge.definition.to.port,
+                        PortDirection::Input,
+                    )
+        })
 }
 
 /// The fingerprints of a stored specification, when nothing recorded the

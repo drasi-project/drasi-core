@@ -351,13 +351,19 @@ never purged.
 
 ## Management
 
-The factory's `UpdatePlanner::assess` (pure) and `PluginManagement` classify
-every field; see [CONFIGURATION.md](CONFIGURATION.md#updates).
+Updates are planned from the fingerprints the schema's change marks give
+(spec 7.3): a `live` field is applied where the live object takes it, a
+`runtime` field restarts or recreates the source keeping its state, and a
+`state` field recreates it as a new source is. `PluginManagement::assess` may
+only lower the boundary within that class, and `apply` checks it again.
+`PluginManagement` classifies every field; see
+[CONFIGURATION.md](CONFIGURATION.md#updates).
 `reconnectBudgetMs` applies in place after a completed pause. Connection,
 credential, TLS, `serverId`, heartbeat, timeout and limit changes apply at Stop
 (transaction limits may only grow). Anything the cursor or element identities
-are bound to (`stream`, `database`, `tables`, `tableKeys`, `retention`) is
-unsupported; start fields are a restart only for untracked
+are bound to (`stream`, `database`, `tables`, `tableKeys`, `retention`) is a
+`state` field, which builds the source again as a new one is (remove it with
+erase and add a new one to drop its checkpoint); start fields are a restart only for untracked
 factories or before the first checkpoint. `apply` refuses when the current
 configuration, the plan or the proposed configuration does not match.
 

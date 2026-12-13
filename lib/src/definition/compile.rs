@@ -1976,7 +1976,7 @@ impl Compiler<'_, '_> {
 }
 
 /// The derived setting a configuration field is, from its marker.
-pub(crate) fn derived_setting(field: &g::ConfigurationField) -> Option<DerivedSetting> {
+pub(super) fn derived_setting(field: &g::ConfigurationField) -> Option<DerivedSetting> {
     let schema = field.constraint.as_ref()?.schema();
     let marker = schema.get(DERIVED_KEYWORD).or_else(|| {
         schema

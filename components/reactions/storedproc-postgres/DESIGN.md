@@ -299,19 +299,26 @@ to run concurrently.
 
 ## Management
 
-The factory's `UpdatePlanner::assess` and `PluginManagement` classify every field
-(`src/management.rs`):
+Updates are planned from the fingerprints the schema's change marks give
+(spec 7.3): a `live` field changes no fingerprint and is applied where the live
+object takes it, a `runtime` field restarts or recreates the component keeping
+its state, and a `state` field recreates it with its state reset. The live
+object's `PluginManagement::assess` may only lower the boundary within that
+class, and `apply` checks it again.
+`PluginManagement` (`src/management.rs`) classifies every field at the boundary
+its mark allows:
 
 | Boundary | Fields | Why |
 |---|---|---|
 | Pause (in place) | `routes`, `defaultTemplate`, `maxStreams`, `commandTimeoutMs`, `connectTimeoutMs`, `shutdownTimeoutMs` | read per delivery or per connection; a new `commandTimeoutMs` closes the idle connection so the next operation reconnects with it |
 | Stop (restart) | `user`, `password`, `sslMode`, `allowRemotePlaintext`, `tlsCaPem`, `tlsClientCertificatePem`, `tlsClientPrivateKeyPem` | login and transport |
-| Replace (recreate, preserve) | `outputs`, the incoming edges, `deliveryGuarantee`, `onPermanentFailure` | output aliases are bound at construction; the guarantee and policy are declared in the description the graph checks; the cursor owner is unchanged, so receipts remain valid |
-| Unsupported | `host`, `port`, `database`, `progressTable`, the graph identity | they locate or own the destination cursor: changing them would move every stream's cursor, so committed operations would no longer be recognised and an unfinished batch could never resume ("missing its first operation"). Remove the component (Erase) and add a new one. |
+| Replace (recreate, preserve) | `outputs`, the incoming edges, `onPermanentFailure` | output aliases are bound at construction (no live object takes them); the policy is declared in the description the graph checks (`runtime`); the cursor owner is unchanged, so receipts remain valid |
+| State (recreate, reset) | `deliveryGuarantee`, `host`, `port`, `database`, `progressTable` | the guarantee decides which receipts exist; the others locate the destination cursor. The reaction is built again as a new one is: it cannot rebuild its receipts, so the new object starts with the cursor its new location holds, and an unfinished batch at the old location is never resumed. To move a reaction with work in flight, remove it (Erase) and add a new one. |
 
 Apply re-assesses, refuses a stale current configuration or a weaker boundary,
 requires a completed pause for in-place updates and a stopped reaction for restart
-updates. Reconstruction accepts only `Recreate` with `Preserve`.
+updates. Reconstruction accepts only `Recreate` with `Preserve`; a reset is
+built without a directive, as a new reaction is.
 
 ## Security model
 

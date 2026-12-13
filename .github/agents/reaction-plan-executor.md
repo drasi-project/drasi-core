@@ -67,7 +67,7 @@ Implement the plugin **exactly as specified** in the plan:
 - A public `plugin()` returning the `PluginDefinition`; `export_plugin!` gated behind `#[cfg(feature = "dynamic-plugin")]`
 
 #### Factory and configuration
-- A configuration-only `Factory` with `declare` (input claims, delivery profile and `onPermanentFailure` through `DeclareRequest::unkeyed_reaction(policy)` or `delivery_reaction(guarantee, policy)`), kind lists in `FactoryMetadata::with_kind_capabilities` (`wire::kind_lists`), change marks on fields that need no rebuild, `configuration_details` for every field and `update_planner`
+- A configuration-only `Factory` with `declare` (input claims, delivery profile and `onPermanentFailure` through `DeclareRequest::unkeyed_reaction(policy)` or `delivery_reaction(guarantee, policy)`), kind lists in `FactoryMetadata::with_kind_capabilities` (`wire::kind_lists`), change marks on every field (`live`, `runtime`, or none for a state field; the graph plans updates from the fingerprints they give) and `configuration_details` for every field
 - lowerCamelCase keys, `#[serde(deny_unknown_fields)]` on every configuration struct, defaults equal to the serde defaults, secrets marked `Field::secret()` and redacted in `Debug`
 - Declare every Host service once in `Capabilities::services`; read the bound services from `ServiceBindings` in `Factory::create`
 
@@ -88,7 +88,7 @@ Implement the plugin **exactly as specified** in the plan:
 - Under `dispose` with `StateIntent::Erase`, remove exactly the destination-side state the reaction owns (cursor rows, ledgers), idempotently, and declare `erases_owned_state`
 
 #### Management
-- `UpdatePlanner::assess` is pure; classify each field as Pause, Stop or Replace (output aliases, input changes, delivery profile and `onPermanentFailure` are Replace)
+- `PluginManagement::assess` is pure; it may only lower the boundary within the field's change class (Pause for `live`, Stop for `runtime`, Replace otherwise; output aliases, input changes and `onPermanentFailure` are Replace, the delivery guarantee a state field); capabilities list only the `InPlace` and `Restart` update modes
 - `PluginManagement::apply` refuses a request whose current configuration, plan or proposed configuration does not match
 - `configuration()` returns exactly the configuration the object runs with
 

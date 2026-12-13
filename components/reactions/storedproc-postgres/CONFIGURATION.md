@@ -16,9 +16,9 @@ destination cursor owner.
 
 | Field | Type | Default | Range / values | Secret | Update |
 |---|---|---|---|---|---|
-| `host` | string | `localhost` | nonempty, no NUL | no | Unsupported |
-| `port` | integer | `5432` | 1..=65535 | no | Unsupported |
-| `database` | string | required | nonempty | no | Unsupported |
+| `host` | string | `localhost` | nonempty, no NUL | no | State |
+| `port` | integer | `5432` | 1..=65535 | no | State |
+| `database` | string | required | nonempty | no | State |
 | `user` | string | required | nonempty; replaced by activation credentials | no | Stop |
 | `password` | string | empty | ≤ 4096 bytes; replaced by activation credentials | **yes** | Stop |
 | `sslMode` | string | `require` | `require` (verified TLS: trusted chain and matching host name, libpq `verify-full`), `disable`. `prefer`, which the sources accept, is refused: a reaction would silently send data unencrypted to a server that does not offer TLS | no | Stop |
@@ -29,9 +29,9 @@ destination cursor owner.
 | `outputs` | object | `{}` | alias → `{component, port?}` | no | Replace |
 | `routes` | object | `{}` | alias → `{added?, updated?, deleted?: {template}}`; each key must match an output alias or its last dotted segment | no | Pause |
 | `defaultTemplate` | object | none | `{added?, updated?, deleted?: {template}}` | no | Pause |
-| `progressTable` | string | `drasi_delivery_progress` | `table` (in schema `public`) or `schema.table`, lowercase identifiers (`[a-z_][a-z0-9_]*`; schema ≤ 63 bytes, table ≤ 51 bytes); the dead-letter table `<table>_dead_letter` sits beside it | no | Unsupported |
+| `progressTable` | string | `drasi_delivery_progress` | `table` (in schema `public`) or `schema.table`, lowercase identifiers (`[a-z_][a-z0-9_]*`; schema ≤ 63 bytes, table ≤ 51 bytes); the dead-letter table `<table>_dead_letter` sits beside it | no | State |
 | `maxStreams` | integer | `4096` | 1..=1,000,000 cursor rows for this reaction | no | Pause |
-| `deliveryGuarantee` | string | `exactlyOnce` | `exactlyOnce`, `atLeastOnce` (see Delivery guarantee) | no | Replace |
+| `deliveryGuarantee` | string | `exactlyOnce` | `exactlyOnce`, `atLeastOnce` (see Delivery guarantee) | no | State |
 | `onPermanentFailure` | string | `stall` | `stall`, `skip` (see Permanent failures) | no | Replace |
 | `commandTimeoutMs` | integer | `30000` | 1..=2,147,483,647; server `statement_timeout` per command, client waits 5 s longer | no | Pause |
 | `connectTimeoutMs` | integer | `10000` | 1..=3,600,000; one attempt: TCP, TLS and authentication | no | Pause |
@@ -257,8 +257,8 @@ to delivery-reaction factories (DESIGN.md, Known limitations).
 |---|---|
 | Pause (in place, after a completed pause) | `routes`, `defaultTemplate`, `maxStreams`, `commandTimeoutMs`, `connectTimeoutMs`, `shutdownTimeoutMs` |
 | Stop (restart) | `user`, `password`, `sslMode`, `allowRemotePlaintext`, `tlsCaPem`, `tlsClientCertificatePem`, `tlsClientPrivateKeyPem` |
-| Replace (recreate, cursor preserved) | `outputs`, incoming edges, `deliveryGuarantee`, `onPermanentFailure` (declared in the description) |
-| Unsupported | `host`, `port`, `database`, `progressTable`, the graph identity: they locate the destination cursor; remove the component with Erase and add a new one |
+| Replace (recreate, cursor preserved) | `outputs`, incoming edges, `onPermanentFailure` (declared in the description) |
+| State (recreate, reset) | `deliveryGuarantee`, `host`, `port`, `database`, `progressTable`: they decide or locate the destination cursor; the reaction is built as a new one is. With work in flight, remove the component with Erase and add a new one instead |
 
 ## Lifecycle and removal
 

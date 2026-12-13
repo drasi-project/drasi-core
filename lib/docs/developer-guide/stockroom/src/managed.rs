@@ -177,12 +177,6 @@ impl ComponentFactory for AlertFactory {
             dependencies: Default::default(),
         })
     }
-    fn declare(&self, context: &DeclareContext<'_>) -> anyhow::Result<InstanceDeclaration> {
-        Ok(alert_declaration().with_fingerprints(
-            Fingerprints::runtime_only(1, &serde_json::to_value(context.configuration)?),
-        ))
-    }
-
     fn validate(&self, spec: &ComponentSpecification) -> anyhow::Result<()> {
         ensure!(
             spec.descriptor == alert_descriptor(spec.descriptor.id().clone())?
@@ -192,6 +186,25 @@ impl ComponentFactory for AlertFactory {
         Ok(())
     }
     // ANCHOR: plan-alert-update
+    fn declare(&self, context: &DeclareContext<'_>) -> anyhow::Result<InstanceDeclaration> {
+        // `label` is a live setting, so it is in neither fingerprint. The
+        // reaction keeps no state, so every other setting is a runtime one.
+        let mut runtime = serde_json::to_value(context.configuration)?;
+        if let Some(settings) = runtime.as_object_mut() {
+            settings.remove("label");
+        }
+        Ok(alert_declaration().with_fingerprints(Fingerprints::of(
+            1,
+            &serde_json::Value::Null,
+            &runtime,
+        )))
+    }
+    fn live_update_modes(
+        &self,
+        _specification: &ComponentSpecification,
+    ) -> Vec<ComponentUpdateMode> {
+        vec![ComponentUpdateMode::InPlace]
+    }
     // ANCHOR_END: plan-alert-update
     async fn create(
         &self,
@@ -570,7 +583,7 @@ reactions:
     }
 
     #[test]
-    fn alert_plan_accepts_only_label_changes() -> anyhow::Result<()> {
+    fn alert_plan_takes_only_label_changes_in_place() -> anyhow::Result<()> {
         let factory = alert_factory()?;
         let current = ComponentSpecification {
             descriptor: alert_descriptor(component_id(759))?,
@@ -590,12 +603,50 @@ reactions:
             "label".into(),
             ConfigurationValue::Literal(serde_json::json!("reorder")),
         );
-        ensure!(factory.plan_update(&current, &relabeled)?.mode == ComponentUpdateMode::InPlace);
-        let mut versioned = relabeled;
-        versioned.configuration_version = 2;
+        let mut channelled = relabeled.clone();
+        channelled.configuration.insert(
+            "channel".into(),
+            ConfigurationValue::Literal(serde_json::json!("ops")),
+        );
+        let plan = |proposed: &ComponentSpecification| {
+            let before = specification_fingerprints(factory.as_ref(), &current, &[]);
+            let after = specification_fingerprints(factory.as_ref(), proposed, &[]);
+            let change = change_class(
+                factory.as_ref(),
+                UpdateSide {
+                    specification: &current,
+                    fingerprints: &before,
+                    inputs: &[],
+                },
+                UpdateSide {
+                    specification: proposed,
+                    fingerprints: &after,
+                    inputs: &[],
+                },
+            );
+            let live = LiveAnswer::Assessed(alert_assessment(&current, proposed));
+            (
+                change,
+                plan_for_change(change, ComponentUpdateData::Reset, &live, &[]),
+            )
+        };
+        let (change, relabel) = plan(&relabeled);
         ensure!(
-            factory.plan_update(&current, &versioned).is_err(),
-            "a change other than the label must be rejected"
+            change == FingerprintChange::None,
+            "a label change changes no fingerprint"
+        );
+        ensure!(
+            relabel.mode == ComponentUpdateMode::InPlace
+                && relabel.data == ComponentUpdateData::Preserve
+        );
+        let (change, other) = plan(&channelled);
+        ensure!(
+            change == FingerprintChange::Runtime,
+            "other settings are runtime settings"
+        );
+        ensure!(
+            other.mode == ComponentUpdateMode::Recreate,
+            "a change other than the label rebuilds the reaction"
         );
         Ok(())
     }

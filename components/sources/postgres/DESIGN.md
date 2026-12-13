@@ -264,13 +264,18 @@ headless Kubernetes Service returns NXDOMAIN for a while.
 
 ## Management
 
-The factory's `UpdatePlanner::assess` and `PluginManagement` classify every
-field (table in [CONFIGURATION.md](CONFIGURATION.md#settings)). InPlace
-(`reconnectBudgetMs`) applies to the running worker after a completed pause.
-Restart fields apply while stopped. Fields the cursor is bound to are
-unsupported: a replacement would need every downstream query rebuilt from a new
-snapshot, which this source cannot coordinate, so it does not claim a Recreate
-plan. A `startLsn` change is a Restart only while the live object sees no
+Updates are planned from the fingerprints the schema's change marks give
+(spec 7.3): a `live` field is applied where the live object takes it, a
+`runtime` field restarts or recreates the source keeping its state, and a
+`state` field recreates it as a new source is. `PluginManagement::assess` may
+only lower the boundary within that class, and `apply` checks it again.
+`PluginManagement` classifies every field (table in
+[CONFIGURATION.md](CONFIGURATION.md#settings)). InPlace (`reconnectBudgetMs`)
+applies to the running worker after a completed pause. Restart fields apply
+while stopped. Fields the cursor is bound to are `state` fields: a change builds
+the source again as a new one is and rebuilds its readers, but this source
+cannot rebuild its slot for the new binding, so remove it (with erase) and add a
+new one instead. A `startLsn` change is a Restart only while the live object sees no
 committed cursor (the assessment's fingerprint names that fact, and apply
 re-assesses).
 

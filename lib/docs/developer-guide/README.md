@@ -5938,11 +5938,15 @@ The graph captures it at construction and reconfiguration boundaries.
 Keep configuration stable during processing. Report a missing getter as
 unavailable so the host retains the external binding.
 
-A factory can also plan changes to a component it created. Its
-`plan_update(current, proposed)` method compares two specifications, without
-I/O, and returns a `ComponentUpdatePlan` or an error. The default rejects every
-change: being able to construct a component does not mean that a running one
-can be changed. Chapter 17 plans and applies a change to Stockroom's alert reaction.
+A factory's `declare` also returns the configuration's **fingerprints**
+(`Fingerprints`): a state fingerprint of the settings the component's stored
+state depends on, and a runtime fingerprint of the settings its object is built
+from. DrasiLib plans every change of a component from them; a setting in
+neither is one a running object may take. A factory that returns none gets
+DrasiLib's fallback, by which every change rebuilds the component and resets
+its state: being able to construct a component does not mean that a running
+one can be changed. Chapter 17 plans and applies a change to Stockroom's alert
+reaction.
 
 The managed lesson's `FileFactory` reads its saved path and stream settings
 and constructs the file source; `AlertFactory` constructs the in-memory view reaction with an
@@ -6857,8 +6861,9 @@ that a raw graph mutation is rejected and that a query-text update, applied
 as a changed definition, is accepted at the next revision. Read this test in [managed.rs](stockroom/src/managed.rs).
 
 Renaming is a metadata change: it neither reconstructs the component nor
-touches its configuration. The query-text change is accepted because the
-query plugin's factory plans configuration updates.
+touches its configuration. The query-text change is accepted and planned from
+the query factory's fingerprints: the text is part of the query's state, so the
+query is rebuilt from its sources.
 
 #### Change a component's configuration
 
@@ -6867,40 +6872,44 @@ Drasi first **assesses** the change and then **applies** it at a safe point.
 Stockroom's managed alert reaction supports one such change: its `label`, the
 text printed before each view.
 
-Its factory plans the update. The plan says that the change can be made to the
-running object while it is paused, and that the reaction's data is preserved:
+Its factory's `declare` leaves the label out of both fingerprints, so a label
+change is neither a state nor a runtime change, and the factory declares that a
+running reaction takes changes in place:
 
 <!-- excerpt: stockroom/src/managed.rs#plan-alert-update -->
 ```rust
-fn plan_update(
+fn declare(&self, context: &DeclareContext<'_>) -> anyhow::Result<InstanceDeclaration> {
+    // `label` is a live setting, so it is in neither fingerprint. The
+    // reaction keeps no state, so every other setting is a runtime one.
+    let mut runtime = serde_json::to_value(context.configuration)?;
+    if let Some(settings) = runtime.as_object_mut() {
+        settings.remove("label");
+    }
+    Ok(alert_declaration().with_fingerprints(Fingerprints::of(
+        1,
+        &serde_json::Value::Null,
+        &runtime,
+    )))
+}
+fn live_update_modes(
     &self,
-    current: &ComponentSpecification,
-    proposed: &ComponentSpecification,
-) -> anyhow::Result<ComponentUpdatePlan> {
-    self.validate(proposed)?;
-    let without_label = |specification: &ComponentSpecification| {
-        let mut specification = specification.clone();
-        specification.configuration.remove("label");
-        specification
-    };
-    ensure!(
-        without_label(current) == without_label(proposed),
-        "an alert update can change only its label"
-    );
-    Ok(ComponentUpdatePlan {
-        mode: ComponentUpdateMode::InPlace,
-        data: ComponentUpdateData::Preserve,
-    })
+    _specification: &ComponentSpecification,
+) -> Vec<ComponentUpdateMode> {
+    vec![ComponentUpdateMode::InPlace]
 }
 ```
 
-`plan_update` only compares the two specifications; it must not perform I/O.
-It removes `label` from both and requires everything else to be identical, so a
-change to anything but the label is rejected. The `alert_plan_accepts_only_label_changes`
-test checks both outcomes.
+`declare` only computes values; it must not perform I/O. Every other setting is
+in the runtime fingerprint, so changing it rebuilds the reaction, keeping its
+data. `live_update_modes` names the boundary a running reaction takes changes
+at; the graph uses it when the object is running and cannot be asked.
 
-The reaction applies an accepted change through `ComponentManagement`, which it
-returns from its `management()` and `management_mut()` methods:
+The reaction assesses and applies a change through `ComponentManagement`,
+which it returns from its `management()` and `management_mut()` methods. Its
+`assess` answers when the graph can ask the object, while it is not running: it
+takes a label change at a pause and refuses any other. The answer may only lower the boundary within the class the
+fingerprints give; it never changes what happens to the data. The
+`alert_plan_takes_only_label_changes_in_place` test checks both outcomes.
 
 <!-- excerpt: stockroom/src/main.rs#apply-alert-update -->
 ```rust
@@ -6912,8 +6921,35 @@ fn alert_label(configuration: &BTreeMap<Arc<str>, serde_json::Value>) -> String 
         .to_owned()
 }
 
+/// The live reaction takes a label change at a pause and no other change.
+fn alert_assessment(
+    current: &ComponentSpecification,
+    proposed: &ComponentSpecification,
+) -> Option<Assessment> {
+    let without_label = |specification: &ComponentSpecification| {
+        let mut configuration = specification.configuration.clone();
+        configuration.remove("label");
+        configuration
+    };
+    Some(if without_label(current) == without_label(proposed) {
+        Assessment::supported(UpdateBoundary::Pause, ComponentUpdateData::Preserve)
+    } else {
+        Assessment::Unsupported {
+            reason: "an alert takes only a label change while it runs".into(),
+        }
+    })
+}
+
 #[async_trait]
 impl ComponentManagement for Alerts {
+    fn assess(
+        &self,
+        current: &ComponentSpecification,
+        proposed: &ComponentSpecification,
+    ) -> anyhow::Result<Option<Assessment>> {
+        Ok(alert_assessment(current, proposed))
+    }
+
     async fn apply(
         &mut self,
         _context: &ApplyContext,
@@ -6970,23 +7006,29 @@ Accepted revision 2: InPlace update with Preserve data.
 The running reaction now reports label "reorder"; its generation is unchanged.
 ```
 
-Then change `ComponentUpdateMode::InPlace` to `ComponentUpdateMode::Recreate`
-in `plan_update` and run the test again. Predict which check fails before you
-look. The update is still accepted, but the graph now replaces the reaction with a
-new object, so its generation changes and the test reports
+Then return `Vec::new()` from `live_update_modes` and run the test again.
+Predict which check fails before you look. The update is still accepted, as
+`Recreate update with Preserve data`: the running reaction cannot be asked, and
+its kind now declares no boundary it takes changes at, so the graph replaces
+the reaction with a new object. Its generation changes and the test reports
 `an in-place update keeps the same object`. Restore `InPlace` afterwards.
 
 An update moves through three steps:
 
 1. **Assess.** When `apply_definition` (or `apply_desired_state`) receives a
-   changed specification,
-   the configuration owner asks for a plan. If the component's object exists
-   and implements `ComponentManagement::assess`, its answer comes first: a
-   supported assessment becomes the plan, and an unsupported assessment or an
-   error rejects the request. The factory's `plan_update` decides only when the
-   object gives no answer: it returned `Ok(None)`, as Stockroom's reaction does,
-   provides no management, has not been constructed, or was busy with another
-   operation. A rejected change leaves the accepted definition unchanged.
+   changed specification, the configuration owner checks it with the factory's
+   `validate` and compares the fingerprints `declare` returns for it with the
+   component's current ones. A state change recreates the component and
+   rebuilds its state: it is rebootstrapped when the factory rebuilds state from
+   a starting state the component takes, else reset. A runtime change recreates
+   it keeping its data, unless the live object supports a restart; a change of
+   neither may be taken at any boundary the live object supports. The live
+   object answers through `ComponentManagement::assess`, or, while it runs,
+   through its `live_assessor`; an object that cannot be asked takes the
+   cheapest boundary in the factory's `live_update_modes`, which `apply` checks
+   again. The answer may only lower the boundary within the class, and an
+   unsupported answer keeps the recreation. A change that fails validation is
+   rejected and leaves the accepted definition unchanged.
 2. **Accept.** The new revision and the plan are recorded together, with a
    stable operation ID, in the configuration change the store journals with
    the revision (`receipt.updates()`). This happens before any hook runs,
@@ -7283,7 +7325,7 @@ places:
 | `configuration()` can report that the configuration is unavailable | `configuration()` is required; the host validates its result against the factory's schema |
 | `claims()` and `description()` declare the component's guarantees, and a factory's `declare` must declare the same | The factory's `declare` alone declares them; the host uses its answer as the component's claims and description |
 | `ComponentManagement` with `assess` and `apply` | `PluginManagement`, returned from `PluginComponent::management()` and declared with `Capabilities::management` and the supported `Capabilities::update_modes` |
-| Factory `plan_update` returns a `ComponentUpdatePlan` | `Factory::update_planner()` returns an `UpdatePlanner`, whose `assess` returns an `Assessment` |
+| Factory `declare` returns the `Fingerprints` updates are planned from | The SDK computes the fingerprints from the schema's `Field::change` marks; `PluginManagement::assess` may lower the boundary within the class |
 
 #### Implement the factory
 
@@ -7297,7 +7339,6 @@ object:
 | `configuration()` | Yes | The configuration `Schema`: every field with its type, description, default and allowed values |
 | `declare(&DeclareRequest)` | Yes | The instance's `InstanceDeclaration` for one configuration and the claims of its bound resources |
 | `create(&CreateRequest, ControlSender, ServiceBindings)` | Yes | The inactive component, as a `CreatedComponent` |
-| `update_planner()` | When `Capabilities::update_modes` is not empty | An `UpdatePlanner`, whose `assess(&UpdateRequest)` classifies a configuration change |
 | `activation_credentials()` | When the factory declares activation credentials | The endpoint the host acquires credentials for |
 | `bootstrap_coordination()` | When the factory declares bootstrap coordination | The coordinator that opens the source's paired bootstrap providers |
 
@@ -7337,11 +7378,14 @@ the configuration it runs with from `PluginComponent::configuration()`. The host
 validates it at construction and uses it to plan updates and to reconstruct the
 component, so it must not be a second copy that can drift.
 
-A factory that can change a running component returns an `UpdatePlanner`. Its
-`assess` compares the current and proposed configurations and returns an
-`Assessment`: unsupported, or supported at a pause, at a stop, or by replacing
-the object, with the component's data preserved or reloaded. A pause or stop
-boundary also requires `PluginManagement` on the component
+Updates are planned from the fingerprints, so a factory has no planner. Mark
+each field with `Field::change`: `live` for a setting the running object takes,
+`runtime` for one the object must be built again for but that leaves its state
+valid, and no mark for one its state depends on. A component that takes changes
+while it runs declares `Capabilities::management` and the boundaries it takes
+them at in `Capabilities::update_modes` (`InPlace`, `Restart`), and returns
+`PluginManagement`, whose `assess` may only lower the boundary within the
+change's class
 ([Change a component's configuration](#change-a-components-configuration)).
 
 #### Declare host services
@@ -7774,7 +7818,7 @@ that the reaction is constructed with. Each scenario is a method of the suite:
 | `erase` and `dispose_matrix` | Erasing disposal succeeds twice; every dispose reason, with each intent it permits, ends a fresh object |
 | `dispose_after_failed_initialize` | Disposal ends an object whose initialization failed |
 | `configuration_round_trip` | `configuration()` reproduces the constructed configuration, published defaults agree, and keys are lowerCamelCase |
-| `assess_matrix` | The update boundary that the planner assigns to each proposed change |
+| `change_matrix` | The class (state, runtime or neither) the declared fingerprints give each proposed change |
 | `apply` | In-place and restart updates of a running component |
 
 Run the suites on both Tokio runtime flavors. To test the built library through
@@ -8208,7 +8252,7 @@ The book supplies the application path; the reference supplies the catalog.
 | Handle reaction delivery failures | `DeliveryFailure`, `PermanentFailurePolicy`, `ObservedComponent::skipped_inputs`; [delivery failures](#handle-delivery-failures) |
 | Remove a component | `DrasiLib::remove_component`, `ComponentRemoval`; [removal and erase](#follow-an-object-from-creation-to-disposal) |
 | Shut down and confirm cleanup | `DrasiLib::shutdown_with_outcome`, `ShutdownOutcome`; [cleanup errors](#preserve-errors-across-cleanup) |
-| Change a running component's configuration | `ComponentFactory::plan_update`, `ComponentManagement`, `apply_desired_state`; plugin `UpdatePlanner`, `PluginManagement`; [assess and apply](#change-a-components-configuration) |
+| Change a running component's configuration | `ComponentFactory::declare` fingerprints, `ComponentManagement`, `apply_desired_state`; plugin `Field::change` marks, `PluginManagement`; [assess and apply](#change-a-components-configuration) |
 | Configure a query and receive its results | The query plugin's query factory, `QueryExecutionSettings`, an application reaction with a snapshot input |
 | Test time-dependent queries | `test-support`, `QueryTestControl`, `with_query_test_control_by_name`; [tests](../../tests/queries/query_test_control.rs) |
 | Select inputs through the query API | `Query::with_input_by_name`, `with_input_port_by_name`; [chaining and initialization](#chain-maintained-outputs) |

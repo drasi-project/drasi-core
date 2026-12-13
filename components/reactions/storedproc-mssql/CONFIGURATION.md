@@ -10,16 +10,16 @@ configuration is one flat camelCase object; unknown fields are rejected.
 
 | Field | Type | Default | Range / values | Required | Secret | Update |
 |---|---|---|---|---|---|---|
-| `host` | string | — | host name or IP, ≤ 253 bytes | yes | no | Unsupported |
-| `port` | integer | `1433` | 1–65535 | no | no | Unsupported |
-| `database` | string | — | ≤ 128 characters | yes | no | Unsupported |
+| `host` | string | — | host name or IP, ≤ 253 bytes | yes | no | State |
+| `port` | integer | `1433` | 1–65535 | no | no | State |
+| `database` | string | — | ≤ 128 characters | yes | no | State |
 | `user` | string | none | ≤ 1024 bytes | without an identity binding | no | Restart |
 | `password` | string | none | ≤ 1024 bytes | without an identity binding | **yes** | Restart |
 | `encryption` | string | `required` | `required`, `loginOnly`, `disabled` | no | no | Restart |
 | `trustServerCertificate` | boolean | `false` | — | no | no | Restart |
 | `tlsCaPem` | string | none | PEM certificates, ≤ 256 KiB. No client certificate: the Tiberius driver cannot present one | no | no | Restart |
 | `hostNameInCertificate` | string | `host` | host name | no | no | Restart |
-| `progressTable` | string | `drasi_delivery_progress` | `table` (in schema `dbo`) or `schema.table`, lowercase identifiers (schema ≤ 63 bytes, table ≤ 51 bytes); the dead-letter table `<table>_dead_letter` sits beside it | no | no | Unsupported |
+| `progressTable` | string | `drasi_delivery_progress` | `table` (in schema `dbo`) or `schema.table`, lowercase identifiers (schema ≤ 63 bytes, table ≤ 51 bytes); the dead-letter table `<table>_dead_letter` sits beside it | no | no | State |
 | `maxStreams` | integer | `4096` | 1–1 000 000 | no | no | InPlace |
 | `deliveryGuarantee` | string | `exactlyOnce` | `exactlyOnce`, `atLeastOnce` (see Delivery guarantee) | no | no | Recreate |
 | `onPermanentFailure` | string | `stall` | `stall`, `skip` (see Permanent failures) | no | no | Recreate |
@@ -293,9 +293,9 @@ only) and logs a warning.
 | `maxStreams`, `shutdownTimeoutMs` | InPlace (Pause) | Read per operation or at Stop |
 | `commandTimeoutMs`, `connectTimeoutMs` | InPlace (Pause) | The idle connection is replaced; the next operation reconnects |
 | `user`, `password`, `encryption`, `trustServerCertificate`, `tlsCaPem`, `hostNameInCertificate` | Restart (Stop) | The login and transport are established at Start |
-| `deliveryGuarantee`, `onPermanentFailure` | Recreate (Replace) | Declared in the description; the graph re-checks every producer against the guarantee |
+| `onPermanentFailure` | Recreate (Replace) | Declared in the description |
 | `outputs`, bound inputs | Recreate (Replace) | Route aliases and delivery streams change (live rebinding is CW-94) |
-| `host`, `port`, `database`, `progressTable`, the graph identity | **Unsupported** | They locate the cursor (the graph identity names its owner). Moving it would lose every stream's completed prefix (duplicates or refused operations) and leave old rows behind. Remove the reaction with Erase and create a new one. For failover, use an address (DNS name or listener) that stays the same. |
+| `deliveryGuarantee`, `host`, `port`, `database`, `progressTable` | Recreate (reset; state fields) | The guarantee decides which receipts exist and the graph re-checks every producer against it; the others locate the cursor. The reaction is built as a new one is, with the receipts its new location holds: a stream's completed prefix at the old location is not carried over and old rows stay behind. With work in flight, remove the reaction with Erase and create a new one instead. For failover, use an address (DNS name or listener) that stays the same. |
 
 A proposed configuration whose routes name no proposed output is rejected.
 Reconstruction accepts only `Recreate` with `Preserve`.

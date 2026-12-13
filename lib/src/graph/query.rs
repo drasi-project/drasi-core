@@ -506,9 +506,6 @@ impl ComponentFactory for ContinuousQueryFactory {
     fn supports_state_reconstruction(&self) -> bool {
         self.constructor.supports_state_reconstruction()
     }
-    fn starting_state(&self, specification: &ComponentSpecification) -> Option<bool> {
-        self.constructor.starting_state(specification)
-    }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
     }

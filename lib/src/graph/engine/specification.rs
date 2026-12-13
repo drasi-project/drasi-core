@@ -1009,14 +1009,6 @@ pub trait ComponentFactory: Send + Sync {
     fn supports_state_reconstruction(&self) -> bool {
         false
     }
-    /// Whether a component built from `specification` takes a starting
-    /// state, as the factory decides it; `None` leaves it to its derived
-    /// `bootstrap` setting, else to whether an input gives one. A state
-    /// change of a factory that rebuilds state is a rebootstrap exactly when
-    /// it does (7.3), and the component checks that the plan matches.
-    fn starting_state(&self, _specification: &ComponentSpecification) -> Option<bool> {
-        None
-    }
     /// The retained-object boundaries (InPlace, Restart) a live component
     /// built from `specification` takes changes at, as the kind declares
     /// them. A change planned while the live object cannot be asked (it is

@@ -16,8 +16,8 @@ also accepted by the MySQL bootstrap providers
 
 | Field | Type | Default | Factories | Update |
 |---|---|---|---|---|
-| `stream` | string, derived | | all | unsupported |
-| `retention` | `server` \| `untilProcessed` | `server` | tracked: `transactions` | unsupported |
+| `stream` | string, derived | | all | state |
+| `retention` | `server` \| `untilProcessed` | `server` | tracked: `transactions` | state |
 
 `stream` is derived: when the source is declared in a graph definition,
 DrasiLib fills it with the stream of the `out` port (`<component id>/out`
@@ -65,7 +65,7 @@ fails when it returns.
 |---|---|---|---|---|---|
 | `host` | string | `localhost` | | | restart |
 | `port` | integer | `3306` | 1..65535 | | restart |
-| `database` | string, required | | 1-64 chars, any identifier | | unsupported |
+| `database` | string, required | | 1-64 chars, any identifier | | state |
 | `user` | string, required | | | | restart |
 | `password` | string | `""` | no NUL | yes | restart |
 | `sslMode` | `disable`, `prefer`, `require` | `require`; `prefer` when `host` is `localhost` or a loopback address | see [TLS](#tls) | | restart |
@@ -75,8 +75,8 @@ fails when it returns.
 | `tlsClientPrivateKeyPem` | PEM (PKCS#8, PKCS#1 or SEC1) | none | with `tlsClientCertificatePem`; ≤ 256 KiB | yes | restart |
 | `serverId` | integer | derived from the component ID | 1..2^32-1, unique among replicas | | restart |
 | `heartbeatIntervalMs` | integer | `30000` | ≥ 1 | | restart |
-| `tables` | array of names | `[]` (all supported base tables) | distinct, 1-64 chars | | unsupported |
-| `tableKeys` | `[{table, keyColumns}]` | `[]` | | | unsupported |
+| `tables` | array of names | `[]` (all supported base tables) | distinct, 1-64 chars | | state |
+| `tableKeys` | `[{table, keyColumns}]` | `[]` | | | state |
 | `startFrom` | `end`, `beginning`, `gtid`, `position`, `snapshot` | `end` | | | restart (untracked, or before the first checkpoint) |
 | `startGtidSet` | string | none | `startFrom: gtid` | | as `startFrom` |
 | `startBinlogFile` / `startBinlogPosition` | string / integer | none | `startFrom: position`, position ≥ 4 | | as `startFrom` |
@@ -146,9 +146,9 @@ In place after a completed pause: `reconnectBudgetMs`. At Stop: connection,
 credentials, TLS, `serverId`, `heartbeatIntervalMs`, `snapshotLockTimeoutMs`,
 timeouts and limits (transaction limits may only grow). Start fields: restart
 for untracked factories, or for tracked ones before the first checkpoint;
-switching to or from `snapshot` is unsupported. Unsupported (remove with
-erase and add again): `stream`, `database`, `tables`, `tableKeys`,
-`retention`.
+switching to or from `snapshot` is a state change. State fields recreate the
+source as a new one is: `stream`, `database`, `tables`, `tableKeys`,
+`retention` (remove with erase and add again to drop the old checkpoint).
 
 ## Removal and erase
 

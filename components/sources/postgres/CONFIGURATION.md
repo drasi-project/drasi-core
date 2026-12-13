@@ -33,9 +33,9 @@ credentials (username and password or token), which then replace `user` and
 
 | Field | Type | Default | Notes | Update |
 |---|---|---|---|---|
-| `stream` | string | derived | Output stream identifier on every change. Derived: in a graph definition DrasiLib fills it with the stream of the `out` port (`<component id>/out` unless the definition's `streams` field names one) and refuses a definition that writes it; a host building the configuration by hand outside a definition supplies it. | unsupported |
-| `coordinatedSnapshot` | boolean | `false` | Start from a snapshot taken by the paired coordinated provider: the first one creates and hands over the managed main slot, later subscribers' snapshots use temporary slots while the source streams. The source then declares and requires its coordination protocol, and its coordinator opens the provider (which takes no configuration) from this source's settings; the provider also catches a returning subscriber up from a temporary copy of the main slot. A persistent subscriber must bootstrap through the source (the provider on the source's `bootstrap` input), or the graph refuses it at binding. Requires managed slot ownership and no `startLsn`; `drasi.postgres/changes` also requires `persistent`. Without it the source starts on its own slot and still declares catch-up, without requiring its provider: a persistent subscriber bootstraps through the same provider node, which starts it with the live stream (no snapshot) and catches it up from a temporary copy of the source's slot when it returns. | unsupported |
-| `persistent` | boolean | `false` | `drasi.postgres/changes` only. Committed changes survive a process restart: the source declares that its progress resource must be durable, and the graph refuses a volatile binding. | unsupported |
+| `stream` | string | derived | Output stream identifier on every change. Derived: in a graph definition DrasiLib fills it with the stream of the `out` port (`<component id>/out` unless the definition's `streams` field names one) and refuses a definition that writes it; a host building the configuration by hand outside a definition supplies it. | state |
+| `coordinatedSnapshot` | boolean | `false` | Start from a snapshot taken by the paired coordinated provider: the first one creates and hands over the managed main slot, later subscribers' snapshots use temporary slots while the source streams. The source then declares and requires its coordination protocol, and its coordinator opens the provider (which takes no configuration) from this source's settings; the provider also catches a returning subscriber up from a temporary copy of the main slot. A persistent subscriber must bootstrap through the source (the provider on the source's `bootstrap` input), or the graph refuses it at binding. Requires managed slot ownership and no `startLsn`; `drasi.postgres/changes` also requires `persistent`. Without it the source starts on its own slot and still declares catch-up, without requiring its provider: a persistent subscriber bootstraps through the same provider node, which starts it with the live stream (no snapshot) and catches it up from a temporary copy of the source's slot when it returns. | state |
+| `persistent` | boolean | `false` | `drasi.postgres/changes` only. Committed changes survive a process restart: the source declares that its progress resource must be durable, and the graph refuses a volatile binding. | state |
 
 The source's progress is its own port view, which the graph keeps from the
 progress its subscribers save: it resumes after the oldest position its running
@@ -54,18 +54,18 @@ for the process.
 |---|---|---|---|---|---|
 | `host` | string | `localhost` | Host name or address; TLS verifies it. | | Restart |
 | `port` | integer | `5432` | 1..=65535. | | Restart |
-| `database` | string | required | At most 63 bytes. Must equal the server's reported database. | | unsupported |
+| `database` | string | required | At most 63 bytes. Must equal the server's reported database. | | state |
 | `user` | string | required | Needs `REPLICATION` and `SELECT` on published tables; managed slots also need slot create/drop rights. Replaced by activation credentials. | | Restart |
 | `password` | string | empty | Secret reference. Replaced by activation credentials. | yes | Restart |
 | `sslMode` | string | `require`; `prefer` when `host` is `localhost` or a loopback address | `disable`, `prefer` or `require`, as in the MySQL source and the stored-procedure reactions. A remote server without TLS needs `disable` (or `prefer`) written. TLS always verifies the certificate and host name; `prefer` falls back to plaintext only when the server refuses TLS, never after a failed handshake. | | Restart |
 | `tlsCaPem` | string | none | Extra trusted CA certificates (PEM), at most 256 KiB and within `maxProtocolBytes`. | | Restart |
 | `tlsClientCertificatePem` | string | none | Client certificate chain (PEM) for mutual TLS, at most 256 KiB and within `maxProtocolBytes`. Requires `tlsClientPrivateKeyPem` and an `sslMode` other than `disable`. | | Restart |
 | `tlsClientPrivateKeyPem` | string | none | Private key (PEM: PKCS#8, PKCS#1 or SEC1) of `tlsClientCertificatePem`. | yes | Restart |
-| `publication` | string | required | Must publish `insert, update, delete` and must not publish `truncate`. At most 63 bytes. | | unsupported |
-| `tables` | array of strings | `[]` | `schema.table` (`public` may be omitted), each in the publication. Empty emits every publication table. | | unsupported |
-| `tableKeys` | array | `[]` | `{"table": "schema.table", "keyColumns": ["a", "b"]}` for tables without a usable primary key. Columns nonempty and unique; the replica identity must carry them. | | unsupported |
-| `slotOwnership` | string | `managed` | `managed` or `external`. See [Slots](#slots). | | unsupported |
-| `slotName` | string | none | Required for `external`, rejected for `managed`. 1 to 63 lowercase letters, digits or underscores. | | unsupported |
+| `publication` | string | required | Must publish `insert, update, delete` and must not publish `truncate`. At most 63 bytes. | | state |
+| `tables` | array of strings | `[]` | `schema.table` (`public` may be omitted), each in the publication. Empty emits every publication table. | | state |
+| `tableKeys` | array | `[]` | `{"table": "schema.table", "keyColumns": ["a", "b"]}` for tables without a usable primary key. Columns nonempty and unique; the replica identity must carry them. | | state |
+| `slotOwnership` | string | `managed` | `managed` or `external`. See [Slots](#slots). | | state |
+| `slotName` | string | none | Required for `external`, rejected for `managed`. 1 to 63 lowercase letters, digits or underscores. | | state |
 | `startLsn` | string | none | Initial cursor such as `0/16B3748`, used only before the first checkpoint. When absent, streaming starts at the slot's confirmed position. Not allowed with `coordinatedSnapshot`. | | Restart before the first checkpoint, otherwise unsupported |
 | `maxTransactionChanges` | integer | `100000` | ≥ 1. Whole-transaction outputs: a larger commit fails with `SourceTransactionError::Limit` without publishing a prefix, the slot retains WAL from it, and it replays whole after the limit grows. Change outputs: the most changes buffered before a commit streams its rows instead (never a failure). | | Restart (increase only) |
 | `maxTransactionBytes` | integer | `67108864` | ≥ 1. Encoded transaction size (change outputs: the pgoutput size buffered before streaming), with the same behaviour as `maxTransactionChanges`. | | Restart (increase only) |
@@ -149,15 +149,15 @@ them.
 
 ## Updates
 
-The factory and the live object assess updates field by field (see the Update
-column). InPlace changes need a completed pause; Restart changes are applied
-while stopped and take effect at the next start, which reopens replication at
-the committed cursor and refuses a different server or database through the
-binding check. Fields marked unsupported are part of what the committed cursor
-is bound to: remove the source with erase and add it again, which rebuilds
-downstream queries from a new snapshot. The source deliberately does not
-claim a Recreate plan, because it cannot itself coordinate the downstream
-rebuild a new binding needs.
+The graph plans updates from the fields' change marks (the Update column) and
+the live object may take a change more cheaply. InPlace changes need a
+completed pause; Restart changes are applied while stopped and take effect at
+the next start, which reopens replication at the committed cursor and refuses a
+different server or database through the binding check. Fields marked state are
+part of what the committed cursor is bound to: a change recreates the source as
+a new one is and rebuilds its readers. The source cannot rebuild its slot for
+the new binding, so to drop the old slot remove the source with erase and add
+it again.
 
 ## Removal and erase
 

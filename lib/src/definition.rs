@@ -40,8 +40,7 @@ pub(crate) use compatibility::{
 };
 pub use compatibility::{check_configuration, check_creation, CheckContext, HostFacts};
 pub(crate) use compile::{
-    compile_merge, derived_setting, BRIDGE_FIELD, BRIDGE_REACTION, BRIDGE_SOURCE,
-    CONFIGURATION_RESOURCE,
+    compile_merge, BRIDGE_FIELD, BRIDGE_REACTION, BRIDGE_SOURCE, CONFIGURATION_RESOURCE,
 };
 pub use drasi_contracts::definition::*;
 pub use error::{DefinitionError, DefinitionIssue};

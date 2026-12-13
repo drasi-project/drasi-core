@@ -242,16 +242,23 @@ absent, never dropped).
 
 ## Management
 
-The factory's `UpdatePlanner::assess` and `PluginManagement` classify every
-field (see [CONFIGURATION.md](CONFIGURATION.md#updates)). In-place updates
-require a completed pause; restart updates require a stopped reaction; Replace is
-never an instance update. `host`, `port`, `database`, `progressTable` and the
-graph identity are Unsupported: they locate the receipts (the graph identity
-names their owner), so moving them would drop the receipt of an in-flight
-operation and orphan this owner's rows. Remove the component (Erase) and add
-it again. Reconstruction accepts only `Recreate` with `Preserve`. These rules
-and the proposed-output check are shared by the three stored-procedure reactions
-(`drasi_storedproc_common::update`).
+Updates are planned from the fingerprints the schema's change marks give
+(spec 7.3): a `live` field changes no fingerprint and is applied where the live
+object takes it, a `runtime` field restarts or recreates the component keeping
+its state, and a `state` field recreates it with its state reset. The live
+object's `PluginManagement::assess` may only lower the boundary within that
+class, and `apply` checks it again.
+`PluginManagement` classifies every field at the boundary its mark allows (see
+[CONFIGURATION.md](CONFIGURATION.md#updates)). In-place updates require a
+completed pause; restart updates require a stopped reaction; Replace is never an
+instance update. `host`, `port`, `database`, `progressTable` and
+`deliveryGuarantee` are `state` fields: a change builds the reaction again as a
+new one is, with the receipts its new location holds, so the receipt of an
+operation in flight at the old location is dropped and this owner's rows there
+are orphaned. To move a reaction with work in flight, remove it (Erase) and add
+it again. Reconstruction accepts only `Recreate` with `Preserve`; a reset is
+built without a directive. These rules and the proposed-output check are shared
+by the three stored-procedure reactions (`drasi_storedproc_common::update`).
 
 ## Security model
 

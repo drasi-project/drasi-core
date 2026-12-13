@@ -930,12 +930,10 @@ pub(in crate::graph::engine::controller) fn preview_with_updates(
                         inputs: &proposed_inputs,
                     },
                 );
-                let starting_state = desired.relationships.iter().any(|edge| {
-                    &edge.definition.to.component == id && edge.policy.initial_state != Some(false)
-                });
+                let starting_state = crate::graph::takes_starting_state(&desired, id);
                 Ok(crate::graph::plan_for_change(
                     change,
-                    crate::graph::state_rebuild(factory.as_ref(), proposed, starting_state),
+                    crate::graph::state_rebuild(factory.as_ref(), starting_state),
                     &live,
                     &factory.live_update_modes(proposed),
                 ))
