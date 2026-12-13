@@ -111,7 +111,11 @@ also writes every component and step `id` and `instance.id`;
 `ExportOptions::authored_ids()` writes only the component and step `id`s the
 author wrote, which the configuration record keeps (`ComponentRecord::authored_ids`),
 so a write-back keeps them without turning an allocated ID into an authored
-one. A state that holds
+one. An input the author wrote with `initialState: true` is written back with
+it under every option: the configuration record keeps it
+(`ComponentRecord::authored_initial_state`), because a connection without a
+state lane does not, and a later change that keeps the reader matches it
+against its producer then (M1.d). A state that holds
 what a definition cannot say (a custom resource entry, a resource with no
 recorded origin, an external pipe, an object the program supplied) is refused
 with an `ExportRefused` that lists every item. Seeding an instance from an

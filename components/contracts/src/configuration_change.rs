@@ -406,6 +406,11 @@ pub struct ComponentRecord {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     #[cfg_attr(feature = "schema", schemars(with = "BTreeSet<String>"))]
     pub authored_ids: BTreeSet<ComponentId>,
+    /// The input connections its author wrote with `initialState: true`
+    /// (3.6): each requires `startingState` of its producer (M1.d), with
+    /// or without a state lane.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub authored_initial_state: BTreeSet<ConnectionKey>,
     /// The fingerprints its declaration returned when it was configured,
     /// with their version: a change is planned from them (7.3).
     #[serde(default, skip_serializing_if = "Option::is_none")]

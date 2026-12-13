@@ -675,6 +675,8 @@ struct Member<'d> {
     facts: Vec<inputs::InputFacts>,
     /// The input connections in rank order, when nothing else keeps it.
     order: Vec<g::EdgeDefinition>,
+    /// The input connections the author wrote with `initialState: true`.
+    authored_initial_state: BTreeSet<g::EdgeDefinition>,
     /// A component of the current state a merge keeps as it is: it can be
     /// named, and is compiled no further.
     kept: bool,
@@ -1042,6 +1044,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 journal: None,
                 facts: Vec::new(),
                 order: Vec::new(),
+                authored_initial_state: BTreeSet::new(),
                 kept: false,
                 isolation: entry.isolation.clone(),
             };
@@ -1555,6 +1558,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 journal: kept.journal.clone(),
                 facts: Vec::new(),
                 order: Vec::new(),
+                authored_initial_state: BTreeSet::new(),
                 kept: true,
                 isolation: kept.entry.isolation.clone(),
             });
@@ -1761,6 +1765,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 owner: self.context.owner.map(str::to_owned),
                 inputs: member.order.clone(),
                 authored_ids,
+                authored_initial_state: member.authored_initial_state.clone(),
                 fingerprints: fingerprints.get(index).cloned().flatten(),
             };
             if !record.is_empty() {

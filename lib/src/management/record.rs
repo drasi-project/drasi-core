@@ -77,6 +77,9 @@ impl ConfigurationRecord {
         self.components.retain(|id, _| components.contains(id));
         for record in self.components.values_mut() {
             record.inputs.retain(|edge| connected(topology, edge));
+            record
+                .authored_initial_state
+                .retain(|edge| connected(topology, edge));
         }
         self.resource_origins.retain(|id, _| resources.contains(id));
         self.references
@@ -98,6 +101,18 @@ impl ConfigurationRecord {
         {
             anyhow::bail!(
                 "the input order names a connection from {} to {} the desired state does not have",
+                edge.from.component,
+                edge.to.component
+            );
+        }
+        if let Some(edge) = self
+            .components
+            .values()
+            .flat_map(|record| &record.authored_initial_state)
+            .find(|edge| !connected(topology, edge))
+        {
+            anyhow::bail!(
+                "`initialState: true` is recorded of a connection from {} to {} the desired state does not have",
                 edge.from.component,
                 edge.to.component
             );
@@ -179,6 +194,14 @@ pub struct ComponentRecord {
     /// only authored IDs writes these and no other (6.3).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub authored_ids: BTreeSet<ComponentId>,
+    /// The connections into the component whose input the author wrote
+    /// with `initialState: true` (3.6). Each requires `startingState` of its
+    /// producer (M1.d) whether or not the connection has a state lane, which
+    /// the connection's policy records only with a lane; a change that
+    /// keeps the component matches it against a changed producer, and an
+    /// export writes it back.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub authored_initial_state: BTreeSet<EdgeDefinition>,
     /// The fingerprints, with their version, that the component's
     /// declaration returned when it was configured, for a kind that computes
     /// them: a change is planned from them and from the stored specification

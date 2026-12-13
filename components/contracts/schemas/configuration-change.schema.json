@@ -337,6 +337,14 @@
               "type": "array",
               "uniqueItems": true
             },
+            "authoredInitialState": {
+              "description": "The input connections its author wrote with `initialState: true`\n(3.6): each requires `startingState` of its producer (M1.d), with\nor without a state lane.",
+              "items": {
+                "$ref": "#/definitions/ConnectionKey"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
             "autoStart": {
               "description": "Whether it starts with the instance.",
               "type": "boolean"

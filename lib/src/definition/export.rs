@@ -727,11 +727,8 @@ impl<'a> Exporter<'a> {
                 });
             }
         }
-        let order = self
-            .desired
-            .configuration
-            .components
-            .get(id)
+        let record = self.desired.configuration.components.get(id);
+        let order = record
             .map(|record| record.inputs.as_slice())
             .unwrap_or_default();
         let incoming = self.rank(incoming, items, streams, order);
@@ -789,7 +786,13 @@ impl<'a> Exporter<'a> {
                 to_port: (consumer_primary.as_ref() != Some(&edge.to.port))
                     .then(|| edge.to.port.to_string()),
                 label,
-                initial_state: (provider.is_none() && asks && !requested).then_some(false),
+                initial_state: if record
+                    .is_some_and(|record| record.authored_initial_state.contains(edge))
+                {
+                    Some(true)
+                } else {
+                    (provider.is_none() && asks && !requested).then_some(false)
+                },
                 pipe: self.pipe(relationship, &field),
                 config,
                 policy: self.policy(

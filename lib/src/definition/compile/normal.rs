@@ -271,8 +271,11 @@ impl Compiler<'_, '_> {
                     port,
                     to_port: (!facts.primary_to).then(|| facts.to_port.to_string()),
                     label: settings.label.filter(|label| *label != default_label),
-                    initial_state: (provider.is_none() && asks && !facts.requested)
-                        .then_some(false),
+                    initial_state: if settings.initial_state == Some(true) && provider.is_none() {
+                        Some(true)
+                    } else {
+                        (provider.is_none() && asks && !facts.requested).then_some(false)
+                    },
                     pipe: self.normal_pipe(settings.pipe.as_ref(), facts, &consumer),
                     config: settings
                         .config

@@ -295,30 +295,85 @@ fn a_relay_a_merge_keeps_is_followed_to_its_changed_producer() {
     );
 }
 
-/// M1.d through a relay and a reader a merge both keeps, on a state lane:
-/// the merge changes only the relay's producer, and the whole resulting
-/// state is matched, so the kept reader is refused.
+/// M1.d through a relay and a reader a merge both keeps, with or without a
+/// state lane: the merge changes only the relay's producer, and the whole
+/// resulting state is matched, so the kept reader is refused. Without a
+/// lane the connection does not say that the reader asks for starting
+/// state; its configuration record does.
 #[test]
 fn a_merge_that_breaks_a_kept_relay_refuses_its_kept_reader() {
-    let current = relayed_state("test/lane-relay");
-    merged(
-        &current,
-        "version: 1\ntransformers:\n  r1: {kind: test/lane-relay, inputs: [feed]}\n",
-    )
-    .unwrap_or_else(|error| panic!("{error}"));
-    let error = merged(
-        &current,
-        "version: 1\ntransformers:\n  r1: {kind: test/lane-relay, inputs: [other]}\n",
-    )
-    .expect_err("the kept reader is refused");
+    for relay in ["test/lane-relay", "test/relay"] {
+        let current = relayed_state(relay);
+        merged(
+            &current,
+            &format!("version: 1\ntransformers:\n  r1: {{kind: {relay}, inputs: [feed]}}\n"),
+        )
+        .unwrap_or_else(|error| panic!("{relay}: {error}"));
+        let error = merged(
+            &current,
+            &format!("version: 1\ntransformers:\n  r1: {{kind: {relay}, inputs: [other]}}\n"),
+        )
+        .expect_err("the kept reader is refused");
+        let issue = error
+            .at("transformers.t.inputs[0].initialState")
+            .unwrap_or_else(|| panic!("{relay}: {error}"));
+        assert!(
+            issue.message.contains("[M1.d]") && issue.message.contains("reads `r1`"),
+            "{relay}: {}",
+            issue.message
+        );
+    }
+}
+
+/// M1.d of a reader a merge keeps whose input the author wrote with
+/// `initialState: true` on a connection without a state lane: a merge that
+/// rewrites its producer as one that gives no starting state is refused at
+/// the reader's `initialState`; one that gives it is accepted, and a reader
+/// that did not write it is not asked.
+#[test]
+fn a_merge_that_rewrites_the_producer_of_a_kept_reader_matches_its_authored_initial_state() {
+    let state = |input: &str| {
+        accepted(
+            &format!(
+                "version: 1\nsources:\n  feed: {{kind: test/feed}}\ntransformers:\n  last: {{kind: test/starting, config: {{starting: true}}, inputs: [feed]}}\n  t: {{kind: test/transformer, inputs: [{input}]}}\n"
+            ),
+            &host(),
+        )
+    };
+    // The merge rewrites `last` to read a new source.
+    let producer = |starting: bool| {
+        format!(
+            "version: 1\nsources:\n  fresh: {{kind: test/feed}}\ntransformers:\n  last: {{kind: test/starting, config: {{starting: {starting}}}, inputs: [fresh]}}\n"
+        )
+    };
+    let authored = state("{from: last, initialState: true}");
+    let edge = crate::definition::fixtures::relationship(&authored, "last", "t");
+    assert_eq!(edge.policy.initial_state, None, "no state lane");
+    let t = &edge.definition.to.component;
+    assert_eq!(
+        authored.configuration.components[t].authored_initial_state,
+        [edge.definition.clone()].into()
+    );
+    let error = merged(&authored, &producer(false)).expect_err("the kept reader is refused");
+    assert_eq!(error.issues.len(), 1, "{error}");
     let issue = error
         .at("transformers.t.inputs[0].initialState")
         .unwrap_or_else(|| panic!("{error}"));
     assert!(
-        issue.message.contains("[M1.d]") && issue.message.contains("reads `r1`"),
+        issue.message.contains("[M1.d]")
+            && issue
+                .message
+                .contains("`t` requires `startingState` of `last`"),
         "{}",
         issue.message
     );
+    // The record survives the merge it is not part of.
+    let kept = merged(&authored, &producer(true)).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        kept.configuration.components[t].authored_initial_state,
+        [edge.definition.clone()].into()
+    );
+    merged(&state("last"), &producer(false)).unwrap_or_else(|error| panic!("{error}"));
 }
 
 /// M1.e: under `committedProcessing`, a stateful producer on the recovery

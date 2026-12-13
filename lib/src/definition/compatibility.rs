@@ -1085,7 +1085,9 @@ impl<'d, 'c> Matcher<'d, 'c> {
                 continue;
             };
             let mut claims = claims.clone();
-            if relationship.policy.initial_state == Some(true) {
+            if relationship.policy.initial_state == Some(true)
+                || self.authored_initial_state(id, edge)
+            {
                 claims = claims.requiring(Claim::input(
                     Capability::StartingState,
                     edge.to.port.clone(),
@@ -1154,6 +1156,17 @@ impl<'d, 'c> Matcher<'d, 'c> {
         for (at, message) in refused {
             self.issue(Some(id), &at, message);
         }
+    }
+
+    /// Whether the author wrote `initialState: true` on the input of `id`
+    /// that `edge` connects, as its configuration record keeps it: the
+    /// connection's policy records the request only with a state lane.
+    fn authored_initial_state(&self, id: &g::ComponentId, edge: &g::EdgeDefinition) -> bool {
+        self.desired
+            .configuration
+            .components
+            .get(id)
+            .is_some_and(|record| record.authored_initial_state.contains(edge))
     }
 
     /// Whether the producer of `from` keeps that output in persistent state

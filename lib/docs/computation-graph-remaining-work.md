@@ -49,7 +49,7 @@ listed under [Closed entries](#closed-entries).
 | Work area | Entries |
 |---|---|
 | Known silent data loss (High) | [Re-read after a restart](#cw-121), [relay stopped before its first change](#cw-122), [subscriber replacement window](#cw-123), [remaining intermittent tests](#cw-124) |
-| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [incompatible edges in the start report](#cw-141), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
+| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [incompatible edges in the start report](#cw-141), [recreation in a running isolated child](#cw-142), [what a Reset erases](#cw-143), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
 | Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through transformers](#cw-110) |
 | Plugins: shared work | [Pause and stop](#cw-96), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#sink-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and transformer review](#cw-103) |
 | Sources | [Network runtime](#plugin-source-network), [PostgreSQL](#plugin-source-postgres), [MySQL](#plugin-source-mysql), [SQL Server](#plugin-source-mssql), [SQLite](#plugin-source-sqlite), [HTTP](#plugin-source-http), [gRPC](#plugin-source-grpc), [bridge](#plugin-source-bridge), [counter and mock](#plugin-source-counter-mock) |
@@ -880,6 +880,79 @@ depends on timing.
 
 **Done when:** the "Try it" prints the incompatibility on every run, with a
 test.
+
+<a id="cw-142"></a>
+
+### Keep the output flowing when a component is recreated in a running isolated child (CW-142)
+
+**Kind:** Bug. **Area:** Core (`lib`) and the instance host.
+**Priority:** Medium. **Effort:** Medium.
+
+Recreating a component inside a running isolated child instance (4.6) stops
+its output: the recreated component's first emission is refused with
+"output sequence must strictly increase", so its readers in the child and
+the parent receive nothing more from it. A change of an isolated component's
+own configuration is planned from its fingerprints as a recreation in the
+running child, so an ordinary configuration change hits it. It reproduces
+with a `replace` directive of the component on the code before stage 3 of
+the compatibility work, so it is not caused by fingerprint planning.
+
+**What remains:** find why the recreated component's output numbering starts
+at or below what the graph last accepted from the old one in the child (the
+child's graph keeps the port's last sequence across the recreation while
+the new object numbers from its own start, or the bridge source's position
+is carried over), and make a recreation there continue the numbering as one
+outside a child does. Restore the removed step of the instance-host test.
+
+**Evidence:** the step that changed `arithmetic`'s own configuration in the
+running child was removed from
+`components/instance-host/tests/processes.rs`
+(`data_crosses_isolation_boundaries_and_follows_changes_moves_and_crashes`,
+comment "A change of arithmetic's own configuration is planned as one
+outside the group would be ... which does not yet keep the data flowing");
+the refusal is in `lib/src/graph/engine/emissions.rs` ("output sequence must
+strictly increase").
+
+**Done when:** the instance-host test changes an isolated component's own
+configuration in the running child and the captured results follow the new
+configuration, and a `replace` of it does the same, with tests.
+
+<a id="cw-143"></a>
+
+### Decide what a Reset erases for a kind that cannot rebuild its state (CW-143)
+
+**Kind:** Decision. **Area:** Core (`lib`), Host SDK and plugins.
+**Priority:** Medium. **Effort:** Medium.
+
+A state change (a changed state fingerprint) of a component whose kind
+cannot rebuild its state is planned Recreate/Reset (spec 7.3): it is built
+as a new component, but under the same component ID, and everything stored
+under that ID is kept. That is correct for graph-owned data (stream
+positions, the output sequence, source progress), which must continue, and
+for the current plugins, which key their own data by their configuration.
+Nothing enforces that a kind's component-owned state (external state, its
+state store) does not depend on a state field, so a kind that keys it only
+by component ID would read state built from its old configuration after a
+Reset.
+
+**Options (needs a user decision):**
+
+1. Split the Erase intent so a Reset erases only component-owned state and
+   keeps graph-owned data.
+2. Give a Reset a new component identity, so the old one's data is pruned
+   as an orphan (7.2).
+3. Require such kinds to support state reconstruction, so a state change is
+   always a Rebootstrap.
+
+**Evidence:** `state_rebuild` in `lib/src/graph/engine/update_plan.rs`; the
+launch path in `lib/src/graph/engine/controller/launch.rs` ("A reset of a
+factory that does not rebuild state builds the component as a new one is",
+and "One built as a new component without such support keeps its output
+sequence and reads on").
+
+**Done when:** the decision is recorded in the specification, and a Reset of
+a kind that keeps component-owned state by component ID starts from none of
+it, with a test.
 
 <a id="cw-119"></a>
 

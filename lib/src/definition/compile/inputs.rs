@@ -33,6 +33,8 @@ pub(super) struct Input {
     pub(super) config_sites: Vec<values::ConfigSite>,
     /// Whether the input supplies the component's starting state.
     pub(super) supplies: bool,
+    /// Whether the author wrote `initialState: true`.
+    pub(super) initial_state_written: bool,
     pub(super) relationship: g::DesiredRelationship,
     /// Where the connection's pipe is written: the input's `pipe`, else the
     /// input.
@@ -762,6 +764,7 @@ impl Compiler<'_, '_> {
                 config,
                 config_sites,
                 supplies,
+                initial_state_written: settings.initial_state == Some(true),
                 relationship: g::DesiredRelationship {
                     definition: edge,
                     policy,
@@ -1514,6 +1517,11 @@ impl Compiler<'_, '_> {
                     .collect();
             }
             for input in std::mem::take(&mut member.inputs) {
+                if input.initial_state_written {
+                    member
+                        .authored_initial_state
+                        .insert(input.relationship.definition.clone());
+                }
                 self.connection_locations
                     .insert(input.relationship.definition.clone(), input.pipe_location);
                 self.relationships.push(input.relationship);

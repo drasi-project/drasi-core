@@ -1255,7 +1255,7 @@ fn data_crosses_isolation_boundaries_and_follows_changes_moves_and_crashes() -> 
     // arithmetic's own configuration is planned as one outside the group
     // would be, from its fingerprints: a recreation in the running child,
     // which does not yet keep the data flowing, as a `replace` of it did
-    // not before.)
+    // not before; CW-142.)
     let mut arithmetic = config
         .definition
         .transformers

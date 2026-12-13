@@ -54,6 +54,12 @@ fn component(name: &str, auto_start: bool) -> ChangeRecord {
         input_order: Vec::new(),
         references: Vec::new(),
         authored_ids: BTreeSet::from([id(LATE)]),
+        authored_initial_state: BTreeSet::from([ConnectionKey {
+            consumer: id(LATE),
+            input_port: port("in"),
+            producer: id(ORDERS),
+            output_port: port("out"),
+        }]),
         fingerprints: Some(crate::Fingerprints::of(
             1,
             &serde_json::json!({"query": "late"}),

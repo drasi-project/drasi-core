@@ -336,6 +336,9 @@ fn detach(desired: &mut DesiredInstance, components: &BTreeSet<ComponentId>, rem
         .retain(|id, _| !replaced.contains(id));
     for record in configuration.components.values_mut() {
         record.inputs.retain(|edge| !connected(edge));
+        record
+            .authored_initial_state
+            .retain(|edge| !connected(edge));
     }
     configuration
         .resource_origins

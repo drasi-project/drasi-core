@@ -618,6 +618,30 @@ pub(crate) fn factories() -> FactoryRegistry {
             "test/lane-relay",
             vec![data("in", Input), data("out", Output), state("snapshot", Output)],
         ),
+        // A transformer whose output, which has no state lane, gives
+        // starting state when its `starting` setting is true.
+        Fixture::new(
+            "test/starting",
+            "1",
+            Transformer,
+            vec![data("in", Input), data("out", Output)],
+        )
+        .primaries(Some("in"), Some("out"))
+        .field("starting", field(T::Boolean, None))
+        .declaring(
+            KindCapabilities::new().with_may_provide(Claim::any_output(Capability::StartingState)),
+            |request| {
+                let declaration = InstanceDeclaration::undeclared();
+                if request.configuration.get("starting") == Some(&Value::Bool(true)) {
+                    declaration.providing(Claim::output(
+                        Capability::StartingState,
+                        PortId::try_new("out").unwrap(),
+                    ))
+                } else {
+                    declaration
+                }
+            },
+        ),
         // A transformer whose fingerprints see its `state` setting as state
         // and its `runtime` setting as runtime; its `live` setting is in
         // neither (7.3).

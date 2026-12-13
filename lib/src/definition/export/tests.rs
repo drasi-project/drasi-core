@@ -404,6 +404,63 @@ transformers:
 }
 
 #[test]
+fn an_authored_initial_state_true_is_written_back_as_authored() {
+    let host = Host::new();
+    let text = r#"
+version: 1
+sources:
+  a: {kind: test/source}
+  b: {kind: test/source}
+transformers:
+  r: {kind: test/relay, inputs: [a]}
+  t:
+    kind: test/transformer
+    bootstrap: none
+    inputs: [{from: a, initialState: true}, {from: r, initialState: true}, b]
+  u: {kind: test/transformer, inputs: [r]}
+"#;
+    let exported = host.round(text);
+    assert_eq!(
+        inputs(&exported, "t"),
+        [
+            json!({"from": "a", "initialState": true}),
+            json!({"from": "r", "initialState": true}),
+            json!({"from": "b", "initialState": false}),
+        ]
+    );
+    assert_eq!(value(&exported)["transformers"]["t"].get("bootstrap"), None);
+    // The record keeps the inputs the author wrote it on, with a state lane
+    // (`a`) or without one (`r`), and nothing for a reader that did not.
+    let stored = host.seed(&GraphDefinition::from_yaml(text).unwrap());
+    let id = |name: &str| {
+        stored
+            .topology
+            .components
+            .iter()
+            .find(|component| component.name.as_str() == name)
+            .unwrap()
+            .descriptor
+            .id()
+            .clone()
+    };
+    let edge = |from: &str, to: &str| {
+        crate::definition::fixtures::relationship(&stored, from, to)
+            .definition
+            .clone()
+    };
+    assert_eq!(
+        stored.configuration.components[&id("t")].authored_initial_state,
+        BTreeSet::from([edge("a", "t"), edge("r", "t")])
+    );
+    assert!(stored
+        .configuration
+        .components
+        .get(&id("u"))
+        .is_none_or(|record| record.authored_initial_state.is_empty()));
+    assert_eq!(inputs(&exported, "u"), [json!("r")]);
+}
+
+#[test]
 fn rule_9_every_component_store_and_provider_with_a_factory_carries_its_version() {
     let host = Host::new().applications(&["audit"]);
     let exported = host.round(
