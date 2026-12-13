@@ -376,6 +376,19 @@ impl DrasiLibBuilder {
         self
     }
 
+    /// Declares a host that adds components of its own to the instance
+    /// (4.7), for example `drasi-server`. Names that begin with its reserved
+    /// prefix, `<owner>.`, are refused in an author's definition, and the
+    /// host changes its own components with
+    /// [`DrasiLib::apply_host_change`](crate::DrasiLib::apply_host_change).
+    pub fn with_host_owner(mut self, owner: impl Into<String>) -> Self {
+        self.management
+            .get_or_insert_with(Default::default)
+            .host_owners
+            .insert(owner.into());
+        self
+    }
+
     /// Sets the parameter values of this run.
     ///
     /// They fill `${param:NAME}` references whether the configuration is
@@ -796,6 +809,7 @@ impl DrasiLibBuilder {
                 applications: &applications,
                 stores: &stores,
                 isolation: management.isolation.is_some(),
+                host_owners: &management.host_owners,
                 allow_external_ids: builder.allow_external_component_ids.unwrap_or_else(|| {
                     definition
                         .as_ref()

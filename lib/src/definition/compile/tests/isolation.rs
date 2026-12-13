@@ -371,3 +371,74 @@ reactions:
     .unwrap_err();
     assert!(refused_at(&error, "reactions.saved.isolation").contains("application component"));
 }
+
+/// A host's own component that reads an isolated component runs in the
+/// instance itself, through a generated bridge (4.7); neither it nor its
+/// bridge is part of the author's export.
+#[test]
+fn a_hosts_component_reading_an_isolated_one_runs_in_the_instance_through_a_bridge() {
+    let authored = compile_isolated(
+        "version: 1\nsources:\n  orders: {kind: test/source, isolation: gpu}\n",
+        None,
+    )
+    .unwrap();
+    let view = GraphDefinition::from_yaml(
+        "version: 1\nreactions:\n  drasi-server.view: {kind: test/reaction, inputs: [orders]}\n",
+    )
+    .unwrap();
+    let (factories, providers) = (factories(), providers());
+    let owners = BTreeSet::from(["drasi-server".to_owned()]);
+    let context = context(&factories, &providers)
+        .with_current(&authored)
+        .with_host_owners(&owners)
+        .with_owner("drasi-server");
+    let mut ids = ComponentIds::for_request(false, None);
+    let compiled = crate::definition::compile_merge(&view, &context, &mut ids).unwrap();
+    let desired = crate::management::apply::overlay(&authored, compiled)
+        .normalized()
+        .unwrap();
+    let view_id = id(&desired, "drasi-server.view");
+    assert_eq!(desired.configuration.owner(&view_id), Some("drasi-server"));
+    assert_eq!(desired.configuration.isolation(&view_id), None);
+    let (source, reaction) = bridges(&desired, "drasi-server.view");
+    assert_eq!(
+        desired.configuration.isolation(source.descriptor.id()),
+        None
+    );
+    assert_eq!(
+        desired.configuration.isolation(reaction.descriptor.id()),
+        Some("gpu")
+    );
+
+    let context =
+        super::super::CompileContext::new(&factories, INSTANCE).with_provider_registry(&providers);
+    let export = export(&desired, &context, ExportOptions::default()).unwrap();
+    assert!(export
+        .components()
+        .all(|(_, name, _)| name != "drasi-server.view"));
+    assert_eq!(
+        export,
+        crate::definition::export(&authored, &context, ExportOptions::default()).unwrap(),
+        "the author's export is as it was"
+    );
+    let owned = crate::definition::export_owned(&desired, &context, "drasi-server");
+    let entry = &owned.reactions["drasi-server.view"];
+    assert_eq!(
+        entry.inputs,
+        [crate::definition::InputEntry::Name("orders".into())]
+    );
+    assert_eq!(entry.id.as_ref(), Some(&view_id));
+}
+
+#[test]
+fn an_authored_name_with_a_reserved_prefix_is_refused_at_the_name() {
+    let definition = GraphDefinition::from_yaml(
+        "version: 1\nsources:\n  drasi-server.orders: {kind: test/source}\n",
+    )
+    .unwrap();
+    let (factories, providers) = (factories(), providers());
+    let owners = BTreeSet::from(["drasi-server".to_owned()]);
+    let context = context(&factories, &providers).with_host_owners(&owners);
+    let error = compile(&definition, &context).unwrap_err();
+    assert!(refused_at(&error, "sources.drasi-server.orders").contains("reserved"));
+}

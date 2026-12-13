@@ -59,6 +59,12 @@ impl ConfigurationRecord {
         self.components.get(id)?.isolation.as_deref()
     }
 
+    /// The host that owns `id` (4.7); none for a component of the author's
+    /// configuration.
+    pub fn owner(&self, id: &ComponentId) -> Option<&str> {
+        self.components.get(id)?.owner.as_deref()
+    }
+
     /// Puts the record in its stored form: reference sites sorted and
     /// without duplicates, and no empty component record.
     pub(crate) fn canonicalize(&mut self) {
@@ -158,6 +164,11 @@ pub struct ComponentRecord {
     /// for the instance itself (4.6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isolation: Option<String>,
+    /// The host that added the component, for a host-owned component
+    /// (4.7): a stored fact, never authored. None for a component of the
+    /// author's configuration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
     /// The connections into the component in the order its `inputs` are
     /// written, their rank (3.4). Kept for a component with more than one
     /// input whose plugin takes no derived setting that keeps their order

@@ -932,8 +932,9 @@ impl ManagementResourceResolver for HostManagementResources {
             .collect()
     }
 
-    /// Secret-store and identity providers hold no recoverable state, so a
-    /// changed entry recreates the resource and its users keep their state.
+    /// Secret-store and identity providers and the allow-list of current
+    /// output readers hold no recoverable state, so a changed entry
+    /// recreates the resource and its users keep their state.
     fn plan_update(
         &self,
         resource: &ResourceId,
@@ -945,12 +946,12 @@ impl ManagementResourceResolver for HostManagementResources {
             .get(resource)
             .context("managed resource entry is unavailable")?;
         match entry {
-            ResourceEntry::SecretStore { .. } | ResourceEntry::Identity { .. } => {
-                Ok(ComponentUpdatePlan {
-                    mode: ComponentUpdateMode::Recreate,
-                    data: ComponentUpdateData::Preserve,
-                })
-            }
+            ResourceEntry::SecretStore { .. }
+            | ResourceEntry::Identity { .. }
+            | ResourceEntry::OutputSnapshots(_) => Ok(ComponentUpdatePlan {
+                mode: ComponentUpdateMode::Recreate,
+                data: ComponentUpdateData::Preserve,
+            }),
             _ => anyhow::bail!("resource {resource} owner does not support live entry updates"),
         }
     }

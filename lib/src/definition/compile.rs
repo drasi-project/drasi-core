@@ -80,6 +80,12 @@ pub(crate) use values::CONFIGURATION_RESOURCE;
 pub(super) const INTERNAL_KINDS: [&str; 2] =
     [g::LIB_QUERY_RESULTS_OUTLET, g::LIB_QUERY_SCHEDULED_SOURCE];
 
+/// The prefix that begins the name of every component host `owner` adds
+/// (4.7), and no authored name: `<owner>.`.
+pub fn host_prefix(owner: &str) -> String {
+    format!("{owner}.")
+}
+
 /// What a definition is compiled against.
 ///
 /// Compiling reads the registered factories and, when the instance already
@@ -112,6 +118,13 @@ pub struct CompileContext<'a> {
     pub(crate) external_ids: Option<bool>,
     /// Whether the host runs isolated components in child instances (4.6).
     pub(crate) isolation: bool,
+    /// The hosts that own components of the instance (4.7); an authored
+    /// name may not begin with one's reserved prefix, `<owner>.`.
+    pub host_owners: &'a BTreeSet<String>,
+    /// The host whose own components the definition holds, when it is a
+    /// host's change (4.7): each entry's name begins with its prefix, and
+    /// each compiled entry is stored with it as its owner.
+    pub(crate) owner: Option<&'a str>,
 }
 
 static NO_NAMES: BTreeSet<String> = BTreeSet::new();
@@ -133,7 +146,22 @@ impl<'a> CompileContext<'a> {
             temporary_directory: None,
             external_ids: None,
             isolation: false,
+            host_owners: &NO_NAMES,
+            owner: None,
         }
+    }
+
+    /// The hosts that own components of the instance (4.7): their reserved
+    /// prefixes are refused at the start of an authored name.
+    pub fn with_host_owners(mut self, owners: &'a BTreeSet<String>) -> Self {
+        self.host_owners = owners;
+        self
+    }
+
+    /// Compiles a host's change of its own components (4.7).
+    pub(crate) fn with_owner(mut self, owner: &'a str) -> Self {
+        self.owner = Some(owner);
+        self
     }
 
     /// Whether the host runs isolated components in child instances (4.6).
@@ -197,7 +225,15 @@ pub fn compile(
     definition: &GraphDefinition,
     context: &CompileContext<'_>,
 ) -> Result<DesiredInstance, DefinitionError> {
-    compile_into(definition, context, None, Mode::Compile, &[]).map(|(desired, _)| desired)
+    compile_into(
+        definition,
+        context,
+        None,
+        Mode::Compile,
+        &[],
+        BTreeSet::new(),
+    )
+    .map(|(desired, _)| desired)
 }
 
 /// The normal form of `definition` (3.13): the definition as written, with
@@ -221,7 +257,15 @@ pub fn normalize(
     definition: &GraphDefinition,
     context: &CompileContext<'_>,
 ) -> Result<GraphDefinition, DefinitionError> {
-    compile_into(definition, context, None, Mode::Normalize, &[]).map(|(_, normal)| normal)
+    compile_into(
+        definition,
+        context,
+        None,
+        Mode::Normalize,
+        &[],
+        BTreeSet::new(),
+    )
+    .map(|(_, normal)| normal)
 }
 
 /// Whether a compile is for a run, or only to learn a definition's normal
@@ -251,7 +295,15 @@ pub fn compile_with_ids(
     context: &CompileContext<'_>,
     ids: &mut g::ComponentIds,
 ) -> Result<DesiredInstance, DefinitionError> {
-    compile_into(definition, context, Some(ids), Mode::Compile, &[]).map(|(desired, _)| desired)
+    compile_into(
+        definition,
+        context,
+        Some(ids),
+        Mode::Compile,
+        &[],
+        BTreeSet::new(),
+    )
+    .map(|(desired, _)| desired)
 }
 
 /// A component of the current state that a merge keeps as it is (7.8):
@@ -305,6 +357,14 @@ pub(crate) fn compile_merge(
         .chain(definition.secret_stores.keys())
         .chain(definition.identity_providers.keys())
         .collect();
+    let framed: BTreeSet<String> = frame
+        .storage
+        .keys()
+        .chain(frame.secret_stores.keys())
+        .chain(frame.identity_providers.keys())
+        .filter(|name| !named.contains(name))
+        .cloned()
+        .collect();
     for (name, entry) in frame.storage {
         if !named.contains(&name) {
             merged.storage.insert(name, entry);
@@ -320,8 +380,20 @@ pub(crate) fn compile_merge(
             merged.identity_providers.insert(name, entry);
         }
     }
-    let kept = kept(current);
-    let (desired, _) = compile_into(&merged, context, Some(ids), Mode::Compile, &kept)?;
+    let kept = kept(current, context.owner.is_some());
+    let (mut desired, _) = compile_into(&merged, context, Some(ids), Mode::Compile, &kept, framed)?;
+    // A store or provider the merge keeps keeps its owner (4.7).
+    for provider in &mut desired.providers {
+        if let Some(stored) = current
+            .providers
+            .iter()
+            .find(|stored| stored.section == provider.section && stored.name == provider.name)
+        {
+            if !named.contains(&provider.name) {
+                provider.owner = stored.owner.clone();
+            }
+        }
+    }
     let mut issues = Vec::new();
     if definition.instance.is_some() && desired.instance != current.instance {
         issues.push(DefinitionIssue::new(
@@ -342,8 +414,9 @@ pub(crate) fn compile_merge(
     }
 }
 
-/// The declared components of `current`, as a merge can name them.
-fn kept(current: &DesiredInstance) -> Vec<Kept> {
+/// The declared components of `current`, as a merge can name them: a
+/// host's own components only for a host's change (4.7).
+fn kept(current: &DesiredInstance, host: bool) -> Vec<Kept> {
     let topology = &current.topology;
     let names: BTreeMap<&g::ComponentId, &g::DesiredComponent> = topology
         .components
@@ -354,10 +427,9 @@ fn kept(current: &DesiredInstance) -> Vec<Kept> {
         .components
         .iter()
         .filter(|component| {
-            current
-                .configuration
-                .origin(component.descriptor.id())
-                .is_none()
+            let id = component.descriptor.id();
+            current.configuration.origin(id).is_none()
+                && (host || current.configuration.owner(id).is_none())
         })
         .map(|component| {
             let id = component.descriptor.id();
@@ -451,6 +523,7 @@ fn compile_into(
     ids: Option<&mut g::ComponentIds>,
     mode: Mode,
     kept: &[Kept],
+    framed: BTreeSet<String>,
 ) -> Result<(DesiredInstance, GraphDefinition), DefinitionError> {
     let run = Run {
         declarations: &definition.parameters,
@@ -462,6 +535,7 @@ fn compile_into(
     let mut compiler = Compiler::new(&resolved, definition, context);
     compiler.mode = mode;
     compiler.kept = kept;
+    compiler.framed = framed;
     compiler.issues.extend(run.undeclared());
     compiler.issues.extend(settings.issues);
     compiler.expressions = settings.expressions;
@@ -611,6 +685,10 @@ pub(super) struct Compiler<'d, 'c> {
     mode: Mode,
     /// The components of the current state a merge keeps.
     kept: &'d [Kept],
+    /// The stores and providers of the current state a merge keeps, which
+    /// the merged definition restates: their names were checked when they
+    /// were declared, and their owners are as stored.
+    framed: BTreeSet<String>,
 }
 
 impl<'d, 'c> Compiler<'d, 'c> {
@@ -648,6 +726,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             new_step_ids: Default::default(),
             mode: Mode::Compile,
             kept: &[],
+            framed: BTreeSet::new(),
         }
     }
 
@@ -872,6 +951,15 @@ impl<'d, 'c> Compiler<'d, 'c> {
             if let Err(error) = g::ComponentName::try_new(name.as_str()) {
                 self.issue(&location, format!("invalid component name: {error}"));
                 member.valid = false;
+            } else if let Some(message) = self.reserved_name(name) {
+                self.issue(&location, message);
+                member.valid = false;
+            }
+            if self.context.owner.is_some() && entry.isolation.is_some() {
+                self.issue(
+                    &location.key("isolation"),
+                    "a host's own component runs in the instance itself, never in an isolation group",
+                );
             }
             if let Some(first) = declared_in.insert(name, section) {
                 self.issue(
@@ -957,6 +1045,31 @@ impl<'d, 'c> Compiler<'d, 'c> {
                     extra.join(", ")
                 ),
             );
+        }
+    }
+
+    /// Why `name` cannot be declared here (4.7): an authored name that
+    /// begins with a host's reserved prefix, or a host's component whose
+    /// name does not begin with its own.
+    fn reserved_name(&self, name: &str) -> Option<String> {
+        match self.context.owner {
+            Some(owner) => (!name.starts_with(&host_prefix(owner))).then(|| {
+                format!(
+                    "a component of host `{owner}` is named with its prefix `{}`",
+                    host_prefix(owner)
+                )
+            }),
+            None => self
+                .context
+                .host_owners
+                .iter()
+                .find(|owner| name.starts_with(&host_prefix(owner)))
+                .map(|owner| {
+                    format!(
+                        "names beginning with `{}` are reserved for the components host `{owner}` adds; choose another name",
+                        host_prefix(owner)
+                    )
+                }),
         }
     }
 
@@ -1107,6 +1220,8 @@ impl<'d, 'c> Compiler<'d, 'c> {
 
     /// Matches entries to current components and assigns IDs (7.2).
     fn identify(&mut self, mut allocator: Option<&mut g::ComponentIds>) {
+        // An author's definition never matches a host's own component (4.7).
+        let host = self.context.owner.is_some();
         let current: Vec<&g::DesiredComponent> = self
             .context
             .current
@@ -1116,10 +1231,9 @@ impl<'d, 'c> Compiler<'d, 'c> {
                     .components
                     .iter()
                     .filter(|component| {
-                        current
-                            .configuration
-                            .origin(component.descriptor.id())
-                            .is_none()
+                        let id = component.descriptor.id();
+                        current.configuration.origin(id).is_none()
+                            && (host || current.configuration.owner(id).is_none())
                     })
                     .collect()
             })
@@ -1480,6 +1594,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 },
                 origin: None,
                 isolation: entry.isolation.clone(),
+                owner: self.context.owner.map(str::to_owned),
                 inputs: member.order.clone(),
             };
             if !record.is_empty() {

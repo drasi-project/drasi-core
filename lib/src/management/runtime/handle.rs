@@ -53,6 +53,7 @@ impl Management {
             instance_id: instance_id.clone(),
             providers: options.temporary.providers.clone(),
             parameters: options.parameters.clone(),
+            host_owners: options.host_owners.clone(),
         };
         let (status, status_rx) = watch::channel(ManagementStatus {
             revision: current.revision,
@@ -100,6 +101,7 @@ impl Management {
             applications: options.applications,
             isolation: options.isolation,
             isolated_applied: None,
+            host_owners: options.host_owners,
         };
         let weak_runtime = Arc::downgrade(&driver.runtime);
         let (commands, receive) = mpsc::channel(32);

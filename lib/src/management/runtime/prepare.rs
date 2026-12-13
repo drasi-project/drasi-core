@@ -80,6 +80,7 @@ impl Driver {
         let mut updated_helpers = BTreeSet::new();
         let mut directives = Vec::new();
         let mut compiled = false;
+        let mut owner = None;
         let (input, graph_topology, request_digest) = match operation {
             AuthoringOperation::Definitions(input) => {
                 let request_digest = digest(b"definitions\0", &input)?;
@@ -121,6 +122,7 @@ impl Driver {
                 }
                 let prepared = self.prepare_definition(&request, &mut ids, &control)?;
                 compiled = true;
+                owner = request.owner().map(str::to_owned);
                 directives = prepared.directives;
                 (
                     ConfigurationRequest {
@@ -400,6 +402,16 @@ impl Driver {
                 let mut desired = self.current.desired.clone();
                 edit(&mut desired)?;
                 desired.configuration.retain_known(&desired.topology);
+                // A host's own components follow the author's edit: an
+                // input from a component it removes is dropped (4.7).
+                if !crate::management::hosted::owned(&self.current.desired).is_empty() {
+                    let authored = crate::management::hosted::authored(&desired);
+                    desired = self.rehost(&self.current.desired, authored, &control, &mut ids)?;
+                    let recreated = self.host_recreations(&desired, &control);
+                    if !recreated.is_empty() {
+                        directives.push(ChangeDirective::Replace(recreated));
+                    }
+                }
                 let input = ConfigurationRequest {
                     desired: Some(desired),
                     additions: Vec::new(),
@@ -565,7 +577,14 @@ impl Driver {
             .cloned()
             .collect();
         let result = self
-            .commit_prepared(expected, request, desired, Some(creation), directives)
+            .commit_prepared(
+                expected,
+                request,
+                desired,
+                Some(creation),
+                directives,
+                owner,
+            )
             .await;
         if result.is_ok()
             || !self.confirmed.load(Ordering::Acquire)
@@ -636,7 +655,7 @@ impl Driver {
             return Err(crate::definition::DefinitionError { issues }.into());
         }
         // A partial edit is a merge of its entries (7.1).
-        self.compile_definition(&definition, desired, true, control, ids)
+        self.compile_definition(&definition, desired, true, control, ids, None)
     }
 
     pub(super) fn normalize_desired(&self, desired: DesiredInstance) -> Result<DesiredInstance> {

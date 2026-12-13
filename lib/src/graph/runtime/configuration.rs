@@ -243,10 +243,17 @@ impl Runtime {
             .descriptor()
             .implementation
             .clone();
+        let owner = self.configuration_owner()?;
+        let owner = owner
+            .get()
+            .ok_or_else(|| anyhow::anyhow!("configuration owner is unavailable"))?;
+        // A host's own component that reads it only loses that input (4.7).
+        let configuration = owner.configuration()?.desired.configuration;
         let dependents: BTreeSet<_> = selected
             .iter()
             .flat_map(|id| publication.desired.data_dependents(id))
             .filter(|id| !selected.contains(id))
+            .filter(|id| configuration.owner(id).is_none())
             .filter(|id| {
                 kind != "query"
                     || publication
@@ -271,10 +278,6 @@ impl Runtime {
             .resources;
         let infrastructure = self.infrastructure_resources(&publication, &BTreeSet::new())?;
         let log_key = self.component_log_key(&publication, &id)?;
-        let owner = self.configuration_owner()?;
-        let owner = owner
-            .get()
-            .ok_or_else(|| anyhow::anyhow!("configuration owner is unavailable"))?;
         let receipt = owner
             .accept_with(
                 expected,

@@ -103,6 +103,12 @@ impl Compiler<'_, '_> {
                 );
                 ok = false;
             }
+            if !self.framed.contains(provider.name) {
+                if let Some(message) = self.reserved_name(provider.name) {
+                    self.issue(&location, message);
+                    ok = false;
+                }
+            }
             if provider.name == MEMORY_STORE {
                 self.issue(
                     &location,
@@ -516,6 +522,11 @@ impl Compiler<'_, '_> {
             temporary: provider.temporary.filter(|temporary| *temporary),
             context: provider.context.cloned().unwrap_or_default(),
             config,
+            owner: self
+                .context
+                .owner
+                .filter(|_| !self.framed.contains(provider.name))
+                .map(str::to_owned),
         });
     }
 

@@ -8,6 +8,7 @@
 use super::*;
 use crate::definition::{CompileContext, DefinitionError, DefinitionIssue};
 use crate::management::apply::{self as requests, ApplyMode, DefinitionRequest};
+use crate::management::hosted;
 
 /// A definition request compiled against the current configuration.
 pub(super) struct Prepared {
@@ -30,25 +31,43 @@ impl Driver {
     ) -> Result<Prepared> {
         let current = &self.current.desired;
         let providers = &self.temporary.providers;
-        let proposed = match request {
+        let (proposed, mut directives) = match request {
             DefinitionRequest::Apply {
                 definition, mode, ..
-            } => self.compile_definition(
-                definition,
-                current,
-                *mode == ApplyMode::Merge,
-                control,
-                ids,
-            )?,
+            } => {
+                // The author's definition is compiled against the author's
+                // part of the configuration; the host's own components are
+                // laid over the result again (4.7).
+                let authored = hosted::authored(current);
+                let proposed = self.compile_definition(
+                    definition,
+                    &authored,
+                    *mode == ApplyMode::Merge,
+                    control,
+                    ids,
+                    None,
+                )?;
+                let directives = requests::directive_ids(request.directives(), &proposed)?;
+                (self.rehost(current, proposed, control, ids)?, directives)
+            }
             DefinitionRequest::Permanent { selection, .. } => {
                 let run = super::super::references::Run {
                     declarations: &current.parameters,
                     parameters: &self.parameters,
                 };
-                requests::make_permanent(current, &self.factories, providers, &run, selection)?
+                let proposed =
+                    requests::make_permanent(current, &self.factories, providers, &run, selection)?;
+                let directives = requests::directive_ids(request.directives(), &proposed)?;
+                (proposed, directives)
+            }
+            DefinitionRequest::Host(change) => {
+                (self.compile_host(change, control, ids)?, Vec::new())
             }
         };
-        let directives = requests::directive_ids(request.directives(), &proposed)?;
+        let recreated = self.host_recreations(&proposed, control);
+        if !recreated.is_empty() {
+            directives.push(ChangeDirective::Replace(recreated));
+        }
         let issues = self.refused_updates(&proposed, &directives, control);
         if !issues.is_empty() {
             return Err(DefinitionError { issues }.into());
@@ -60,7 +79,8 @@ impl Driver {
     }
 
     /// Compiles `definition` against `base`: as the whole graph, or merged
-    /// into it (7.8) and laid over it. Parameter values and application
+    /// into it (7.8) and laid over it; as the components of host `owner`
+    /// when one is given (4.7). Parameter values and application
     /// constructors count only for what the compiled definition declares: a
     /// constructor stays supplied after its component is removed.
     pub(super) fn compile_definition(
@@ -70,6 +90,7 @@ impl Driver {
         merge: bool,
         control: &GraphControl,
         ids: &mut ComponentIds,
+        owner: Option<&str>,
     ) -> Result<DesiredInstance> {
         let declared = |name: &String| {
             definition.parameters.contains_key(name) || merge && base.parameters.contains_key(name)
@@ -95,15 +116,20 @@ impl Driver {
             .area
             .as_ref()
             .map(|area| area.directory().to_path_buf());
+        let owners = hosted::reserved(&self.host_owners, &self.current.desired);
         let mut context = CompileContext::new(&self.factories, &self.instance_id)
             .with_provider_registry(&self.temporary.providers)
             .with_parameters(&parameters)
             .with_application_components(&applications)
             .with_current(base)
             .with_external_ids(control.allows_external_component_ids())
-            .with_isolation(self.isolation.is_some());
+            .with_isolation(self.isolation.is_some())
+            .with_host_owners(&owners);
         if let Some(directory) = &directory {
             context = context.with_temporary_directory(directory);
+        }
+        if let Some(owner) = owner {
+            context = context.with_owner(owner);
         }
         if merge {
             let compiled = crate::definition::compile_merge(definition, &context, ids)?;
@@ -203,20 +229,7 @@ impl Driver {
                     continue;
                 }
             }
-            let created = publication
-                .observed
-                .components
-                .get(id)
-                .is_some_and(|node| node.realization == RealizationState::Created);
-            if created
-                && !replace.contains(id)
-                && self
-                    .factories
-                    .get(&old.implementation)
-                    .is_some_and(|factory| factory.binds_inputs())
-                && update_planning::input_descriptions(&current.topology, id)
-                    != update_planning::input_descriptions(&proposed.topology, id)
-            {
+            if !replace.contains(id) && self.rebinds_inputs(&publication, proposed, id, old) {
                 issues.push(DefinitionIssue::new(
                     format!("{location}.inputs"),
                     format!(
@@ -226,6 +239,30 @@ impl Driver {
             }
         }
         issues
+    }
+
+    /// Whether the request to `proposed` changes the inputs of component
+    /// `id`, built from `specification`, while it is built and its factory
+    /// binds its own inputs, which needs it recreated (CW-94).
+    pub(super) fn rebinds_inputs(
+        &self,
+        publication: &crate::graph::GraphRegistrySnapshot,
+        proposed: &DesiredInstance,
+        id: &ComponentId,
+        specification: &crate::graph::ComponentSpecification,
+    ) -> bool {
+        let created = publication
+            .observed
+            .components
+            .get(id)
+            .is_some_and(|node| node.realization == RealizationState::Created);
+        created
+            && self
+                .factories
+                .get(&specification.implementation)
+                .is_some_and(|factory| factory.binds_inputs())
+            && update_planning::input_descriptions(&self.current.desired.topology, id)
+                != update_planning::input_descriptions(&proposed.topology, id)
     }
 
     /// The change `request` would make, computed as an accepted request's
@@ -268,6 +305,7 @@ impl Driver {
         )?;
         let mut change =
             change.unwrap_or_else(|| requests::empty_change(self.current.revision, &request_id));
+        change.owner = request.owner().map(str::to_owned);
         change.erased_unread = erased_unread(&change, &control.observed());
         Ok(change)
     }

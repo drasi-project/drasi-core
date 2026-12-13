@@ -30,12 +30,12 @@ pub(crate) use settings::{check_stored_settings, resolved_instance};
 #[cfg(test)]
 pub(crate) use compile::tests as fixtures;
 
-pub use compile::{compile, compile_with_ids, normalize, CompileContext};
+pub use compile::{compile, compile_with_ids, host_prefix, normalize, CompileContext};
 pub(crate) use compile::{compile_merge, BRIDGE_FIELD, BRIDGE_SOURCE, CONFIGURATION_RESOURCE};
 pub use drasi_contracts::definition::*;
 pub use error::{DefinitionError, DefinitionIssue};
-pub(crate) use export::frame;
 pub use export::{export, ExportOptions, ExportRefused};
+pub(crate) use export::{export_owned, frame};
 pub use load::GraphDefinitionExt;
 pub use registry::{ProviderDescriptor, ProviderRegistry};
 pub use schema::definition_schema;

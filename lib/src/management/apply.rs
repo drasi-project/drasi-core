@@ -79,6 +79,7 @@ pub(crate) fn empty_change(revision: u64, request_id: &str) -> ConfigurationChan
         revision,
         from_revision: revision,
         request_id: request_id.to_owned(),
+        owner: None,
         operations: Vec::new(),
         directives: Vec::new(),
         erased_unread: Vec::new(),
@@ -125,12 +126,24 @@ pub(crate) enum DefinitionRequest {
         selection: PermanentValues,
         directives: Vec<Directive>,
     },
+    /// A host's change of its own components (4.7).
+    Host(super::HostChange),
 }
 
 impl DefinitionRequest {
     pub(crate) fn directives(&self) -> &[Directive] {
         match self {
             Self::Apply { directives, .. } | Self::Permanent { directives, .. } => directives,
+            Self::Host(_) => &[],
+        }
+    }
+
+    /// The host whose own components the request changes; none for an
+    /// author's request.
+    pub(crate) fn owner(&self) -> Option<&str> {
+        match self {
+            Self::Host(change) => Some(&change.owner),
+            _ => None,
         }
     }
 }
@@ -178,7 +191,6 @@ fn declared<'d>(desired: &'d DesiredInstance, name: &str) -> Option<&'d Componen
 /// that nothing uses any more is dropped, as a whole compile would not make
 /// it.
 pub(crate) fn overlay(current: &DesiredInstance, compiled: DesiredInstance) -> DesiredInstance {
-    use super::ResourceOrigin as O;
     let mut desired = current.clone();
     let entries: BTreeSet<ComponentId> = compiled
         .topology
@@ -186,88 +198,7 @@ pub(crate) fn overlay(current: &DesiredInstance, compiled: DesiredInstance) -> D
         .iter()
         .map(|component| component.descriptor.id().clone())
         .collect();
-    let mut replaced = entries.clone();
-    replaced.extend(
-        current
-            .topology
-            .components
-            .iter()
-            .filter(|component| {
-                current
-                    .configuration
-                    .origin(component.descriptor.id())
-                    .is_some_and(|origin| entries.contains(&origin.component))
-            })
-            .map(|component| component.descriptor.id().clone()),
-    );
-    let stale: BTreeSet<ResourceId> = current
-        .configuration
-        .resource_origins
-        .iter()
-        .filter(|(_, origin)| match origin {
-            O::Slot { component, .. } => replaced.contains(component),
-            O::Pipe { edge, .. } => replaced.contains(&edge.to.component),
-            _ => false,
-        })
-        .map(|(resource, _)| resource.clone())
-        .collect();
-    let topology = &mut desired.topology;
-    topology
-        .components
-        .retain(|component| !replaced.contains(component.descriptor.id()));
-    for relationships in [&mut topology.relationships, &mut topology.boundary_relationships] {
-        relationships.retain(|edge| !replaced.contains(&edge.definition.to.component));
-    }
-    topology
-        .control_connections
-        .retain(|(_, consumer)| !replaced.contains(consumer));
-    topology
-        .subscriptions
-        .retain(|(_, consumer)| !replaced.contains(consumer));
-    topology
-        .recovery_requirements
-        .retain(|requirement| !replaced.contains(&requirement.consumer));
-    topology
-        .readiness_required
-        .retain(|id| !replaced.contains(id));
-    topology
-        .component_resources
-        .retain(|id, _| !replaced.contains(id));
-    topology
-        .component_plugins
-        .retain(|id, _| !replaced.contains(id));
-    topology
-        .resources
-        .retain(|resource| !stale.contains(&resource.id));
-    topology
-        .resource_configurations
-        .retain(|id, _| !stale.contains(id));
-    topology
-        .resource_dependencies
-        .retain(|id, _| !stale.contains(id));
-    let configuration = &mut desired.configuration;
-    configuration
-        .components
-        .retain(|id, _| !replaced.contains(id));
-    configuration
-        .resource_origins
-        .retain(|id, _| !stale.contains(id));
-    configuration.references.retain(|site| {
-        !site
-            .component
-            .as_ref()
-            .is_some_and(|component| replaced.contains(component))
-            && match &site.address {
-                super::ReferenceAddress::Connection { edge, .. } => {
-                    !replaced.contains(&edge.to.component)
-                }
-                super::ReferenceAddress::Resource { resource, .. } => !stale.contains(resource),
-                super::ReferenceAddress::Configuration { component, .. } => {
-                    !replaced.contains(component)
-                }
-                super::ReferenceAddress::Provider { .. } => false,
-            }
-    });
+    detach(&mut desired, &entries, false);
     let added = compiled.topology;
     let topology = &mut desired.topology;
     topology.components.extend(added.components);
@@ -311,6 +242,118 @@ pub(crate) fn overlay(current: &DesiredInstance, compiled: DesiredInstance) -> D
     desired.instance = compiled.instance;
     drop_unused(&mut desired);
     desired
+}
+
+/// `desired` without the components `removed`, what was generated for them,
+/// their connections and the resources generated for their slots and
+/// pipes; a generated resource that nothing uses any more goes with them.
+pub(crate) fn without(
+    desired: &DesiredInstance,
+    removed: &BTreeSet<ComponentId>,
+) -> DesiredInstance {
+    let mut desired = desired.clone();
+    detach(&mut desired, removed, true);
+    drop_unused(&mut desired);
+    desired
+}
+
+/// Takes `components` out of `desired`, with what was generated for them,
+/// their input connections and the resources generated for their slots and
+/// input pipes. For a component `removed` for good its output connections
+/// go too; otherwise it is about to be laid over again, and the reference
+/// sites of declared stores and providers go, because the compile it comes
+/// from records them again.
+fn detach(desired: &mut DesiredInstance, components: &BTreeSet<ComponentId>, removed: bool) {
+    use super::ResourceOrigin as O;
+    let mut replaced = components.clone();
+    replaced.extend(
+        desired
+            .topology
+            .components
+            .iter()
+            .filter(|component| {
+                desired
+                    .configuration
+                    .origin(component.descriptor.id())
+                    .is_some_and(|origin| components.contains(&origin.component))
+            })
+            .map(|component| component.descriptor.id().clone()),
+    );
+    let stale: BTreeSet<ResourceId> = desired
+        .configuration
+        .resource_origins
+        .iter()
+        .filter(|(_, origin)| match origin {
+            O::Slot { component, .. } => replaced.contains(component),
+            O::Pipe { edge, .. } => replaced.contains(&edge.to.component),
+            _ => false,
+        })
+        .map(|(resource, _)| resource.clone())
+        .collect();
+    let connected = |edge: &crate::graph::EdgeDefinition| {
+        replaced.contains(&edge.to.component) || removed && replaced.contains(&edge.from.component)
+    };
+    let topology = &mut desired.topology;
+    topology
+        .components
+        .retain(|component| !replaced.contains(component.descriptor.id()));
+    for relationships in [&mut topology.relationships, &mut topology.boundary_relationships] {
+        relationships.retain(|edge| !connected(&edge.definition));
+    }
+    let linked = |producer: &ComponentId, consumer: &ComponentId| {
+        replaced.contains(consumer) || removed && replaced.contains(producer)
+    };
+    topology
+        .control_connections
+        .retain(|(producer, consumer)| !linked(producer, consumer));
+    topology
+        .subscriptions
+        .retain(|(producer, consumer)| !linked(producer, consumer));
+    topology
+        .recovery_requirements
+        .retain(|requirement| !replaced.contains(&requirement.consumer));
+    topology
+        .readiness_required
+        .retain(|id| !replaced.contains(id));
+    topology
+        .component_resources
+        .retain(|id, _| !replaced.contains(id));
+    topology
+        .component_plugins
+        .retain(|id, _| !replaced.contains(id));
+    topology
+        .resources
+        .retain(|resource| !stale.contains(&resource.id));
+    topology
+        .resource_configurations
+        .retain(|id, _| !stale.contains(id));
+    topology
+        .resource_dependencies
+        .retain(|id, _| !stale.contains(id));
+    let configuration = &mut desired.configuration;
+    configuration
+        .components
+        .retain(|id, _| !replaced.contains(id));
+    for record in configuration.components.values_mut() {
+        record.inputs.retain(|edge| !connected(edge));
+    }
+    configuration
+        .resource_origins
+        .retain(|id, _| !stale.contains(id));
+    configuration.references.retain(|site| {
+        !site
+            .component
+            .as_ref()
+            .is_some_and(|component| replaced.contains(component))
+            && match &site.address {
+                super::ReferenceAddress::Connection { edge, .. } => !connected(edge),
+                super::ReferenceAddress::Resource { resource, .. } => !stale.contains(resource),
+                super::ReferenceAddress::Configuration { component, .. } => {
+                    !replaced.contains(component)
+                }
+                super::ReferenceAddress::Provider { .. } => removed,
+            }
+    });
 }
 
 /// Drops each generated resource nothing in `desired` uses: an entry for a
@@ -949,6 +992,42 @@ impl crate::DrasiLib {
         let receipt = self
             .management()?
             .apply_definition(request, options.expected_revision, options.request_id)
+            .await
+            .map_err(request_error)?;
+        Ok(ApplyOutcome::new(receipt))
+    }
+
+    /// Applies a host's change of its own components (4.7): the components
+    /// `change.put` adds or replaces as a whole and `change.remove` removes,
+    /// each named with the owner's prefix. It is one configuration change
+    /// like an apply, merged into the current configuration (7.8), recorded
+    /// with the owner, journaled and published. The author's definition
+    /// never names these components, and an export leaves them out. Until
+    /// inputs can be rebound in place (CW-94), a change of the inputs of a
+    /// built component whose factory binds its own inputs recreates it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::DrasiError::InvalidConfig`] carrying the
+    /// [`DefinitionError`] when the owner is not declared
+    /// ([`crate::DrasiLibBuilder::with_host_owner`]), a removed name is not
+    /// one of the owner's components or is still read, a name does not
+    /// begin with the owner's prefix or belongs to another, an entry gives
+    /// `isolation`, or an entry does not compile; and as for
+    /// [`apply_definition`](Self::apply_definition) otherwise.
+    pub async fn apply_host_change(
+        &self,
+        change: super::HostChange,
+        request_id: Option<String>,
+        expected_revision: Option<u64>,
+    ) -> crate::Result<ApplyOutcome> {
+        let receipt = self
+            .management()?
+            .apply_definition(
+                DefinitionRequest::Host(change),
+                expected_revision,
+                request_id,
+            )
             .await
             .map_err(request_error)?;
         Ok(ApplyOutcome::new(receipt))

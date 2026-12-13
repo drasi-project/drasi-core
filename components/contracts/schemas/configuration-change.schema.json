@@ -496,6 +496,13 @@
               },
               "then": true
             },
+            "owner": {
+              "description": "The host that added it, for a host-owned component (4.7); none for a\ncomponent of the author's configuration.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "plugin": {
               "description": "The plugin that provides the factory, when its identity names one.",
               "else": {
@@ -1753,6 +1760,13 @@
         "name": {
           "description": "Its name, its identity within its section.",
           "type": "string"
+        },
+        "owner": {
+          "description": "The host that declared it, for a host-owned store or provider (4.7);\nnone for one of the author's configuration.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "section": {
           "allOf": [
@@ -3364,6 +3378,13 @@
         "$ref": "#/definitions/ConfigurationOperation"
       },
       "type": "array"
+    },
+    "owner": {
+      "description": "The host that made the change to its own components (4.7); none for\na change of the author's configuration.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "requestId": {
       "description": "The request's idempotency ID.",

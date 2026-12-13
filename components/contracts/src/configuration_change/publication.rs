@@ -275,6 +275,9 @@ impl Publication<'_> {
         properties.insert("revision".into(), change.revision.into());
         properties.insert("fromRevision".into(), change.from_revision.into());
         properties.insert("requestId".into(), change.request_id.clone().into());
+        if let Some(owner) = &change.owner {
+            properties.insert("owner".into(), owner.clone().into());
+        }
         properties.insert(
             "directives".into(),
             serde_json::to_value(&change.directives)?,

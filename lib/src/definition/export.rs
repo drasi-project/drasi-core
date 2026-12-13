@@ -81,7 +81,7 @@ pub fn export(
     context: &CompileContext<'_>,
     options: ExportOptions,
 ) -> Result<GraphDefinition, ExportRefused> {
-    let mut exporter = Exporter::new(desired, context, options);
+    let mut exporter = Exporter::new(desired, context, options, None);
     exporter.refusals();
     let definition = exporter.definition();
     if exporter.items.is_empty() {
@@ -93,13 +93,49 @@ pub fn export(
     }
 }
 
+/// The components host `owner` added (4.7), as entries of a definition
+/// with their `id`s, in the sections that declare them. They are not part
+/// of the author's definition, which [`export`](fn@export) writes; a host's
+/// change compiles them again when the author's change removes what they
+/// read.
+pub(crate) fn export_owned(
+    desired: &DesiredInstance,
+    context: &CompileContext<'_>,
+    owner: &str,
+) -> GraphDefinition {
+    let mut exporter = Exporter::new(desired, context, ExportOptions { exact: true }, Some(owner));
+    let mut definition = GraphDefinition::new();
+    for provider in &desired.providers {
+        if provider.owner.as_deref() == Some(owner) {
+            exporter.provider(provider, &mut definition);
+        }
+    }
+    let components: Vec<_> = exporter.components.values().copied().collect();
+    for component in components {
+        if let Some(entry) = exporter.component(component) {
+            definition
+                .section_mut(RoleSection::of(component.role))
+                .insert(component.name.to_string(), entry);
+        }
+    }
+    definition
+}
+
 struct Exporter<'a> {
     desired: &'a DesiredInstance,
     context: &'a CompileContext<'a>,
     options: ExportOptions,
     items: Vec<String>,
-    /// Every component a definition declares, by ID: not generated.
+    /// Every component the export writes, by ID: not generated, and of the
+    /// author's configuration, or of the one host it exports for (4.7).
     components: BTreeMap<&'a g::ComponentId, &'a g::DesiredComponent>,
+    /// Every component a definition or a host declares, by ID: what an
+    /// exported entry can name.
+    declared: BTreeMap<&'a g::ComponentId, &'a g::DesiredComponent>,
+    /// Whether a secret reference always names its store: a host's entries
+    /// are compiled again beside the author's stores, whose number may
+    /// change (4.7).
+    qualified: bool,
     /// The name of every component, generated ones included.
     names: BTreeMap<&'a g::ComponentId, &'a str>,
     /// The declared secret stores, by resource.
@@ -113,7 +149,7 @@ struct Exporter<'a> {
 /// `defaults` and declared stores, secret stores and identity providers, in
 /// normal form. They are always written as authored, so this never refuses.
 pub(crate) fn frame(desired: &DesiredInstance, context: &CompileContext<'_>) -> GraphDefinition {
-    let mut exporter = Exporter::new(desired, context, ExportOptions { exact: false });
+    let mut exporter = Exporter::new(desired, context, ExportOptions { exact: false }, None);
     let mut definition = GraphDefinition::new();
     definition.parameters = desired.parameters.clone();
     definition.instance = exporter.instance();
@@ -137,6 +173,7 @@ impl<'a> Exporter<'a> {
         desired: &'a DesiredInstance,
         context: &'a CompileContext<'a>,
         options: ExportOptions,
+        owner: Option<&str>,
     ) -> Self {
         let topology = &desired.topology;
         let names = topology
@@ -144,7 +181,7 @@ impl<'a> Exporter<'a> {
             .iter()
             .map(|component| (component.descriptor.id(), component.name.as_str()))
             .collect();
-        let components = topology
+        let declared: BTreeMap<_, _> = topology
             .components
             .iter()
             .filter(|component| {
@@ -155,6 +192,13 @@ impl<'a> Exporter<'a> {
             })
             .map(|component| (component.descriptor.id(), component))
             .collect();
+        let components = declared
+            .iter()
+            .filter(|(id, _)| desired.configuration.owner(id) == owner)
+            .map(|(id, component)| (*id, *component))
+            .collect();
+        // The author's export counts and names only the author's secret
+        // stores; a host's export names every store it may read (4.7).
         let secret_stores = desired
             .configuration
             .resource_origins
@@ -163,7 +207,14 @@ impl<'a> Exporter<'a> {
                 ResourceOrigin::Provider {
                     section: ProviderSection::SecretStores,
                     name,
-                } => Some((resource, name.as_str())),
+                } if owner.is_some()
+                    || desired
+                        .providers
+                        .iter()
+                        .all(|provider| provider.name != *name || provider.owner.is_none()) =>
+                {
+                    Some((resource, name.as_str()))
+                }
                 _ => None,
             })
             .collect();
@@ -173,6 +224,8 @@ impl<'a> Exporter<'a> {
             options,
             items: Vec::new(),
             components,
+            declared,
+            qualified: owner.is_some(),
             names,
             secret_stores,
             bridged: bridged(desired),
@@ -286,7 +339,11 @@ impl<'a> Exporter<'a> {
         definition.instance = self.instance();
         definition.defaults = desired.defaults.clone();
         definition.isolation = desired.isolation.clone();
-        for provider in &desired.providers {
+        for provider in desired
+            .providers
+            .iter()
+            .filter(|provider| provider.owner.is_none())
+        {
             self.provider(provider, &mut definition);
         }
         let components: Vec<_> = self.components.values().copied().collect();
@@ -621,7 +678,7 @@ impl<'a> Exporter<'a> {
                 .bridged
                 .get(&edge.from.component)
                 .map_or(&edge.from.component, |endpoint| &endpoint.component);
-            let Some(producer) = self.components.get(from).copied() else {
+            let Some(producer) = self.declared.get(from).copied() else {
                 // A generated component's connection is generated with it.
                 continue;
             };
@@ -656,7 +713,7 @@ impl<'a> Exporter<'a> {
                 .get(&edge.from.component)
                 .copied()
                 .unwrap_or(&edge.from);
-            let Some(producer) = self.components.get(&source.component).copied() else {
+            let Some(producer) = self.declared.get(&source.component).copied() else {
                 continue;
             };
             let from = producer.name.to_string();
@@ -702,7 +759,7 @@ impl<'a> Exporter<'a> {
                 policy: self.policy(relationship, producer),
             };
             inputs.push(input_entry(settings, |name| {
-                self.components
+                self.declared
                     .values()
                     .any(|component| component.name.as_str() == name)
             }));
@@ -1235,7 +1292,7 @@ impl<'a> Exporter<'a> {
     /// The name of the component `id` names, or of the producer port whose
     /// records carry `namespace`.
     fn name_of(&self, id: &str) -> Option<String> {
-        self.components
+        self.declared
             .iter()
             .find(|(component, _)| component.as_str() == id)
             .map(|(_, component)| component.name.to_string())
@@ -1245,7 +1302,7 @@ impl<'a> Exporter<'a> {
         if let Some(name) = self.name_of(namespace) {
             return Some(name);
         }
-        for component in self.components.values() {
+        for component in self.declared.values() {
             let primary = self.primary(component, g::PortDirection::Output);
             for port in component.descriptor.ports() {
                 if port.direction() != g::PortDirection::Output || !port.kind().is_data() {
@@ -1282,7 +1339,7 @@ impl<'a> Exporter<'a> {
             word,
             store,
             name,
-            self.secret_stores.len() == 1,
+            self.secret_stores.len() == 1 && !self.qualified,
         ))
     }
 }

@@ -814,3 +814,39 @@ async fn journals_on_a_declared_store_are_kept_in_its_resource() -> Result<()> {
     resolver.validate_transition(&empty, &desired)?;
     Ok(())
 }
+
+/// The allow-list of a reaction's current-output readers holds no state, so
+/// a change of what it allows, as when the reaction's inputs change,
+/// recreates it; an entry that holds state is refused.
+#[test]
+fn a_changed_output_reader_allow_list_is_recreated() -> Result<()> {
+    let resolver = host_resources()?;
+    let readers = declaration("readers", ResourceRole::OutputCatalogue)?;
+    let mut desired = drasi_lib::management::DesiredInstance::default().topology;
+    desired.resources.push(readers.clone());
+    desired.resource_configurations.insert(
+        readers.id.clone(),
+        ResourceEntry::OutputSnapshots(drasi_contracts::resources::OutputSnapshots {
+            outputs: Vec::new(),
+            timeout_ms: 1000,
+            max_readers: 1,
+        }),
+    );
+    let plan = resolver.plan_update(&readers.id, &desired, &desired)?;
+    assert_eq!(plan.mode, ComponentUpdateMode::Recreate);
+    assert_eq!(plan.data, ComponentUpdateData::Preserve);
+
+    let store = declaration("main", ResourceRole::IndexBackend)?;
+    desired.resources.push(store.clone());
+    desired.resource_configurations.insert(
+        store.id.clone(),
+        ResourceEntry::Indexes {
+            provider: ProviderReference::Instance("main".into()),
+            implementation: None,
+            configuration_version: None,
+            temporary: false,
+        },
+    );
+    assert!(resolver.plan_update(&store.id, &desired, &desired).is_err());
+    Ok(())
+}

@@ -25,6 +25,7 @@ mod update_planning;
 mod definitions;
 mod driver;
 mod handle;
+mod hosted;
 mod isolated;
 
 use definitions::*;
@@ -155,6 +156,8 @@ pub(crate) struct DefinitionContext {
     pub(crate) instance_id: String,
     pub(crate) providers: crate::definition::ProviderRegistry,
     pub(crate) parameters: BTreeMap<String, serde_json::Value>,
+    /// The hosts the builder declared that add components of their own.
+    pub(crate) host_owners: BTreeSet<String>,
 }
 
 struct ManagementTask {

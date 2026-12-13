@@ -18,7 +18,7 @@
 //! ([`crate::DrasiLibBuilder::with_configuration_store`]); plugin loading
 //! stays outside DrasiLib.
 
-mod apply;
+pub(crate) mod apply;
 pub(crate) use apply::DefinitionRequest;
 pub use apply::{ApplyMode, ApplyOptions, ApplyOutcome, PermanentValues};
 mod store;
@@ -38,6 +38,8 @@ pub use change_source::{
 #[cfg(feature = "test-support")]
 pub mod intents;
 pub use change::{apply_change, configuration_records, diff, diff_in_run};
+pub(crate) mod hosted;
+pub use hosted::HostChange;
 pub mod journal;
 pub use journal::{configuration_change, StoredConfiguration};
 pub(crate) mod memory;
@@ -185,6 +187,11 @@ pub struct DesiredProvider {
     /// The provider's settings as written; references stay unresolved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config: Option<BTreeMap<Arc<str>, ConfigurationValue>>,
+    /// The host that declared it, for a host-owned store or provider (4.7):
+    /// a stored fact, never authored. None for one of the author's
+    /// configuration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
 }
 
 impl<'de> Deserialize<'de> for DesiredInstance {
@@ -528,6 +535,8 @@ pub(crate) struct ManagementOptions {
     pub(crate) application_stores: runtime::ApplicationStores,
     /// The host that runs the child instances of isolation groups (4.6).
     pub(crate) isolation: Option<Arc<dyn isolation::IsolationHost>>,
+    /// The hosts that add components of their own (4.7).
+    pub(crate) host_owners: BTreeSet<String>,
 }
 
 impl Default for ManagementOptions {
@@ -547,6 +556,7 @@ impl Default for ManagementOptions {
             applications: Default::default(),
             application_stores: Default::default(),
             isolation: None,
+            host_owners: BTreeSet::new(),
         }
     }
 }
@@ -604,7 +614,9 @@ impl crate::DrasiLib {
     /// state, checkpoints, progress, read positions and recovery metadata,
     /// and the external state its plugin owns.
     ///
-    /// Components that other components depend on are rejected. Retries with the
+    /// Components that other components depend on are rejected, except a
+    /// host's own component (4.7): it loses that input in the same change,
+    /// and is recreated when it is built and binds its own inputs. Retries with the
     /// same [`ComponentRemoval::request_id`] are safe after success or failure.
     ///
     /// # Errors
@@ -719,6 +731,11 @@ impl crate::DrasiLib {
     }
 
     /// Replaces the whole desired configuration with `desired`.
+    ///
+    /// `desired` is the whole state, host-owned components, stores and
+    /// providers (4.7) included: those it holds are stored with their owners
+    /// as given, and those it lacks are removed. The author's and the hosts'
+    /// rules apply only to definitions and host changes.
     ///
     /// The configuration is stored before anything is constructed. The
     /// receipt means accepted, not ready: call
@@ -856,7 +873,8 @@ impl crate::DrasiLib {
             .collect();
         let compile = crate::definition::CompileContext::new(&factories, &context.instance_id)
             .with_provider_registry(&context.providers)
-            .with_parameters(&parameters);
+            .with_parameters(&parameters)
+            .with_host_owners(&context.host_owners);
         crate::definition::normalize(&definition, &compile).map_err(|error| {
             crate::DrasiError::invalid_config(format!("invalid graph definition: {error}"))
                 .with_cause(error)
@@ -1056,7 +1074,9 @@ impl crate::DrasiLib {
     /// configuration.
     ///
     /// Like [`apply_desired_state`](Self::apply_desired_state), the receipt
-    /// means accepted, not ready.
+    /// means accepted, not ready, and the snapshot is the whole state: the
+    /// host-owned components, stores and providers it holds (4.7) are
+    /// restored with it, and those it lacks are removed.
     ///
     /// # Errors
     ///
@@ -1231,6 +1251,7 @@ mod tests {
                 temporary: None,
                 context: BTreeMap::from([("tenant".into(), "shop".into())]),
                 config: Some(BTreeMap::new()),
+                owner: None,
             },
             DesiredProvider {
                 name: "main".into(),
@@ -1240,6 +1261,7 @@ mod tests {
                 description: Some("Durable indexes.".into()),
                 temporary: Some(false),
                 context: BTreeMap::new(),
+                owner: None,
                 config: Some(BTreeMap::from([(
                     Arc::from("path"),
                     ConfigurationValue::Reference {

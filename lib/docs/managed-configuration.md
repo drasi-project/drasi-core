@@ -151,6 +151,36 @@ externally provisioned encryption key, and optionally applies a JSON desired
 definition. It demonstrates the real APIs without requiring a Server or another
 public wrapper class.
 
+### Host-owned components
+
+A host may add components, stores and providers of its own for a feature it
+provides (specification 4.7); Drasi Server's live views are one SSE reaction
+per instance, whose token comes from a secret store of the Server's own. The
+program declares the host with `DrasiLibBuilder::with_host_owner("drasi-server")`,
+and the host changes its parts with `DrasiLib::apply_host_change(HostChange {
+owner, put, remove }, request_id, expected_revision)`: `put` is a definition
+holding only components and stores, secret stores and identity providers,
+each named with the owner's prefix (`drasi-server.`) and merged in as a whole;
+`remove` names the owner's components, stores or providers. A refusal is
+located under `put`. It is one configuration change, journaled with
+`ConfigurationChange::owner` and published like any other; each part is
+stored with its owner (`ComponentRecord::owner`, `DesiredProvider::owner`),
+which the configuration-changes source publishes. Host components run in the
+instance itself; reading an isolated component goes through a generated
+bridge. Until inputs can be rebound in place (CW-94), a change of the inputs
+of a built component whose factory binds its own inputs recreates it.
+
+The author's definition never holds them: an export leaves them out, a name
+that begins with a declared host's prefix is refused, a definition that names
+one as an input or a store names an unknown one, and the host's secret stores
+do not count for an unqualified `${secret:NAME}`. Applying, merging or
+previewing the author's definition, or `remove_component`, never adds or
+removes one; when the author's change removes a component a host component
+reads (a rename without `id` is a removal), the same change drops that input,
+and a rename with `id` keeps it under the new name. Instance-wide settings
+such as `defaults` apply to them too. `apply_desired_state` and snapshot
+restore take the whole state, host parts included.
+
 ### QoS resource entries
 
 Managed definitions can use `DesiredPipe::Qos` and a graph-owned `qos` resource

@@ -89,6 +89,7 @@ pub fn configuration_change(
         revision,
         from_revision: current.revision,
         request_id: request_id.to_owned(),
+        owner: None,
         operations,
         directives,
         erased_unread: Vec::new(),

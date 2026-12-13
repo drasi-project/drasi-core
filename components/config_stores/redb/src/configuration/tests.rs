@@ -55,6 +55,7 @@ fn component_definition(id: ComponentId) -> Result<DesiredInstance> {
         version: None,
         description: None,
         temporary: Some(true),
+        owner: None,
         context: BTreeMap::new(),
         config: Some(BTreeMap::from([(
             "path".into(),

@@ -50,6 +50,7 @@ fn component(name: &str, auto_start: bool) -> ChangeRecord {
         },
         origin: None,
         isolation: None,
+        owner: None,
         input_order: Vec::new(),
         references: Vec::new(),
     })
@@ -78,6 +79,7 @@ fn example() -> ConfigurationChange {
         revision: 4,
         from_revision: 3,
         request_id: "request-1".into(),
+        owner: None,
         operations: vec![
             ConfigurationOperation::Updated {
                 before: ChangeRecord::Graph(GraphRecord {
@@ -493,6 +495,36 @@ fn a_change_is_published_as_one_change_set_of_its_records() {
     let flow: serde_json::Map<_, _> = (&flow).into();
     assert_eq!(flow["outputPort"], json!("out"));
     assert_eq!(flow["pipe"], json!({"Bounded": {"capacity": 64}}));
+}
+
+/// A host's change of its own components (4.7) is published with its
+/// owner, on the change and on each of its components.
+#[test]
+fn a_hosts_change_is_published_with_its_owner() {
+    let source = id("00000000-0000-4000-8000-0000000000ff");
+    let publication = publication::Publication {
+        instance_id: "instance-a",
+        graph_id: "instance",
+        source: &source,
+    };
+    let stream = crate::StreamId::try_new("changes/out").unwrap();
+    let mut view = component("drasi-server.view", true);
+    if let ChangeRecord::Component(record) = &mut view {
+        record.owner = Some("drasi-server".into());
+    }
+    let change = ConfigurationChange {
+        owner: Some("drasi-server".into()),
+        operations: vec![ConfigurationOperation::Added { record: view }],
+        directives: Vec::new(),
+        ..example()
+    };
+    let changes = change.to_change_set(&publication, &stream).unwrap();
+    let change_node = properties(&published(&changes.operations()[0]).1);
+    assert_eq!(change_node["owner"], json!("drasi-server"));
+    let component = properties(&published(&changes.operations()[1]).1);
+    assert_eq!(component["owner"], json!("drasi-server"));
+    let authored = example().to_change_set(&publication, &stream).unwrap();
+    assert!(!properties(&published(&authored.operations()[0]).1).contains_key("owner"));
 }
 
 /// The node of a component holds its whole record: the record read back

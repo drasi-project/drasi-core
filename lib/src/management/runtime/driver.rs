@@ -47,6 +47,9 @@ pub(super) struct Driver {
     pub(super) isolation: Option<Arc<dyn crate::management::isolation::IsolationHost>>,
     /// The configuration the isolation groups last applied, in this run.
     pub(super) isolated_applied: Option<DesiredInstance>,
+    /// The hosts the builder declared that add components of their own
+    /// (4.7).
+    pub(super) host_owners: BTreeSet<String>,
 }
 
 pub(super) struct PendingRealization {
@@ -220,6 +223,7 @@ impl Driver {
         desired: DesiredInstance,
         creation: Option<AcceptedComponentCreation>,
         directives: Vec<ChangeDirective>,
+        owner: Option<String>,
     ) -> Result<AcceptanceReceipt> {
         anyhow::ensure!(
             !request.is_empty() && request.len() <= 1024,
@@ -300,7 +304,8 @@ impl Driver {
                     &request,
                     &updates,
                     directives,
-                )?;
+                )?
+                .map(|change| ConfigurationChange { owner, ..change });
                 (updates, change)
             }
         };
@@ -844,6 +849,7 @@ impl Driver {
             resolution.desired,
             None,
             Vec::new(),
+            None,
         )
         .await
         .map_err(refused)?;
@@ -897,6 +903,7 @@ impl Driver {
                         normalized.clone(),
                         None,
                         Vec::new(),
+                        None,
                     )
                     .await
                 {
@@ -1042,6 +1049,7 @@ impl Driver {
                                         desired,
                                         None,
                                         Vec::new(),
+                                        None,
                                     )
                                     .await
                                 }

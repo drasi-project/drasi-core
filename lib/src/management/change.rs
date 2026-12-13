@@ -303,6 +303,7 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
             version: provider.version.clone(),
             description: provider.description.clone(),
             temporary: provider.temporary,
+            owner: provider.owner.clone(),
             context: provider.context.clone(),
             config: provider.config.as_ref().map(|config| {
                 config
@@ -362,6 +363,7 @@ fn records(desired: &DesiredInstance) -> anyhow::Result<BTreeMap<RecordKey, Chan
             field: origin.field.clone(),
         });
         record.isolation = facts.isolation.clone();
+        record.owner = facts.owner.clone();
         record.input_order = facts.inputs.iter().map(connection_key).collect();
     }
 
@@ -532,6 +534,7 @@ fn component_record(component: &DesiredComponent) -> anyhow::Result<change::Comp
         bindings: change::ComponentBindings::default(),
         origin: None,
         isolation: None,
+        owner: None,
         input_order: Vec::new(),
         references: Vec::new(),
     };
@@ -664,6 +667,7 @@ fn compose(
                         version: declaration.version,
                         description: declaration.description,
                         temporary: declaration.temporary,
+                        owner: declaration.owner,
                         context: declaration.context,
                         config: declaration.config.map(|config| {
                             config
@@ -800,6 +804,7 @@ fn compose_component(
             field: origin.field,
         }),
         isolation: record.isolation,
+        owner: record.owner,
         inputs: record.input_order.iter().map(edge).collect(),
     };
     if !facts.is_empty() {

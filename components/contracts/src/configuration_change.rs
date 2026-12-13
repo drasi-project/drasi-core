@@ -56,6 +56,10 @@ pub struct ConfigurationChange {
     pub from_revision: u64,
     /// The request's idempotency ID.
     pub request_id: String,
+    /// The host that made the change to its own components (4.7); none for
+    /// a change of the author's configuration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
     /// The operations, in the order of their keys ([`RecordKey`]).
     pub operations: Vec<ConfigurationOperation>,
     /// The request's one-time directives, naming components and stores by
@@ -386,6 +390,10 @@ pub struct ComponentRecord {
     /// instance itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isolation: Option<String>,
+    /// The host that added it, for a host-owned component (4.7); none for a
+    /// component of the author's configuration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
     /// Its input connections in the order its `inputs` are written, when
     /// nothing else keeps that order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -654,6 +662,10 @@ pub struct ProviderDeclaration {
     /// Its settings as written; references stay unresolved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config: Option<BTreeMap<String, ConfigurationValue>>,
+    /// The host that declared it, for a host-owned store or provider (4.7);
+    /// none for one of the author's configuration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
 }
 
 /// A one-time instruction an apply request carries, naming components by

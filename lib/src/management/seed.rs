@@ -53,6 +53,8 @@ pub(crate) struct Seed<'a> {
     pub(crate) allow_external_ids: bool,
     /// Whether the host runs isolated components in child instances.
     pub(crate) isolation: bool,
+    /// The hosts that add components of their own (4.7).
+    pub(crate) host_owners: &'a BTreeSet<String>,
 }
 
 /// An opened configuration session and what it holds.
@@ -96,7 +98,8 @@ async fn seeded(
                     .with_provider_registry(seed.providers)
                     .with_parameters(seed.parameters)
                     .with_application_components(seed.applications)
-                    .with_isolation(seed.isolation);
+                    .with_isolation(seed.isolation)
+                    .with_host_owners(seed.host_owners);
                 if let Some(directory) = seed.temporary_directory {
                     context = context.with_temporary_directory(directory);
                 }
