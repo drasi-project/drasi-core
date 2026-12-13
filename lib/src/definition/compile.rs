@@ -1637,6 +1637,17 @@ impl<'d, 'c> Compiler<'d, 'c> {
             }
         }
         self.relative_sites();
+        // A provider is built from its resolved settings, so each resource
+        // they read from is built before it (5.3).
+        for (id, entry) in &self.entries {
+            let reads = crate::management::provider_dependencies(entry);
+            if !reads.is_empty() {
+                self.dependencies
+                    .entry(id.clone())
+                    .or_default()
+                    .extend(reads);
+            }
+        }
         let mut topology = DesiredInstance::default().topology;
         topology.graph_id = self.context.graph_id.to_owned();
         if let Some(current) = self.context.current {

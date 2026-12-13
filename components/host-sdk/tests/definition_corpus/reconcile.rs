@@ -35,7 +35,7 @@ const SHARDS: usize = 30;
 
 /// Documents that take a shard's whole time budget on their own; each runs
 /// in its own test, outside the numbered shards.
-const ALONE: &[&str] = &["drasi-server/examples/gpu-cluster-lab/embedded.yaml"];
+const ALONE: &[&str] = &["drasi-core/examples/lib/gpu-cluster-lab/embedded.yaml"];
 
 /// Documents whose transitions need an external database.
 const NEEDS_ITS_DATABASE: &[&str] = &[

@@ -197,9 +197,11 @@ impl ConfigurationSession for FaultSession {
 /// An instance of the seed on the redb store in `directory`.
 async fn open(directory: &std::path::Path, crash: Option<Crash>) -> Result<DrasiLib> {
     let host = host();
-    let resources =
-        HostManagementResources::new(&host.plugins, crate::stand_ins::middleware_registry())?
-            .with_storage_root(directory.join("storage"));
+    let resources = HostManagementResources::new(
+        &host.plugins,
+        drasi_continuous_query::default_middleware_registry(),
+    )?
+    .with_storage_root(directory.join("storage"));
     let store = Arc::new(RedbConfigurationStore::new(
         directory.join("configuration.redb"),
         KEY,
@@ -397,9 +399,11 @@ reactions:
     let directory = crate::host::temporary_directory();
     let yaml = DURABLE;
     let host = host();
-    let resources =
-        HostManagementResources::new(&host.plugins, crate::stand_ins::middleware_registry())?
-            .with_storage_root(directory.path().join("storage"));
+    let resources = HostManagementResources::new(
+        &host.plugins,
+        drasi_continuous_query::default_middleware_registry(),
+    )?
+    .with_storage_root(directory.path().join("storage"));
     let recording = record("retire");
     let core = DrasiLib::builder()
         .with_component_factories(host.factories.clone())
@@ -465,8 +469,10 @@ reactions:
 #[tokio::test]
 async fn replace_of_a_reaction_that_binds_its_inputs() -> Result<()> {
     let host = host();
-    let resources =
-        HostManagementResources::new(&host.plugins, crate::stand_ins::middleware_registry())?;
+    let resources = HostManagementResources::new(
+        &host.plugins,
+        drasi_continuous_query::default_middleware_registry(),
+    )?;
     let recording = record("crash");
     let core = DrasiLib::builder()
         .with_component_factories(host.factories.clone())

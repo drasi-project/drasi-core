@@ -1,0 +1,272 @@
+#!/bin/sh
+set -eu
+# Two optional settings let another version of this lab run the same commands
+# and checks (the Drasi Server one does, from its own repository):
+#   GPU_LAB_PROJECT_SUFFIX   is appended to the Compose project name, so the
+#                            two versions never share containers, images or volumes;
+#   GPU_LAB_COMPOSE_OVERLAY  names one more Compose file, applied after
+#                            compose.yaml in every Compose invocation. A relative
+#                            path is taken from the caller's directory.
+suffix="${GPU_LAB_PROJECT_SUFFIX:-}"
+case "$suffix" in *[!a-z0-9_-]*)
+    printf '%s\n' 'GPU_LAB_PROJECT_SUFFIX may hold only lower-case letters, digits, "-" and "_".' >&2; exit 2;;
+esac
+overlay="${GPU_LAB_COMPOSE_OVERLAY:-}"
+case "$overlay" in ''|/*) ;; *) overlay="$(pwd)/$overlay";; esac
+if [ -n "$overlay" ]; then
+    if [ ! -f "$overlay" ]; then
+        printf 'GPU_LAB_COMPOSE_OVERLAY is not a file: %s\n' "$overlay" >&2
+        exit 2
+    fi
+    # The check scripts read the same setting.
+    export GPU_LAB_COMPOSE_OVERLAY="$overlay"
+fi
+cd "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+lab="$(CDPATH= cd -- .. && pwd)"
+# The project is named after the lab directory's absolute path, not embedded/:
+# each checkout path has its own Compose project, images and volumes.
+project="gpu-cluster-lab-$(printf '%s' "$lab" | cksum | cut -d ' ' -f 1)$suffix"
+compose() {
+    if [ -n "$overlay" ]; then set -- -f "$overlay" "$@"; fi
+    docker compose --project-name "$project" --env-file .env -f compose.yaml "$@"
+}
+configure() {
+    if [ ! -f .env ]; then
+        umask 077
+        docker run --rm alpine:3.21 sh -eu -c '
+            for name in OWNER_PASSWORD CONFIG_PASSWORD PLAN_PASSWORD REPLICATION_PASSWORD INTERNAL_TOKEN RESET_PASSWORD; do
+                printf "%s=" "$name"; od -An -N32 -tx1 /dev/urandom | tr -d " \n"; printf "\n"
+            done
+            printf "DEMO_PORT=5400\n"
+        ' > .env.new
+        test "$(wc -l < .env.new | tr -d ' ')" = 7
+        mv .env.new .env
+    fi
+    if ! grep -q '^RESET_PASSWORD=' .env; then
+        docker run --rm alpine:3.21 sh -eu -c \
+            'printf "RESET_PASSWORD="; od -An -N32 -tx1 /dev/urandom | tr -d " \n"; printf "\n"' >> .env
+    fi
+}
+runtime_source() {
+    python3 ops/export-runtime.py
+}
+npm_cache() {
+    mkdir -p .build/npm-cache
+    if command -v node >/dev/null && command -v npm >/dev/null; then
+        NPM_REGISTRY="${NPM_REGISTRY:-$(npm config get registry)}"
+        export NPM_REGISTRY
+        node ops/export-npm-cache.mjs
+    fi
+}
+wait_ready() {
+    timeout="${1:-120}"
+    case "$timeout" in ''|*[!0-9]*) printf '%s\n' 'Timeout must be an integer number of seconds.' >&2; return 2;; esac
+    deadline=$(($(date +%s) + timeout))
+    mkdir -p .build
+    while :; do
+        if compose exec -T control curl --silent --show-error --fail-with-body --max-time 10 \
+            http://127.0.0.1:5400/health/ready > .build/readiness-last.json 2>&1; then
+            cat .build/readiness-last.json
+            printf '\n'
+            return 0
+        fi
+        if [ "$(date +%s)" -ge "$deadline" ]; then
+            printf '%s\n' 'Live query-backed readiness was not reached:' >&2
+            cat .build/readiness-last.json >&2
+            return 1
+        fi
+        sleep 1
+    done
+}
+check_stopped() {
+    stopped_container=$(compose ps --all --quiet "$1")
+    if [ -z "$stopped_container" ]; then
+        printf 'Missing stopped container for %s.\n' "$1" >&2
+        return 1
+    fi
+    docker inspect --format '{{json .State}}' "$stopped_container" > "$2"
+    python3 ops/check-stopped.py "$1" < "$2"
+}
+acceptance() (
+    mode="${1:---acceptance}"
+    GPU_LAB_TEST_CONTROL_IMAGE=$(docker image inspect "$project-control" --format '{{.Id}}')
+    GPU_LAB_TEST_RUNTIME_IMAGE=$(docker image inspect "$project-drasi" --format '{{.Id}}')
+    export GPU_LAB_TEST_CONTROL_IMAGE GPU_LAB_TEST_RUNTIME_IMAGE
+    if [ "$mode" = "--proposal-recovery" ]; then
+        export GPU_LAB_TEST_PLAN_ENDPOINT=http://proposal-faults:8082/proposals
+    fi
+    project="$project-acceptance-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
+    compose() {
+        set -- -f ops/acceptance.compose.yaml "$@"
+        if [ -n "$overlay" ]; then set -- -f "$overlay" "$@"; fi
+        docker compose --project-name "$project" --env-file .env -f compose.yaml "$@"
+    }
+    cleanup() {
+        if [ "$1" -ne 0 ]; then
+            evidence=".build/$project"
+            if mkdir -p "$evidence"; then
+                printf '{"control":"%s","runtime":"%s"}\n' \
+                    "$GPU_LAB_TEST_CONTROL_IMAGE" "$GPU_LAB_TEST_RUNTIME_IMAGE" > "$evidence/images.json"
+                compose cp drasi:/app/source-manifest.json "$evidence/source-manifest.json" ||
+                    printf '%s\n' 'Failed to capture the runtime source manifest.' >&2
+                compose --profile proposal-recovery logs --no-color --tail=200 > "$evidence/services.log" 2>&1 ||
+                    printf '%s\n' 'Failed to capture acceptance service logs.' >&2
+                # The current rows of the UI queries, as the control service serves them.
+                for query in ui-gpus ui-workloads ui-placements ui-policy ui-resilience ui-decisions ui-status ui-timeline ui-clusters; do
+                    compose exec -T control curl --silent --show-error --max-time 10 \
+                        "http://127.0.0.1:5400/snapshot/$query" \
+                        > "$evidence/$query.json" 2> "$evidence/$query.stderr" ||
+                        printf 'Failed to capture the rows of %s.\n' "$query" >&2
+                done
+                # The instance's components and their states, from the management API.
+                compose exec -T control curl --silent --show-error --max-time 10 \
+                    http://drasi:8080/api/v1/instances/gpu-demo/runtime \
+                    > "$evidence/components.json" 2> "$evidence/components.stderr" ||
+                    printf '%s\n' 'Failed to capture the component states.' >&2
+                printf 'Acceptance evidence: %s\n' "$evidence" >&2
+            else
+                printf 'Failed to create acceptance evidence directory %s.\n' "$evidence" >&2
+            fi
+        fi
+        compose --profile proposal-recovery down --volumes
+    }
+    trap 'cleanup "$?"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' HUP TERM
+    printf 'Isolated acceptance project: %s\n' "$project"
+    if [ "$mode" = "--proposal-recovery" ]; then compose up --no-build -d proposal-faults; fi
+    compose up --no-build -d control
+    wait_ready 120
+    if [ "$mode" = "--restart" ] || [ "$mode" = "--acceptance" ]; then
+        snapshot=$(compose run --rm --no-deps checks --restart-snapshot)
+        slot_sql="SELECT slot_name FROM pg_replication_slots WHERE database='gpu_demo' AND plugin='pgoutput' ORDER BY slot_name"
+        slot=$(compose exec -T postgres psql -U gpu_owner -d gpu_demo -Atc "$slot_sql")
+        # A managed slot is named for its graph, its source and its use.
+        printf '%s\n' "$slot" | grep -Eq '^drasi_[0-9a-f]{10}_[0-9a-f]{13}_[0-9a-f]{32}$'
+        test "$(printf '%s\n' "$slot" | wc -l | tr -d ' ')" = 1
+        receipts_sql="SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY operation_kind,request_key),'[]') FROM command_receipts r"
+        receipts=$(compose exec -T postgres psql -U gpu_owner -d gpu_demo -Atc "$receipts_sql")
+        test "$receipts" != "[]"
+        compose stop
+        mkdir -p ".build/$project"
+        for service in control drasi postgres; do
+            check_stopped "$service" ".build/$project/restart-stop-$service.json"
+        done
+        compose down
+        compose up --no-build -d control
+        wait_ready 120
+        compose run --rm --no-deps -e RESTART_SNAPSHOT="$snapshot" checks --restart-verify
+        restored_slot=$(compose exec -T postgres psql -U gpu_owner -d gpu_demo -Atc "$slot_sql")
+        test "$restored_slot" = "$slot"
+        restored_receipts=$(compose exec -T postgres psql -U gpu_owner -d gpu_demo -Atc "$receipts_sql")
+        if [ "$restored_receipts" != "$receipts" ]; then
+            printf '%s\n' 'Full stack restart changed the command receipts.' >&2
+            exit 1
+        fi
+    fi
+    if [ "$mode" = "--proposal-recovery" ]; then
+        compose run --rm --no-deps --entrypoint node checks --experimental-strip-types ops/check-proposal-recovery.mjs
+    elif [ "$mode" != "--restart" ]; then
+        compose run --rm --no-deps checks "$mode"
+    fi
+)
+case "${1:-help}" in
+    configure) configure ;;
+    up)
+        configure
+        npm_cache
+        runtime_source
+        compose up --build -d control
+        wait_ready 120
+        published=$(compose port control 5400)
+        admin=$(compose port drasi 8080)
+        printf 'GPU Cluster Lab: http://localhost:%s\nDrasi Server UI: http://localhost:%s/ui/?instance=gpu-demo\nCompose project: %s\n' \
+            "${published##*:}" "${admin##*:}" "$project"
+        ;;
+    down)
+        if [ -f .env ]; then compose down; fi
+        ;;
+    build) configure; npm_cache; runtime_source; shift; compose build "$@" ;;
+    status)
+        if [ ! -f .env ]; then
+            printf '%s\n' 'Demo is not configured. Run ./demo up.' >&2
+            exit 1
+        fi
+        compose ps --all
+        printf '\nReadiness, from the UI queries and the database:\n'
+        if compose exec -T control curl --silent --show-error --fail-with-body --max-time 10 \
+            http://127.0.0.1:5400/health/ready; then
+            printf '\n'
+        else
+            result=$?
+            printf '\nThe demo is not ready; the response above is not a successful startup.\n' >&2
+            exit "$result"
+        fi
+        ;;
+    logs) configure; shift; compose logs --tail=100 -f "$@" ;;
+    sql) configure; compose exec postgres psql -U gpu_config -d gpu_demo ;;
+    data-choices)
+        if [ ! -f .env ]; then
+            printf '%s\n' 'Demo is not configured. Run ./demo up.' >&2
+            exit 1
+        fi
+        compose run --rm --no-deps control ./target/release/gpu-control add-data-choices
+        ;;
+    wait)
+        configure
+        if [ "${2:-}" = "--timeout" ]; then wait_ready "${3:?Missing timeout}"; else wait_ready 120; fi
+        ;;
+    reset)
+        configure
+        case "${2:-baseline}" in baseline|fragmentation) scenario="${2:-baseline}";;
+            regional|regional-boundary) scenario=regional-boundary;;
+            *) printf '%s\n' 'Unknown scenario.' >&2; exit 2;; esac
+        compose exec -T -e RESET_SCENARIO="$scenario" control sh -eu -c \
+            'curl --silent --show-error --fail-with-body --max-time 300 -X POST \
+             -H "Authorization: Bearer $INTERNAL_TOKEN" \
+             "http://127.0.0.1:5400/api/demo/presets/$RESET_SCENARIO"'
+        printf '\n'
+        ;;
+    destroy)
+        if [ "${2:-}" != "--confirm" ] || [ "${3:-}" != "gpu-demo" ]; then
+            printf '%s\n' 'Destructive: use ./demo destroy --confirm gpu-demo to delete this demo database and graph state.' >&2
+            exit 1
+        fi
+        if [ -f .env ]; then compose down --volumes; fi
+        ;;
+    check)
+        configure
+        compose config --quiet
+        case "${2:-unit}" in
+            --acceptance) python3 ops/check-postgres-input.py; acceptance --proposal-recovery; acceptance --acceptance ;;
+            --functional) python3 ops/check-postgres-input.py; acceptance --proposal-recovery; acceptance --restart; acceptance --runbook ;;
+            --postgres-input) shift 2; python3 ops/check-postgres-input.py "$@" ;;
+            --proposal-recovery) acceptance --proposal-recovery ;;
+            --restart) acceptance --restart ;;
+            --postgres-mutations) shift 2; python3 ops/check-postgres-mutations.py "$@" ;;
+            --admin-ui) compose run --rm --no-deps --entrypoint node checks ops/check-admin-ui.mjs ;;
+            --smoke|--errors|--concurrency|--commands|--runbook) compose run --rm --no-deps checks "${2}" ;;
+            unit)
+                architecture=$(docker info --format '{{.Architecture}}')
+                docker run --rm -v "$lab:/app" -w /app/shared \
+                    -e CARGO_TARGET_DIR="/app/embedded/.build/check-target-linux-$architecture" \
+                    -e CARGO_BUILD_JOBS=1 rust:1.95-bookworm cargo test --locked --workspace
+                ;;
+            *) printf '%s\n' 'Unknown check mode; use check, check --admin-ui, check --smoke, check --errors, check --concurrency, check --commands, check --runbook, check --restart, check --proposal-recovery, check --postgres-mutations, check --postgres-input, check --functional, or check --acceptance.' >&2; exit 2 ;;
+        esac
+        ;;
+    *) printf '%s\n' 'GPU Cluster Lab' \
+        '  ./demo up       Build/start the live runtime and wait for observed readiness' \
+        '  ./demo down     Stop only this demo; preserve its database' \
+        '  ./demo data-choices  Add missing Synthetic and EU data choices without resetting saved settings' \
+        '  ./demo wait --timeout 120 | reset baseline | reset fragmentation | reset regional' \
+        '  ./demo status | logs | sql | build | check | check --smoke | check --errors | check --concurrency | check --commands | check --runbook | check --restart | check --proposal-recovery | check --acceptance' \
+        '  ./demo check --functional  Isolated PostgreSQL input, proposal recovery, restart and scenarios' \
+        '  ./demo check --acceptance  The same isolated checks plus the rejection, concurrency and command checks' \
+        '  ./demo check --postgres-input  Isolated atomic input, restart, crash, reset and missing-history checks' \
+        '  ./demo check --proposal-recovery  Isolated dropped, rejected and unavailable plan proposal deliveries' \
+        '  ./demo check --postgres-mutations  Isolated SQL mutation checks on a copy of the current database' \
+        '  ./demo check --admin-ui  Read-only checks of the Drasi admin UI, assets and component APIs' \
+        '  ./demo destroy --confirm gpu-demo  Delete this demo database and graph state'
+        ;;
+esac

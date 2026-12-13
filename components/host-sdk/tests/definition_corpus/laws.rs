@@ -489,9 +489,11 @@ async fn seeded_instance(
     use drasi_host_sdk::management::{ApplicationProvider, HostManagementResources};
     use drasi_lib::definition::APPLICATION_KIND;
     let host = host();
-    let mut resources =
-        HostManagementResources::new(&host.plugins, crate::stand_ins::middleware_registry())?
-            .with_storage_root(directory.join("storage"));
+    let mut resources = HostManagementResources::new(
+        &host.plugins,
+        drasi_continuous_query::default_middleware_registry(),
+    )?
+    .with_storage_root(directory.join("storage"));
     for (name, store) in &definition.storage {
         if store.kind == APPLICATION_KIND {
             resources = resources.with_application_provider(

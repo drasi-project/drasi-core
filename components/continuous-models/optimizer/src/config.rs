@@ -25,6 +25,9 @@ const RESERVED_IDS: [&str; 2] = ["status", "scenario"];
 pub(crate) struct OptimizationConfig {
     /// Stream identifier of this continuous model's own volatile output.
     pub stream: StreamId,
+    /// Whether an input gives a starting state; DrasiLib derives it.
+    #[serde(default)]
+    pub bootstrap: bool,
     /// Namespace of emitted elements; the component id when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub namespace: Option<String>,
@@ -50,6 +53,9 @@ pub(crate) struct OptimizationConfig {
     pub status_label: String,
     #[serde(default = "default_scenario_label")]
     pub scenario_label: String,
+    /// Lists the solution rows on the status row as well.
+    #[serde(default)]
+    pub status_solution: bool,
     pub sets: Vec<SetDef>,
     pub variables: Vec<VariableDef>,
     #[serde(default)]
@@ -646,7 +652,7 @@ impl OptimizationConfig {
     }
 
     pub(crate) fn definition() -> Schema {
-        use ValueType::{Array, Integer, Json, String};
+        use ValueType::{Array, Boolean, Integer, Json, String};
         let array = || constraint(json!({"type": "array", "items": {"type": "object"}}));
         // A running continuous model retains every input record and re-solves
         // after any change but its output stream, so every setting applies
@@ -659,6 +665,14 @@ impl OptimizationConfig {
                 "Nonempty stream identifier for this continuous model's own volatile output.",
             )
             .derived(DerivedSetting::Stream),
+            Field::new(
+                "bootstrap",
+                Boolean,
+                false,
+                "Load the connected inputs' current state at every start and solve it before live input.",
+            )
+            .default(false)
+            .derived(DerivedSetting::Bootstrap),
             Field::new(
                 "namespace",
                 String,
@@ -755,6 +769,13 @@ impl OptimizationConfig {
             .try_constraint(constraint(json!({"type": "string", "minLength": 1})))
             .default(DEFAULT_SCENARIO_LABEL),
             Field::new(
+                "statusSolution",
+                Boolean,
+                false,
+                "Also lists the solution rows on the status element, as `solution`: each row's properties, in row id order. A subscriber reads a whole solution there in one change.",
+            )
+            .default(false),
+            Field::new(
                 "sets",
                 Array,
                 true,
@@ -809,7 +830,7 @@ impl OptimizationConfig {
             .try_constraint(constraint(json!({"type": "object"}))),
         ];
         Schema::new(fields.map(|field| match field.name() {
-            "stream" => field,
+            "stream" | "bootstrap" => field,
             _ => field.change(drasi_plugin_sdk::contracts::ChangeClass::Live),
         }))
     }

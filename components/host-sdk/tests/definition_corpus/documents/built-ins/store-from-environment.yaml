@@ -1,0 +1,28 @@
+# A store whose location comes from the environment (5.3): the entry of
+# `main` depends on the resolver its `path` reads, so the graph builds the
+# resolver first and the store's factory resolves the path against it. The
+# rest is `middleware.yaml`: an empty middleware pipeline over the admission
+# journal of an application source, read through a durable `qos` pipe.
+
+version: 1
+storage:
+  main:
+    kind: drasi.rocksdb/indexes
+    config:
+      path: ${env:DRASI_CORPUS_STORE_DIR}
+sources:
+  orders: {kind: application, admission: {storage: main}}
+continuousModels:
+  cleaned:
+    kind: drasi.lib/middleware
+    inputs: [orders]
+    storage: main
+    config:
+      middleware: []
+      pipeline: []
+      outboxCapacity: 16
+reactions:
+  audit:
+    kind: application
+    completion: handled
+    inputs: [{from: cleaned, pipe: {kind: qos, storage: main, capacity: 16}}]

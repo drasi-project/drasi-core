@@ -114,6 +114,9 @@ pub(crate) enum OnError {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct PolicyConfig {
     pub stream: StreamId,
+    /// Whether an input gives a starting state; DrasiLib derives it.
+    #[serde(default)]
+    pub bootstrap: bool,
     pub modules: Vec<Module>,
     #[serde(default)]
     pub data: Map<String, Value>,
@@ -179,6 +182,14 @@ impl PolicyConfig {
                 "Nonempty stream identifier for this continuous model's own volatile decision output.",
             )
             .derived(drasi_plugin_sdk::contracts::definition::DerivedSetting::Stream),
+            Field::new(
+                "bootstrap",
+                Boolean,
+                false,
+                "Load the connected inputs' current state at every start and evaluate it before live input.",
+            )
+            .default(false)
+            .derived(drasi_plugin_sdk::contracts::definition::DerivedSetting::Bootstrap),
             Field::new(
                 "modules",
                 Array,
@@ -313,7 +324,7 @@ impl PolicyConfig {
             ),
         ];
         Schema::new(fields.map(|field| match field.name() {
-            "stream" | "labels" => field,
+            "stream" | "bootstrap" | "labels" => field,
             _ => field.change(ChangeClass::Live),
         }))
     }
@@ -407,7 +418,8 @@ impl PolicyConfig {
     /// Classifies a configuration change by the weakest safe boundary.
     ///
     /// * Replace: `stream` (the producer identity), `labels` (inputs outside
-    ///   the old filter were never retained) and changed input bindings.
+    ///   the old filter were never retained), `bootstrap` (whether a start
+    ///   loads the inputs' state) and changed input bindings.
     /// * Pause (in place): everything else. Retained inputs are re-evaluated
     ///   and only changed decisions are emitted.
     pub(crate) fn plan(&self, proposed: &Self, inputs_changed: bool) -> Assessment {
@@ -421,6 +433,11 @@ impl PolicyConfig {
         planner.field(
             "labels",
             self.labels != proposed.labels,
+            UpdateBoundary::Replace,
+        );
+        planner.field(
+            "bootstrap",
+            self.bootstrap != proposed.bootstrap,
             UpdateBoundary::Replace,
         );
         planner.field("policy", self != proposed, UpdateBoundary::Pause);

@@ -5,7 +5,8 @@ use super::*;
 use crate::{digest::canonical, ContinuousPolicyFactory};
 use anyhow::Context;
 use drasi_plugin_sdk::contracts::{
-    ComponentId, ComponentUpdateData, OutputReadError, SnapshotProvider, StreamId,
+    BootstrapCompletion, BootstrapWatermark, ComponentId, ComponentUpdateData, OutputCursor,
+    OutputReadError, SnapshotProvider, StreamId,
 };
 use drasi_plugin_sdk::types::models::{ElementMetadata, ElementPropertyMap, ElementValue};
 use drasi_plugin_sdk::{
@@ -664,6 +665,7 @@ fn assessment_classifies_changes() -> Result<()> {
     for replaced in [
         json!({"stream": "policy/other"}),
         json!({"labels": ["Other"]}),
+        json!({"bootstrap": true}),
     ] {
         assert_eq!(
             boundary(assess(base(replaced.clone()))?),
@@ -1113,6 +1115,247 @@ fn the_policy_declares_a_volatile_output_with_its_current_decisions() {
             Default::default()
         )
     );
+    // The derived `bootstrap` setting asks for the inputs' current state.
+    for (extra, expected) in [(json!({}), false), (json!({"bootstrap": true}), true)] {
+        assert_eq!(
+            declarations
+                .declare(base(extra), &[])
+                .relations
+                .upstream_initial_state,
+            Some(expected)
+        );
+    }
+}
+
+/// The producer of `source/out` and the cut of a starting state read from
+/// it at `sequence`.
+fn cut(sequence: u64) -> Result<(GraphProducerIdentity, BoundedBootstrapCuts)> {
+    let producer = GraphProducerIdentity::volatile(
+        "instance".into(),
+        "graph".into(),
+        ComponentId::try_new("30361edc-3edd-4da2-87a6-f229a3ac9baf")?,
+        StreamId::try_new("source/out")?,
+        1,
+    )?;
+    let watermark =
+        BootstrapWatermark::from_output(&OutputCursor::try_new(producer.clone(), sequence)?);
+    let cuts = BoundedBootstrapCuts::try_from(BootstrapCompletion {
+        watermarks: vec![watermark],
+        state: None,
+    })?;
+    Ok((producer, cuts))
+}
+
+/// A live input that `producer` numbered `sequence`.
+fn produced(
+    changes: &[SourceChange],
+    producer: &GraphProducerIdentity,
+    sequence: u64,
+) -> Result<InputEnvelope> {
+    let mut input = input(changes, sequence)?;
+    GraphProducerProgress::annotate(&mut input.envelope, producer, sequence)?;
+    Ok(input)
+}
+
+fn big(rows: &HashMap<ElementReference, Element>) -> Vec<(Value, Value)> {
+    let mut rows = rows
+        .values()
+        .map(|row| (property(row, "n"), property(row, "big")))
+        .collect::<Vec<_>>();
+    rows.sort_by_key(|(n, _)| n.as_i64());
+    rows
+}
+
+#[tokio::test]
+async fn a_starting_state_is_evaluated_before_live_input() -> Result<()> {
+    let mut policy = start(base(json!({"bootstrap": true}))).await?;
+    let status = policy.bootstrap_status()?;
+    assert!(status.configured && !status.complete && !status.reset_allowed);
+    // Nothing is transformed before the starting state has arrived.
+    assert!(policy
+        .transform(input(&[insert(item("a", 1, 50))], 1)?)
+        .await
+        .is_err());
+    policy
+        .bootstrap(input(
+            &[
+                insert(item("a", 1, 50)),
+                insert(node("x", "Other", 1, json!({"n": 99}))),
+            ],
+            1,
+        )?)
+        .await?;
+    policy
+        .bootstrap(input(&[insert(item("b", 2, 5))], 2)?)
+        .await?;
+    assert!(policy.published.is_empty());
+    let (producer, cuts) = cut(4)?;
+    policy.bootstrap_completed(cuts).await?;
+    assert!(policy.bootstrap_status()?.complete);
+    assert!(policy.bootstrap(input(&[], 3)?).await.is_err());
+    // The decisions are the output's starting state: nothing is emitted.
+    assert_eq!(policy.sequence, 0);
+    assert!(!policy.has_pending_emissions());
+    assert!(policy.continue_transform().await?.is_empty());
+    assert_eq!(
+        big(&snapshot_rows(&policy).await?),
+        [(json!(5), json!(false)), (json!(50), json!(true))]
+    );
+    // Input the starting state already holds emits nothing and moves no
+    // position.
+    assert!(policy
+        .transform(produced(&[insert(item("b", 2, 70))], &producer, 4)?)
+        .await?
+        .is_empty());
+    assert_eq!(policy.sequence, 0);
+    // Later input is evaluated against the loaded state.
+    let outputs = policy
+        .transform(produced(&[insert(item("b", 3, 60))], &producer, 5)?)
+        .await?;
+    let changes = decode(outputs, &policy)?;
+    assert!(matches!(changes.as_slice(), [SourceChange::Replace { .. }]));
+    assert_eq!(property(element(&changes[0]), "big"), json!(true));
+    assert_eq!(policy.sequence, 1);
+    // A producer other than the one the state was read from cannot continue it.
+    let (other, _) = cut(0)?;
+    let other = GraphProducerIdentity::volatile(
+        "instance".into(),
+        "graph".into(),
+        other.component_id().clone(),
+        StreamId::try_new("source/out")?,
+        2,
+    )?;
+    assert!(policy
+        .transform(produced(&[insert(item("c", 4, 1))], &other, 6)?)
+        .await
+        .is_err());
+    assert_eq!(policy.sequence, 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_restart_emits_only_the_decisions_that_changed_while_stopped() -> Result<()> {
+    let mut policy = start(base(json!({"bootstrap": true}))).await?;
+    policy
+        .bootstrap(input(
+            &[
+                insert(item("a", 1, 50)),
+                insert(item("b", 1, 5)),
+                insert(item("c", 1, 7)),
+            ],
+            1,
+        )?)
+        .await?;
+    let (producer, cuts) = cut(1)?;
+    policy.bootstrap_completed(cuts).await?;
+    let outputs = policy
+        .transform(produced(&[insert(item("d", 2, 70))], &producer, 2)?)
+        .await?;
+    assert_eq!(decode(outputs, &policy)?.len(), 1);
+    policy.stop(&contexts::stop(StopMode::Drain)).await?;
+    assert!(!policy.bootstrap_status()?.complete);
+
+    // The state loaded at this start replaces the retained inputs.
+    policy.start(&mut contexts::start()).await?;
+    assert!(policy.inputs.is_empty());
+    assert_eq!(policy.published.len(), 4);
+    policy
+        .bootstrap(input(
+            &[
+                insert(item("a", 3, 50)),
+                insert(item("b", 3, 80)),
+                insert(item("e", 3, 1)),
+            ],
+            3,
+        )?)
+        .await?;
+    policy.bootstrap_completed(cut(9)?.1).await?;
+    assert_eq!(policy.sequence, 1);
+    assert!(policy.has_pending_emissions());
+    let changes = drain(&mut policy).await?;
+    assert_eq!(policy.sequence, 2);
+    let (mut inserted, mut replaced, mut deleted) = (Vec::new(), Vec::new(), Vec::new());
+    for change in &changes {
+        match change {
+            SourceChange::Insert { element } => inserted.push(property(element, "n")),
+            SourceChange::Replace { element } => replaced.push(property(element, "n")),
+            SourceChange::Delete { metadata } => {
+                deleted.push(metadata.reference.element_id.to_string());
+            }
+            other => panic!("unexpected change {other:?}"),
+        }
+    }
+    deleted.sort();
+    assert_eq!(inserted, [json!(1)]);
+    assert_eq!(replaced, [json!(80)]);
+    assert_eq!(deleted.len(), 2);
+    assert_eq!(
+        big(&snapshot_rows(&policy).await?),
+        [
+            (json!(1), json!(false)),
+            (json!(50), json!(true)),
+            (json!(80), json!(true))
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_failed_starting_state_publishes_nothing() -> Result<()> {
+    let mut policy = start(base(json!({
+        "bootstrap": true,
+        "modules": [{"name": "t.rego", "source": "package t\nimport rego.v1\nbig := 10 / input.n\n"}],
+        "strictBuiltinErrors": true,
+        "onError": "fail",
+        "maxRetainedInputs": 2,
+    })))
+    .await?;
+    // More records than the component may retain fail the load.
+    assert!(policy
+        .bootstrap(input(
+            &[
+                insert(item("a", 1, 1)),
+                insert(item("b", 1, 2)),
+                insert(item("c", 1, 3)),
+            ],
+            1,
+        )?)
+        .await
+        .is_err());
+    assert!(policy.inputs.is_empty());
+    policy
+        .bootstrap(input(
+            &[insert(item("a", 1, 0)), insert(item("b", 1, 5))],
+            1,
+        )?)
+        .await?;
+    // A record whose evaluation fails fails the start under `onError: fail`.
+    assert!(policy.bootstrap_completed(cut(1)?.1).await.is_err());
+    assert!(policy.published.is_empty() && !policy.bootstrap_status()?.complete);
+    assert!(snapshot_rows(&policy).await?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn without_a_starting_state_a_restart_keeps_the_retained_inputs() -> Result<()> {
+    let mut policy = start(base(json!({}))).await?;
+    let status = policy.bootstrap_status()?;
+    assert!(!status.configured && status.complete);
+    // The graph completes the start without loading anything.
+    policy
+        .bootstrap_completed(BoundedBootstrapCuts::default())
+        .await?;
+    emit(&mut policy, &[insert(item("a", 1, 50))]).await?;
+    policy.stop(&contexts::stop(StopMode::Drain)).await?;
+    policy.start(&mut contexts::start()).await?;
+    policy
+        .bootstrap_completed(BoundedBootstrapCuts::default())
+        .await?;
+    assert_eq!(policy.inputs.len(), 1);
+    assert!(!policy.has_pending_emissions());
+    let changes = emit(&mut policy, &[insert(item("a", 2, 3))]).await?;
+    assert!(matches!(changes.as_slice(), [SourceChange::Replace { .. }]));
+    Ok(())
 }
 
 #[test]

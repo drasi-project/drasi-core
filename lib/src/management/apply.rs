@@ -849,6 +849,19 @@ pub(crate) fn make_permanent(
                 }
             }
         }
+        // A provider's entry depends on exactly the resources its settings
+        // read from, which a value made permanent no longer does.
+        if let Some(entry) = desired.topology.resource_configurations.get(&resource) {
+            let reads = super::provider_dependencies(entry);
+            if reads.is_empty() {
+                desired.topology.resource_dependencies.remove(&resource);
+            } else {
+                desired
+                    .topology
+                    .resource_dependencies
+                    .insert(resource, reads);
+            }
+        }
     }
     if let PermanentValues::Environment(names) = selection {
         for name in names {

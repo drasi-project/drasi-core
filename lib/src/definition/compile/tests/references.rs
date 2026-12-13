@@ -195,6 +195,47 @@ fn a_setting_the_ports_derive_from_takes_no_reference() {
 }
 
 #[test]
+fn a_provider_depends_on_the_resources_its_settings_read_from() {
+    // A store or provider is built from its resolved settings, so the
+    // resource each reference reads from is a declared dependency of its
+    // entry: the graph builds that resource first and gives it to the
+    // provider's constructor.
+    let desired = compile_yaml(
+        r#"
+version: 1
+secretStores:
+  vault: {kind: test/secret-store, config: {path: /run/secrets, key: "${env:VAULT_KEY}"}}
+storage:
+  main: {kind: test/indexes, config: {path: "${env:DATA_DIR}"}}
+  spare: {kind: test/indexes, config: {path: "${env:SPARE_DIR:-/var/lib/spare}"}}
+  fixed: {kind: test/indexes, config: {path: /var/lib/fixed}}
+continuousModels:
+  kept: {kind: test/stateful, storage: main}
+  also: {kind: test/stateful, storage: spare}
+  plain: {kind: test/stateful, storage: fixed}
+"#,
+    )
+    .unwrap();
+    let resource = |name: &str| ResourceId::try_new(name).unwrap();
+    let reads_environment =
+        BTreeMap::from([(resource("configuration"), ResourceRole::SecretStore)]);
+    let dependencies = &desired.topology.resource_dependencies;
+    assert_eq!(
+        dependencies[&resource("secret-store/vault")],
+        reads_environment
+    );
+    assert_eq!(dependencies[&resource("storage/main")], reads_environment);
+    // A reference with a default reads from the same resource.
+    assert_eq!(dependencies[&resource("storage/spare")], reads_environment);
+    assert!(!dependencies.contains_key(&resource("storage/fixed")));
+    assert!(desired
+        .topology
+        .resources
+        .iter()
+        .any(|declared| declared.id == resource("configuration")));
+}
+
+#[test]
 fn stores_and_providers_are_declared_with_their_entries() {
     // The program supplies the application store `shared`, which provides
     // `persistence`.

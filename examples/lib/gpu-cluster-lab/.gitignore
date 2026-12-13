@@ -1,0 +1,11 @@
+.env
+.env.new
+.build/
+target/
+shared/ui/node_modules/
+shared/ui/dist/
+shared/ui/vendor/
+test-results/
+playwright-report/
+__pycache__/
+*.py[cod]

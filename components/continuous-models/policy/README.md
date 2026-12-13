@@ -72,9 +72,9 @@ bound memory instead.
 
 ## Managed updates
 
-The component supports update planning and in-place apply. Changing `stream`
-or `labels`, or lowering `maxRetainedInputs` below the live input count,
-requires `Replace`. Every other change, including modules, data, query,
+The component supports update planning and in-place apply. Changing `stream`,
+`bootstrap` or `labels`, or lowering `maxRetainedInputs` below the live input
+count, requires `Replace`. Every other change, including modules, data, query,
 templates, output label and limits, is applied at a `Pause` boundary:
 
 1. The proposed policy is compiled.
@@ -88,14 +88,57 @@ queued changes are emitted through continuations in batches of 1024. Their
 effective time is no earlier than the latest committed input. New input for a
 queued element supersedes its queued change.
 
+## Starting state
+
+Bootstrap profile: **bounded (volatile) initialization**, used when the
+derived `bootstrap` setting is true.
+
+At every start the component discards its retained inputs and loads the
+current state of its inputs, or the records of the bootstrap provider the
+definition names, before it accepts live input. When the whole state has
+arrived it evaluates every loaded element:
+
+- On the first start of an object the decisions become the starting state of
+  `out`. Nothing is emitted for them: a subscriber reads them as its own
+  starting state.
+- On a later start of the same object the decisions are compared with the
+  ones it published before it stopped, and only the differences are emitted
+  (inserts, updates, and deletes for elements that went away while it was
+  stopped), through continuations in batches of 1024.
+
+Until then `out` returns `NotReady` and input is refused. An evaluation that
+fails under `onError: "fail"` fails the start and publishes nothing. Live
+input the starting state already covers (by the position its producer gave
+the state) is skipped: it emits nothing.
+
+The starting state must end with a quiescent completion or with the output
+positions of the producers it was read from, which is what the state of a
+query or of another volatile continuous model gives. A state that ends at a
+source position is not accepted: the connection is refused when it binds and
+the component reports the binding failure. Declare `bootstrap: none` on the
+component, or `initialState: false` on that input, to follow its changes
+only.
+
+A producer that serves no state, such as an application source without a
+bootstrap provider, leaves `bootstrap` false. The component then starts
+empty, evaluates only elements that arrive as changes, and a stop then start
+on the same object keeps the retained inputs and decisions. When `bootstrap`
+is true and no input has a state to give at a start, the loaded state is
+empty: a later start of the same object then retracts the decisions it had
+published.
+
 ## Storage, snapshots and lifecycle
 
-State is **memory-backed and volatile**. The component retains the current full
-inputs and published decisions. `out` exposes a coherent snapshot of the
-current decisions while running. Before start or while stopped it returns
-`NotReady`, and after erase it returns `Retired`. Pause refuses input until
-resume. Stop then start on the same object preserves state. Disposal with erase
-(only while stopped) clears state and permanently fences the instance.
-Reconstruction starts empty with a new volatile epoch; rebuild it from full
-upstream inputs. There is no durable storage, replay, snapshot-follow or
-bootstrap capability.
+Recovery model: state is **memory-backed and volatile**. The component
+retains the current full inputs and published decisions. `out` exposes a
+coherent snapshot of the current decisions while running. Before start, while
+stopped or while the starting state loads it returns `NotReady`, and after
+erase it returns `Retired`. Pause refuses input until resume. Disposal with
+erase (only while stopped) clears state and permanently fences the instance.
+Reconstruction starts empty with a new volatile epoch and rebuilds its
+decisions from the starting state; without one, rebuild it from full upstream
+inputs.
+
+Known limitations: there is no durable storage, replay or snapshot-follow. A
+subscriber that keeps its own progress across restarts cannot resume from this
+component's output; it takes the output's current state again.

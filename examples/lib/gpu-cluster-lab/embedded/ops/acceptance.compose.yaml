@@ -1,0 +1,24 @@
+services:
+  migrate:
+    image: ${GPU_LAB_TEST_CONTROL_IMAGE:?Build the control image first}
+    pull_policy: never
+  drasi:
+    image: ${GPU_LAB_TEST_RUNTIME_IMAGE:?Build the runtime image first}
+    pull_policy: never
+    ports: !reset []
+    environment:
+      PLAN_ENDPOINT: ${GPU_LAB_TEST_PLAN_ENDPOINT:-http://control:5400/internal/placement-proposals}
+  control:
+    image: ${GPU_LAB_TEST_CONTROL_IMAGE:?Build the control image first}
+    pull_policy: never
+    ports: !reset []
+  proposal-faults:
+    image: node:24-bookworm-slim
+    profiles: ["proposal-recovery"]
+    working_dir: /app/embedded
+    entrypoint: ["node", "--experimental-strip-types", "ops/check-proposal-recovery.mjs", "serve"]
+    environment:
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
+    volumes:
+      - ./ops:/app/embedded/ops:ro
+      - ../shared/ui/src/rows.ts:/app/shared/ui/src/rows.ts:ro

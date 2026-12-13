@@ -47,10 +47,12 @@ A document's own notes say what changed where the change is not one of these.
 
 ## The other documents
 
-- `coverage/`: definitions that use the fields no example uses, and
+- `coverage/`: definitions that use the fields no example uses,
   `normal-form.yaml`, whose fields are written in spellings an export does
   not write (explicit defaults, a secret that names the only secret store),
-  so that the round-trip laws check each.
+  so that the round-trip laws check each, and `standard-models.yaml`, in
+  which the Continuous Policy and the Continuous Optimizer start behind a
+  query that already holds rows.
 - `built-ins/`: one definition for each built-in kind (4.5) that a definition
   can name in this release.
 - `refusals/`: invalid definitions. Each names, in comments, the document
@@ -72,8 +74,8 @@ A document's own notes say what changed where the change is not one of these.
    documents left to tier 1 are listed, with the reason, in `corpus.rs`.
 3. The library examples `builder.yaml` and `with-rocksdb-index.yaml`, the
    developer guide's `stockroom.state.yaml`, the GPU cluster lab (ignored,
-   see below) and each built-in kind's document seed an instance and run
-   (`run.rs`).
+   see below), `coverage/standard-models.yaml` and each built-in kind's
+   document seed an instance and run (`run.rs`).
 
 Every tier 2 document also round-trips through export (`laws.rs`, 6.4):
 exporting the state it seeds gives its normal form, an export seeds an
@@ -92,12 +94,12 @@ references) change exactly the records each edit should.
 Application components with more than one port of a direction are not part
 of this version: an application source has the one output port `out`, an
 application continuous model the ports `in` and `out`, and an application
-reaction the one input port `in` (3.12). The GPU cluster lab's
-`diagnostic-envelopes`, an application reaction with two input ports
-(`graph` and `query`), is therefore left out of its document, with a note.
-The lab's document stays as it is: it compiles in tier 2 with stand-ins for
-the lab's kinds, and its tier 3 test stays ignored (its PostgreSQL source
-and paired provider need a PostgreSQL server).
+reaction the one input port `in` (3.12).
+
+The GPU cluster lab's document is the definition the lab runs. It compiles
+in tier 2 with a stand-in for the lab's one kind, and its tier 3 test stays
+ignored (its PostgreSQL source and paired provider need a PostgreSQL
+server).
 
 ## Renamed copies
 

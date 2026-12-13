@@ -78,22 +78,30 @@ fn starting_state() -> drasi_plugin_sdk::contracts::Claim {
 
 impl ContinuousOptimizerFactory {
     /// The factory's own rules that its schema cannot express.
-    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
-        OptimizationConfig::parse(request.request.configuration.clone()).map(drop)
+    fn check(
+        &self,
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<OptimizationConfig> {
+        OptimizationConfig::parse(request.request.configuration.clone())
     }
 }
 
 impl Factory for ContinuousOptimizerFactory {
     /// Declares a volatile continuous model: outputs carry a new producer
     /// identity on every construction, and give a new subscriber the current
-    /// solution.
+    /// solution. With the derived `bootstrap` setting it takes its inputs'
+    /// current state at every start.
     fn declare(
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        self.check(request)?;
+        let config = self.check(request)?;
         Ok(request
             .volatile_continuous_model()
+            .with_relations(
+                drasi_plugin_sdk::contracts::ComponentDescription::undeclared()
+                    .with_upstream_initial_state(config.bootstrap),
+            )
             .providing(starting_state()))
     }
 
@@ -105,6 +113,8 @@ impl Factory for ContinuousOptimizerFactory {
         FactoryMetadata::continuous_model(STANDARD_OPTIMIZATION, &OptimizationConfig::definition())
             .with_capabilities(Capabilities {
                 wakeups: true,
+                bounded_bootstrap: Some(PortId::input()),
+                bootstrap_optional: true,
                 output_snapshots: vec![PortId::output()],
                 output_progress: Some(OutputProgress::Origin),
                 erases_owned_state: true,

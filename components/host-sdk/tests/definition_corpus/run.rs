@@ -129,9 +129,11 @@ impl Run {
     /// secret stores, and the program's application components.
     pub(crate) fn builder(&self) -> anyhow::Result<DrasiLibBuilder> {
         let host = host();
-        let mut resources =
-            HostManagementResources::new(&host.plugins, crate::stand_ins::middleware_registry())?
-                .with_storage_root(self.directory.path().join("storage"));
+        let mut resources = HostManagementResources::new(
+            &host.plugins,
+            drasi_continuous_query::default_middleware_registry(),
+        )?
+        .with_storage_root(self.directory.path().join("storage"));
         for (name, store) in &self.definition.storage {
             if store.kind == APPLICATION_KIND {
                 resources = resources.with_application_provider(
@@ -700,6 +702,56 @@ async fn a_durable_middleware_model_runs_on_its_store() -> anyhow::Result<()> {
     .await
 }
 
+/// Whether a directory whose path ends in `suffix` is somewhere below `root`.
+fn directory_below(root: &std::path::Path, suffix: &str) -> std::io::Result<bool> {
+    let mut pending = vec![root.to_owned()];
+    while let Some(next) = pending.pop() {
+        for entry in std::fs::read_dir(&next)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                if path.ends_with(suffix) {
+                    return Ok(true);
+                }
+                pending.push(path);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// A store a provider factory builds from a setting the environment holds:
+/// its entry depends on the resolver the setting reads, so the store is
+/// built after it, from the resolved path, and the components on it run.
+#[tokio::test]
+async fn a_store_is_built_from_a_path_the_environment_holds() -> anyhow::Result<()> {
+    within("the store from the environment", async {
+        let run = Run::new("built-ins/store-from-environment.yaml");
+        let directory = run.directory.path().to_owned();
+        let _directory = run.enter().await?;
+        let core = run.build().await?;
+        started(&core, &run.definition).await?;
+        let desired = core.desired_configuration()?.desired;
+        let store = ResourceId::try_new("storage/main")?;
+        let resolver = ResourceId::try_new("configuration")?;
+        anyhow::ensure!(
+            desired.topology.resource_dependencies.get(&store)
+                == Some(&BTreeMap::from([(resolver, ResourceRole::SecretStore)])),
+            "the store depends on the resolver its path reads: {:?}",
+            desired.topology.resource_dependencies.get(&store)
+        );
+        carries(&run.program, &["orders"], "audit").await?;
+        // The Host places a store's relative path under its storage root,
+        // below the directories of the instance, graph and resource.
+        anyhow::ensure!(
+            directory_below(&directory.join("storage"), "data/store-from-environment")?,
+            "the store is at the path the environment holds"
+        );
+        core.shutdown().await?;
+        Ok(())
+    })
+    .await
+}
+
 #[tokio::test]
 async fn a_volatile_middleware_model_runs_in_memory() -> anyhow::Result<()> {
     within("the volatile middleware model", async {
@@ -730,13 +782,105 @@ async fn a_transaction_runs_its_steps_in_one_commit() -> anyhow::Result<()> {
     .await
 }
 
-/// `drasi-server/examples/gpu-cluster-lab/embedded.yaml`: fixed IDs, control
-/// inputs and a continuous model with several inputs.
+/// The names of the rows of the query `name`, in order.
+fn names(rows: &[serde_json::Value]) -> Vec<&str> {
+    let mut names: Vec<&str> = rows.iter().filter_map(|row| row["name"].as_str()).collect();
+    names.sort_unstable();
+    names
+}
+
+/// `coverage/standard-models.yaml`: the Continuous Policy and the
+/// Continuous Optimizer start behind a query that already holds rows, and
+/// load them as their starting state: no change arrives before the
+/// decisions and the solution are read. A later change then updates both,
+/// and a change made while they are stopped is in the state they load when
+/// they start again.
+#[tokio::test]
+async fn the_standard_models_start_from_their_inputs_state() -> anyhow::Result<()> {
+    within("the standard models", async {
+        let item = |name: &str, weight: i64, value: i64| {
+            node(
+                "items",
+                name,
+                "Item",
+                PropertyMapBuilder::new()
+                    .with_string("name", name)
+                    .with_integer("weight", weight)
+                    .with_integer("value", value),
+            )
+        };
+        let run = Run::new("coverage/standard-models.yaml").with_snapshot(
+            "items-held",
+            vec![
+                item("a", 5, 10),
+                item("b", 4, 40),
+                item("c", 6, 30),
+                item("d", 3, 50),
+            ],
+        );
+        let core = run.build().await?;
+        started(&core, &run.definition).await?;
+        assert_eq!(names(&results(&core, "light-items", 2).await?), ["b", "d"]);
+        assert_eq!(names(&results(&core, "taken-items", 2).await?), ["b", "d"]);
+        let source = run.program.source("items")?;
+        let send = |name: &'static str, weight: i64, value: i64| {
+            source.send_node_insert(
+                name,
+                vec!["Item"],
+                PropertyMapBuilder::new()
+                    .with_string("name", name)
+                    .with_integer("weight", weight)
+                    .with_integer("value", value)
+                    .build(),
+            )
+        };
+        send("e", 2, 60).await?;
+        assert_eq!(
+            names(&results(&core, "light-items", 3).await?),
+            ["b", "d", "e"]
+        );
+        assert_eq!(
+            names(&results(&core, "taken-items", 3).await?),
+            ["b", "d", "e"]
+        );
+
+        // A change the query takes while both are stopped never reaches
+        // them as a change: they read it in the state they load at start,
+        // and publish what it changes.
+        let mut models = Vec::new();
+        for name in ["weighed", "packed"] {
+            models.push(core.component_by_name(&ComponentName::try_new(name)?)?);
+        }
+        for model in &models {
+            model.stop().await?;
+        }
+        send("f", 1, 70).await?;
+        results(&core, "stocked", 6).await?;
+        for model in &models {
+            model.start().await?;
+        }
+        assert_eq!(
+            names(&results(&core, "light-items", 4).await?),
+            ["b", "d", "e", "f"]
+        );
+        assert_eq!(
+            names(&results(&core, "taken-items", 4).await?),
+            ["b", "d", "e", "f"]
+        );
+        core.shutdown().await?;
+        Ok(())
+    })
+    .await
+}
+
+/// `drasi-core/examples/lib/gpu-cluster-lab/embedded.yaml`: a relay on a
+/// persistent store, policy and optimization models that start from their
+/// inputs' state, and a continuous model of the application's own kind.
 #[tokio::test]
 #[ignore = "its PostgreSQL source and paired provider need a PostgreSQL server"]
 async fn the_gpu_cluster_lab_runs() -> anyhow::Result<()> {
     within("the GPU cluster lab", async {
-        let run = Run::new("drasi-server/examples/gpu-cluster-lab/embedded.yaml");
+        let run = Run::new("drasi-core/examples/lib/gpu-cluster-lab/embedded.yaml");
         let _directory = run.enter().await?;
         let core = run.build().await?;
         started(&core, &run.definition).await?;

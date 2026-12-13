@@ -1,15 +1,15 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The Continuous Policy: lifecycle, incremental evaluation, management and
-//! continuation of re-evaluated decisions.
+//! The Continuous Policy: lifecycle, starting state, incremental evaluation,
+//! management and continuation of re-evaluated decisions.
 
 use anyhow::{bail, ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
-    ChangeEnvelope, ComponentDescriptor, ElementImage, ElementPatch, GraphChangeCodec,
-    GraphProducerIdentity, GraphProducerProgress, InputEnvelope, OutputEnvelope, OutputReaders,
-    PortId, SystemMetadata,
+    BootstrapStatus, ChangeEnvelope, ComponentDescriptor, ElementImage, ElementPatch,
+    GraphChangeCodec, GraphProducerIdentity, GraphProducerProgress, InputEnvelope, OutputEnvelope,
+    OutputReaders, PortId, SystemMetadata,
 };
 use drasi_plugin_sdk::types::models::{Element, ElementReference, SourceChange};
 use drasi_plugin_sdk::{
@@ -21,7 +21,8 @@ use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest,
     wire::Scope,
     wire::UpdateRequest,
-    PluginComponent, PluginContinuousModel, PluginManagement,
+    BootstrapInput, BoundedBootstrapCuts, PluginBootstrapInput, PluginComponent,
+    PluginContinuousModel, PluginManagement,
 };
 use std::{
     collections::{BTreeMap, HashMap},
@@ -108,6 +109,11 @@ pub(crate) struct ContinuousPolicy {
     /// Latest input effective time; re-evaluated decisions carry it.
     high_water: u64,
     last_system: Option<Arc<SystemMetadata>>,
+    /// The input positions this activation's starting state already covers.
+    cuts: BoundedBootstrapCuts,
+    /// This activation's starting state has been evaluated, or none is
+    /// configured.
+    initialized: bool,
     started: bool,
     paused: bool,
     retired: bool,
@@ -141,6 +147,8 @@ impl ContinuousPolicy {
             pending: BTreeMap::new(),
             high_water: 0,
             last_system: None,
+            cuts: BoundedBootstrapCuts::default(),
+            initialized: false,
             started: false,
             paused: false,
             retired: false,
@@ -152,7 +160,27 @@ impl ContinuousPolicy {
             self.started && !self.paused && !self.retired,
             "Continuous Policy is not running"
         );
+        ensure!(
+            self.initialized,
+            "Continuous Policy has not loaded its starting state"
+        );
         Ok(())
+    }
+
+    /// Commits one staged batch to the retained inputs.
+    fn retain(
+        &mut self,
+        touched: Vec<(ElementReference, u64)>,
+        mut staged: HashMap<ElementReference, Option<Element>>,
+    ) {
+        for (reference, effective_from) in touched {
+            self.pending.remove(&key(&reference));
+            self.high_water = self.high_water.max(effective_from);
+            match staged.remove(&reference).flatten() {
+                Some(element) => self.inputs.insert(reference, element),
+                None => self.inputs.remove(&reference),
+            };
+        }
     }
 
     fn next_sequence(&self) -> Result<u64> {
@@ -272,26 +300,22 @@ impl ContinuousPolicy {
         Ok((touched, staged))
     }
 
-    /// Re-evaluates every retained input under `live` and returns every row
-    /// whose desired decision differs from the published one.
-    async fn reevaluate(
+    /// Evaluates every retained input under `live` and returns every row
+    /// whose desired decision differs from the published one. A decision
+    /// carries `at`, or its input's own effective time without one.
+    async fn differences(
         &self,
         live: &Live,
-        ctx: &ApplyContext,
-    ) -> Result<BTreeMap<Key, (ElementReference, Option<Element>)>, ApplyError> {
+        at: Option<u64>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<BTreeMap<Key, (ElementReference, Option<Element>)>> {
         let mut pending = BTreeMap::new();
         for (index, (reference, element)) in self.inputs.iter().enumerate() {
             if index % YIELD_EVERY == YIELD_EVERY - 1 {
                 tokio::task::yield_now().await;
-                if ctx.cancellation().is_cancelled() {
-                    return Err(ApplyError::Failed(anyhow::anyhow!(
-                        "policy update was cancelled"
-                    )));
-                }
+                ensure!(!cancelled(), "policy evaluation was cancelled");
             }
-            let desired = live
-                .decide(element, self.high_water)
-                .map_err(ApplyError::Failed)?;
+            let desired = live.decide(element, at.unwrap_or(element.metadata().effective_from))?;
             if row_change(self.published.get(reference), Some(&desired), 0).is_some() {
                 pending.insert(key(reference), (reference.clone(), Some(desired)));
             }
@@ -302,6 +326,19 @@ impl ContinuousPolicy {
             }
         }
         Ok(pending)
+    }
+
+    /// Re-evaluates every retained input for a policy update.
+    async fn reevaluate(
+        &self,
+        live: &Live,
+        ctx: &ApplyContext,
+    ) -> Result<BTreeMap<Key, (ElementReference, Option<Element>)>, ApplyError> {
+        self.differences(live, Some(self.high_water), || {
+            ctx.cancellation().is_cancelled()
+        })
+        .await
+        .map_err(ApplyError::Failed)
     }
 }
 
@@ -360,6 +397,14 @@ impl PluginComponent for ContinuousPolicy {
             self.output.set_identity(identity.clone())?;
             self.identity = Some(identity);
         }
+        // A configured starting state replaces the retained inputs: the
+        // graph loads the inputs' current state before any live input.
+        self.cuts = BoundedBootstrapCuts::default();
+        self.initialized = !self.live.config.bootstrap;
+        if self.live.config.bootstrap {
+            self.inputs.clear();
+            self.pending.clear();
+        }
         self.output.set_running(true)?;
         self.started = true;
         self.paused = false;
@@ -382,11 +427,13 @@ impl PluginComponent for ContinuousPolicy {
     }
 
     /// Nothing is in flight between host calls, so Drain and Abort are the
-    /// same. Retained inputs and decisions survive for a later Start.
+    /// same. The published decisions survive for a later Start, and so do
+    /// the retained inputs unless that Start loads a starting state.
     async fn stop(&mut self, _ctx: &StopContext) -> LifecycleResult {
         if !self.retired {
             self.output.set_running(false)?;
         }
+        self.initialized = false;
         self.started = false;
         self.paused = false;
         Ok(())
@@ -400,6 +447,7 @@ impl PluginComponent for ContinuousPolicy {
             self.inputs.clear();
             self.published.clear();
             self.pending.clear();
+            self.cuts = BoundedBootstrapCuts::default();
             self.retired = true;
         }
         Ok(())
@@ -452,8 +500,67 @@ impl PluginManagement for ContinuousPolicy {
     }
 }
 
+/// The inputs' current state, loaded at every start when the derived
+/// `bootstrap` setting is on.
+#[async_trait]
+impl PluginBootstrapInput<BoundedBootstrapCuts> for ContinuousPolicy {
+    fn bootstrap_status(&self) -> Result<BootstrapStatus> {
+        let configured = self.live.config.bootstrap;
+        Ok(BootstrapStatus {
+            configured,
+            complete: !configured || self.initialized,
+            reset_allowed: false,
+        })
+    }
+
+    /// Retains one batch of the starting state. Nothing is evaluated or
+    /// published until the whole state has arrived.
+    async fn bootstrap(&mut self, input: InputEnvelope) -> Result<()> {
+        ensure!(
+            self.started && !self.retired && !self.initialized,
+            "Continuous Policy is not loading a starting state"
+        );
+        ensure!(input.port.as_str() == "in", "unknown policy input port");
+        let (touched, staged) = self.stage(GraphChangeCodec::decode_changes(&input.envelope)?)?;
+        self.retain(touched, staged);
+        Ok(())
+    }
+
+    /// Evaluates the loaded state. The decisions of a first start become
+    /// the output's starting state; a later start of the same object queues
+    /// only the decisions that differ from the ones it last published.
+    async fn bootstrap_completed(&mut self, cuts: BoundedBootstrapCuts) -> Result<()> {
+        ensure!(
+            self.started && !self.retired,
+            "Continuous Policy is not running"
+        );
+        if self.initialized {
+            return Ok(());
+        }
+        let differences = self.differences(&self.live, None, || false).await?;
+        if self.sequence == 0 && self.published.is_empty() {
+            let rows = differences.into_values().collect::<Vec<_>>();
+            self.output.publish(rows.iter().cloned(), 0)?;
+            for (reference, row) in rows {
+                if let Some(row) = row {
+                    self.published.insert(reference, row);
+                }
+            }
+        } else {
+            self.pending = differences;
+        }
+        self.cuts = cuts;
+        self.initialized = true;
+        Ok(())
+    }
+}
+
 #[async_trait]
 impl PluginContinuousModel for ContinuousPolicy {
+    fn bootstrap_input(&mut self) -> Option<BootstrapInput<'_>> {
+        Some(BootstrapInput::Bounded(self))
+    }
+
     fn has_pending_emissions(&self) -> bool {
         self.started && !self.paused && !self.retired && !self.pending.is_empty()
     }
@@ -508,9 +615,12 @@ impl PluginContinuousModel for ContinuousPolicy {
             input.envelope.system().control().is_none(),
             "policy transforms accept graph data, not scheduling or recovery controls"
         );
+        // The starting state already holds what this input carries.
+        if self.cuts.covers(&input.envelope)? {
+            return Ok(Vec::new());
+        }
         let sequence = self.next_sequence()?;
-        let (touched, mut staged) =
-            self.stage(GraphChangeCodec::decode_changes(&input.envelope)?)?;
+        let (touched, staged) = self.stage(GraphChangeCodec::decode_changes(&input.envelope)?)?;
         let mut changes = Vec::new();
         let mut rows = Vec::new();
         for (reference, effective_from) in &touched {
@@ -534,14 +644,7 @@ impl PluginContinuousModel for ContinuousPolicy {
             sequence,
         )?;
         let output = self.emit(envelope, sequence, rows)?;
-        for (reference, effective_from) in touched {
-            self.pending.remove(&key(&reference));
-            self.high_water = self.high_water.max(effective_from);
-            match staged.remove(&reference).flatten() {
-                Some(element) => self.inputs.insert(reference, element),
-                None => self.inputs.remove(&reference),
-            };
-        }
+        self.retain(touched, staged);
         self.last_system = Some(input.envelope.system().clone());
         Ok(vec![output])
     }

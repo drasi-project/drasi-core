@@ -1,16 +1,16 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The Continuous Optimizer: input dataset, solve scheduling, lifecycle
-//! and management.
+//! The Continuous Optimizer: input dataset, starting state, solve
+//! scheduling, lifecycle and management.
 
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::sync::MutexExt;
 use drasi_plugin_sdk::contracts::{
-    ChangeEnvelope, ComponentDescriptor, ComponentUpdateData, ElementImage, ElementPatch,
-    GraphChangeCodec, GraphProducerIdentity, GraphProducerProgress, InputEnvelope, OutputEnvelope,
-    OutputReaders, PortId, WakeupSource,
+    BootstrapStatus, ChangeEnvelope, ComponentDescriptor, ComponentUpdateData, ElementImage,
+    ElementPatch, GraphChangeCodec, GraphProducerIdentity, GraphProducerProgress, InputEnvelope,
+    OutputEnvelope, OutputReaders, PortId, WakeupSource,
 };
 use drasi_plugin_sdk::types::models::{Element, ElementReference, SourceChange};
 use drasi_plugin_sdk::update_planning;
@@ -22,7 +22,8 @@ use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest,
     wire::Scope,
     wire::UpdateRequest,
-    PluginComponent, PluginContinuousModel, PluginManagement,
+    BootstrapInput, BoundedBootstrapCuts, PluginBootstrapInput, PluginComponent,
+    PluginContinuousModel, PluginManagement,
 };
 use std::{
     collections::{HashMap, VecDeque},
@@ -39,9 +40,10 @@ use crate::{
 };
 
 /// Classifies a configuration change: a new output stream is a new producer
-/// (Replace); everything else applies in place at a Pause and re-solves.
+/// and `bootstrap` decides what a start loads (Replace); everything else
+/// applies in place at a Pause and re-solves.
 pub(crate) fn plan(current: &OptimizationConfig, proposed: &OptimizationConfig) -> Assessment {
-    let boundary = if current.stream != proposed.stream {
+    let boundary = if current.stream != proposed.stream || current.bootstrap != proposed.bootstrap {
         UpdateBoundary::Replace
     } else {
         UpdateBoundary::Pause
@@ -92,8 +94,13 @@ pub(crate) struct ContinuousOptimizer {
     retired: bool,
     /// The current input dataset by element reference.
     inputs: HashMap<ElementReference, Element>,
-    /// The latest input, from which emissions derive their lineage.
+    /// The latest live input, from which emissions derive their lineage.
     last_input: Option<ChangeEnvelope>,
+    /// The input positions this activation's starting state already covers.
+    cuts: BoundedBootstrapCuts,
+    /// This activation's starting state has been loaded, or none is
+    /// configured.
+    initialized: bool,
     /// The latest input effective time; emitted elements carry it.
     clock: u64,
     /// Input (or configuration) changed since the running or last job started.
@@ -144,6 +151,8 @@ impl ContinuousOptimizer {
             retired: false,
             inputs: HashMap::new(),
             last_input: None,
+            cuts: BoundedBootstrapCuts::default(),
+            initialized: false,
             clock: 0,
             dirty: false,
             first_dirty: None,
@@ -239,7 +248,7 @@ impl ContinuousOptimizer {
         match event {
             JobEvent::Main(outcome) => {
                 self.solution = output::solution_rows(&self.config, &outcome);
-                self.status = Some(output::status_row(&self.config, &outcome));
+                self.status = Some(output::status_row(&self.config, &outcome, &self.solution));
                 if outcome.signature.is_none() {
                     self.scenarios.clear();
                 }
@@ -265,9 +274,6 @@ impl ContinuousOptimizer {
 
     /// Emits the difference between the published rows and the current result.
     fn emit(&mut self) -> Result<Vec<OutputEnvelope>> {
-        let Some(last_input) = &self.last_input else {
-            return Ok(Vec::new());
-        };
         let mut desired = self.solution.clone();
         desired.extend(self.scenarios.clone());
         if let Some((id, row)) = &self.status {
@@ -281,12 +287,22 @@ impl ContinuousOptimizer {
             .sequence
             .checked_add(1)
             .context("optimization output sequence exhausted")?;
-        let mut envelope = GraphChangeCodec::derive_changes(
-            last_input,
-            &changes,
-            self.config.stream.clone(),
-            sequence,
-        )?;
+        let mut envelope = match &self.last_input {
+            Some(input) => GraphChangeCodec::derive_changes(
+                input,
+                &changes,
+                self.config.stream.clone(),
+                sequence,
+            )?,
+            // A result solved from the starting state alone derives from no
+            // input.
+            None => GraphChangeCodec::encode_changes(
+                &changes,
+                self.config.stream.clone(),
+                sequence,
+                None,
+            )?,
+        };
         envelope.validate_lineage()?;
         let identity = self
             .identity
@@ -373,6 +389,12 @@ impl ContinuousOptimizer {
         Ok(clock)
     }
 
+    /// Whether there is anything to solve or to retract: input was received
+    /// or loaded, or a result is published.
+    fn has_dataset(&self) -> bool {
+        self.last_input.is_some() || !self.inputs.is_empty() || !self.emitted.is_empty()
+    }
+
     #[cfg(test)]
     pub(crate) fn wake(&self) -> Arc<Wake> {
         self.wake.clone()
@@ -399,8 +421,10 @@ impl PluginComponent for ContinuousOptimizer {
 
     drasi_plugin_sdk::passive_lifecycle!(initialize);
 
-    /// Opens input and solving. A dataset retained from before a Stop is
-    /// re-solved after the debounce.
+    /// Opens input and solving. With a configured starting state the graph
+    /// loads the inputs' current state next, replacing the dataset; without
+    /// one a dataset retained from before a Stop is re-solved after the
+    /// debounce.
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
         if ctx.cancellation().is_cancelled() {
             return Err(LifecycleError::cancelled());
@@ -423,10 +447,15 @@ impl PluginComponent for ContinuousOptimizer {
             self.output.set_identity(identity.clone())?;
             self.identity = Some(identity);
         }
+        self.cuts = BoundedBootstrapCuts::default();
+        self.initialized = !self.config.bootstrap;
         self.output.set_running(true)?;
         self.started = true;
         self.paused = false;
-        if self.last_input.is_some() {
+        if self.config.bootstrap {
+            self.inputs.clear();
+            self.last_input = None;
+        } else if self.last_input.is_some() {
             self.mark_dirty();
         }
         self.reschedule();
@@ -462,6 +491,7 @@ impl PluginComponent for ContinuousOptimizer {
         if !self.retired {
             self.output.set_running(false)?;
         }
+        self.initialized = false;
         self.started = false;
         self.paused = false;
         self.reschedule();
@@ -492,6 +522,7 @@ impl PluginComponent for ContinuousOptimizer {
             self.output.retire()?;
             self.inputs.clear();
             self.last_input = None;
+            self.cuts = BoundedBootstrapCuts::default();
             self.last_signature = None;
             self.current_signature = None;
             self.current_provenance = serde_json::Value::Null;
@@ -532,7 +563,55 @@ impl PluginManagement for ContinuousOptimizer {
         self.config = Arc::new(proposed);
         self.abandon_job();
         self.last_signature = None;
-        if self.last_input.is_some() {
+        if self.has_dataset() {
+            self.mark_dirty();
+        }
+        self.reschedule();
+        Ok(())
+    }
+}
+
+/// The inputs' current state, loaded at every start when the derived
+/// `bootstrap` setting is on.
+#[async_trait]
+impl PluginBootstrapInput<BoundedBootstrapCuts> for ContinuousOptimizer {
+    fn bootstrap_status(&self) -> Result<BootstrapStatus> {
+        let configured = self.config.bootstrap;
+        Ok(BootstrapStatus {
+            configured,
+            complete: !configured || self.initialized,
+            reset_allowed: false,
+        })
+    }
+
+    /// Adds one batch of the starting state to the dataset.
+    async fn bootstrap(&mut self, input: InputEnvelope) -> Result<()> {
+        ensure!(
+            self.started && !self.retired && !self.initialized,
+            "Continuous Optimizer is not loading a starting state"
+        );
+        ensure!(
+            input.port.as_str() == "in",
+            "unknown optimization input port"
+        );
+        self.clock = self.ingest(GraphChangeCodec::decode_changes(&input.envelope)?)?;
+        Ok(())
+    }
+
+    /// Schedules the solve of the loaded dataset. Its result, and the
+    /// retraction of a result published before a Stop, are emitted like any
+    /// other.
+    async fn bootstrap_completed(&mut self, cuts: BoundedBootstrapCuts) -> Result<()> {
+        ensure!(
+            self.started && !self.retired,
+            "Continuous Optimizer is not running"
+        );
+        if self.initialized {
+            return Ok(());
+        }
+        self.cuts = cuts;
+        self.initialized = true;
+        if self.has_dataset() {
             self.mark_dirty();
         }
         self.reschedule();
@@ -542,12 +621,20 @@ impl PluginManagement for ContinuousOptimizer {
 
 #[async_trait]
 impl PluginContinuousModel for ContinuousOptimizer {
+    fn bootstrap_input(&mut self) -> Option<BootstrapInput<'_>> {
+        Some(BootstrapInput::Bounded(self))
+    }
+
     /// Records the input; solving happens on a later wakeup, so nothing is
     /// emitted here.
     async fn transform(&mut self, input: InputEnvelope) -> Result<Vec<OutputEnvelope>> {
         ensure!(
             self.started && !self.retired,
             "Continuous Optimizer is not running"
+        );
+        ensure!(
+            self.initialized,
+            "Continuous Optimizer has not loaded its starting state"
         );
         ensure!(
             input.port.as_str() == "in",
@@ -557,6 +644,10 @@ impl PluginContinuousModel for ContinuousOptimizer {
             input.envelope.system().control().is_none(),
             "optimization transforms accept graph data, not scheduling or recovery controls"
         );
+        // The starting state already holds what this input carries.
+        if self.cuts.covers(&input.envelope)? {
+            return Ok(Vec::new());
+        }
         let changes = GraphChangeCodec::decode_changes(&input.envelope)?;
         let changed = !changes.is_empty();
         self.clock = self.ingest(changes)?;
@@ -573,7 +664,7 @@ impl PluginContinuousModel for ContinuousOptimizer {
     }
 
     async fn on_wakeup(&mut self) -> Result<Vec<OutputEnvelope>> {
-        if !self.started || self.paused || self.retired {
+        if !self.started || self.paused || self.retired || !self.initialized {
             return Ok(Vec::new());
         }
         self.wake.clear_ready();

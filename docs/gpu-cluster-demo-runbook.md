@@ -1,11 +1,13 @@
 # GPU Cluster Lab: presenter runbook
 
-Historical companion to the [original implementation guide](gpu-cluster-demo.md).
-The scenario intent is retained here, but use the sibling demo's
-[current operating guide](../../drasi-server/examples/gpu-cluster-lab/embedded/README.md)
-for implemented controls, URLs, transaction support and acceptance
-commands. The older UI names and setup instructions below are design records,
-not the current deployment procedure.
+Companion to the [original specification](gpu-cluster-demo.md).
+
+**Status of this document:** this is the runbook of the original specification.
+The implementation's architecture has since changed: PostgreSQL holds every
+durable fact, and the graph is stock Drasi components plus one simulator plugin.
+The [operating and design guide](../examples/lib/gpu-cluster-lab/embedded/README.md)
+(`examples/lib/gpu-cluster-lab/embedded/README.md`) describes the lab as it is,
+with its commands and checks.
 
 ## Presentation order
 

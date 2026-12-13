@@ -1,0 +1,11 @@
+**/.env*
+shared/target
+shared/ui/node_modules
+shared/ui/dist
+shared/ui/vendor
+embedded/.build/*
+!embedded/.build/runtime-src
+!embedded/.build/npm-cache
+.git
+**/__pycache__
+**/*.py[cod]

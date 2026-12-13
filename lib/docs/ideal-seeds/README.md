@@ -87,19 +87,19 @@ Components a program constructs itself are `kind: application`.
 
 | Feature | Needed by |
 |---|---|
-| Input options: `port`, `nodes`, `relations`, `pipeline`, per-input `bootstrap` | Tutorials (label filters, unwind/promote pipelines), move-a-wall, gpu-cluster-lab |
-| Inputs per named input port; `select`/`except` selectors; `inputs: '*'` | gpu-cluster-lab diagnostics and query log |
+| Input options: `port`, `nodes`, `relations`, `pipeline`, per-input `bootstrap` | Tutorials (label filters, unwind/promote pipelines), move-a-wall |
+| Inputs per named input port; `select`/`except` selectors; `inputs: '*'` | Diagnostics and query logs that read whatever a graph holds (an earlier gpu-cluster-lab) |
 | `bootstrap` on sources (a source's provider) and providers per input | Every Drasi Server config with a bootstrap provider, gpu-cluster-lab |
 | Empty baseline from stateless inputs; `bootstrap: none` | Mock, counter and HTTP sources; queries that disable bootstrap |
 | Named stores (storage provider plugins) and per-role `defaults.storage`; `temporary` stores | Persistent configs, with-rocksdb-index, core_workload, stockroom |
 | Pipe settings: `pipeCapacity`, `bootstrapPipeCapacity`, per-input `pipe` including durable QoS queues | Native graphs, trading, stockroom persistence |
 | `kind: application` and `services` | Programs that pass in their own sources, reactions and workers; resource soak |
-| Pinned `id` with `allowExternalComponentIds` | HTTP sources whose clients post to `/sources/<UUID>/events`, tutorials (dashboards and scripts use UUIDs), gpu-cluster-lab, move-a-wall's browser check |
+| Pinned `id` with `allowExternalComponentIds` | HTTP sources whose clients post to `/sources/<UUID>/events`, tutorials (dashboards and scripts use UUIDs), move-a-wall's browser check |
 | Component names in plugin settings (`outputs` aliases) | Log, SSE and HTTP reactions in the drasi-core examples and Stockroom |
 | `parameters` and `${param:…}` | Solutions, program generators |
 | References: optional, nested defaults, `-json`, presence test, `${seed:dir}`, typed conversion, secret references | Rust apps' environment handling, mssql/mysql generators, gpu-cluster-lab, crate-relative data files |
-| `controlInputs`, `delivery`, `completion` (application reactions), query `config.sourceTransactions` | gpu-cluster-lab, stored-procedure reactions, stockroom, SQLite and MySQL transactions |
-| `enabled` (conditional components) | gpu-cluster-lab's optional diagnostics |
+| `controlInputs`, `delivery`, `completion` (application reactions), query `config.sourceTransactions` | Stored-procedure reactions, stockroom, SQLite and MySQL transactions |
+| `enabled` (conditional components) | Optional diagnostics (an earlier gpu-cluster-lab) |
 | `instance.telemetry` (DrasiLib's own settings) | Observability examples |
 | `defaults.snapshots` (readers and allow-list) | move-a-wall, gpu-cluster-lab |
 | `streams` (fixed stream names) | perf/server |
@@ -114,7 +114,6 @@ Components a program constructs itself are `kind: application`.
 | drasi-core `components/plugin-sdk/examples/scoped_metrics.rs` | Demonstrates the metrics API; builds no graph |
 | drasi-core Stockroom `keygen`, guide test fixtures and code illustrations | Not graphs or lessons; the guide's lesson graphs all have seeds |
 | drasi-server `examples/native-postgres.rs` | Generates the same graphs as the postgres recipe seeds |
-| drasi-server gpu-cluster-lab `query-isolation` | Drives Continuous Queries directly; no graph components |
 | drasi-server `examples/sse-cli`, `native-sse-client`, `react`; learning `tutorials/sse-cli` | Clients; sse-cli only creates a temporary SSE reaction at runtime |
 | drasi-server `examples/mssql`, `gpu-cluster-lab/server` | README or placeholder only (mssql is covered by `mssql/server.yaml`) |
 | drasi-server test fixtures (`tests/`, the VS Code extension fixture) | Tests, not sample apps |
@@ -155,65 +154,59 @@ The getting-started tutorial appears in three places, and each has its own seeds
 
 | Feature | Seeds | Examples |
 |---|---|---|
-| several inputs (reactions) | 51 | core three-query, core bench core_workload.application, core bench core_workload.join, … |
-| top-level `defaults` | 46 | core components/host-sdk/examples/plugin_fast_path, core observability.follow, core observability.latency, … |
-| `kind: application` | 43 | core components/host-sdk/examples/plugin_fast_path, core builder, core constructor, … |
-| `${env:…}` reference | 41 | core observability.follow, core observability.latency, core observability.postgres, … |
-| `bootstrap: none` | 39 | core components/host-sdk/examples/source-query-reaction, core observability.follow, core observability.latency, … |
-| query `config.outboxCapacity` | 39 | core components/host-sdk/examples/source-query-reaction, core constructor, core observability.follow, … |
+| several inputs (reactions) | 51 | core gpu-cluster-lab/embedded, core three-query, core bench core_workload.application, … |
+| top-level `defaults` | 46 | core components/host-sdk/examples/plugin_fast_path, core gpu-cluster-lab/embedded, core observability.follow, … |
+| `kind: application` | 42 | core components/host-sdk/examples/plugin_fast_path, core builder, core constructor, … |
+| `${env:…}` reference | 41 | core gpu-cluster-lab/embedded, core observability.follow, core observability.latency, … |
+| query `config.outboxCapacity` | 39 | core components/host-sdk/examples/source-query-reaction, core constructor, core gpu-cluster-lab/embedded, … |
+| `bootstrap: none` | 38 | core components/host-sdk/examples/source-query-reaction, core observability.follow, core observability.latency, … |
 | component `description` | 38 | core components/host-sdk/examples/plugin_fast_path, core builder, core constructor, … |
-| defaults.pipeCapacity | 38 | core components/host-sdk/examples/plugin_fast_path, core observability.follow, core observability.latency, … |
-| `bootstrap.provider` on a source | 35 | guide stockroom.state, server config/server-with-env-vars, server dev-tools/react/examples/config/server, … |
+| defaults.pipeCapacity | 38 | core components/host-sdk/examples/plugin_fast_path, core gpu-cluster-lab/embedded, core observability.follow, … |
+| `bootstrap.provider` on a source | 35 | core gpu-cluster-lab/embedded, guide stockroom.state, server config/server-with-env-vars, … |
 | component `completion` | 31 | core components/host-sdk/examples/plugin_fast_path, core observability.follow, core observability.latency, … |
-| component `id` | 21 | core builder, core constructor, core three-query, … |
-| instance.allowExternalComponentIds | 21 | core builder, core constructor, core three-query, … |
+| component `id` | 20 | core builder, core constructor, core three-query, … |
+| instance.allowExternalComponentIds | 20 | core builder, core constructor, core three-query, … |
 | input option `pipe` | 14 | core components/host-sdk/examples/source-query-reaction, core builder, core constructor, … |
-| store kind `drasi.rocksdb/indexes` | 14 | core with-rocksdb-index, core runtime stockroom_plugins_persistent, core bench core_workload.persistent-aggregate, … |
-| top-level `storage` | 14 | core with-rocksdb-index, core runtime stockroom_plugins_persistent, core bench core_workload.persistent-aggregate, … |
+| store kind `drasi.rocksdb/indexes` | 14 | core gpu-cluster-lab/embedded, core with-rocksdb-index, core runtime stockroom_plugins_persistent, … |
+| top-level `storage` | 14 | core gpu-cluster-lab/embedded, core with-rocksdb-index, core runtime stockroom_plugins_persistent, … |
 | query `config.language: gql` | 13 | server getting-started/configs/getting-started-step-3, server getting-started/configs/getting-started-step-4, server getting-started/configs/getting-started-step-5, … |
 | pipe kind `bounded` | 12 | core components/host-sdk/examples/source-query-reaction, core builder, core constructor, … |
-| query `config.joins` | 11 | core bench core_workload.join, guide stockroom.join, server gpu-cluster-lab/embedded, … |
-| query `config.result` | 11 | server gpu-cluster-lab/embedded, server move-a-wall/server, tutorial building-comfort/server-config, … |
-| several inputs (continuous models) | 10 | guide stockroom.join, server configs/04-query-patterns/multi-source-queries, server gpu-cluster-lab/embedded, … |
+| query `config.joins` | 11 | core gpu-cluster-lab/embedded, core bench core_workload.join, guide stockroom.join, … |
+| query `config.result` | 11 | core gpu-cluster-lab/embedded, server move-a-wall/server, tutorial building-comfort/server-config, … |
+| several inputs (continuous models) | 10 | core gpu-cluster-lab/embedded, guide stockroom.join, server configs/04-query-patterns/multi-source-queries, … |
 | defaults.bootstrapPipeCapacity | 8 | guide stockroom.state, server mssql/server, server mysql/server.programmatic, … |
-| component `storage` | 7 | core with-rocksdb-index, core runtime stockroom_plugins_persistent, core bench core_workload.persistent-aggregate, … |
+| component `storage` | 7 | core gpu-cluster-lab/embedded, core with-rocksdb-index, core runtime stockroom_plugins_persistent, … |
 | `${param:…}` reference | 6 | server computation/server, server perf/server, server sqlite/server-file, … |
 | defaults.storage (per role) | 6 | server configs/05-advanced-features/multi-instance.analytics, server configs/05-advanced-features/multi-instance.audit, server configs/05-advanced-features/persistent-storage, … |
 | instance.telemetry | 6 | core observability.follow, core observability.latency, core observability.postgres, … |
 | top-level `parameters` | 6 | server computation/server, server perf/server, server sqlite/server-file, … |
-| `${secret:…}` reference | 5 | core observability.postgres, guide stockroom.state, server gpu-cluster-lab/embedded, … |
+| `${secret:…}` reference | 5 | core gpu-cluster-lab/embedded, core observability.postgres, guide stockroom.state, … |
 | component `version` | 5 | guide stockroom.lifecycle, guide stockroom.managed, guide stockroom.plugins, … |
 | defaults.storage | 5 | server move-a-wall/server, server sqlite/server-shared, server sqlite/server-single, … |
-| query `config.sourceTransactions` | 5 | guide stockroom.state, server gpu-cluster-lab/embedded, server mysql/server.programmatic, … |
-| YAML anchor/alias | 4 | core bench core_resource_soak.replacement, server gpu-cluster-lab/embedded, server mysql/server.programmatic, … |
+| YAML anchor/alias | 4 | core gpu-cluster-lab/embedded, core bench core_resource_soak.replacement, server mysql/server.programmatic, … |
 | `${seed:dir}` reference | 4 | core builder, core constructor, core three-query, … |
 | `bootstrap.provider` on a continuous model | 4 | core builder, core constructor, core three-query, … |
 | component `delivery` | 4 | core runtime stockroom_plugins_persistent, guide stockroom.state, server mssql/server, … |
 | input option `nodes` | 4 | tutorial building-comfort/server-config, tutorial curbside-pickup/server-config, tutorial high-risk-containers/server-config, … |
+| query `config.sourceTransactions` | 4 | guide stockroom.state, server mysql/server.programmatic, server sqlite/server-shared, … |
 | `services` section | 3 | core bench core_resource_soak.replacement, core bench core_resource_soak.single, guide stockroom.lifecycle |
 | `temporary` store | 3 | core with-rocksdb-index, core bench core_workload.persistent-aggregate, server mysql/server.programmatic |
 | component `streams` | 3 | core bench core_workload.persistent-aggregate, core bench core_workload.plugins, server perf/server |
 | defaults.autoStart | 3 | core runtime graph.lifecycle, core bench core_resource_soak.replacement, core bench core_resource_soak.single |
-| input option `pipeline` | 3 | server gpu-cluster-lab/embedded, tutorial high-risk-containers/server-config, tutorial otel-observability/server-config |
 | pipe kind `qos` | 3 | core with-rocksdb-index, core runtime stockroom_plugins_persistent, guide stockroom.state |
-| query `config.middleware` | 3 | server gpu-cluster-lab/embedded, tutorial high-risk-containers/server-config, tutorial otel-observability/server-config |
 | `${env-json:…}`/`${secret-json:…}` reference | 2 | server mssql/server, server mysql/server.programmatic |
-| defaults.snapshots | 2 | server gpu-cluster-lab/embedded, server move-a-wall/server |
+| defaults.snapshots | 2 | core gpu-cluster-lab/embedded, server move-a-wall/server |
+| input option `pipeline` | 2 | tutorial high-risk-containers/server-config, tutorial otel-observability/server-config |
 | optional `${env:NAME:-}` | 2 | core observability.follow, core observability.postgres |
+| query `config.middleware` | 2 | tutorial high-risk-containers/server-config, tutorial otel-observability/server-config |
 | top-level `secretStores` | 2 | core observability.postgres, guide stockroom.state |
-| `inputs` per input port | 1 | server gpu-cluster-lab/embedded |
-| component `controlInputs` | 1 | server gpu-cluster-lab/embedded |
-| component `enabled` | 1 | server gpu-cluster-lab/embedded |
 | input option `bootstrap` | 1 | server move-a-wall/server |
-| input option `except` | 1 | server gpu-cluster-lab/embedded |
 | input option `relations` | 1 | tutorial otel-observability/server-config |
-| input option `select` | 1 | server gpu-cluster-lab/embedded |
 | nested reference in a default | 1 | server trading/trading |
-| presence test `${env:NAME:+value}` | 1 | server gpu-cluster-lab/embedded |
 
 ## Defined but used by no seed
 
-top-level `identityProviders`, component `identity`, instance timeouts, instance.feedbackShutdown, input option `port`, input `name.port`, pipe kind `broadcast`, store kind `drasi.garnet/indexes`, store kind `application`, reaction `bootstrap: inputs`, `inputs` as '*' or a reference, query `config.publication`
+top-level `identityProviders`, component `identity`, instance timeouts, instance.feedbackShutdown, input option `port`, input `name.port`, pipe kind `broadcast`, store kind `drasi.garnet/indexes`, store kind `application`, reaction `bootstrap: inputs`, component `enabled`, `inputs` as '*' or a reference, query `config.publication`
 
 ## No plugin yet
 
@@ -226,10 +219,6 @@ top-level `identityProviders`, component `identity`, instance timeouts, instance
 
 ## App plugins
 
-- `gpu.lab/configuration` (1)
-- `gpu.lab/placement-planner` (1)
-- `gpu.lab/plan-writer` (1)
-- `gpu.lab/runtime-status` (1)
 - `gpu.lab/telemetry-simulator` (1)
 - `move-a-wall/scene` (1)
 - `stockroom/alerts` (1)
@@ -247,6 +236,7 @@ top-level `identityProviders`, component `identity`, instance timeouts, instance
 | [`components/host-sdk/examples/source-query-reaction.yaml`](drasi-core/components/host-sdk/examples/source-query-reaction.yaml) | `components/host-sdk/examples/source-query-reaction.yaml` | yaml-pipeline |
 | [`examples/lib/builder.yaml`](drasi-core/examples/lib/builder.yaml) | `examples/lib/builder` | http-source-example |
 | [`examples/lib/constructor.yaml`](drasi-core/examples/lib/constructor.yaml) | `examples/lib/constructor` | http-source-api-example |
+| [`examples/lib/gpu-cluster-lab/embedded.yaml`](drasi-core/examples/lib/gpu-cluster-lab/embedded.yaml) | `examples/lib/gpu-cluster-lab/shared/gpu-demo.yaml` | gpu-demo |
 | [`examples/lib/observability.follow.yaml`](drasi-core/examples/lib/observability.follow.yaml) | `examples/lib/observability/src/main.rs` | source-trace-demo, mode follow |
 | [`examples/lib/observability.latency.yaml`](drasi-core/examples/lib/observability.latency.yaml) | `examples/lib/observability/src/main.rs` | source-trace-demo, mode latency |
 | [`examples/lib/observability.postgres.yaml`](drasi-core/examples/lib/observability.postgres.yaml) | `examples/lib/observability/src/main.rs` | source-trace-demo, mode postgres |
@@ -330,7 +320,6 @@ top-level `identityProviders`, component `identity`, instance timeouts, instance
 | [`examples/getting-started/configs/getting-started-step-6.yaml`](drasi-server/examples/getting-started/configs/getting-started-step-6.yaml) | `examples/getting-started/configs/getting-started-step-6.yaml` | ccc77569-0c72-4865-ac2b-3cde1ef03d8d |
 | [`examples/getting-started/server-config.yaml`](drasi-server/examples/getting-started/server-config.yaml) | `examples/getting-started/server-config.yaml` | getting-started-server |
 | [`examples/github-webhooks/server-config.yaml`](drasi-server/examples/github-webhooks/server-config.yaml) | `examples/github-webhooks/server-config.yaml` | github-webhooks-server |
-| [`examples/gpu-cluster-lab/embedded.yaml`](drasi-server/examples/gpu-cluster-lab/embedded.yaml) | `examples/gpu-cluster-lab/embedded/src/main.rs` | gpu-demo |
 | [`examples/move-a-wall/server.yaml`](drasi-server/examples/move-a-wall/server.yaml) | `examples/move-a-wall/server.yaml` | move-a-wall |
 | [`examples/mysql/server.yaml`](drasi-server/examples/mysql/server.yaml) | `examples/mysql/server.yaml` | mysql |
 | [`examples/computation/server.yaml`](drasi-server/examples/computation/server.yaml) | `examples/computation/server.yaml` | server-example |

@@ -6,8 +6,7 @@
 //! registered at two versions for the refusal corpus. Each
 //! declares its kind's role and ports and accepts any settings; a source
 //! emits nothing, a continuous model drops its inputs, a reaction accepts its
-//! inputs and a service waits to be stopped. The lab's middleware kind
-//! passes each change through.
+//! inputs and a service waits to be stopped.
 
 use std::{
     collections::BTreeMap,
@@ -17,10 +16,6 @@ use std::{
 
 use anyhow::Context;
 use async_trait::async_trait;
-use drasi_core::interface::{
-    ElementIndex, MiddlewareError, MiddlewareSetupError, SourceMiddleware, SourceMiddlewareFactory,
-};
-use drasi_core::models::{SourceChange, SourceMiddlewareConfig};
 use drasi_lib::application::{ApplicationReaction, ApplicationSource, ApplicationSourceHandle};
 use drasi_lib::graph::*;
 use tokio::sync::mpsc;
@@ -43,26 +38,12 @@ impl Reads {
 
 /// The stand-in kinds.
 const KINDS: &[(&str, ComponentRole, Option<Reads>)] = &[
-    (
-        "gpu.lab/configuration",
-        ComponentRole::ContinuousModel,
-        Some(Reads::QueryResults),
-    ),
-    (
-        "gpu.lab/placement-planner",
-        ComponentRole::ContinuousModel,
-        Some(Reads::QueryResults),
-    ),
-    (
-        "gpu.lab/plan-writer",
-        ComponentRole::Reaction,
-        Some(Reads::QueryResults),
-    ),
-    ("gpu.lab/runtime-status", ComponentRole::Source, None),
+    // The GPU cluster lab's one plugin of its own, which reads the
+    // database's rows and the policy's decisions as they are.
     (
         "gpu.lab/telemetry-simulator",
         ComponentRole::ContinuousModel,
-        Some(Reads::QueryResults),
+        Some(Reads::GraphChanges),
     ),
     ("move-a-wall/scene", ComponentRole::Source, None),
     (
@@ -316,46 +297,5 @@ impl ContinuousModel for Passive {
 impl Service for Passive {
     async fn run(&mut self) -> anyhow::Result<()> {
         std::future::pending().await
-    }
-}
-
-/// The middleware kind the GPU cluster lab registers for its queries.
-const MIDDLEWARE_KIND: &str = "gpu-postgres-json";
-
-/// The query plugin's middleware registry with the lab's middleware kind,
-/// which passes each change through.
-pub fn middleware_registry() -> Arc<drasi_core::middleware::MiddlewareTypeRegistry> {
-    let standard = drasi_continuous_query::default_middleware_registry();
-    let mut registry = drasi_core::middleware::MiddlewareTypeRegistry::new();
-    for kind in standard.kinds() {
-        registry.register(standard.get(kind).expect("a registered kind"));
-    }
-    registry.register(Arc::new(PassThrough));
-    Arc::new(registry)
-}
-
-struct PassThrough;
-
-impl SourceMiddlewareFactory for PassThrough {
-    fn name(&self) -> String {
-        MIDDLEWARE_KIND.to_owned()
-    }
-
-    fn create(
-        &self,
-        _config: &SourceMiddlewareConfig,
-    ) -> std::result::Result<Arc<dyn SourceMiddleware>, MiddlewareSetupError> {
-        Ok(Arc::new(PassThrough))
-    }
-}
-
-#[async_trait]
-impl SourceMiddleware for PassThrough {
-    async fn process(
-        &self,
-        source_change: SourceChange,
-        _element_index: &dyn ElementIndex,
-    ) -> std::result::Result<Vec<SourceChange>, MiddlewareError> {
-        Ok(vec![source_change])
     }
 }

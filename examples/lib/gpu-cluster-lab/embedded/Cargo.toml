@@ -1,0 +1,56 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+#
+# The GPU Cluster Lab's own host: a program that embeds DrasiLib, links the
+# plugins the lab's graph names and runs ../shared/gpu-demo.yaml.
+
+[workspace]
+
+[package]
+name = "gpu-runtime"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+# The lab's one plugin: the telemetry simulator.
+gpu-lab = { path = "../shared/crates/plugin" }
+drasi-lib = { path = "../../../../lib" }
+drasi-host-sdk = { path = "../../../../components/host-sdk" }
+drasi-source-postgres = { path = "../../../../components/sources/postgres" }
+drasi-bootstrap-postgres = { path = "../../../../components/bootstrap/postgres" }
+drasi-continuous-middleware = { path = "../../../../components/continuous-models/middleware" }
+drasi-continuous-query = { path = "../../../../components/continuous-models/query" }
+drasi-continuous-policy = { path = "../../../../components/continuous-models/policy" }
+drasi-continuous-optimizer = { path = "../../../../components/continuous-models/optimizer" }
+drasi-reaction-http = { path = "../../../../components/reactions/http" }
+drasi-reaction-sse = { path = "../../../../components/reactions/sse" }
+# Drasi Server as a library: its management API, admin UI and RocksDB store
+# registration, served over this host's instance.
+drasi-server = { path = "../../../../../drasi-server" }
+anyhow = "1"
+axum = "0.7"
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+tracing = "0.1"
+
+[dev-dependencies]
+# The tests feed the graph a scenario's rows and give its proposals to the
+# control service's own evaluation.
+gpu-contracts = { path = "../shared/crates/contracts" }
+gpu-control = { path = "../shared/crates/control" }
+drasi-core = { path = "../../../../core" }
+drasi-lib = { path = "../../../../lib", features = ["test-support"] }
+serde_yaml = "0.9"
+uuid = "1"
+
+# Without debug information Cargo strips what it builds, and the `strip` of
+# macOS 27 writes a procedural macro library the loader refuses.
+[profile.dev]
+debug = 0
+strip = "none"
+
+[profile.test]
+debug = 0
+strip = "none"

@@ -52,6 +52,27 @@ fn every_document_whose_kinds_are_registered_compiles() {
     );
 }
 
+/// The GPU cluster lab's document is the definition the lab runs: from
+/// `version` on, the copy here is the lab's file.
+#[test]
+fn the_gpu_cluster_lab_document_is_the_lab_s_definition() {
+    let from_version = |path: std::path::PathBuf| -> String {
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let start = text
+            .find("\nversion:")
+            .unwrap_or_else(|| panic!("{}: no `version`", path.display()));
+        text[start..].to_owned()
+    };
+    let lab = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/lib/gpu-cluster-lab/shared/gpu-demo.yaml");
+    let copy = crate::corpus::root().join("drasi-core/examples/lib/gpu-cluster-lab/embedded.yaml");
+    assert!(
+        from_version(lab) == from_version(copy),
+        "the corpus copy differs from examples/lib/gpu-cluster-lab/shared/gpu-demo.yaml"
+    );
+}
+
 /// Each document left to tier 1 exists, and fails to compile because a
 /// kind it names is not registered: one that compiles moves to tier 2.
 #[test]

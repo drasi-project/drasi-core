@@ -87,19 +87,19 @@ Components a program constructs itself are `kind: application`.
 
 | Feature | Needed by |
 |---|---|
-| Input options: `port`, `nodes`, `relations`, `pipeline`, per-input `bootstrap` | Tutorials (label filters, unwind/promote pipelines), move-a-wall, gpu-cluster-lab |
-| Inputs per named input port; `select`/`except` selectors; `inputs: '*'` | gpu-cluster-lab diagnostics and query log |
+| Input options: `port`, `nodes`, `relations`, `pipeline`, per-input `bootstrap` | Tutorials (label filters, unwind/promote pipelines), move-a-wall |
+| Inputs per named input port; `select`/`except` selectors; `inputs: '*'` | Diagnostics and query logs that read whatever a graph holds (an earlier gpu-cluster-lab) |
 | `bootstrap` on sources (a source's provider) and providers per input | Every Drasi Server config with a bootstrap provider, gpu-cluster-lab |
 | Empty baseline from stateless inputs; `bootstrap: none` | Mock, counter and HTTP sources; queries that disable bootstrap |
 | Named stores (storage provider plugins) and per-role `defaults.storage`; `temporary` stores | Persistent configs, with-rocksdb-index, core_workload, stockroom |
 | Pipe settings: `pipeCapacity`, `bootstrapPipeCapacity`, per-input `pipe` including durable QoS queues | Native graphs, trading, stockroom persistence |
 | `kind: application` and `services` | Programs that pass in their own sources, reactions and workers; resource soak |
-| Pinned `id` with `allowExternalComponentIds` | HTTP sources whose clients post to `/sources/<UUID>/events`, tutorials (dashboards and scripts use UUIDs), gpu-cluster-lab, move-a-wall's browser check |
+| Pinned `id` with `allowExternalComponentIds` | HTTP sources whose clients post to `/sources/<UUID>/events`, tutorials (dashboards and scripts use UUIDs), move-a-wall's browser check |
 | Component names in plugin settings (`outputs` aliases) | Log, SSE and HTTP reactions in the drasi-core examples and Stockroom |
 | `parameters` and `${param:…}` | Solutions, program generators |
 | References: optional, nested defaults, `-json`, presence test, `${seed:dir}`, typed conversion, secret references | Rust apps' environment handling, mssql/mysql generators, gpu-cluster-lab, crate-relative data files |
-| `controlInputs`, `delivery`, `completion` (application reactions), query `config.sourceTransactions` | gpu-cluster-lab, stored-procedure reactions, stockroom, SQLite and MySQL transactions |
-| `enabled` (conditional components) | gpu-cluster-lab's optional diagnostics |
+| `controlInputs`, `delivery`, `completion` (application reactions), query `config.sourceTransactions` | Stored-procedure reactions, stockroom, SQLite and MySQL transactions |
+| `enabled` (conditional components) | Optional diagnostics (an earlier gpu-cluster-lab) |
 | `instance.telemetry` (DrasiLib's own settings) | Observability examples |
 | `defaults.snapshots` (readers and allow-list) | move-a-wall, gpu-cluster-lab |
 | `streams` (fixed stream names) | perf/server |
@@ -114,7 +114,6 @@ Components a program constructs itself are `kind: application`.
 | drasi-core `components/plugin-sdk/examples/scoped_metrics.rs` | Demonstrates the metrics API; builds no graph |
 | drasi-core Stockroom `keygen`, guide test fixtures and code illustrations | Not graphs or lessons; the guide's lesson graphs all have seeds |
 | drasi-server `examples/native-postgres.rs` | Generates the same graphs as the postgres recipe seeds |
-| drasi-server gpu-cluster-lab `query-isolation` | Drives Continuous Queries directly; no graph components |
 | drasi-server `examples/sse-cli`, `native-sse-client`, `react`; learning `tutorials/sse-cli` | Clients; sse-cli only creates a temporary SSE reaction at runtime |
 | drasi-server `examples/mssql`, `gpu-cluster-lab/server` | README or placeholder only (mssql is covered by `mssql/server.yaml`) |
 | drasi-server test fixtures (`tests/`, the VS Code extension fixture) | Tests, not sample apps |

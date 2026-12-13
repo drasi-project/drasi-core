@@ -12,6 +12,23 @@ The solver is [`good_lp`](https://crates.io/crates/good_lp) with the pure-Rust
 
 - **Inputs.** Every input change updates a retained dataset, keyed by element
   reference. No output is emitted from the data path.
+- **Starting state.** Bootstrap profile: bounded (volatile) initialization,
+  used when the derived `bootstrap` setting is true. At every start the
+  component discards the retained dataset and loads the current state of its
+  inputs, or the records of the bootstrap provider the definition names,
+  before it accepts live input. When the whole state has arrived it solves
+  the loaded dataset, so a result exists without a change arriving. On a later
+  start of the same object the result is compared with the rows published
+  before the stop, and only the differences are emitted. Live input the
+  starting state already covers is skipped. The state must end with a
+  quiescent completion or with the output positions of its producers (the
+  state of a query or of another volatile continuous model); a state that
+  ends at a source position is refused when the connection binds, so declare
+  `bootstrap: none`, or `initialState: false` on that input, to follow its
+  changes only. A producer that serves no state, such as an application
+  source without a bootstrap provider, leaves `bootstrap` false: the
+  component then starts with the dataset it retained, empty for a new object,
+  and follows changes only.
 - **Debounce.** After a change, a solve is launched once `debounceMs` has passed
   without further changes, and no later than `maxDelayMs` after the first pending
   change. Rapid changes are therefore coalesced.
@@ -28,14 +45,16 @@ The solver is [`good_lp`](https://crates.io/crates/good_lp) with the pure-Rust
 - **Deterministic output.** Sets are materialized in key order, and solver output
   is cleaned of numerical noise. Tie-breaking and output identities therefore do
   not depend on input order.
-- **Lifecycle.** The output is volatile and owns no durable state.
+- **Lifecycle.** The output is volatile and owns no durable state: there is
+  no replay, and a reconstructed component solves again from its starting
+  state. `out` serves the published rows as a snapshot while running.
   - `Pause` stops launching solves and stops publication; `Resume` catches up.
   - `Stop` abandons in-flight work; drain behaves like abort. It returns once
     every cancelled solve thread has ended (a solve stops at its next
     scenario); past the deadline it fails retryably and keeps the threads.
   - `Dispose` with erase clears everything.
 - **Management.** Model updates are planned through `PluginManagement`.
-  - Changing `stream` needs a `Replace` boundary.
+  - Changing `stream` or `bootstrap` needs a `Replace` boundary.
   - Every other change is applied in place at a `Pause` boundary.
   - An applied update abandons the running solve and forces a fresh solve.
 
@@ -50,7 +69,7 @@ objectives and scenarios) and an example definition are in
 | Row | Id | Properties |
 |---|---|---|
 | Solution | `<variable>/<key parts…>` (`<variable>` for scalars) | Selected member properties, `variable`, `value` (integer for binary/integer variables) |
-| Status (`statusLabel`) | `status` | `status`, `detail`, `objective`, `objectives`, `signature`, `variables`, `constraints`, `members` |
+| Status (`statusLabel`) | `status` | `status`, `detail`, `objective`, `objectives`, `signature`, `variables`, `constraints`, `members`; `provenance` and `solution` when configured |
 | Scenario (`scenarioLabel`) | `scenario/<name>/<value>` | `scenario`, `property`, `value`, `status`, `feasible`, `detail`, `objectives`, `signature` |
 
 In ids, `%` is escaped as `%25` and `/` as `%2F`.
@@ -63,6 +82,15 @@ In ids, `%` is escaped as `%25` and `/` as `%2F`.
   that a result was solved from the inputs they currently see, for example a
   single `Context` record carrying a version, because the inputs can arrive
   through several upstream queries at different times.
+- **`solution`.** Present only with `statusSolution: true`: the properties of
+  every solution row, as a list in row id order, and an empty list while the
+  status is not `optimal`. One output carries a solve's rows and its status,
+  but a subscriber takes the changes in it one at a time, so a query that
+  joins the solution rows to the status row shows partial and mixed solutions
+  while it reads a new result. A subscriber that acts on a whole solution
+  reads this list, which changes once per result, together with the row's
+  `signature` and `provenance`. The list grows with the number of solution
+  rows.
 - **`feasible` on scenario rows.** `true` for optimal or unbounded, `false` for
   infeasible, and null otherwise.
 

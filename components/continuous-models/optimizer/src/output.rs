@@ -126,7 +126,12 @@ pub(crate) fn solution_rows(config: &OptimizationConfig, outcome: &MainOutcome) 
     rows
 }
 
-pub(crate) fn status_row(config: &OptimizationConfig, outcome: &MainOutcome) -> (String, OutRow) {
+/// The status row of `outcome`, whose solution rows are `solution`.
+pub(crate) fn status_row(
+    config: &OptimizationConfig,
+    outcome: &MainOutcome,
+    solution: &Rows,
+) -> (String, OutRow) {
     let solved = &outcome.solved;
     let mut properties = Properties::new();
     properties.insert("status".into(), Value::from(solved.status.as_str()));
@@ -151,6 +156,24 @@ pub(crate) fn status_row(config: &OptimizationConfig, outcome: &MainOutcome) -> 
     properties.insert("members".into(), Value::from(outcome.members));
     if config.provenance.is_some() {
         properties.insert("provenance".into(), outcome.provenance.clone());
+    }
+    if config.status_solution {
+        // One change of this row replaces the whole solution, so a
+        // subscriber never sees part of one.
+        properties.insert(
+            "solution".into(),
+            solution
+                .values()
+                .map(|row| {
+                    Value::Object(
+                        row.properties
+                            .iter()
+                            .map(|(name, value)| (name.clone(), value.clone()))
+                            .collect(),
+                    )
+                })
+                .collect(),
+        );
     }
     (
         "status".into(),

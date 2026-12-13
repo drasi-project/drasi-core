@@ -57,8 +57,10 @@ const CASES: [(&str, &str, &str); 7] = [
 #[tokio::test]
 async fn plugin_rules_refuse_a_preview_and_an_apply() -> anyhow::Result<()> {
     let host = host();
-    let resources =
-        HostManagementResources::new(&host.plugins, crate::stand_ins::middleware_registry())?;
+    let resources = HostManagementResources::new(
+        &host.plugins,
+        drasi_continuous_query::default_middleware_registry(),
+    )?;
     // Like a Drasi Server with a `configurationStore`: a persistent
     // configuration store gives the components their stable IDs (5.5).
     let directory = crate::host::temporary_directory();

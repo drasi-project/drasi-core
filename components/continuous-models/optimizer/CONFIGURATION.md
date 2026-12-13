@@ -16,14 +16,15 @@ volatile output. What it does and the rows it publishes are in the
 ## Fields
 
 One flat object. Keys are camelCase and unknown keys are refused. Every field
-except the derived `stream` is marked `live`: a change is applied in place at
-a pause, abandons the running solve and starts a fresh one
+except the derived `stream` and `bootstrap` is marked `live`: a change is
+applied in place at a pause, abandons the running solve and starts a fresh one
 ([change marks](../../../docs/reference/capabilities.md#fingerprints-and-change-marks)).
-Changing `stream` needs a replacement.
+Changing `stream` or `bootstrap` needs a replacement.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `stream` | string, derived | the `out` stream | DrasiLib fills it (`<component id>/out` unless `streams` names one) and refuses a definition that writes it |
+| `bootstrap` | boolean, derived | `false` | Whether the component loads a starting state at every start and solves it before live input (the README's [starting state](README.md#behaviour)). DrasiLib sets it: true when an input's producer provides a starting state or the component names a bootstrap provider, false with `bootstrap: none`. A host building the configuration by hand supplies it |
 | `sets` | array | required | Index sets, in order, below |
 | `variables` | array | required | Variable families, below |
 | `constraints` | array | `[]` | Linear constraints, below |
@@ -41,6 +42,7 @@ Changing `stream` needs a replacement.
 | `maxScenarios` | integer | `64` | Scenario values solved per model, at least 0; the rest report status `limit` |
 | `statusLabel` | string | `OptimizationStatus` | Label of the status row |
 | `scenarioLabel` | string | `OptimizationScenario` | Label of scenario rows |
+| `statusSolution` | boolean | `false` | Also lists the solution rows on the status row, as `solution`: each row's properties, in row id order. A subscriber reads a whole solution there in one change (the README's [output rows](README.md#output-rows)) |
 | `provenance` | `{set, properties?}` | none | Copies the first member (in key order) of `set` onto the status and scenario rows as a `provenance` map: the listed properties, or every property not starting with `$`. Null when the set is empty |
 
 ### Sets
@@ -120,4 +122,6 @@ continuousModels:
 | `drasi.standard/optimization` | volatile output identity; `startingState` on `out` | none | none | none declared (the `namespace` setting) | in place (`live` fields); wakeups for background solves |
 
 The output is volatile and owns no durable state. `out` serves a snapshot of
-the current rows.
+the current rows. With the derived `bootstrap` setting the component loads its
+inputs' current state at every start (bounded initialization) and solves it,
+so a result exists without a change arriving.

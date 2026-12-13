@@ -128,8 +128,10 @@ fn resource(id: &str, role: ResourceRole) -> anyhow::Result<ResourceSpecificatio
 
 /// The delivery tracking the Host resolves over `store`.
 async fn delivery_tracking(store: Arc<dyn IndexProvider>) -> anyhow::Result<ResourceHandle> {
-    let resources =
-        HostManagementResources::new(&host().plugins, crate::stand_ins::middleware_registry())?;
+    let resources = HostManagementResources::new(
+        &host().plugins,
+        drasi_continuous_query::default_middleware_registry(),
+    )?;
     let store = QueryIndexProviderResource::handle(ResourceRole::IndexBackend, store);
     resources
         .resolve_with_dependencies(

@@ -79,23 +79,32 @@ mod plugin_exports {
 impl ContinuousPolicyFactory {
     /// The factory's own rules that its schema cannot express, and the
     /// Rego construction compiles.
-    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
+    fn check(
+        &self,
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<PolicyConfig> {
         let config = config::PolicyConfig::parse(request.request.configuration.clone())?;
-        policy::CompiledPolicy::compile(&config).map(drop)
+        policy::CompiledPolicy::compile(&config)?;
+        Ok(config)
     }
 }
 
 impl Factory for ContinuousPolicyFactory {
     /// Declares a volatile continuous model: outputs carry a new producer
     /// identity on every construction, and give a new subscriber the current
-    /// decisions.
+    /// decisions. With the derived `bootstrap` setting it takes its inputs'
+    /// current state at every start.
     fn declare(
         &self,
         request: &drasi_plugin_sdk::wire::DeclareRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
-        self.check(request)?;
+        let config = self.check(request)?;
         Ok(request
             .volatile_continuous_model()
+            .with_relations(
+                drasi_plugin_sdk::contracts::ComponentDescription::undeclared()
+                    .with_upstream_initial_state(config.bootstrap),
+            )
             .providing(starting_state()))
     }
 
@@ -107,6 +116,11 @@ impl Factory for ContinuousPolicyFactory {
         FactoryMetadata::continuous_model(STANDARD_POLICY, &PolicyConfig::definition())
             .with_capabilities(Capabilities {
                 continuations: true,
+                // Decisions that changed while the object was stopped are
+                // emitted right after a start.
+                startup_continuation: true,
+                bounded_bootstrap: Some(PortId::input()),
+                bootstrap_optional: true,
                 output_snapshots: vec![PortId::output()],
                 output_progress: Some(OutputProgress::Origin),
                 erases_owned_state: true,

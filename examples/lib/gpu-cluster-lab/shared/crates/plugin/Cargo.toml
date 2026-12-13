@@ -1,0 +1,53 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+
+# The lab's one custom plugin: the telemetry simulator, a continuous model on
+# the Drasi plugin SDK. Standalone crate: build and test it in this directory.
+[workspace]
+
+[package]
+name = "gpu-lab"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "GPU Cluster Lab telemetry simulator, a Drasi continuous model plugin"
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[features]
+default = []
+dynamic-plugin = []
+
+[package.metadata.drasi-plugin]
+abi-version = "0.1.0"
+kind = "continuous-telemetry-simulator"
+
+[dependencies]
+drasi-plugin-sdk = { path = "../../../../../../components/plugin-sdk" }
+gpu-contracts = { path = "../contracts" }
+gpu-simulator = { path = "../simulator" }
+anyhow = "1"
+async-trait = "0.1"
+chrono = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "time", "macros"] }
+uuid = { version = "1", features = ["serde"] }
+
+[dev-dependencies]
+# The graph test runs the simulator in a DrasiLib instance with the stock
+# plugins it sits between, linked statically.
+drasi-plugin-sdk = { path = "../../../../../../components/plugin-sdk", features = ["test-support"] }
+drasi-lib = { path = "../../../../../../lib", features = ["test-support"] }
+drasi-host-sdk = { path = "../../../../../../components/host-sdk" }
+drasi-continuous-query = { path = "../../../../../../components/continuous-models/query" }
+drasi-continuous-middleware = { path = "../../../../../../components/continuous-models/middleware" }
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time", "test-util"] }
+
+[profile.dev]
+debug = 0
+
+[profile.test]
+debug = 0

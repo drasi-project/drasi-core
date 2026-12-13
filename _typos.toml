@@ -30,4 +30,6 @@ Unter = "Unter"
 # Method name in mysql binlog library (TableMapEvent::get_tme)
 tme = "tme"
 unparseable = "unparseable"
+# RTO = recovery time objective (GPU Cluster Lab guide)
+RTO = "RTO"
 

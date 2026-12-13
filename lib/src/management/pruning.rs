@@ -501,6 +501,15 @@ async fn persistent_stores(
         let (handle, constructed) = match publication.resource(&id) {
             Ok(handle) => (handle, false),
             Err(_) => {
+                // A store is built from its resolved settings, so it gets the
+                // resources they read from, as a store the graph builds does.
+                let dependencies: BTreeMap<_, _> = super::provider_dependencies(&entry)
+                    .into_keys()
+                    .filter_map(|dependency| {
+                        let handle = publication.resource(&dependency).ok()?;
+                        Some((dependency, handle))
+                    })
+                    .collect();
                 let resource = super::runtime::ManagedResource {
                     resolver: context.resolver.clone(),
                     instance_id: context.instance_id.clone(),
@@ -516,7 +525,12 @@ async fn persistent_stores(
                     graph: None,
                     application_stores: Some(context.application_stores.clone()),
                 };
-                match crate::graph::ResourceConstructor::construct(&resource).await {
+                match crate::graph::ResourceConstructor::construct_with_dependencies(
+                    &resource,
+                    &dependencies,
+                )
+                .await
+                {
                     Ok(handle) => (handle, true),
                     Err(error) => {
                         log::warn!("Store {id} could not be opened to prune it: {error:#}");

@@ -7,6 +7,7 @@ environment:
   DB_PASSWORD: drasi_password
   DB_PUBLICATION: drasi_publication
   DB_USER: drasi_user
+  DRASI_CORPUS_STORE_DIR: ./data/store-from-environment
   DRASI_DEMO_INSTANCE: drasi-demo
   DRASI_DEMO_PG_DATABASE: drasi_demo
   DRASI_DEMO_PG_HOST: localhost

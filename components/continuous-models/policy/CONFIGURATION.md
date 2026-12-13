@@ -26,6 +26,7 @@ The **Change** column gives each field's change mark
 | Field | Type | Default | Change | Meaning |
 |---|---|---|---|---|
 | `stream` | string, derived | the `out` stream | — | DrasiLib fills it (`<component id>/out` unless `streams` names one) and refuses a definition that writes it |
+| `bootstrap` | boolean, derived | `false` | — | Whether the component loads a starting state at every start and evaluates it before live input (the README's [starting state](README.md#starting-state)). DrasiLib sets it: true when an input's producer provides a starting state or the component names a bootstrap provider, false with `bootstrap: none`. A host building the configuration by hand supplies it |
 | `modules` | array of `{name, source}` | required | live | Rego modules, at least one. Names are unique and nonempty |
 | `query` | string | required | live | Entrypoint rule path starting with `data.`, for example `data.gpu.placement.decision` |
 | `data` | object | `{}` | live | Static JSON exposed as `data` beside the policy packages |
@@ -46,8 +47,8 @@ The **Change** column gives each field's change mark
 | `maxPolicyBytes` | integer | `1048576` (1 MiB) | live | Largest total module source, `1..=16777216` |
 | `maxDataBytes` | integer | `16777216` (16 MiB) | live | Largest canonical `data`, `1..=268435456` |
 
-Changing `labels`, or lowering `maxRetainedInputs` below the live input
-count, needs a replacement; every other change is applied in place at a pause
+Changing `bootstrap` or `labels`, or lowering `maxRetainedInputs` below the
+live input count, needs a replacement; every other change is applied in place at a pause
 (see the README's [managed updates](README.md#managed-updates)).
 
 ### Templates
@@ -99,5 +100,8 @@ continuousModels:
 | `drasi.standard/policy` | volatile output identity; `startingState` on `out` | none | none | from its input | in place (`live` fields) |
 
 State is in memory only: the retained inputs and published decisions. `out`
-serves a snapshot of the current decisions while running. There is no durable
-storage, replay, snapshot-and-follow or bootstrap.
+serves a snapshot of the current decisions while running. With the derived
+`bootstrap` setting the component loads its inputs' current state at every
+start (bounded initialization; the README's
+[starting state](README.md#starting-state)). There is no durable storage,
+replay or snapshot-and-follow.

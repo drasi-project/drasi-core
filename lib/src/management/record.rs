@@ -21,6 +21,42 @@ pub(crate) fn provider_resource(section: ProviderSection, name: &str) -> Option<
     };
     ResourceId::try_new(format!("{prefix}/{name}")).ok()
 }
+
+/// The resources the entry of a store, secret store or identity provider is
+/// built from: each resource a setting of its provider factory reads its
+/// value from (the environment's resolver for `${env:...}`, a secret store
+/// for `${secret:...}`). They are dependencies of the entry: the graph builds
+/// them first and gives them to the provider's constructor, which resolves
+/// the settings against them. A host's provider instance is built already
+/// and reads nothing, and every other entry has no settings of its own.
+pub(crate) fn provider_dependencies(
+    entry: &crate::graph::ResourceEntry,
+) -> std::collections::BTreeMap<ResourceId, crate::graph::ResourceRole> {
+    use crate::graph::ResourceEntry;
+    use drasi_contracts::resources::ProviderReference;
+    let (ResourceEntry::Indexes {
+        provider: ProviderReference::Factory(selector),
+        ..
+    }
+    | ResourceEntry::SecretStore {
+        provider: ProviderReference::Factory(selector),
+    }
+    | ResourceEntry::Identity {
+        provider: ProviderReference::Factory(selector),
+        ..
+    }) = entry
+    else {
+        return std::collections::BTreeMap::new();
+    };
+    selector
+        .configuration
+        .values()
+        .flat_map(crate::graph::ConfigurationValue::resources)
+        // A reference names a resolver, and every resolver (a secret store
+        // and the environment's) is a secret-store resource.
+        .map(|resource| (resource.clone(), crate::graph::ResourceRole::SecretStore))
+        .collect()
+}
 use drasi_contracts::configuration_change::SnapshotsBinding;
 pub use drasi_contracts::configuration_change::{AuthoredField, ConnectionSetting, InputField};
 use drasi_contracts::definition::{Admission, Delivery, ProviderSection, Publication};

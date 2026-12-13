@@ -67,9 +67,7 @@ pub fn host() -> &'static Host {
             drasi_continuous_middleware::plugin(),
             drasi_continuous_optimizer::plugin(),
             drasi_continuous_policy::plugin(),
-            drasi_continuous_query::plugin_with_middleware_registry(
-                crate::stand_ins::middleware_registry(),
-            ),
+            drasi_continuous_query::plugin(),
             drasi_continuous_view::plugin(),
         ] {
             let library = PluginLibrary::from_definition(definition.expect("plugin definition"))

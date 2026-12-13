@@ -4,13 +4,11 @@
 
 This is the specification for building, installing, and presenting a simulated GPU management demo. Give an implementer this file **and the [presenter runbook](gpu-cluster-demo-runbook.md)**.
 
-**Historical design specification:** this file records the original design and
-installation interface. The implemented demo now lives in the sibling
-`drasi-server/examples/gpu-cluster-lab/embedded` directory; use its
-[current operating guide](../../drasi-server/examples/gpu-cluster-lab/embedded/README.md)
-for actual commands, supported native transactional policy context, and
-acceptance boundaries. The original setup assumptions below are not the current
-deployment instructions or evidence of a missing implementation.
+**Status of this document:** this is the original specification of the lab.
+The implementation's architecture has since changed: PostgreSQL holds every
+durable fact, and the graph is stock Drasi components plus one simulator plugin.
+The [operating and design guide](../examples/lib/gpu-cluster-lab/embedded/README.md)
+(`examples/lib/gpu-cluster-lab/embedded/README.md`) describes the lab as it is.
 
 | Reader | Read first |
 |---|---|
@@ -988,7 +986,7 @@ These are **reviewed source starting points, not a tested three-way release comb
 
 The core exposes the `ContinuousModel` trait (`lib/src/graph/component/contract.rs`), `WakeupSource`, `InputEnvelope` and `OutputEnvelope` (`drasi-contracts`), graph/query codecs, and managed lifecycle support. Timed processing is therefore a concrete implementation path, not a reason to invent an unmanaged timer service.
 
-Server exposes the instance ComputationGraph at `/api/v1/instances/{instance}/computation`, with component-batch admission and selected-component lifecycle operations. Verify that demo query results are also visible through the ordinary v1 query/reaction reads expected by the React package.
+Server exposes each instance's graph through its instance-scoped management API, under `/api/v1/instances/{instance}` (for example `runtime` and `definition`). Verify that demo query results are also visible through the ordinary v1 query/reaction reads expected by the React package.
 
 Before feature work, prove a tiny database -> query -> timed continuous model -> query -> SSE browser path and a complete-plan write back to PostgreSQL. Verify snapshot/deletion behavior, transaction-coherent policy contexts, invalidation/fencing delivery, and HTTP error feedback. Also pin Regorus and exercise its Rego v1 evaluation, result validation, and execution limits. Record exact successful source revisions, Rust/Node versions, image digests, plugin versions/hashes, and the policy bundle hash in a checked-in `dependencies.lock.json`. A changed binary/plugin interface must fail visibly, not be "fixed" by weakening client validation.
 

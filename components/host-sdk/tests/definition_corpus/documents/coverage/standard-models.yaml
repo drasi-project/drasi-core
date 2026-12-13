@@ -1,0 +1,79 @@
+# The Continuous Policy (`drasi.standard/policy`) and the Continuous Optimizer
+# (`drasi.standard/optimization`) behind a query that holds rows before they
+# start. Each takes its inputs' current state at every start (`bootstrap:
+# inputs`, the default), so the decisions and the solution for those rows
+# exist without a change arriving.
+
+version: 1
+sources:
+  items: {kind: application}
+bootstrapProviders:
+  # The program serves the items the source held before this instance started.
+  items-held: {kind: application}
+continuousModels:
+  stocked:
+    kind: drasi.query/indexed
+    inputs: [items]
+    bootstrap:
+      provider: items-held
+    config:
+      query: |
+        MATCH (i:Item)
+        RETURN i.name AS name, i.weight AS weight, i.value AS value
+      result: {label: Stocked}
+  weighed:
+    kind: drasi.standard/policy
+    inputs: [stocked]
+    config:
+      modules:
+      - name: weight.rego
+        source: |
+          package stock
+          import rego.v1
+          light := input.weight <= 4
+      query: data.stock.light
+      labels: [Stocked]
+      outputLabel: Weighed
+      outputProperties:
+        name: $input.name
+        light: $decision
+      provenance: false
+  packed:
+    kind: drasi.standard/optimization
+    inputs: [stocked]
+    config:
+      debounceMs: 5
+      maxDelayMs: 50
+      sets:
+      - {name: items, label: Stocked, key: [name]}
+      variables:
+      - name: take
+        type: binary
+        over: items
+        output: {label: Taken, properties: [name]}
+      constraints:
+      - name: weight
+        terms:
+        - {variable: take, coefficient: {property: weight}}
+        op: "<="
+        rhs: 10
+      objectives:
+      - name: value
+        sense: maximize
+        terms:
+        - {variable: take, coefficient: {property: value}}
+  light-items:
+    kind: drasi.query/indexed
+    inputs: [weighed]
+    config:
+      query: |
+        MATCH (w:Weighed)
+        WHERE w.light = true
+        RETURN w.name AS name
+  taken-items:
+    kind: drasi.query/indexed
+    inputs: [packed]
+    config:
+      query: |
+        MATCH (t:Taken)
+        RETURN t.name AS name

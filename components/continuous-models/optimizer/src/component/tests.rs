@@ -3,8 +3,8 @@
 
 use super::*;
 use drasi_plugin_sdk::contracts::{
-    ComponentId, ComponentRole, ComponentUpdateMode, OutputProgress, OutputReadError,
-    SnapshotProvider, StreamId,
+    BootstrapCompletion, BootstrapWatermark, ComponentId, ComponentRole, ComponentUpdateMode,
+    OutputCursor, OutputProgress, OutputReadError, SnapshotProvider, StreamId,
 };
 use drasi_plugin_sdk::types::models::{ElementMetadata, ElementPropertyMap};
 use drasi_plugin_sdk::{
@@ -254,6 +254,74 @@ async fn provenance_identifies_the_inputs_of_a_solution() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_status_row_can_carry_the_whole_solution() -> Result<()> {
+    // Without the setting the status row has no list.
+    let mut optimization = started(knapsack(10.0)).await?;
+    send(&mut optimization, &items()).await?;
+    settle(&mut optimization).await?;
+    assert!(status(&snapshot(&optimization).await?)
+        .get("solution")
+        .is_none());
+
+    let mut configuration = knapsack(10.0);
+    configuration["statusSolution"] = json!(true);
+    let mut optimization = started(configuration).await?;
+    send(&mut optimization, &items()).await?;
+    settle(&mut optimization).await?;
+    let rows = snapshot(&optimization).await?;
+    assert_eq!(taken(&rows), ["b", "d"]);
+    // Each solution row's properties, in row id order.
+    assert_eq!(
+        status(&rows)["solution"],
+        json!([
+            {"name": "b", "variable": "take", "value": 1},
+            {"name": "d", "variable": "take", "value": 1},
+        ])
+    );
+    // A new solution is one replacement of the status row, in the same
+    // output as its rows.
+    send(
+        &mut optimization,
+        &[SourceChange::Replace {
+            element: item("d", 9.0, 50.0),
+        }],
+    )
+    .await?;
+    let batches = settle(&mut optimization).await?;
+    assert_eq!(batches.len(), 1);
+    let replaced: Vec<_> = batches[0]
+        .iter()
+        .filter_map(|change| match change {
+            SourceChange::Replace { element } if &*element.reference().element_id == "status" => {
+                Some(Value::from(element.properties().get("solution")?))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        replaced,
+        [json!([
+            {"name": "b", "variable": "take", "value": 1},
+            {"name": "c", "variable": "take", "value": 1},
+        ])]
+    );
+    // A status other than optimal has no solution rows: an empty list.
+    let mut configuration = knapsack(100.0);
+    configuration["statusSolution"] = json!(true);
+    configuration["constraints"]
+        .as_array_mut()
+        .context("constraints")?
+        .push(json!({"name": "many", "terms": [{"variable": "take"}], "op": ">=", "rhs": 5}));
+    let mut optimization = started(configuration).await?;
+    send(&mut optimization, &items()).await?;
+    settle(&mut optimization).await?;
+    let rows = snapshot(&optimization).await?;
+    assert_eq!(status(&rows)["status"], "infeasible");
+    assert_eq!(status(&rows)["solution"], json!([]));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn input_changes_retract_stale_solution_rows() -> Result<()> {
     let mut optimization = started(knapsack(10.0)).await?;
     send(&mut optimization, &items()).await?;
@@ -471,6 +539,168 @@ async fn stop_restart_and_erase() -> Result<()> {
     Ok(())
 }
 
+// ---------------------------------------------------------------- starting state
+
+fn bootstrapped(capacity: f64) -> Value {
+    let mut configuration = knapsack(capacity);
+    configuration["bootstrap"] = json!(true);
+    configuration
+}
+
+fn batch(changes: &[SourceChange], sequence: u64) -> Result<InputEnvelope> {
+    Ok(InputEnvelope {
+        execution_context: Default::default(),
+        port: PortId::try_new("in")?,
+        envelope: GraphChangeCodec::encode_changes(
+            changes,
+            StreamId::try_new("source/out")?,
+            sequence,
+            None,
+        )?,
+    })
+}
+
+/// The producer of `source/out` and the cut of a starting state read from
+/// it at `sequence`.
+fn cut(sequence: u64) -> Result<(GraphProducerIdentity, BoundedBootstrapCuts)> {
+    let producer = GraphProducerIdentity::volatile(
+        "instance".into(),
+        "graph".into(),
+        ComponentId::try_new("30361edc-3edd-4da2-87a6-f229a3ac9baf")?,
+        StreamId::try_new("source/out")?,
+        1,
+    )?;
+    let watermark =
+        BootstrapWatermark::from_output(&OutputCursor::try_new(producer.clone(), sequence)?);
+    let cuts = BoundedBootstrapCuts::try_from(BootstrapCompletion {
+        watermarks: vec![watermark],
+        state: None,
+    })?;
+    Ok((producer, cuts))
+}
+
+/// A live input that `producer` numbered `sequence`.
+fn produced(
+    changes: &[SourceChange],
+    producer: &GraphProducerIdentity,
+    sequence: u64,
+) -> Result<InputEnvelope> {
+    let mut input = batch(changes, sequence)?;
+    GraphProducerProgress::annotate(&mut input.envelope, producer, sequence)?;
+    Ok(input)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_starting_state_is_solved_before_live_input() -> Result<()> {
+    let mut optimization = started(bootstrapped(10.0)).await?;
+    let loading = optimization.bootstrap_status()?;
+    assert!(loading.configured && !loading.complete && !loading.reset_allowed);
+    // No input is accepted before the starting state has arrived.
+    assert!(send(&mut optimization, &items()).await.is_err());
+    optimization.bootstrap(batch(&items()[..2], 1)?).await?;
+    optimization.bootstrap(batch(&items()[2..], 2)?).await?;
+    assert!(
+        settle(&mut optimization).await?.is_empty(),
+        "nothing is solved before the whole state has arrived"
+    );
+    let (producer, cuts) = cut(2)?;
+    optimization.bootstrap_completed(cuts).await?;
+    assert!(optimization.bootstrap_status()?.complete);
+    assert!(optimization.bootstrap(batch(&[], 3)?).await.is_err());
+    // The loaded dataset is solved without any live input.
+    assert!(!settle(&mut optimization).await?.is_empty());
+    let rows = snapshot(&optimization).await?;
+    assert_eq!(taken(&rows), ["b", "d"]);
+    assert_eq!(status(&rows)["status"], json!("optimal"));
+    // Input the starting state already holds changes nothing.
+    assert!(optimization
+        .transform(produced(&[delete("d")], &producer, 2)?)
+        .await?
+        .is_empty());
+    assert!(settle(&mut optimization).await?.is_empty());
+    assert_eq!(taken(&snapshot(&optimization).await?), ["b", "d"]);
+    // Later input changes the loaded dataset.
+    assert!(optimization
+        .transform(produced(&[delete("d")], &producer, 3)?)
+        .await?
+        .is_empty());
+    settle(&mut optimization).await?;
+    assert_eq!(taken(&snapshot(&optimization).await?), ["b", "c"]);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_solves_the_state_loaded_then() -> Result<()> {
+    let mut optimization = started(bootstrapped(10.0)).await?;
+    optimization.bootstrap(batch(&items(), 1)?).await?;
+    optimization.bootstrap_completed(cut(1)?.1).await?;
+    settle(&mut optimization).await?;
+    assert_eq!(taken(&snapshot(&optimization).await?), ["b", "d"]);
+    optimization.stop(&contexts::stop(StopMode::Drain)).await?;
+    assert!(!optimization.bootstrap_status()?.complete);
+
+    // The state loaded at this start replaces the retained dataset: `d`
+    // went away while the component was stopped.
+    optimization.start(&mut contexts::start()).await?;
+    assert!(optimization.inputs.is_empty());
+    optimization.bootstrap(batch(&items()[..3], 2)?).await?;
+    optimization.bootstrap_completed(cut(7)?.1).await?;
+    let batches = settle(&mut optimization).await?;
+    assert!(
+        batches
+            .iter()
+            .flatten()
+            .any(|change| matches!(change, SourceChange::Delete { .. })),
+        "the row published for `d` is retracted"
+    );
+    assert_eq!(taken(&snapshot(&optimization).await?), ["b", "c"]);
+
+    // An unchanged state publishes nothing again.
+    optimization.stop(&contexts::stop(StopMode::Drain)).await?;
+    optimization.start(&mut contexts::start()).await?;
+    optimization.bootstrap(batch(&items()[..3], 3)?).await?;
+    optimization.bootstrap_completed(cut(9)?.1).await?;
+    assert!(settle(&mut optimization).await?.is_empty());
+    assert_eq!(taken(&snapshot(&optimization).await?), ["b", "c"]);
+
+    // An empty state retracts the published solution.
+    optimization.stop(&contexts::stop(StopMode::Drain)).await?;
+    optimization.start(&mut contexts::start()).await?;
+    optimization
+        .bootstrap_completed(BoundedBootstrapCuts::default())
+        .await?;
+    settle(&mut optimization).await?;
+    assert!(taken(&snapshot(&optimization).await?).is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_empty_first_starting_state_solves_nothing() -> Result<()> {
+    let mut optimization = started(bootstrapped(10.0)).await?;
+    optimization
+        .bootstrap_completed(BoundedBootstrapCuts::default())
+        .await?;
+    assert!(settle(&mut optimization).await?.is_empty());
+    assert!(snapshot(&optimization).await?.is_empty());
+    send(&mut optimization, &items()).await?;
+    settle(&mut optimization).await?;
+    assert_eq!(taken(&snapshot(&optimization).await?), ["b", "d"]);
+
+    // Without the setting the graph completes each start without loading
+    // anything, and a retained dataset is kept.
+    let mut retained = started(knapsack(10.0)).await?;
+    let unconfigured = retained.bootstrap_status()?;
+    assert!(!unconfigured.configured && unconfigured.complete);
+    retained
+        .bootstrap_completed(BoundedBootstrapCuts::default())
+        .await?;
+    send(&mut retained, &items()).await?;
+    retained.stop(&contexts::stop(StopMode::Drain)).await?;
+    retained.start(&mut contexts::start()).await?;
+    assert_eq!(retained.inputs.len(), 4);
+    Ok(())
+}
+
 // ---------------------------------------------------------------- management
 
 #[test]
@@ -564,6 +794,14 @@ async fn updates_are_planned_and_applied_at_a_pause() -> Result<()> {
     let replace = super::assess(&request(knapsack(10.0), restream))?;
     assert!(matches!(
         replace,
+        Assessment::Supported {
+            boundary: UpdateBoundary::Replace,
+            ..
+        }
+    ));
+    // Whether a start loads the inputs' state is fixed for the object.
+    assert!(matches!(
+        super::assess(&request(knapsack(10.0), bootstrapped(10.0)))?,
         Assessment::Supported {
             boundary: UpdateBoundary::Replace,
             ..
@@ -1149,6 +1387,16 @@ fn the_optimizer_declares_a_volatile_output_and_applies_every_setting_in_place()
             Default::default()
         )
     );
+    // The derived `bootstrap` setting asks for the inputs' current state.
+    for (configuration, expected) in [(knapsack(10.0), false), (bootstrapped(10.0), true)] {
+        assert_eq!(
+            declarations
+                .declare(configuration, &[])
+                .relations
+                .upstream_initial_state,
+            Some(expected)
+        );
+    }
     let mut relabelled = knapsack(10.0);
     relabelled["sets"][0]["label"] = json!("Thing");
     let mut slower = knapsack(10.0);

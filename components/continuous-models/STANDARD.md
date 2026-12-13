@@ -95,8 +95,8 @@ reconstruction directives checks them with `continuous_model::validate_reconstru
   a non-default format goes in `Capabilities::port_formats` and is selected
   through the optional `ports` configuration field.
 - Never declare a bootstrap port. `FactoryMetadata::descriptor()` derives the
-  `bootstrap` input from `quiescent_bootstrap`/`durable_bootstrap`, and the
-  Host owns it.
+  `bootstrap` input from `quiescent_bootstrap`/`bounded_bootstrap`/
+  `durable_bootstrap`, and the Host owns it.
 - When a continuous model has several inputs or outputs, name one primary of each
   direction in `Capabilities::primary_ports` if authoring shorthand should be
   able to name the component without a port.
@@ -115,7 +115,7 @@ edge when it binds; it never infers them later.
 
 | Continuous model | Declaration | Kind lists |
 |---|---|---|
-| Volatile (new producer identity every construction) | `request.volatile_continuous_model()` (`arithmetic`); one whose output serves a snapshot (`Capabilities::output_snapshots`) also provides `startingState` there (`policy`, `optimization`). One whose output projects its input's state (`Capabilities::output_projections`) provides `startingState` only when it projects, and declares the relay (`ComponentDescription::with_relayed_starting_state`), so DrasiLib gives it only when its input's producer does (`middleware`). | `wire::kind_lists::volatile_continuous_model()`, with `startingState` on `out` when it serves one (in `mayProvide` when it may not) |
+| Volatile (new producer identity every construction) | `request.volatile_continuous_model()` (`arithmetic`); one whose output serves a snapshot (`Capabilities::output_snapshots`) also provides `startingState` there (`policy`, `optimization`). One that loads its inputs' current state (`Capabilities::bounded_bootstrap`) says so in its relations, from its derived `bootstrap` setting (`ComponentDescription::with_upstream_initial_state`; `policy`, `optimization`). One whose output projects its input's state (`Capabilities::output_projections`) provides `startingState` only when it projects, and declares the relay (`ComponentDescription::with_relayed_starting_state`), so DrasiLib gives it only when its input's producer does (`middleware`). | `wire::kind_lists::volatile_continuous_model()`, with `startingState` on `out` when it serves one (in `mayProvide` when it may not) |
 | Stateful (`continuous_model::StatefulContinuousModel`) | `drasi_plugin_sdk::continuous_model::declare(request)` (`query`, `view`, `geometry`, `stateful-middleware`): `startingState` on `out`; with the derived `volatile` setting, a volatile identity; otherwise `persistence`, a durable identity with `replay` (and `atomicCommit` under atomic publication), requiring `persistence` of `processing`, `restartableOutput` of each input's producer and `stableComponentIds`. | `continuous_model::kind_capabilities()` |
 | Output relays its input's progress | `InstanceDeclaration::new(ComponentDescription::undeclared().with_outputs(descriptor, OutputRelation::RELAY))` with `Capabilities::output_progress = Relay` (the continuous model default); a relay output claims no identity. | none |
 
@@ -221,6 +221,22 @@ subscribers.
   `bootstrap_completed` publishes the initialized state. The provider must be
   quiescent; the graph refuses any other provider when the edge binds. The Host
   blocks data operations and output reads until completion.
+- **Bounded initialization:** the profile of a volatile continuous model
+  that keeps its inputs' current state in memory (`policy`, `optimization`).
+  Declare `bounded_bootstrap = Some(port)`, return `BootstrapInput::Bounded`,
+  a `PluginBootstrapInput<BoundedBootstrapCuts>` handler, and declare
+  `with_upstream_initial_state` from the derived `bootstrap` setting
+  (`DerivedSetting::Bootstrap`), with `bootstrap_optional` so that
+  `bootstrap: none` remains valid. Every activation starts from empty state
+  and takes a fresh state: discard what the object retained, load the records
+  in `bootstrap`, and in `bootstrap_completed` compute the output, install
+  the cuts and only then make the output readable. The first activation of an
+  object publishes its output as the output's starting state; a later one
+  emits the difference from what the object published before it stopped, so
+  that a subscriber that stayed connected converges. Call
+  `cuts.covers(&input.envelope)?` before transforming a live envelope and
+  emit nothing for a covered one. The completion must be quiescent or a set
+  of output cuts; a source position is refused.
 - **Durable initialization:** declare `durable_bootstrap = Some(port)` (it
   requires indexed processing and committed input progress on that port),
   return `BootstrapInput::Durable`, a `PluginDurableBootstrapInput` handler,
@@ -289,8 +305,11 @@ There is no continuous model conformance kit yet; each crate covers:
   identity;
 - failure atomicity: a failed `transform` leaves no partial state, and either
   the component recovers or it latches until reconstruction;
-- the bootstrap profile it declares (quiescent or durable), including
-  completion gating of output reads;
+- the bootstrap profile it declares (quiescent, bounded or durable), including
+  completion gating of output reads; for the bounded profile also a restart
+  that loads a different state, covered live input, and a graph in which the
+  component starts after its inputs hold rows
+  (`host-sdk/tests/definition_corpus`, `coverage/standard-models.yaml`);
 - for durable output: replay after restart without recomputation,
   `delivery_completed` idempotency and `resume_delivery`;
 - the loaded dynamic library through the Host SDK
