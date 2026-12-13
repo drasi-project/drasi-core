@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "source_fingerprint": "fnv1a64:1ed3dc7d9645e35d",
+  "source_fingerprint": "fnv1a64:11c74f246ed2a44f",
   "source_files": [
     "components/contracts/src/bootstrap.rs",
     "components/contracts/src/bootstrap/session.rs",
@@ -53098,56 +53098,56 @@
       "name": "drasi_lib::management::pruning::Inputs",
       "kind": "struct",
       "file": "lib/src/management/pruning.rs",
-      "line": 713,
+      "line": 727,
       "condition": "",
       "fields": [
         {
           "name": "instance_id",
           "declaration": "String",
           "variant": "",
-          "line": 715,
+          "line": 729,
           "condition": ""
         },
         {
           "name": "graph_id",
           "declaration": "String",
           "variant": "",
-          "line": 716,
+          "line": 730,
           "condition": ""
         },
         {
           "name": "live",
           "declaration": "LiveOwners",
           "variant": "",
-          "line": 717,
+          "line": 731,
           "condition": ""
         },
         {
           "name": "stores",
           "declaration": "Vec < Store >",
           "variant": "",
-          "line": 718,
+          "line": 732,
           "condition": ""
         },
         {
           "name": "reaches",
           "declaration": "Vec < Reach >",
           "variant": "",
-          "line": 719,
+          "line": 733,
           "condition": ""
         },
         {
           "name": "erasing",
           "declaration": "BTreeSet < ComponentId >",
           "variant": "",
-          "line": 720,
+          "line": 734,
           "condition": ""
         },
         {
           "name": "running",
           "declaration": "Arc < tokio :: sync :: RwLock < bool > >",
           "variant": "",
-          "line": 723,
+          "line": 737,
           "condition": ""
         }
       ]
@@ -53612,21 +53612,21 @@
       "name": "drasi_lib::management::record::AuthoredInput",
       "kind": "struct",
       "file": "lib/src/management/record.rs",
-      "line": 293,
+      "line": 329,
       "condition": "",
       "fields": [
         {
           "name": "edge",
           "declaration": "EdgeDefinition",
           "variant": "",
-          "line": 297,
+          "line": 333,
           "condition": ""
         },
         {
           "name": "field",
           "declaration": "InputField",
           "variant": "",
-          "line": 299,
+          "line": 335,
           "condition": ""
         }
       ]
@@ -53635,49 +53635,49 @@
       "name": "drasi_lib::management::record::ComponentBindings",
       "kind": "struct",
       "file": "lib/src/management/record.rs",
-      "line": 257,
+      "line": 293,
       "condition": "",
       "fields": [
         {
           "name": "storage",
           "declaration": "Option < String >",
           "variant": "",
-          "line": 266,
+          "line": 302,
           "condition": ""
         },
         {
           "name": "identity",
           "declaration": "Option < IdentityBinding >",
           "variant": "",
-          "line": 269,
+          "line": 305,
           "condition": ""
         },
         {
           "name": "delivery",
           "declaration": "Option < Delivery >",
           "variant": "",
-          "line": 272,
+          "line": 308,
           "condition": ""
         },
         {
           "name": "snapshots",
           "declaration": "Option < SnapshotsBinding >",
           "variant": "",
-          "line": 275,
+          "line": 311,
           "condition": ""
         },
         {
           "name": "admission",
           "declaration": "Option < Admission >",
           "variant": "",
-          "line": 278,
+          "line": 314,
           "condition": ""
         },
         {
           "name": "publication",
           "declaration": "Option < Publication >",
           "variant": "",
-          "line": 281,
+          "line": 317,
           "condition": ""
         }
       ]
@@ -53686,84 +53686,84 @@
       "name": "drasi_lib::management::record::ComponentRecord",
       "kind": "struct",
       "file": "lib/src/management/record.rs",
-      "line": 188,
+      "line": 224,
       "condition": "",
       "fields": [
         {
           "name": "description",
           "declaration": "Option < String >",
           "variant": "",
-          "line": 192,
+          "line": 228,
           "condition": ""
         },
         {
           "name": "bindings",
           "declaration": "ComponentBindings",
           "variant": "",
-          "line": 195,
+          "line": 231,
           "condition": ""
         },
         {
           "name": "origin",
           "declaration": "Option < GeneratedFor >",
           "variant": "",
-          "line": 198,
+          "line": 234,
           "condition": ""
         },
         {
           "name": "isolation",
           "declaration": "Option < String >",
           "variant": "",
-          "line": 201,
+          "line": 237,
           "condition": ""
         },
         {
           "name": "owner",
           "declaration": "Option < String >",
           "variant": "",
-          "line": 205,
+          "line": 241,
           "condition": ""
         },
         {
           "name": "inputs",
           "declaration": "Vec < EdgeDefinition >",
           "variant": "",
-          "line": 210,
+          "line": 246,
           "condition": ""
         },
         {
           "name": "authored_ids",
           "declaration": "BTreeSet < ComponentId >",
           "variant": "",
-          "line": 217,
+          "line": 253,
           "condition": ""
         },
         {
           "name": "authored_initial_state",
           "declaration": "BTreeSet < EdgeDefinition >",
           "variant": "",
-          "line": 222,
+          "line": 258,
           "condition": ""
         },
         {
           "name": "authored_fields",
           "declaration": "BTreeSet < AuthoredField >",
           "variant": "",
-          "line": 230,
+          "line": 266,
           "condition": ""
         },
         {
           "name": "authored_inputs",
           "declaration": "BTreeSet < AuthoredInput >",
           "variant": "",
-          "line": 237,
+          "line": 273,
           "condition": ""
         },
         {
           "name": "fingerprints",
           "declaration": "Option < drasi_contracts :: Fingerprints >",
           "variant": "",
-          "line": 242,
+          "line": 278,
           "condition": ""
         }
       ]
@@ -53772,28 +53772,28 @@
       "name": "drasi_lib::management::record::ConfigurationRecord",
       "kind": "struct",
       "file": "lib/src/management/record.rs",
-      "line": 28,
+      "line": 64,
       "condition": "",
       "fields": [
         {
           "name": "components",
           "declaration": "BTreeMap < ComponentId , ComponentRecord >",
           "variant": "",
-          "line": 33,
+          "line": 69,
           "condition": ""
         },
         {
           "name": "resource_origins",
           "declaration": "BTreeMap < ResourceId , ResourceOrigin >",
           "variant": "",
-          "line": 36,
+          "line": 72,
           "condition": ""
         },
         {
           "name": "references",
           "declaration": "Vec < ReferenceSite >",
           "variant": "",
-          "line": 39,
+          "line": 75,
           "condition": ""
         }
       ]
@@ -53802,21 +53802,21 @@
       "name": "drasi_lib::management::record::GeneratedFor",
       "kind": "struct",
       "file": "lib/src/management/record.rs",
-      "line": 312,
+      "line": 348,
       "condition": "",
       "fields": [
         {
           "name": "component",
           "declaration": "ComponentId",
           "variant": "",
-          "line": 316,
+          "line": 352,
           "condition": ""
         },
         {
           "name": "field",
           "declaration": "String",
           "variant": "",
-          "line": 318,
+          "line": 354,
           "condition": ""
         }
       ]
@@ -53825,14 +53825,14 @@
       "name": "drasi_lib::management::record::IdentityBinding",
       "kind": "enum",
       "file": "lib/src/management/record.rs",
-      "line": 303,
+      "line": 339,
       "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "String",
           "variant": "Provider",
-          "line": 307,
+          "line": 343,
           "condition": ""
         }
       ]
@@ -53841,84 +53841,84 @@
       "name": "drasi_lib::management::record::ReferenceAddress",
       "kind": "enum",
       "file": "lib/src/management/record.rs",
-      "line": 406,
+      "line": 442,
       "condition": "",
       "fields": [
         {
           "name": "edge",
           "declaration": "EdgeDefinition",
           "variant": "Connection",
-          "line": 412,
+          "line": 448,
           "condition": ""
         },
         {
           "name": "setting",
           "declaration": "ConnectionSetting",
           "variant": "Connection",
-          "line": 414,
+          "line": 450,
           "condition": ""
         },
         {
           "name": "resource",
           "declaration": "ResourceId",
           "variant": "Resource",
-          "line": 419,
+          "line": 455,
           "condition": ""
         },
         {
           "name": "setting",
           "declaration": "ResourceSetting",
           "variant": "Resource",
-          "line": 421,
+          "line": 457,
           "condition": ""
         },
         {
           "name": "component",
           "declaration": "ComponentId",
           "variant": "Configuration",
-          "line": 426,
+          "line": 462,
           "condition": ""
         },
         {
           "name": "pointer",
           "declaration": "String",
           "variant": "Configuration",
-          "line": 428,
+          "line": 464,
           "condition": ""
         },
         {
           "name": "json_type",
           "declaration": "Option < String >",
           "variant": "Configuration",
-          "line": 430,
+          "line": 466,
           "condition": ""
         },
         {
           "name": "section",
           "declaration": "ProviderSection",
           "variant": "Provider",
-          "line": 437,
+          "line": 473,
           "condition": ""
         },
         {
           "name": "name",
           "declaration": "String",
           "variant": "Provider",
-          "line": 439,
+          "line": 475,
           "condition": ""
         },
         {
           "name": "pointer",
           "declaration": "String",
           "variant": "Provider",
-          "line": 441,
+          "line": 477,
           "condition": ""
         },
         {
           "name": "json_type",
           "declaration": "Option < String >",
           "variant": "Provider",
-          "line": 443,
+          "line": 479,
           "condition": ""
         }
       ]
@@ -53927,35 +53927,35 @@
       "name": "drasi_lib::management::record::ReferenceSite",
       "kind": "struct",
       "file": "lib/src/management/record.rs",
-      "line": 362,
+      "line": 398,
       "condition": "",
       "fields": [
         {
           "name": "component",
           "declaration": "Option < ComponentId >",
           "variant": "",
-          "line": 368,
+          "line": 404,
           "condition": ""
         },
         {
           "name": "field",
           "declaration": "String",
           "variant": "",
-          "line": 372,
+          "line": 408,
           "condition": ""
         },
         {
           "name": "expression",
           "declaration": "String",
           "variant": "",
-          "line": 375,
+          "line": 411,
           "condition": ""
         },
         {
           "name": "address",
           "declaration": "ReferenceAddress",
           "variant": "",
-          "line": 378,
+          "line": 414,
           "condition": ""
         }
       ]
@@ -53964,70 +53964,70 @@
       "name": "drasi_lib::management::record::ResourceOrigin",
       "kind": "enum",
       "file": "lib/src/management/record.rs",
-      "line": 322,
+      "line": 358,
       "condition": "",
       "fields": [
         {
           "name": "section",
           "declaration": "ProviderSection",
           "variant": "Provider",
-          "line": 328,
+          "line": 364,
           "condition": ""
         },
         {
           "name": "name",
           "declaration": "String",
           "variant": "Provider",
-          "line": 330,
+          "line": 366,
           "condition": ""
         },
         {
           "name": "component",
           "declaration": "ComponentId",
           "variant": "Slot",
-          "line": 335,
+          "line": 371,
           "condition": ""
         },
         {
           "name": "slot",
           "declaration": "String",
           "variant": "Slot",
-          "line": 337,
+          "line": 373,
           "condition": ""
         },
         {
           "name": "component",
           "declaration": "ComponentId",
           "variant": "Channel",
-          "line": 343,
+          "line": 379,
           "condition": ""
         },
         {
           "name": "port",
           "declaration": "PortId",
           "variant": "Channel",
-          "line": 345,
+          "line": 381,
           "condition": ""
         },
         {
           "name": "storage",
           "declaration": "String",
           "variant": "Channel",
-          "line": 347,
+          "line": 383,
           "condition": ""
         },
         {
           "name": "edge",
           "declaration": "EdgeDefinition",
           "variant": "Pipe",
-          "line": 352,
+          "line": 388,
           "condition": ""
         },
         {
           "name": "storage",
           "declaration": "String",
           "variant": "Pipe",
-          "line": 354,
+          "line": 390,
           "condition": ""
         }
       ]
@@ -54036,7 +54036,7 @@
       "name": "drasi_lib::management::record::ResourceSetting",
       "kind": "enum",
       "file": "lib/src/management/record.rs",
-      "line": 467,
+      "line": 503,
       "condition": "",
       "fields": []
     },
@@ -104284,7 +104284,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeSet entries",
-      "line": 720,
+      "line": 734,
       "condition": ""
     },
     {
@@ -104294,7 +104294,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 717,
+      "line": 731,
       "condition": ""
     },
     {
@@ -104304,7 +104304,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Vec entries",
-      "line": 719,
+      "line": 733,
       "condition": ""
     },
     {
@@ -104314,7 +104314,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Vec entries",
-      "line": 718,
+      "line": 732,
       "condition": ""
     },
     {
@@ -104324,7 +104324,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 716,
+      "line": 730,
       "condition": ""
     },
     {
@@ -104334,7 +104334,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 715,
+      "line": 729,
       "condition": ""
     },
     {
@@ -104774,7 +104774,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 299,
+      "line": 335,
       "condition": ""
     },
     {
@@ -104784,7 +104784,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 297,
+      "line": 333,
       "condition": ""
     },
     {
@@ -104794,7 +104794,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 275,
+      "line": 311,
       "condition": ""
     },
     {
@@ -104804,7 +104804,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 278,
+      "line": 314,
       "condition": ""
     },
     {
@@ -104814,7 +104814,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 272,
+      "line": 308,
       "condition": ""
     },
     {
@@ -104824,7 +104824,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 281,
+      "line": 317,
       "condition": ""
     },
     {
@@ -104834,7 +104834,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 269,
+      "line": 305,
       "condition": ""
     },
     {
@@ -104844,7 +104844,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 266,
+      "line": 302,
       "condition": ""
     },
     {
@@ -104854,7 +104854,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 242,
+      "line": 278,
       "condition": ""
     },
     {
@@ -104864,7 +104864,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeSet entries",
-      "line": 230,
+      "line": 266,
       "condition": ""
     },
     {
@@ -104874,7 +104874,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeSet entries",
-      "line": 217,
+      "line": 253,
       "condition": ""
     },
     {
@@ -104884,7 +104884,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeSet entries",
-      "line": 222,
+      "line": 258,
       "condition": ""
     },
     {
@@ -104894,7 +104894,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Vec entries",
-      "line": 210,
+      "line": 246,
       "condition": ""
     },
     {
@@ -104904,7 +104904,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeSet entries",
-      "line": 237,
+      "line": 273,
       "condition": ""
     },
     {
@@ -104914,7 +104914,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 195,
+      "line": 231,
       "condition": ""
     },
     {
@@ -104924,7 +104924,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 198,
+      "line": 234,
       "condition": ""
     },
     {
@@ -104934,7 +104934,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 192,
+      "line": 228,
       "condition": ""
     },
     {
@@ -104944,7 +104944,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 201,
+      "line": 237,
       "condition": ""
     },
     {
@@ -104954,7 +104954,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 205,
+      "line": 241,
       "condition": ""
     },
     {
@@ -104964,7 +104964,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 36,
+      "line": 72,
       "condition": ""
     },
     {
@@ -104974,7 +104974,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 33,
+      "line": 69,
       "condition": ""
     },
     {
@@ -104984,7 +104984,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 33,
+      "line": 69,
       "condition": ""
     },
     {
@@ -104994,7 +104994,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Vec entries",
-      "line": 39,
+      "line": 75,
       "condition": ""
     },
     {
@@ -105004,7 +105004,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 36,
+      "line": 72,
       "condition": ""
     },
     {
@@ -105014,7 +105014,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 316,
+      "line": 352,
       "condition": ""
     },
     {
@@ -105024,7 +105024,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 318,
+      "line": 354,
       "condition": ""
     },
     {
@@ -105034,7 +105034,7 @@
       "variant": "Provider",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 307,
+      "line": 343,
       "condition": ""
     },
     {
@@ -105044,7 +105044,7 @@
       "variant": "Connection",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 414,
+      "line": 450,
       "condition": ""
     },
     {
@@ -105054,7 +105054,7 @@
       "variant": "Resource",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 419,
+      "line": 455,
       "condition": ""
     },
     {
@@ -105064,7 +105064,7 @@
       "variant": "Provider",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 437,
+      "line": 473,
       "condition": ""
     },
     {
@@ -105074,7 +105074,7 @@
       "variant": "Configuration",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 426,
+      "line": 462,
       "condition": ""
     },
     {
@@ -105084,7 +105084,7 @@
       "variant": "Connection",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 412,
+      "line": 448,
       "condition": ""
     },
     {
@@ -105094,7 +105094,7 @@
       "variant": "Resource",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 421,
+      "line": 457,
       "condition": ""
     },
     {
@@ -105104,7 +105104,7 @@
       "variant": "Configuration",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 430,
+      "line": 466,
       "condition": ""
     },
     {
@@ -105114,7 +105114,7 @@
       "variant": "Configuration",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 428,
+      "line": 464,
       "condition": ""
     },
     {
@@ -105124,7 +105124,7 @@
       "variant": "Provider",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 443,
+      "line": 479,
       "condition": ""
     },
     {
@@ -105134,7 +105134,7 @@
       "variant": "Provider",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 439,
+      "line": 475,
       "condition": ""
     },
     {
@@ -105144,7 +105144,7 @@
       "variant": "Provider",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 441,
+      "line": 477,
       "condition": ""
     },
     {
@@ -105154,7 +105154,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 368,
+      "line": 404,
       "condition": ""
     },
     {
@@ -105164,7 +105164,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 378,
+      "line": 414,
       "condition": ""
     },
     {
@@ -105174,7 +105174,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 375,
+      "line": 411,
       "condition": ""
     },
     {
@@ -105184,7 +105184,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 372,
+      "line": 408,
       "condition": ""
     },
     {
@@ -105194,7 +105194,7 @@
       "variant": "Channel",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 345,
+      "line": 381,
       "condition": ""
     },
     {
@@ -105204,7 +105204,7 @@
       "variant": "Provider",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 328,
+      "line": 364,
       "condition": ""
     },
     {
@@ -105214,7 +105214,7 @@
       "variant": "Channel",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 343,
+      "line": 379,
       "condition": ""
     },
     {
@@ -105224,7 +105224,7 @@
       "variant": "Slot",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 335,
+      "line": 371,
       "condition": ""
     },
     {
@@ -105234,7 +105234,7 @@
       "variant": "Pipe",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 352,
+      "line": 388,
       "condition": ""
     },
     {
@@ -105244,7 +105244,7 @@
       "variant": "Channel",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 347,
+      "line": 383,
       "condition": ""
     },
     {
@@ -105254,7 +105254,7 @@
       "variant": "Pipe",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 354,
+      "line": 390,
       "condition": ""
     },
     {
@@ -105264,7 +105264,7 @@
       "variant": "Provider",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 330,
+      "line": 366,
       "condition": ""
     },
     {
@@ -105274,7 +105274,7 @@
       "variant": "Slot",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 337,
+      "line": 373,
       "condition": ""
     },
     {
@@ -112921,7 +112921,7 @@
     },
     {
       "name": "drasi_lib::definition::compile",
-      "code_lines": 1748,
+      "code_lines": 1757,
       "types": 7,
       "files": [
         "lib/src/definition/compile.rs"
@@ -113617,7 +113617,7 @@
     },
     {
       "name": "drasi_lib::graph::engine::controller::start",
-      "code_lines": 374,
+      "code_lines": 384,
       "types": 0,
       "files": [
         "lib/src/graph/engine/controller/start.rs"
@@ -114481,7 +114481,7 @@
     },
     {
       "name": "drasi_lib::management::apply",
-      "code_lines": 863,
+      "code_lines": 874,
       "types": 5,
       "files": [
         "lib/src/management/apply.rs"
@@ -114569,7 +114569,7 @@
     },
     {
       "name": "drasi_lib::management::pruning",
-      "code_lines": 910,
+      "code_lines": 922,
       "types": 16,
       "files": [
         "lib/src/management/pruning.rs"
@@ -114577,7 +114577,7 @@
     },
     {
       "name": "drasi_lib::management::record",
-      "code_lines": 319,
+      "code_lines": 345,
       "types": 10,
       "files": [
         "lib/src/management/record.rs"

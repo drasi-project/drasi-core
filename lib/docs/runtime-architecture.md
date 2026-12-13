@@ -337,7 +337,7 @@ The fingerprint covers parsed Rust sources and all four scoped crate manifests.
 
 ## Alphabetical type inventory
 
-Generated from **569 source files**; **1864 named types**. Source fingerprint: `fnv1a64:1ed3dc7d9645e35d`.
+Generated from **569 source files**; **1864 named types**. Source fingerprint: `fnv1a64:11c74f246ed2a44f`.
 
 Names below are definition-site paths, not duplicate public re-export paths. Block-local declarations use an explicit `<local@line>` lexical identifier because Rust provides no importable path for them. Traits and aliases are included, but are not extra runtime objects.
 
@@ -2016,7 +2016,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::management::memory::MemoryConfigStore` — struct; [source](../src/management/memory.rs#L27).
 - `drasi_lib::management::memory::Session` — struct; [source](../src/management/memory.rs#L54).
 - `drasi_lib::management::memory::State` — struct; [source](../src/management/memory.rs#L46).
-- `drasi_lib::management::pruning::Inputs` — struct; [source](../src/management/pruning.rs#L713).
+- `drasi_lib::management::pruning::Inputs` — struct; [source](../src/management/pruning.rs#L727).
 - `drasi_lib::management::pruning::KeptReason` — enum; [source](../src/management/pruning.rs#L232).
 - `drasi_lib::management::pruning::LiveOwners` — struct; [source](../src/management/pruning.rs#L249).
 - `drasi_lib::management::pruning::Orphan` — struct; [source](../src/management/pruning.rs#L175).
@@ -2032,16 +2032,16 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::management::pruning::StoreListing` — enum; [source](../src/management/pruning.rs#L155).
 - `drasi_lib::management::pruning::Tasks` — struct; [source](../src/management/pruning.rs#L347).
 - `drasi_lib::management::pruning::Work` — enum; [source](../src/management/pruning.rs#L309).
-- `drasi_lib::management::record::AuthoredInput` — struct; [source](../src/management/record.rs#L293).
-- `drasi_lib::management::record::ComponentBindings` — struct; [source](../src/management/record.rs#L257).
-- `drasi_lib::management::record::ComponentRecord` — struct; [source](../src/management/record.rs#L188).
-- `drasi_lib::management::record::ConfigurationRecord` — struct; [source](../src/management/record.rs#L28).
-- `drasi_lib::management::record::GeneratedFor` — struct; [source](../src/management/record.rs#L312).
-- `drasi_lib::management::record::IdentityBinding` — enum; [source](../src/management/record.rs#L303).
-- `drasi_lib::management::record::ReferenceAddress` — enum; [source](../src/management/record.rs#L406).
-- `drasi_lib::management::record::ReferenceSite` — struct; [source](../src/management/record.rs#L362).
-- `drasi_lib::management::record::ResourceOrigin` — enum; [source](../src/management/record.rs#L322).
-- `drasi_lib::management::record::ResourceSetting` — enum; [source](../src/management/record.rs#L467).
+- `drasi_lib::management::record::AuthoredInput` — struct; [source](../src/management/record.rs#L329).
+- `drasi_lib::management::record::ComponentBindings` — struct; [source](../src/management/record.rs#L293).
+- `drasi_lib::management::record::ComponentRecord` — struct; [source](../src/management/record.rs#L224).
+- `drasi_lib::management::record::ConfigurationRecord` — struct; [source](../src/management/record.rs#L64).
+- `drasi_lib::management::record::GeneratedFor` — struct; [source](../src/management/record.rs#L348).
+- `drasi_lib::management::record::IdentityBinding` — enum; [source](../src/management/record.rs#L339).
+- `drasi_lib::management::record::ReferenceAddress` — enum; [source](../src/management/record.rs#L442).
+- `drasi_lib::management::record::ReferenceSite` — struct; [source](../src/management/record.rs#L398).
+- `drasi_lib::management::record::ResourceOrigin` — enum; [source](../src/management/record.rs#L358).
+- `drasi_lib::management::record::ResourceSetting` — enum; [source](../src/management/record.rs#L503).
 - `drasi_lib::management::references::Piece` — enum; [source](../src/management/references.rs#L101).
 - `drasi_lib::management::references::Resolution` — struct; [source](../src/management/references.rs#L447).
 - `drasi_lib::management::references::Run` — struct; [source](../src/management/references.rs#L33).
@@ -2527,7 +2527,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::definition::compatibility` | 1773 | 6 |
 | `drasi_lib::definition::compatibility::host` | 76 | 1 |
 | `drasi_lib::definition::compatibility::locate` | 169 | 0 |
-| `drasi_lib::definition::compile` | 1748 | 7 |
+| `drasi_lib::definition::compile` | 1757 | 7 |
 | `drasi_lib::definition::compile::generated` | 219 | 0 |
 | `drasi_lib::definition::compile::inputs` | 1604 | 5 |
 | `drasi_lib::definition::compile::isolation` | 456 | 2 |
@@ -2614,7 +2614,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::graph::engine::controller::retire` | 113 | 1 |
 | `drasi_lib::graph::engine::controller::selection` | 23 | 0 |
 | `drasi_lib::graph::engine::controller::shutdown` | 415 | 0 |
-| `drasi_lib::graph::engine::controller::start` | 374 | 0 |
+| `drasi_lib::graph::engine::controller::start` | 384 | 0 |
 | `drasi_lib::graph::engine::controller::states` | 249 | 15 |
 | `drasi_lib::graph::engine::controller::stop` | 442 | 0 |
 | `drasi_lib::graph::engine::controller::wiring` | 322 | 1 |
@@ -2722,7 +2722,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::lib_core::ops::source_ops` | 133 | 0 |
 | `drasi_lib::lib_core::state_guard` | 33 | 1 |
 | `drasi_lib::management` | 685 | 11 |
-| `drasi_lib::management::apply` | 863 | 5 |
+| `drasi_lib::management::apply` | 874 | 5 |
 | `drasi_lib::management::authoring` | 28 | 2 |
 | `drasi_lib::management::change` | 865 | 0 |
 | `drasi_lib::management::change_source` | 453 | 4 |
@@ -2733,8 +2733,8 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::management::isolation` | 418 | 2 |
 | `drasi_lib::management::journal` | 468 | 1 |
 | `drasi_lib::management::memory` | 191 | 3 |
-| `drasi_lib::management::pruning` | 910 | 16 |
-| `drasi_lib::management::record` | 319 | 10 |
+| `drasi_lib::management::pruning` | 922 | 16 |
+| `drasi_lib::management::record` | 345 | 10 |
 | `drasi_lib::management::references` | 777 | 3 |
 | `drasi_lib::management::runtime` | 326 | 9 |
 | `drasi_lib::management::runtime::apply` | 314 | 1 |
