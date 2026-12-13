@@ -1,0 +1,33 @@
+# Seed for drasi-core/examples/runtime/graph.rs (instance lifecycle, graph lifecycle)
+# Runtime-only (not in the seed): starts both components (start_components, All) and waits until they
+#   are exhausted; previews and reconciles a Restart of the source while the reaction keeps running;
+#   waits again; saves the desired topology as JSON and parses it back; removes both components with
+#   RemovalPolicy::Drain; cancels the graph. The reaction collects [2, 4, 2, 4].
+# Note: the program builds a standalone Graph named `lifecycle` (Graph::builder), not a DrasiLib
+#   instance; the graph name is used as the instance id.
+# Note: the graph is run without starting its components (Graph::run) and the program starts them
+#   itself: autoStart: false.
+# Note: as written, the Restart selects cid(77) and expects cid(101) to resume, but the declared ids
+#   are source = cid(1) and reaction = cid(4); the seed keeps the intent (restart `source` while
+#   `reaction` resumes) and pins no ids.
+# Note: both components are in-process objects (kind: application) over the program's record schema
+#   `example.reading` v1; a clean restart of the source replays its values but keeps its stream sequence.
+
+version: 1
+instance:
+  id: lifecycle
+defaults:
+  pipeCapacity: 1
+  autoStart: false
+sources:
+  source:
+    kind: application
+    description: Finite readings; emits one reading per value, then is exhausted.
+    config:
+      values: [2, 4]
+reactions:
+  reaction:
+    kind: application
+    description: Collects the reading values in memory.
+    inputs: [source]
+    completion: handled

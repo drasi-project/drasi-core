@@ -1,0 +1,33 @@
+# Seed for drasi-server/examples/configs/01-fundamentals/hello-world.yaml (instance hello-world-server)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+
+version: 1
+instance:
+  id: hello-world-server
+sources:
+  test-source:
+    kind: drasi.standard/mock
+    config:
+      dataType:
+        type: sensorReading
+      intervalMs: 3000
+continuousModels:
+  all-sensors:
+    kind: drasi.query/indexed
+    inputs: [test-source]
+    config:
+      query: |
+        MATCH (s:SensorReading)
+        RETURN s.sensor_id AS SensorId, s.temperature AS Temperature, s.humidity AS Humidity
+reactions:
+  console-logger:
+    kind: drasi.standard/log
+    inputs: [all-sensors]
+    config:
+      defaultTemplate:
+        added:
+          template: '[+] Sensor {{after.SensorId}}: temp={{after.Temperature}}°C humidity={{after.Humidity}}%'
+        updated:
+          template: '[~] Sensor {{after.SensorId}}: temp={{after.Temperature}}°C humidity={{after.Humidity}}%'
+        deleted:
+          template: '[-] Sensor {{before.SensorId}} removed'

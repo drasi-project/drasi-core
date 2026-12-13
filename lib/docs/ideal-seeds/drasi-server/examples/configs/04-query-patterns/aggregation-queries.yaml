@@ -1,0 +1,88 @@
+# Seed for drasi-server/examples/configs/04-query-patterns/aggregation-queries.yaml (instance aggregation-demo)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+
+version: 1
+instance:
+  id: aggregation-demo
+sources:
+  data-source:
+    kind: drasi.standard/mock
+    config:
+      dataType:
+        type: generic
+      intervalMs: 1500
+continuousModels:
+  total-count:
+    kind: drasi.query/indexed
+    inputs: [data-source]
+    config:
+      query: |
+        MATCH (g:Generic)
+        RETURN count(g) AS TotalCount
+  value-stats:
+    kind: drasi.query/indexed
+    inputs: [data-source]
+    config:
+      query: |
+        MATCH (g:Generic)
+        RETURN sum(g.value) AS TotalValue,
+               avg(g.value) AS AverageValue,
+               count(g) AS RecordCount
+  value-extremes:
+    kind: drasi.query/indexed
+    inputs: [data-source]
+    config:
+      query: |
+        MATCH (g:Generic)
+        RETURN min(g.value) AS MinValue,
+               max(g.value) AS MaxValue
+  positive-stats:
+    kind: drasi.query/indexed
+    inputs: [data-source]
+    config:
+      query: |
+        MATCH (g:Generic)
+        WHERE g.value > 0
+        RETURN count(g) AS PositiveCount,
+               sum(g.value) AS PositiveSum,
+               avg(g.value) AS PositiveAvg
+  negative-stats:
+    kind: drasi.query/indexed
+    inputs: [data-source]
+    config:
+      query: |
+        MATCH (g:Generic)
+        WHERE g.value < 0
+        RETURN count(g) AS NegativeCount,
+               sum(g.value) AS NegativeSum
+reactions:
+  aggregation-results:
+    kind: drasi.standard/log
+    inputs: [total-count, value-stats, value-extremes, positive-stats, negative-stats]
+    config:
+      routes:
+        total-count:
+          added:
+            template: '[count] Total records: {{after.TotalCount}}'
+          updated:
+            template: '[count] Total records: {{after.TotalCount}}'
+        value-stats:
+          added:
+            template: '[stats] Sum={{after.TotalValue}} Avg={{after.AverageValue}} Count={{after.RecordCount}}'
+          updated:
+            template: '[stats] Sum={{after.TotalValue}} Avg={{after.AverageValue}} Count={{after.RecordCount}}'
+        value-extremes:
+          added:
+            template: '[extremes] Min={{after.MinValue}} Max={{after.MaxValue}}'
+          updated:
+            template: '[extremes] Min={{after.MinValue}} Max={{after.MaxValue}}'
+        positive-stats:
+          added:
+            template: '[positive] Count={{after.PositiveCount}} Sum={{after.PositiveSum}} Avg={{after.PositiveAvg}}'
+          updated:
+            template: '[positive] Count={{after.PositiveCount}} Sum={{after.PositiveSum}} Avg={{after.PositiveAvg}}'
+        negative-stats:
+          added:
+            template: '[negative] Count={{after.NegativeCount}} Sum={{after.NegativeSum}}'
+          updated:
+            template: '[negative] Count={{after.NegativeCount}} Sum={{after.NegativeSum}}'

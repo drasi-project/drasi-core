@@ -1,0 +1,68 @@
+# Seed for drasi-server/examples/configs/03-reactions/sse-browser-streaming.yaml (instance sse-streaming-demo)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+
+version: 1
+instance:
+  id: sse-streaming-demo
+sources:
+  live-data:
+    kind: drasi.standard/mock
+    config:
+      dataType:
+        type: sensorReading
+      intervalMs: 1000
+continuousModels:
+  sensor-readings:
+    kind: drasi.query/indexed
+    inputs: [live-data]
+    config:
+      query: |
+        MATCH (s:SensorReading)
+        RETURN s.sensor_id AS SensorId, s.temperature AS Temperature, s.humidity AS Humidity
+  sensor-alerts:
+    kind: drasi.query/indexed
+    inputs: [live-data]
+    config:
+      query: |
+        MATCH (s:SensorReading)
+        WHERE s.temperature > 27
+        RETURN s.sensor_id AS SensorId, s.temperature AS Temperature, 'HIGH' AS Status
+  sensor-summary:
+    kind: drasi.query/indexed
+    inputs: [live-data]
+    config:
+      query: |
+        MATCH (s:SensorReading)
+        RETURN count(s) AS TotalSensors, avg(s.temperature) AS AverageTemperature
+reactions:
+  console:
+    kind: drasi.standard/log
+    inputs: [sensor-readings, sensor-alerts]
+  live-stream:
+    kind: drasi.network/sse-reaction
+    inputs: [sensor-readings, sensor-alerts, sensor-summary]
+    config:
+      host: 0.0.0.0
+      port: 8081
+      ssePath: /events
+      heartbeatIntervalMs: 15000
+      routes:
+        sensor-readings:
+          added:
+            template: '{"event": "add", "query": "sensor-readings", "sensorId": "{{after.SensorId}}", "temperature": {{after.Temperature}}, "humidity": {{after.Humidity}}}'
+          updated:
+            template: '{"event": "update", "query": "sensor-readings", "sensorId": "{{after.SensorId}}", "temperature": {{after.Temperature}}, "humidity": {{after.Humidity}}}'
+          deleted:
+            template: '{"event": "delete", "query": "sensor-readings", "sensorId": "{{before.SensorId}}"}'
+        sensor-alerts:
+          added:
+            path: /alerts
+            template: '{"alert": true, "sensorId": "{{after.SensorId}}", "temperature": {{after.Temperature}}, "status": "{{after.Status}}"}'
+          deleted:
+            path: /alerts
+            template: '{"alert": false, "sensorId": "{{before.SensorId}}", "status": "resolved"}'
+        sensor-summary:
+          added:
+            template: '{"event": "add", "query": "sensor-summary", "totalSensors": {{after.TotalSensors}}, "avgTemp": {{after.AverageTemperature}}}'
+          updated:
+            template: '{"event": "update", "query": "sensor-summary", "totalSensors": {{after.TotalSensors}}, "avgTemp": {{after.AverageTemperature}}}'

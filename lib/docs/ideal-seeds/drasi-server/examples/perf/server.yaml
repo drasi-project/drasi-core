@@ -1,0 +1,81 @@
+# Seed for drasi-server/examples/perf/server.yaml (instance performance, mode http, default --queries rooms)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, enableUi, host, logLevel, persistConfig, plugins, port, verifyPlugins
+# Runtime-only (not in the seed): test-infra's test-service pushes the Building Comfort workload into facilities-db; observers
+#   receive the reaction's POSTs; run_comparison.py drives both arms and checks the Server's graph through its API
+# Note: the input is the adapter configuration that test-infra/e2e-test-framework/examples/building_comfort/local/native_comparison/
+#   run_comparison.py builds from building_comfort/dynamic/components/server/{source_http,queries,reactions_http}.json.
+# Note: PERF_CAPACITY is the generator's capacity argument (run_comparison.py --capacity, default 10000) and sets every pipe,
+#   queue and outbox below; run_comparison.py assigns PERF_SOURCE_PORT and PERF_RECEIVER_PORT per run (the base JSON uses
+#   9000 and 9001).
+# Note: the instance's defaultPriorityQueueCapacity and defaultDispatchBufferCapacity (PERF_CAPACITY) and the adapter's
+#   per-query and per-reaction queue capacities have no equivalent: drasi.query/indexed has no such queues; pipe
+#   capacities bound its inputs.
+# Note: the adapter's enableBootstrap: false needs no setting: the HTTP source has no provider, so its baseline is empty.
+# Note: recoveryPolicy auto_skip_gap becomes the reaction's onPermanentFailure: skip. The generator's queryId (the input
+#   name) has no setting: the reaction names each input's output after its producer, so routes are keyed by input name.
+# Note: the generator sets the source's sourceId (facilities-db) and copies adaptiveEnabled: false; the http-source has
+#   neither. It serves POST /sources/<its component ID>/events, so the workload's facilities-db event URL needs the
+#   source's assigned ID (example inconsistency); no `adaptive` object means no adaptive batching.
+# Note: the generator binds the source's stream as facilities-db (not facilities-db/out): `streams`.
+# Note: --queries both adds building-comfort-floor-agg (same input and settings) and its reaction building-comfort-floor-agg-out
+#   (a second receiver port, routes keyed building-comfort-floor-agg, X-Query-Sequence: building-comfort-floor-agg).
+# Note: --transport grpc uses drasi.network/grpc-source {host, port, ingressCapacity, timeoutMs: 60000} and
+#   drasi.network/grpc-reaction {endpoint: grpc://127.0.0.1:<receiver port>, timeoutMs: 60000, maxRetries: 5,
+#   connectTimeoutMs: 15000 (initialConnectionTimeoutMs), metadata: {x-query-sequence: building-comfort}, batchSize: 1,
+#   batchFlushTimeoutMs: 100}; its connectionRetryAttempts (10) has no setting (retryBudgetMs bounds connection
+#   retries), and failurePolicy strict is the default onPermanentFailure: stall.
+
+version: 1
+parameters:
+  PERF_CAPACITY:
+    default: 10000
+    description: Every pipe, queue and outbox capacity (the generator's capacity argument).
+  PERF_SOURCE_PORT:
+    description: The HTTP source's port on 127.0.0.1 (run_comparison.py assigns a free port).
+  PERF_RECEIVER_PORT:
+    description: The observer port that receives the reaction's requests (run_comparison.py assigns a free port).
+instance:
+  id: performance
+defaults:
+  pipeCapacity: ${param:PERF_CAPACITY}
+sources:
+  facilities-db:
+    kind: drasi.network/http-source
+    streams: {out: facilities-db}
+    config:
+      host: 127.0.0.1
+      port: ${param:PERF_SOURCE_PORT}
+      ingressCapacity: ${param:PERF_CAPACITY}
+      timeoutMs: 60000
+continuousModels:
+  building-comfort:
+    kind: drasi.query/indexed
+    inputs: [facilities-db]
+    config:
+      query: |
+        MATCH (r:Room)
+        RETURN elementId(r) AS RoomId,
+               r.temperature AS Temperature,
+               r.humidity AS Humidity,
+               r.co2 AS Co2
+      outboxCapacity: ${param:PERF_CAPACITY}
+reactions:
+  building-comfort-out:
+    kind: drasi.network/http-reaction
+    inputs: [building-comfort]
+    config:
+      baseUrl: http://127.0.0.1:${param:PERF_RECEIVER_PORT}
+      timeoutMs: 60000
+      maxRetries: 2
+      onPermanentFailure: skip
+      outputTemplates:
+        routes:
+          building-comfort:
+            added: &call
+              method: POST
+              url: /reaction
+              headers:
+                Content-Type: application/json
+                X-Query-Sequence: building-comfort
+            updated: *call
+            deleted: *call

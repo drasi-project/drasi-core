@@ -1,0 +1,34 @@
+# Seed for drasi-core/lib/benches/fast_path.rs (instance fast-path) — benchmark tool
+# Runtime-only (not in the seed): pushes one Bench node (input/one, {value: n}; an insert, then updates)
+#   through the source's handle in windows of <window> (1..64), 2048 warm-up events before <events>;
+#   reads each result from the reaction's receiver and checks its value; prints throughput, latency and
+#   allocation counts as JSON (DRASI_FAST_PATH_ALLOCATION_SIZES adds a size histogram).
+# Note: `input` is an ApplicationSource channel (capacity 64; stream <source UUID>/out, chosen by the
+#   program) and `output` an ApplicationReaction channel (capacity 64, completion on acceptance) that
+#   the program connects to `projection` with a bounded pipe of 64.
+# Note: fixture UUIDs (input cid(113), output cid(311)) are not pinned; nothing outside the graph uses them.
+
+version: 1
+instance:
+  id: fast-path
+sources:
+  input:
+    kind: application
+    config:
+      capacity: 64
+continuousModels:
+  projection:
+    kind: drasi.query/indexed
+    inputs: [input]
+    bootstrap: none
+    config:
+      query: MATCH (n:Bench) RETURN n.value AS value
+reactions:
+  output:
+    kind: application
+    inputs:
+    - from: projection
+      pipe: {capacity: 64}
+    completion: accepted
+    config:
+      capacity: 64

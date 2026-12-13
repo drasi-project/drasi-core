@@ -1,0 +1,50 @@
+# Seed for drasi-server/examples/configs/03-reactions/profiler-performance.yaml (instance profiler-demo)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+
+version: 1
+instance:
+  id: profiler-demo
+sources:
+  high-volume:
+    kind: drasi.standard/mock
+    config:
+      dataType:
+        type: generic
+      intervalMs: 100
+continuousModels:
+  simple-query:
+    kind: drasi.query/indexed
+    inputs: [high-volume]
+    config:
+      query: |
+        MATCH (g:Generic)
+        RETURN g.value AS Value, g.message AS Message
+  filtered-query:
+    kind: drasi.query/indexed
+    inputs: [high-volume]
+    config:
+      query: |
+        MATCH (g:Generic)
+        WHERE g.value > 0
+        RETURN g.value AS Value, g.timestamp AS Timestamp
+  aggregation-query:
+    kind: drasi.query/indexed
+    inputs: [high-volume]
+    config:
+      query: |
+        MATCH (g:Generic)
+        RETURN count(g) AS Count, avg(g.value) AS Average
+reactions:
+  performance-profiler:
+    kind: drasi.standard/profiler
+    inputs: [simple-query, filtered-query, aggregation-query]
+    config:
+      windowSize: 200
+      reportIntervalSecs: 30
+  sample-output:
+    kind: drasi.standard/log
+    inputs: [aggregation-query]
+    config:
+      defaultTemplate:
+        updated:
+          template: '[STATS] Count={{after.Count}} Average={{after.Average}}'

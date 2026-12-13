@@ -1,0 +1,62 @@
+# Seed for learning-drasi-server/tutorials/getting-started/configs/getting-started-step-5.yaml (instance getting-started-server)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, enableUi, host, logLevel, persistConfig, port
+
+version: 1
+instance:
+  id: getting-started-server
+  allowExternalComponentIds: true
+sources:
+  my-postgres:
+    kind: drasi.postgres/changes
+    id: 7d38f9ea-27f0-4a2d-830c-da910ed68b6b
+    bootstrap:
+      provider: my-postgres-bootstrap
+    config:
+      host: 127.0.0.1
+      port: ${env:POSTGRES_PORT:-5532}
+      database: getting_started
+      user: drasi_user
+      password: drasi_password
+      tables: [Message]
+      slotName: drasi_slot
+      publicationName: drasi_pub
+      sslMode: disable
+      tableKeys:
+      - table: Message
+        keyColumns: [MessageId]
+bootstrapProviders:
+  my-postgres-bootstrap:
+    kind: drasi.postgres/snapshot
+continuousModels:
+  all-messages:
+    kind: drasi.query/indexed
+    id: 67ff1d64-e938-4a9b-b80e-074666bdef95
+    inputs: [my-postgres]
+    config:
+      query: |
+        MATCH (m:Message)
+        RETURN m.MessageId AS MessageId, m.From AS From, m.Message AS Message
+      language: gql
+      result:
+        label: Message
+  hello-world-senders:
+    kind: drasi.query/indexed
+    id: 420bc6f5-d87a-4f99-9c79-7f88a7f0a88e
+    inputs: [all-messages]
+    config:
+      query: MATCH (m:Message) WHERE m.Message = 'Hello World' RETURN m.MessageId AS Id, m.From AS Sender
+      result:
+        label: HelloWorldSender
+  message-counts:
+    kind: drasi.query/indexed
+    id: ac1a10bb-59c8-4572-9bf7-c610f166c19d
+    inputs: [all-messages]
+    config:
+      query: MATCH (m:Message) RETURN m.Message AS MessageText, count(m) AS Count
+      result:
+        label: MessageCount
+reactions:
+  log-reaction:
+    kind: drasi.standard/log
+    id: 92e8fa7a-bd91-46a3-95ff-8c364677f077
+    inputs: [all-messages, hello-world-senders]

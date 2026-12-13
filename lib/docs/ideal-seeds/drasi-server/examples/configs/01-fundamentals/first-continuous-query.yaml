@@ -1,0 +1,63 @@
+# Seed for drasi-server/examples/configs/01-fundamentals/first-continuous-query.yaml (instance query-demo-server)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+
+version: 1
+instance:
+  id: query-demo-server
+sources:
+  sensor-data:
+    kind: drasi.standard/mock
+    config:
+      dataType:
+        type: sensorReading
+      intervalMs: 2000
+continuousModels:
+  all-data:
+    kind: drasi.query/indexed
+    inputs: [sensor-data]
+    config:
+      query: |
+        MATCH (n)
+        RETURN n
+  high-values:
+    kind: drasi.query/indexed
+    inputs: [sensor-data]
+    config:
+      query: |
+        MATCH (s:SensorReading)
+        WHERE s.temperature > 25
+        RETURN s.sensor_id AS SensorId, s.temperature AS Temperature, s.timestamp AS Timestamp
+  value-summary:
+    kind: drasi.query/indexed
+    inputs: [sensor-data]
+    config:
+      query: |
+        MATCH (s:SensorReading)
+        RETURN count(s) AS TotalSensors, avg(s.temperature) AS AverageTemperature
+reactions:
+  query-results-logger:
+    kind: drasi.standard/log
+    inputs: [all-data, high-values, value-summary]
+    config:
+      routes:
+        all-data:
+          added:
+            template: '[all-data] + Node: {{after.n}}'
+          updated:
+            template: '[all-data] ~ Node: {{after.n}}'
+          deleted:
+            template: '[all-data] - Node removed'
+        high-values:
+          added:
+            template: '[high-values] + HIGH TEMP: Sensor {{after.SensorId}} at {{after.Temperature}}°C ({{after.Timestamp}})'
+          updated:
+            template: '[high-values] ~ HIGH TEMP: Sensor {{after.SensorId}} at {{after.Temperature}}°C'
+          deleted:
+            template: '[high-values] - Sensor {{before.SensorId}} no longer high'
+        value-summary:
+          added:
+            template: '[value-summary] + Summary: {{after.TotalSensors}} sensors, avg temp {{after.AverageTemperature}}°C'
+          updated:
+            template: '[value-summary] ~ Summary: {{after.TotalSensors}} sensors, avg temp {{after.AverageTemperature}}°C'
+          deleted:
+            template: '[value-summary] - Summary cleared'

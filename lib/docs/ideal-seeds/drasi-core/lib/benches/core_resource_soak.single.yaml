@@ -1,0 +1,22 @@
+# Seed for drasi-core/lib/benches/core_resource_soak.rs (instance resource-soak, mode single) — benchmark tool
+# Runtime-only (not in the seed): per cycle the program builds this graph, starts the service, stops it
+#   on every other cycle, then cancels and disposes the graph (64 warm-up cycles, then <cycles>,
+#   1024..1000000); it samples live Rust bytes, Tokio tasks and process descriptors every 32 cycles
+#   and prints a JSON report.
+# Note: the program builds a standalone Graph named `resource-soak` (Graph::builder), not a DrasiLib
+#   instance; the graph name is used as the instance id.
+# Note: `handles-0` is a port-less in-process service (Service) that owns a temporary file
+#   (in a directory the program creates) and a loopback TCP listener on 127.0.0.1:0 until it stops.
+# Note: the graph is run without starting its components (Graph::run) and the program starts
+#   them itself: autoStart: false.
+# Note: the Tokio runtime (current-thread, or multi-thread with 2 workers) is a host choice.
+
+version: 1
+instance:
+  id: resource-soak
+defaults:
+  autoStart: false
+services:
+  handles-0:
+    kind: application
+    description: Port-less service owning a temporary file and a loopback TCP listener until stopped.

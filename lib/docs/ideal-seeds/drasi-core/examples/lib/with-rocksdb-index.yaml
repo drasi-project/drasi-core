@@ -1,0 +1,78 @@
+# Seed for drasi-core/examples/lib/with-rocksdb-index (instance rocksdb-example)
+# Runtime-only (not in the seed): price events posted to http://localhost:9000/sources/5704c000-0000-4000-8000-000000000001/events
+# Note: the app creates one RocksDB index provider from the RocksDB plugin ({path: indexes, enableArchive: true}) under
+#   a fresh temporary directory deleted at exit: the `rocksdb` store, `temporary: true`. With a directory argument
+#   (`cargo run -- ./data`) it keeps the data across runs instead, as `path: ./data/indexes` without `temporary` would.
+# Note: all-prices keeps its indexes and results in `rocksdb`. Its input is the app's durable admission journal: a
+#   persistent QoS channel in the same provider (capacity 1000, backpressure, 1 MiB envelopes, admission recovery for
+#   process restarts with 4 producers x 64 receipts) into which the HTTP source admits each event before
+#   acknowledging it, read by subscriber all-prices from the earliest entry.
+# Note: stock-prices-bootstrap is the app's ApplicationBootstrapProvider (kind application), bound to the query; the
+#   app reads the Node records of bootstrap_data.jsonl from its crate directory; ${seed:dir} finds the file beside
+#   the seed, as if the seed shipped in the example's directory. Only the query's first start bootstraps; later
+#   starts with the same directory recover its results.
+# Note: all-prices: the app passes outbox_capacity (DrasiLib's query-construction key); here it is the plugin's
+#   outboxCapacity.
+# Note: stock-prices keeps the app's fixed UUID: clients address the HTTP source's event routes by its UUID. The app
+#   also fixes all-prices' UUID because console-logger's `outputs` alias names it; in the seed the alias names the
+#   query and DrasiLib resolves it. The journal's provider scope (...0020) is not pinned. The app's stream names (stock-prices/out, all-prices/out) are
+#   left to DrasiLib.
+# Note: console-logger has no templates and prints each change in compact form; the app connects it to all-prices
+#   with a bounded pipe of 64.
+
+version: 1
+instance:
+  id: rocksdb-example
+  allowExternalComponentIds: true
+storage:
+  rocksdb:
+    kind: drasi.rocksdb/indexes
+    temporary: true
+    config:
+      enableArchive: true
+sources:
+  stock-prices:
+    kind: drasi.network/http-source
+    id: 5704c000-0000-4000-8000-000000000001
+    config:
+      host: 127.0.0.1
+      port: 9000
+bootstrapProviders:
+  stock-prices-bootstrap:
+    kind: application
+    description: In-memory provider holding the Node records of bootstrap_data.jsonl as inserts.
+    config:
+      path: ${seed:dir}/bootstrap_data.jsonl
+continuousModels:
+  all-prices:
+    kind: drasi.query/indexed
+    inputs:
+    - from: stock-prices
+      pipe:
+        kind: qos
+        storage: rocksdb
+        capacity: 1000
+        retention: backpressure
+        subscriber: all-prices
+        start: earliest
+        maxEnvelopeBytes: 1048576
+        recovery: {kind: admission, failureScope: processRestart, maxProducers: 4, receiptsPerProducer: 64}
+    bootstrap:
+      provider: stock-prices-bootstrap
+    storage: rocksdb
+    config:
+      query: >-
+        MATCH (sp:stock_prices) RETURN sp.symbol AS symbol, sp.price AS price,
+        sp.previous_close AS previous_close, sp.volume AS volume
+      outboxCapacity: 1000
+reactions:
+  console-logger:
+    kind: drasi.standard/log
+    inputs:
+    - from: all-prices
+      pipe: {capacity: 64}
+    config:
+      outputs:
+        all-prices: {component: all-prices, port: out}
+      output: stdout
+      format: compact

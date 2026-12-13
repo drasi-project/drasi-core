@@ -1,0 +1,78 @@
+# Seed for drasi-server/examples/mssql/server.yaml (instance server-mssql)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, persistConfig, port
+# Runtime-only (not in the seed): SQL Server with CDC and SQL Server Agent, dbo.Items and a CDC-enabled dbo.DrasiBarrier
+#   provisioned by an administrator; external writers; the tests read query results through the Server API
+# Note: the `configuration` resource's env-json:DRASI_MSSQL_<FIELD> and env-json:DRASI_MSSQL_SINK_<FIELD> references become
+#   ${env-json:...}; the generator's validation-only placeholders (localhost, 1433, placeholder, required, false, SELECT 1)
+#   and literal tables/barrierTable are dropped because the references replace them.
+# Note: password and the reaction's password are secret settings, so they read the same JSON values from the secret store
+#   (${secret-json:...}), as the tests do; an env-json reference is refused for a secret setting.
+# Note: examples/mssql/README.md still documents single DRASI_MSSQL_SETTINGS/DRASI_MSSQL_SINK_SETTINGS JSON values (stale).
+# Note: the generator's explicit items.snapshot -> all/high.bootstrap edges are the default `bootstrap: inputs` (current
+#   DrasiLib rejects them as explicit edges); items-bootstrap.snapshot -> items.bootstrap is the source's provider.
+# Note: the generator loads drasi.mssql/bootstrap, now drasi.mssql/coordinated-bootstrap; it binds the source to a
+#   consumerProgress over both queries, which no longer exists: the source keeps its own progress from its subscribers'.
+# Note: dropped the generated plumbing: query-results (query-results outlet), the results catalog, the memory index resources,
+#   and all-progress/high-progress/consumers (DrasiLib derives the source's and queries' progress from the stores).
+# Note: the program's delivery resource becomes effect's `delivery`; effect only acts on changes after it starts.
+# Note: effect's deliveryGuarantee is atLeastOnce: the plugin's default exactlyOnce refuses producers without a durable
+#   output identity, and the memory query `all` has none. The generator sets no guarantee.
+# Note: every data and bootstrap edge is an 8-envelope pipe.
+# Note: the generator pins IDs 00000000-0000-0000-0000-00000000000{1..6}; the tests use names, so they are dropped.
+
+version: 1
+instance:
+  id: server-mssql
+defaults:
+  pipeCapacity: 8
+  bootstrapPipeCapacity: 8
+sources:
+  items:
+    kind: drasi.mssql/changes
+    bootstrap:
+      provider: items-bootstrap
+    config:
+      host: ${env-json:DRASI_MSSQL_HOST}
+      port: ${env-json:DRASI_MSSQL_PORT}
+      database: ${env-json:DRASI_MSSQL_DATABASE}
+      user: ${env-json:DRASI_MSSQL_USER}
+      password: ${secret-json:DRASI_MSSQL_PASSWORD}
+      encryption: ${env-json:DRASI_MSSQL_ENCRYPTION}
+      trustServerCertificate: ${env-json:DRASI_MSSQL_TRUST_SERVER_CERTIFICATE}
+      tables: ${env-json:DRASI_MSSQL_TABLES}
+      barrierTable: ${env-json:DRASI_MSSQL_BARRIER_TABLE}
+bootstrapProviders:
+  items-bootstrap:
+    kind: drasi.mssql/coordinated-bootstrap
+continuousModels:
+  all:
+    kind: drasi.query/indexed
+    inputs: [items]
+    config:
+      query: MATCH (n:Items)  RETURN n.id AS id,n.value AS value
+      outboxCapacity: 32
+  high:
+    kind: drasi.query/indexed
+    inputs: [items]
+    config:
+      query: MATCH (n:Items) WHERE n.value >= 20 RETURN n.id AS id,n.value AS value
+      outboxCapacity: 32
+reactions:
+  effect:
+    kind: drasi.mssql/storedproc
+    inputs: [all]
+    bootstrap: none
+    delivery:
+      failureScope: processRestart
+      maxStreams: 2
+      receiptsPerStream: 64
+    config:
+      host: ${env-json:DRASI_MSSQL_SINK_HOST}
+      port: ${env-json:DRASI_MSSQL_SINK_PORT}
+      database: ${env-json:DRASI_MSSQL_SINK_DATABASE}
+      user: ${env-json:DRASI_MSSQL_SINK_USER}
+      password: ${secret-json:DRASI_MSSQL_SINK_PASSWORD}
+      encryption: ${env-json:DRASI_MSSQL_SINK_ENCRYPTION}
+      trustServerCertificate: ${env-json:DRASI_MSSQL_SINK_TRUST_SERVER_CERTIFICATE}
+      defaultTemplate: ${env-json:DRASI_MSSQL_SINK_DEFAULT_TEMPLATE}
+      deliveryGuarantee: atLeastOnce

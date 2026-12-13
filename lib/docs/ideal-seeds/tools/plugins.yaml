@@ -1,0 +1,58 @@
+# The plugin kinds drasi-core registers (drasi-core/components/PLUGINS.md), their roles,
+# the config settings DrasiLib fills from the seed (`derived`), and the older kind names
+# that each usually replaces (`replaces`; a removed shared-* kind's real equivalent can depend on
+# its settings, e.g. drasi.mysql/transactions or drasi.sqlite/replay-transactions).
+# The roles are the seed sections: sources, bootstrapProviders, continuousModels, reactions,
+# services, storage, secretStores, identityProviders.
+derivedForContinuousModels: &stateful [stream, inputs, bootstrap, volatile]
+kinds:
+  drasi.network/http-bootstrap: {role: bootstrapProviders}
+  drasi.mysql/coordinated-bootstrap: {role: bootstrapProviders, replaces: [drasi.mysql/shared-row-bootstrap]}
+  drasi.mysql/snapshot: {role: bootstrapProviders}
+  drasi.mssql/coordinated-bootstrap: {role: bootstrapProviders, replaces: [drasi.mssql/bootstrap]}
+  drasi.mssql/snapshot: {role: bootstrapProviders}
+  drasi.postgres/coordinated-bootstrap: {role: bootstrapProviders}
+  drasi.postgres/coordinated-row-bootstrap: {role: bootstrapProviders, replaces: [drasi.postgres/shared-row-bootstrap]}
+  drasi.postgres/snapshot: {role: bootstrapProviders}
+  drasi.sqlite/snapshot: {role: bootstrapProviders, replaces: [drasi.sqlite/file-bootstrap]}
+  drasi.sqlite/coordinated-bootstrap: {role: bootstrapProviders, replaces: [drasi.sqlite/shared-bootstrap]}
+  drasi.standard/mock-bootstrap: {role: bootstrapProviders}
+  drasi.standard/volatile-counter: {role: sources, derived: [stream]}
+  drasi.standard/mock: {role: sources, derived: [stream]}
+  drasi.network/http-source: {role: sources}
+  drasi.network/grpc-source: {role: sources}
+  drasi.network/otel-source: {role: sources}
+  drasi.mysql/changes: {role: sources, replaces: [drasi.mysql/shared-changes]}
+  drasi.mysql/untracked-transactions: {role: sources}
+  drasi.mysql/transactions: {role: sources}
+  drasi.mysql/positional-changes: {role: sources}
+  drasi.mssql/changes: {role: sources}
+  drasi.postgres/changes: {role: sources, replaces: [drasi.postgres/shared-changes]}
+  drasi.postgres/transactions: {role: sources, replaces: [drasi/postgres-transactions]}
+  drasi.sqlite/changes: {role: sources}
+  drasi.sqlite/transactions: {role: sources, replaces: [drasi.sqlite/shared-transactions]}
+  drasi.sqlite/replay-transactions: {role: sources}
+  drasi.bridge/source: {role: sources}
+  drasi.standard/middleware: {role: continuousModels, derived: [stream]}
+  drasi.standard/stateful-middleware: {role: continuousModels, derived: *stateful}
+  drasi.standard/view: {role: continuousModels, derived: [stream]}
+  drasi.standard/arithmetic: {role: continuousModels, derived: [stream]}
+  drasi.query/indexed: {role: continuousModels, derived: *stateful, replaces: [drasi.query/continuous, drasi/continuous-query]}
+  drasi.standard/policy: {role: continuousModels}
+  drasi.standard/optimization: {role: continuousModels}
+  drasi.standard/geometry: {role: continuousModels, derived: *stateful}
+  drasi.standard/capture: {role: reactions}
+  drasi.network/http-reaction: {role: reactions, replaces: [drasi.network/http-sink]}
+  drasi.network/http-delivery: {role: reactions}
+  drasi.network/grpc-reaction: {role: reactions, replaces: [drasi.network/grpc-sink]}
+  drasi.network/sse-reaction: {role: reactions, replaces: [drasi.network/sse-sink]}
+  drasi.standard/log: {role: reactions}
+  drasi.standard/profiler: {role: reactions}
+  drasi.mysql/storedproc: {role: reactions}
+  drasi.mssql/storedproc: {role: reactions}
+  drasi.postgres/storedproc: {role: reactions}
+  drasi.bridge/reaction: {role: reactions, replaces: [drasi.bridge/sink]}
+  drasi.rocksdb/indexes: {role: storage}
+  drasi.garnet/indexes: {role: storage}
+  drasi.file/secret-store: {role: secretStores}
+  drasi.test/identity: {role: identityProviders}

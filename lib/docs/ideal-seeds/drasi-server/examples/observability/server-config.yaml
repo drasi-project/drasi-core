@@ -1,0 +1,5 @@
+# Seed for drasi-server/examples/observability/server-config.yaml (no instances)
+# The config declares no instances.
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, enableUi, host, logLevel, persistConfig, port, telemetry (except its profile), verifyPlugins
+
+version: 1

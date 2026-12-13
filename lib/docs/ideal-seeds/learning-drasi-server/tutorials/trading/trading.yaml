@@ -1,0 +1,399 @@
+# Seed for learning-drasi-server/tutorials/trading (instance trading-server)
+# Note: runs drasi-server/examples/trading through scripts/demo.py:200-310 server/trading-sources-only.yaml
+#   patched to host 127.0.0.1 and a per-run port (demo.py:275-281), server/trading-native-recipe.json, and the
+#   components the app's setup step registers (demo.py:285 runs app/scripts/qualify-native-setup.ts:
+#   ensureTradingResources.ts:242-245 posts app/public/native-computation.json, built from the recipe and
+#   ALL_QUERIES in app/src/services/queries.ts; :268-271 creates sse-stream from app/src/drasi/config.ts:59-66).
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, enableUi, host, logLevel, persistConfig, plugins, port, verifyPlugins
+# Runtime-only (not in the seed): scripts/exercise.py defines two queries (:17-35), creates them with
+#   POST …/continuous-models and deletes them afterwards:
+#   tutorial-price-alerts (id 10461b0d-336b-4084-8cc9-1fd20c647c1a, input price-ticker-query by its live ID,
+#   result label PriceAlert): MATCH (p:Result) WHERE p.price > 200 RETURN p.symbol AS symbol, p.price AS price
+#   tutorial-price-alert-count (id a6b57b25-6e73-4731-b06f-ea2459f56fdc, input tutorial-price-alerts, result label
+#   PriceAlertCount): MATCH (p:PriceAlert) RETURN count(p) AS alertCount
+#   Also runtime-only: the disposable Podman PostgreSQL loaded with database/init.sql (tables, publications, slots),
+#   the Trading API, the price generator (skipped with `run --no-prices`) and the Vite dashboard.
+# Note: demo.py:250-265 sets the environment: PostgreSQL on 127.0.0.1 at the container's mapped port with a random
+#   drasi_user password (POSTGRES_PASSWORD), explicit slot and publication names, and per-run ports for the price feed
+#   (DRASI_HTTP_PRICE_FEED_PORT), the Trading API (TRADING_SNAPSHOT_URL) and SSE (VITE_TRADING_SSE_PORT); those
+#   references have no defaults. The DRASI_PG_* and DRASI_HTTP_PRICE_FEED_SETTINGS values it derives with
+#   native-postgres settings are written out from the recipe here.
+# Note: price-feed-bootstrap's `settings` is the recipe's bootstrapProvider without `kind`, as native-postgres.rs
+#   builds it; the bundle's `source` and `stream` are graph-owned and dropped.
+# Note: native-postgres.rs pairs each source with drasi.postgres/shared-row-bootstrap (per-query snapshots beside a
+#   configured slot), which no longer exists. The paired drasi.postgres/coordinated-row-bootstrap takes a snapshot only
+#   for a source with coordinatedSnapshot: true, which needs a managed slot, persistent: true and durable progress;
+#   with the recipe's external slots it would start every query with the live stream and no rows. The recipe's
+#   `bootstrapProvider: {kind: postgres}` asks for a table snapshot, so each source names a standalone
+#   drasi.postgres/snapshot with the source's connection, tables and keys. It is not gap-free: writes during startup
+#   can be missed or repeated, and on a fresh database the slots (created before database/init.sql loads its rows)
+#   also replay those rows as inserts.
+# Note: password is a secret setting, so it reads ${secret:POSTGRES_PASSWORD}; the recipe's environment reference and
+#   its drasi_password default become a secret the host's store supplies.
+# Note: price-feed-bootstrap's timeoutSeconds (10) is timeoutMs (10000).
+# Note: slotOwnership, persistent and the transaction, protocol, I/O and feedback limits are fixed by
+#   native-postgres.rs (postgres_literals, then persistent: false); `publication` is the recipe's publicationName.
+# Note: dropped Drasi Server's generated plumbing: postgres-query-results (query-results outlet), the query-results
+#   catalog, the postgres-configuration store (its values become ${env:} references), and the per-query
+#   sourceProgress and per-source consumerProgress resources; query-indexes (memoryIndexes) becomes `storage: memory`.
+# Note: data connections have capacity 32 and bootstrap connections 8, as in the bundle.
+# Note: query text is queries.ts's template literal without its leading newline and 4-space indent (trailing
+#   spaces kept); descriptions come from queries.ts (the exporter drops them). The queries use Cypher, outboxCapacity 1000
+#   (the bundle's outbox_capacity) and the default result label (Result), which tutorial-price-alerts matches; YAML anchors share the joins.
+# Note: no IDs are pinned. demo.py:295-301 records the instance's assigned source and query IDs in endpoints.json,
+#   and exercise.py reads them from there (price-ticker-query input, price-feed event URL). The price generator
+#   (simple_price_generator.py:102-108) and the app's setup path (run only when a query or sse-stream is missing,
+#   stopped or starting; ensureTradingResources.ts:47-66, :128-140, :248) still use native-computation.json's
+#   UUIDs, which demo.py build regenerates.
+# Note: the price feed and sse-stream listen on loopback, so the listeners need no authToken. The sse-reaction
+#   still sends no CORS headers by default (corsAllowedOrigins; the dashboard runs on another loopback port) and sends
+#   {output, sequence, publishedAt, changes} frames, not the legacy reaction's {queryId, results, timestamp} that
+#   the app's client parses.
+
+version: 1
+instance:
+  id: trading-server
+defaults:
+  storage: memory
+  pipeCapacity: 32
+  bootstrapPipeCapacity: 8
+sources:
+  price-feed:
+    kind: drasi.network/http-source
+    bootstrap:
+      provider: price-feed-bootstrap
+    config:
+      host: 127.0.0.1
+      port: ${env:DRASI_HTTP_PRICE_FEED_PORT}
+      timeoutMs: 10000
+  postgres-stocks:
+    kind: drasi.postgres/changes
+    bootstrap:
+      provider: postgres-stocks-bootstrap
+    config:
+      host: 127.0.0.1
+      port: ${env:POSTGRES_PORT}
+      database: trading_demo
+      user: drasi_user
+      password: ${secret:POSTGRES_PASSWORD}
+      sslMode: prefer
+      tables: [stocks, portfolio, watchlist]
+      tableKeys:
+      - {table: stocks, keyColumns: [id]}
+      - {table: portfolio, keyColumns: [id]}
+      - {table: watchlist, keyColumns: [id]}
+      slotOwnership: external
+      slotName: drasi_trading_slot
+      publication: drasi_trading_pub
+      persistent: false
+      maxTransactionChanges: 4096
+      maxTransactionBytes: 8388608
+      maxTransactionDurationMs: 30000
+      maxProtocolBytes: 8388608
+      ioTimeoutMs: 10000
+      feedbackIntervalMs: 1000
+  postgres-broker:
+    kind: drasi.postgres/changes
+    bootstrap:
+      provider: postgres-broker-bootstrap
+    config:
+      host: 127.0.0.1
+      port: ${env:POSTGRES_PORT}
+      database: trading_demo
+      user: drasi_user
+      password: ${secret:POSTGRES_PASSWORD}
+      sslMode: prefer
+      tables: [limit_orders]
+      tableKeys:
+      - {table: limit_orders, keyColumns: [id]}
+      slotOwnership: external
+      slotName: drasi_broker_slot
+      publication: drasi_broker_pub
+      persistent: false
+      maxTransactionChanges: 4096
+      maxTransactionBytes: 8388608
+      maxTransactionDurationMs: 30000
+      maxProtocolBytes: 8388608
+      ioTimeoutMs: 10000
+      feedbackIntervalMs: 1000
+bootstrapProviders:
+  price-feed-bootstrap:
+    kind: drasi.network/http-bootstrap
+    config:
+      settings:
+        endpoints:
+        - url: ${env:TRADING_SNAPSHOT_URL}
+          response:
+            itemsPath: $.items
+            mappings:
+            - elementType: node
+              template:
+                id: '{{item.id}}'
+                labels: [stock_prices]
+                properties:
+                  symbol: '{{item.properties.symbol}}'
+                  price: '{{item.properties.price}}'
+                  previous_close: '{{item.properties.previous_close}}'
+                  volume: '{{item.properties.volume}}'
+                  timestamp: '{{item.properties.timestamp}}'
+        timeoutMs: 10000
+        maxRetries: 2
+        retryDelayMs: 100
+  postgres-stocks-bootstrap:
+    kind: drasi.postgres/snapshot
+    config:
+      host: 127.0.0.1
+      port: ${env:POSTGRES_PORT}
+      database: trading_demo
+      user: drasi_user
+      password: ${secret:POSTGRES_PASSWORD}
+      sslMode: prefer
+      tables: [stocks, portfolio, watchlist]
+      tableKeys:
+      - {table: stocks, keyColumns: [id]}
+      - {table: portfolio, keyColumns: [id]}
+      - {table: watchlist, keyColumns: [id]}
+  postgres-broker-bootstrap:
+    kind: drasi.postgres/snapshot
+    config:
+      host: 127.0.0.1
+      port: ${env:POSTGRES_PORT}
+      database: trading_demo
+      user: drasi_user
+      password: ${secret:POSTGRES_PASSWORD}
+      sslMode: prefer
+      tables: [limit_orders]
+      tableKeys:
+      - {table: limit_orders, keyColumns: [id]}
+continuousModels:
+  watchlist-query:
+    kind: drasi.query/indexed
+    description: Real-time watchlist with prices from three-way join
+    inputs: [postgres-stocks, price-feed]
+    config:
+      query: |
+        MATCH (w:watchlist)-[:ON_WATCHLIST]->(s:stocks)-[:HAS_PRICE]->(sp:stock_prices)
+        RETURN s.symbol AS symbol,
+               s.name AS name,
+               sp.price AS price,
+               sp.previous_close AS previousClose,
+               ((sp.price - sp.previous_close) / sp.previous_close * 100) AS changePercent
+      joins:
+      - id: ON_WATCHLIST
+        keys:
+        - {label: watchlist, property: symbol}
+        - {label: stocks, property: symbol}
+      - &has_price
+        id: HAS_PRICE
+        keys:
+        - {label: stocks, property: symbol}
+        - {label: stock_prices, property: symbol}
+      outboxCapacity: 1000
+  portfolio-query:
+    kind: drasi.query/indexed
+    description: Portfolio positions with real-time P&L calculations
+    inputs: [postgres-stocks, price-feed]
+    config:
+      query: |
+        MATCH (p:portfolio)-[:OWNS_STOCK]->(s:stocks)-[:HAS_PRICE]->(sp:stock_prices)
+        WITH p, 
+             s.name AS name, 
+             sp.price AS currentPrice,
+             toFloat(p.purchase_price) AS avgCost,
+             (sp.price * p.quantity) AS currentValue,
+             (toFloat(p.purchase_price) * p.quantity) AS costBasis,
+             ((sp.price - toFloat(p.purchase_price)) * p.quantity) AS profitLoss,
+             ((sp.price - toFloat(p.purchase_price)) / toFloat(p.purchase_price) * 100) AS profitLossPercent
+        RETURN p.id AS id,
+               p.symbol AS symbol,
+               p.quantity AS quantity,
+               avgCost AS purchasePrice,
+               name,
+               currentPrice,
+               currentValue,
+               costBasis,
+               profitLoss,
+               profitLossPercent
+      joins:
+      - &owns_stock
+        id: OWNS_STOCK
+        keys:
+        - {label: portfolio, property: symbol}
+        - {label: stocks, property: symbol}
+      - *has_price
+      outboxCapacity: 1000
+  top-gainers-query:
+    kind: drasi.query/indexed
+    description: Stocks with positive price change
+    inputs: [postgres-stocks, price-feed]
+    config:
+      query: |
+        MATCH (s:stocks)-[:HAS_PRICE]->(sp:stock_prices)
+        WHERE sp.price > sp.previous_close
+        RETURN s.symbol AS symbol,
+               s.name AS name,
+               sp.price AS price,
+               sp.previous_close AS previousClose,
+               ((sp.price - sp.previous_close) / sp.previous_close * 100) AS changePercent
+      joins: [*has_price]
+      outboxCapacity: 1000
+  top-losers-query:
+    kind: drasi.query/indexed
+    description: Stocks with negative price change
+    inputs: [postgres-stocks, price-feed]
+    config:
+      query: |
+        MATCH (s:stocks)-[:HAS_PRICE]->(sp:stock_prices)
+        WHERE sp.price < sp.previous_close
+        RETURN s.symbol AS symbol,
+               s.name AS name,
+               sp.price AS price,
+               sp.previous_close AS previousClose,
+               ((sp.price - sp.previous_close) / sp.previous_close * 100) AS changePercent
+      joins: [*has_price]
+      outboxCapacity: 1000
+  high-volume-query:
+    kind: drasi.query/indexed
+    description: Stocks with high trading volume
+    inputs: [postgres-stocks, price-feed]
+    config:
+      query: |
+        MATCH (s:stocks)-[:HAS_PRICE]->(sp:stock_prices)
+        WHERE sp.volume > 10000000
+        RETURN s.symbol AS symbol,
+               s.name AS name,
+               sp.price AS price,
+               sp.volume AS volume,
+               ((sp.price - sp.previous_close) / sp.previous_close * 100) AS changePercent
+      joins: [*has_price]
+      outboxCapacity: 1000
+  price-ticker-query:
+    kind: drasi.query/indexed
+    description: Simple price feed for scrolling ticker
+    inputs: [price-feed]
+    config:
+      query: |
+        MATCH (sp:stock_prices)
+        RETURN sp.symbol AS symbol,
+               sp.price AS price,
+               sp.previous_close AS previousClose,
+               ((sp.price - sp.previous_close) / sp.previous_close * 100) AS changePercent
+      outboxCapacity: 1000
+  sector-performance-query:
+    kind: drasi.query/indexed
+    description: Real-time sector aggregations
+    inputs: [postgres-stocks, price-feed]
+    config:
+      query: |
+        MATCH (s:stocks)-[:HAS_PRICE]->(sp:stock_prices)
+        RETURN s.sector AS sector,
+               count(s) AS stockCount,
+               avg((sp.price - sp.previous_close) / sp.previous_close * 100) AS avgChangePercent,
+               sum(sp.volume) AS totalVolume,
+               min(sp.price) AS minPrice,
+               max(sp.price) AS maxPrice
+      joins: [*has_price]
+      outboxCapacity: 1000
+  portfolio-summary-query:
+    kind: drasi.query/indexed
+    description: Real-time portfolio summary statistics
+    inputs: [postgres-stocks, price-feed]
+    config:
+      query: |
+        MATCH (p:portfolio)-[:OWNS_STOCK]->(s:stocks)-[:HAS_PRICE]->(sp:stock_prices)
+        WITH sum(sp.price * p.quantity) AS totalValue,
+             sum(toFloat(p.purchase_price) * p.quantity) AS totalCost,
+             count(p) AS positionCount
+        RETURN totalValue,
+               totalCost,
+               (totalValue - totalCost) AS totalProfitLoss,
+               CASE WHEN totalCost > 0 
+                    THEN ((totalValue - totalCost) / totalCost * 100) 
+                    ELSE 0 
+               END AS totalProfitLossPercent,
+               positionCount
+      joins: [*owns_stock, *has_price]
+      outboxCapacity: 1000
+  active-orders-query:
+    kind: drasi.query/indexed
+    description: Limit orders with real-time price comparison
+    inputs: [postgres-broker, price-feed]
+    config:
+      query: |
+        MATCH (o:limit_orders)-[:ORDER_HAS_PRICE]->(sp:stock_prices)
+        RETURN o.id AS id,
+               o.symbol AS symbol,
+               o.order_type AS orderType,
+               o.target_price AS targetPrice,
+               sp.price AS currentPrice,
+               o.quantity AS quantity,
+               o.status AS status,
+               o.created_at AS createdAt,
+               o.expires_at AS expiresAt,
+               ((toFloat(o.target_price) - sp.price) / sp.price * 100) AS distancePercent
+      joins:
+      - id: ORDER_HAS_PRICE
+        keys:
+        - {label: limit_orders, property: symbol}
+        - {label: stock_prices, property: symbol}
+      outboxCapacity: 1000
+  stale-orders-query:
+    kind: drasi.query/indexed
+    description: Pending orders past half their lifetime (drasi.trueFor demo)
+    inputs: [postgres-broker]
+    config:
+      query: |
+        MATCH (o:limit_orders)
+        WHERE o.status = 'pending'
+          AND o.stale_duration IS NOT NULL
+          AND drasi.trueFor(o.status = 'pending', duration({seconds: o.stale_duration}))
+        RETURN o.id AS id,
+               o.symbol AS symbol,
+               o.order_type AS orderType,
+               o.target_price AS targetPrice,
+               o.quantity AS quantity,
+               o.created_at AS createdAt,
+               o.expires_at AS expiresAt,
+               'STALE' AS alertType,
+               'Order pending past halfway to expiry' AS alertMessage
+      outboxCapacity: 1000
+  expiring-orders-query:
+    kind: drasi.query/indexed
+    description: Orders that expired (drasi.trueFor demo)
+    inputs: [postgres-broker]
+    config:
+      query: |
+        MATCH (o:limit_orders)
+        WHERE o.status = 'stale'
+          AND o.expire_duration IS NOT NULL
+          AND o.stale_duration IS NOT NULL
+          AND drasi.trueFor(o.status = 'stale', duration({seconds: o.expire_duration - o.stale_duration}))
+        RETURN o.id AS id,
+               o.symbol AS symbol,
+               o.order_type AS orderType,
+               o.target_price AS targetPrice,
+               o.quantity AS quantity,
+               o.expires_at AS expiresAt,
+               'EXPIRED' AS alertType,
+               'Order expired - time limit reached' AS alertMessage
+      outboxCapacity: 1000
+reactions:
+  sse-stream:
+    kind: drasi.network/sse-reaction
+    inputs:
+    - watchlist-query
+    - portfolio-query
+    - top-gainers-query
+    - top-losers-query
+    - high-volume-query
+    - price-ticker-query
+    - sector-performance-query
+    - portfolio-summary-query
+    - active-orders-query
+    - stale-orders-query
+    - expiring-orders-query
+    config:
+      host: 127.0.0.1
+      port: ${env:VITE_TRADING_SSE_PORT}
+      ssePath: /events
+      heartbeatIntervalMs: 15000

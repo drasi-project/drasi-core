@@ -1,0 +1,38 @@
+# Seed for drasi-core/components/host-sdk/examples/plugin_fast_path.rs (instance plugin-fast-path) — benchmark tool
+# Runtime-only (not in the seed): sends values 0, 1, ... through the input's channel in windows of
+#   <window> (1..64), 2048 warm-up events before <events>; checks that each output value is the input
+#   plus one; prints throughput, latency and host allocation counts as JSON.
+# Note: `plugin` is drasi.standard/arithmetic from the separately built release cdylib named by
+#   DRASI_ARITHMETIC_PLUGIN, which the program loads; which libraries are loaded is the host's choice.
+# Note: `input` and `output` are in-process objects (kind application): a channel-fed source and a
+#   handled reaction, each with a 64-entry channel. Every connection is a bounded pipe of 64; bound
+#   streams are the default <name>/out.
+# Note: the program builds the batch with Graph::builder("__drasi_lib_runtime__") and adds it to the
+#   instance before starting it; component UUIDs are derived from a fixed owner UUID and the names
+#   (ComponentId::derive_owned) and are not pinned, since nothing outside the graph uses them.
+
+version: 1
+instance:
+  id: plugin-fast-path
+defaults:
+  pipeCapacity: 64
+sources:
+  input:
+    kind: application
+    description: Emits one Bench node insert per value the program sends.
+    config:
+      capacity: 64
+continuousModels:
+  plugin:
+    kind: drasi.standard/arithmetic
+    inputs: [input]
+    config:
+      add: 1
+reactions:
+  output:
+    kind: application
+    description: Returns each output's value to the program.
+    inputs: [plugin]
+    completion: handled
+    config:
+      capacity: 64

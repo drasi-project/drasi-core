@@ -1,0 +1,50 @@
+# Seed for drasi-core/lib/docs/developer-guide/stockroom/src/main.rs (instance stockroom, mode join)
+# Runtime-only (not in the seed): the reader edits inventory.json and catalog.json; readiness waits
+#   (catalog included), health reporting and Ctrl-C as in stockroom.default.yaml.
+# Note: `inventory`, `catalog` and `alerts` are the program's own source and sink objects (kind
+#   application); catalog.json is resolved next to the inventory file. Fixture UUIDs (catalog cid(763)
+#   and the others) are not pinned.
+# Note: the query is declared from the query plugin's factory with an in-memory index provider and a
+#   result catalogue; the program passes DrasiLib's query-construction keys outbox_capacity (128) and
+#   execution (the STORED_IN synthetic join), here the plugin's outboxCapacity and joins. It reads data
+#   edges only: bootstrap: none. Every connection is a bounded pipe of 8.
+# Note: excluded host setting: component logging (RUST_LOG, default warn).
+
+version: 1
+instance:
+  id: stockroom
+defaults:
+  pipeCapacity: 8
+sources:
+  inventory:
+    kind: application
+    description: Reads the file at start and every 250 ms; emits each Product row's insert, replace or delete.
+    config:
+      path: inventory.json
+  catalog:
+    kind: application
+    description: Reads the file at start and every 250 ms; emits each Warehouse row's insert, replace or delete.
+    config:
+      path: catalog.json
+continuousModels:
+  warehouse-alerts:
+    kind: drasi.query/indexed
+    inputs: [inventory, catalog]
+    bootstrap: none
+    config:
+      query: |
+        MATCH (p:Product)-[:STORED_IN]->(w:Warehouse) WHERE p.quantity < p.minimum RETURN p.sku AS sku, p.quantity AS quantity, w.name AS warehouse
+      joins:
+      - id: STORED_IN
+        keys:
+        - {label: Product, property: warehouse}
+        - {label: Warehouse, property: code}
+      outboxCapacity: 128
+reactions:
+  alerts:
+    kind: application
+    description: Keeps the query's rows in memory and prints them under its label.
+    inputs: [warehouse-alerts]
+    completion: handled
+    config:
+      label: warehouse-alerts

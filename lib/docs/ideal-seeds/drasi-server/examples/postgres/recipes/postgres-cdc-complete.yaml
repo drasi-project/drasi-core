@@ -1,0 +1,99 @@
+# Seed for drasi-server/examples/postgres/recipes/postgres-cdc-complete.yaml (instance postgres-cdc-demo)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+
+version: 1
+instance:
+  id: postgres-cdc-demo
+sources:
+  app-database:
+    kind: drasi.postgres/changes
+    bootstrap:
+      provider: app-database-bootstrap
+    config:
+      host: ${env:POSTGRES_HOST:-localhost}
+      port: 5432
+      database: ${env:POSTGRES_DB:-myapp}
+      user: ${env:POSTGRES_USER:-drasi_user}
+      password: ${env:POSTGRES_PASSWORD:-drasi_password}
+      sslMode: prefer
+      tables: [users, orders, products]
+      slotName: drasi_cdc_slot
+      publicationName: drasi_cdc_publication
+      tableKeys:
+      - table: users
+        keyColumns: [id]
+      - table: orders
+        keyColumns: [order_id]
+      - table: products
+        keyColumns: [sku]
+bootstrapProviders:
+  app-database-bootstrap:
+    kind: drasi.postgres/snapshot
+    config:
+      host: ${env:POSTGRES_HOST:-localhost}
+      port: 5432
+      database: ${env:POSTGRES_DB:-myapp}
+      user: ${env:POSTGRES_USER:-drasi_user}
+      password: ${env:POSTGRES_PASSWORD:-drasi_password}
+      tables: [users, orders, products]
+      slotName: drasi_cdc_slot
+      publicationName: drasi_cdc_publication
+      sslMode: prefer
+      tableKeys:
+      - table: users
+        keyColumns: [id]
+      - table: orders
+        keyColumns: [order_id]
+      - table: products
+        keyColumns: [sku]
+continuousModels:
+  user-changes:
+    kind: drasi.query/indexed
+    inputs: [app-database]
+    config:
+      query: |
+        MATCH (u:users)
+        RETURN u.id AS UserId, u.email AS Email, u.created_at AS CreatedAt
+  high-value-orders:
+    kind: drasi.query/indexed
+    inputs: [app-database]
+    config:
+      query: |
+        MATCH (o:orders)
+        WHERE o.total > 100
+        RETURN o.order_id AS OrderId, o.customer_id AS CustomerId, o.total AS Total
+  low-inventory:
+    kind: drasi.query/indexed
+    inputs: [app-database]
+    config:
+      query: |
+        MATCH (p:products)
+        WHERE p.quantity < 10
+        RETURN p.sku AS SKU, p.name AS ProductName, p.quantity AS Quantity
+reactions:
+  cdc-logger:
+    kind: drasi.standard/log
+    inputs: [user-changes, high-value-orders, low-inventory]
+    config:
+      routes:
+        user-changes:
+          added:
+            template: '[CDC] + User {{after.UserId}}: {{after.Email}} (created {{after.CreatedAt}})'
+          updated:
+            template: '[CDC] ~ User {{after.UserId}}: {{after.Email}}'
+          deleted:
+            template: '[CDC] - User {{before.UserId}} removed'
+        high-value-orders:
+          added:
+            template: '[CDC] + HIGH VALUE Order {{after.OrderId}}: ${{after.Total}} for customer {{after.CustomerId}}'
+          updated:
+            template: '[CDC] ~ Order {{after.OrderId}}: ${{after.Total}}'
+          deleted:
+            template: '[CDC] - Order {{before.OrderId}} cancelled'
+        low-inventory:
+          added:
+            template: '[CDC] ⚠ LOW STOCK: {{after.ProductName}} ({{after.SKU}}) only {{after.Quantity}} left'
+          updated:
+            template: '[CDC] ⚠ STOCK UPDATE: {{after.ProductName}} now {{after.Quantity}} units'
+          deleted:
+            template: '[CDC] Product {{before.SKU}} removed from inventory'

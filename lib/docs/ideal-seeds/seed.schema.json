@@ -1,0 +1,1245 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DrasiLib seed",
+  "description": "One DrasiLib instance: its components, the plugin that implements each, what each reads, where state is kept and each plugin's settings. See FORMAT.md.",
+  "type": "object",
+  "required": [
+    "version"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "parameters": {
+      "description": "Values a host supplies when it applies the seed.",
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+        "patternErrorMessage": "Parameter names use letters, digits and '_', and do not start with a digit."
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/parameter"
+      }
+    },
+    "instance": {
+      "$ref": "#/$defs/instance"
+    },
+    "defaults": {
+      "$ref": "#/$defs/defaults"
+    },
+    "storage": {
+      "description": "Named stores; 'memory' always exists. Each other store names a storage provider plugin.",
+      "type": "object",
+      "propertyNames": {
+        "allOf": [
+          {
+            "$ref": "#/$defs/name"
+          },
+          {
+            "not": {
+              "const": "memory"
+            },
+            "errorMessage": "'memory' is built in; give this store another name."
+          }
+        ]
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/store"
+      }
+    },
+    "secretStores": {
+      "description": "Named secret store providers; ${secret:NAME} reads the only one, ${secret:<store>/NAME} a named one.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/provider"
+      }
+    },
+    "identityProviders": {
+      "description": "Named credential providers.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/provider"
+      }
+    },
+    "sources": {
+      "description": "Components that bring data in.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/source"
+      }
+    },
+    "bootstrapProviders": {
+      "description": "Components that supply a baseline at startup.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/bootstrapProvider"
+      }
+    },
+    "continuousModels": {
+      "description": "Components that read inputs and keep state.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/continuousModel"
+      }
+    },
+    "reactions": {
+      "description": "Components that act on results.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/reaction"
+      }
+    },
+    "services": {
+      "description": "Components with no data ports.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/service"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "name": {
+      "description": "A component, store, provider or middleware name: letters, digits, '-' and '_'.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "patternErrorMessage": "Names use only letters, digits, '-' and '_'."
+    },
+    "nameList": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/name"
+      },
+      "uniqueItems": true
+    },
+    "identifier": {
+      "type": "string",
+      "pattern": "^\\S+$",
+      "patternErrorMessage": "Must not be empty or contain spaces."
+    },
+    "labels": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "reference": {
+      "description": "A whole-value reference: ${env:NAME}, ${env:NAME:-default}, ${env:NAME-default}, ${env:NAME:+value}, ${env-json:NAME}, ${secret:NAME}, ${secret-json:NAME}, ${param:NAME} or ${seed:dir}.",
+      "type": "string",
+      "pattern": "^\\$\\{(env|env-json|secret|secret-json|param|seed):.+\\}$",
+      "patternErrorMessage": "Not a valid reference. Use ${env:NAME}, ${env:NAME:-default}, ${env-json:NAME}, ${secret:NAME}, ${secret-json:NAME}, ${param:NAME} or ${seed:dir}."
+    },
+    "boolean": {
+      "if": {
+        "type": "string",
+        "pattern": "^\\$\\{"
+      },
+      "then": {
+        "$ref": "#/$defs/reference"
+      },
+      "else": {
+        "type": "boolean"
+      }
+    },
+    "positiveInteger": {
+      "if": {
+        "type": "string",
+        "pattern": "^\\$\\{"
+      },
+      "then": {
+        "$ref": "#/$defs/reference"
+      },
+      "else": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "uuid": {
+      "description": "A fixed component UUID; needs instance.allowExternalComponentIds.",
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "patternErrorMessage": "Must be a UUID."
+    },
+    "kind": {
+      "description": "Plugin implementation, e.g. drasi.standard/log, or 'application' for a component the embedding program supplies.",
+      "type": "string",
+      "pattern": "^\\S+$",
+      "patternErrorMessage": "A plugin kind such as drasi.standard/log, with no spaces."
+    },
+    "version": {
+      "description": "Implementation version, only to choose between loaded versions.",
+      "type": "string",
+      "pattern": "^\\S+$",
+      "patternErrorMessage": "Must not be empty or contain spaces."
+    },
+    "config": {
+      "description": "The plugin's own settings, as its configuration schema names them (lowerCamelCase), checked against that schema. References may appear at any depth; a secret setting must be a ${secret:...} reference. DrasiLib fills the settings that describe the component's place in the graph (stream, inputs, bootstrap, volatile).",
+      "type": "object"
+    },
+    "failureScope": {
+      "description": "The failure that committed data must survive.",
+      "enum": [
+        "processRestart",
+        "powerLoss",
+        "storageLoss"
+      ]
+    },
+    "inputName": {
+      "description": "'name' reads a component's primary output; 'name.port' reads a named output port.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+(\\.\\S+)?$",
+      "patternErrorMessage": "Use a component name, or name.port for a named output port."
+    },
+    "inputBootstrap": {
+      "description": "false skips this input's current state; {provider} takes its baseline from a bootstrap provider.",
+      "if": {
+        "type": "object"
+      },
+      "then": {
+        "type": "object",
+        "required": [
+          "provider"
+        ],
+        "properties": {
+          "provider": {
+            "$ref": "#/$defs/name"
+          }
+        },
+        "additionalProperties": false
+      },
+      "else": {
+        "type": "boolean"
+      }
+    },
+    "inputEntry": {
+      "description": "An input: 'name' or 'name.port', a map with from, or a map with select.",
+      "type": [
+        "string",
+        "object"
+      ],
+      "if": {
+        "type": "string"
+      },
+      "then": {
+        "$ref": "#/$defs/inputName"
+      },
+      "else": {
+        "if": {
+          "required": [
+            "select"
+          ]
+        },
+        "then": {
+          "required": [
+            "select"
+          ],
+          "properties": {
+            "select": {
+              "description": "'*' (every producer this port accepts), a plugin kind, a comma-separated list of names, or a reference.",
+              "type": "string",
+              "minLength": 1
+            },
+            "except": {
+              "description": "Names to leave out.",
+              "$ref": "#/$defs/nameList"
+            },
+            "nodes": {
+              "description": "Only these node labels.",
+              "$ref": "#/$defs/labels"
+            },
+            "relations": {
+              "description": "Only these relation labels.",
+              "$ref": "#/$defs/labels"
+            },
+            "pipeline": {
+              "description": "The component's middleware (config.middleware), by name, in order.",
+              "$ref": "#/$defs/nameList"
+            },
+            "bootstrap": {
+              "$ref": "#/$defs/inputBootstrap"
+            },
+            "pipe": {
+              "$ref": "#/$defs/pipe"
+            }
+          },
+          "additionalProperties": false
+        },
+        "else": {
+          "required": [
+            "from"
+          ],
+          "properties": {
+            "from": {
+              "$ref": "#/$defs/name"
+            },
+            "port": {
+              "description": "A named output port of `from`.",
+              "$ref": "#/$defs/identifier"
+            },
+            "nodes": {
+              "description": "Only these node labels.",
+              "$ref": "#/$defs/labels"
+            },
+            "relations": {
+              "description": "Only these relation labels.",
+              "$ref": "#/$defs/labels"
+            },
+            "pipeline": {
+              "description": "The component's middleware (config.middleware), by name, in order.",
+              "$ref": "#/$defs/nameList"
+            },
+            "bootstrap": {
+              "$ref": "#/$defs/inputBootstrap"
+            },
+            "pipe": {
+              "$ref": "#/$defs/pipe"
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "inputList": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/inputEntry"
+      },
+      "minItems": 1
+    },
+    "inputs": {
+      "description": "What the component reads. DrasiLib creates every connection from these lists.",
+      "type": [
+        "array",
+        "object",
+        "string"
+      ],
+      "if": {
+        "type": "array"
+      },
+      "then": {
+        "description": "Ordered inputs; order is rank.",
+        "$ref": "#/$defs/inputList"
+      },
+      "else": {
+        "if": {
+          "type": "object"
+        },
+        "then": {
+          "description": "Inputs per named input port.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/identifier"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/inputList"
+          },
+          "minProperties": 1
+        },
+        "else": {
+          "if": {
+            "type": "string",
+            "pattern": "^\\$\\{"
+          },
+          "then": {
+            "$ref": "#/$defs/reference"
+          },
+          "else": {
+            "enum": [
+              "*"
+            ],
+            "errorMessage": "Inputs are a list such as [name], a map of input ports, '*' or a ${...} reference."
+          }
+        }
+      }
+    },
+    "pipe": {
+      "description": "Delivery between two components. Default: a bounded queue of defaults.pipeCapacity.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "bounded (default), broadcast or qos.",
+          "enum": [
+            "bounded",
+            "broadcast",
+            "qos"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "bounded"
+              }
+            }
+          },
+          "then": {
+            "description": "A bounded queue (the default), optionally also bounded by size.",
+            "properties": {
+              "kind": {
+                "const": "bounded"
+              },
+              "capacity": {
+                "$ref": "#/$defs/positiveInteger"
+              },
+              "maxBytes": {
+                "description": "Also bound the queue by encoded size.",
+                "$ref": "#/$defs/positiveInteger"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "broadcast"
+              }
+            }
+          },
+          "then": {
+            "description": "A broadcast queue.",
+            "properties": {
+              "kind": {
+                "const": "broadcast"
+              },
+              "capacity": {
+                "$ref": "#/$defs/positiveInteger"
+              },
+              "lagPolicy": {
+                "enum": [
+                  "report",
+                  "skipWithNotification"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "qos"
+              }
+            }
+          },
+          "then": {
+            "description": "A durable queue.",
+            "properties": {
+              "kind": {
+                "const": "qos"
+              },
+              "storage": {
+                "description": "The store that keeps the queue.",
+                "$ref": "#/$defs/name"
+              },
+              "capacity": {
+                "$ref": "#/$defs/positiveInteger"
+              },
+              "retention": {
+                "enum": [
+                  "backpressure",
+                  "pruneOldest"
+                ]
+              },
+              "subscriber": {
+                "description": "The subscriber name the queue retains data for.",
+                "$ref": "#/$defs/identifier"
+              },
+              "start": {
+                "description": "Where a new subscriber starts: earliest, latest or {after: position}.",
+                "if": {
+                  "type": "object"
+                },
+                "then": {
+                  "type": "object",
+                  "required": [
+                    "after"
+                  ],
+                  "properties": {
+                    "after": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "else": {
+                  "enum": [
+                    "earliest",
+                    "latest"
+                  ]
+                }
+              },
+              "maxBytes": {
+                "description": "The queue's byte quota.",
+                "$ref": "#/$defs/positiveInteger"
+              },
+              "maxEnvelopeBytes": {
+                "description": "The largest encoded envelope.",
+                "$ref": "#/$defs/positiveInteger"
+              },
+              "recovery": {
+                "description": "Makes retries after a failure safe: admission (writes from producers outside the graph) or replay (the producer republishes after a restart).",
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "admission",
+                      "replay"
+                    ]
+                  },
+                  "failureScope": {
+                    "$ref": "#/$defs/failureScope"
+                  },
+                  "maxProducers": {
+                    "$ref": "#/$defs/positiveInteger"
+                  },
+                  "receiptsPerProducer": {
+                    "$ref": "#/$defs/positiveInteger"
+                  },
+                  "receiptCapacity": {
+                    "$ref": "#/$defs/positiveInteger"
+                  }
+                },
+                "additionalProperties": false,
+                "allOf": [
+                  {
+                    "if": {
+                      "properties": {
+                        "kind": {
+                          "const": "admission"
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "receiptCapacity": false
+                      },
+                      "errorMessage": "admission takes maxProducers and receiptsPerProducer."
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "kind": {
+                          "const": "replay"
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "maxProducers": false,
+                        "receiptsPerProducer": false
+                      },
+                      "errorMessage": "replay takes receiptCapacity."
+                    }
+                  }
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      ]
+    },
+    "bootstrap": {
+      "description": "Where the starting state comes from: 'inputs' (default), 'none', or a map with provider and/or pipe; a map without provider means inputs.",
+      "if": {
+        "type": "object"
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "description": "A bootstrap provider supplies the baseline.",
+            "$ref": "#/$defs/name"
+          },
+          "pipe": {
+            "description": "The bootstrap connection's delivery; default capacity defaults.bootstrapPipeCapacity.",
+            "$ref": "#/$defs/pipe"
+          }
+        },
+        "additionalProperties": false
+      },
+      "else": {
+        "enum": [
+          "inputs",
+          "none"
+        ]
+      }
+    },
+    "componentStorage": {
+      "description": "The store that keeps the component's state.",
+      "$ref": "#/$defs/name"
+    },
+    "delivery": {
+      "type": "object",
+      "description": "Durable delivery tracking, kept in the reaction's store.",
+      "properties": {
+        "failureScope": {
+          "$ref": "#/$defs/failureScope"
+        },
+        "maxStreams": {
+          "$ref": "#/$defs/positiveInteger"
+        },
+        "receiptsPerStream": {
+          "$ref": "#/$defs/positiveInteger"
+        }
+      },
+      "additionalProperties": false
+    },
+    "streams": {
+      "description": "A fixed stream name per output port, when something outside the graph expects it.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/identifier"
+      }
+    },
+    "parameter": {
+      "type": "object",
+      "properties": {
+        "default": {
+          "description": "Used when neither the host nor the environment supplies a value."
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "store": {
+      "description": "A named store: a storage provider plugin (e.g. drasi.rocksdb/indexes) and its config, or kind: application for one the embedding program supplies.",
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "description": "A storage provider plugin such as drasi.rocksdb/indexes or drasi.garnet/indexes, or application.",
+          "$ref": "#/$defs/kind"
+        },
+        "version": {
+          "$ref": "#/$defs/version"
+        },
+        "description": {
+          "type": "string"
+        },
+        "temporary": {
+          "description": "A fresh directory under the system's temporary directory, used as the provider's path for one run.",
+          "const": true
+        },
+        "config": {
+          "$ref": "#/$defs/config"
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "application"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "config": false,
+              "temporary": false
+            },
+            "errorMessage": "An application store takes no config."
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "temporary"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "config"
+              ],
+              "properties": {
+                "config": {
+                  "required": [
+                    "path"
+                  ]
+                }
+              }
+            },
+            "errorMessage": "A temporary store has no path."
+          }
+        },
+        {
+          "$ref": "#/$defs/pluginConfigs"
+        }
+      ]
+    },
+    "instance": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Instance ID.",
+          "type": "string",
+          "minLength": 1
+        },
+        "allowExternalComponentIds": {
+          "description": "Permit fixed component IDs.",
+          "$ref": "#/$defs/boolean"
+        },
+        "activationTimeoutMs": {
+          "description": "Milliseconds; default 300000.",
+          "$ref": "#/$defs/positiveInteger"
+        },
+        "startupTimeoutMs": {
+          "description": "Milliseconds; default 600000.",
+          "$ref": "#/$defs/positiveInteger"
+        },
+        "shutdownTimeoutMs": {
+          "description": "Milliseconds; default 60000.",
+          "$ref": "#/$defs/positiveInteger"
+        },
+        "constructionTimeoutMs": {
+          "description": "Milliseconds; default 5000.",
+          "$ref": "#/$defs/positiveInteger"
+        },
+        "resourceConstructionTimeoutMs": {
+          "description": "Milliseconds; default 30000.",
+          "$ref": "#/$defs/positiveInteger"
+        },
+        "cleanupTimeoutMs": {
+          "description": "Milliseconds; default 5000.",
+          "$ref": "#/$defs/positiveInteger"
+        },
+        "feedbackShutdown": {
+          "$ref": "#/$defs/boolean"
+        },
+        "telemetry": {
+          "type": "object",
+          "description": "DrasiLib's own telemetry settings; exporters are the host's.",
+          "properties": {
+            "profile": {
+              "description": "off also turns tracing and metrics off.",
+              "if": {
+                "type": "string",
+                "pattern": "^\\$\\{"
+              },
+              "then": {
+                "$ref": "#/$defs/reference"
+              },
+              "else": {
+                "enum": [
+                  "off",
+                  "basic",
+                  "debug",
+                  "persistence"
+                ]
+              }
+            },
+            "tracing": {
+              "$ref": "#/$defs/boolean"
+            },
+            "metrics": {
+              "$ref": "#/$defs/boolean"
+            },
+            "excludeMetrics": {
+              "description": "Metric name substrings to leave out.",
+              "if": {
+                "type": "string",
+                "pattern": "^\\$\\{"
+              },
+              "then": {
+                "$ref": "#/$defs/reference"
+              },
+              "else": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "handledBranchLatency": {
+              "description": "Source-to-reaction timing and its limits.",
+              "type": "object",
+              "properties": {
+                "maxRecords": {
+                  "$ref": "#/$defs/positiveInteger"
+                },
+                "maxBytes": {
+                  "$ref": "#/$defs/positiveInteger"
+                }
+              },
+              "additionalProperties": false
+            },
+            "sampling": {
+              "description": "Root trace sampling: always, never, or a fraction from 0 to 1.",
+              "if": {
+                "type": "string",
+                "pattern": "^\\$\\{"
+              },
+              "then": {
+                "$ref": "#/$defs/reference"
+              },
+              "else": {
+                "if": {
+                  "type": "string"
+                },
+                "then": {
+                  "enum": [
+                    "always",
+                    "never"
+                  ]
+                },
+                "else": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              }
+            },
+            "requireDistributedTracing": {
+              "$ref": "#/$defs/boolean"
+            },
+            "requirePluginMetrics": {
+              "$ref": "#/$defs/boolean"
+            },
+            "requirePluginQueryObservations": {
+              "$ref": "#/$defs/boolean"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "defaults": {
+      "type": "object",
+      "description": "Settings every component inherits.",
+      "properties": {
+        "storage": {
+          "description": "One store for every component, or a store per section.",
+          "if": {
+            "type": "object"
+          },
+          "then": {
+            "type": "object",
+            "propertyNames": {
+              "enum": [
+                "sources",
+                "bootstrapProviders",
+                "continuousModels",
+                "reactions",
+                "services"
+              ]
+            },
+            "additionalProperties": {
+              "$ref": "#/$defs/name"
+            },
+            "minProperties": 1
+          },
+          "else": {
+            "$ref": "#/$defs/name"
+          }
+        },
+        "pipeCapacity": {
+          "description": "Capacity of data connections.",
+          "$ref": "#/$defs/positiveInteger"
+        },
+        "bootstrapPipeCapacity": {
+          "description": "Capacity of bootstrap connections.",
+          "$ref": "#/$defs/positiveInteger"
+        },
+        "snapshots": {
+          "type": "object",
+          "description": "Limits on readers of components' current output.",
+          "properties": {
+            "maxReaders": {
+              "$ref": "#/$defs/positiveInteger"
+            },
+            "timeoutMs": {
+              "$ref": "#/$defs/positiveInteger"
+            },
+            "outputs": {
+              "description": "Only these components' outputs may be read.",
+              "$ref": "#/$defs/nameList"
+            }
+          },
+          "additionalProperties": false
+        },
+        "autoStart": {
+          "$ref": "#/$defs/boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "source": {
+      "type": "object",
+      "description": "A component that brings data in.",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/kind"
+        },
+        "version": {
+          "$ref": "#/$defs/version"
+        },
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "description": {
+          "type": "string"
+        },
+        "autoStart": {
+          "description": "Start with the instance. Default true.",
+          "$ref": "#/$defs/boolean"
+        },
+        "enabled": {
+          "description": "Default true. When false the component, and inputs naming it, are left out.",
+          "$ref": "#/$defs/boolean"
+        },
+        "config": {
+          "$ref": "#/$defs/config"
+        },
+        "identity": {
+          "description": "An identity provider that supplies credentials.",
+          "$ref": "#/$defs/name"
+        },
+        "controlInputs": {
+          "description": "Components that may send it control notifications.",
+          "$ref": "#/$defs/nameList"
+        },
+        "inputs": {
+          "$ref": "#/$defs/inputs"
+        },
+        "bootstrap": {
+          "$ref": "#/$defs/bootstrap"
+        },
+        "storage": {
+          "$ref": "#/$defs/componentStorage"
+        },
+        "streams": {
+          "$ref": "#/$defs/streams"
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/pluginConfigs"
+        }
+      ]
+    },
+    "bootstrapProvider": {
+      "type": "object",
+      "description": "A component that supplies a baseline at startup or restart.",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/kind"
+        },
+        "version": {
+          "$ref": "#/$defs/version"
+        },
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "description": {
+          "type": "string"
+        },
+        "autoStart": {
+          "description": "Start with the instance. Default true.",
+          "$ref": "#/$defs/boolean"
+        },
+        "enabled": {
+          "description": "Default true. When false the component, and inputs naming it, are left out.",
+          "$ref": "#/$defs/boolean"
+        },
+        "config": {
+          "$ref": "#/$defs/config"
+        },
+        "identity": {
+          "description": "An identity provider that supplies credentials.",
+          "$ref": "#/$defs/name"
+        },
+        "controlInputs": {
+          "description": "Components that may send it control notifications.",
+          "$ref": "#/$defs/nameList"
+        },
+        "storage": {
+          "$ref": "#/$defs/componentStorage"
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/pluginConfigs"
+        }
+      ]
+    },
+    "continuousModel": {
+      "type": "object",
+      "description": "A component that reads inputs and writes outputs; a continuous query (drasi.query/indexed) is one.",
+      "required": [
+        "kind",
+        "inputs"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/kind"
+        },
+        "version": {
+          "$ref": "#/$defs/version"
+        },
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "description": {
+          "type": "string"
+        },
+        "autoStart": {
+          "description": "Start with the instance. Default true.",
+          "$ref": "#/$defs/boolean"
+        },
+        "enabled": {
+          "description": "Default true. When false the component, and inputs naming it, are left out.",
+          "$ref": "#/$defs/boolean"
+        },
+        "config": {
+          "$ref": "#/$defs/config"
+        },
+        "identity": {
+          "description": "An identity provider that supplies credentials.",
+          "$ref": "#/$defs/name"
+        },
+        "controlInputs": {
+          "description": "Components that may send it control notifications.",
+          "$ref": "#/$defs/nameList"
+        },
+        "inputs": {
+          "$ref": "#/$defs/inputs"
+        },
+        "bootstrap": {
+          "$ref": "#/$defs/bootstrap"
+        },
+        "storage": {
+          "$ref": "#/$defs/componentStorage"
+        },
+        "streams": {
+          "$ref": "#/$defs/streams"
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/pluginConfigs"
+        }
+      ]
+    },
+    "reaction": {
+      "type": "object",
+      "description": "A component that acts on its inputs outside the graph.",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/kind"
+        },
+        "version": {
+          "$ref": "#/$defs/version"
+        },
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "description": {
+          "type": "string"
+        },
+        "autoStart": {
+          "description": "Start with the instance. Default true.",
+          "$ref": "#/$defs/boolean"
+        },
+        "enabled": {
+          "description": "Default true. When false the component, and inputs naming it, are left out.",
+          "$ref": "#/$defs/boolean"
+        },
+        "config": {
+          "$ref": "#/$defs/config"
+        },
+        "identity": {
+          "description": "An identity provider that supplies credentials.",
+          "$ref": "#/$defs/name"
+        },
+        "controlInputs": {
+          "description": "Components that may send it control notifications.",
+          "$ref": "#/$defs/nameList"
+        },
+        "inputs": {
+          "$ref": "#/$defs/inputs"
+        },
+        "bootstrap": {
+          "$ref": "#/$defs/bootstrap"
+        },
+        "storage": {
+          "$ref": "#/$defs/componentStorage"
+        },
+        "completion": {
+          "description": "For kind: application only: when an input counts as done. A plugin declares its own.",
+          "enum": [
+            "handled",
+            "accepted"
+          ]
+        },
+        "delivery": {
+          "$ref": "#/$defs/delivery"
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "application"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "else": {
+            "required": [
+              "inputs"
+            ],
+            "properties": {
+              "completion": false
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/pluginConfigs"
+        }
+      ]
+    },
+    "service": {
+      "type": "object",
+      "description": "A component with no data ports.",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/kind"
+        },
+        "version": {
+          "$ref": "#/$defs/version"
+        },
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "description": {
+          "type": "string"
+        },
+        "autoStart": {
+          "description": "Start with the instance. Default true.",
+          "$ref": "#/$defs/boolean"
+        },
+        "enabled": {
+          "description": "Default true. When false the component, and inputs naming it, are left out.",
+          "$ref": "#/$defs/boolean"
+        },
+        "config": {
+          "$ref": "#/$defs/config"
+        },
+        "identity": {
+          "description": "An identity provider that supplies credentials.",
+          "$ref": "#/$defs/name"
+        },
+        "controlInputs": {
+          "description": "Components that may send it control notifications.",
+          "$ref": "#/$defs/nameList"
+        },
+        "storage": {
+          "$ref": "#/$defs/componentStorage"
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "$ref": "#/$defs/pluginConfigs"
+        }
+      ]
+    },
+    "provider": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/kind"
+        },
+        "description": {
+          "type": "string"
+        },
+        "config": {
+          "$ref": "#/$defs/config"
+        }
+      },
+      "additionalProperties": false,
+      "description": "A provider plugin and its settings, or kind: application for one the embedding program supplies.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/pluginConfigs"
+        }
+      ]
+    },
+    "pluginConfigs": {
+      "description": "Replaced by tools/plugin_schema.py with each plugin kind's config schema; the base schema accepts any config.",
+      "$comment": "plugin-config-hook"
+    }
+  }
+}

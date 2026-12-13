@@ -1,0 +1,55 @@
+# Seed for drasi-core/lib/benches/core_workload.rs (instance core-workload, execution application) — benchmark tool
+# Runtime-only (not in the seed): pushes keyed Bench nodes through the source's handle (input/key-<n % 64>,
+#   {value: n + 1, payload: <payload-bytes> x characters}; inserts for the first 64, then updates) in
+#   windows of <window>, 2048 warm-up events before <events>; the reaction's callback forwards each
+#   decoded result to one channel (capacity window x queries) the program reads; checks every query's
+#   result against an independent oracle and prints throughput and latency as JSON.
+# Note: CLI arguments shape the graph. This file shows <queries> = 2 (1..64 queries named query-<i>, all
+#   read by `output`), the projection workload and <window> = 32 (1..64): the source channel's capacity
+#   and every query-to-reaction pipe's capacity. Other workloads change only the query text:
+#   aggregate `MATCH (n:Bench) RETURN sum(n.value) AS value`; cpu-heavy `MATCH (n:Bench) WITH n,
+#   range(1, 256) AS steps RETURN reduce(total = 0, x IN steps | total + n.value + x) AS value,
+#   n.payload AS payload`; join is core_workload.join.yaml; persistent-aggregate (plugins execution
+#   only) is core_workload.persistent-aggregate.yaml.
+# Note: query ids are pinned: the program assigns cid(1000 + i) (Query::with_id) and the oracle maps
+#   each result's query ID back to its index.
+# Note: `input` is an ApplicationSource channel (stream <source UUID>/out, chosen by the program) and
+#   `output` an ApplicationReaction callback (completion handled). Fixture UUIDs input cid(113) and
+#   output cid(311) are not pinned.
+# Note: the bench's doc comment still names the executions ordinary|native; it accepts
+#   application|plugins.
+
+version: 1
+instance:
+  id: core-workload
+  allowExternalComponentIds: true
+sources:
+  input:
+    kind: application
+    config:
+      capacity: 32
+continuousModels:
+  query-0:
+    kind: drasi.query/indexed
+    id: 00000000-0000-0000-0000-0000000003e8
+    inputs: [input]
+    bootstrap: none
+    config:
+      query: MATCH (n:Bench) RETURN n.value AS value, n.payload AS payload
+  query-1:
+    kind: drasi.query/indexed
+    id: 00000000-0000-0000-0000-0000000003e9
+    inputs: [input]
+    bootstrap: none
+    config:
+      query: MATCH (n:Bench) RETURN n.value AS value, n.payload AS payload
+reactions:
+  output:
+    kind: application
+    description: Callback that forwards each decoded query output to the program's channel.
+    inputs:
+    - from: query-0
+      pipe: {capacity: 32}
+    - from: query-1
+      pipe: {capacity: 32}
+    completion: handled

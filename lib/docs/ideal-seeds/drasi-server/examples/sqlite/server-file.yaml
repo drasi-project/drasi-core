@@ -1,0 +1,68 @@
+# Seed for drasi-server/examples/sqlite/server-file.yaml (instance server-sqlite)
+# Not in the seed (Drasi Server settings): enableUi, host, persistConfig, verifyPlugins
+# Runtime-only (not in the seed): writers change the SQLite database (through the source's REST API on 127.0.0.1:<restPort>
+#   or directly); the tests read query results through the Server API
+# Note: SQLITE_DATABASE and SQLITE_REST_PORT are the generator's <database> and <source-rest-port> arguments; the tests use a
+#   temporary source.db and a free port.
+# Note: file mode bootstraps by reading the database file, so writers must be quiescent during bootstrap; its provider
+#   has its own file settings.
+# Note: the generator's explicit source.snapshot -> query.bootstrap edges are the default `bootstrap: inputs` (current
+#   DrasiLib rejects them as explicit edges); source-bootstrap.snapshot -> source.bootstrap is the source's provider.
+# Note: dropped the generated plumbing: first-results and second-results (query-results outlets), the catalog and the
+#   memory index resource; every data and bootstrap edge is an 8-envelope pipe; the generator's fixed IDs are not
+#   referenced outside the graph.
+
+version: 1
+parameters:
+  SQLITE_DATABASE:
+    description: The existing SQLite database file (the generator's <database> argument).
+  SQLITE_REST_PORT:
+    description: The source's REST API port on 127.0.0.1 (the generator's <source-rest-port> argument).
+instance:
+  id: server-sqlite
+defaults:
+  pipeCapacity: 8
+  bootstrapPipeCapacity: 8
+sources:
+  source:
+    kind: drasi.sqlite/changes
+    bootstrap:
+      provider: source-bootstrap
+    config:
+      path: ${param:SQLITE_DATABASE}
+      tables: [items]
+      maxTransactionChanges: 64
+      maxTransactionBytes: 1048576
+      maxTransactionDurationMs: 5000
+      maxSqlBytes: 65536
+      commandCapacity: 8
+      outputCapacity: 4
+      shutdownTimeoutMs: 5000
+      restApi: true
+      restHost: 127.0.0.1
+      restPort: ${param:SQLITE_REST_PORT}
+      pageSize: 64
+bootstrapProviders:
+  source-bootstrap:
+    kind: drasi.sqlite/snapshot
+    config:
+      path: ${param:SQLITE_DATABASE}
+      tables: [items]
+      maxTables: 8
+      maxBytes: 1048576
+      maxDurationMs: 5000
+      outputCapacity: 2
+      shutdownTimeoutMs: 5000
+continuousModels:
+  first:
+    kind: drasi.query/indexed
+    inputs: [source]
+    config:
+      query: MATCH (n:items) RETURN n.id AS id,n.value AS value
+      outboxCapacity: 32
+  second:
+    kind: drasi.query/indexed
+    inputs: [source]
+    config:
+      query: MATCH (n:items) RETURN n.id AS id,n.value AS value
+      outboxCapacity: 32

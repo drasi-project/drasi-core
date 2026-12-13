@@ -1,0 +1,45 @@
+# Seed for drasi-core/examples/runtime/graph.rs (instance chain, graph chain)
+# Runtime-only (not in the seed): the graph runs until the finite source is exhausted and completes
+#   (GraphState::Completed); the program then reads the values the reaction collected ([5, 9, 13]).
+# Note: the program builds a standalone Graph named `chain` (Graph::builder), not a DrasiLib instance;
+#   the graph name is used as the instance id.
+# Note: all four components are in-process objects (kind: application) over the program's own record
+#   schema `example.reading` v1 (reading-u16be). `double` and `add-one` are the program's continuous model
+#   (value * multiply + add, overflow-checked; appends a `stage` context entry), not
+#   drasi.standard/arithmetic, which computes (value + add) * multiply over graph changes.
+# Note: explicit connections become inputs; every bounded pipe has capacity 1 (defaults.pipeCapacity).
+#   The bound streams (<name>/out) are the default names. Fixture UUIDs (cid(1) to cid(4)) are not
+#   pinned.
+
+version: 1
+instance:
+  id: chain
+defaults:
+  pipeCapacity: 1
+sources:
+  source:
+    kind: application
+    description: Finite readings; emits one reading per value, then is exhausted.
+    config:
+      values: [2, 4, 6]
+continuousModels:
+  double:
+    kind: application
+    description: Replaces each reading's value with value * multiply + add.
+    inputs: [source]
+    config:
+      multiply: 2
+      add: 0
+  add-one:
+    kind: application
+    description: Replaces each reading's value with value * multiply + add.
+    inputs: [double]
+    config:
+      multiply: 1
+      add: 1
+reactions:
+  reaction:
+    kind: application
+    description: Collects the reading values in memory.
+    inputs: [add-one]
+    completion: handled

@@ -1,0 +1,37 @@
+# Seed for drasi-server/examples/basic_setup.rs (instance: a new random UUID each run)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, corsAllowedOrigins, enableUi, host, hotReloadDebounceMs, hotReloadPlugins, logLevel, metrics, persistConfig, pluginRegistry, plugins, port, solutionsDir, telemetry, trustedIdentities, verifyPlugins
+# Runtime-only (not in the seed): the embedding program supplies vehicle-location-source (DrasiLibBuilder::with_source); the example itself only writes config/server-docker.yaml
+# Note: basic_setup.rs generates a new instance id (UUID v4) on every run, so the seed leaves instance.id to the host.
+# Note: both queries read vehicle-location-source, which the example never declares (stale); it is an application source here,
+#   as the example's own output says sources are created as instances and passed to the builder.
+#   The checked-in config/server-docker.yaml declares it as a mock source instead.
+# Note: the QueryConfigDto literal must set every field; outboxCapacity 1000 and the 300 s bootstrap timeout are its explicit
+#   values (also the DTO defaults); autoStart and enableBootstrap true are the seed defaults.
+# Note: both queries' bootstrap_timeout_secs (300) is dropped; the graph bounds a bootstrap by size, not time.
+
+version: 1
+sources:
+  vehicle-location-source:
+    kind: application
+    description: Supplied by the embedding program; basic_setup.rs references it but does not declare it.
+continuousModels:
+  available-drivers-query:
+    kind: drasi.query/indexed
+    inputs: [vehicle-location-source]
+    config:
+      query: |
+        MATCH (d:Driver {status: 'available'})
+        WHERE d.latitude IS NOT NULL AND d.longitude IS NOT NULL
+        RETURN elementId(d) AS driverId, d.driver_name AS driverName,
+               d.latitude AS lat, d.longitude AS lng, d.status AS status
+      outboxCapacity: 1000
+  pending-orders-query:
+    kind: drasi.query/indexed
+    inputs: [vehicle-location-source]
+    config:
+      query: |
+        MATCH (o:Order)
+        WHERE o.status IN ['pending', 'preparing', 'ready']
+        RETURN elementId(o) AS orderId, o.status AS status,
+               o.restaurant AS restaurant, o.delivery_address AS address
+      outboxCapacity: 1000

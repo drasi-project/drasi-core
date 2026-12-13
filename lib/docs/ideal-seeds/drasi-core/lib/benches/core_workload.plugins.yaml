@@ -1,0 +1,54 @@
+# Seed for drasi-core/lib/benches/core_workload.rs (instance core-workload, execution plugins) — benchmark tool
+# Runtime-only (not in the seed): the workload and oracle of core_workload.application.yaml, pushed
+#   through the source's channel; every reaction forwards its results to one shared channel (capacity
+#   window x queries) the program reads; the graph is cancelled and disposed after measuring.
+# Note: the program builds a standalone Graph named `core-workload` (Graph::builder), not a DrasiLib
+#   instance; the graph name is used as the instance id.
+# Note: CLI arguments shape the graph. This file shows <queries> = 2 (1..64 query-<i>/reaction-<i>
+#   pairs), the projection workload and <window> = 32 (1..64; the documented CPU-scaling setting). The
+#   window is the source channel's capacity, every pipe's capacity and every query's outbox capacity.
+#   Other workloads: see core_workload.application.yaml and core_workload.persistent-aggregate.yaml.
+# Note: query ids are pinned: the oracle maps each result's query ID to its index as cid(1000 + i).
+# Note: the queries are built by the query plugin's authoring factory (in-memory index provider) and
+#   connected by data edges only: bootstrap: none. `input` stamps its envelopes with stream `input`,
+#   which the program binds to its output. Each reaction decodes query changes and completes on
+#   acceptance. Fixture UUIDs of input (cid(113)) and reaction-<i> (cid(2000 + i)) are not pinned.
+
+version: 1
+instance:
+  id: core-workload
+  allowExternalComponentIds: true
+defaults:
+  pipeCapacity: 32
+sources:
+  input:
+    kind: application
+    streams: {out: input}
+    config:
+      capacity: 32
+continuousModels:
+  query-0:
+    kind: drasi.query/indexed
+    id: 00000000-0000-0000-0000-0000000003e8
+    inputs: [input]
+    bootstrap: none
+    config:
+      query: MATCH (n:Bench) RETURN n.value AS value, n.payload AS payload
+      outboxCapacity: 32
+  query-1:
+    kind: drasi.query/indexed
+    id: 00000000-0000-0000-0000-0000000003e9
+    inputs: [input]
+    bootstrap: none
+    config:
+      query: MATCH (n:Bench) RETURN n.value AS value, n.payload AS payload
+      outboxCapacity: 32
+reactions:
+  reaction-0:
+    kind: application
+    inputs: [query-0]
+    completion: accepted
+  reaction-1:
+    kind: application
+    inputs: [query-1]
+    completion: accepted

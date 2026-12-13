@@ -1,0 +1,39 @@
+# Seed for drasi-core/examples/query/vehicles.rs (instance vehicles) — equivalent DrasiLib graph
+# Runtime-only (not in the seed): the program pushes vehicles v1 {plate: AAA-1234, color: Blue} and v2
+#   {plate: ZZZ-7890, color: Red} and zone z1 {type: Parking Lot}; then inserts the LOCATED_IN relation
+#   v1-location (v1 -> z1), updates v1 to {plate: AAA-1234, color: Green} and deletes v1-location,
+#   printing each result.
+# Note: the example drives drasi-core's ContinuousQuery directly (QueryBuilder with the Cypher parser and
+#   function set, in-memory indexes) without DrasiLib; this seed is the equivalent graph, and its
+#   instance and component names are chosen here. The example's elements use an empty source id.
+# Note: as written, the delete labels v1-location LOCATED_AT; it still removes the relation by its id.
+# Note: the program prints each result itself; here the log reaction prints to stdout in its
+#   compact form ([ADD] {after}, [UPDATE] {before} -> {after}, [DELETE] {before}).
+# Note: the query starts empty and follows the pushed changes: bootstrap: none.
+
+version: 1
+instance:
+  id: vehicles
+sources:
+  fleet:
+    kind: application
+    description: The program pushes the vehicles, the zone and the relation changes.
+continuousModels:
+  parking-lot:
+    kind: drasi.query/indexed
+    inputs: [fleet]
+    bootstrap: none
+    config:
+      query: |
+        MATCH
+            (v:Vehicle)-[:LOCATED_IN]->(:Zone {type:'Parking Lot'})
+        RETURN
+            v.color AS color,
+            v.plate AS plate
+reactions:
+  console:
+    kind: drasi.standard/log
+    inputs: [parking-lot]
+    config:
+      output: stdout
+      format: compact

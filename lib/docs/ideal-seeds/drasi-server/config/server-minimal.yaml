@@ -1,0 +1,6 @@
+# Seed for drasi-server/config/server-minimal.yaml (instance 5fe76da1-bce9-4a6d-896a-23a0f9afb762)
+# Not in the seed (Drasi Server settings): apiVersion, host, logLevel, persistConfig, port
+
+version: 1
+instance:
+  id: 5fe76da1-bce9-4a6d-896a-23a0f9afb762

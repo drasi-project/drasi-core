@@ -1,0 +1,29 @@
+# Seed for drasi-core/examples/runtime/graph.rs (instance direct, graph direct)
+# Runtime-only (not in the seed): the graph runs until the finite source is exhausted and completes
+#   (GraphState::Completed); the program then reads the values the reaction collected ([2, 4, 6]).
+# Note: the program builds a standalone Graph named `direct` (Graph::builder), not a DrasiLib instance;
+#   the graph name is used as the instance id.
+# Note: both components are in-process objects (kind: application) over the program's own record
+#   schema `example.reading` v1 (encoding reading-u16be: record id u8, value u16 big-endian, checked
+#   by its record validator); the objects bring their own ports and schemas.
+# Note: the explicit source.out -> reaction.in connection is the reaction's input; its bounded pipe of
+#   capacity 1 is defaults.pipeCapacity. The bound stream source/out is the default name. Fixture UUIDs
+#   (source cid(1), reaction cid(4)) are not pinned.
+
+version: 1
+instance:
+  id: direct
+defaults:
+  pipeCapacity: 1
+sources:
+  source:
+    kind: application
+    description: Finite readings; emits one reading per value, then is exhausted.
+    config:
+      values: [2, 4, 6]
+reactions:
+  reaction:
+    kind: application
+    description: Collects the reading values in memory.
+    inputs: [source]
+    completion: handled

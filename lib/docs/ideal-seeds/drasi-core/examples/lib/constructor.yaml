@@ -1,0 +1,65 @@
+# Seed for drasi-core/examples/lib/constructor (instance http-source-api-example)
+# Runtime-only (not in the seed): HTTP clients
+#   that post price changes to http://localhost:9000/sources/5704c000-0000-4000-8000-000000000001/events (change.http)
+# Note: the app builds an empty instance, then adds the source, the query (with its bootstrap provider) and the
+#   reaction with add_components before start(); the seed declares them up front.
+# Note: stock-prices-bootstrap is the app's ApplicationBootstrapProvider (kind application): the app reads the Node
+#   records of bootstrap_data.jsonl from its crate directory and binds the provider to the query (query_bootstrap);
+#   ${seed:dir} finds the file beside the seed, as if the seed shipped in the example's directory.
+# Note: all-prices: the app spells out every AssignedQueryConfig field. outboxCapacity 1000 (DrasiLib's default; the
+#   query plugin's own default is 1) is kept; bootstrap_timeout_ms (300000, the default) has no seed setting; the other
+#   defaults and empty values are left out.
+# Note: stock-prices keeps the app's fixed UUID: clients address the HTTP source's event routes by its UUID. The app
+#   also fixes all-prices' UUID because console-logger's `outputs` alias names it; in the seed the alias names the
+#   query and DrasiLib resolves it. The app's stream name stock-prices/out is left to DrasiLib.
+# Note: the app connects all-prices to console-logger with a bounded pipe of 64.
+
+version: 1
+instance:
+  id: http-source-api-example
+  allowExternalComponentIds: true
+sources:
+  stock-prices:
+    kind: drasi.network/http-source
+    id: 5704c000-0000-4000-8000-000000000001
+    config:
+      host: 127.0.0.1
+      port: 9000
+      timeoutMs: 10000
+bootstrapProviders:
+  stock-prices-bootstrap:
+    kind: application
+    description: In-memory provider holding the Node records of bootstrap_data.jsonl as inserts.
+    config:
+      path: ${seed:dir}/bootstrap_data.jsonl
+continuousModels:
+  all-prices:
+    kind: drasi.query/indexed
+    inputs: [stock-prices]
+    bootstrap:
+      provider: stock-prices-bootstrap
+    config:
+      query: |
+        MATCH (sp:stock_prices)
+        RETURN sp.symbol AS symbol,
+               sp.price AS price,
+               sp.previous_close AS previous_close,
+               sp.volume AS volume
+      outboxCapacity: 1000
+reactions:
+  console-logger:
+    kind: drasi.standard/log
+    inputs:
+    - from: all-prices
+      pipe: {capacity: 64}
+    config:
+      outputs:
+        all-prices: {component: all-prices, port: out}
+      output: stdout
+      defaultTemplate:
+        added:
+          template: '[+] {{after.symbol}}: ${{after.price}} (prev: ${{after.previous_close}}, vol: {{after.volume}})'
+        updated:
+          template: '[~] {{after.symbol}}: ${{before.price}} -> ${{after.price}} (vol: {{after.volume}})'
+        deleted:
+          template: '[-] {{before.symbol}} removed'

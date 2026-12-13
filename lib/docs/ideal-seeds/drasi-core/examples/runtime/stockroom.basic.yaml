@@ -1,0 +1,37 @@
+# Seed for drasi-core/examples/runtime/stockroom.rs (instance stockroom, mode basic)
+# Runtime-only (not in the seed): waits for `alerts` to start; pushes Product bolts {sku: bolts,
+#   quantity: 3, minimum: 5} (insert), then quantity 2 (update), then deletes it through the source's
+#   handle; applies each result from the reaction's receiver to an application view and compares it
+#   with the query's current rows.
+# Note: `inventory` is an ApplicationSource channel (capacity 8; stream <source UUID>/out, chosen by the
+#   program) and `alerts` an ApplicationReaction channel (capacity 8, completion on acceptance) that the
+#   program connects to `low-stock` with a bounded pipe of 8.
+# Note: fixture UUIDs (inventory cid(758), alerts cid(759)) are not pinned.
+
+version: 1
+instance:
+  id: stockroom
+sources:
+  inventory:
+    kind: application
+    config:
+      capacity: 8
+continuousModels:
+  low-stock:
+    kind: drasi.query/indexed
+    inputs: [inventory]
+    bootstrap: none
+    config:
+      query: |
+        MATCH (p:Product)
+        WHERE p.quantity < p.minimum
+        RETURN p.sku AS sku, p.quantity AS quantity
+reactions:
+  alerts:
+    kind: application
+    inputs:
+    - from: low-stock
+      pipe: {capacity: 8}
+    completion: accepted
+    config:
+      capacity: 8

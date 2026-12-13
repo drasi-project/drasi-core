@@ -1,0 +1,53 @@
+# Seed for drasi-server/examples/configs/05-advanced-features/persistent-storage.yaml (instance persistent-storage-demo)
+# Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
+# Note: Dropped the redb state store for sources and reactions: drasi-core has no plugin for it; each plugin keeps its state in its component's store.
+
+version: 1
+instance:
+  id: persistent-storage-demo
+defaults:
+  storage:
+    continuousModels: indexes
+storage:
+  indexes:
+    kind: drasi.rocksdb/indexes
+    config:
+      path: ./data/persistent-storage-demo/index
+sources:
+  persistent-source:
+    kind: drasi.standard/mock
+    config:
+      dataType:
+        type: generic
+      intervalMs: 2000
+continuousModels:
+  persisted-query:
+    kind: drasi.query/indexed
+    inputs: [persistent-source]
+    config:
+      query: |
+        MATCH (n)
+        RETURN n.id AS Id, n.value AS Value
+  running-totals:
+    kind: drasi.query/indexed
+    inputs: [persistent-source]
+    config:
+      query: |
+        MATCH (n)
+        RETURN count(n) AS TotalRecords, sum(n.value) AS TotalValue
+reactions:
+  persistence-demo-log:
+    kind: drasi.standard/log
+    inputs: [persisted-query, running-totals]
+    config:
+      routes:
+        persisted-query:
+          added:
+            template: '[PERSISTENT] persisted-query: + Id={{after.Id}} Value={{after.Value}}'
+          updated:
+            template: '[PERSISTENT] persisted-query: ~ Id={{after.Id}} Value={{after.Value}}'
+        running-totals:
+          added:
+            template: '[PERSISTENT] running-totals: + Records={{after.TotalRecords}} Sum={{after.TotalValue}}'
+          updated:
+            template: '[PERSISTENT] running-totals: ~ Records={{after.TotalRecords}} Sum={{after.TotalValue}}'
