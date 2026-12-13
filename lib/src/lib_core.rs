@@ -1237,9 +1237,9 @@ impl DrasiLib {
 
     /// Returns the immutable runtime configuration the instance was built with.
     ///
-    /// It holds the instance settings and the queries declared through the
-    /// builder. For the current configuration, including later additions, use
-    /// [`current_config()`](Self::current_config).
+    /// It holds the instance settings the builder was given: the instance ID,
+    /// the index providers and the deadlines. For the graph's configuration,
+    /// use [`snapshot_configuration()`](Self::snapshot_configuration).
     ///
     /// # Examples
     ///
@@ -1253,7 +1253,7 @@ impl DrasiLib {
     ///
     /// let config = core.config();
     /// println!("Server ID: {}", config.id);
-    /// println!("Number of queries: {}", config.queries.len());
+    /// println!("Startup deadline: {:?} ms", config.startup_timeout_ms);
     /// # Ok(())
     /// # }
     /// ```
