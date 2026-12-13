@@ -1,0 +1,39 @@
+# Stockroom reads products from PostgreSQL and posts low-stock changes to a webhook.
+version: 1
+sources:
+  inventory:
+    kind: drasi.postgres/changes
+    bootstrap:
+      provider: inventory-snapshot
+    config:
+      host: localhost
+      port: 5433
+      database: stockroom
+      user: postgres
+      publication: stockroom
+      tables: [Product]
+bootstrapProviders:
+  inventory-snapshot:
+    kind: drasi.postgres/snapshot
+    config:
+      host: localhost
+      port: 5433
+      database: stockroom
+      user: postgres
+      tables: [Product]
+continuousModels:
+  low-stock:
+    kind: drasi.query/indexed
+    inputs: [inventory]
+    config:
+      query: >-
+        MATCH (p:Product) WHERE p.quantity < p.minimum
+        RETURN p.sku AS sku, p.quantity AS quantity
+reactions:
+  webhook:
+    kind: drasi.network/http-reaction
+    inputs: [low-stock]
+    config:
+      url: http://127.0.0.1:9082/reorders
+      timeoutMs: 5000
+      onPermanentFailure: stall

@@ -8,8 +8,10 @@ go through the same tables and register the same factories. This page lists
 the ABI's symbols, versions and limits, the payload format, the Host services
 a factory can declare, and the SDK traits each plugin role implements.
 
-The guide teaches writing and loading plugins in
-[Package and isolate extensions](../../lib/docs/developer-guide/README.md#18-package-and-isolate-extensions).
+The guide teaches writing plugins in
+[Part V](../../lib/docs/developer-guide/README.md#part-v---extend-drasi-lib-with-plugins)
+and loading them in
+[Package and isolate extensions](../../lib/docs/developer-guide/README.md#19-package-and-isolate-extensions).
 The detail is in:
 
 | Document | Covers |

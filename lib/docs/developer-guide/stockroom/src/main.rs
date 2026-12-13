@@ -26,6 +26,10 @@ use tokio::{
 };
 
 mod cli;
+#[cfg(feature = "plugins")]
+mod connect;
+#[cfg(feature = "plugins")]
+mod extensions;
 #[cfg(feature = "management")]
 mod managed;
 #[cfg(feature = "plugins")]
@@ -1327,7 +1331,7 @@ async fn run_cli_inner() -> anyhow::Result<()> {
         Some("stream") => Scenario::Stream,
         Some("callback") => Scenario::Callback,
         Some("plugins") | Some("webhook") | Some("live") | Some("--state") | Some("managed")
-        | Some("chain") => Scenario::LowStock,
+        | Some("chain") | Some("definition") => Scenario::LowStock,
         Some("help") => {
             println!(
                 "stockroom [totals|totals-filtered|audit|join|sustained|normalize|reorders|stream|callback]"
@@ -1337,6 +1341,7 @@ async fn run_cli_inner() -> anyhow::Result<()> {
                 "stockroom webhook <plugin-library-directory> <url> (requires --features plugins)"
             );
             println!("stockroom live <plugin-library-directory> (requires --features plugins)");
+            println!("stockroom definition <definition-file> (requires --features plugins)");
             println!("stockroom chain [--no-bootstrap]");
             println!(
                 "stockroom --state <directory> [--hold-alerts] (requires --features persistence)"
@@ -1363,6 +1368,16 @@ async fn run_cli_inner() -> anyhow::Result<()> {
         .await;
         #[cfg(not(feature = "management"))]
         anyhow::bail!("managed {directory} {key} {threshold:?} requires --features management");
+    }
+    if mode.as_deref() == Some("definition") {
+        let path = args
+            .next()
+            .context("definition requires a definition file")?;
+        ensure!(args.next().is_none(), "unexpected additional arguments");
+        #[cfg(feature = "plugins")]
+        return connect::run(Path::new(&path), &mut shutdown).await;
+        #[cfg(not(feature = "plugins"))]
+        anyhow::bail!("definition {path} requires --features plugins");
     }
     if mode.as_deref() == Some("--state") {
         let directory = args.next().context("--state requires a directory")?;

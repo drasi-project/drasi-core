@@ -3655,7 +3655,7 @@ is in the developer guide's
 [Set up logging](developer-guide/README.md#set-up-logging) and
 [Enable observability in your application](developer-guide/README.md#enable-observability-in-your-application);
 the span and metric catalogue is in the
-[library README](../README.md#telemetry-foundations).
+[telemetry reference](../../docs/reference/telemetry.md).
 
 | Module | Owns |
 |---|---|

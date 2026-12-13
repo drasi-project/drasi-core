@@ -8,8 +8,9 @@ ABI is in [Plugin interface](plugin-interface.md).
 
 The developer guide teaches how to use plugins in
 [Connect existing plugins](../../lib/docs/developer-guide/README.md#connect-existing-plugins)
+and [Connect external systems](../../lib/docs/developer-guide/README.md#9-connect-external-systems),
 and how to write them in
-[Author dynamic plugin components](../../lib/docs/developer-guide/README.md#author-dynamic-plugin-components).
+[Part V](../../lib/docs/developer-guide/README.md#part-v---extend-drasi-lib-with-plugins).
 
 ## Contents
 

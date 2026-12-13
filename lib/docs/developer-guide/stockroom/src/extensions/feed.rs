@@ -1,0 +1,284 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! `stockroom/warehouse-feed`: a source that polls a warehouse's stock file
+//! and publishes the difference since its last read as Product changes.
+
+use async_trait::async_trait;
+use drasi_plugin_sdk::contracts::{
+    ComponentDescriptor, ConfigurationRefusal, GraphChangeCodec, OutputEnvelope, PortId, StreamId,
+};
+use drasi_plugin_sdk::lifecycle::{LifecycleResult, StartContext, StopContext};
+use drasi_plugin_sdk::types::models::{
+    Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
+};
+use drasi_plugin_sdk::{
+    wire::{CreateRequest, DeclareRequest},
+    Component, ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginComponent,
+    PluginSource, ServiceBindings,
+};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
+
+const WAREHOUSE_FEED: &str = "stockroom/warehouse-feed";
+
+// ANCHOR: feed-configuration
+fn poll_interval_ms() -> u64 {
+    500
+}
+
+/// The published configuration schema. Unmarked fields are state settings:
+/// changing one changes the data the source emits. `pollIntervalMs` is a
+/// runtime setting: the source reads it only when it is built.
+fn schema() -> drasi_plugin_sdk::config::Schema {
+    use drasi_plugin_sdk::config::{Field, Schema, ValueType::*};
+    use drasi_plugin_sdk::contracts::{definition::DerivedSetting, ChangeClass::Runtime};
+    Schema::new([
+        Field::new("stream", String, true, "The stream of the `out` port.")
+            .derived(DerivedSetting::Stream),
+        Field::new(
+            "path",
+            String,
+            true,
+            "The warehouse's stock file: a JSON array of products.",
+        ),
+        Field::new(
+            "warehouse",
+            String,
+            false,
+            "Publish only this warehouse's products.",
+        )
+        .default_description("Every warehouse."),
+        Field::new(
+            "pollIntervalMs",
+            Integer,
+            false,
+            "How often the file is read, in milliseconds.",
+        )
+        .default(poll_interval_ms())
+        .minimum(50)
+        .change(Runtime),
+    ])
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Configuration {
+    stream: StreamId,
+    path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    warehouse: Option<String>,
+    #[serde(default = "poll_interval_ms")]
+    poll_interval_ms: u64,
+}
+
+impl Configuration {
+    /// Parses a configuration and applies the rules the schema cannot express.
+    fn parse(value: serde_json::Value) -> anyhow::Result<Self> {
+        let configuration: Self = serde_json::from_value(value)?;
+        ConfigurationRefusal::ensure(
+            !configuration.path.is_empty(),
+            "path",
+            "path must not be empty",
+        )?;
+        ConfigurationRefusal::ensure(
+            configuration.warehouse.as_deref() != Some(""),
+            "warehouse",
+            "warehouse must not be empty; leave it out for every warehouse",
+        )?;
+        Ok(configuration)
+    }
+}
+// ANCHOR_END: feed-configuration
+
+// ANCHOR: feed-factory
+pub(crate) struct WarehouseFeedFactory;
+
+impl Factory for WarehouseFeedFactory {
+    fn metadata(&self) -> FactoryMetadata {
+        FactoryMetadata::source(WAREHOUSE_FEED, &schema())
+    }
+
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        schema()
+    }
+
+    /// The feed numbers its changes again in every process and keeps no
+    /// state, so it claims nothing.
+    fn declare(
+        &self,
+        request: &DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        Configuration::parse(request.request.configuration.clone())?;
+        Ok(request.declaration())
+    }
+
+    fn create(
+        &self,
+        request: &CreateRequest,
+        _control: ControlSender,
+        _services: ServiceBindings,
+    ) -> anyhow::Result<CreatedComponent> {
+        let feed = WarehouseFeed {
+            descriptor: self.metadata().descriptor(request.id.clone())?,
+            configuration: Configuration::parse(request.configuration.clone())?,
+            products: BTreeMap::new(),
+            sequence: 0,
+            running: false,
+        };
+        Ok(Component::Source(Box::new(feed)).into())
+    }
+}
+// ANCHOR_END: feed-factory
+
+#[derive(Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Product {
+    sku: String,
+    quantity: i64,
+    minimum: i64,
+    warehouse: String,
+}
+
+struct WarehouseFeed {
+    descriptor: ComponentDescriptor,
+    configuration: Configuration,
+    /// The products the feed last published, by SKU.
+    products: BTreeMap<String, Product>,
+    sequence: u64,
+    running: bool,
+}
+
+// ANCHOR: feed-lifecycle
+#[async_trait]
+impl PluginComponent for WarehouseFeed {
+    fn descriptor(&self) -> &ComponentDescriptor {
+        &self.descriptor
+    }
+
+    fn configuration(&self) -> anyhow::Result<serde_json::Value> {
+        Ok(serde_json::to_value(&self.configuration)?)
+    }
+
+    drasi_plugin_sdk::passive_lifecycle!(initialize);
+
+    async fn start(&mut self, _context: &mut StartContext) -> LifecycleResult {
+        self.running = true;
+        Ok(())
+    }
+
+    // The host pulls `next`; the feed runs no work of its own to pause.
+    drasi_plugin_sdk::passive_lifecycle!(pause, resume);
+
+    async fn stop(&mut self, _context: &StopContext) -> LifecycleResult {
+        self.running = false;
+        Ok(())
+    }
+
+    // The feed owns nothing outside the graph, so an erasing dispose has
+    // nothing to remove.
+    drasi_plugin_sdk::passive_lifecycle!(dispose);
+}
+// ANCHOR_END: feed-lifecycle
+
+// ANCHOR: feed-next
+#[async_trait]
+impl PluginSource for WarehouseFeed {
+    async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
+        anyhow::ensure!(self.running, "the warehouse feed is not running");
+        loop {
+            let changes = self.read_changes().await;
+            if !changes.is_empty() {
+                self.sequence += 1;
+                let envelope = GraphChangeCodec::encode_changes(
+                    &changes,
+                    self.configuration.stream.clone(),
+                    self.sequence,
+                    None,
+                )?;
+                return Ok(Some(OutputEnvelope {
+                    execution_context: Default::default(),
+                    port: PortId::try_new("out")?,
+                    envelope,
+                }));
+            }
+            let interval = Duration::from_millis(self.configuration.poll_interval_ms);
+            tokio::time::sleep(interval).await;
+        }
+    }
+}
+// ANCHOR_END: feed-next
+
+impl WarehouseFeed {
+    /// Reads the file and returns the changes since the last read. A file
+    /// that cannot be read or parsed leaves the published products as they
+    /// are, so saving a half-edited file publishes nothing.
+    async fn read_changes(&mut self) -> Vec<SourceChange> {
+        let read = async {
+            let text = tokio::fs::read_to_string(&self.configuration.path).await?;
+            Ok::<_, anyhow::Error>(serde_json::from_str::<Vec<Product>>(&text)?)
+        };
+        let current: BTreeMap<String, Product> = match read.await {
+            Ok(products) => products
+                .into_iter()
+                .filter(|product| {
+                    self.configuration
+                        .warehouse
+                        .as_ref()
+                        .is_none_or(|warehouse| warehouse == &product.warehouse)
+                })
+                .map(|product| (product.sku.clone(), product))
+                .collect(),
+            Err(error) => {
+                drasi_plugin_sdk::log::warn!("warehouse feed kept its products: {error:#}");
+                return Vec::new();
+            }
+        };
+        let time = self.sequence + 1;
+        let mut changes = Vec::new();
+        for (sku, product) in &current {
+            match self.products.get(sku) {
+                None => changes.push(SourceChange::Insert {
+                    element: self.element(product, time),
+                }),
+                Some(previous) if previous != product => changes.push(SourceChange::Update {
+                    element: self.element(product, time),
+                    removed_properties: Default::default(),
+                }),
+                Some(_) => {}
+            }
+        }
+        for sku in self.products.keys() {
+            if !current.contains_key(sku) {
+                changes.push(SourceChange::Delete {
+                    metadata: self.metadata(sku, time),
+                });
+            }
+        }
+        self.products = current;
+        changes
+    }
+
+    fn metadata(&self, sku: &str, time: u64) -> ElementMetadata {
+        ElementMetadata {
+            reference: ElementReference::new(self.descriptor.id().as_str(), sku),
+            labels: Arc::from([Arc::from("Product")]),
+            effective_from: time,
+        }
+    }
+
+    fn element(&self, product: &Product, time: u64) -> Element {
+        let mut properties = ElementPropertyMap::new();
+        properties.insert("sku", ElementValue::String(Arc::from(product.sku.as_str())));
+        properties.insert("quantity", ElementValue::Integer(product.quantity));
+        properties.insert("minimum", ElementValue::Integer(product.minimum));
+        properties.insert(
+            "warehouse",
+            ElementValue::String(Arc::from(product.warehouse.as_str())),
+        );
+        Element::Node {
+            metadata: self.metadata(&product.sku, time),
+            properties,
+        }
+    }
+}

@@ -9,7 +9,7 @@ factories, and exports the stored configuration as a definition again.
 This page lists every section and field, its type, default and where it
 applies, and what DrasiLib refuses. The developer guide teaches the format in
 [Describe the application as a graph definition](../../lib/docs/developer-guide/README.md#describe-the-application-as-a-graph-definition)
-and [Change a running application](../../lib/docs/developer-guide/README.md#17-change-a-running-application).
+and [Change a running application](../../lib/docs/developer-guide/README.md#18-change-a-running-application).
 
 | Item | Where |
 |---|---|
@@ -332,7 +332,7 @@ naming it. The guide explains these relationships in
   definition is matched, naming the mismatch.
 
 The guide teaches bootstrap in
-[Join snapshots to live input](../../lib/docs/developer-guide/README.md#10-join-snapshots-to-live-input).
+[Join snapshots to live input](../../lib/docs/developer-guide/README.md#11-join-snapshots-to-live-input).
 
 ## Admission
 
@@ -385,7 +385,7 @@ both required and at least 1. Required when the reaction's factory declares
 delivery tracking ("kind `…` needs `delivery`"); allowed on an `application`
 reaction. Delivery tracking is kept on the component's store, which must
 provide `persistence`. See
-[Complete business work](../../lib/docs/developer-guide/README.md#12-complete-business-work).
+[Complete business work](../../lib/docs/developer-guide/README.md#13-complete-business-work).
 
 **`snapshots`** (components that read current output):
 

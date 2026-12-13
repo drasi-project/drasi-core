@@ -30,7 +30,7 @@ class Receiver(BaseHTTPRequestHandler):
             return
         if self.reject:
             print("Rejected a change with 400 Bad Request.", flush=True)
-            # A short plain-text body keeps the sink's error message readable.
+            # A short plain-text body keeps the reaction's error message readable.
             message = b"rejected by --reject"
             self.send_response(400)
             self.send_header("Content-Type", "text/plain")

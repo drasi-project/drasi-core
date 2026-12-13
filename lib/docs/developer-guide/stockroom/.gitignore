@@ -2,3 +2,4 @@
 /state/
 /stockroom.key
 !/Cargo.lock
+/reorders.txt

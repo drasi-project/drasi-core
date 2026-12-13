@@ -2776,6 +2776,13 @@ specification, outside any repository users see.
   the telemetry catalogue (`docs/reference/telemetry.md`) but nothing records
   them. Record them where the events happen, or remove them from the
   catalogue.
+- **Log and message defects found while writing the guide:** the stall log
+  line repeats its prefix ("permanent delivery failure: permanent delivery
+  failure: …"), the same defect [CW-156](#cw-156) records for "invalid graph
+  definition"; and a warning the Stockroom feed plugin logs (Chapter 20,
+  `lib/docs/developer-guide/stockroom/src/extensions/`) does not appear in the
+  host's output — check that plugin log records reach the host's log
+  subscriber.
 - **Optimizer namespace:** `drasi.standard/optimization` declares no record
   namespace, so a definition cannot take a namespace from its output
   (`components/continuous-models/optimizer/CONFIGURATION.md`).

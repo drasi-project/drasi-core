@@ -7,9 +7,9 @@ what it does.
 
 The developer guide teaches when to change them: the runtime limits in
 [Own the runtime lifecycle](../../lib/docs/developer-guide/README.md#7-own-the-runtime-lifecycle),
-query storage in [Make query state durable](../../lib/docs/developer-guide/README.md#9-make-query-state-durable),
+query storage in [Make query state durable](../../lib/docs/developer-guide/README.md#10-make-query-state-durable),
 and configuration in
-[Save and restore an application](../../lib/docs/developer-guide/README.md#16-save-and-restore-an-application).
+[Save and restore an application](../../lib/docs/developer-guide/README.md#17-save-and-restore-an-application).
 rustdoc has the full signatures.
 
 ## Contents

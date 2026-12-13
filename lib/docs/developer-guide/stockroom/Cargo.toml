@@ -8,7 +8,10 @@ publish = false
 
 [features]
 normalize = ["dep:drasi-middleware"]
-plugins = []
+plugins = [
+    "dep:drasi-plugin-sdk", "dep:drasi-source-postgres",
+    "dep:drasi-bootstrap-postgres", "dep:drasi-reaction-http",
+]
 callbacks = []
 persistence = [
     "dep:drasi-index-rocksdb", "dep:drasi-source-sqlite",
@@ -34,6 +37,10 @@ drasi-source-sqlite = { path = "../drasi-core/components/sources/sqlite", option
 drasi-bootstrap-sqlite = { path = "../drasi-core/components/bootstrap/sqlite", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["json"], optional = true }
 drasi-config-store-redb = { path = "../drasi-core/components/config_stores/redb", optional = true }
+drasi-plugin-sdk = { path = "../drasi-core/components/plugin-sdk", optional = true }
+drasi-source-postgres = { path = "../drasi-core/components/sources/postgres", optional = true }
+drasi-bootstrap-postgres = { path = "../drasi-core/components/bootstrap/postgres", optional = true }
+drasi-reaction-http = { path = "../drasi-core/components/reactions/http", optional = true }
 
 [dev-dependencies]
 bytes = "1"

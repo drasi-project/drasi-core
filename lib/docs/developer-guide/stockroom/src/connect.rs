@@ -1,0 +1,283 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! Runs Stockroom from a graph definition file, with the plugins it links.
+
+use super::*;
+use drasi_host_sdk::{management::HostManagementResources, plugins::PluginLibrary};
+use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
+
+// ANCHOR: connect-factories
+/// Registers the integrations Stockroom links: the PostgreSQL source and
+/// snapshot provider, and the HTTP reaction.
+fn register_integrations(factories: &mut FactoryRegistry) -> anyhow::Result<()> {
+    for plugin in [
+        drasi_source_postgres::plugin()?,
+        drasi_bootstrap_postgres::plugin()?,
+        drasi_reaction_http::plugin()?,
+    ] {
+        PluginLibrary::from_definition(plugin)?.register_factories(factories)?;
+    }
+    Ok(())
+}
+// ANCHOR_END: connect-factories
+
+// ANCHOR: register-stockroom-plugin
+/// Every factory a Stockroom definition can name.
+fn factories() -> anyhow::Result<FactoryRegistry> {
+    let mut factories = FactoryRegistry::standard();
+    crate::query_plugin()?.register_factories(&mut factories)?;
+    register_integrations(&mut factories)?;
+    PluginLibrary::from_definition(crate::extensions::plugin()?)?
+        .register_factories(&mut factories)?;
+    Ok(factories)
+}
+// ANCHOR_END: register-stockroom-plugin
+
+/// The standard stores a definition can name, such as `memory`.
+fn resources() -> anyhow::Result<Arc<HostManagementResources>> {
+    Ok(Arc::new(HostManagementResources::new(
+        &drasi_host_sdk::PluginRegistry::new(),
+        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+    )?))
+}
+
+// ANCHOR: connect-builder
+async fn build(definition: GraphDefinition) -> anyhow::Result<DrasiLib> {
+    Ok(DrasiLib::builder()
+        .with_id("stockroom")
+        .with_component_logging(crate::component_logging()?)
+        .with_component_factories(factories()?)
+        .with_management_resources(resources()?)
+        // The same name and settings give a component the same ID in
+        // every run, so the source finds its replication slot again.
+        .with_predictable_component_ids(true)
+        .with_definition(definition)
+        .build()
+        .await?)
+}
+// ANCHOR_END: connect-builder
+
+/// Builds the instance from `definition` and starts it once every component
+/// it declares has been constructed.
+async fn open(definition: GraphDefinition) -> anyhow::Result<(DrasiLib, cli::Health)> {
+    let core = build(definition).await?;
+    let setup = async {
+        let health = cli::Health::new(&core)?;
+        let status = core.reconcile_desired_state().await?;
+        ensure!(
+            status.error.is_none() && status.resource_errors.is_empty(),
+            "the definition could not be applied: {status:?}"
+        );
+        core.start().await?;
+        for component in &core.desired_configuration()?.desired.topology.components {
+            let name = component.name.to_string();
+            cli::wait_started(&core, &name, Duration::from_secs(30)).await?;
+        }
+        Ok(health)
+    }
+    .await;
+    match setup {
+        Ok(health) => Ok((core, health)),
+        Err(error) => finish(&core, Err(error)).await,
+    }
+}
+
+pub(super) async fn run(path: &Path, shutdown: &mut cli::Shutdown) -> anyhow::Result<()> {
+    let definition = GraphDefinition::from_path(path)
+        .with_context(|| format!("read the definition {}", path.display()))?;
+    let (core, mut health) = open(definition).await?;
+    let work = async {
+        println!("Ready: running {}. Ctrl-C stops.", path.display());
+        tokio::select! {
+            biased;
+            result = health.failed() => result?,
+            result = shutdown.requested() => result?,
+        }
+        health.check()
+    }
+    .await;
+    finish(&core, work).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use drasi_lib::application::ApplicationSource;
+    use std::num::NonZeroUsize;
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+
+    /// Every definition the book runs compiles against the factories
+    /// Stockroom registers, without connecting to anything.
+    #[tokio::test(flavor = "current_thread")]
+    async fn lesson_definitions_compile() -> anyhow::Result<()> {
+        for file in ["connect.yaml", "feed.yaml", "notify.yaml", "priority.yaml"] {
+            let definition = GraphDefinition::from_path(file)?;
+            let core = build(definition)
+                .await
+                .with_context(|| format!("compile {file}"))?;
+            core.shutdown().await?;
+        }
+        Ok(())
+    }
+
+    /// Points the component `name` of `section` at `path` in a test directory.
+    fn set_path(
+        section: &mut BTreeMap<String, drasi_lib::definition::ComponentEntry>,
+        name: &str,
+        path: &Path,
+    ) -> anyhow::Result<()> {
+        section
+            .get_mut(name)
+            .and_then(|component| component.config.as_mut())
+            .with_context(|| format!("{name} has a configuration"))?
+            .insert("path".into(), serde_json::json!(path));
+        Ok(())
+    }
+
+    /// Waits until `path` holds at least `count` lines and returns its text.
+    async fn lines(path: &Path, count: usize) -> String {
+        loop {
+            let text = tokio::fs::read_to_string(path).await.unwrap_or_default();
+            if text.lines().count() >= count {
+                return text;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// Stockroom's own plugins end to end: the feed publishes the stock file,
+    /// the reorder-priority model ranks each low product, and the notifier
+    /// appends one line per change to the supplier's file.
+    #[tokio::test(flavor = "current_thread")]
+    async fn stockroom_plugins_prioritize_and_notify() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let inventory = directory.path().join("inventory.json");
+        let reorders = directory.path().join("reorders.txt");
+        let stock = |quantity: i64| -> anyhow::Result<()> {
+            let products = serde_json::json!([
+                {"sku": "bolts", "quantity": quantity, "minimum": 10, "warehouse": "west"}
+            ]);
+            Ok(std::fs::write(&inventory, serde_json::to_vec(&products)?)?)
+        };
+        stock(8)?;
+        let mut definition = GraphDefinition::from_path("priority.yaml")?;
+        set_path(&mut definition.sources, "inventory", &inventory)?;
+        set_path(&mut definition.reactions, "supplier", &reorders)?;
+        let (core, _health) = open(definition).await?;
+        let work = async {
+            let wait = Duration::from_secs(10);
+            tokio::time::timeout(wait, lines(&reorders, 1)).await?;
+            stock(3)?;
+            tokio::time::timeout(wait, lines(&reorders, 2)).await?;
+            stock(12)?;
+            let text = tokio::time::timeout(wait, lines(&reorders, 3)).await?;
+            ensure!(
+                text == "reorder bolts: 8 on hand (normal)\n\
+                         reorder bolts: 3 on hand (urgent)\n\
+                         cancel reorder bolts\n",
+                "{text}"
+            );
+            Ok(())
+        }
+        .await;
+        finish(&core, work).await
+    }
+
+    /// Reads one HTTP request and answers 200; returns its body.
+    async fn receive(listener: &tokio::net::TcpListener) -> anyhow::Result<serde_json::Value> {
+        let (stream, _) = listener.accept().await?;
+        let mut reader = BufReader::new(stream);
+        let mut length = 0;
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).await?;
+            if line == "\r\n" {
+                break;
+            }
+            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = value.trim().parse()?;
+            }
+        }
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body).await?;
+        reader
+            .get_mut()
+            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+            .await?;
+        Ok(serde_json::from_slice(&body)?)
+    }
+
+    /// The Chapter 9 definition with the PostgreSQL source replaced by an
+    /// application source: the HTTP reaction posts a low-stock product to a
+    /// local receiver.
+    #[tokio::test(flavor = "current_thread")]
+    async fn http_reaction_delivers_to_a_local_receiver() -> anyhow::Result<()> {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let mut definition = GraphDefinition::from_path("connect.yaml")?;
+        definition.bootstrap_providers.clear();
+        let inventory = definition
+            .sources
+            .get_mut("inventory")
+            .context("connect.yaml has an inventory source")?;
+        *inventory = drasi_lib::definition::ComponentEntry {
+            kind: "application".into(),
+            ..Default::default()
+        };
+        definition
+            .reactions
+            .get_mut("webhook")
+            .and_then(|webhook| webhook.config.as_mut())
+            .context("connect.yaml has a webhook")?
+            .insert(
+                "url".into(),
+                serde_json::json!(format!("http://{}/reorders", listener.local_addr()?)),
+            );
+        let (handles, mut handle) = tokio::sync::mpsc::unbounded_channel();
+        let core = DrasiLib::builder()
+            .with_id("stockroom")
+            .with_component_factories(factories()?)
+            .with_management_resources(resources()?)
+            .with_application_component(
+                "inventory",
+                move |context: drasi_lib::application::ApplicationContext| {
+                    let (source, handle) = ApplicationSource::channel_for(
+                        &context,
+                        NonZeroUsize::new(8).context("capacity")?,
+                    )?;
+                    let _ = handles.send(handle);
+                    Ok(ConstructedComponent::source(Box::new(source)))
+                },
+            )
+            .with_definition(definition)
+            .build()
+            .await?;
+        let work = async {
+            ensure!(core.reconcile_desired_state().await?.error.is_none());
+            core.start().await?;
+            cli::wait_started(&core, "webhook", Duration::from_secs(10)).await?;
+            let mut properties = ElementPropertyMap::new();
+            properties.insert(
+                "sku",
+                drasi_core::models::ElementValue::String("bolts".into()),
+            );
+            properties.insert("quantity", drasi_core::models::ElementValue::Integer(3));
+            properties.insert("minimum", drasi_core::models::ElementValue::Integer(5));
+            handle
+                .recv()
+                .await
+                .context("the source was constructed")?
+                .send_node_insert("bolts", vec!["Product"], properties)
+                .await?;
+            let body = tokio::time::timeout(Duration::from_secs(10), receive(&listener)).await??;
+            ensure!(body["operation"] == "ADD", "{body}");
+            ensure!(
+                body["after"] == serde_json::json!({"sku": "bolts", "quantity": 3}),
+                "{body}"
+            );
+            Ok(())
+        }
+        .await;
+        finish(&core, work).await
+    }
+}
