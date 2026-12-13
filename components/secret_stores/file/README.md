@@ -11,8 +11,9 @@ Configuration:
 |---|---|---|---|
 | `path` | string | yes | JSON file whose top-level object maps secret names to string values |
 
-The file is read once, when the store opens, and kept in memory; changes need
-a new provider (recreate the resource or host instance). A missing name fails
+Every store provides `secrets`. The file is read once, when the store opens,
+and kept in memory; changes need a new provider (recreate the resource or host
+instance), and a changed `path` builds the store again (`runtime`). A missing name fails
 `notFound`; an unreadable file fails `unavailable` (retryable) and an invalid
 file fails `invalid`. Errors never contain secret values or file content.
 

@@ -13,6 +13,9 @@ or dynamically (build with `--features dynamic-plugin`). It is not published.
 | `failWith` | string | none | Fail every request with `notFound`, `denied`, `invalid` or `unavailable` |
 | `echoProperties` | boolean | `false` | Return `{"properties": ..., "call": n}` as the password or token |
 
+Every provider provides `identity`; it keeps no data, so a change of any
+setting builds it again (`runtime`).
+
 The exported `drasi_test_identity_get_credentials_calls` and
 `drasi_test_identity_reset` functions count requests across all providers of
 the library.

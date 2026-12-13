@@ -19,9 +19,9 @@ use std::{io::Write, sync::Arc};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
-    Capability, ChangeClass, ChangeEnvelope, Claim, ComponentDescriptor, DeliveryGuarantee,
-    DeliveryHandler, DeliveryItem, GraphChangeCodec, InputEnvelope, InstanceDeclaration,
-    KindCapabilities, PermanentFailurePolicy, ReactionCompletion,
+    Capability, ChangeClass, ChangeEnvelope, Claim, ComponentDescriptor, ConfigurationRefusal,
+    DeliveryGuarantee, DeliveryHandler, DeliveryItem, GraphChangeCodec, InputEnvelope,
+    InstanceDeclaration, KindCapabilities, PermanentFailurePolicy, ReactionCompletion,
 };
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, LifecycleResult, PauseContext, ResumeContext,
@@ -72,13 +72,14 @@ pub struct RecorderConfig {
 impl RecorderConfig {
     fn parse(value: &serde_json::Value) -> Result<Self> {
         let config: Self = serde_json::from_value(value.clone())?;
-        anyhow::ensure!(
+        ConfigurationRefusal::ensure(
             config
                 .journal
                 .as_ref()
                 .is_none_or(|journal| !journal.is_empty()),
-            "journal must not be empty"
-        );
+            "journal",
+            "journal must not be empty",
+        )?;
         Ok(config)
     }
 }

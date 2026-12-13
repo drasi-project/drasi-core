@@ -34,7 +34,7 @@ use drasi_plugin_sdk::contracts::definition::{DerivedSetting, RecordNamespace};
 use drasi_plugin_sdk::contracts::sync::RwLockExt;
 use drasi_plugin_sdk::contracts::{
     ChangeClass, ChangeEnvelope, ComponentId, ComponentUpdateData, ComponentUpdateMode,
-    ComponentUpdatePlan, GraphChangeCodec, InstanceDeclaration, StreamId,
+    ComponentUpdatePlan, ConfigurationRefusal, GraphChangeCodec, InstanceDeclaration, StreamId,
 };
 use drasi_plugin_sdk::lifecycle::Assessment;
 use drasi_plugin_sdk::types::models::{
@@ -108,7 +108,7 @@ impl KeyedTotalConfig {
             fields.remove(field.name());
         }
         let config: Self = serde_json::from_value(serde_json::Value::Object(fields))?;
-        anyhow::ensure!(!config.label.is_empty(), "label must not be empty");
+        ConfigurationRefusal::ensure(!config.label.is_empty(), "label", "label must not be empty")?;
         Ok(config)
     }
 

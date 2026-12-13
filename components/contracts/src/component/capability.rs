@@ -371,6 +371,18 @@ pub fn provided_closure<'a>(claims: impl IntoIterator<Item = &'a Claim>) -> Vec<
     closed.into_iter().collect()
 }
 
+/// What a store provides, at the store itself, from the failures its
+/// committed data survives: `persistence` exactly when surviving a process
+/// restart is guaranteed. A store that declares nothing (`Unknown`) or no
+/// guarantee provides nothing.
+pub fn storage_claims(durability: drasi_core_types::interface::StorageDurability) -> Vec<Claim> {
+    if durability.process_restart == drasi_core_types::interface::FailureSurvival::Guaranteed {
+        vec![Claim::component(Capability::Persistence)]
+    } else {
+        Vec::new()
+    }
+}
+
 /// What a connection between a producer's output and a consumer's input
 /// provides, by the connection law: `persistence` and `replay` when its pipe
 /// accepts durably and replays; `exactlyOnceDelivery` when the producer's

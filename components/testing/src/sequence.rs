@@ -25,8 +25,9 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::definition::{DerivedSetting, RecordNamespace};
 use drasi_plugin_sdk::contracts::{
-    BootstrapSnapshot, ChangeClass, ChangeEnvelope, ComponentDescriptor, ComponentId,
-    ComponentUpdateMode, GraphChangeCodec, InstanceDeclaration, OutputEnvelope, PortId, StreamId,
+    BootstrapSnapshot, Capability, ChangeClass, ChangeEnvelope, Claim, ComponentDescriptor,
+    ComponentId, ComponentUpdateMode, ConfigurationRefusal, GraphChangeCodec, InstanceDeclaration,
+    OutputEnvelope, PortId, StreamId,
 };
 use drasi_plugin_sdk::lifecycle::{
     ActivationScope, ApplyContext, ApplyError, Assessment, CancellationToken, DisposeContext,
@@ -120,19 +121,17 @@ pub struct SequenceSourceConfig {
 impl SequenceSourceConfig {
     fn parse(value: &serde_json::Value) -> Result<Self> {
         let config: Self = serde_json::from_value(value.clone())?;
-        anyhow::ensure!(config.keys > 0, "keys must be positive");
-        anyhow::ensure!(config.groups > 0, "groups must be positive");
-        anyhow::ensure!(!config.label.is_empty(), "label must not be empty");
-        if config.groups > config.keys {
-            return Err(drasi_plugin_sdk::contracts::ConfigurationRefusal::at(
-                "groups",
-                format!(
-                    "groups ({}) cannot exceed keys ({}): a group would hold no row",
-                    config.groups, config.keys
-                ),
-            )
-            .into());
-        }
+        ConfigurationRefusal::ensure(config.keys > 0, "keys", "keys must be positive")?;
+        ConfigurationRefusal::ensure(config.groups > 0, "groups", "groups must be positive")?;
+        ConfigurationRefusal::ensure(!config.label.is_empty(), "label", "label must not be empty")?;
+        ConfigurationRefusal::ensure(
+            config.groups <= config.keys,
+            "groups",
+            format!(
+                "groups ({}) cannot exceed keys ({}): a group would hold no row",
+                config.groups, config.keys
+            ),
+        )?;
         Ok(config)
     }
 
@@ -598,20 +597,20 @@ impl PluginSource for SequenceSource {
 /// Creates [`TEST_SEQUENCE`] sources.
 pub struct SequenceSourceFactory;
 
-impl SequenceSourceFactory {
-    /// The factory's own rules that its schema cannot express.
-    fn check(&self, request: &DeclareRequest) -> anyhow::Result<()> {
-        SequenceSourceConfig::parse(&request.request.configuration).map(drop)
-    }
-}
-
 impl Factory for SequenceSourceFactory {
-    /// Outputs admitted to a journal carry its identity; pulled outputs are
-    /// volatile.
+    /// Outputs admitted to a journal carry its identity (durable, with
+    /// `replay` and `persistence`, on a persistent journal, which also keeps
+    /// the source's state). Pulled outputs are volatile, and a pulled source
+    /// whose state is on a store with `persistence` keeps its position and
+    /// rows across a restart, so it provides `persistence`.
     fn declare(&self, request: &DeclareRequest) -> anyhow::Result<InstanceDeclaration> {
-        self.check(request)?;
         SequenceSourceConfig::parse(&request.request.configuration)?;
-        Ok(request.source_declaration(request.volatile_outputs()))
+        let pulled = request.volatile_outputs();
+        let pulled = match request.bound_persistence("state") {
+            Some(true) => pulled.providing(Claim::component(Capability::Persistence)),
+            _ => pulled,
+        };
+        Ok(request.source_declaration(pulled))
     }
 
     fn configuration(&self) -> Schema {

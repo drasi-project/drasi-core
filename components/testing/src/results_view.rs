@@ -29,9 +29,9 @@ use std::io::Write;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
-    ChangeClass, ChangeEnvelope, ComponentDescriptor, GraphChangeCodec, InputBinding,
-    InputEnvelope, InstanceDeclaration, PermanentFailurePolicy, PortId, ReactionCompletion,
-    SnapshotConsumer,
+    ChangeClass, ChangeEnvelope, ComponentDescriptor, ConfigurationRefusal, GraphChangeCodec,
+    InputBinding, InputEnvelope, InstanceDeclaration, PermanentFailurePolicy, PortId,
+    ReactionCompletion, SnapshotConsumer,
 };
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, LifecycleResult, PauseContext, ResumeContext,
@@ -93,13 +93,14 @@ pub struct ResultsViewConfig {
 impl ResultsViewConfig {
     fn parse(value: &serde_json::Value) -> Result<Self> {
         let config: Self = serde_json::from_value(value.clone())?;
-        anyhow::ensure!(
+        ConfigurationRefusal::ensure(
             config
                 .journal
                 .as_ref()
                 .is_none_or(|journal| !journal.is_empty()),
-            "journal must not be empty"
-        );
+            "journal",
+            "journal must not be empty",
+        )?;
         Ok(config)
     }
 }

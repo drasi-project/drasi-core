@@ -20,7 +20,9 @@ use std::{
 };
 
 use async_trait::async_trait;
-use drasi_contracts::ImplementationIdentity;
+use drasi_contracts::{
+    Capability, ChangeClass, Claim, ConfigurationRefusal, ImplementationIdentity, KindCapabilities,
+};
 use drasi_core::graph::IndexProvider;
 use drasi_plugin_sdk::{
     config::Field, config::Schema, config::ValueType, IndexProviderFactory, IndexProviderRequest,
@@ -81,7 +83,8 @@ fn configuration() -> Schema {
             false,
             "Use direct I/O for reads and flushes (recommended for SSDs).",
         )
-        .default(Value::from(false)),
+        .default(Value::from(false))
+        .change(ChangeClass::Runtime),
         Field::new(
             "memoryBudgetBytes",
             ValueType::Integer,
@@ -90,7 +93,8 @@ fn configuration() -> Schema {
              bytes; half becomes the memtable budget.",
         )
         .default_description("the host's shared RocksDB memory budget")
-        .minimum(1024 * 1024),
+        .minimum(1024 * 1024)
+        .change(ChangeClass::Runtime),
         Field::new(
             "syncWrites",
             ValueType::Boolean,
@@ -99,8 +103,18 @@ fn configuration() -> Schema {
              an operating-system crash or power loss. The provider then declares power-loss \
              durability; without it, only process restarts.",
         )
-        .default(Value::from(false)),
+        .default(Value::from(false))
+        .change(ChangeClass::Runtime),
     ])
+}
+
+/// A store keeps its data across a process restart, so it provides
+/// `persistence`; a `temporary` one is removed at shutdown, so it provides
+/// none and requires the instance's temporary directory.
+fn kind_capabilities() -> KindCapabilities {
+    KindCapabilities::new()
+        .with_may_provide(Claim::component(Capability::Persistence))
+        .with_may_require(Claim::component(Capability::TemporaryStorage))
 }
 
 /// Creates [`RocksDbGraphIndexProvider`]s. Providers without their own
@@ -133,16 +147,18 @@ fn settings(configuration: &Value) -> anyhow::Result<Settings> {
         .get("path")
         .and_then(Value::as_str)
         .unwrap_or(".");
-    anyhow::ensure!(
+    ConfigurationRefusal::ensure(
         !path.trim().is_empty(),
-        "RocksDB index 'path' must not be empty"
-    );
-    anyhow::ensure!(
+        "path",
+        "RocksDB index 'path' must not be empty",
+    )?;
+    ConfigurationRefusal::ensure(
         !Path::new(path)
             .components()
             .any(|component| matches!(component, Component::ParentDir)),
-        "RocksDB index 'path' must not contain parent directory ('..') components"
-    );
+        "path",
+        "RocksDB index 'path' must not contain parent directory ('..') components",
+    )?;
     let flag = |key: &str| {
         configuration
             .get(key)
@@ -175,15 +191,7 @@ impl IndexProviderFactory for RocksDbIndexesFactory {
             CONFIGURATION_VERSION,
             &configuration(),
         )
-        // A store keeps its data across a process restart (a temporary one
-        // does not).
-        .with_kind_capabilities(
-            drasi_plugin_sdk::contracts::KindCapabilities::new().with_may_provide(
-                drasi_plugin_sdk::contracts::Claim::component(
-                    drasi_plugin_sdk::contracts::Capability::Persistence,
-                ),
-            ),
-        )
+        .with_kind_capabilities(kind_capabilities())
     }
 
     fn validate(&self, request: &IndexProviderRequest) -> anyhow::Result<()> {
@@ -203,10 +211,11 @@ impl IndexProviderFactory for RocksDbIndexesFactory {
         } = settings(&request.request.configuration)?;
         let path = match &request.storage_root {
             Some(root) => {
-                anyhow::ensure!(
+                ConfigurationRefusal::ensure(
                     path.is_relative(),
-                    "RocksDB index 'path' must be relative to the host's storage directory"
-                );
+                    "path",
+                    "RocksDB index 'path' must be relative to the host's storage directory",
+                )?;
                 // `root/.` cannot be created while `root` is missing.
                 root.join(
                     path.components()
@@ -233,6 +242,7 @@ impl IndexProviderFactory for RocksDbIndexesFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use drasi_contracts::{FingerprintChange, InstanceClaims};
     use drasi_plugin_sdk::{ProviderCreateRequest, ProviderScope};
     use serde_json::json;
 
@@ -252,57 +262,145 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn factory_validates_paths_and_creates_durable_providers() -> anyhow::Result<()> {
+    fn factory() -> anyhow::Result<(ProviderFactoryMetadata, Arc<dyn IndexProviderFactory>)> {
         let mut definition = plugin()?;
-        let providers = definition.split_index_providers();
+        let mut providers = definition.split_index_providers();
         assert_eq!(providers.len(), 1);
-        let (metadata, factory) = &providers[0];
+        Ok(providers.remove(0))
+    }
+
+    #[test]
+    fn the_kind_may_provide_persistence_and_may_require_a_temporary_directory() -> anyhow::Result<()>
+    {
+        let (metadata, _) = factory()?;
         assert_eq!(metadata.category, ProviderCategory::Index);
-        assert!(metadata.kind_capabilities.may_provide.contains(
-            &drasi_plugin_sdk::contracts::Claim::component(
-                drasi_plugin_sdk::contracts::Capability::Persistence
-            )
-        ));
+        assert_eq!(
+            metadata.kind_capabilities,
+            KindCapabilities::new()
+                .with_may_provide(Claim::component(Capability::Persistence))
+                .with_may_require(Claim::component(Capability::TemporaryStorage))
+        );
+        metadata
+            .kind_capabilities
+            .validate(&metadata.kind_sites())?;
+        Ok(())
+    }
+
+    /// Every provider survives a process restart, with or without synced
+    /// writes, so each provides `persistence` (a `temporary` store's
+    /// provides none: the Host drops its claims).
+    #[tokio::test]
+    async fn every_provider_provides_persistence() -> anyhow::Result<()> {
+        let (metadata, factory) = factory()?;
         let directory = tempfile::tempdir()?;
-        let provider = factory
-            .create(&request(
+        for (configuration, durability) in [
+            (
                 json!({"path": "data", "enableArchive": true}),
-                Some(directory.path().into()),
-            ))
-            .await?;
-        assert!(!provider.is_volatile());
-        assert_eq!(
-            provider.durability(),
-            drasi_core::graph::StorageDurability::LOCAL_PROCESS_RESTART
-        );
-        let synced = factory
-            .create(&request(
+                drasi_core::graph::StorageDurability::LOCAL_PROCESS_RESTART,
+            ),
+            (
                 json!({"path": "synced", "syncWrites": true}),
-                Some(directory.path().into()),
-            ))
-            .await?;
-        assert_eq!(
-            synced.durability(),
-            drasi_core::graph::StorageDurability::LOCAL_POWER_LOSS
-        );
-        for invalid in [json!({"path": "../escape"}), json!({"path": " "})] {
-            assert!(factory.validate(&request(invalid, None)).is_err());
+                drasi_core::graph::StorageDurability::LOCAL_POWER_LOSS,
+            ),
+            (
+                json!({"memoryBudgetBytes": 8 * 1024 * 1024, "directIo": true}),
+                drasi_core::graph::StorageDurability::LOCAL_PROCESS_RESTART,
+            ),
+        ] {
+            let provider = factory
+                .create(&request(
+                    configuration.clone(),
+                    Some(directory.path().into()),
+                ))
+                .await?;
+            assert_eq!(provider.durability(), durability, "{configuration}");
+            let claims = drasi_contracts::storage_claims(provider.durability());
+            assert_eq!(
+                claims,
+                vec![Claim::component(Capability::Persistence)],
+                "{configuration}"
+            );
+            metadata.kind_capabilities.admits(
+                &InstanceClaims {
+                    provides: claims,
+                    requires: Vec::new(),
+                },
+                &metadata.kind_sites(),
+            )?;
         }
-        assert!(factory
+        Ok(())
+    }
+
+    /// The location and the archive decide the data kept (`state`); the
+    /// I/O mode, memory budget and write syncing only how it is kept
+    /// (`runtime`).
+    #[test]
+    fn fingerprints_follow_what_each_setting_changes() -> anyhow::Result<()> {
+        let (metadata, _) = factory()?;
+        let base = json!({
+            "path": "data",
+            "enableArchive": false,
+            "directIo": false,
+            "memoryBudgetBytes": 8 * 1024 * 1024,
+            "syncWrites": false,
+        });
+        let before = metadata.fingerprints(&base, &[]);
+        assert_eq!(metadata.fingerprints(&base, &[]), before);
+        for (field, value, expected) in [
+            ("path", json!("other"), FingerprintChange::State),
+            ("enableArchive", json!(true), FingerprintChange::State),
+            ("directIo", json!(true), FingerprintChange::Runtime),
+            (
+                "memoryBudgetBytes",
+                json!(16 * 1024 * 1024),
+                FingerprintChange::Runtime,
+            ),
+            ("syncWrites", json!(true), FingerprintChange::Runtime),
+        ] {
+            let mut changed = base.clone();
+            changed[field] = value;
+            assert_eq!(
+                metadata.fingerprints(&changed, &[]).change_from(&before),
+                expected,
+                "{field}"
+            );
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn refusals_name_the_path() -> anyhow::Result<()> {
+        let (_, factory) = factory()?;
+        let directory = tempfile::tempdir()?;
+        for invalid in [json!({"path": "../escape"}), json!({"path": " "})] {
+            let error = factory
+                .validate(&request(invalid.clone(), None))
+                .unwrap_err();
+            assert_eq!(
+                ConfigurationRefusal::of(&error).and_then(|refusal| refusal.field.as_deref()),
+                Some("path"),
+                "{invalid}"
+            );
+        }
+        let error = factory
             .create(&request(
                 json!({"path": directory.path()}),
-                Some(directory.path().into())
+                Some(directory.path().into()),
             ))
             .await
-            .is_err());
-        assert!(factory
-            .create(&request(
-                json!({"memoryBudgetBytes": 8 * 1024 * 1024}),
-                None
-            ))
-            .await
-            .is_ok());
+            .err()
+            .unwrap();
+        assert_eq!(
+            ConfigurationRefusal::of(&error).and_then(|refusal| refusal.field.as_deref()),
+            Some("path")
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn the_default_path_is_the_storage_directory_itself() -> anyhow::Result<()> {
+        let (_, factory) = factory()?;
+        let directory = tempfile::tempdir()?;
         // The default path is the host's storage directory itself, which
         // need not exist yet.
         let root = directory.path().join("missing").join("indexes");
@@ -313,6 +411,13 @@ mod tests {
             .create_indexes("graph", &drasi_core::ComponentId::generate())
             .await?;
         assert!(root.is_dir());
+        assert!(factory
+            .create(&request(
+                json!({"memoryBudgetBytes": 8 * 1024 * 1024}),
+                None
+            ))
+            .await
+            .is_ok());
         Ok(())
     }
 }

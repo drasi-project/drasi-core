@@ -17,8 +17,8 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::definition::{DerivedSetting, RecordNamespace};
 use drasi_plugin_sdk::contracts::{
-    ChangeClass, ComponentDescriptor, ComponentUpdateMode, GraphChangeCodec, InputEnvelope,
-    InstanceDeclaration, OutputEnvelope, PortId, StreamId,
+    ChangeClass, ComponentDescriptor, ComponentUpdateMode, ConfigurationRefusal, GraphChangeCodec,
+    InputEnvelope, InstanceDeclaration, OutputEnvelope, PortId, StreamId,
 };
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, LifecycleResult, PauseContext, ResumeContext,
@@ -100,8 +100,8 @@ pub struct MapFilterConfig {
 impl MapFilterConfig {
     fn parse(value: &serde_json::Value) -> Result<Self> {
         let config: Self = serde_json::from_value(value.clone())?;
-        anyhow::ensure!(config.modulus > 0, "modulus must be positive");
-        anyhow::ensure!(!config.label.is_empty(), "label must not be empty");
+        ConfigurationRefusal::ensure(config.modulus > 0, "modulus", "modulus must be positive")?;
+        ConfigurationRefusal::ensure(!config.label.is_empty(), "label", "label must not be empty")?;
         Ok(config)
     }
 

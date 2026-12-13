@@ -18,6 +18,19 @@ in-process control (`control`) and computes what it expects from one script
 | `drasi.test/delivery-recorder` | reaction | The same, with the host's delivery tracking (`delivery`) |
 | `drasi.test/results-view` | reaction | Holds the current results of its inputs, starting from their producers' current contents |
 
+## Claims
+
+What each kind declares (`Factory::declare`, within its kind's lists); the
+plan tables below are the change marks its fingerprints follow.
+
+| Kind | Provides | Requires |
+|---|---|---|
+| `drasi.test/sequence` | `outputIdentity(volatile)` on `out`; with its state on a store with `persistence`, also `persistence`; through a persistent `admission` journal instead `persistence` and `outputIdentity(durable)` and `replay` on `out` | — |
+| `drasi.test/keyed-total` | the SDK stateful transformer's (`transformer::declare`): on persistent processing `persistence`, `outputIdentity(durable)`, `replay`; on volatile processing `outputIdentity(volatile)` | — |
+| `drasi.test/map-filter` | `outputIdentity(volatile)` on `out` | — |
+| `drasi.test/recorder`, `drasi.test/results-view` | — | — (a results view takes its producers' contents when they have them) |
+| `drasi.test/delivery-recorder` | `persistence` | `exactlyOnceDelivery` on `in` |
+
 ## The script
 
 Step `n` of a sequence source is a pure function of its `seed`, `keys`,

@@ -82,13 +82,11 @@ pub(crate) fn progress_identity(
 pub struct QueryIndexProviderResource(pub Arc<dyn IndexProvider>);
 
 /// What an index provider provides, for the resource handle that binds it:
-/// `persistence` exactly when the provider is persistent.
+/// `persistence` exactly when it guarantees that committed data survives a
+/// process restart ([`drasi_contracts::storage_claims`]); a provider that
+/// declares no durability provides nothing.
 pub fn index_provider_claims(provider: &dyn IndexProvider) -> Vec<drasi_contracts::Claim> {
-    if provider.is_volatile() {
-        Vec::new()
-    } else {
-        vec![drasi_contracts::Claim::component(drasi_contracts::Capability::Persistence)]
-    }
+    drasi_contracts::storage_claims(provider.durability())
 }
 
 impl QueryIndexProviderResource {

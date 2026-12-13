@@ -27,8 +27,8 @@ pub use drasi_contracts::resources::{
     QosRecovery as QosRecoveryConfig, SharedQos as SharedQosConfig,
     SourceTimeMergeStorage as SourceTimeMergeStorageConfig,
 };
+use providers::ProviderInstance;
 pub use providers::{ApplicationProvider, ENVIRONMENT_RESOLVER};
-use providers::{InstanceResource, ProviderInstance};
 pub use references::ConfigurationReferences;
 pub use time_merge::{source_time_merge_storage, HOST_SOURCE_TIME_MERGE_STORAGE};
 
@@ -418,16 +418,8 @@ impl HostManagementResources {
     ) -> Result<Self> {
         self.check_instance_name(&name)
             .context("duplicate managed index provider")?;
-        self.instances.insert(
-            name,
-            ProviderInstance {
-                identity,
-                resource: InstanceResource::Indexes {
-                    claims: drasi_lib::graph::index_provider_claims(provider.as_ref()),
-                    provider,
-                },
-            },
-        );
+        self.instances
+            .insert(name, ProviderInstance::of_indexes(identity, provider));
         Ok(self)
     }
 
@@ -758,7 +750,7 @@ impl HostManagementResources {
             } => self
                 .instances
                 .get(provider)
-                .is_none_or(ProviderInstance::persistent),
+                .is_none_or(ProviderInstance::may_retain_data),
             ResourceEntry::Indexes {
                 provider: ProviderReference::Factory(selector),
                 ..

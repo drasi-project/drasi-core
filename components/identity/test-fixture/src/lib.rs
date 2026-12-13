@@ -20,6 +20,7 @@
     )
 )]
 use async_trait::async_trait;
+use drasi_plugin_sdk::contracts::{Capability, ChangeClass, Claim, KindCapabilities};
 use drasi_plugin_sdk::{
     config::Field, config::Schema, config::ValueType, CredentialRequest, Credentials,
     IdentityProvider, IdentityProviderFactory, PluginDefinition, ProviderCategory,
@@ -86,6 +87,8 @@ drasi_plugin_sdk::export_plugin!(plugin());
 const KINDS: [&str; 3] = ["usernamePassword", "token", "certificate"];
 const REASONS: [&str; 4] = ["notFound", "denied", "invalid", "unavailable"];
 
+/// The provider keeps no data, so a change of any setting builds it again
+/// (`runtime`).
 fn configuration() -> Schema {
     Schema::new([
         Field::new(
@@ -96,21 +99,24 @@ fn configuration() -> Schema {
              (token test-token) or certificate (a fixed test certificate and key).",
         )
         .default(Value::from("usernamePassword"))
-        .allowed(KINDS.map(Value::from)),
+        .allowed(KINDS.map(Value::from))
+        .change(ChangeClass::Runtime),
         Field::new(
             "username",
             ValueType::String,
             false,
             "The username of the returned credentials.",
         )
-        .default(Value::from(TEST_USERNAME)),
+        .default(Value::from(TEST_USERNAME))
+        .change(ChangeClass::Runtime),
         Field::new(
             "failWith",
             ValueType::String,
             false,
             "Fail every request with this provider failure reason instead.",
         )
-        .allowed(REASONS.map(Value::from)),
+        .allowed(REASONS.map(Value::from))
+        .change(ChangeClass::Runtime),
         Field::new(
             "echoProperties",
             ValueType::Boolean,
@@ -118,7 +124,8 @@ fn configuration() -> Schema {
             "Return the request properties and the provider's call number as JSON in the \
              password or token, so tests can observe the context and refreshes.",
         )
-        .default(Value::from(false)),
+        .default(Value::from(false))
+        .change(ChangeClass::Runtime),
     ])
 }
 
@@ -132,6 +139,9 @@ impl IdentityProviderFactory for TestIdentityFactory {
             ProviderCategory::Identity,
             CONFIGURATION_VERSION,
             &configuration(),
+        )
+        .with_kind_capabilities(
+            KindCapabilities::new().with_provides(Claim::component(Capability::Identity)),
         )
     }
 
@@ -233,6 +243,55 @@ mod tests {
         .await?;
         assert!(matches!(certificate, Credentials::Certificate { .. }));
         Ok(())
+    }
+
+    /// Every provider obtains credentials, whatever it returns.
+    #[test]
+    fn every_provider_provides_identity() -> anyhow::Result<()> {
+        let definition = plugin()?;
+        let metadata = definition
+            .provider_metadata()
+            .iter()
+            .find(|metadata| metadata.implementation.name.as_ref() == TEST_IDENTITY)
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("the plugin publishes the test identity provider"))?;
+        assert_eq!(metadata.category, ProviderCategory::Identity);
+        assert_eq!(
+            metadata.kind_capabilities,
+            KindCapabilities::new().with_provides(Claim::component(Capability::Identity))
+        );
+        metadata
+            .kind_capabilities
+            .validate(&metadata.kind_sites())?;
+        Ok(())
+    }
+
+    #[test]
+    fn every_setting_rebuilds_the_provider() {
+        use drasi_plugin_sdk::contracts::FingerprintChange;
+        let metadata = TestIdentityFactory.metadata();
+        let base = json!({
+            "credentials": "token",
+            "username": "a",
+            "failWith": "denied",
+            "echoProperties": false,
+        });
+        let before = metadata.fingerprints(&base, &[]);
+        assert_eq!(metadata.fingerprints(&base, &[]), before);
+        for (field, value) in [
+            ("credentials", json!("certificate")),
+            ("username", json!("b")),
+            ("failWith", json!("invalid")),
+            ("echoProperties", json!(true)),
+        ] {
+            let mut changed = base.clone();
+            changed[field] = value;
+            assert_eq!(
+                metadata.fingerprints(&changed, &[]).change_from(&before),
+                FingerprintChange::Runtime,
+                "{field}"
+            );
+        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -334,6 +334,28 @@ fn a_connection_provides_by_the_connection_law() {
 }
 
 #[test]
+fn a_store_provides_persistence_only_when_it_guarantees_a_restart() {
+    use drasi_core_types::interface::{FailureSurvival, StorageDurability};
+    let persistence = vec![Claim::component(Capability::Persistence)];
+    let unknown_restart = StorageDurability {
+        process_restart: FailureSurvival::Unknown,
+        ..StorageDurability::LOCAL_POWER_LOSS
+    };
+    for (durability, expected) in [
+        (
+            StorageDurability::LOCAL_PROCESS_RESTART,
+            persistence.clone(),
+        ),
+        (StorageDurability::LOCAL_POWER_LOSS, persistence),
+        (StorageDurability::VOLATILE, Vec::new()),
+        (StorageDurability::UNKNOWN, Vec::new()),
+        (unknown_restart, Vec::new()),
+    ] {
+        assert_eq!(storage_claims(durability), expected, "{durability:?}");
+    }
+}
+
+#[test]
 fn kind_lists_are_checked_for_sites_placement_and_disjointness() {
     let valid = KindCapabilities::new()
         .with_provides(Claim::any_output(VOLATILE))

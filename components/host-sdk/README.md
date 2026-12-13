@@ -129,11 +129,17 @@ the graph constructs:
   (recreate) or a provider that re-reads its source.
 - `indexes` resources take a factory form or a host instance; only the instance
   form accepts the `implementation`/`configurationVersion` pins. Factory-form
-  indexes are protected recovery domains unless the factory declares
-  `volatile`. `with_storage_root(root)` gives file-backed providers
+  indexes are protected recovery domains unless the kind's lists never
+  provide `persistence`. `with_storage_root(root)` gives file-backed providers
   `root/<instance name>` for host instances and
   `root/<instance>/<graph>/<resource>` for graph-owned ones. A `temporary`
-  store is refused: this resolver does not provide private locations yet.
+  store is built in the location DrasiLib fills from its temporary directory.
+- Every binding of a provider carries what the provider provides (its
+  claims): a secret store `secrets`, an identity provider `identity` (its
+  kind's `provides`, or the category's for an application object), and a
+  store `persistence` exactly when its declared durability guarantees that
+  committed data survives a process restart; a `temporary` store provides
+  none.
 - Changing a `secretStore` or `identity` entry recreates the resource and
   keeps its users' state (`plan_update`).
 

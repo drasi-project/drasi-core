@@ -1988,10 +1988,15 @@ component and bootstrap factories:
 configuration_version, &config::Schema)`): its kind and implementation
 version, category, category protocol version, configuration version, schema
 and details (every field described, lowerCamelCase keys), `max_concurrency`
-(1..=64, default 16) and the kind's capability lists
-(`with_kind_capabilities`; an index provider whose instances can persist lists
-`persistence` of the component as may-provide, and the Host derives each
-instance's claim from the instance). Kinds follow
+(1..=64, default 16), the kind's capability lists
+(`with_kind_capabilities`; a secret store provides `secrets`, an identity
+provider `identity`, and an index provider whose instances can persist lists
+`persistence` of the component as may-provide; the Host gives each instance
+its kind's `provides` and derives `persistence` from the instance's declared
+durability: guaranteed survival of a process restart) and its fingerprint
+version (`with_fingerprint_version`). `ProviderFactoryMetadata::fingerprints`
+computes a provider configuration's state and runtime fingerprints from the
+schema's change marks, as for components. Kinds follow
 `drasi.<family>/<name>`. `validate` is pure and `create` is
 configuration-only; readiness I/O belongs in the provider's `open`, cleanup in
 `close`. The SDK exports them through `drasi_plugin_providers`

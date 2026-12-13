@@ -87,10 +87,4 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 drasi_plugin_sdk::export_plugin!(plugin());
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn the_plugin_definition_is_accepted() -> anyhow::Result<()> {
-        super::plugin()?;
-        Ok(())
-    }
-}
+mod tests;

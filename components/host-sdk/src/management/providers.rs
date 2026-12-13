@@ -124,10 +124,10 @@ pub(super) async fn construct(
         entry.metadata().implementation.clone(),
         entry.metadata().configuration_version,
     );
-    let resource = match entry {
+    let (resource, provided) = match entry {
         ProviderEntry::Plugin(factory) => {
             let provider = factory.create(request).await?;
-            match category {
+            let resource = match category {
                 ProviderCategory::SecretStore => {
                     let resource = provider.scope().resource.clone();
                     InstanceResource::SecretStore(Arc::new(SecretStoreResolver::new(
@@ -138,7 +138,8 @@ pub(super) async fn construct(
                 ProviderCategory::Index => {
                     anyhow::bail!("index providers are in-process only")
                 }
-            }
+            };
+            (resource, Vec::new())
         }
         ProviderEntry::Indexes(factory) => {
             let provider = factory
@@ -147,30 +148,47 @@ pub(super) async fn construct(
                     storage_root,
                 })
                 .await?;
-            let metadata = factory.metadata();
-            let claims = drasi_lib::graph::index_provider_claims(provider.as_ref());
-            metadata
-                .kind_capabilities
-                .admits(
-                    &drasi_lib::graph::InstanceClaims {
-                        provides: claims.clone(),
-                        requires: Vec::new(),
-                    },
-                    &metadata.kind_sites(),
-                )
-                .with_context(|| {
-                    format!(
-                        "provider kind {} claims a capability outside its lists",
-                        metadata.implementation.name
-                    )
-                })?;
-            InstanceResource::Indexes { provider, claims }
+            let provided = drasi_lib::graph::index_provider_claims(provider.as_ref());
+            (InstanceResource::Indexes(provider), provided)
         }
     };
     Ok(ProviderInstance {
         identity: Some(identity),
         resource,
+        claims: provider_claims(entry.metadata(), provided)?,
     })
+}
+
+/// What a provider built by a factory provides, at itself: everything its
+/// kind always provides, and what it `provided` for its configuration (a
+/// store's `persistence`), within its kind's lists.
+fn provider_claims(
+    metadata: &drasi_plugin_sdk::ProviderFactoryMetadata,
+    provided: Vec<drasi_lib::graph::Claim>,
+) -> Result<Vec<drasi_lib::graph::Claim>> {
+    let mut provides: Vec<_> = metadata
+        .kind_capabilities
+        .provides
+        .iter()
+        .cloned()
+        .chain(provided)
+        .collect();
+    provides.sort();
+    provides.dedup();
+    let claims = drasi_lib::graph::InstanceClaims {
+        provides,
+        requires: Vec::new(),
+    };
+    metadata
+        .kind_capabilities
+        .admits(&claims, &metadata.kind_sites())
+        .with_context(|| {
+            format!(
+                "provider kind {} claims a capability outside its lists",
+                metadata.implementation.name
+            )
+        })?;
+    Ok(claims.provides)
 }
 
 pub(super) fn provider_scope(instance: &str, graph: Option<&str>, resource: &str) -> ProviderScope {
@@ -222,6 +240,10 @@ pub enum ApplicationProvider {
 pub(super) struct ProviderInstance {
     pub(super) identity: Option<(ImplementationIdentity, u32)>,
     pub(super) resource: InstanceResource,
+    /// What the provider provides, at itself: a secret store `secrets`, an
+    /// identity provider `identity`, a store `persistence` when its data
+    /// survives a process restart. Every binding of it carries them.
+    pub(super) claims: Vec<drasi_lib::graph::Claim>,
 }
 
 pub(super) enum InstanceResource {
@@ -229,35 +251,49 @@ pub(super) enum InstanceResource {
     /// A secret store the program built; the host keeps owning it.
     ApplicationSecretStore(Arc<dyn ConfigurationResolver>),
     Identity(Arc<ProviderProxy>),
-    /// An index provider and what it provides, at the provider itself.
-    Indexes {
-        provider: Arc<dyn drasi_core::graph::IndexProvider>,
-        claims: Vec<drasi_lib::graph::Claim>,
-    },
+    Indexes(Arc<dyn drasi_core::graph::IndexProvider>),
 }
 
 impl ProviderInstance {
-    /// The host instance of an application-built provider.
+    /// The host instance of an index provider the host built itself, which
+    /// provides what its declared durability supports.
+    pub(super) fn of_indexes(
+        identity: Option<(ImplementationIdentity, u32)>,
+        provider: Arc<dyn drasi_core::graph::IndexProvider>,
+    ) -> Self {
+        Self {
+            identity,
+            claims: drasi_lib::graph::index_provider_claims(provider.as_ref()),
+            resource: InstanceResource::Indexes(provider),
+        }
+    }
+
+    /// The host instance of an application-built provider, which provides
+    /// what its category provides (a store: what its declared durability
+    /// supports).
     pub(super) fn application(provider: ApplicationProvider) -> Result<Self> {
-        let resource = match provider {
-            ApplicationProvider::Indexes(provider) => InstanceResource::Indexes {
-                claims: drasi_lib::graph::index_provider_claims(provider.as_ref()),
-                provider,
-            },
-            ApplicationProvider::SecretStore(resolver) => {
-                InstanceResource::ApplicationSecretStore(resolver)
-            }
+        use drasi_lib::graph::{Capability, Claim};
+        let (resource, claims) = match provider {
+            ApplicationProvider::Indexes(provider) => return Ok(Self::of_indexes(None, provider)),
+            ApplicationProvider::SecretStore(resolver) => (
+                InstanceResource::ApplicationSecretStore(resolver),
+                vec![Claim::component(Capability::Secrets)],
+            ),
             ApplicationProvider::Identity(provider) => {
                 anyhow::ensure!(
                     provider.category() == ProviderCategory::Identity,
                     "an application identity provider must be an identity provider"
                 );
-                InstanceResource::Identity(provider)
+                (
+                    InstanceResource::Identity(provider),
+                    vec![Claim::component(Capability::Identity)],
+                )
             }
         };
         Ok(Self {
             identity: None,
             resource,
+            claims,
         })
     }
 
@@ -267,23 +303,24 @@ impl ProviderInstance {
                 ProviderCategory::SecretStore
             }
             InstanceResource::Identity(_) => ProviderCategory::Identity,
-            InstanceResource::Indexes { .. } => ProviderCategory::Index,
+            InstanceResource::Indexes(_) => ProviderCategory::Index,
         }
     }
 
     pub(super) fn indexes(&self) -> Option<&Arc<dyn drasi_core::graph::IndexProvider>> {
         match &self.resource {
-            InstanceResource::Indexes { provider, .. } => Some(provider),
+            InstanceResource::Indexes(provider) => Some(provider),
             _ => None,
         }
     }
 
-    /// Whether the provider provides `persistence`.
-    pub(super) fn persistent(&self) -> bool {
+    /// Whether data kept in the provider may outlive the process: any index
+    /// provider that is not volatile, whether or not it guarantees it (it
+    /// provides `persistence` only when it does), so a recovery domain on it
+    /// stays protected until it is retired.
+    pub(super) fn may_retain_data(&self) -> bool {
         match &self.resource {
-            InstanceResource::Indexes { claims, .. } => claims
-                .iter()
-                .any(|claim| claim.capability == drasi_lib::graph::Capability::Persistence),
+            InstanceResource::Indexes(provider) => !provider.is_volatile(),
             _ => false,
         }
     }
@@ -304,7 +341,7 @@ impl ProviderInstance {
                 handle
             }
         };
-        Ok(match &self.resource {
+        let handle = match &self.resource {
             InstanceResource::SecretStore(resolver) => {
                 anyhow::ensure!(context.is_empty(), "a secret store has no identity context");
                 cleanup(
@@ -327,16 +364,16 @@ impl ProviderInstance {
                 Arc::new(IdentityResource::new(provider.clone(), context.clone())?).resource(),
                 provider,
             ),
-            InstanceResource::Indexes { provider, claims } => {
+            InstanceResource::Indexes(provider) => {
                 anyhow::ensure!(
                     context.is_empty(),
                     "an index provider has no identity context"
                 );
                 QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider.clone())
-                    .with_claims(claims.iter().cloned())
                     .with_shared_identity(provider.clone())
             }
-        })
+        };
+        Ok(handle.with_claims(self.claims.iter().cloned()))
     }
 }
 

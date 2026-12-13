@@ -17,7 +17,9 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use drasi_contracts::ImplementationIdentity;
+use drasi_contracts::{
+    Capability, ChangeClass, Claim, ConfigurationRefusal, ImplementationIdentity, KindCapabilities,
+};
 use drasi_core::{graph::IndexProvider, interface::StorageDurability};
 use drasi_plugin_sdk::{
     config::Field, config::Schema, config::ValueType, IndexProviderFactory, IndexProviderRequest,
@@ -61,13 +63,13 @@ fn configuration() -> Schema {
             "durability",
             ValueType::String,
             false,
-            "The failures committed data survives, as the server's persistence and eviction \
-             configuration guarantees: processRestart (a Drasi restart; the server keeps the \
-             data without evicting it) or powerLoss (the server also syncs each write, such as \
-             appendfsync always). Without it the provider declares no durability and persistent \
-             queries refuse it.",
+            "processRestart when the server's persistence and eviction configuration \
+             guarantees that committed data survives a Drasi restart (the server keeps the data \
+             without evicting it): the store then provides persistence. Without it the store \
+             provides no persistence, and components that require it refuse it.",
         )
-        .allowed([Value::from("processRestart"), Value::from("powerLoss")]),
+        .allowed([Value::from("processRestart")])
+        .change(ChangeClass::Runtime),
     ])
 }
 
@@ -79,11 +81,17 @@ fn settings(configuration: &Value) -> anyhow::Result<(String, bool, StorageDurab
         .get("connectionString")
         .and_then(Value::as_str)
         .filter(|value| !value.trim().is_empty())
-        .ok_or_else(|| anyhow::anyhow!("Garnet indexes require a nonempty connectionString"))?;
-    anyhow::ensure!(
+        .ok_or_else(|| {
+            ConfigurationRefusal::at(
+                "connectionString",
+                "Garnet indexes require a nonempty connectionString",
+            )
+        })?;
+    ConfigurationRefusal::ensure(
         connection.starts_with("redis://") || connection.starts_with("rediss://"),
-        "Garnet connectionString must be a redis:// or rediss:// URL"
-    );
+        "connectionString",
+        "Garnet connectionString must be a redis:// or rediss:// URL",
+    )?;
     let archive = configuration
         .get("enableArchive")
         .and_then(Value::as_bool)
@@ -91,8 +99,13 @@ fn settings(configuration: &Value) -> anyhow::Result<(String, bool, StorageDurab
     let durability = match configuration.get("durability").and_then(Value::as_str) {
         None => StorageDurability::UNKNOWN,
         Some("processRestart") => StorageDurability::LOCAL_PROCESS_RESTART,
-        Some("powerLoss") => StorageDurability::LOCAL_POWER_LOSS,
-        Some(other) => anyhow::bail!("unknown Garnet durability '{other}'"),
+        Some(other) => {
+            return Err(ConfigurationRefusal::at(
+                "durability",
+                format!("unknown Garnet durability '{other}'"),
+            )
+            .into())
+        }
     };
     Ok((connection.to_owned(), archive, durability))
 }
@@ -109,14 +122,10 @@ impl IndexProviderFactory for GarnetIndexesFactory {
             CONFIGURATION_VERSION,
             &configuration(),
         )
-        // A store keeps its data across a process restart (a temporary one
-        // does not).
+        // A store provides `persistence` only when its configuration
+        // declares that the server keeps the data across a restart.
         .with_kind_capabilities(
-            drasi_plugin_sdk::contracts::KindCapabilities::new().with_may_provide(
-                drasi_plugin_sdk::contracts::Claim::component(
-                    drasi_plugin_sdk::contracts::Capability::Persistence,
-                ),
-            ),
+            KindCapabilities::new().with_may_provide(Claim::component(Capability::Persistence)),
         )
     }
 
@@ -138,6 +147,7 @@ impl IndexProviderFactory for GarnetIndexesFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use drasi_contracts::{FingerprintChange, InstanceClaims};
     use drasi_plugin_sdk::{ProviderCreateRequest, ProviderScope};
     use serde_json::json;
 
@@ -157,16 +167,23 @@ mod tests {
         }
     }
 
+    /// The server's persistence is not visible to the provider, so a store
+    /// provides `persistence` exactly when its configuration declares
+    /// `durability: processRestart`.
     #[tokio::test]
-    async fn durability_is_declared_only_by_configuration() -> anyhow::Result<()> {
+    async fn persistence_is_provided_only_by_configuration() -> anyhow::Result<()> {
         let factory = GarnetIndexesFactory;
-        for (durability, expected) in [
-            (None, StorageDurability::UNKNOWN),
+        let metadata = factory.metadata();
+        metadata
+            .kind_capabilities
+            .validate(&metadata.kind_sites())?;
+        for (durability, expected, claims) in [
+            (None, StorageDurability::UNKNOWN, Vec::new()),
             (
                 Some("processRestart"),
                 StorageDurability::LOCAL_PROCESS_RESTART,
+                vec![Claim::component(Capability::Persistence)],
             ),
-            (Some("powerLoss"), StorageDurability::LOCAL_POWER_LOSS),
         ] {
             let mut configuration = json!({"connectionString": "redis://localhost:6379"});
             if let Some(durability) = durability {
@@ -174,13 +191,87 @@ mod tests {
             }
             let provider = factory.create(&request(configuration)).await?;
             assert_eq!(provider.durability(), expected);
+            let provided = drasi_contracts::storage_claims(provider.durability());
+            assert_eq!(provided, claims, "{durability:?}");
+            metadata.kind_capabilities.admits(
+                &InstanceClaims {
+                    provides: provided,
+                    requires: Vec::new(),
+                },
+                &metadata.kind_sites(),
+            )?;
         }
-        assert!(factory
-            .validate(&request(json!({
-                "connectionString": "redis://localhost:6379",
-                "durability": "storageLoss",
-            })))
-            .is_err());
         Ok(())
+    }
+
+    #[test]
+    fn refusals_name_their_setting() {
+        let factory = GarnetIndexesFactory;
+        for (configuration, field) in [
+            (json!({}), "connectionString"),
+            (json!({"connectionString": " "}), "connectionString"),
+            (json!({"connectionString": "http://x"}), "connectionString"),
+            (
+                json!({"connectionString": "redis://localhost:6379", "durability": "powerLoss"}),
+                "durability",
+            ),
+            (
+                json!({"connectionString": "redis://localhost:6379", "durability": "storageLoss"}),
+                "durability",
+            ),
+        ] {
+            let error = factory
+                .validate(&request(configuration.clone()))
+                .unwrap_err();
+            assert_eq!(
+                ConfigurationRefusal::of(&error).and_then(|refusal| refusal.field.as_deref()),
+                Some(field),
+                "{configuration}"
+            );
+        }
+    }
+
+    /// The server and the archive decide the data kept (`state`); the
+    /// declared durability only what the store provides (`runtime`). A
+    /// connection string given through a secret never moves either.
+    #[test]
+    fn fingerprints_follow_what_each_setting_changes() {
+        let metadata = GarnetIndexesFactory.metadata();
+        let base = json!({
+            "connectionString": "redis://a:6379",
+            "enableArchive": false,
+            "durability": "processRestart",
+        });
+        let before = metadata.fingerprints(&base, &[]);
+        for (field, value, expected) in [
+            (
+                "connectionString",
+                json!("redis://b:6379"),
+                FingerprintChange::State,
+            ),
+            ("enableArchive", json!(true), FingerprintChange::State),
+            ("durability", Value::Null, FingerprintChange::Runtime),
+        ] {
+            let mut changed = base.clone();
+            if value.is_null() {
+                changed.as_object_mut().unwrap().remove(field);
+            } else {
+                changed[field] = value;
+            }
+            assert_eq!(
+                metadata.fingerprints(&changed, &[]).change_from(&before),
+                expected,
+                "{field}"
+            );
+        }
+        let secret = ["/connectionString".to_owned()];
+        let mut other_secret = base.clone();
+        other_secret["connectionString"] = json!("redis://user:other@a:6379");
+        assert_eq!(
+            metadata
+                .fingerprints(&other_secret, &secret)
+                .change_from(&metadata.fingerprints(&base, &secret)),
+            FingerprintChange::None
+        );
     }
 }

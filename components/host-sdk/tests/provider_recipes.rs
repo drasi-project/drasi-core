@@ -2,9 +2,9 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Provider plugins through the Host: loading and listing (static and
-//! dynamic), `secretStore` and `indexes` recipes, host instances and the
-//! failure rules. Identity recipes and credentials are covered by the
-//! identity tests of the plugins module.
+//! dynamic), `secretStore` and `indexes` recipes, host instances, what each
+//! binding of a provider provides, and the failure rules. Identity recipes
+//! and credentials are covered by the identity tests of the plugins module.
 
 use std::{
     collections::BTreeMap,
@@ -14,6 +14,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use drasi_core::graph::{IndexBundle, IndexProvider, StorageDurability};
 use drasi_host_sdk::{
     management::{HostConfigurationResolver, HostManagementResources, ProviderSelector},
     plugins::{self, PluginLibrary, ProviderCategory},
@@ -697,5 +698,163 @@ async fn rocksdb_index_recipes_by_kind_recover_and_are_protected() -> Result<()>
             &topology(&indexes, owned_with_pins, BTreeMap::new())
         )
         .is_err());
+    Ok(())
+}
+
+/// An application store whose durability is what it declares.
+struct DeclaredStore(StorageDurability);
+
+#[async_trait]
+impl IndexProvider for DeclaredStore {
+    async fn create_indexes(
+        &self,
+        graph: &str,
+        component: &ComponentId,
+    ) -> std::result::Result<IndexBundle, drasi_core::interface::IndexError> {
+        drasi_core::graph::InMemoryIndexProvider
+            .create_indexes(graph, component)
+            .await
+    }
+    fn is_volatile(&self) -> bool {
+        false
+    }
+    fn durability(&self) -> StorageDurability {
+        self.0
+    }
+}
+
+/// Every binding of a provider carries what the provider provides: a
+/// secret store `secrets`, an identity provider `identity`, a store
+/// `persistence` exactly when its data survives a process restart (not when
+/// temporary, not when its durability is unknown), whether a factory or the
+/// program built it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_binding_of_a_provider_carries_its_claims() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let secrets = secrets_file(directory.path(), "secrets.json", json!({"user": "u"}))?;
+    let temporary = directory.path().join("temporary");
+    let persistence = vec![Claim::component(Capability::Persistence)];
+    let secret_claims = vec![Claim::component(Capability::Secrets)];
+    let identity_claims = vec![Claim::component(Capability::Identity)];
+    let resolver = HostManagementResources::new(&registry(false)?, middleware())?
+        .with_storage_root(directory.path().join("root"))
+        .with_provider_instance("vault", file_store(&secrets))
+        .await?
+        .with_provider_instance("login", ProviderSelector::new(TEST_IDENTITY, 1))
+        .await?
+        .with_provider_instance(
+            "disk",
+            ProviderSelector::new(ROCKSDB_INDEXES, 1).with_literal("path", "data"),
+        )
+        .await?
+        .with_application_provider(
+            "program-vault",
+            drasi_host_sdk::management::ApplicationProvider::SecretStore(Arc::new(
+                HostConfigurationResolver::new(),
+            )),
+        )?
+        .with_application_provider(
+            "program-memory",
+            drasi_host_sdk::management::ApplicationProvider::Indexes(Arc::new(
+                drasi_core::graph::InMemoryIndexProvider,
+            )),
+        )?
+        .with_application_provider(
+            "program-disk",
+            drasi_host_sdk::management::ApplicationProvider::Indexes(Arc::new(DeclaredStore(
+                StorageDurability::LOCAL_PROCESS_RESTART,
+            ))),
+        )?
+        .with_application_provider(
+            "program-unknown",
+            drasi_host_sdk::management::ApplicationProvider::Indexes(Arc::new(DeclaredStore(
+                StorageDurability::UNKNOWN,
+            ))),
+        )?
+        .with_index_provider(
+            "registered",
+            Arc::new(DeclaredStore(StorageDurability::LOCAL_POWER_LOSS)),
+        )?;
+    let rocksdb = |path: &str, temporary: bool| {
+        json!({"kind":"indexes","temporary":temporary,"provider":{
+            "kind":ROCKSDB_INDEXES,"configurationVersion":1,
+            "configuration":{"path":{"Literal":path}}}})
+    };
+    let cases = [
+        (
+            ResourceRole::SecretStore,
+            json!({"kind":"secretStore","provider":"vault"}),
+            secret_claims.clone(),
+        ),
+        (
+            ResourceRole::SecretStore,
+            json!({"kind":"secretStore","provider":{"kind":FILE_SECRET_STORE,
+                "configurationVersion":1,"configuration":{"path":{"Literal":secrets}}}}),
+            secret_claims.clone(),
+        ),
+        (
+            ResourceRole::SecretStore,
+            json!({"kind":"secretStore","provider":"program-vault"}),
+            secret_claims,
+        ),
+        (
+            ResourceRole::Identity,
+            json!({"kind":"identity","provider":"login"}),
+            identity_claims.clone(),
+        ),
+        (
+            ResourceRole::Identity,
+            json!({"kind":"identity","provider":{"kind":TEST_IDENTITY,
+                "configurationVersion":1,"configuration":{}}}),
+            identity_claims,
+        ),
+        (
+            ResourceRole::IndexBackend,
+            json!({"kind":"indexes","provider":"disk"}),
+            persistence.clone(),
+        ),
+        (
+            ResourceRole::IndexBackend,
+            rocksdb("owned", false),
+            persistence.clone(),
+        ),
+        (
+            ResourceRole::IndexBackend,
+            rocksdb(temporary.to_string_lossy().as_ref(), true),
+            Vec::new(),
+        ),
+        (
+            ResourceRole::IndexBackend,
+            json!({"kind":"indexes","provider":"program-memory"}),
+            Vec::new(),
+        ),
+        (
+            ResourceRole::IndexBackend,
+            json!({"kind":"indexes","provider":"program-disk"}),
+            persistence.clone(),
+        ),
+        (
+            ResourceRole::IndexBackend,
+            json!({"kind":"indexes","provider":"program-unknown"}),
+            Vec::new(),
+        ),
+        (
+            ResourceRole::IndexBackend,
+            json!({"kind":"indexes","provider":"registered"}),
+            persistence,
+        ),
+    ];
+    for (role, recipe, expected) in cases {
+        let handle = resolver
+            .resolve(
+                "instance",
+                "graph",
+                &specification("resource", role),
+                &entry(&recipe),
+            )
+            .await
+            .with_context(|| recipe.to_string())?;
+        assert_eq!(handle.claims(), expected.as_slice(), "{recipe}");
+    }
     Ok(())
 }

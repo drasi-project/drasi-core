@@ -388,6 +388,7 @@ mod tests {
     #[test]
     fn store_facts_follow_claims_and_their_laws() {
         let memory = crate::management::memory::MemoryConfigStore::default();
+        assert!(memory.capabilities().is_empty());
         assert_eq!(
             StoreFacts::of(&memory.capabilities()),
             StoreFacts {

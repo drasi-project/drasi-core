@@ -142,6 +142,7 @@ fn provider_declarations_are_validated_when_defined() -> anyhow::Result<()> {
     assert!(invalid(|metadata| metadata.configuration_version = 0));
     assert!(invalid(|metadata| metadata.max_concurrency = 0));
     assert!(invalid(|metadata| metadata.max_concurrency = 65));
+    assert!(invalid(|metadata| metadata.fingerprint_version = 0));
     // A provider has no ports or slots, and claims only at itself.
     assert!(invalid(|metadata| {
         metadata.kind_capabilities = crate::contracts::KindCapabilities::new().with_provides(
@@ -185,6 +186,59 @@ fn provider_declarations_are_validated_when_defined() -> anyhow::Result<()> {
     }));
     ExportedPlugin::new(definition(vec![store("test/store")])?)?;
     Ok(())
+}
+
+/// A provider's fingerprints follow its schema's change marks, like a
+/// component's: `state` (unmarked) moves both, `runtime` only the runtime
+/// fingerprint, `live` neither, and a secret's value never moves either.
+#[test]
+fn provider_fingerprints_follow_the_change_marks() {
+    use crate::contracts::{ChangeClass, FingerprintChange};
+    use serde_json::json;
+    let schema = Schema::new([
+        Field::new("path", ValueType::String, false, "Where the data is."),
+        Field::new("cacheBytes", ValueType::Integer, false, "Cache size.")
+            .change(ChangeClass::Runtime),
+        Field::new("note", ValueType::String, false, "Free text.").change(ChangeClass::Live),
+        Field::new("password", ValueType::String, false, "A secret.").secret(),
+    ]);
+    let metadata = ProviderFactoryMetadata::new(
+        ImplementationIdentity::try_new("test/store", "1").unwrap(),
+        ProviderCategory::Index,
+        1,
+        &schema,
+    )
+    .with_fingerprint_version(2);
+    let base = json!({"path": "a", "cacheBytes": 1, "note": "x", "password": "p", "token": "t"});
+    let unresolved = ["/token".to_owned()];
+    let fingerprints =
+        |configuration: &serde_json::Value| metadata.fingerprints(configuration, &unresolved);
+    let before = fingerprints(&base);
+    assert_eq!(before.version, 2);
+    assert_eq!(fingerprints(&base), before);
+    for (field, value, expected) in [
+        ("path", json!("b"), FingerprintChange::State),
+        ("cacheBytes", json!(2), FingerprintChange::Runtime),
+        ("note", json!("y"), FingerprintChange::None),
+        ("password", json!("q"), FingerprintChange::None),
+        ("token", json!("u"), FingerprintChange::None),
+    ] {
+        let mut changed = base.clone();
+        changed[field] = value;
+        assert_eq!(
+            fingerprints(&changed).change_from(&before),
+            expected,
+            "{field}"
+        );
+    }
+    assert_eq!(
+        metadata
+            .clone()
+            .with_fingerprint_version(3)
+            .fingerprints(&base, &unresolved)
+            .change_from(&before),
+        FingerprintChange::State
+    );
 }
 
 #[cfg(feature = "indexes")]

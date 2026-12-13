@@ -423,6 +423,11 @@ pub struct ProviderFactoryMetadata {
         skip_serializing_if = "drasi_contracts::KindCapabilities::is_empty"
     )]
     pub kind_capabilities: drasi_contracts::KindCapabilities,
+    /// The version of the kind's fingerprints ([`Self::fingerprints`]).
+    /// Raise it only when the meaning of the fingerprints changes: a changed
+    /// version is a state change of every provider of the kind.
+    #[serde(default = "default_fingerprint_version")]
+    pub fingerprint_version: u32,
 }
 
 impl ProviderFactoryMetadata {
@@ -443,6 +448,7 @@ impl ProviderFactoryMetadata {
             details: configuration.details(),
             max_concurrency: default_provider_concurrency(),
             kind_capabilities: drasi_contracts::KindCapabilities::default(),
+            fingerprint_version: default_fingerprint_version(),
         }
     }
 
@@ -453,6 +459,31 @@ impl ProviderFactoryMetadata {
     ) -> Self {
         self.kind_capabilities = capabilities;
         self
+    }
+
+    /// Sets the version of the kind's fingerprints.
+    pub fn with_fingerprint_version(mut self, version: u32) -> Self {
+        self.fingerprint_version = version;
+        self
+    }
+
+    /// The fingerprints of a provider's `configuration`, computed from the
+    /// published schema's change marks ([`crate::config::fingerprints`]):
+    /// a changed state fingerprint means the data the provider keeps no
+    /// longer applies, a changed runtime fingerprint that the provider is
+    /// built again. The values at the JSON pointers in `unresolved`, and at
+    /// secret fields, never enter them.
+    pub fn fingerprints(
+        &self,
+        configuration: &serde_json::Value,
+        unresolved: &[String],
+    ) -> drasi_contracts::Fingerprints {
+        crate::config::fingerprints(
+            &self.configuration,
+            self.fingerprint_version,
+            configuration,
+            unresolved,
+        )
     }
 
     /// The sites a provider of this kind has: only itself.
@@ -487,6 +518,7 @@ impl ProviderFactoryMetadata {
             (1..=MAX_PROVIDER_CONCURRENCY).contains(&self.max_concurrency),
             "provider concurrency must be 1..={MAX_PROVIDER_CONCURRENCY}"
         );
+        anyhow::ensure!(self.fingerprint_version > 0, "invalid fingerprint version");
         self.kind_capabilities
             .validate(&self.kind_sites())
             .with_context(|| {
