@@ -21,7 +21,7 @@ impl PluginComponentFactory {
             !raw.state.is_null()
                 && table.create.is_some()
                 && table.assess.is_some()
-                && table.validate.is_some()
+                && table.declare.is_some()
                 && table.release.is_some(),
             "incomplete factory table"
         );
@@ -340,138 +340,28 @@ impl PluginComponentFactory {
     pub fn delivery_reaction_mode(&self) -> Option<drasi_plugin_sdk::DeliveryReactionMode> {
         self.metadata.capabilities.services.delivery_reaction
     }
-    /// The creation request a graph construction context describes.
-    pub(super) fn context_request(
-        &self,
-        context: &ConstructionContext,
-        update_directive: Option<drasi_plugin_sdk::wire::UpdateDirective>,
-    ) -> CreateRequest {
-        CreateRequest {
-            id: context.component_id.clone(),
-            implementation: context.specification.implementation.clone(),
-            configuration_version: context.specification.configuration_version,
-            configuration: serde_json::Value::Object(
-                context
-                    .configuration()
-                    .iter()
-                    .map(|(name, value)| (name.to_string(), value.clone()))
-                    .collect(),
-            ),
-            inputs: if self.metadata.capabilities.binds_inputs {
-                context.input_bindings().to_vec()
-            } else {
-                Vec::new()
-            },
-            activation_credentials_bound: false,
-            update_directive,
-            scope: Some(Scope {
-                instance_id: context.instance_id.to_string(),
-                graph_id: context.graph_id.to_string(),
-                generation: context.generation.0,
-            }),
-        }
-    }
-    /// The plugin's schema and its own configuration check, run again on the
-    /// values `context` resolved for this build (3.10, 5.4): a refusal names
-    /// the setting and the references in it.
-    pub(super) fn check_resolved(&self, context: &ConstructionContext) -> anyhow::Result<()> {
-        let request = self.context_request(context, None);
-        let refusal = match self.validate_configuration(&request.configuration) {
-            Err(error) => drasi_contracts::ConfigurationRefusal::from_error(&error),
-            Ok(()) => match self.check_request(&request, &[], &context.specification) {
-                Ok(()) => return Ok(()),
-                Err(refusal) => refusal,
-            },
-        };
-        let top = refusal
-            .field
-            .as_deref()
-            .map(|field| field.split(['.', '[']).next().unwrap_or(field));
-        let mut references = Vec::new();
-        for (name, value) in &context.specification.configuration {
-            if top.is_none_or(|top| top == name.as_ref()) {
-                written_references(value, &mut references);
-            }
-        }
-        let setting = refusal
-            .field
-            .as_deref()
-            .map_or_else(String::new, |field| format!(" at `{field}`"));
-        if references.is_empty() {
-            anyhow::bail!("the configuration is refused{setting}: {}", refusal.message);
-        }
-        anyhow::bail!(
-            "the configuration is refused{setting} with {} as resolved for this build: {}",
-            references.join(", "),
-            refusal.message
-        )
-    }
-    /// Ask the plugin's own configuration check whether it accepts the
-    /// configuration of `request`, whose values at the JSON pointers
-    /// `unresolved` are secret placeholders.
-    pub(in crate::plugins) fn check_request(
-        &self,
-        request: &CreateRequest,
-        unresolved: &[String],
-        specification: &ComponentSpecification,
-    ) -> std::result::Result<(), drasi_contracts::ConfigurationRefusal> {
-        use drasi_contracts::ConfigurationRefusal;
-        let ask = || -> anyhow::Result<Option<ConfigurationRefusal>> {
-            let payload = serde_json::to_vec(&drasi_plugin_sdk::wire::ValidateRequest {
-                request: request.clone(),
-                unresolved: unresolved.to_vec(),
-                bindings: specification
-                    .dependencies
-                    .keys()
-                    .map(|name| name.to_string())
-                    .collect(),
-            })?;
-            anyhow::ensure!(
-                payload.len() <= abi::MAX_METADATA_BYTES,
-                "configuration check request exceeds size limit"
-            );
-            // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
-            // unaligned pointers and reads only the header until it matches.
-            let table = unsafe { checked_table(self.raw.vtable)? };
-            // SAFETY: the callback table was validated when it was bound and its context stays
-            // retained until release; the call follows the callback's ABI contract.
-            let response = unsafe {
-                drasi_plugin_sdk::__host::transport::take_reply(table
-                    .validate
-                    .context("validated factory configuration check")?(
-                    self.raw.state,
-                    abi::BorrowedBytes::new(&payload),
-                ))?
-            };
-            anyhow::ensure!(
-                response.len() <= abi::MAX_METADATA_BYTES,
-                "configuration refusal exceeds size limit"
-            );
-            Ok(serde_json::from_slice(&response)?)
-        };
-        match ask() {
-            Ok(None) => Ok(()),
-            Ok(Some(refusal)) => Err(refusal),
-            Err(error) => Err(ConfigurationRefusal::new(format!(
-                "the plugin could not check the configuration: {error:#}"
-            ))),
-        }
-    }
-    /// Ask the plugin's pure describer for the instance `request` constructs.
-    pub(in crate::plugins) fn describe_request(
+    /// Ask the plugin's pure `declare` for the instance `request` constructs,
+    /// whose values at the JSON pointers `unresolved` are secret placeholders
+    /// and whose slots' resources provide `bound`. The Host adds the facts of
+    /// the bootstrap ports it owns. A refusal of the configuration is an
+    /// error carrying the plugin's [`drasi_contracts::ConfigurationRefusal`];
+    /// any other error is a defect of the plugin or of the call.
+    pub(in crate::plugins) fn declare_request(
         &self,
         request: &CreateRequest,
         descriptor: &ComponentDescriptor,
-        dependencies: drasi_lib::graph::DependencyCapabilities,
-    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
-        let payload = serde_json::to_vec(&drasi_plugin_sdk::wire::DescribeRequest {
+        bound: drasi_lib::graph::BoundClaims,
+        unresolved: &[String],
+    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
+        let payload = serde_json::to_vec(&drasi_plugin_sdk::wire::DeclareRequest {
             request: request.clone(),
             descriptor: descriptor.clone(),
-            dependencies,
+            bound,
+            unresolved: unresolved.to_vec(),
         })?;
         anyhow::ensure!(
             payload.len() <= abi::MAX_METADATA_BYTES,
-            "describe request exceeds size limit"
+            "declare request exceeds size limit"
         );
         // SAFETY: the table pointer was passed for this call; `checked_table` refuses null or
         // unaligned pointers and reads only the header until it matches.
@@ -480,28 +370,61 @@ impl PluginComponentFactory {
         // retained until release; the call follows the callback's ABI contract.
         let response = unsafe {
             drasi_plugin_sdk::__host::transport::take_reply(table
-                .describe
-                .context("validated factory describer")?(
+                .declare
+                .context("validated factory declaration")?(
                 self.raw.state,
                 abi::BorrowedBytes::new(&payload),
             ))?
         };
         anyhow::ensure!(
             response.len() <= abi::MAX_METADATA_BYTES,
-            "description exceeds size limit"
+            "declaration exceeds size limit"
         );
-        let description: drasi_lib::graph::ComponentDescription =
-            serde_json::from_slice(&response)?;
-        let description = self.with_bootstrap_facts(description, descriptor)?;
-        description
-            .validate(descriptor)
-            .map_err(|reason| anyhow::anyhow!("invalid description: {reason}"))?;
+        let declaration = match serde_json::from_slice(&response)? {
+            drasi_plugin_sdk::wire::DeclareResponse::Declared(declaration) => declaration,
+            drasi_plugin_sdk::wire::DeclareResponse::Refused(refusal) => {
+                return Err(anyhow::Error::new(refusal))
+            }
+        };
+        self.checked_declaration(declaration, descriptor)
+    }
+    /// The Host's checks of a plugin's declaration, which the plugin SDK
+    /// made too: consistent with the descriptor and within the kind's lists.
+    /// The Host adds the bootstrap port facts it owns.
+    fn checked_declaration(
+        &self,
+        mut declaration: drasi_lib::graph::InstanceDeclaration,
+        descriptor: &ComponentDescriptor,
+    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
         anyhow::ensure!(
-            self.delivery_reaction_mode().is_none() || description.has_keyed_inputs(),
+            declaration
+                .fingerprints
+                .as_ref()
+                .is_some_and(|fingerprints| {
+                    fingerprints.version == self.metadata.fingerprint_version
+                }),
+            "plugin {} declares no fingerprints of its fingerprint version",
+            self.metadata.implementation.name
+        );
+        self.metadata
+            .kind_capabilities
+            .admits(&declaration.claims(), &self.metadata.kind_sites())
+            .map_err(|defect| {
+                anyhow::anyhow!(
+                    "kind {} declares a claim outside its lists: {defect}",
+                    self.metadata.implementation.name
+                )
+            })?;
+        declaration.relations = self.with_bootstrap_facts(declaration.relations, descriptor)?;
+        declaration
+            .validate(descriptor)
+            .map_err(|reason| anyhow::anyhow!("invalid declaration: {reason}"))?;
+        anyhow::ensure!(
+            self.delivery_reaction_mode().is_none() || declaration.claims().has_keyed_inputs(),
             "delivery reaction {} must declare the delivery guarantee of its identity-keyed inputs",
             self.metadata.implementation.name
         );
-        Ok(description)
+        Ok(declaration)
     }
     /// The Host owns the bootstrap ports it adds to every instance, so it
     /// declares their facts: a source relays its consumers' sessions to the
@@ -547,25 +470,5 @@ impl PluginComponentFactory {
     }
     pub(super) fn supports_input_progress(&self) -> bool {
         self.descriptor.dependencies.contains_key("input_progress")
-    }
-}
-
-/// The references written in `value` that are not secrets, as written.
-fn written_references(value: &ConfigurationValue, found: &mut Vec<String>) {
-    match value {
-        ConfigurationValue::Literal(_) | ConfigurationValue::Reference { secret: true, .. } => {}
-        ConfigurationValue::Reference { key, .. } | ConfigurationValue::Fallback { key, .. } => {
-            found.push(format!("`${{{key}}}`"));
-        }
-        ConfigurationValue::Object(members) => {
-            for member in members.values() {
-                written_references(member, found);
-            }
-        }
-        ConfigurationValue::Array(items) => {
-            for item in items {
-                written_references(item, found);
-            }
-        }
     }
 }

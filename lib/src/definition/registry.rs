@@ -16,8 +16,8 @@ use crate::graph as g;
 
 /// A provider factory the host offers: an index provider for stores, a
 /// secret store or an identity provider. DrasiLib validates a declared
-/// provider's `config` against its schema and reads a store's durability
-/// from it.
+/// provider's `config` against its schema and reads what a store provides
+/// from its kind's lists.
 #[derive(Debug, Clone)]
 pub struct ProviderDescriptor {
     /// The section whose entries this factory builds.
@@ -33,12 +33,24 @@ pub struct ProviderDescriptor {
     /// each setting's description, default and further details, which a
     /// graph definition's schema composes; `None` uses `configuration`'s.
     pub json_schema: Option<Value>,
-    /// Whether a store from this provider loses its data when the process
-    /// ends.
-    pub volatile: bool,
+    /// The kind's four lists: what every provider of this kind provides and
+    /// requires, and what one may provide or require depending on its
+    /// configuration (for example `persistence` for a store that is not
+    /// temporary). Tools show them before any provider exists.
+    pub kind_capabilities: drasi_contracts::KindCapabilities,
 }
 
 impl ProviderDescriptor {
+    /// Whether a provider of this kind can provide `persistence`: its lists
+    /// provide it always or depending on its configuration.
+    pub fn may_persist(&self) -> bool {
+        self.kind_capabilities
+            .provides
+            .iter()
+            .chain(&self.kind_capabilities.may_provide)
+            .any(|claim| claim.capability == drasi_contracts::Capability::Persistence)
+    }
+
     /// The setting a store plugin marks as its location (`x-drasi-location`),
     /// which DrasiLib fills for a `temporary` store.
     pub fn location_setting(&self) -> Option<&str> {

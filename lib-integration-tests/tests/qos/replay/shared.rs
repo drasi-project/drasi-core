@@ -667,11 +667,14 @@ impl IdenticalProducerFactory {
 
 #[async_trait]
 impl ComponentFactory for IdenticalProducerFactory {
-    fn describe(
+    fn declare(
         &self,
-        context: &drasi_lib::graph::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
-        self.inner.describe(context)
+        context: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
+        self.inner.declare(context)
+    }
+    fn kind_capabilities(&self) -> drasi_lib::graph::KindCapabilities {
+        self.inner.kind_capabilities()
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

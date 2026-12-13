@@ -418,3 +418,204 @@ fn a_derived_setting_cannot_be_secret() {
     .unwrap_err();
     assert!(error.to_string().contains("derived"), "{error:#}");
 }
+
+mod fingerprints {
+    use super::*;
+    use drasi_contracts::{definition::DerivedSetting, ChangeClass, FingerprintChange};
+
+    fn marked() -> Schema {
+        Schema::new([
+            Field::new("query", ValueType::String, true, "Unmarked: state."),
+            Field::new("tables", ValueType::Array, false, "State.")
+                .change(ChangeClass::State)
+                .items(Field::item(ValueType::String, "A table.")),
+            Field::new("poolSize", ValueType::Integer, false, "Runtime.")
+                .change(ChangeClass::Runtime),
+            Field::new("template", ValueType::String, false, "Live.").change(ChangeClass::Live),
+            Field::new("password", ValueType::String, false, "A secret.").secret(),
+            Field::object(
+                "connection",
+                false,
+                "Runtime members, with one state member.",
+                Schema::new([
+                    Field::new("host", ValueType::String, false, "State.")
+                        .change(ChangeClass::State),
+                    Field::new("timeoutMs", ValueType::Integer, false, "Inherits runtime."),
+                    Field::new("token", ValueType::String, false, "A secret.").secret(),
+                ]),
+            )
+            .change(ChangeClass::Runtime),
+            Field::map(
+                "labels",
+                false,
+                "Live values.",
+                Field::item(ValueType::String, "A label.").change(ChangeClass::Live),
+            ),
+            Field::new("componentId", ValueType::ComponentId, false, "Derived.")
+                .derived(DerivedSetting::ComponentId),
+        ])
+    }
+
+    fn base() -> Value {
+        json!({
+            "query": "MATCH (n) RETURN n",
+            "tables": ["a", "b"],
+            "poolSize": 4,
+            "template": "{{x}}",
+            "password": "${secret:db}",
+            "connection": {"host": "db", "timeoutMs": 100, "token": "${secret:token}"},
+            "labels": {"team": "x"},
+            "componentId": "92178c18-6de1-4403-8db3-9c9940289011"
+        })
+    }
+
+    fn of(value: &Value, unresolved: &[&str]) -> drasi_contracts::Fingerprints {
+        let unresolved: Vec<String> = unresolved.iter().map(|p| (*p).to_owned()).collect();
+        super::super::fingerprints(&marked().published(), 1, value, &unresolved)
+    }
+
+    fn with(path: &[&str], value: Value) -> Value {
+        let mut changed = base();
+        let mut target = &mut changed;
+        for key in &path[..path.len() - 1] {
+            target = target.get_mut(*key).unwrap();
+        }
+        target[path[path.len() - 1]] = value;
+        changed
+    }
+
+    #[test]
+    fn equal_inputs_give_equal_fingerprints_in_any_key_order() {
+        let reordered: Value = serde_json::from_str(
+            r#"{"componentId": "92178c18-6de1-4403-8db3-9c9940289011",
+                "labels": {"team": "x"},
+                "connection": {"token": "${secret:token}", "timeoutMs": 100, "host": "db"},
+                "password": "${secret:db}", "template": "{{x}}", "poolSize": 4,
+                "tables": ["a", "b"], "query": "MATCH (n) RETURN n"}"#,
+        )
+        .unwrap();
+        assert_eq!(of(&base(), &[]), of(&reordered, &[]));
+        assert_eq!(of(&base(), &[]), of(&base(), &[]));
+    }
+
+    #[test]
+    fn each_class_of_change_changes_its_fingerprints() {
+        let before = of(&base(), &[]);
+        let cases: [(&[&str], Value, FingerprintChange); 8] = [
+            (
+                &["query"],
+                json!("MATCH (m) RETURN m"),
+                FingerprintChange::State,
+            ),
+            (&["tables"], json!(["b", "a"]), FingerprintChange::State),
+            (
+                &["connection", "host"],
+                json!("other"),
+                FingerprintChange::State,
+            ),
+            (&["poolSize"], json!(8), FingerprintChange::Runtime),
+            (
+                &["connection", "timeoutMs"],
+                json!(200),
+                FingerprintChange::Runtime,
+            ),
+            (&["template"], json!("{{y}}"), FingerprintChange::None),
+            (&["labels", "team"], json!("y"), FingerprintChange::None),
+            // A derived setting is wiring and enters neither fingerprint.
+            (
+                &["componentId"],
+                json!("00000000-0000-4000-8000-000000000002"),
+                FingerprintChange::None,
+            ),
+        ];
+        for (path, value, expected) in cases {
+            let after = of(&with(path, value), &[]);
+            assert_eq!(after.change_from(&before), expected, "{path:?}");
+            match expected {
+                FingerprintChange::State => {
+                    assert_ne!(after.state, before.state, "{path:?}");
+                }
+                FingerprintChange::Runtime => {
+                    assert_eq!(after.state, before.state, "{path:?}");
+                    assert_ne!(after.runtime, before.runtime, "{path:?}");
+                }
+                FingerprintChange::None => {
+                    assert_eq!(after, before, "{path:?}");
+                }
+            }
+        }
+        // An unmarked key the schema does not declare counts as state.
+        let after = of(&with(&["undeclared"], json!(1)), &[]);
+        assert_eq!(after.change_from(&before), FingerprintChange::State);
+    }
+
+    #[test]
+    fn derived_settings_never_enter_a_fingerprint() {
+        let mut without = base();
+        without.as_object_mut().unwrap().remove("componentId");
+        assert_eq!(of(&without, &[]), of(&base(), &[]));
+        // A derived field cannot be given a change class.
+        let invalid = Schema::new([Field::new("stream", ValueType::String, false, "Derived.")
+            .derived(DerivedSetting::Stream)
+            .change(ChangeClass::State)]);
+        assert!(invalid.validate().is_err());
+    }
+
+    #[test]
+    fn secrets_never_change_a_fingerprint() {
+        let before = of(&base(), &["/password", "/connection/token"]);
+        // A secret's placeholder and its resolved value give the same
+        // fingerprints, at a secret field or at an unresolved place.
+        for (path, value) in [
+            (&["password"][..], json!("hunter2")),
+            (&["connection", "token"][..], json!("t0k3n")),
+        ] {
+            assert_eq!(
+                of(&with(path, value), &["/password", "/connection/token"]),
+                before
+            );
+        }
+        let schema = Schema::new([Field::new(
+            "dsn",
+            ValueType::String,
+            false,
+            "Not marked secret.",
+        )]);
+        let fingerprint = |value: &str, unresolved: &[String]| {
+            super::super::fingerprints(&schema.published(), 1, &json!({ "dsn": value }), unresolved)
+        };
+        let unresolved = vec!["/dsn".to_owned()];
+        assert_eq!(
+            fingerprint("${secret:dsn}", &unresolved),
+            fingerprint("postgres://x", &unresolved)
+        );
+        assert_ne!(fingerprint("a", &[]), fingerprint("b", &[]));
+    }
+
+    #[test]
+    fn unmarked_fields_count_as_state_and_the_version_is_carried() {
+        let schema = Schema::new([Field::new("a", ValueType::Integer, false, "Unmarked.")]);
+        let one = super::super::fingerprints(&schema.published(), 1, &json!({"a": 1}), &[]);
+        let two = super::super::fingerprints(&schema.published(), 1, &json!({"a": 2}), &[]);
+        assert_eq!(two.change_from(&one), FingerprintChange::State);
+        let next = super::super::fingerprints(&schema.published(), 2, &json!({"a": 1}), &[]);
+        assert_eq!(next.version, 2);
+        assert_eq!(next.change_from(&one), FingerprintChange::State);
+    }
+
+    #[test]
+    fn marks_are_published_in_the_json_schema() {
+        let schema = json_schema(&marked().published(), None);
+        assert_eq!(
+            schema["properties"]["poolSize"][drasi_contracts::CHANGE_KEYWORD],
+            json!("runtime")
+        );
+        assert_eq!(
+            schema["properties"]["template"][drasi_contracts::CHANGE_KEYWORD],
+            json!("live")
+        );
+        assert!(schema["properties"]["query"]
+            .get(drasi_contracts::CHANGE_KEYWORD)
+            .is_none());
+    }
+}

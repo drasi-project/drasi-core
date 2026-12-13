@@ -587,7 +587,7 @@ fn update(
         operation_id: "op".into(),
         request,
         plan: plan.plan().expect("supported plan"),
-        fingerprint: None,
+        live_facts: None,
     }
 }
 

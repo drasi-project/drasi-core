@@ -60,13 +60,21 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
+impl ArithmeticTransformerFactory {
+    /// The factory's own rules that its schema cannot express.
+    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
+        component::parse(request.request.configuration.clone()).map(drop)
+    }
+}
+
 impl Factory for ArithmeticTransformerFactory {
     /// Describes a volatile transformer: outputs carry a new producer identity
     /// on every construction.
-    fn describe(
+    fn declare(
         &self,
-        request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        self.check(request)?;
         Ok(request.volatile_transformer())
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
@@ -83,10 +91,7 @@ impl Factory for ArithmeticTransformerFactory {
             .with_record_namespace(
                 drasi_plugin_sdk::contracts::definition::RecordNamespace::FromInput,
             )
-    }
-
-    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
-        component::parse(request.request.configuration.clone()).map(drop)
+            .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::volatile_transformer())
     }
     fn create(
         &self,

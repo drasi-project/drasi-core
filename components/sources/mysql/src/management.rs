@@ -154,7 +154,7 @@ pub(crate) fn plan(
             Assessment::Supported {
                 boundary,
                 data,
-                fingerprint: Some(NO_CHECKPOINT.into()),
+                live_facts: Some(NO_CHECKPOINT.into()),
             }
         }
         other => other,

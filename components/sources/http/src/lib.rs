@@ -73,25 +73,27 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
-impl Factory for HttpSourceFactory {
-    /// Describes the output: it carries a new volatile producer identity per
-    /// construction unless published through a Host admission channel.
-    fn describe(
-        &self,
-        request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        Ok(request.source_description(
-            drasi_plugin_sdk::contracts::OutputDescription::VOLATILE,
-            drasi_plugin_sdk::contracts::ProgressPersistence::Volatile,
-        ))
-    }
-    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        HttpSourceConfig::definition()
-    }
-    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
+impl HttpSourceFactory {
+    /// The factory's own rules that its schema cannot express.
+    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
         // A route that admits data is token-protected only with durable admission.
         HttpSourceConfig::from_value(request.request.configuration.clone())?
             .validate_exposure(request.bound("admission"))
+    }
+}
+
+impl Factory for HttpSourceFactory {
+    /// Describes the output: it carries a new volatile producer identity per
+    /// construction unless published through a Host admission channel.
+    fn declare(
+        &self,
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        self.check(request)?;
+        Ok(request.source_declaration(request.volatile_outputs()))
+    }
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        HttpSourceConfig::definition()
     }
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::source(NETWORK_HTTP_SOURCE, &HttpSourceConfig::definition())
@@ -99,6 +101,7 @@ impl Factory for HttpSourceFactory {
             .with_record_namespace(
                 drasi_plugin_sdk::contracts::definition::RecordNamespace::ComponentId,
             )
+            .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::volatile_source())
     }
 
     fn create(

@@ -760,7 +760,7 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
             operation_id: "conformance-apply".into(),
             request,
             plan,
-            fingerprint: assessment.fingerprint().map(str::to_owned),
+            live_facts: assessment.live_facts().map(str::to_owned),
         };
         match boundary {
             UpdateBoundary::Pause => {
@@ -1197,7 +1197,7 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
             operation_id: "conformance-apply".into(),
             request,
             plan,
-            fingerprint: assessment.fingerprint().map(str::to_owned),
+            live_facts: assessment.live_facts().map(str::to_owned),
         };
         match boundary {
             UpdateBoundary::Pause => {

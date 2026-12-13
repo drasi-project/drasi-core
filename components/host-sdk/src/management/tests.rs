@@ -349,7 +349,7 @@ async fn managed_admission_recipes_restore_receipts_and_isolate_instance_identit
 /// checkpoints durably.
 #[tokio::test(flavor = "current_thread")]
 async fn progress_recipes_create_distinct_owners_with_their_index_durability() -> Result<()> {
-    use drasi_contracts::ResourceCapabilities;
+    use drasi_contracts::{Capability, Claim};
     let resolver = HostManagementResources::new(
         &crate::PluginRegistry::new(),
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
@@ -362,19 +362,19 @@ async fn progress_recipes_create_distinct_owners_with_their_index_durability() -
             binding: id.into(),
         })
     };
-    let indexes = |capabilities| {
+    let indexes = |persistent: bool| {
         ResourceHandle::new(
             ResourceRole::IndexBackend,
             Arc::new(drasi_lib::graph::QueryIndexProviderResource(Arc::new(
                 drasi_core::graph::InMemoryIndexProvider,
             ))),
         )
-        .with_capabilities(capabilities)
+        .with_persistence(persistent)
     };
     let durable_indexes = ResourceId::try_new("durable-indexes")?;
     let volatile_indexes = ResourceId::try_new("volatile-indexes")?;
     let index_deps =
-        |id: &ResourceId, capabilities| BTreeMap::from([(id.clone(), indexes(capabilities))]);
+        |id: &ResourceId, persistent| BTreeMap::from([(id.clone(), indexes(persistent))]);
     let specification = checkpoint("progress")?;
     let query = component_id(46);
     let recipe = |indexes: &ResourceId| {
@@ -382,8 +382,8 @@ async fn progress_recipes_create_distinct_owners_with_their_index_durability() -
             json!({"kind":"sourceProgress","component":query.as_str(),"indexes":indexes.as_str()}),
         )
     };
-    let durable_deps = index_deps(&durable_indexes, ResourceCapabilities::DURABLE);
-    let volatile_deps = index_deps(&volatile_indexes, ResourceCapabilities::VOLATILE);
+    let durable_deps = index_deps(&durable_indexes, true);
+    let volatile_deps = index_deps(&volatile_indexes, false);
     let first = resolver
         .resolve_with_dependencies(
             "first",
@@ -402,8 +402,11 @@ async fn progress_recipes_create_distinct_owners_with_their_index_durability() -
             &volatile_deps,
         )
         .await?;
-    assert_eq!(first.capabilities(), ResourceCapabilities::DURABLE);
-    assert_eq!(second.capabilities(), ResourceCapabilities::VOLATILE);
+    assert_eq!(
+        first.claims(),
+        [Claim::component(Capability::Persistence)].as_slice()
+    );
+    assert!(second.claims().is_empty());
     let first_owner = first.get::<QuerySourceProgressResource>()?;
     let second_owner = second.get::<QuerySourceProgressResource>()?;
     assert_eq!(first_owner.0.graph_id(), "instance");
@@ -526,7 +529,7 @@ async fn processing_resolves_over_its_index_dependency_with_its_publication() ->
     let processing = handle.get::<crate::plugins::PluginProcessingResource>()?;
     assert_eq!(processing.publication(), QueryPublicationMode::NonAtomic);
     assert!(processing.provider().is_volatile());
-    assert_eq!(handle.capabilities(), store.capabilities());
+    assert_eq!(handle.claims(), store.claims());
     // The store is the entry's single, required dependency.
     assert!(resolver
         .resolve("instance", "graph", &specification, &entry)

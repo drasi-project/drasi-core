@@ -1,7 +1,7 @@
 # MySQL source: design
 
 `drasi-source-mysql` streams MySQL row-based binary logs into a
-ComputationGraph. It is a plugin (ABI 0.1) with four factories, each at
+ComputationGraph. It is a plugin (ABI 0.2) with four factories, each at
 implementation and configuration version `1`. The replication engine lives in
 `drasi-mysql-common`: the owned MySQL protocol and
 authentication (`mysql_native_password`, `caching_sha2_password`), TLS

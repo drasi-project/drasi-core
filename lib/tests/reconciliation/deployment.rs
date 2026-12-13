@@ -69,11 +69,11 @@ fn factory(fail: bool, creates: Arc<AtomicUsize>) -> Arc<SourceFactory> {
 
 #[async_trait]
 impl ComponentFactory for SourceFactory {
-    fn describe(
+    fn declare(
         &self,
-        _context: &drasi_lib::graph::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
-        Ok(drasi_lib::graph::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
+        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
@@ -598,11 +598,11 @@ impl Drop for ActiveConstruction {
 
 #[async_trait]
 impl ComponentFactory for PendingFactory {
-    fn describe(
+    fn declare(
         &self,
-        _context: &drasi_lib::graph::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
-        Ok(drasi_lib::graph::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
+        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

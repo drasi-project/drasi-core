@@ -152,47 +152,38 @@ fn paired_snapshots_connect_with_the_sources_activation_credentials() {
     assert_eq!(active.connection.password.expose(), "secret");
 }
 
-/// Each progress binding declares exactly the durability its replay needs:
-/// a whole-transaction source requires durable progress (so binding it to
-/// volatile progress is refused before anything starts), and a source
-/// without replay keeps no progress or dependency.
+/// Each progress binding declares exactly the persistence its replay needs:
+/// a whole-transaction source provides `persistence` and requires it of its
+/// progress (so binding it to volatile progress is refused before anything
+/// starts), and a source without replay claims nothing.
 #[test]
-fn descriptions_declare_the_progress_durability_each_binding_requires() -> Result<()> {
-    use drasi_contracts::{
-        check_dependency, DurabilityRequirement, OutputDescription, PortId, ProgressPersistence,
-        ResourceCapabilities,
-    };
+fn declarations_claim_the_progress_persistence_each_binding_requires() -> Result<()> {
+    use drasi_contracts::{check_dependency, Capability, Claim, KindSites, PortId, Site};
     let id = drasi_contracts::ComponentId::try_new("8c950040-bfe1-5104-b7f0-744bb1e73e84")?;
     let descriptor = MySqlBinlogCapture::describe(id, MySqlOutput::Transactions)?;
     let out = PortId::try_new("out")?;
-    for (progress, persistence, dependency) in [
-        (MySqlProgress::None, ProgressPersistence::Volatile, None),
-        (
-            MySqlProgress::Single,
-            ProgressPersistence::Durable,
-            Some(("source_progress", DurabilityRequirement::Durable)),
-        ),
-    ] {
-        let declared = description(progress, &descriptor);
-        assert_eq!(declared.component.progress, persistence, "{progress:?}");
+    let sites = KindSites::of(&descriptor).with_slots(["source_progress"]);
+    for (progress, persistent) in [(MySqlProgress::None, false), (MySqlProgress::Single, true)] {
+        let declared = declaration(progress);
+        let claims = declared.claims();
+        assert_eq!(
+            claims.provides(Capability::Persistence, &Site::Component),
+            persistent,
+            "{progress:?}"
+        );
         // Outputs carry source replay progress, not a producer identity.
-        assert_eq!(declared.output(&out), OutputDescription::UNTRACKED);
+        assert_eq!(claims.output_identity(&out), None);
         declared
             .validate(&descriptor)
             .map_err(|error| anyhow::anyhow!("{error}"))?;
-        match dependency {
-            None => assert!(declared.dependencies.is_empty(), "{progress:?}"),
-            Some((name, durability)) => {
-                assert_eq!(declared.dependencies.len(), 1, "{progress:?}");
-                assert_eq!(declared.dependencies[name].durability, durability);
-                assert!(check_dependency(&declared, name, ResourceCapabilities::DURABLE).is_ok());
-                assert_eq!(
-                    check_dependency(&declared, name, ResourceCapabilities::VOLATILE).is_ok(),
-                    durability == DurabilityRequirement::Any,
-                    "{progress:?} against volatile progress"
-                );
-            }
-        }
+        kind_capabilities(progress).admits(&claims, &sites)?;
+        let persistent_progress = [Claim::component(Capability::Persistence)];
+        assert!(check_dependency(&claims, "source_progress", &persistent_progress).is_ok());
+        assert_eq!(
+            check_dependency(&claims, "source_progress", &[]).is_err(),
+            persistent,
+            "{progress:?} against volatile progress"
+        );
     }
     Ok(())
 }

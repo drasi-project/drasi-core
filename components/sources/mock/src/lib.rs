@@ -53,10 +53,9 @@ pub use generator::{
 
 use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
-    contracts::ComponentDescription, contracts::OutputDescription, contracts::ProgressPersistence,
-    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
-    ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition, ServiceBindings,
-    UpdatePlanner,
+    contracts::InstanceDeclaration, lifecycle::Assessment, wire::CreateRequest,
+    wire::UpdateRequest, Capabilities, Component, ControlSender, CreatedComponent, Factory,
+    FactoryMetadata, PluginDefinition, ServiceBindings, UpdatePlanner,
 };
 use std::sync::Arc;
 
@@ -89,17 +88,22 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
+impl MockSourceFactory {
+    /// The factory's own rules that its schema cannot express.
+    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
+        config::MockSourceConfig::parse(request.request.configuration.clone()).map(drop)
+    }
+}
+
 impl Factory for MockSourceFactory {
     /// Describes the output: it carries no producer identity of its own unless
     /// published through a Host admission channel.
-    fn describe(
+    fn declare(
         &self,
-        request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<ComponentDescription> {
-        Ok(request.source_description(
-            OutputDescription::UNTRACKED,
-            ProgressPersistence::Undeclared,
-        ))
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<InstanceDeclaration> {
+        self.check(request)?;
+        Ok(request.source_declaration(request.declaration()))
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
@@ -120,10 +124,6 @@ impl Factory for MockSourceFactory {
             .with_record_namespace(
                 drasi_plugin_sdk::contracts::definition::RecordNamespace::ComponentId,
             )
-    }
-
-    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
-        config::MockSourceConfig::parse(request.request.configuration.clone()).map(drop)
     }
     fn create(
         &self,

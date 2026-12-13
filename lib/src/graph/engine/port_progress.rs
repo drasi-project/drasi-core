@@ -1200,14 +1200,17 @@ impl Graph {
     }
 
     /// Whether `subscriber` keeps its input progress across a restart: it
-    /// commits progress and does not declare it volatile. A volatile
-    /// subscriber takes a new snapshot when it returns, so it never asks
-    /// its producers to catch it up.
+    /// commits progress and provides `persistence`. A subscriber without it
+    /// takes a new snapshot when it returns, so it never asks its producers
+    /// to catch it up.
     fn commits_progress(&self, subscriber: usize) -> GraphResult<bool> {
         let component = &self.components[subscriber];
         Ok(component.recovery_contract()?.committed_progress.is_some()
-            && component.description()?.is_none_or(|description| {
-                description.component.progress != drasi_contracts::ProgressPersistence::Volatile
+            && component.declaration()?.is_none_or(|declaration| {
+                declaration.claims().provides(
+                    drasi_contracts::Capability::Persistence,
+                    &drasi_contracts::Site::Component,
+                )
             }))
     }
 

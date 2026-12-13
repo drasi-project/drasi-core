@@ -504,7 +504,7 @@ async fn in_place_and_restart_updates_apply_to_a_running_reaction() -> Result<()
         operation_id: "restart-while-running".into(),
         request,
         plan: assessment.plan().context("plan")?,
-        fingerprint: None,
+        live_facts: None,
     };
     assert!(management
         .apply(&contexts::apply(UpdateBoundary::Stop), &update)
@@ -987,7 +987,7 @@ async fn batching_policy_follows_in_place_updates() -> Result<()> {
                 operation_id: "batching".into(),
                 request,
                 plan,
-                fingerprint: None,
+                live_facts: None,
             },
         )
         .await

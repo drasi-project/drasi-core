@@ -23,12 +23,11 @@ use drasi_contracts::sync::RwLockExt;
 use serde_json::Value;
 
 use crate::graph::{
-    ComponentCreationError, ComponentDescription, ComponentDescriptor, ComponentFactory,
-    ComponentId, ComponentName, ComponentRole, ComponentSpecification, ComponentUpdateData,
-    ComponentUpdateMode, ComponentUpdatePlan, ConfigurationField, ConfigurationSchema,
-    ConfigurationType, ConstructedComponent, ConstructionContext, FactoryDescriptor,
-    ImplementationIdentity, OutputDescription, PortId, ProgressPersistence, QosChannel,
-    ResourceHandle, ResourceRequirement, ResourceRole, SourceAdmission, StreamId,
+    ComponentCreationError, ComponentDescriptor, ComponentFactory, ComponentId, ComponentName,
+    ComponentRole, ComponentSpecification, ComponentUpdateData, ComponentUpdateMode,
+    ComponentUpdatePlan, ConfigurationField, ConfigurationSchema, ConfigurationType,
+    ConstructedComponent, ConstructionContext, FactoryDescriptor, ImplementationIdentity, PortId,
+    QosChannel, ResourceHandle, ResourceRequirement, ResourceRole, SourceAdmission, StreamId,
 };
 
 /// The factory kinds of application components, by role.
@@ -274,9 +273,8 @@ impl ApplicationFactory {
         })
     }
 
-    fn bound(context: &ConstructionContext, slot: &str) -> bool {
-        context
-            .specification
+    fn bound(specification: &ComponentSpecification, slot: &str) -> bool {
+        specification
             .dependencies
             .get(slot)
             .is_some_and(|resources| !resources.is_empty())
@@ -289,17 +287,28 @@ impl ComponentFactory for ApplicationFactory {
         &self.descriptor
     }
 
-    fn describe(&self, context: &ConstructionContext) -> anyhow::Result<ComponentDescription> {
-        let descriptor = &context.specification.descriptor;
+    /// An application source publishes admitted input under its admission
+    /// journal's restart-stable producer identity, and channel input under a
+    /// new volatile identity on every construction. An application reaction
+    /// declares nothing.
+    fn declare(
+        &self,
+        request: &crate::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<drasi_contracts::InstanceDeclaration> {
         Ok(match self.descriptor.role {
-            ComponentRole::Source if Self::bound(context, ADMISSION_SLOT) => {
-                ComponentDescription::new(ProgressPersistence::Durable)
-                    .with_outputs(descriptor, OutputDescription::DURABLE)
-            }
-            ComponentRole::Source => ComponentDescription::new(ProgressPersistence::Volatile)
-                .with_outputs(descriptor, OutputDescription::VOLATILE),
-            _ => ComponentDescription::undeclared(),
+            ComponentRole::Source => drasi_contracts::InstanceDeclaration::origin_outputs(
+                &request.specification.descriptor,
+                Self::bound(request.specification, ADMISSION_SLOT),
+            ),
+            _ => drasi_contracts::InstanceDeclaration::undeclared(),
         })
+    }
+
+    fn kind_capabilities(&self) -> drasi_contracts::KindCapabilities {
+        match self.descriptor.role {
+            ComponentRole::Source => drasi_contracts::KindCapabilities::origin_outputs(),
+            _ => drasi_contracts::KindCapabilities::new(),
+        }
     }
 
     fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
@@ -350,7 +359,7 @@ impl ComponentFactory for ApplicationFactory {
             }
         }
         let handle = |slot: &str| -> Result<Option<ResourceHandle>, ComponentCreationError> {
-            if !Self::bound(&context, slot) {
+            if !Self::bound(&context.specification, slot) {
                 return Ok(None);
             }
             Ok(context
@@ -360,7 +369,7 @@ impl ComponentFactory for ApplicationFactory {
                 .next())
         };
         let (storage, identity) = (handle(STORAGE_SLOT)?, handle(IDENTITY_SLOT)?);
-        let admission = if Self::bound(&context, ADMISSION_SLOT) {
+        let admission = if Self::bound(&context.specification, ADMISSION_SLOT) {
             let channel = context
                 .resources::<QosChannel>(ADMISSION_SLOT)
                 .map_err(ComponentCreationError::terminal)?

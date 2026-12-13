@@ -56,8 +56,9 @@ descriptor, processing, logic, Settings { stream, capacity, dataset, identity,
 source_transactions })`. `identity` is the logic configuration retained state
 was built from; retained state is reused only with the same value. The factory
 declares `transformer::capabilities(manages_updates)` (adding only its own
-extras, such as a semantic kind), describes components with
-`transformer::describe`, and publishes `transformer::configuration_options()`
+extras, such as a semantic kind), publishes `transformer::kind_capabilities()`
+as its kind lists, declares components with `transformer::declare`, and
+publishes `transformer::configuration_options()`
 for the shared options `bootstrap`, `volatile`, `publication`, `recovery`,
 `resetConfiguration` and `outboxCapacity`.
 
@@ -103,27 +104,35 @@ reconstruction directives checks them with `transformer::validate_reconstruction
   envelope it does not implement (for example `FuturesDue` without
   scheduling), with an error rather than a silent drop.
 
-## Declared descriptions and keyed inputs
+## Declared capabilities and keyed inputs
 
-`Factory::describe` is required and pure. It returns, from the configuration,
-the descriptor and the declared capabilities of bound resources, what each
-port of this instance guarantees. The graph compares descriptions on every
+`Factory::declare` is required and pure. It returns, from the configuration,
+the descriptor and the claims of bound resources, the capabilities this
+instance provides and requires at its ports and slots, and its relational
+facts. Every claim lies within the kind's lists
+(`FactoryMetadata::with_kind_capabilities`). The graph matches claims on every
 edge when it binds; it never infers them later.
 
-| Transformer | Description |
-|---|---|
-| Volatile (new producer identity every construction) | `request.volatile_transformer()` (`middleware`, `arithmetic`). |
-| Output durability follows a bound resource | `ComponentDescription::new(progress).with_outputs(descriptor, OutputDescription::following(durability))`, from `request.bound_durability("processing")` (`query`). |
-| Output relays its input's progress | `OutputDescription::RELAY` with `Capabilities::output_progress = Relay` (the transformer default). |
+| Transformer | Declaration | Kind lists |
+|---|---|---|
+| Volatile (new producer identity every construction) | `request.volatile_transformer()` (`middleware`, `arithmetic`). | `wire::kind_lists::volatile_transformer()` |
+| Output identity follows a bound resource | `drasi_plugin_sdk::transformer::declare(request)`, from `request.bound_persistence("processing")` (`query`). | `transformer::kind_capabilities()` |
+| Output relays its input's progress | `InstanceDeclaration::new(ComponentDescription::undeclared().with_outputs(descriptor, OutputRelation::RELAY))` with `Capabilities::output_progress = Relay` (the transformer default); a relay output claims no identity. | none |
 
 Inputs are unkeyed unless declared. A transformer that deduplicates input by
 producer identity (exactly-once over a durable producer, or at-least-once
-with its own idempotency) declares that input's `InputDelivery` with
-`with_inputs`, and the graph then refuses an edge from a producer whose
-identity cannot satisfy it (`Incompatibility::ProducerIdentity`). Never key
-processing on producer identity without declaring it: an undeclared keyed
-input is refused. A transformer that commits its own input progress declares
-`committed_input_progress` on that port.
+with its own idempotency) requires `exactlyOnceDelivery` or
+`outputIdentity(volatile)` at that input (`requiring_on_inputs`), and the graph
+then refuses an edge from a producer whose output cannot provide it
+(`Incompatibility::ProducerOutput`). Never key processing on producer identity
+without declaring it: an undeclared keyed input is refused. A transformer that
+commits its own input progress declares `committed_input_progress` on that
+port.
+
+Mark each configuration field that can change without rebuilding state with
+`Field::change(ChangeClass::Runtime)` (a restart applies it) or
+`ChangeClass::Live` (applied in place); unmarked fields are `state`. The SDK
+computes the instance's fingerprints from these marks.
 
 Configuration that selects behaviour is declared in the configuration schema
 the factory publishes, so the graph rejects an unsupported definition when it
@@ -254,7 +263,8 @@ consumers.
 
 There is no transformer conformance kit yet; each crate covers:
 
-- `describe`/`metadata` agreement, and that the published configuration schema
+- `declare`/`metadata` agreement (every declared claim within the kind's
+  lists), and that the published configuration schema
   rejects every unsupported value it declares closed (for example an
   undeclared middleware kind) while construction accepts the same set;
 - duplicate or undeclared references in configuration;

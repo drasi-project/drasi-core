@@ -370,7 +370,7 @@ impl QueryConstructor for PluginQueryConstructor {
                 },
             )?;
             // The graph checks the instance against the query factory's declaration.
-            component.set_description(construction.description.clone());
+            component.set_description(construction.declared.clone());
             let defer_build = construction.defer_build;
             component.bind_query_construction(construction)?;
             if !defer_build {

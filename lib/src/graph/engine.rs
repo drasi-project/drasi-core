@@ -57,16 +57,17 @@ mod tests;
 mod topology;
 pub use controller::reconcile::{DesiredMutation, ReconciliationPreview, ReconciliationReport};
 pub(crate) use specification::{
-    configuration_settings, literal_configuration, literal_setting, ComponentUpdateExecution,
-    ConstructionBindings,
+    configuration_settings, kind_admits, literal_configuration, literal_setting,
+    ComponentUpdateExecution, ConstructionBindings,
 };
 pub use specification::{
     ComponentCreationError, ComponentFactory, ComponentSpecification, ComponentUpdateContext,
     ConfigurationField, ConfigurationResolver, ConfigurationResolverResource, ConfigurationSchema,
     ConfigurationType, ConfigurationValue, ConstructedComponent, ConstructionContext,
-    FactoryDescriptor, ImplementationIdentity, InputBinding, PluginIdentity, PortFormatAlternative,
-    PortFormatCatalogue, PortPrimaries, ResourceCleanup, ResourceConstructor, ResourceHandle,
-    ResourceOwnership, ResourceRequirement, ResourceRole, ResourceSpecification, PORT_FORMATS_KEY,
+    DeclareContext, FactoryDescriptor, ImplementationIdentity, InputBinding, PluginIdentity,
+    PortFormatAlternative, PortFormatCatalogue, PortPrimaries, ResourceCleanup,
+    ResourceConstructor, ResourceHandle, ResourceOwnership, ResourceRequirement, ResourceRole,
+    ResourceSpecification, PORT_FORMATS_KEY,
 };
 pub use topology::{
     BindingToken, ComponentConstruction, DesiredComponent, DesiredPipe, DesiredRelationship,

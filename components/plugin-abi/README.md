@@ -1,7 +1,7 @@
 # Plugin ABI
 
 This dependency-free crate freezes the C layouts for plugins.
-The ABI version is **0.1.0**, independent of crate releases and of the
+The ABI version is **0.2.0**, independent of crate releases and of the
 Source/Reaction/Bootstrap SDK ABI **0.19.0**.
 Its two symbols are
 `drasi_plugin_metadata` and `drasi_plugin_entry`. Both return a `Status`: when
@@ -13,20 +13,20 @@ The extension tables are listed once, with their symbols and table types, in
 and the Host its symbol resolution and validation (each table implements
 `Extension::is_well_formed`).
 Metadata is interpreted only through these tables.
-The payload contract is **wire version 1**: UUID component identities,
+The payload contract is **wire version 2**: UUID component identities,
 bounded MessagePack with bulk binary buffers and binary computation envelopes.
 Other wire versions are rejected. The family magic is `DRASICG0` and the header
 major is 0. This does not change BinaryEnvelopeCodec/EnvelopeCodec serialization
 version 3.
 
-Wire 1 descriptors carry a port `kind` (`Data` or `Bootstrap`, serialized only
+Wire 2 descriptors carry a port `kind` (`Data` or `Bootstrap`, serialized only
 for bootstrap ports). Bootstrap ports are optional graph connections that carry
 bootstrap sessions between providers, sources and consumers. Control
 notifications include a typed `BootstrapRequest` that addresses one bootstrap
 session to its consumer edge.
 
 Headers must match the family magic and major before reading any subsequent
-field. The ABI stays at 0.1.0 until it is released: before 1.0 every minor is
+field. The ABI stays below 1.0 until it is released: before 1.0 every minor is
 breaking, so a host accepts only its own major and minor, whose structure size
 must match that minor's layout, and rejects anything else before invoking any
 callback. From 1.0 a host accepts the same major with an older or equal minor,
@@ -93,21 +93,25 @@ external system even when the object never started in this process.
 `UpdateRequest { current: CreateRequest, proposed: CreateRequest }`; success
 returns a JSON `Assessment`, either `{"outcome": "unsupported", "reason"}` or
 `{"outcome": "supported", "boundary": "pause" | "stop" | "replace", "data",
-"fingerprint"?}`. Both are bounded by `MAX_METADATA_BYTES` (1 MiB). Planning
+"liveFacts"?}`. Both are bounded by `MAX_METADATA_BYTES` (1 MiB). Planning
 inspects configuration only, without construction, I/O or activation; a failure
 to assess is an error, never an implicit Replace. Boundaries are stored as
 `capabilities.update_modes` `InPlace`, `Restart` and `Recreate`; empty means no
 update support.
 
-`FactoryVtable::validate` is the required, pure configuration check, with the
-same signature. Its input is JSON `ValidateRequest { request: CreateRequest,
-unresolved }`, where `unresolved` lists the JSON pointers of secret values the
-host leaves unresolved and gives as placeholders. It applies the factory's own
-rules that its schema cannot express, without construction or I/O, and returns
-JSON `null` when the configuration is accepted, else a `ConfigurationRefusal
-{ field?, message }` naming the refused setting. A host calls it before
-committing a change that adds or updates a component, and before constructing
-one.
+`FactoryVtable::declare` is the required, pure instance declaration, with the
+same signature; it replaces the describer and the configuration check of ABI
+0.1. Its input is JSON `DeclareRequest { request: CreateRequest, descriptor,
+bound, unresolved }`: `bound` maps each bound slot to what its resource provides
+(claims at the resource), and `unresolved` lists the JSON pointers of secret
+values, given as placeholders. It applies the factory's own rules that its
+schema cannot express, without construction or I/O, and returns JSON
+`{"declared": InstanceDeclaration}` (the instance's claims, which stay within
+the kind's four lists in its `FactoryMetadata`, its relational facts and its
+state and runtime fingerprints) or `{"refused": ConfigurationRefusal { field?,
+message }}` naming the refused setting. A claim outside the kind's lists is an
+error of the plugin, never a refusal. A host calls it before committing a change
+that adds or updates a component, and before constructing one.
 
 `drasi_plugin_management` is the management table
 (`PluginManagement`), used exactly when `capabilities.management` is set,
@@ -247,7 +251,7 @@ the process lifetime. On success the plugin writes its own
 argument; its `set_max_level` changes the library's level after load and
 refuses an unknown level code. Both tables carry `logging::VERSION`.
 
-Both extensions leave base tables, strict metadata, ABI 0.1 and wire 1 unchanged.
+Both extensions leave base tables, strict metadata, ABI 0.2 and wire 2 unchanged.
 Only negotiated, bound factories may use them; missing services never imply
 recovery guarantees. See the SDK's authoring and lifecycle contracts.
 

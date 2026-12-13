@@ -226,7 +226,7 @@ async fn apply(
         operation_id: "test-apply".into(),
         request,
         plan,
-        fingerprint: assessment.fingerprint().map(str::to_owned),
+        live_facts: assessment.live_facts().map(str::to_owned),
     };
     management.apply(&contexts::apply(at), &update).await
 }

@@ -524,50 +524,55 @@ pub fn identifier(value: &str) -> Result<()> {
     Ok(())
 }
 
-/// The description of a bridge receiver (a source): a durable profile
-/// publishes through its (required durable) Host admission channel under a
-/// restart-stable producer identity; a volatile profile publishes under a new
-/// volatile identity on every construction.
-pub fn receiver_description(
+/// The declaration of a bridge receiver (a source): a durable profile
+/// publishes through its Host admission channel, of which it requires
+/// `persistence`, under a restart-stable producer identity; a volatile
+/// profile publishes under a new volatile identity on every construction.
+pub fn receiver_declaration(
     descriptor: &drasi_contracts::ComponentDescriptor,
     profile: Profile,
-) -> drasi_contracts::ComponentDescription {
-    use drasi_contracts::{
-        ComponentDescription, DependencyRequirement, DurabilityRequirement, OutputDescription,
-        ProgressPersistence,
-    };
+) -> drasi_contracts::InstanceDeclaration {
+    use drasi_contracts::{Capability, Claim, InstanceDeclaration};
     match profile {
-        Profile::Durable => ComponentDescription::new(ProgressPersistence::Durable)
-            .with_outputs(descriptor, OutputDescription::DURABLE)
-            .with_dependency(
-                "admission",
-                DependencyRequirement {
-                    durability: DurabilityRequirement::Durable,
-                },
-            ),
-        Profile::Volatile => ComponentDescription::new(ProgressPersistence::Volatile)
-            .with_outputs(descriptor, OutputDescription::VOLATILE),
+        Profile::Durable => InstanceDeclaration::origin_outputs(descriptor, true)
+            .requiring(Claim::slot(Capability::Persistence, "admission")),
+        Profile::Volatile => InstanceDeclaration::origin_outputs(descriptor, false),
     }
 }
 
-/// The description of a bridge sender (a reaction). A durable sender keys its
+/// The lists of a bridge receiver ([`receiver_declaration`]).
+pub fn receiver_kind_capabilities() -> drasi_contracts::KindCapabilities {
+    use drasi_contracts::{Capability, Claim};
+    drasi_contracts::KindCapabilities::origin_outputs()
+        .with_may_require(Claim::slot(Capability::Persistence, "admission"))
+}
+
+/// The declaration of a bridge sender (a reaction). A durable sender keys its
 /// persisted sender mapping on the producer's restart-stable identity and
-/// sequence, so it requires exactly-once input from a durable producer; a
-/// volatile or unidentified producer is refused when the edge is bound. The
-/// mapping itself is the sender's own synced file, and it carries no
-/// starting state, so its input asks for none. A volatile sender does not
-/// key on producer identity.
-pub fn sender_description(
+/// sequence, so it requires exactly-once delivery of its input from a
+/// durable producer (and provides `persistence`); a volatile or unidentified
+/// producer is refused when the edge is bound. The mapping itself is the
+/// sender's own synced file, and it carries no starting state, so its input
+/// asks for none. A volatile sender does not key on producer identity.
+pub fn sender_declaration(
     descriptor: &drasi_contracts::ComponentDescriptor,
     config: &BridgeConfig,
-) -> drasi_contracts::ComponentDescription {
-    use drasi_contracts::{ComponentDescription, InputDelivery, ProgressPersistence};
+) -> drasi_contracts::InstanceDeclaration {
+    use drasi_contracts::{Capability, Claim, ComponentDescription, InstanceDeclaration};
+    let relations =
+        ComponentDescription::undeclared().with_permanent_failure(config.on_permanent_failure);
     match config.profile {
-        Profile::Durable => ComponentDescription::new(ProgressPersistence::Durable)
-            .with_inputs(descriptor, InputDelivery::ExactlyOnce)
-            .with_upstream_initial_state(false),
-        Profile::Volatile => ComponentDescription::new(ProgressPersistence::Stateless)
-            .with_inputs(descriptor, InputDelivery::Unkeyed),
+        Profile::Durable => InstanceDeclaration::new(relations.with_upstream_initial_state(false))
+            .providing(Claim::component(Capability::Persistence))
+            .requiring_on_inputs(descriptor, Capability::ExactlyOnceDelivery),
+        Profile::Volatile => InstanceDeclaration::new(relations),
     }
-    .with_permanent_failure(config.on_permanent_failure)
+}
+
+/// The lists of a bridge sender ([`sender_declaration`]).
+pub fn sender_kind_capabilities() -> drasi_contracts::KindCapabilities {
+    use drasi_contracts::{Capability, Claim};
+    drasi_contracts::KindCapabilities::new()
+        .with_may_provide(Claim::component(Capability::Persistence))
+        .with_may_require(Claim::any_input(Capability::ExactlyOnceDelivery))
 }

@@ -16,7 +16,7 @@ default = []
 dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
-abi-version = "0.1.0"
+abi-version = "0.2.0"
 kind = "identity-test-fixture"
 
 [dependencies]

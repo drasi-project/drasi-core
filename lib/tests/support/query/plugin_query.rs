@@ -119,7 +119,7 @@ pub fn add(
         .unwrap_or_else(super::query_factory);
     let indexes = resource("query-indexes", definition)?;
     let handle = QueryIndexProviderResource::handle(ResourceRole::IndexBackend, bindings.provider);
-    let capabilities = handle.capabilities();
+    let capabilities = handle.claims().to_vec();
     builder = builder
         .declare_resource(ResourceSpecification {
             id: indexes.clone(),
@@ -146,7 +146,7 @@ pub fn add(
                     ResourceRole::Checkpoint,
                     Arc::new(QuerySourceProgressResource(progress)),
                 )
-                .with_capabilities(capabilities),
+                .with_claims(capabilities),
             )?;
         specification
             .dependencies

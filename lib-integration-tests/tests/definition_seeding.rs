@@ -617,7 +617,7 @@ fn late_provider() -> anyhow::Result<ProviderDescriptor> {
             allow_additional: false,
         },
         json_schema: None,
-        volatile: true,
+        kind_capabilities: Default::default(),
     })
 }
 

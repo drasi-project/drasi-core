@@ -186,11 +186,11 @@ impl Factory for QueryFactory {
             "Retained output capacity.",
         )])
     }
-    fn describe(
+    fn declare(
         &self,
-        _request: &crate::wire::DescribeRequest,
-    ) -> anyhow::Result<crate::contracts::ComponentDescription> {
-        Ok(crate::contracts::ComponentDescription::undeclared())
+        _request: &crate::wire::DeclareRequest,
+    ) -> anyhow::Result<crate::contracts::InstanceDeclaration> {
+        Ok(crate::contracts::InstanceDeclaration::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata {
@@ -219,6 +219,8 @@ impl Factory for QueryFactory {
                 management: true,
                 ..Default::default()
             },
+            kind_capabilities: Default::default(),
+            fingerprint_version: 1,
         }
     }
 
@@ -472,7 +474,7 @@ impl Fixture {
             operation_id: "grow-outbox".into(),
             request,
             plan: assessment.plan().context("unsupported update")?,
-            fingerprint: assessment.fingerprint().map(str::to_owned),
+            live_facts: assessment.live_facts().map(str::to_owned),
         })
     }
 

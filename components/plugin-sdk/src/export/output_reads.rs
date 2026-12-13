@@ -1281,6 +1281,8 @@ pub(super) fn test_binding() -> Arc<ReadBinding> {
             output_follows: vec![out.clone()],
             ..Default::default()
         },
+        kind_capabilities: Default::default(),
+        fingerprint_version: 1,
     };
     capture(
         &metadata,

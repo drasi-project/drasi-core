@@ -693,7 +693,7 @@ impl PipelineBuilder {
                     }
                 }
             };
-            let index_capabilities = handle.capabilities();
+            let index_claims = handle.claims().to_vec();
             builder = builder
                 .declare_resource(ResourceSpecification {
                     id: indexes_id.clone(),
@@ -711,7 +711,7 @@ impl PipelineBuilder {
                         ResourceRole::Checkpoint,
                         Arc::new(QuerySourceProgressResource(progress.clone())),
                     )
-                    .with_capabilities(index_capabilities),
+                    .with_claims(index_claims),
                 )?;
             let stream = StreamId::try_new(format!("{}/out", config.id))?;
             let definition = ContinuousQueryDefinition {

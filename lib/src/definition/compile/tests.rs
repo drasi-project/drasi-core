@@ -21,6 +21,7 @@ use crate::management::{
 
 mod built_ins;
 mod connections;
+mod declarations;
 mod generated;
 mod identity;
 mod isolation;
@@ -86,6 +87,11 @@ pub(super) struct Fixture {
     transactional: bool,
     /// A bootstrap provider paired with the source it serves.
     paired: bool,
+    /// What every declaration claims, and the kind's lists.
+    claims: InstanceClaims,
+    lists: KindCapabilities,
+    /// A `refuse` setting refuses the configuration at this setting.
+    refuses_at: Option<&'static str>,
 }
 
 impl Fixture {
@@ -108,7 +114,21 @@ impl Fixture {
             query_reads: false,
             transactional: false,
             paired: false,
+            claims: InstanceClaims::new(),
+            lists: KindCapabilities::new(),
+            refuses_at: None,
         }
+    }
+
+    fn refusing_at(mut self, field: &'static str) -> Self {
+        self.refuses_at = Some(field);
+        self
+    }
+
+    fn claiming(mut self, claims: InstanceClaims, lists: KindCapabilities) -> Self {
+        self.claims = claims;
+        self.lists = lists;
+        self
     }
 
     fn slot(mut self, name: &str, role: ResourceRole, minimum: usize) -> Self {
@@ -218,8 +238,20 @@ impl ComponentFactory for Fixture {
         })
     }
 
-    fn describe(&self, _: &ConstructionContext) -> anyhow::Result<ComponentDescription> {
-        Ok(ComponentDescription::undeclared())
+    fn declare(
+        &self,
+        request: &crate::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<InstanceDeclaration> {
+        if let (Some(field), Some(Value::Bool(true))) =
+            (self.refuses_at, request.configuration.get("refuse"))
+        {
+            return Err(drasi_contracts::ConfigurationRefusal::at(field, "is refused").into());
+        }
+        Ok(InstanceDeclaration::undeclared().with_claims(self.claims.clone()))
+    }
+
+    fn kind_capabilities(&self) -> KindCapabilities {
+        self.lists.clone()
     }
 
     fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
@@ -470,6 +502,27 @@ pub(crate) fn factories() -> FactoryRegistry {
         bridge_reaction,
         Fixture::new("test/versioned", "1", Source, vec![data("out", Output)]),
         Fixture::new("test/versioned", "2", Source, vec![data("out", Output)]),
+        // Declares a persistent, durable output within its lists.
+        Fixture::new("test/claiming", "1", Source, vec![data("out", Output)])
+            .field("stream", derived("stream"))
+            .field("refuse", field(T::Boolean, None))
+            .refusing_at("refuse")
+            .claiming(
+                InstanceClaims::new()
+                    .providing(Claim::component(Capability::Persistence))
+                    .providing(Claim::output(
+                        Capability::OutputIdentity(IdentityGrade::Durable),
+                        PortId::try_new("out").unwrap(),
+                    )),
+                KindCapabilities::origin_outputs(),
+            ),
+        // Declares a claim its (empty) lists do not allow: a defect.
+        Fixture::new("test/defective", "1", Source, vec![data("out", Output)])
+            .field("stream", derived("stream"))
+            .claiming(
+                InstanceClaims::new().providing(Claim::component(Capability::Secrets)),
+                KindCapabilities::new(),
+            ),
     ] {
         registry.register(Arc::new(fixture)).unwrap();
     }
@@ -498,7 +551,13 @@ pub(crate) fn providers() -> ProviderRegistry {
         configuration_version: 1,
         configuration,
         json_schema: None,
-        volatile,
+        kind_capabilities: if volatile {
+            drasi_contracts::KindCapabilities::new()
+        } else {
+            drasi_contracts::KindCapabilities::new().with_may_provide(
+                drasi_contracts::Claim::component(drasi_contracts::Capability::Persistence),
+            )
+        },
     };
     ProviderRegistry::with(vec![
         descriptor(

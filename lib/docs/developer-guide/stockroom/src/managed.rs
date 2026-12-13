@@ -124,8 +124,8 @@ impl ComponentFactory for FileFactory {
     }
     // ANCHOR_END: file-specification
     // ANCHOR: describe-file-factory
-    fn describe(&self, context: &ConstructionContext) -> anyhow::Result<ComponentDescription> {
-        Ok(file_source_description(&context.specification.descriptor))
+    fn declare(&self, _context: &DeclareContext<'_>) -> anyhow::Result<InstanceDeclaration> {
+        Ok(file_source_declaration())
     }
     // ANCHOR_END: describe-file-factory
     fn validate(&self, spec: &ComponentSpecification) -> anyhow::Result<()> {
@@ -177,8 +177,8 @@ impl ComponentFactory for AlertFactory {
             dependencies: Default::default(),
         })
     }
-    fn describe(&self, context: &ConstructionContext) -> anyhow::Result<ComponentDescription> {
-        Ok(alert_description(&context.specification.descriptor))
+    fn declare(&self, _context: &DeclareContext<'_>) -> anyhow::Result<InstanceDeclaration> {
+        Ok(alert_declaration())
     }
     fn validate(&self, spec: &ComponentSpecification) -> anyhow::Result<()> {
         ensure!(

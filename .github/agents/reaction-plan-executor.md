@@ -67,7 +67,7 @@ Implement the plugin **exactly as specified** in the plan:
 - A public `plugin()` returning the `PluginDefinition`; `export_plugin!` gated behind `#[cfg(feature = "dynamic-plugin")]`
 
 #### Factory and configuration
-- A configuration-only `Factory` with `describe` (inputs, delivery profile and `onPermanentFailure` through `DescribeRequest::unkeyed_reaction(policy)`), `configuration_details` for every field and `update_planner`
+- A configuration-only `Factory` with `declare` (input claims, delivery profile and `onPermanentFailure` through `DeclareRequest::unkeyed_reaction(policy)` or `delivery_reaction(guarantee, policy)`), kind lists in `FactoryMetadata::with_kind_capabilities` (`wire::kind_lists`), change marks on fields that need no rebuild, `configuration_details` for every field and `update_planner`
 - lowerCamelCase keys, `#[serde(deny_unknown_fields)]` on every configuration struct, defaults equal to the serde defaults, secrets marked `Field::secret()` and redacted in `Debug`
 - Declare every Host service once in `Capabilities::services`; read the bound services from `ServiceBindings` in `Factory::create`
 

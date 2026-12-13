@@ -308,18 +308,21 @@ impl<T: FileRow> FileSource<T> {
 }
 
 // ANCHOR: file-description
-fn file_source_description(descriptor: &ComponentDescriptor) -> ComponentDescription {
+fn file_source_declaration() -> InstanceDeclaration {
     // Comparison state lives in memory, and outputs carry no producer identity
-    // that survives a restart.
-    ComponentDescription::new(ProgressPersistence::Volatile)
-        .with_outputs(descriptor, OutputDescription::UNTRACKED)
+    // of their own, so the file source claims nothing.
+    InstanceDeclaration::undeclared()
 }
 // ANCHOR_END: file-description
 
 #[async_trait]
 impl<T: FileRow> Component for FileSource<T> {
     fn description(&self) -> ComponentDescription {
-        file_source_description(&self.descriptor)
+        file_source_declaration().relations
+    }
+
+    fn claims(&self) -> InstanceClaims {
+        file_source_declaration().claims()
     }
 
     fn descriptor(&self) -> &ComponentDescriptor {
@@ -412,8 +415,7 @@ struct Audit {
 #[async_trait]
 impl Component for Audit {
     fn description(&self) -> ComponentDescription {
-        ComponentDescription::new(ProgressPersistence::Volatile)
-            .with_outputs(&self.descriptor, OutputDescription::UNTRACKED)
+        ComponentDescription::undeclared()
     }
 
     fn descriptor(&self) -> &ComponentDescriptor {
@@ -544,18 +546,22 @@ fn reorder_messages(envelope: &ChangeEnvelope, previous: &ResultView) -> anyhow:
 }
 
 // ANCHOR: alert-description
-fn alert_description(descriptor: &ComponentDescriptor) -> ComponentDescription {
-    // The view lives in memory. Its input accepts changes from any producer;
-    // it does not key delivery on the producer's identity.
-    ComponentDescription::new(ProgressPersistence::Volatile)
-        .with_inputs(descriptor, InputDelivery::Unkeyed)
+fn alert_declaration() -> InstanceDeclaration {
+    // The view lives in memory, so it provides no `persistence`. Its input
+    // accepts changes from any producer: it does not key delivery on the
+    // producer's identity, so it requires nothing of the producer.
+    InstanceDeclaration::undeclared()
 }
 // ANCHOR_END: alert-description
 
 #[async_trait]
 impl Component for Alerts {
     fn description(&self) -> ComponentDescription {
-        alert_description(&self.descriptor)
+        alert_declaration().relations
+    }
+
+    fn claims(&self) -> InstanceClaims {
+        alert_declaration().claims()
     }
 
     fn descriptor(&self) -> &ComponentDescriptor {
@@ -1558,11 +1564,11 @@ mod tests {
 
     #[async_trait]
     impl ComponentFactory for ProbeFactory {
-        fn describe(
+        fn declare(
             &self,
-            _context: &drasi_lib::graph::ConstructionContext,
-        ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
-            Ok(drasi_lib::graph::ComponentDescription::undeclared())
+            _context: &drasi_lib::graph::DeclareContext<'_>,
+        ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
+            Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
         }
         fn descriptor(&self) -> &FactoryDescriptor {
             &self.descriptor
@@ -1796,7 +1802,11 @@ mod tests {
     #[async_trait]
     impl Component for FlakyReaction {
         fn description(&self) -> ComponentDescription {
-            alert_description(&self.descriptor)
+            alert_declaration().relations
+        }
+
+        fn claims(&self) -> InstanceClaims {
+            alert_declaration().claims()
         }
 
         fn descriptor(&self) -> &ComponentDescriptor {

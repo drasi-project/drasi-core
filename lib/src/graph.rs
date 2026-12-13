@@ -20,7 +20,7 @@
 //! names are not yet a stable compatibility promise.
 //!
 //! Server configuration and plugin loading remain the embedding host's
-//! responsibility. Plugins use the ABI 0.1.0 contract and envelope wire
+//! responsibility. Plugins use the ABI 0.2.0 contract and envelope wire
 //! version 1; rebuild plugins against the matching SDK when upgrading.
 //!
 //! [`Graph`] runs owned sources, transformers and reactions without
@@ -265,11 +265,10 @@ pub use drasi_contracts::{
     BootstrapProtocol, ElementIdentity, ElementNamespace, ServedNamespace,
 };
 pub use drasi_contracts::{
-    check_dependency, check_edge, delivery_failure_class, ComponentCapabilities,
-    ComponentDescription, DeliveryFailure, DeliveryFailureClass, DependencyCapabilities,
-    DependencyRequirement, DurabilityRequirement, Incompatibility, InputDelivery, InputDescription,
-    OutputDescription, OutputIdentity, OutputRelation, PermanentFailurePolicy, PortDescription,
-    ProgressPersistence, ReplayAbility, ResourceCapabilities, ResourceDurability,
+    check_dependency, check_edge, delivery_failure_class, BoundClaims, Capability, Claim,
+    ComponentDescription, DeliveryFailure, DeliveryFailureClass, Fingerprints, IdentityGrade,
+    Incompatibility, InstanceClaims, InstanceDeclaration, KindCapabilities, KindSites,
+    OutputRelation, PermanentFailurePolicy, PortDescription, Site,
 };
 pub use drasi_contracts::{
     IndependentStateProvider, OutputCapability, OutputCursor, OutputEndpoint, OutputFollow,
@@ -423,8 +422,8 @@ pub use drasi_contracts::wire::query_codec::{
 pub use drasi_contracts::{ElementImage, ElementPatch};
 pub(crate) use engine::RejectedResources;
 pub(crate) use engine::{
-    configuration_settings, literal_configuration, literal_setting, ComponentUpdateExecution,
-    GraphRegistrySnapshot, RecoveryFreeze,
+    configuration_settings, kind_admits, literal_configuration, literal_setting,
+    ComponentUpdateExecution, GraphRegistrySnapshot, RecoveryFreeze,
 };
 pub use engine::{
     emission_id, BindingToken, CapturedComponentConfiguration, ComponentAddition,
@@ -432,10 +431,10 @@ pub use engine::{
     ComponentHandle, ComponentRole, ComponentSpecification, ComponentUpdateContext,
     ConfigurationField, ConfigurationResolver, ConfigurationResolverResource, ConfigurationSchema,
     ConfigurationType, ConfigurationValue, ConstructedComponent, ConstructionContext,
-    DesiredComponent, DesiredMutation, DesiredPipe, DesiredRelationship, DesiredTopology,
-    EdgeDefinition, EdgeSnapshot, Endpoint, FactoryDescriptor, FactoryRegistry, Graph,
-    GraphBuilder, GraphConfigurationSnapshot, GraphControl, GraphError, GraphResult, GraphRun,
-    GraphSnapshot, GraphState, ImplementationIdentity, InputBinding, NodeSnapshot,
+    DeclareContext, DesiredComponent, DesiredMutation, DesiredPipe, DesiredRelationship,
+    DesiredTopology, EdgeDefinition, EdgeSnapshot, Endpoint, FactoryDescriptor, FactoryRegistry,
+    Graph, GraphBuilder, GraphConfigurationSnapshot, GraphControl, GraphError, GraphResult,
+    GraphRun, GraphSnapshot, GraphState, ImplementationIdentity, InputBinding, NodeSnapshot,
     PipeDefinitionError, PluginIdentity, PortFormatAlternative, PortFormatCatalogue, PortPrimaries,
     ReconciliationPreview, ReconciliationReport, RejectedAddition, ResourceCleanup,
     ResourceConstructor, ResourceHandle, ResourceOwnership, ResourceRequirement, ResourceRole,
@@ -473,7 +472,7 @@ pub use query::bootstrap::{
     MAX_BOOTSTRAP_STATE_BYTES,
 };
 pub use query::{
-    index_provider_capabilities, ContinuousQueryDefinition, ContinuousQueryFactory,
-    GraphQueryLanguage, QueryHistoryError, QueryIndexProviderResource, QueryRecoveryView,
-    QueryResultSnapshot, QueryResults,
+    index_provider_claims, ContinuousQueryDefinition, ContinuousQueryFactory, GraphQueryLanguage,
+    QueryHistoryError, QueryIndexProviderResource, QueryRecoveryView, QueryResultSnapshot,
+    QueryResults,
 };

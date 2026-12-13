@@ -188,6 +188,11 @@ pub(crate) struct ContinuousQueryTransformer {
 }
 
 impl ContinuousQueryTransformer {
+    /// What this query declares for its index provider.
+    fn declaration(&self) -> drasi_contracts::InstanceDeclaration {
+        super::indexed_declaration(self.descriptor(), Some(!self.provider.is_volatile()))
+    }
+
     pub(crate) async fn new(
         definition: ContinuousQueryDefinition,
         provider: Arc<dyn IndexProvider>,
@@ -1237,14 +1242,15 @@ impl Component for ContinuousQueryTransformer {
         Some(self.snapshot_server.clone())
     }
 
-    /// Outputs follow the durability its index provider declares.
+    /// Outputs follow what its index provider provides.
     fn description(&self) -> crate::graph::ComponentDescription {
-        let mut description = indexed_description(
-            self.descriptor(),
-            index_provider_capabilities(self.provider.as_ref()).durability,
-        );
+        let mut description = self.declaration().relations;
         description.local_seed = self.local_seed;
         description
+    }
+
+    fn claims(&self) -> drasi_contracts::InstanceClaims {
+        self.declaration().claims()
     }
 
     #[cfg(feature = "test-support")]

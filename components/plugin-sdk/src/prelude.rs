@@ -4,9 +4,12 @@
 //! The items most plugins use, for `use drasi_plugin_sdk::prelude::*;`.
 
 pub use crate::config::{self, Field, Schema, ValueType};
-pub use crate::contracts::{self, ComponentDescription, ComponentUpdateMode};
+pub use crate::contracts::{
+    self, Capability, ChangeClass, Claim, ComponentDescription, ComponentUpdateMode,
+    InstanceDeclaration, KindCapabilities,
+};
 pub use crate::lifecycle::{self, Assessment};
-pub use crate::wire::{self, ApplyUpdateRequest, CreateRequest, DescribeRequest, UpdateRequest};
+pub use crate::wire::{self, ApplyUpdateRequest, CreateRequest, DeclareRequest, UpdateRequest};
 pub use crate::{
     export_plugin, types, BootstrapFactory, BootstrapFactoryMetadata, Capabilities, Component,
     ControlSender, CreatedComponent, Factory, FactoryMetadata, HostServices, PluginComponent,

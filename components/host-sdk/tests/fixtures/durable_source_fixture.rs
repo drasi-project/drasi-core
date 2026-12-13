@@ -30,14 +30,16 @@ impl sdk::Factory for Factory {
             },
         )
     }
-    fn describe(
+    fn declare(
         &self,
-        request: &sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<sdk::contracts::ComponentDescription> {
-        Ok(request.source_description(
-            sdk::contracts::OutputDescription::DURABLE,
-            sdk::contracts::ProgressPersistence::Durable,
-        ))
+        request: &sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<sdk::contracts::InstanceDeclaration> {
+        Ok(
+            request.source_declaration(sdk::contracts::InstanceDeclaration::origin_outputs(
+                &request.descriptor,
+                true,
+            )),
+        )
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
@@ -54,6 +56,7 @@ impl sdk::Factory for Factory {
                         items: None,
                         derived: None,
                         location: false,
+                        change: None,
                         value_type: sdk::config::ValueType::String,
                         required: true,
                         secret: false,
@@ -71,6 +74,8 @@ impl sdk::Factory for Factory {
             )],
             completion: None,
             capabilities: sdk::Capabilities::default(),
+            kind_capabilities: sdk::contracts::KindCapabilities::origin_outputs(),
+            fingerprint_version: 1,
         }
     }
     fn create(

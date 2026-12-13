@@ -21,8 +21,8 @@ use drasi_contracts::configuration_change::ConfigurationChange;
 use drasi_lib::management::{
     journal, AcceptanceReceipt, AcceptedComponentCreation, AcceptedComponentUpdate,
     AcceptedDirective, CommittedConfiguration, ComponentUpdateCompletion, ConfigurationSeed,
-    ConfigurationSession, ConfigurationSnapshotSummary, ConfigurationStore,
-    ConfigurationStoreGuarantees, DesiredInstance, InitialConfiguration, ManagementError,
+    ConfigurationSession, ConfigurationSnapshotSummary, ConfigurationStore, DesiredInstance,
+    InitialConfiguration, ManagementError,
 };
 use redb::{Database, Durability, ReadableTable, TableDefinition};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -430,8 +430,10 @@ struct RequestRecord {
 
 #[async_trait]
 impl ConfigurationStore for RedbConfigurationStore {
-    fn guarantees(&self) -> ConfigurationStoreGuarantees {
-        ConfigurationStoreGuarantees::DURABLE
+    /// The store keeps accepted configuration across a process restart: it
+    /// provides `configurationPersistence`.
+    fn capabilities(&self) -> drasi_lib::graph::InstanceClaims {
+        drasi_lib::management::persistent_configuration_claims()
     }
 
     async fn open(&self, instance_id: &str) -> Result<Arc<dyn ConfigurationSession>> {

@@ -8,6 +8,7 @@ pub(crate) mod port_formats;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use anyhow::Context as _;
 use drasi_contracts::{
     BootstrapAcceptance, ComponentDescriptor, ComponentId, ComponentRole, ComponentSemanticKind,
     ComponentUpdateMode, ImplementationIdentity, OutputProgress, PluginIdentity, PortDescriptor,
@@ -413,9 +414,15 @@ pub struct ProviderFactoryMetadata {
     /// Concurrent requests per provider, 1..=64.
     #[serde(default = "default_provider_concurrency")]
     pub max_concurrency: u32,
-    /// Index providers only: storage does not survive the provider.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub volatile: bool,
+    /// The kind's four lists: what every provider of this kind provides and
+    /// requires, and what one may provide or require depending on its
+    /// configuration (for example `persistence` for a store that is not
+    /// temporary). Claims are at the provider itself.
+    #[serde(
+        default,
+        skip_serializing_if = "drasi_contracts::KindCapabilities::is_empty"
+    )]
+    pub kind_capabilities: drasi_contracts::KindCapabilities,
 }
 
 impl ProviderFactoryMetadata {
@@ -435,8 +442,22 @@ impl ProviderFactoryMetadata {
             configuration: configuration.published(),
             details: configuration.details(),
             max_concurrency: default_provider_concurrency(),
-            volatile: false,
+            kind_capabilities: drasi_contracts::KindCapabilities::default(),
         }
+    }
+
+    /// Replaces the kind's four lists.
+    pub fn with_kind_capabilities(
+        mut self,
+        capabilities: drasi_contracts::KindCapabilities,
+    ) -> Self {
+        self.kind_capabilities = capabilities;
+        self
+    }
+
+    /// The sites a provider of this kind has: only itself.
+    pub fn kind_sites(&self) -> drasi_contracts::KindSites {
+        drasi_contracts::KindSites::default().with_slots(std::iter::empty::<String>())
     }
 
     /// Checks the declaration's identity, protocol, configuration and limits.
@@ -466,10 +487,14 @@ impl ProviderFactoryMetadata {
             (1..=MAX_PROVIDER_CONCURRENCY).contains(&self.max_concurrency),
             "provider concurrency must be 1..={MAX_PROVIDER_CONCURRENCY}"
         );
-        anyhow::ensure!(
-            !self.volatile || self.category == ProviderCategory::Index,
-            "only index providers declare volatile storage"
-        );
+        self.kind_capabilities
+            .validate(&self.kind_sites())
+            .with_context(|| {
+                format!(
+                    "provider factory {} declares invalid capability lists",
+                    self.implementation.name
+                )
+            })?;
         self.configuration.validate_definition()?;
         crate::config::ensure_camel_case(&self.configuration)?;
         self.details.validate_schema(&self.configuration)?;
@@ -502,6 +527,23 @@ pub struct FactoryMetadata {
     pub completion: Option<ReactionCompletion>,
     /// The declared capabilities.
     pub capabilities: Capabilities,
+    /// The kind's four lists of claims: what every instance provides and
+    /// requires, and what an instance may provide or require depending on
+    /// its configuration. Every declaration stays within them.
+    #[serde(
+        default,
+        skip_serializing_if = "drasi_contracts::KindCapabilities::is_empty"
+    )]
+    pub kind_capabilities: drasi_contracts::KindCapabilities,
+    /// The version of the kind's fingerprints. Raise it only when the
+    /// meaning of the fingerprints changes: a changed version is a state
+    /// change of every instance.
+    #[serde(default = "default_fingerprint_version")]
+    pub fingerprint_version: u32,
+}
+
+fn default_fingerprint_version() -> u32 {
+    1
 }
 
 /// Returns version `1` of the implementation `name`. It is validated, with the rest
@@ -596,7 +638,24 @@ impl FactoryMetadata {
             ports,
             completion,
             capabilities: Capabilities::default(),
+            kind_capabilities: drasi_contracts::KindCapabilities::default(),
+            fingerprint_version: default_fingerprint_version(),
         }
+    }
+
+    /// Replaces the kind's four lists of claims.
+    pub fn with_kind_capabilities(
+        mut self,
+        capabilities: drasi_contracts::KindCapabilities,
+    ) -> Self {
+        self.kind_capabilities = capabilities;
+        self
+    }
+
+    /// Sets the version of the kind's fingerprints.
+    pub fn with_fingerprint_version(mut self, version: u32) -> Self {
+        self.fingerprint_version = version;
+        self
     }
 
     /// Replaces the declared capabilities.
@@ -753,6 +812,53 @@ impl FactoryMetadata {
             }
             _ => Vec::new(),
         })
+    }
+
+    /// The slots a graph binds resources to for this factory's instances,
+    /// from its declared services: `admission`, `source_progress`,
+    /// `input_progress`, `identity`, `delivery`, `output_snapshots`, `state`
+    /// and `processing`.
+    pub fn slots(&self) -> BTreeSet<&'static str> {
+        let c = &self.capabilities;
+        let services = &c.services;
+        let mut slots = BTreeSet::new();
+        for (slot, declared) in [
+            ("admission", services.source_admission),
+            ("source_progress", services.source_progress),
+            (
+                "input_progress",
+                services.delivery_reaction.is_none()
+                    && c.committed_input_progress.is_none()
+                    && (self.role == ComponentRole::Transformer
+                        || (self.role == ComponentRole::Reaction
+                            && self.completion == Some(ReactionCompletion::Handled))),
+            ),
+            (
+                "identity",
+                services.activation_credentials || services.credentials,
+            ),
+            ("delivery", services.delivery_reaction.is_some()),
+            ("output_snapshots", services.output_snapshot_reads),
+            ("state", services.component_state),
+            ("processing", c.indexed_processing),
+        ] {
+            if declared {
+                slots.insert(slot);
+            }
+        }
+        slots
+    }
+
+    /// The sites an instance of this kind has: its data ports and its slots.
+    pub fn kind_sites(&self) -> drasi_contracts::KindSites {
+        let mut sites = drasi_contracts::KindSites::default().with_slots(self.slots());
+        for port in &self.ports {
+            match port.direction() {
+                PortDirection::Output => sites.outputs.insert(port.id().clone()),
+                PortDirection::Input => sites.inputs.insert(port.id().clone()),
+            };
+        }
+        sites
     }
 
     /// Returns the semantic kind of this factory's instances.
@@ -1032,6 +1138,10 @@ impl FactoryMetadata {
             "startup continuation requires transformer continuations"
         );
         c.services.validate(self, outputs)?;
+        anyhow::ensure!(self.fingerprint_version > 0, "invalid fingerprint version");
+        self.kind_capabilities
+            .validate(&self.kind_sites())
+            .context("the factory declares invalid capability lists")?;
         anyhow::ensure!(!c.transactional || (inputs == 1 && outputs == 1
             && !c.wakeups && !c.continuations && !c.control && !c.readiness),
             "transaction participants must be linear and cannot own control, wakeups or continuations");
@@ -1172,6 +1282,8 @@ mod tests {
                 output_queries: vec![PortId::try_new("out")?],
                 ..Default::default()
             },
+            kind_capabilities: Default::default(),
+            fingerprint_version: 1,
         };
         metadata.implementation.plugin = Some(plugin.clone());
         assert_ne!(metadata.semantic_kind(), ComponentSemanticKind::Query);
@@ -1210,6 +1322,8 @@ mod tests {
                 startup_continuation: true,
                 ..Default::default()
             },
+            kind_capabilities: Default::default(),
+            fingerprint_version: 1,
         };
         metadata.implementation.plugin = Some(plugin.clone());
         let error = metadata
@@ -1291,11 +1405,11 @@ mod abi_version_tests {
     #[test]
     fn accepts_only_this_pre_release_version() {
         assert!(super::accepts_abi_version(super::abi::ABI_VERSION));
-        assert!(super::accepts_abi_version("0.1.7"));
+        assert!(super::accepts_abi_version("0.2.7"));
         assert!(!super::accepts_abi_version("0.0.1"));
-        assert!(!super::accepts_abi_version("0.2.0"));
+        assert!(!super::accepts_abi_version("0.1.0"));
         assert!(!super::accepts_abi_version("0.3.0"));
-        assert!(!super::accepts_abi_version("0.1"));
+        assert!(!super::accepts_abi_version("0.2"));
         assert!(!super::accepts_abi_version("5.0.0"));
     }
 }

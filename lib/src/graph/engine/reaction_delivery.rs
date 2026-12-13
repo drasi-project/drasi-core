@@ -85,10 +85,10 @@ pub(super) fn backoff(attempt: u32, retry_after: Option<Duration>) -> Duration {
 
 /// The permanent-failure policy a reaction declared in its description.
 pub(super) fn permanent_policy(
-    description: Option<drasi_contracts::ComponentDescription>,
+    description: Option<drasi_contracts::InstanceDeclaration>,
 ) -> PermanentFailurePolicy {
     description
-        .map(|description| description.component.on_permanent_failure)
+        .map(|description| description.relations.on_permanent_failure)
         .unwrap_or_default()
 }
 

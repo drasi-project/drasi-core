@@ -579,6 +579,8 @@ mod tests {
             ports: vec![],
             completion: None,
             capabilities: Default::default(),
+            kind_capabilities: Default::default(),
+            fingerprint_version: 1,
         };
         let create = |factory: &crate::FactoryMetadata| {
             let request = CreateRequest {

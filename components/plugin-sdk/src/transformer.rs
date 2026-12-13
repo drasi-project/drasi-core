@@ -68,11 +68,11 @@ pub use update::{update_plan, validate_reconstruction};
 use crate::{
     config::Field,
     config::ValueType,
-    contracts::ComponentDescription,
-    contracts::OutputDescription,
-    contracts::ProgressPersistence,
-    contracts::ResourceDurability,
-    wire::{ApplyUpdateRequest, CreateRequest, DescribeRequest, UpdateRequest},
+    contracts::{
+        Capability, Claim, ComponentDescription, IdentityGrade, InstanceDeclaration,
+        KindCapabilities,
+    },
+    wire::{ApplyUpdateRequest, CreateRequest, DeclareRequest, UpdateRequest},
     Capabilities, HostProcessingContext,
 };
 
@@ -424,23 +424,38 @@ pub fn capabilities(manages_updates: bool) -> Capabilities {
     }
 }
 
-/// Outputs follow the durability the host's bound processing provider
-/// declares; a configured bootstrap reads upstream state.
-pub fn describe(request: &DescribeRequest) -> Result<ComponentDescription> {
-    let durability = request
-        .bound_durability("processing")
-        .unwrap_or(ResourceDurability::Undeclared);
-    let progress = match durability {
-        ResourceDurability::Durable => ProgressPersistence::Durable,
-        ResourceDurability::Volatile => ProgressPersistence::Volatile,
-        ResourceDurability::Undeclared => ProgressPersistence::Undeclared,
-    };
-    Ok(ComponentDescription::new(progress)
-        .with_upstream_initial_state(Options::parse(&request.request.configuration)?.bootstrap)
-        .with_outputs(
+/// Outputs follow what the host's bound processing provider provides: on a
+/// provider with `persistence`, the transformer provides `persistence` and
+/// its outputs a durable identity with `replay`; on another, its outputs a
+/// volatile identity. A configured bootstrap reads upstream state.
+pub fn declare(request: &DeclareRequest) -> Result<InstanceDeclaration> {
+    let relations = ComponentDescription::undeclared()
+        .with_upstream_initial_state(Options::parse(&request.request.configuration)?.bootstrap);
+    let declaration = InstanceDeclaration::new(relations);
+    Ok(match request.bound_persistence("processing") {
+        Some(true) => declaration
+            .providing(Claim::component(Capability::Persistence))
+            .providing_on_outputs(
+                &request.descriptor,
+                Capability::OutputIdentity(IdentityGrade::Durable),
+            )
+            .providing_on_outputs(&request.descriptor, Capability::Replay),
+        Some(false) => declaration.providing_on_outputs(
             &request.descriptor,
-            OutputDescription::following(durability),
-        ))
+            Capability::OutputIdentity(IdentityGrade::Volatile),
+        ),
+        None => declaration,
+    })
+}
+
+/// The kind lists of a stateful transformer ([`declare`]).
+pub fn kind_capabilities() -> KindCapabilities {
+    KindCapabilities::new()
+        .with_may_provide(Claim::component(Capability::Persistence))
+        .with_may_provide(Claim::any_output(Capability::OutputIdentity(
+            IdentityGrade::Durable,
+        )))
+        .with_may_provide(Claim::any_output(Capability::Replay))
 }
 
 /// Returns the retained output history a configuration names, defaulting to one.

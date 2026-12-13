@@ -32,7 +32,7 @@ mod component;
 use drasi_bridge_common::{config, definition};
 use drasi_plugin_sdk::contracts::{ComponentRole, GraphChangeCodec};
 use drasi_plugin_sdk::{
-    contracts::ComponentDescription, wire::CreateRequest, wire::DescribeRequest, Capabilities,
+    contracts::InstanceDeclaration, wire::CreateRequest, wire::DeclareRequest, Capabilities,
     Component, ControlSender, CreatedComponent, Factory, FactoryMetadata, HostServices,
     PluginDefinition, ServiceBindings,
 };
@@ -70,16 +70,17 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 drasi_plugin_sdk::export_plugin!(plugin());
 
 impl Factory for BridgeSourceFactory {
-    /// Describes the output: a durable link publishes through its required
-    /// durable admission journal under a restart-stable producer identity; a
-    /// volatile link under a new volatile identity on every construction.
-    fn describe(&self, request: &DescribeRequest) -> anyhow::Result<ComponentDescription> {
+    /// Declares the output: a durable link publishes through its admission
+    /// journal, of which it requires `persistence`, under a restart-stable
+    /// producer identity; a volatile link under a new volatile identity on
+    /// every construction.
+    fn declare(&self, request: &DeclareRequest) -> anyhow::Result<InstanceDeclaration> {
         let config = definition::parse(
             &request.request,
             ComponentRole::Source,
-            request.bound_durability("admission").is_some(),
+            request.bound("admission"),
         )?;
-        Ok(config::receiver_description(
+        Ok(config::receiver_declaration(
             &request.descriptor,
             config.profile,
         ))
@@ -102,15 +103,7 @@ impl Factory for BridgeSourceFactory {
             },
         )
         .with_record_namespace(drasi_plugin_sdk::contracts::definition::RecordNamespace::FromInput)
-    }
-
-    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
-        definition::parse(
-            &request.request,
-            ComponentRole::Source,
-            request.bound("admission"),
-        )
-        .map(drop)
+        .with_kind_capabilities(config::receiver_kind_capabilities())
     }
     fn create(
         &self,

@@ -43,8 +43,8 @@ use config::{Mode, MySqlSourceConfig};
 use drasi_mysql_common::capture::MySqlBinlogCapture;
 use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec, StreamId};
 use drasi_plugin_sdk::{
-    contracts::ComponentDescription, lifecycle::Assessment, wire::CreateRequest,
-    wire::DescribeRequest, wire::UpdateRequest, wire::ValidateRequest, ActivationCredentialContext,
+    contracts::InstanceDeclaration, lifecycle::Assessment, wire::CreateRequest,
+    wire::DeclareRequest, wire::UpdateRequest, ActivationCredentialContext,
     ActivationCredentialEndpoint, Capabilities, Component, ControlSender, CreatedComponent,
     Factory, FactoryMetadata, HostServices, PluginDefinition, ServiceBindings,
     SourceBootstrapCoordination, UpdatePlanner,
@@ -120,6 +120,9 @@ fn metadata(mode: Mode) -> FactoryMetadata {
         .with_record_namespace(
             drasi_plugin_sdk::contracts::definition::RecordNamespace::ComponentId,
         )
+        .with_kind_capabilities(drasi_mysql_common::capture::kind_capabilities(progress(
+            mode,
+        )))
 }
 
 /// Parses and validates a factory request for `mode`.
@@ -135,21 +138,19 @@ fn credential_context(mode: Mode, request: &CreateRequest) -> Result<ActivationC
     ActivationCredentialContext::new(config.settings.host, config.settings.port)
 }
 
-/// Returns the declared description, with the coordination offer of a mode that
-/// pairs with a bootstrap provider: outputs carry only source replay progress,
-/// kept in the progress bound to the source. A replaying mode requires that
-/// progress to be durable, so the graph refuses wiring it to volatile
+/// Returns the declaration, with the coordination offer of a mode that pairs
+/// with a bootstrap provider: outputs carry only source replay progress, kept
+/// in the progress bound to the source. A replaying mode requires
+/// `persistence` of that progress, so the graph refuses wiring it to volatile
 /// progress before anything starts.
-fn describe(mode: Mode, request: &DescribeRequest) -> Result<ComponentDescription> {
-    coordinator::declare(mode, request, description(mode, &request.descriptor))
+fn declare(mode: Mode, request: &DeclareRequest) -> Result<InstanceDeclaration> {
+    parse(mode, &request.request)?;
+    coordinator::declare(mode, request, declaration(mode))
 }
 
-/// Returns the description of a `mode` source.
-pub fn description(
-    mode: Mode,
-    descriptor: &drasi_plugin_sdk::contracts::ComponentDescriptor,
-) -> ComponentDescription {
-    drasi_mysql_common::capture::description(progress(mode), descriptor)
+/// Returns the declaration of a `mode` source.
+pub fn declaration(mode: Mode) -> InstanceDeclaration {
+    drasi_mysql_common::capture::declaration(progress(mode))
 }
 
 /// Returns where a `mode` source keeps its replay progress.
@@ -216,11 +217,8 @@ macro_rules! mysql_factory {
             }
         }
         impl Factory for $factory {
-            fn describe(&self, request: &DescribeRequest) -> Result<ComponentDescription> {
-                describe($mode, request)
-            }
-            fn validate(&self, request: &ValidateRequest) -> Result<()> {
-                parse($mode, &request.request).map(drop)
+            fn declare(&self, request: &DeclareRequest) -> Result<InstanceDeclaration> {
+                declare($mode, request)
             }
             fn metadata(&self) -> FactoryMetadata {
                 metadata($mode)

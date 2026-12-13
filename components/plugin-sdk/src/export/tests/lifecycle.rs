@@ -212,11 +212,11 @@ impl crate::ActivationCredentialEndpoint for ProbeFactory {
 }
 
 impl Factory for ProbeFactory {
-    fn describe(
+    fn declare(
         &self,
-        _request: &crate::wire::DescribeRequest,
-    ) -> anyhow::Result<crate::contracts::ComponentDescription> {
-        Ok(crate::contracts::ComponentDescription::undeclared())
+        _request: &crate::wire::DeclareRequest,
+    ) -> anyhow::Result<crate::contracts::InstanceDeclaration> {
+        Ok(crate::contracts::InstanceDeclaration::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         let directions = match self.options.role {
@@ -271,6 +271,8 @@ impl Factory for ProbeFactory {
                 update_modes: self.options.modes.clone(),
                 ..Default::default()
             },
+            kind_capabilities: Default::default(),
+            fingerprint_version: 1,
         }
     }
 
@@ -803,7 +805,7 @@ impl Harness {
             plan: assessment
                 .plan()
                 .context("factory assessment does not support the update")?,
-            fingerprint: assessment.fingerprint().map(str::to_owned),
+            live_facts: assessment.live_facts().map(str::to_owned),
         })
     }
 }

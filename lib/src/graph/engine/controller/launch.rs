@@ -579,7 +579,11 @@ impl Operations {
                                     })?;
                             lease.component = constructed.0;
                         }
-                        if lease.component.description().as_ref() != Some(&declared) {
+                        if !lease
+                            .component
+                            .description()
+                            .is_some_and(|built| built.same_claims_and_relations(&declared))
+                        {
                             return Err(GraphError::Incompatible {
                                 component: node.descriptor.id().clone(),
                                 phase: FailurePhase::Creation,

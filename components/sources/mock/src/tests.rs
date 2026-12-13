@@ -532,7 +532,7 @@ fn interval_update(current: Value, interval: u64) -> anyhow::Result<ApplyUpdateR
         operation_id: "interval".into(),
         request,
         plan,
-        fingerprint: None,
+        live_facts: None,
     })
 }
 

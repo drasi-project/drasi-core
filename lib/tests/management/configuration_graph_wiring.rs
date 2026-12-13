@@ -62,19 +62,23 @@ impl ApplicationFactory {
 impl ComponentFactory for ApplicationFactory {
     /// The channel application source publishes under a volatile identity;
     /// the application reaction declares nothing.
-    fn describe(
+    fn declare(
         &self,
-        context: &ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
-        use drasi_lib::graph::{ComponentDescription, OutputDescription, ProgressPersistence};
+        context: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
+        use drasi_lib::graph::InstanceDeclaration;
         Ok(if self.descriptor.role == ComponentRole::Source {
-            ComponentDescription::new(ProgressPersistence::Volatile).with_outputs(
-                &context.specification.descriptor,
-                OutputDescription::VOLATILE,
-            )
+            InstanceDeclaration::origin_outputs(&context.specification.descriptor, false)
         } else {
-            ComponentDescription::undeclared()
+            InstanceDeclaration::undeclared()
         })
+    }
+    fn kind_capabilities(&self) -> drasi_lib::graph::KindCapabilities {
+        if self.descriptor.role == ComponentRole::Source {
+            drasi_lib::graph::KindCapabilities::origin_outputs()
+        } else {
+            drasi_lib::graph::KindCapabilities::new()
+        }
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

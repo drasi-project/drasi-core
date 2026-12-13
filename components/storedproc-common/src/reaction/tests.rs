@@ -392,7 +392,7 @@ fn applied(current: Value, proposed: Value) -> Result<ApplyUpdateRequest> {
             .plan()
             .context("supported")?,
         request,
-        fingerprint: None,
+        live_facts: None,
     })
 }
 

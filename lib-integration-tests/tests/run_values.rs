@@ -95,13 +95,19 @@ impl ComponentFactory for Source {
         &self.descriptor
     }
 
-    fn describe(&self, context: &ConstructionContext) -> anyhow::Result<ComponentDescription> {
-        Ok(
-            ComponentDescription::new(ProgressPersistence::Volatile).with_outputs(
-                &context.specification.descriptor,
-                OutputDescription::VOLATILE,
-            ),
-        )
+    fn kind_capabilities(&self) -> drasi_lib::graph::KindCapabilities {
+        drasi_lib::graph::KindCapabilities::origin_outputs()
+    }
+
+    fn declare(
+        &self,
+
+        context: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<InstanceDeclaration> {
+        Ok(InstanceDeclaration::origin_outputs(
+            &context.specification.descriptor,
+            false,
+        ))
     }
 
     fn specification_from_config(

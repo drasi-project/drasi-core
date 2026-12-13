@@ -101,8 +101,9 @@ retrying in place.
 
 **Permanent: the declared policy.** Every reaction has the same setting,
 `onPermanentFailure` (`ConfigOption::on_permanent_failure()` publishes it), and
-declares the parsed value in its description
-(`DescribeRequest::unkeyed_sink(policy)` /
+declares the parsed value in its declaration
+(`DeclareRequest::unkeyed_reaction(policy)` /
+`DeclareRequest::delivery_reaction(guarantee, policy)` /
 `ComponentDescription::with_permanent_failure`). Because it is part of the
 description the graph captured at construction, a change to it is a `Replace`.
 

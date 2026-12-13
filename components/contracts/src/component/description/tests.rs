@@ -4,7 +4,7 @@
 use super::*;
 
 fn pipe(replay: bool) -> PipeCapabilities {
-    use PipeCapability::*;
+    use crate::PipeCapability::*;
     if replay {
         PipeCapabilities::try_new([DurableAcceptance, ExplicitAcknowledgement, Replay], None)
             .unwrap()
@@ -13,70 +13,98 @@ fn pipe(replay: bool) -> PipeCapabilities {
     }
 }
 
-fn input(delivery: InputDelivery) -> InputDescription {
-    InputDescription { delivery }
+const VOLATILE: Capability = Capability::OutputIdentity(IdentityGrade::Volatile);
+const DURABLE: Capability = Capability::OutputIdentity(IdentityGrade::Durable);
+
+fn out() -> PortId {
+    PortId::try_new("out").unwrap()
+}
+
+fn input_port() -> PortId {
+    PortId::try_new("in").unwrap()
+}
+
+/// A producer whose output provides `identity` (and `replay` when set).
+fn producer(identity: Option<Capability>, replay: bool) -> InstanceClaims {
+    let mut claims = InstanceClaims::new();
+    if let Some(identity) = identity {
+        claims = claims.providing(Claim::output(identity, out()));
+    }
+    if replay {
+        claims = claims.providing(Claim::output(Capability::Replay, out()));
+    }
+    claims
+}
+
+/// A consumer whose input requires `required`, if anything.
+fn consumer(required: Option<Capability>) -> InstanceClaims {
+    match required {
+        Some(required) => InstanceClaims::new().requiring(Claim::input(required, input_port())),
+        None => InstanceClaims::new(),
+    }
+}
+
+fn edge(
+    producer: &InstanceClaims,
+    pipe: &PipeCapabilities,
+    consumer: &InstanceClaims,
+) -> std::result::Result<(), Incompatibility> {
+    check_edge(producer, &out(), pipe, consumer, &input_port())
 }
 
 #[test]
 fn edges_compare_identity_replay_and_pipe() {
-    use InputDelivery::*;
-    let outputs = [
-        OutputDescription::DURABLE,
-        OutputDescription::VOLATILE,
-        OutputDescription::UNTRACKED,
-        OutputDescription::RELAY,
-        OutputDescription::UNDECLARED,
-    ];
-    for output in outputs {
-        assert_eq!(check_edge(output, &pipe(false), input(Unkeyed)), Ok(()));
+    let exactly_once = consumer(Some(Capability::ExactlyOnceDelivery));
+    let at_least_once = consumer(Some(VOLATILE));
+    let unkeyed = consumer(None);
+    let durable = producer(Some(DURABLE), true);
+    let volatile = producer(Some(VOLATILE), false);
+    let untracked = producer(None, false);
+    for output in [&durable, &volatile, &untracked] {
+        assert_eq!(edge(output, &pipe(false), &unkeyed), Ok(()));
     }
-    assert_eq!(
-        check_edge(OutputDescription::DURABLE, &pipe(false), input(ExactlyOnce)),
-        Ok(())
-    );
-    assert_eq!(
-        check_edge(OutputDescription::DURABLE, &pipe(false), input(AtLeastOnce)),
-        Ok(())
-    );
-    assert_eq!(
-        check_edge(
-            OutputDescription::VOLATILE,
-            &pipe(false),
-            input(AtLeastOnce)
-        ),
-        Ok(())
-    );
-    for output in [
-        OutputDescription::VOLATILE,
-        OutputDescription::UNTRACKED,
-        OutputDescription::UNDECLARED,
-    ] {
+    assert_eq!(edge(&durable, &pipe(false), &exactly_once), Ok(()));
+    assert_eq!(edge(&durable, &pipe(false), &at_least_once), Ok(()));
+    assert_eq!(edge(&volatile, &pipe(false), &at_least_once), Ok(()));
+    for output in [&volatile, &untracked] {
         assert!(matches!(
-            check_edge(output, &pipe(true), input(ExactlyOnce)),
-            Err(Incompatibility::ProducerIdentity { .. })
+            edge(output, &pipe(true), &exactly_once),
+            Err(Incompatibility::ProducerOutput {
+                required: DURABLE,
+                ..
+            })
         ));
     }
-    for output in [
-        OutputDescription::UNTRACKED,
-        OutputDescription::RELAY,
-        OutputDescription::UNDECLARED,
-    ] {
-        assert!(check_edge(output, &pipe(true), input(AtLeastOnce)).is_err());
-    }
-    // A durable identity without producer replay needs a replaying pipe.
-    let unreplayable = OutputDescription {
-        replay: ReplayAbility::None,
-        ..OutputDescription::DURABLE
-    };
     assert_eq!(
-        check_edge(unreplayable, &pipe(false), input(ExactlyOnce)),
-        Err(Incompatibility::Replay {
-            replay: ReplayAbility::None
+        edge(&untracked, &pipe(true), &at_least_once),
+        Err(Incompatibility::ProducerOutput {
+            required: VOLATILE,
+            provided: "no output identity".into(),
         })
     );
+    // A durable identity without producer replay needs a replaying pipe.
+    let unreplayable = producer(Some(DURABLE), false);
     assert_eq!(
-        check_edge(unreplayable, &pipe(true), input(ExactlyOnce)),
-        Ok(())
+        edge(&unreplayable, &pipe(false), &exactly_once),
+        Err(Incompatibility::ConnectionReplay)
+    );
+    assert_eq!(edge(&unreplayable, &pipe(true), &exactly_once), Ok(()));
+    // A requirement at every input holds at this one.
+    let every = InstanceClaims::new().requiring(Claim::any_input(Capability::ExactlyOnceDelivery));
+    assert!(edge(&volatile, &pipe(true), &every).is_err());
+    // A requirement of another input does not apply.
+    let other = InstanceClaims::new().requiring(Claim::input(
+        Capability::ExactlyOnceDelivery,
+        PortId::try_new("other").unwrap(),
+    ));
+    assert_eq!(edge(&untracked, &pipe(false), &other), Ok(()));
+    assert_eq!(
+        Incompatibility::ProducerOutput {
+            required: DURABLE,
+            provided: "`outputIdentity(volatile)`".into(),
+        }
+        .to_string(),
+        "the input requires `outputIdentity(durable)` of the producer's output, which provides `outputIdentity(volatile)`"
     );
 }
 
@@ -106,14 +134,12 @@ fn a_query_local_provider_serves_the_single_source_the_query_reads() {
             binding: "items".into(),
         }),
     };
-    let query = ComponentDescription::new(ProgressPersistence::Durable);
+    let query = ComponentDescription::undeclared();
     let input = Some(BootstrapInputDescription::DURABLE);
-    let read = ComponentDescription::new(ProgressPersistence::Durable).with_element_identity(
-        ElementIdentity {
-            scheme: "drasi.protocol.test.elements".into(),
-            binding: "items".into(),
-        },
-    );
+    let read = ComponentDescription::undeclared().with_element_identity(ElementIdentity {
+        scheme: "drasi.protocol.test.elements".into(),
+        binding: "items".into(),
+    });
     assert_eq!(
         check_bootstrap_edge(&local, &query, input, ServedNamespace::Source(&read)),
         Ok(())
@@ -128,7 +154,7 @@ fn a_query_local_provider_serves_the_single_source_the_query_reads() {
         Err(Incompatibility::BootstrapNamespace),
         "a query reading no single source gives the provider no namespace"
     );
-    let other = ComponentDescription::new(ProgressPersistence::Durable);
+    let other = ComponentDescription::undeclared();
     assert!(matches!(
         check_bootstrap_edge(&local, &query, input, ServedNamespace::Source(&other)),
         Err(Incompatibility::BootstrapIdentity { declared: None, .. })
@@ -154,7 +180,7 @@ fn provider(
 fn source(coordination: Option<BootstrapCoordination>) -> ComponentDescription {
     ComponentDescription {
         coordination,
-        ..ComponentDescription::new(ProgressPersistence::Durable)
+        ..ComponentDescription::undeclared()
     }
 }
 
@@ -330,83 +356,179 @@ fn provider_identity_must_equal_the_served_sources() {
 }
 
 #[test]
-fn dependencies_compare_declared_resource_durability() {
-    let description = ComponentDescription::new(ProgressPersistence::Durable).with_dependency(
+fn dependencies_compare_required_and_provided_persistence() {
+    let consumer = InstanceClaims::new().requiring(Claim::slot(Capability::Persistence, "indexes"));
+    let persistent = [Claim::component(Capability::Persistence)];
+    assert_eq!(check_dependency(&consumer, "indexes", &persistent), Ok(()));
+    assert_eq!(
+        check_dependency(&consumer, "indexes", &[]),
+        Err(Incompatibility::Resource {
+            slot: "indexes".into(),
+            required: Capability::Persistence,
+        })
+    );
+    assert!(check_dependency(
+        &consumer,
         "indexes",
-        DependencyRequirement {
-            durability: DurabilityRequirement::Durable,
-        },
-    );
+        &[Claim::component(Capability::Secrets)]
+    )
+    .is_err());
+    assert_eq!(check_dependency(&consumer, "other", &[]), Ok(()));
     assert_eq!(
-        check_dependency(&description, "indexes", ResourceCapabilities::DURABLE),
+        check_dependency(&InstanceClaims::new(), "indexes", &[]),
         Ok(())
     );
-    for resource in [
-        ResourceCapabilities::VOLATILE,
-        ResourceCapabilities::UNDECLARED,
-    ] {
-        assert!(check_dependency(&description, "indexes", resource).is_err());
-    }
     assert_eq!(
-        check_dependency(&description, "other", ResourceCapabilities::UNDECLARED),
-        Ok(())
+        Incompatibility::Resource {
+            slot: "delivery".into(),
+            required: Capability::Persistence,
+        }
+        .to_string(),
+        "slot 'delivery' requires `persistence` of its bound resource, which does not provide it"
     );
 }
 
-#[test]
-fn descriptions_round_trip_and_validate_against_ports() {
+fn descriptor() -> ComponentDescriptor {
     use crate::{PipeRequirements, PortDescriptor};
     let schema = crate::GraphChangeCodec::schema().descriptor().clone();
-    let descriptor = ComponentDescriptor::try_new(
+    ComponentDescriptor::try_new(
         crate::ComponentId::try_new("00000000-0000-4000-8000-000000000001").unwrap(),
         vec![
             PortDescriptor::new(
-                PortId::try_new("in").unwrap(),
+                input_port(),
                 PortDirection::Input,
                 schema.clone(),
                 PipeRequirements::default(),
             ),
             PortDescriptor::new(
-                PortId::try_new("out").unwrap(),
+                out(),
                 PortDirection::Output,
                 schema,
                 PipeRequirements::default(),
             ),
         ],
     )
-    .unwrap();
-    let description = ComponentDescription::new(ProgressPersistence::Durable)
-        .with_inputs(&descriptor, InputDelivery::AtLeastOnce)
-        .with_outputs(&descriptor, OutputDescription::DURABLE);
-    description.validate(&descriptor).unwrap();
-    let decoded: ComponentDescription =
-        serde_json::from_value(serde_json::to_value(&description).unwrap()).unwrap();
-    assert_eq!(decoded, description);
-    let volatile = ComponentDescription::new(ProgressPersistence::Volatile)
-        .with_outputs(&descriptor, OutputDescription::DURABLE);
-    assert!(matches!(
-        volatile.validate(&descriptor),
-        Err(DescriptionError::DurableIdentityWithoutDurableProgress {
-            progress: ProgressPersistence::Volatile,
-            ..
-        })
-    ));
-    let relay = ComponentDescription::new(ProgressPersistence::Stateless).with_outputs(
-        &descriptor,
-        OutputDescription {
-            identity: OutputIdentity::Volatile,
-            ..OutputDescription::RELAY
-        },
+    .unwrap()
+}
+
+#[test]
+fn declarations_round_trip_and_validate_against_ports() {
+    let descriptor = descriptor();
+    let declaration = InstanceDeclaration::new(ComponentDescription::undeclared())
+        .providing(Claim::component(Capability::Persistence))
+        .providing_on_outputs(&descriptor, DURABLE)
+        .providing_on_outputs(&descriptor, Capability::Replay)
+        .requiring_on_inputs(&descriptor, VOLATILE)
+        .with_fingerprints(crate::Fingerprints::fallback(
+            1,
+            &serde_json::json!({"a": 1}),
+        ));
+    declaration.validate(&descriptor).unwrap();
+    let decoded: InstanceDeclaration =
+        serde_json::from_value(serde_json::to_value(&declaration).unwrap()).unwrap();
+    assert_eq!(decoded, declaration);
+    assert_eq!(
+        serde_json::to_value(InstanceDeclaration::undeclared()).unwrap(),
+        serde_json::json!({"relations": {"onPermanentFailure": "stall"}})
     );
+    let inconsistent = [
+        (
+            InstanceDeclaration::undeclared().providing_on_outputs(&descriptor, DURABLE),
+            DescriptionError::DurableIdentityWithoutPersistence { port: out() },
+        ),
+        (
+            InstanceDeclaration::undeclared()
+                .providing_on_outputs(&descriptor, VOLATILE)
+                .providing_on_outputs(&descriptor, Capability::Replay),
+            DescriptionError::ReplayWithoutDurableIdentity { port: out() },
+        ),
+        (
+            InstanceDeclaration::new(
+                ComponentDescription::undeclared().with_outputs(&descriptor, OutputRelation::RELAY),
+            )
+            .providing_on_outputs(&descriptor, VOLATILE),
+            DescriptionError::RelayWithIdentity { port: out() },
+        ),
+    ];
+    for (declaration, error) in inconsistent {
+        assert_eq!(declaration.validate(&descriptor), Err(error));
+    }
     assert!(matches!(
-        relay.validate(&descriptor),
-        Err(DescriptionError::Output {
-            source: OutputDescriptionError::RelayWithIdentity,
-            ..
-        })
+        InstanceDeclaration::undeclared()
+            .providing(Claim::output(VOLATILE, PortId::try_new("missing").unwrap()))
+            .validate(&descriptor),
+        Err(DescriptionError::Claim(defect))
+            if matches!(*defect, crate::CapabilityDefect::UnknownSite { .. })
+    ));
+    assert!(matches!(
+        InstanceDeclaration::undeclared()
+            .providing(Claim::input(VOLATILE, input_port()))
+            .validate(&descriptor),
+        Err(DescriptionError::Claim(defect))
+            if matches!(*defect, crate::CapabilityDefect::Misplaced { .. })
     ));
     assert_eq!(
-        ComponentDescription::undeclared().output(&PortId::try_new("out").unwrap()),
-        OutputDescription::UNDECLARED
+        ComponentDescription::undeclared().output(&out()),
+        OutputRelation::ORIGIN
     );
+    assert!(matches!(
+        ComponentDescription::undeclared()
+            .with_port(
+                input_port(),
+                PortDescription::Output(OutputRelation::ORIGIN)
+            )
+            .validate(&descriptor),
+        Err(DescriptionError::WrongDirectionOrKind { .. })
+    ));
+}
+
+#[test]
+fn a_constructed_instance_matches_its_declaration_by_claims_and_relations() {
+    let descriptor = descriptor();
+    let declared = InstanceDeclaration::undeclared()
+        .providing(Claim::component(Capability::Persistence))
+        .providing_on_outputs(&descriptor, DURABLE);
+    // Fingerprints and the laws' implied claims do not matter.
+    let constructed = declared
+        .clone()
+        .providing(Claim::output(VOLATILE, out()))
+        .with_fingerprints(crate::Fingerprints::fallback(1, &serde_json::json!({})));
+    assert!(constructed.same_claims_and_relations(&declared));
+    assert!(!InstanceDeclaration::undeclared().same_claims_and_relations(&declared));
+    let relayed = declared
+        .clone()
+        .with_relations(ComponentDescription::undeclared().with_starts_after_readers());
+    assert!(!relayed.same_claims_and_relations(&declared));
+    let decoded: ComponentDescription = serde_json::from_value(
+        serde_json::to_value(ComponentDescription::undeclared().with_starts_after_readers())
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(decoded.starts_after_readers);
+}
+
+#[test]
+fn origin_outputs_stay_within_their_lists() {
+    let descriptor = descriptor();
+    let sites = crate::KindSites::of(&descriptor);
+    let lists = crate::KindCapabilities::origin_outputs();
+    lists.validate(&sites).unwrap();
+    for persistent in [true, false] {
+        let declaration = InstanceDeclaration::origin_outputs(&descriptor, persistent);
+        declaration.validate(&descriptor).unwrap();
+        lists.admits(&declaration.claims(), &sites).unwrap();
+        let claims = declaration.claims();
+        assert_eq!(
+            claims.output_identity(&out()),
+            Some(if persistent {
+                IdentityGrade::Durable
+            } else {
+                IdentityGrade::Volatile
+            })
+        );
+        assert_eq!(
+            claims.provides(Capability::Persistence, &Site::Component),
+            persistent
+        );
+    }
 }

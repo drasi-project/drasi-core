@@ -339,8 +339,11 @@ impl ComponentFactory for ProbeFactory {
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
     }
-    fn describe(&self, _context: &ConstructionContext) -> anyhow::Result<ComponentDescription> {
-        Ok(ComponentDescription::undeclared())
+    fn declare(
+        &self,
+        _context: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<InstanceDeclaration> {
+        Ok(InstanceDeclaration::undeclared())
     }
     fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
         Ok(())

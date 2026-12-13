@@ -137,11 +137,11 @@ impl sdk::Factory for TestFactory {
             },
         )
     }
-    fn describe(
+    fn declare(
         &self,
-        _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared())
+        _request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        Ok(drasi_plugin_sdk::contracts::InstanceDeclaration::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         let ports = match self.role {
@@ -165,6 +165,7 @@ impl sdk::Factory for TestFactory {
                         items: None,
                         derived: None,
                         location: false,
+                        change: None,
                         value_type: ValueType::Integer,
                         required: false,
                         secret: false,
@@ -181,6 +182,8 @@ impl sdk::Factory for TestFactory {
                 transactional: self.transactional,
                 ..Capabilities::default()
             },
+            kind_capabilities: Default::default(),
+            fingerprint_version: 1,
         }
     }
     fn create(
@@ -367,11 +370,15 @@ impl sdk::Factory for RereadingFactory {
             },
         )
     }
-    fn describe(
+    fn declare(
         &self,
-        _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared().with_rereads())
+        _request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        Ok(
+            drasi_plugin_sdk::contracts::InstanceDeclaration::undeclared().with_relations(
+                drasi_plugin_sdk::contracts::ComponentDescription::undeclared().with_rereads(),
+            ),
+        )
     }
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata {
@@ -387,6 +394,7 @@ impl sdk::Factory for RereadingFactory {
                         items: None,
                         derived: None,
                         location: false,
+                        change: None,
                         value_type: ValueType::Integer,
                         required: true,
                         secret: false,
@@ -401,6 +409,8 @@ impl sdk::Factory for RereadingFactory {
                 reread_check: true,
                 ..Capabilities::default()
             },
+            kind_capabilities: Default::default(),
+            fingerprint_version: 1,
         }
     }
     fn create(

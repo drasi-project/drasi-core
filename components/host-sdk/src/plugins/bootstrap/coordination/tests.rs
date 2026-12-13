@@ -84,6 +84,7 @@ fn metadata() -> sdk::FactoryMetadata {
                     items: None,
                     derived: None,
                     location: false,
+                    change: None,
                     value_type: sdk::config::ValueType::String,
                     required: false,
                     secret: true,
@@ -103,6 +104,8 @@ fn metadata() -> sdk::FactoryMetadata {
             GraphChangeCodec::schema().descriptor().clone(),
             PipeRequirements::default(),
         )],
+        kind_capabilities: Default::default(),
+        fingerprint_version: 1,
     }
 }
 
@@ -129,11 +132,11 @@ impl sdk::Factory for SourceFactory {
             },
         )
     }
-    fn describe(
+    fn declare(
         &self,
-        _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        Ok(
+        _request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        Ok(drasi_plugin_sdk::contracts::InstanceDeclaration::new(
             drasi_plugin_sdk::contracts::ComponentDescription::undeclared().with_coordination(
                 sdk::contracts::BootstrapCoordination {
                     protocol: protocol(),
@@ -141,7 +144,7 @@ impl sdk::Factory for SourceFactory {
                     catch_up: false,
                 },
             ),
-        )
+        ))
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         let mut metadata = metadata();

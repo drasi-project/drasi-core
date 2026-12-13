@@ -66,11 +66,11 @@ impl sdk::Factory for SchemaFactory {
             },
         )
     }
-    fn describe(
+    fn declare(
         &self,
-        _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared())
+        _request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        Ok(drasi_plugin_sdk::contracts::InstanceDeclaration::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         sdk::Factory::metadata(&TestFactory {

@@ -319,7 +319,7 @@ async fn apply_refuses_stale_plans_and_wrong_boundaries() -> Result<()> {
         operation_id: "test".into(),
         request: in_place,
         plan: assessment.plan().context("plan")?,
-        fingerprint: None,
+        live_facts: None,
     };
     let refused =
         |result: Result<(), ApplyError>| matches!(result, Err(ApplyError::Refused { .. }));

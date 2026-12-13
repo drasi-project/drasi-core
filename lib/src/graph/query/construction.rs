@@ -71,7 +71,7 @@ pub struct QueryConstruction {
     /// has no data inputs yet, so inputs connected later can initialize it.
     pub edge_bootstrap: bool,
     /// The factory's declaration for this instance; the constructed query must report it.
-    pub description: drasi_contracts::ComponentDescription,
+    pub declared: drasi_contracts::InstanceDeclaration,
     /// The declared query's DrasiLib declaration, for the unit-test query
     /// evaluator.
     #[cfg(test)]
@@ -138,7 +138,8 @@ impl QueryConstruction {
     pub(in crate::graph) fn prepare(
         context: ConstructionContext,
     ) -> Result<Self, ComponentCreationError> {
-        let description = crate::graph::query::query_description(&context);
+        let declared =
+            crate::graph::query::query_declaration(&context.specification, &context.bound_claims());
         let provider =
             optional::<QueryIndexProviderResource>(&context, "indexes")?.ok_or_else(|| {
                 ComponentCreationError::terminal(anyhow::anyhow!("missing index provider"))
@@ -188,7 +189,7 @@ impl QueryConstruction {
             .transpose()
             .map_err(ComponentCreationError::terminal)?;
         Ok(Self {
-            description,
+            declared,
             edge_bootstrap: !context.bootstrap_producers().is_empty()
                 || (configuration.is_none() && !context.has_data_inputs()),
             instance_id: context.instance_id.clone(),

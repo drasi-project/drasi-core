@@ -197,85 +197,66 @@ fn factory_metadata_constructs_without_database_io() -> Result<()> {
 /// time. Untracked factories keep only volatile progress. Outputs carry
 /// source replay progress, never a producer identity.
 #[test]
-fn every_factory_declares_its_progress_durability() -> Result<()> {
-    use drasi_plugin_sdk::contracts::{
-        check_dependency, DurabilityRequirement, OutputDescription, PortId, ProgressPersistence,
-        ResourceCapabilities,
-    };
+fn every_factory_declares_its_progress_persistence() -> Result<()> {
+    use drasi_plugin_sdk::contracts::{check_dependency, Capability, Claim, PortId, Site};
     let position = json!({"startFrom": "position", "startBinlogFile": "binlog.000001",
         "startBinlogPosition": 4});
-    let durable = Some(DurabilityRequirement::Durable);
-    let cases: [(
-        &dyn Factory,
-        Value,
-        MySqlOutput,
-        ProgressPersistence,
-        Option<(&str, DurabilityRequirement)>,
-    ); 4] = [
-        (
-            &MySqlChangesFactory,
-            json!({}),
-            MySqlOutput::Changes,
-            ProgressPersistence::Volatile,
-            None,
-        ),
+    let cases: [(&dyn Factory, Value, MySqlOutput, bool); 4] = [
+        (&MySqlChangesFactory, json!({}), MySqlOutput::Changes, false),
         (
             &MySqlUntrackedTransactionsFactory,
             json!({}),
             MySqlOutput::Transactions,
-            ProgressPersistence::Volatile,
-            None,
+            false,
         ),
         (
             &MySqlPositionalChangesFactory,
             json!({"tables": ["items"], "tableKeys": [{"table": "items", "keyColumns": ["@0"]}]}),
             MySqlOutput::Changes,
-            ProgressPersistence::Volatile,
-            None,
+            false,
         ),
         (
             &MySqlTransactionsFactory,
             position,
             MySqlOutput::Transactions,
-            ProgressPersistence::Durable,
-            durable.map(|d| ("source_progress", d)),
+            true,
         ),
     ];
-    for (factory, extra, output, progress, dependency) in cases {
-        let name = factory.metadata().implementation.name;
+    for (factory, extra, output, persistent) in cases {
+        let metadata = factory.metadata();
+        let name = metadata.implementation.name.clone();
         let request = request(factory, unreachable(extra))?;
         let descriptor = MySqlBinlogCapture::describe(request.id.clone(), output)?;
-        let declared = factory.describe(&drasi_plugin_sdk::wire::DescribeRequest {
+        let declared = factory.declare(&drasi_plugin_sdk::wire::DeclareRequest {
             request,
             descriptor: descriptor.clone(),
-            dependencies: Default::default(),
+            bound: Default::default(),
+            unresolved: Vec::new(),
         })?;
-        assert_eq!(declared.component.progress, progress, "{name}");
+        let claims = declared.claims();
         assert_eq!(
-            declared.output(&PortId::try_new("out")?),
-            OutputDescription::UNTRACKED,
+            claims.provides(Capability::Persistence, &Site::Component),
+            persistent,
+            "{name}"
+        );
+        assert_eq!(
+            claims.output_identity(&PortId::try_new("out")?),
+            None,
             "{name}"
         );
         declared
             .validate(&descriptor)
             .map_err(|error| anyhow::anyhow!("{name}: {error}"))?;
-        match dependency {
-            None => assert!(declared.dependencies.is_empty(), "{name}"),
-            Some((slot, durability)) => {
-                assert_eq!(
-                    declared.dependencies.keys().collect::<Vec<_>>(),
-                    [slot],
-                    "{name}"
-                );
-                assert_eq!(declared.dependencies[slot].durability, durability, "{name}");
-                assert!(check_dependency(&declared, slot, ResourceCapabilities::DURABLE).is_ok());
-                assert_eq!(
-                    check_dependency(&declared, slot, ResourceCapabilities::VOLATILE).is_err(),
-                    durability == DurabilityRequirement::Durable,
-                    "{name} bound to volatile progress"
-                );
-            }
-        }
+        metadata
+            .kind_capabilities
+            .admits(&claims, &metadata.kind_sites())?;
+        let persistent_progress = [Claim::component(Capability::Persistence)];
+        assert!(check_dependency(&claims, "source_progress", &persistent_progress).is_ok());
+        assert_eq!(
+            check_dependency(&claims, "source_progress", &[]).is_err(),
+            persistent,
+            "{name} bound to volatile progress"
+        );
     }
     Ok(())
 }

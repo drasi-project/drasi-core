@@ -556,11 +556,11 @@ impl sdk::Factory for QueryFactory {
             },
         )
     }
-    fn describe(
+    fn declare(
         &self,
-        _request: &sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<sdk::contracts::ComponentDescription> {
-        Ok(sdk::contracts::ComponentDescription::undeclared())
+        _request: &sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<sdk::contracts::InstanceDeclaration> {
+        Ok(sdk::contracts::InstanceDeclaration::undeclared())
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         let schema = GraphChangeCodec::schema();
@@ -588,6 +588,8 @@ impl sdk::Factory for QueryFactory {
                 semantic_kind: Some(ComponentSemanticKind::Query),
                 ..Default::default()
             },
+            kind_capabilities: Default::default(),
+            fingerprint_version: 1,
         }
     }
 

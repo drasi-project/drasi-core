@@ -96,6 +96,7 @@ impl PluginComponentProxy {
             telemetry_binding: None,
             descriptor,
             description: drasi_lib::graph::ComponentDescription::undeclared(),
+            claims: drasi_lib::graph::InstanceClaims::default(),
             metadata,
             creation_request: request.clone(),
             codec,
@@ -290,16 +291,17 @@ impl PluginComponentProxy {
     /// metadata declares instance management.
     pub(in crate::plugins) fn set_description(
         &mut self,
-        description: drasi_lib::graph::ComponentDescription,
+        declaration: drasi_lib::graph::InstanceDeclaration,
     ) {
-        self.description = description;
+        self.claims = declaration.claims();
+        self.description = declaration.relations;
     }
     /// Attach the plugin's declaration for this instance.
     pub(in crate::plugins) fn with_description(
         mut self,
-        description: drasi_lib::graph::ComponentDescription,
+        declaration: drasi_lib::graph::InstanceDeclaration,
     ) -> Self {
-        self.description = description;
+        self.set_description(declaration);
         self
     }
     pub(in crate::plugins) fn with_management(

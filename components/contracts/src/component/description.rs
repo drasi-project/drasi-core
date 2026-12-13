@@ -1,76 +1,26 @@
-//! Declared capabilities and requirements of a component instance.
+//! The declaration of a component instance: its claims and its relational
+//! facts.
 //!
-//! A [`ComponentDescription`] is what a component (or its factory, for one
-//! specification and its bound resources) states about itself, in three
-//! parts: component-level facts, per-port facts (including cross-port
-//! relations) and per-dependency requirements on bound resources. Resources
-//! state their own [`ResourceCapabilities`]; pipe providers state
+//! An [`InstanceDeclaration`] is what a factory states about one instance it
+//! would build, without building it: the capabilities the instance provides
+//! and requires at its sites ([`crate::Claim`]), the relational facts that
+//! relate it to specific other components ([`ComponentDescription`]:
+//! bootstrap pairing, served namespace, element identity, relay relations,
+//! the shared input cut, `startsAfterReaders`), and the fingerprints of its
+//! configuration ([`crate::Fingerprints`]). Pipe providers state
 //! [`PipeCapabilities`]. The graph compares declarations when it binds an
-//! edge or a resource and never infers a missing fact: every fact is an
-//! explicit value, and `Undeclared` satisfies no requirement.
+//! edge or a resource and never infers a missing fact: a capability that is
+//! not claimed is not provided, and an undeclared fact satisfies no
+//! requirement.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ComponentDescriptor, DeliveryGuarantee, PipeCapabilities, PipeCapability, PortDirection, PortId,
+    Capability, CapabilityDefect, Claim, ComponentDescriptor, Fingerprints, IdentityGrade,
+    InstanceClaims, KindSites, PipeCapabilities, PortDirection, PortId, Site,
 };
-
-/// Whether a component's own progress state survives a restart.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ProgressPersistence {
-    /// Not declared; satisfies no requirement.
-    Undeclared,
-    /// The component keeps no progress state of its own.
-    Stateless,
-    /// Progress is lost on reconstruction.
-    Volatile,
-    /// Progress survives reconstruction and process restart.
-    Durable,
-}
-
-/// Component-level capabilities.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ComponentCapabilities {
-    /// Whether the component's progress state survives a restart.
-    pub progress: ProgressPersistence,
-    /// What the graph does with a reaction input that failed permanently. Only
-    /// reactions act on it; other roles keep the default.
-    #[serde(default)]
-    pub on_permanent_failure: crate::PermanentFailurePolicy,
-}
-
-/// The producer identity an output stream carries, as an identity-keyed
-/// consumer input sees it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum OutputIdentity {
-    /// Not declared; satisfies no identity-keyed input.
-    Undeclared,
-    /// The output carries no producer identity for its own stream (a relay,
-    /// or a source whose outputs carry only source replay progress).
-    Untracked,
-    /// A producer identity whose incarnation changes on every
-    /// reconstruction; sequences do not survive a restart.
-    Volatile,
-    /// A restart-stable producer identity with persistent progress.
-    Durable,
-}
-
-/// Whether an output stream can be replayed from a committed position.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ReplayAbility {
-    /// Not declared; satisfies no requirement.
-    Undeclared,
-    /// Nothing before the current position can be produced again.
-    None,
-    /// The producer replays from a committed position after a restart.
-    FromPosition,
-}
 
 /// How an output relates to the component's other ports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,67 +34,27 @@ pub struct OutputRelation {
     pub atomic_with_outputs: bool,
 }
 
-/// Declared facts of one output port.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct OutputDescription {
-    /// The producer identity the output carries.
-    pub identity: OutputIdentity,
-    /// Whether the output can be replayed from a committed position.
-    pub replay: ReplayAbility,
-    /// How the output relates to the component's other ports.
-    pub relation: OutputRelation,
+impl OutputRelation {
+    /// An origin output: it owns its progress boundary and is not published
+    /// atomically with other outputs.
+    pub const ORIGIN: Self = Self {
+        progress: crate::OutputProgress::Origin,
+        atomic_with_outputs: false,
+    };
+    /// A relay output: it carries its input's progress boundary and no
+    /// producer identity of its own.
+    pub const RELAY: Self = Self {
+        progress: crate::OutputProgress::Relay,
+        atomic_with_outputs: false,
+    };
 }
 
-/// What an input requires of the producer identity it receives.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum InputDelivery {
-    /// The input does not key its delivery on producer identity.
-    Unkeyed,
-    /// Exactly-once delivery keyed on a durable producer identity.
-    ExactlyOnce,
-    /// At-least-once delivery keyed on a volatile or durable identity.
-    AtLeastOnce,
-}
-
-impl InputDelivery {
-    /// Returns the delivery guarantee the input requires, or `None` for an unkeyed
-    /// input.
-    pub fn guarantee(self) -> Option<DeliveryGuarantee> {
-        match self {
-            Self::Unkeyed => None,
-            Self::ExactlyOnce => Some(DeliveryGuarantee::ExactlyOnce),
-            Self::AtLeastOnce => Some(DeliveryGuarantee::AtLeastOnce),
-        }
-    }
-}
-
-impl From<DeliveryGuarantee> for InputDelivery {
-    fn from(guarantee: DeliveryGuarantee) -> Self {
-        match guarantee {
-            DeliveryGuarantee::ExactlyOnce => Self::ExactlyOnce,
-            DeliveryGuarantee::AtLeastOnce => Self::AtLeastOnce,
-        }
-    }
-}
-
-/// Declared requirements of one input port.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct InputDescription {
-    /// What the input requires of the producer identity it receives.
-    pub delivery: InputDelivery,
-}
-
-/// The declared facts of one port.
+/// The declared relational facts of one port.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PortDescription {
-    /// A data input.
-    Input(InputDescription),
-    /// A data output.
-    Output(OutputDescription),
+    /// A data output: how it relates to the component's other ports.
+    Output(OutputRelation),
     /// A bootstrap input: what initialization the component accepts there.
     BootstrapInput(BootstrapInputDescription),
     /// A bootstrap output: what the snapshots served there carry.
@@ -350,75 +260,23 @@ pub struct BootstrapCoordination {
     pub catch_up: bool,
 }
 
-/// Durability a resource declares about itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ResourceDurability {
-    /// Not declared; satisfies no requirement.
-    Undeclared,
-    /// The resource's data is lost on restart.
-    Volatile,
-    /// The resource's data survives a restart.
-    Durable,
-}
+/// The claims of the resources bound to each slot of one instance, as its
+/// factory sees them when it declares the instance: for each slot, what every
+/// resource bound to it provides (claims at the resource itself).
+pub type BoundClaims = BTreeMap<String, Vec<Claim>>;
 
-/// Capabilities a resource declares about itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ResourceCapabilities {
-    /// The resource's durability.
-    pub durability: ResourceDurability,
-}
-
-impl ResourceCapabilities {
-    /// A resource that declares nothing.
-    pub const UNDECLARED: Self = Self {
-        durability: ResourceDurability::Undeclared,
-    };
-    /// A volatile resource.
-    pub const VOLATILE: Self = Self {
-        durability: ResourceDurability::Volatile,
-    };
-    /// A durable resource.
-    pub const DURABLE: Self = Self {
-        durability: ResourceDurability::Durable,
-    };
-}
-
-/// Durability a component requires of the resources bound to one dependency.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum DurabilityRequirement {
-    /// Any resource, whatever its durability.
-    Any,
-    /// Only durable resources.
-    Durable,
-}
-
-/// Requirements on every resource bound to one named dependency.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct DependencyRequirement {
-    /// The durability every bound resource must have.
-    pub durability: DurabilityRequirement,
-}
-
-/// The declared capabilities of the resources bound to each named dependency
-/// of one specification, as a factory sees them when it describes an instance.
-pub type DependencyCapabilities = BTreeMap<String, Vec<ResourceCapabilities>>;
-
-/// A component instance's declared capabilities and requirements.
+/// An instance's relational facts: what relates it to specific other
+/// components, and so cannot be a capability (design §2.4.2).
 ///
-/// Ports absent from the description are undeclared: an absent output
-/// carries [`OutputIdentity::Undeclared`] and [`ReplayAbility::Undeclared`],
-/// an absent input is [`InputDelivery::Unkeyed`]. Hosts that key delivery on
-/// producer identity must refuse an instance whose identity-keyed input is
-/// not declared.
+/// Ports absent from the description are undeclared: an absent output is an
+/// origin output, an absent bootstrap port declares nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ComponentDescription {
-    /// Component-level capabilities.
-    pub component: ComponentCapabilities,
+    /// What the graph does with a reaction input that failed permanently.
+    /// Only reactions act on it; other roles keep the default.
+    #[serde(default)]
+    pub on_permanent_failure: crate::PermanentFailurePolicy,
     /// Whether connected data inputs initialize from their producers' current
     /// state. A factory declares the effective value from this configuration.
     /// Without a declaration, the connection uses the port capabilities.
@@ -432,10 +290,14 @@ pub struct ComponentDescription {
     /// carry the live suffix, not an additional baseline from each producer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub local_seed: bool,
+    /// The producer starts only after its readers have started (a paired
+    /// provider that hands its source the coordinated starting state), so a
+    /// reader of it does not wait for it to run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub starts_after_readers: bool,
     /// The declared facts of each port; an absent port is undeclared.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub ports: BTreeMap<PortId, PortDescription>,
-    /// The requirements on the resources of each named dependency.
-    pub dependencies: BTreeMap<String, DependencyRequirement>,
     /// A source's coordination offer to providers on its bootstrap input.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub coordination: Option<BootstrapCoordination>,
@@ -451,34 +313,25 @@ pub struct ComponentDescription {
     pub rereads: bool,
 }
 
+impl Default for ComponentDescription {
+    fn default() -> Self {
+        Self::undeclared()
+    }
+}
+
 impl ComponentDescription {
-    /// Returns a description that declares nothing: every fact is undeclared.
+    /// Returns a description that declares no relational fact.
     pub fn undeclared() -> Self {
         Self {
-            component: ComponentCapabilities {
-                progress: ProgressPersistence::Undeclared,
-                on_permanent_failure: crate::PermanentFailurePolicy::Stall,
-            },
+            on_permanent_failure: crate::PermanentFailurePolicy::Stall,
             upstream_initial_state: None,
             requires_shared_input_cut: false,
             local_seed: false,
+            starts_after_readers: false,
             ports: BTreeMap::new(),
-            dependencies: BTreeMap::new(),
             coordination: None,
             element_identity: None,
             rereads: false,
-        }
-    }
-
-    /// Returns a description with this progress persistence and every other fact
-    /// undeclared.
-    pub fn new(progress: ProgressPersistence) -> Self {
-        Self {
-            component: ComponentCapabilities {
-                progress,
-                on_permanent_failure: crate::PermanentFailurePolicy::Stall,
-            },
-            ..Self::undeclared()
         }
     }
 
@@ -495,39 +348,28 @@ impl ComponentDescription {
         self
     }
 
-    /// Declares what the graph does with a reaction input that failed permanently.
-    pub fn with_permanent_failure(mut self, policy: crate::PermanentFailurePolicy) -> Self {
-        self.component.on_permanent_failure = policy;
+    /// Declares that the producer starts only after its readers have started.
+    pub fn with_starts_after_readers(mut self) -> Self {
+        self.starts_after_readers = true;
         self
     }
 
-    /// Declares `description` on every data output port of `descriptor`.
+    /// Declares what the graph does with a reaction input that failed permanently.
+    pub fn with_permanent_failure(mut self, policy: crate::PermanentFailurePolicy) -> Self {
+        self.on_permanent_failure = policy;
+        self
+    }
+
+    /// Declares `relation` on every data output port of `descriptor`.
     pub fn with_outputs(
         mut self,
         descriptor: &ComponentDescriptor,
-        description: OutputDescription,
+        relation: OutputRelation,
     ) -> Self {
         for port in descriptor.ports() {
             if port.direction() == PortDirection::Output && port.kind() == crate::PortKind::Data {
                 self.ports
-                    .insert(port.id().clone(), PortDescription::Output(description));
-            }
-        }
-        self
-    }
-
-    /// Declares `delivery` on every data input port of `descriptor`.
-    pub fn with_inputs(
-        mut self,
-        descriptor: &ComponentDescriptor,
-        delivery: InputDelivery,
-    ) -> Self {
-        for port in descriptor.ports() {
-            if port.direction() == PortDirection::Input && port.kind() == crate::PortKind::Data {
-                self.ports.insert(
-                    port.id().clone(),
-                    PortDescription::Input(InputDescription { delivery }),
-                );
+                    .insert(port.id().clone(), PortDescription::Output(relation));
             }
         }
         self
@@ -579,31 +421,11 @@ impl ComponentDescription {
         self
     }
 
-    /// Declares the requirement on the resources of a named dependency.
-    pub fn with_dependency(
-        mut self,
-        name: impl Into<String>,
-        requirement: DependencyRequirement,
-    ) -> Self {
-        self.dependencies.insert(name.into(), requirement);
-        self
-    }
-
-    /// Returns the declared facts of a data output (undeclared when absent).
-    pub fn output(&self, port: &PortId) -> OutputDescription {
+    /// Returns the relation of a data output (an origin output when absent).
+    pub fn output(&self, port: &PortId) -> OutputRelation {
         match self.ports.get(port) {
-            Some(PortDescription::Output(output)) => *output,
-            _ => OutputDescription::UNDECLARED,
-        }
-    }
-
-    /// Returns the declared requirements of a data input (unkeyed when absent).
-    pub fn input(&self, port: &PortId) -> InputDescription {
-        match self.ports.get(port) {
-            Some(PortDescription::Input(input)) => *input,
-            _ => InputDescription {
-                delivery: InputDelivery::Unkeyed,
-            },
+            Some(PortDescription::Output(relation)) => *relation,
+            _ => OutputRelation::ORIGIN,
         }
     }
 
@@ -623,26 +445,13 @@ impl ComponentDescription {
         }
     }
 
-    /// Returns whether any input keys delivery on producer identity.
-    pub fn has_keyed_inputs(&self) -> bool {
-        self.ports.values().any(|port| {
-            matches!(
-                port,
-                PortDescription::Input(InputDescription {
-                    delivery: InputDelivery::ExactlyOnce | InputDelivery::AtLeastOnce
-                })
-            )
-        })
-    }
-
     /// Checks the description against the descriptor it belongs to.
     ///
     /// # Errors
     ///
     /// Returns a [`DescriptionError`] for an unknown port, a description of
-    /// the wrong direction or kind, an inconsistent output, or a paired
-    /// bootstrap output that does not serve its source's namespace and
-    /// complete durably.
+    /// the wrong direction or kind, or a paired bootstrap output that does
+    /// not serve its source's namespace and complete durably.
     pub fn validate(&self, descriptor: &ComponentDescriptor) -> Result<(), DescriptionError> {
         for (id, port) in &self.ports {
             let declared = descriptor
@@ -652,7 +461,6 @@ impl ComponentDescription {
                 .ok_or_else(|| DescriptionError::UnknownPort { port: id.clone() })?;
             let bootstrap = declared.kind() == crate::PortKind::Bootstrap;
             match (port, declared.direction()) {
-                (PortDescription::Input(_), PortDirection::Input) if !bootstrap => {}
                 (PortDescription::BootstrapInput(_), PortDirection::Input) if bootstrap => {}
                 (PortDescription::BootstrapOutput(output), PortDirection::Output) if bootstrap => {
                     if output.pairing.is_some()
@@ -662,22 +470,7 @@ impl ComponentDescription {
                         return Err(DescriptionError::PairedBootstrapOutput { port: id.clone() });
                     }
                 }
-                (PortDescription::Output(output), PortDirection::Output) if !bootstrap => {
-                    output
-                        .validate()
-                        .map_err(|source| DescriptionError::Output {
-                            port: id.clone(),
-                            source,
-                        })?;
-                    if output.identity == OutputIdentity::Durable
-                        && self.component.progress != ProgressPersistence::Durable
-                    {
-                        return Err(DescriptionError::DurableIdentityWithoutDurableProgress {
-                            port: id.clone(),
-                            progress: self.component.progress,
-                        });
-                    }
-                }
+                (PortDescription::Output(_), PortDirection::Output) if !bootstrap => {}
                 _ => return Err(DescriptionError::WrongDirectionOrKind { port: id.clone() }),
             }
         }
@@ -685,8 +478,195 @@ impl ComponentDescription {
     }
 }
 
-/// Why a [`ComponentDescription`] is inconsistent with itself or with its
-/// descriptor.
+/// What a factory declares about one instance it would build, without
+/// building it: the instance's claims, its relational facts and the
+/// fingerprints of its configuration.
+///
+/// `fingerprints` is `None` for a kind that computes none; DrasiLib then
+/// uses its fallback (the component's entry in normal form). A plugin's
+/// declaration always carries them: the plugin SDK computes them from the
+/// kind's schema marks when the plugin does not.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InstanceDeclaration {
+    /// What the instance provides.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub provides: Vec<Claim>,
+    /// What the instance requires.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<Claim>,
+    /// The instance's relational facts.
+    pub relations: ComponentDescription,
+    /// The fingerprints of the instance's configuration, if the kind
+    /// computes them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprints: Option<Fingerprints>,
+}
+
+impl Default for InstanceDeclaration {
+    fn default() -> Self {
+        Self::undeclared()
+    }
+}
+
+impl InstanceDeclaration {
+    /// A declaration with these relational facts and no claims.
+    pub fn new(relations: ComponentDescription) -> Self {
+        Self {
+            provides: Vec::new(),
+            requires: Vec::new(),
+            relations,
+            fingerprints: None,
+        }
+    }
+
+    /// A declaration that claims nothing and declares no relational fact.
+    pub fn undeclared() -> Self {
+        Self::new(ComponentDescription::undeclared())
+    }
+
+    /// The instance's claims.
+    pub fn claims(&self) -> InstanceClaims {
+        InstanceClaims {
+            provides: self.provides.clone(),
+            requires: self.requires.clone(),
+        }
+    }
+
+    /// Replaces the instance's claims.
+    pub fn with_claims(mut self, claims: InstanceClaims) -> Self {
+        self.provides = claims.provides;
+        self.requires = claims.requires;
+        self
+    }
+
+    /// Adds a provided claim.
+    pub fn providing(mut self, claim: Claim) -> Self {
+        self.provides.push(claim);
+        self
+    }
+
+    /// Adds a required claim.
+    pub fn requiring(mut self, claim: Claim) -> Self {
+        self.requires.push(claim);
+        self
+    }
+
+    /// Provides `capability` at every data output port of `descriptor`.
+    pub fn providing_on_outputs(
+        mut self,
+        descriptor: &ComponentDescriptor,
+        capability: Capability,
+    ) -> Self {
+        for port in data_ports(descriptor, PortDirection::Output) {
+            self.provides.push(Claim::output(capability, port));
+        }
+        self
+    }
+
+    /// Requires `capability` at every data input port of `descriptor`.
+    pub fn requiring_on_inputs(
+        mut self,
+        descriptor: &ComponentDescriptor,
+        capability: Capability,
+    ) -> Self {
+        for port in data_ports(descriptor, PortDirection::Input) {
+            self.requires.push(Claim::input(capability, port));
+        }
+        self
+    }
+
+    /// The declaration of an origin whose outputs follow its own state: with
+    /// `persistent` state, it provides `persistence` and its outputs a durable
+    /// producer identity with `replay`; otherwise its outputs a volatile
+    /// identity, new on every construction. Its lists are
+    /// [`crate::KindCapabilities::origin_outputs`].
+    pub fn origin_outputs(descriptor: &ComponentDescriptor, persistent: bool) -> Self {
+        let declaration = Self::undeclared();
+        if persistent {
+            declaration
+                .providing(Claim::component(Capability::Persistence))
+                .providing_on_outputs(
+                    descriptor,
+                    Capability::OutputIdentity(IdentityGrade::Durable),
+                )
+                .providing_on_outputs(descriptor, Capability::Replay)
+        } else {
+            declaration.providing_on_outputs(
+                descriptor,
+                Capability::OutputIdentity(IdentityGrade::Volatile),
+            )
+        }
+    }
+
+    /// Replaces the relational facts.
+    pub fn with_relations(mut self, relations: ComponentDescription) -> Self {
+        self.relations = relations;
+        self
+    }
+
+    /// Sets the fingerprints.
+    pub fn with_fingerprints(mut self, fingerprints: Fingerprints) -> Self {
+        self.fingerprints = Some(fingerprints);
+        self
+    }
+
+    /// Whether the claims and the relational facts of two declarations are
+    /// equal (fingerprints aside), as a constructed instance must equal its
+    /// factory's declaration.
+    pub fn same_claims_and_relations(&self, other: &Self) -> bool {
+        self.claims().with_laws() == other.claims().with_laws() && self.relations == other.relations
+    }
+
+    /// Checks the declaration against the descriptor of its instance: the
+    /// relational facts ([`ComponentDescription::validate`]), every claim at a
+    /// data port of the right direction where its capability can be claimed,
+    /// and the consistency of each output's claims: a relay output carries no
+    /// producer identity, an output that provides `replay` provides
+    /// `outputIdentity(durable)`, and an output with a durable identity
+    /// belongs to a component that provides `persistence`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first [`DescriptionError`].
+    pub fn validate(&self, descriptor: &ComponentDescriptor) -> Result<(), DescriptionError> {
+        self.relations.validate(descriptor)?;
+        let claims = self.claims();
+        claims
+            .validate(&KindSites::of(descriptor))
+            .map_err(|defect| DescriptionError::Claim(Box::new(defect)))?;
+        let persistent = claims.provides(Capability::Persistence, &Site::Component);
+        for port in data_ports(descriptor, PortDirection::Output) {
+            let site = Site::Output(port.clone());
+            let identity = claims.output_identity(&port);
+            if self.relations.output(&port).progress == crate::OutputProgress::Relay
+                && identity.is_some()
+            {
+                return Err(DescriptionError::RelayWithIdentity { port });
+            }
+            if claims.provides(Capability::Replay, &site)
+                && identity != Some(IdentityGrade::Durable)
+            {
+                return Err(DescriptionError::ReplayWithoutDurableIdentity { port });
+            }
+            if identity == Some(IdentityGrade::Durable) && !persistent {
+                return Err(DescriptionError::DurableIdentityWithoutPersistence { port });
+            }
+        }
+        Ok(())
+    }
+}
+
+fn data_ports(descriptor: &ComponentDescriptor, direction: PortDirection) -> Vec<PortId> {
+    descriptor
+        .ports()
+        .iter()
+        .filter(|port| port.direction() == direction && port.kind() == crate::PortKind::Data)
+        .map(|port| port.id().clone())
+        .collect()
+}
+
+/// Why a declaration is inconsistent with itself or with its descriptor.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DescriptionError {
     /// The description declares a port the descriptor does not have.
@@ -710,105 +690,31 @@ pub enum DescriptionError {
         /// The port.
         port: PortId,
     },
-    /// An output's description is inconsistent.
-    #[error("output '{port}': {source}")]
-    Output {
+    /// A claim is at a site the instance does not have, or where its
+    /// capability cannot be claimed.
+    #[error("{0}")]
+    Claim(#[source] Box<CapabilityDefect>),
+    /// A relay output provides a producer identity.
+    #[error("output '{port}' is a relay, which carries no producer identity of its own")]
+    RelayWithIdentity {
         /// The port.
         port: PortId,
-        /// Why.
-        #[source]
-        source: OutputDescriptionError,
     },
-    /// An output declares a durable identity without durable progress.
+    /// An output provides `replay` without a durable identity.
+    #[error("output '{port}' provides `replay`, which requires `outputIdentity(durable)`")]
+    ReplayWithoutDurableIdentity {
+        /// The port.
+        port: PortId,
+    },
+    /// An output provides a durable identity without component persistence.
     #[error(
-        "output '{port}' declares a durable identity but the component's progress is {progress:?}"
+        "output '{port}' provides `outputIdentity(durable)` but the component does not provide \
+         `persistence`"
     )]
-    DurableIdentityWithoutDurableProgress {
+    DurableIdentityWithoutPersistence {
         /// The port.
         port: PortId,
-        /// The component's progress persistence.
-        progress: ProgressPersistence,
     },
-}
-
-/// Why an [`OutputDescription`] is inconsistent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum OutputDescriptionError {
-    /// A relay output declares a producer identity.
-    #[error("a relay output carries no producer identity of its own")]
-    RelayWithIdentity,
-    /// Replay from a position without a durable identity.
-    #[error("replay from a position requires a durable identity")]
-    ReplayWithoutDurableIdentity,
-}
-
-impl OutputDescription {
-    /// An output that declares nothing.
-    pub const UNDECLARED: Self = Self {
-        identity: OutputIdentity::Undeclared,
-        replay: ReplayAbility::Undeclared,
-        relation: OutputRelation::ORIGIN,
-    };
-    /// An origin output with a restart-stable identity that replays from a
-    /// committed position.
-    pub const DURABLE: Self = Self {
-        identity: OutputIdentity::Durable,
-        replay: ReplayAbility::FromPosition,
-        relation: OutputRelation::ORIGIN,
-    };
-    /// An origin output whose identity changes on every reconstruction.
-    pub const VOLATILE: Self = Self {
-        identity: OutputIdentity::Volatile,
-        replay: ReplayAbility::None,
-        relation: OutputRelation::ORIGIN,
-    };
-    /// An origin output that carries no producer identity (for example a
-    /// source whose outputs carry only source replay progress).
-    pub const UNTRACKED: Self = Self {
-        identity: OutputIdentity::Untracked,
-        replay: ReplayAbility::None,
-        relation: OutputRelation::ORIGIN,
-    };
-    /// A relay output: carries its input's progress boundary and no identity
-    /// of its own.
-    pub const RELAY: Self = Self {
-        identity: OutputIdentity::Untracked,
-        replay: ReplayAbility::None,
-        relation: OutputRelation {
-            progress: crate::OutputProgress::Relay,
-            atomic_with_outputs: false,
-        },
-    };
-
-    /// Returns the origin output matching a resource durability.
-    pub fn following(durability: ResourceDurability) -> Self {
-        match durability {
-            ResourceDurability::Durable => Self::DURABLE,
-            ResourceDurability::Volatile => Self::VOLATILE,
-            ResourceDurability::Undeclared => Self::UNDECLARED,
-        }
-    }
-
-    fn validate(&self) -> Result<(), OutputDescriptionError> {
-        if self.relation.progress == crate::OutputProgress::Relay
-            && self.identity != OutputIdentity::Untracked
-        {
-            return Err(OutputDescriptionError::RelayWithIdentity);
-        }
-        if self.replay == ReplayAbility::FromPosition && self.identity != OutputIdentity::Durable {
-            return Err(OutputDescriptionError::ReplayWithoutDurableIdentity);
-        }
-        Ok(())
-    }
-}
-
-impl OutputRelation {
-    /// An origin output: it owns its progress boundary and is not published
-    /// atomically with other outputs.
-    pub const ORIGIN: Self = Self {
-        progress: crate::OutputProgress::Origin,
-        atomic_with_outputs: false,
-    };
 }
 
 /// Why two declarations cannot be connected.
@@ -825,39 +731,32 @@ pub enum Incompatibility {
     /// The output does not support the requested state transfer.
     #[error("the connected output does not support the requested state transfer")]
     StateTransferUnavailable,
-    /// The input keys delivery on a producer identity the output does not carry.
-    #[error(
-        "input requires {required:?} delivery keyed on producer identity, but the producer's \
-         output identity is {identity:?}"
-    )]
-    ProducerIdentity {
-        /// The input's required guarantee.
-        required: DeliveryGuarantee,
-        /// The output's declared identity.
-        identity: OutputIdentity,
+    /// The input requires a capability of the producer's output that it does
+    /// not provide.
+    #[error("the input requires `{required}` of the producer's output, which provides {provided}")]
+    ProducerOutput {
+        /// The required capability.
+        required: Capability,
+        /// What the producer's output provides of the same kind, as text.
+        provided: String,
     },
+    /// The input requires exactly-once delivery of the connection, but
+    /// neither the producer's output nor the pipe provides `replay`.
     #[error(
-        "input requires exactly-once delivery, but neither the producer (replay {replay:?}) \
-         nor the pipe can replay"
+        "the input requires `exactlyOnceDelivery` of the connection, but neither the producer's \
+         output nor the pipe provides `replay`"
     )]
-    /// The input requires exactly-once delivery, but neither the producer nor
-    /// the pipe can replay.
-    Replay {
-        /// The producer's replay ability.
-        replay: ReplayAbility,
-    },
-    /// A bound resource is less durable than its dependency requires.
+    ConnectionReplay,
+    /// A slot requires a capability of its bound resource that it does not
+    /// provide.
     #[error(
-        "dependency '{dependency}' requires {required:?} resources, but a bound resource \
-         declares {declared:?}"
+        "slot '{slot}' requires `{required}` of its bound resource, which does not provide it"
     )]
-    ResourceDurability {
-        /// The dependency's name.
-        dependency: String,
-        /// The dependency's requirement.
-        required: DurabilityRequirement,
-        /// The resource's declared durability.
-        declared: ResourceDurability,
+    Resource {
+        /// The slot.
+        slot: String,
+        /// The required capability.
+        required: Capability,
     },
     /// A paired provider is connected to a source that does not offer its
     /// coordination protocol.
@@ -910,7 +809,8 @@ pub enum Incompatibility {
         /// The source's declared element identity, if any.
         declared: Option<Box<ElementIdentity>>,
     },
-    /// An instance's description differs from its factory's declaration.
+    /// An instance's claims or relational facts differ from its factory's
+    /// declaration.
     #[error("instance description differs from its factory's declaration")]
     InstanceDescription,
     /// A subscriber keeps its progress, but its producer can neither re-read nor
@@ -925,33 +825,57 @@ pub enum Incompatibility {
     InvalidDescription(#[source] DescriptionError),
 }
 
-/// Checks one edge: producer output × pipe × consumer input.
+/// Checks one edge: what the consumer's input requires of the producer's
+/// output and of the connection between them (the pipe).
+///
+/// An input that requires `outputIdentity` of a grade needs the producer's
+/// output to provide it (a durable identity also provides a volatile one);
+/// an input that requires `exactlyOnceDelivery` needs the connection to
+/// provide it ([`crate::connection_provides`]): a durable producer identity
+/// and `replay` from the producer or the pipe.
 ///
 /// # Errors
 ///
 /// Returns the [`Incompatibility`] that prevents the connection.
 pub fn check_edge(
-    output: OutputDescription,
+    producer: &InstanceClaims,
+    output: &PortId,
     pipe: &PipeCapabilities,
-    input: InputDescription,
+    consumer: &InstanceClaims,
+    input: &PortId,
 ) -> std::result::Result<(), Incompatibility> {
-    let Some(required) = input.delivery.guarantee() else {
-        return Ok(());
+    let input_site = Site::Input(input.clone());
+    let output_site = Site::Output(output.clone());
+    let provided_identity = || {
+        producer.output_identity(output).map_or_else(
+            || "no output identity".to_owned(),
+            |grade| format!("`{}`", Capability::OutputIdentity(grade)),
+        )
     };
-    match (output.identity, required) {
-        (OutputIdentity::Durable, _)
-        | (OutputIdentity::Volatile, DeliveryGuarantee::AtLeastOnce) => {}
-        (identity, required) => {
-            return Err(Incompatibility::ProducerIdentity { required, identity })
+    for required in consumer.required_at(&input_site) {
+        match required {
+            Capability::ExactlyOnceDelivery => {
+                let durable = Capability::OutputIdentity(IdentityGrade::Durable);
+                if !producer.provides(durable, &output_site) {
+                    return Err(Incompatibility::ProducerOutput {
+                        required: durable,
+                        provided: provided_identity(),
+                    });
+                }
+                if !crate::connection_provides(producer, output, pipe)
+                    .contains(&Capability::ExactlyOnceDelivery)
+                {
+                    return Err(Incompatibility::ConnectionReplay);
+                }
+            }
+            Capability::OutputIdentity(_) if !producer.provides(required, &output_site) => {
+                return Err(Incompatibility::ProducerOutput {
+                    required,
+                    provided: provided_identity(),
+                });
+            }
+            _ => {}
         }
-    }
-    if required == DeliveryGuarantee::ExactlyOnce
-        && output.replay != ReplayAbility::FromPosition
-        && !pipe.supported().contains(&PipeCapability::Replay)
-    {
-        return Err(Incompatibility::Replay {
-            replay: output.replay,
-        });
     }
     Ok(())
 }
@@ -1058,32 +982,35 @@ pub fn relayed_completion(
         })
 }
 
-/// Checks one resource bound to a named dependency against the requirement
-/// the component declares for it.
+/// Checks one resource bound to a slot against what the component requires
+/// of that slot: each required capability must be provided by the resource
+/// (by a claim at the resource itself).
 ///
-/// Dependencies without a declared requirement accept any resource.
+/// A slot without a required claim accepts any resource.
 ///
 /// # Errors
 ///
-/// Returns [`Incompatibility::ResourceDurability`] for a resource that is
-/// not durable enough.
+/// Returns [`Incompatibility::Resource`] for the first capability the
+/// resource does not provide.
 pub fn check_dependency(
-    description: &ComponentDescription,
-    dependency: &str,
-    resource: ResourceCapabilities,
+    consumer: &InstanceClaims,
+    slot: &str,
+    resource: &[Claim],
 ) -> std::result::Result<(), Incompatibility> {
-    let Some(requirement) = description.dependencies.get(dependency) else {
-        return Ok(());
+    let site = Site::Slot(slot.to_owned());
+    let provided = InstanceClaims {
+        provides: resource.to_vec(),
+        requires: Vec::new(),
     };
-    match (requirement.durability, resource.durability) {
-        (DurabilityRequirement::Any, _)
-        | (DurabilityRequirement::Durable, ResourceDurability::Durable) => Ok(()),
-        (required, declared) => Err(Incompatibility::ResourceDurability {
-            dependency: dependency.to_owned(),
-            required,
-            declared,
-        }),
+    for required in consumer.required_at(&site) {
+        if !provided.provides(required, &Site::Component) {
+            return Err(Incompatibility::Resource {
+                slot: slot.to_owned(),
+                required,
+            });
+        }
     }
+    Ok(())
 }
 
 #[cfg(test)]

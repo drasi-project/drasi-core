@@ -30,7 +30,7 @@ mod component;
 use drasi_bridge_common::{config, definition};
 use drasi_plugin_sdk::contracts::{ComponentRole, GraphChangeCodec};
 use drasi_plugin_sdk::{
-    contracts::ComponentDescription, wire::CreateRequest, wire::DescribeRequest, Capabilities,
+    contracts::InstanceDeclaration, wire::CreateRequest, wire::DeclareRequest, Capabilities,
     Component, ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition,
     ServiceBindings,
 };
@@ -68,12 +68,12 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 drasi_plugin_sdk::export_plugin!(plugin());
 
 impl Factory for BridgeReactionFactory {
-    /// Describes the input: a durable sender keys its mapping on the producer's restart-stable
-    /// identity and requires exactly-once input; a volatile sender is
-    /// unkeyed.
-    fn describe(&self, request: &DescribeRequest) -> anyhow::Result<ComponentDescription> {
+    /// Declares the input: a durable sender keys its mapping on the
+    /// producer's restart-stable identity and requires exactly-once delivery;
+    /// a volatile sender is unkeyed.
+    fn declare(&self, request: &DeclareRequest) -> anyhow::Result<InstanceDeclaration> {
         let config = definition::parse(&request.request, ComponentRole::Reaction, false)?;
-        Ok(config::sender_description(&request.descriptor, &config))
+        Ok(config::sender_declaration(&request.descriptor, &config))
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
@@ -93,10 +93,7 @@ impl Factory for BridgeReactionFactory {
                 ..Capabilities::default()
             },
         )
-    }
-
-    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
-        definition::parse(&request.request, ComponentRole::Reaction, false).map(drop)
+        .with_kind_capabilities(config::sender_kind_capabilities())
     }
     fn create(
         &self,

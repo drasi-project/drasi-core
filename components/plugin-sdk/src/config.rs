@@ -91,6 +91,13 @@ pub struct PublishedField {
     /// `temporary` store (`x-drasi-location`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub location: bool,
+    /// What a change of this field means for a built component
+    /// (`x-drasi-change`): `state`, `runtime` or `live`. An unmarked field
+    /// takes its enclosing field's class, and a top-level unmarked field is
+    /// `state`. The fingerprints are computed from these marks
+    /// ([`fingerprints`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<drasi_contracts::ChangeClass>,
 }
 
 impl PublishedField {
@@ -105,6 +112,7 @@ impl PublishedField {
             items: None,
             derived: None,
             location: false,
+            change: None,
         }
     }
 
@@ -177,6 +185,10 @@ impl PublishedField {
                     && !self.secret
                     && self.derived_setting().is_none(),
             "configuration field {path} is a location, so it is a string that is neither secret nor derived"
+        );
+        anyhow::ensure!(
+            self.change.is_none() || self.derived_setting().is_none(),
+            "configuration field {path} is derived, so it never enters a fingerprint and takes no change class"
         );
         if let Some(properties) = &self.properties {
             anyhow::ensure!(
@@ -911,6 +923,16 @@ impl Field {
         self.field.location = true;
         self
     }
+    /// Marks what a change of this field means for a built component
+    /// (`x-drasi-change`): `state` (its stored state no longer applies; the
+    /// default for an unmarked field), `runtime` (it is built again and keeps
+    /// its state) or `live` (the live object can take it). Members and items
+    /// without their own mark take this one. The SDK computes the kind's
+    /// fingerprints from these marks.
+    pub fn change(mut self, class: drasi_contracts::ChangeClass) -> Self {
+        self.field.change = Some(class);
+        self
+    }
     /// Marks the field secret: hosts accept only an unresolved secret
     /// reference for it, never a literal, and it cannot publish a default.
     pub fn secret(mut self) -> Self {
@@ -967,6 +989,8 @@ impl Field {
                 .into_iter()
                 .map(Value::from),
         )
+        // The graph reads the policy from the built instance's declaration.
+        .change(drasi_contracts::ChangeClass::Runtime)
     }
 }
 
@@ -1253,6 +1277,12 @@ pub(crate) fn field_json_schema(
             json!(true),
         );
     }
+    if let Some(class) = field.change {
+        property.insert(
+            drasi_contracts::CHANGE_KEYWORD.into(),
+            json!(class.as_str()),
+        );
+    }
     if let Some(constraint) = &field.constraint {
         let all_of = property
             .entry("allOf")
@@ -1289,3 +1319,129 @@ pub(crate) fn field_json_schema(
 
 #[cfg(test)]
 mod tests;
+
+/// The fingerprints of a configuration, computed from the schema's change
+/// marks with no plugin code (`x-drasi-change`; [`Field::change`]):
+///
+/// - the state fingerprint covers every value of class `state` (an unmarked
+///   top-level field, or a key the schema does not declare);
+/// - the runtime fingerprint covers every value of class `state` or
+///   `runtime`, so a `runtime` change changes only it;
+/// - a `live` value enters neither.
+///
+/// Derived settings (`x-drasi-derived`: the graph's wiring, such as the
+/// component's ID, its inputs and streams) never enter either fingerprint:
+/// DrasiLib adds the graph facts that matter itself. Secrets never do
+/// either: a value at a secret field, or at one of the JSON pointers in
+/// `unresolved`, is replaced by one marker, so neither its placeholder nor
+/// its resolved value changes a fingerprint. Object keys are compared in a
+/// canonical order.
+pub fn fingerprints(
+    schema: &PublishedSchema,
+    version: u32,
+    configuration: &Value,
+    unresolved: &[String],
+) -> drasi_contracts::Fingerprints {
+    use drasi_contracts::ChangeClass;
+    const SECRET: &str = "\u{0}secret";
+    fn escape(token: &str) -> String {
+        token.replace('~', "~0").replace('/', "~1")
+    }
+    struct Walk<'a> {
+        unresolved: &'a [String],
+    }
+    impl Walk<'_> {
+        /// The value's projections onto the state and runtime fingerprints,
+        /// each `None` when nothing of it enters that fingerprint.
+        fn value(
+            &self,
+            field: Option<&PublishedField>,
+            class: ChangeClass,
+            pointer: &str,
+            value: &Value,
+        ) -> (Option<Value>, Option<Value>) {
+            if field.is_some_and(|field| field.derived_setting().is_some()) {
+                return (None, None);
+            }
+            let class = field.and_then(|field| field.change).unwrap_or(class);
+            if field.is_some_and(|field| field.secret)
+                || self.unresolved.iter().any(|place| place == pointer)
+            {
+                let marker = Value::String(SECRET.into());
+                return match class {
+                    ChangeClass::State => (Some(marker.clone()), Some(marker)),
+                    ChangeClass::Runtime => (None, Some(marker)),
+                    ChangeClass::Live => (None, None),
+                };
+            }
+            match value {
+                Value::Object(members) => {
+                    let properties = field.and_then(|field| field.properties.as_deref());
+                    let items = field.and_then(|field| field.items.as_deref());
+                    self.object(properties, items, class, pointer, members)
+                }
+                Value::Array(values) => {
+                    let items = field.and_then(|field| field.items.as_deref());
+                    let mut state = Vec::new();
+                    let mut runtime = Vec::new();
+                    for (index, item) in values.iter().enumerate() {
+                        let (s, r) = self.value(items, class, &format!("{pointer}/{index}"), item);
+                        state.push(s.unwrap_or(Value::Null));
+                        runtime.push(r.unwrap_or(Value::Null));
+                    }
+                    (
+                        (class == ChangeClass::State || state.iter().any(|v| !v.is_null()))
+                            .then_some(Value::Array(state)),
+                        (class != ChangeClass::Live || runtime.iter().any(|v| !v.is_null()))
+                            .then_some(Value::Array(runtime)),
+                    )
+                }
+                scalar => match class {
+                    ChangeClass::State => (Some(scalar.clone()), Some(scalar.clone())),
+                    ChangeClass::Runtime => (None, Some(scalar.clone())),
+                    ChangeClass::Live => (None, None),
+                },
+            }
+        }
+
+        fn object(
+            &self,
+            properties: Option<&PublishedSchema>,
+            items: Option<&PublishedField>,
+            class: ChangeClass,
+            pointer: &str,
+            members: &serde_json::Map<String, Value>,
+        ) -> (Option<Value>, Option<Value>) {
+            let mut state = serde_json::Map::new();
+            let mut runtime = serde_json::Map::new();
+            for (name, member) in members {
+                let field = properties
+                    .and_then(|properties| properties.fields.get(name))
+                    .or(items);
+                let (s, r) =
+                    self.value(field, class, &format!("{pointer}/{}", escape(name)), member);
+                if let Some(s) = s {
+                    state.insert(name.clone(), s);
+                }
+                if let Some(r) = r {
+                    runtime.insert(name.clone(), r);
+                }
+            }
+            (
+                (class == ChangeClass::State || !state.is_empty()).then_some(Value::Object(state)),
+                (class != ChangeClass::Live || !runtime.is_empty())
+                    .then_some(Value::Object(runtime)),
+            )
+        }
+    }
+    let walk = Walk { unresolved };
+    let (state, runtime) = match configuration {
+        Value::Object(members) => walk.object(Some(schema), None, ChangeClass::State, "", members),
+        other => walk.value(None, ChangeClass::State, "", other),
+    };
+    drasi_contracts::Fingerprints::of(
+        version,
+        &state.unwrap_or(Value::Null),
+        &runtime.unwrap_or(Value::Null),
+    )
+}

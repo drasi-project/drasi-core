@@ -111,11 +111,7 @@ pub(crate) async fn graph(
             Arc::new(ConfigurationResolverResource(Arc::new(Settings(secrets)))),
         ),
     )?;
-    let durability = if indexes.is_volatile() {
-        ResourceCapabilities::VOLATILE
-    } else {
-        ResourceCapabilities::DURABLE
-    };
+    let durability = !indexes.is_volatile();
     builder = provide(
         builder,
         "indexes",
@@ -153,7 +149,7 @@ pub(crate) async fn graph(
                 ResourceRole::Checkpoint,
                 Arc::new(QuerySourceProgressResource(owner.clone())),
             )
-            .with_capabilities(durability),
+            .with_persistence(durability),
         )?;
         let mut query = query_factory().specification_from_config(
             id(subscriber.name),

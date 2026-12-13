@@ -54,10 +54,21 @@ pub struct ComponentUpdateDirective {
 pub trait Component: Send + Sync {
     /// Immutable identity, semantic role and declared ports for this instance.
     fn descriptor(&self) -> &ComponentDescriptor;
-    /// This instance's declared capabilities and requirements, compared by
-    /// the graph when it binds the instance's edges and resources. Undeclared
-    /// facts satisfy no requirement; they are never assumed.
+    /// This instance's relational facts (bootstrap pairing, served
+    /// namespace, element identity, relay relations, ...), compared by the
+    /// graph when it binds the instance's edges. Undeclared facts satisfy no
+    /// requirement; they are never assumed.
     fn description(&self) -> drasi_contracts::ComponentDescription;
+    /// This instance's claims: the capabilities it provides and requires at
+    /// its sites. The graph matches them when it binds the instance's edges
+    /// and resources. A component built by a factory reports exactly the
+    /// claims its factory declared ([`crate::graph::ComponentFactory::declare`]);
+    /// the graph refuses one that differs. The default claims nothing: a
+    /// capability that is not claimed is not provided, and a requirement
+    /// that is not claimed requires nothing.
+    fn claims(&self) -> drasi_contracts::InstanceClaims {
+        drasi_contracts::InstanceClaims::default()
+    }
     /// Captured at construction, activation and reconfiguration, never per envelope.
     /// Unknown is not a recovery guarantee. Implementations must identify their
     /// actual admission, processing and publication boundary.

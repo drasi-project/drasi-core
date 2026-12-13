@@ -16,21 +16,23 @@
 
 use super::*;
 
-/// The factory's declaration for this construction, validated against the
-/// node's ports and checked against the declared capabilities of every bound
-/// resource. A dependency mismatch is a terminal binding failure of the node.
+/// The factory's declaration for this construction: validated against the
+/// node's ports, bounded by the factory's kind lists (a claim outside them is
+/// a defect of the factory, a terminal creation failure) and checked against
+/// what every bound resource provides. A slot mismatch is a terminal binding
+/// failure of the node.
 pub(super) fn declared_description(
     node: &super::super::NodeSnapshot,
     factory: &dyn super::super::ComponentFactory,
     context: &super::super::ConstructionContext,
-) -> GraphResult<drasi_contracts::ComponentDescription> {
+) -> GraphResult<drasi_contracts::InstanceDeclaration> {
     let id = node.descriptor.id();
-    let declared = factory
-        .describe(context)
+    let declared = context
+        .declare(factory)
         .map_err(|source| GraphError::Creation {
             component: id.clone(),
             disposition: FailureDisposition::Terminal,
-            source: source.context("factory could not describe the instance"),
+            source: source.context("factory could not declare the instance"),
         })?;
     declared
         .validate(&node.descriptor)
@@ -40,13 +42,22 @@ pub(super) fn declared_description(
             context: "factory declaration".into(),
             source: drasi_contracts::Incompatibility::InvalidDescription(reason),
         })?;
-    for (dependency, resources) in context.dependency_capabilities() {
-        for resource in resources {
-            drasi_contracts::check_dependency(&declared, &dependency, resource).map_err(
+    super::super::kind_admits(factory, &context.specification, &declared).map_err(|source| {
+        GraphError::Creation {
+            component: id.clone(),
+            disposition: FailureDisposition::Terminal,
+            source,
+        }
+    })?;
+    let claims = declared.claims();
+    for slot in context.specification.dependencies.keys() {
+        let resources = context.resource_handles(slot).unwrap_or_default();
+        for resource in &resources {
+            drasi_contracts::check_dependency(&claims, slot, resource.claims()).map_err(
                 |source| GraphError::Incompatible {
                     component: id.clone(),
                     phase: FailurePhase::Binding,
-                    context: format!("resource bound to dependency '{dependency}'"),
+                    context: format!("resource bound to slot '{slot}'"),
                     source,
                 },
             )?;
@@ -62,23 +73,27 @@ pub(in crate::graph::engine) fn check_edge_compatibility(
     graph: &Graph,
     edge: &EdgeSnapshot,
 ) -> GraphResult<()> {
-    let description = |id: &ComponentId| graph.components[graph.ids[id]].description();
-    let (Some(producer), Some(consumer)) = (
-        description(&edge.definition.from.component)?,
-        description(&edge.definition.to.component)?,
+    let declaration = |id: &ComponentId| graph.components[graph.ids[id]].declaration();
+    let (Some(producer_declaration), Some(consumer_declaration)) = (
+        declaration(&edge.definition.from.component)?,
+        declaration(&edge.definition.to.component)?,
     ) else {
         return Ok(());
     };
+    let (producer, consumer) = (
+        &producer_declaration.relations,
+        &consumer_declaration.relations,
+    );
     if is_bootstrap_port(graph, &edge.definition.from) {
         return check_bootstrap_edge_compatibility(
             graph,
             edge,
             producer.bootstrap_output(&edge.definition.from.port),
-            &consumer,
+            consumer,
         );
     }
     if let Some(lane) =
-        super::super::state_lane::StateLane::resolve(graph, edge, &producer, &consumer)?
+        super::super::state_lane::StateLane::resolve(graph, edge, producer, consumer)?
     {
         let offered = if lane.reader.is_some() {
             drasi_contracts::BootstrapOutputDescription::OUTPUT_SNAPSHOT
@@ -89,7 +104,7 @@ pub(in crate::graph::engine) fn check_edge_compatibility(
             definition: super::super::EdgeDefinition::new(lane.output, lane.input),
             ..edge.clone()
         };
-        check_bootstrap_edge_compatibility(graph, &state, offered, &consumer)?;
+        check_bootstrap_edge_compatibility(graph, &state, offered, consumer)?;
     }
     if let Err(source) = graph.check_catch_up(
         &edge.definition.from.component,
@@ -107,24 +122,24 @@ pub(in crate::graph::engine) fn check_edge_compatibility(
             source,
         });
     }
-    let output = producer.output(&edge.definition.from.port);
-    let input = consumer.input(&edge.definition.to.port);
-    drasi_contracts::check_edge(output, &edge.capabilities, input).map_err(|source| {
-        GraphError::Incompatible {
-            component: edge.definition.to.component.clone(),
-            phase: FailurePhase::Binding,
-            context: format!(
-                "input '{}:{}' ({:?}) cannot be connected to output '{}:{}' ({:?}, replay {:?})",
-                edge.definition.to.component,
-                edge.definition.to.port,
-                input.delivery,
-                edge.definition.from.component,
-                edge.definition.from.port,
-                output.identity,
-                output.replay,
-            ),
-            source,
-        }
+    drasi_contracts::check_edge(
+        &producer_declaration.claims(),
+        &edge.definition.from.port,
+        &edge.capabilities,
+        &consumer_declaration.claims(),
+        &edge.definition.to.port,
+    )
+    .map_err(|source| GraphError::Incompatible {
+        component: edge.definition.to.component.clone(),
+        phase: FailurePhase::Binding,
+        context: format!(
+            "input '{}:{}' cannot be connected to output '{}:{}'",
+            edge.definition.to.component,
+            edge.definition.to.port,
+            edge.definition.from.component,
+            edge.definition.from.port,
+        ),
+        source,
     })
 }
 
@@ -346,8 +361,8 @@ pub(in crate::graph::engine) fn is_edge_incompatibility(failure: &ComponentFailu
         && matches!(
             failure.cause.underlying(),
             GraphError::Incompatible {
-                source: drasi_contracts::Incompatibility::ProducerIdentity { .. }
-                    | drasi_contracts::Incompatibility::Replay { .. }
+                source: drasi_contracts::Incompatibility::ProducerOutput { .. }
+                    | drasi_contracts::Incompatibility::ConnectionReplay
                     | drasi_contracts::Incompatibility::InitialStateUnavailable
                     | drasi_contracts::Incompatibility::SharedInputCutUnavailable
                     | drasi_contracts::Incompatibility::StateTransferUnavailable

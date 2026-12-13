@@ -57,11 +57,11 @@ impl PluginDeliveryReactionProxy {
     /// only `stall`.
     pub(crate) fn with_description(
         mut self,
-        description: drasi_lib::graph::ComponentDescription,
+        description: drasi_lib::graph::InstanceDeclaration,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
             self.mode == DeliveryReactionMode::External
-                || description.component.on_permanent_failure == PermanentFailurePolicy::Stall,
+                || description.relations.on_permanent_failure == PermanentFailurePolicy::Stall,
             "a transactional delivery reaction supports only onPermanentFailure: stall"
         );
         self.component.set_description(description);
@@ -75,7 +75,7 @@ impl PluginDeliveryReactionProxy {
     /// leave unfinished progress behind, so it fails the node instead. Under
     /// `stall`, a delivery reaction must never settle a skip.
     fn enforce_policy(&self, error: anyhow::Error) -> anyhow::Error {
-        let policy = self.component.description().component.on_permanent_failure;
+        let policy = self.component.description().on_permanent_failure;
         let class = drasi_contracts::delivery_failure_class(&error);
         let found = |skipped: bool| {
             error.chain().any(|cause| {
@@ -307,6 +307,9 @@ impl Component for PluginDeliveryReactionProxy {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         self.component.description()
     }
+    fn claims(&self) -> drasi_lib::graph::InstanceClaims {
+        self.component.claims()
+    }
     fn descriptor(&self) -> &ComponentDescriptor {
         self.component.descriptor()
     }
@@ -461,10 +464,8 @@ impl EnvelopeReaction for PluginDeliveryReactionProxy {
         // The declared input guarantee alone selects the delivery mode.
         let guarantee = self
             .component
-            .description()
-            .input(&input.port)
-            .delivery
-            .guarantee()
+            .claims()
+            .input_guarantee(&input.port)
             .ok_or_else(|| {
                 anyhow::anyhow!(
                     "delivery reaction input '{}' declares no keyed delivery",

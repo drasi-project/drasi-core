@@ -200,7 +200,19 @@ async fn batch_receipt_preserves_all_assignments_after_removal_and_reopen() -> R
     };
     let receipt = {
         let store = RedbConfigurationStore::new(&path, [20; 32])?;
-        assert_eq!(store.guarantees(), ConfigurationStoreGuarantees::DURABLE);
+        // A redb store provides `configurationPersistence`, and so by the
+        // laws `stableComponentIds`, and requires `reconstructible`.
+        let claims = store.capabilities().with_laws();
+        for capability in [
+            drasi_lib::graph::Capability::ConfigurationPersistence,
+            drasi_lib::graph::Capability::StableComponentIds,
+        ] {
+            assert!(claims.provides(capability, &drasi_lib::graph::Site::Component));
+        }
+        assert!(claims.requires(
+            drasi_lib::graph::Capability::Reconstructible,
+            &drasi_lib::graph::Site::Component
+        ));
         let session = store.open("instance").await?;
         let receipt = session
             .commit_desired(0, "batch", &desired, Some(&creation))

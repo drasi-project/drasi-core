@@ -67,11 +67,11 @@ impl sdk::Factory for Factory {
             },
         )
     }
-    fn describe(
+    fn declare(
         &self,
-        _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared())
+        _request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        Ok(drasi_plugin_sdk::contracts::InstanceDeclaration::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         let (role, ports, snapshot_inputs) = match self.0 {
@@ -141,6 +141,8 @@ impl sdk::Factory for Factory {
                 snapshot_inputs,
                 ..Capabilities::default()
             },
+            kind_capabilities: Default::default(),
+            fingerprint_version: 1,
         }
     }
     fn create(

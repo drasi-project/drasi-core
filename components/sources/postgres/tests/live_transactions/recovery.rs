@@ -470,10 +470,7 @@ async fn postgres_durable_progress_requirements_are_refused_at_binding() -> Resu
                 ownership: ResourceOwnership::Borrowed,
                 binding: "progress".into(),
             })?
-            .provide_resource(
-                progress_id.clone(),
-                store.with_capabilities(ResourceCapabilities::VOLATILE),
-            )?
+            .provide_resource(progress_id.clone(), store.with_persistence(false))?
             .declare_resource(ResourceSpecification {
                 id: settings.clone(),
                 role: ResourceRole::SecretStore,
@@ -525,7 +522,7 @@ async fn postgres_durable_progress_requirements_are_refused_at_binding() -> Resu
                 matches!(
                     failure.cause.underlying(),
                     GraphError::Incompatible {
-                        source: Incompatibility::ResourceDurability { .. },
+                        source: Incompatibility::Resource { .. },
                         ..
                     }
                 ),

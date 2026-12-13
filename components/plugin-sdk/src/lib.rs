@@ -20,8 +20,9 @@
 //!
 //! - [`Factory`] declares its [`FactoryMetadata`] (implementation identity,
 //!   configuration, ports and [`Capabilities`], including the
-//!   [`HostServices`] its components are constructed with), describes an
-//!   instance purely with [`Factory::describe`], and constructs it with the
+//!   [`HostServices`] its components are constructed with, and its kind's
+//!   capability lists), declares an instance purely with [`Factory::declare`]
+//!   (its claims, relational facts and fingerprints), and constructs it with the
 //!   configuration-only [`Factory::create`], which receives every bound Host
 //!   service together in [`ServiceBindings`] and returns a
 //!   [`CreatedComponent`].
@@ -254,8 +255,8 @@ pub use component::{
     PluginSource, PluginTransformer, SourceRereadCheck,
 };
 pub use definition::{
-    ActivationCredentialEndpoint, Component, CreatedComponent, Factory, PluginDefinition,
-    ServiceBindings, SourceBootstrapCoordination, UpdatePlanner,
+    checked_declaration, ActivationCredentialEndpoint, Component, CreatedComponent, Factory,
+    PluginDefinition, ServiceBindings, SourceBootstrapCoordination, UpdatePlanner,
 };
 pub use metadata::info::{
     BuildInfo, FactoryPresentation, FactoryReference, PluginInfo, Presentation,

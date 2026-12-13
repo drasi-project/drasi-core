@@ -175,6 +175,15 @@ impl IndexProviderFactory for RocksDbIndexesFactory {
             CONFIGURATION_VERSION,
             &configuration(),
         )
+        // A store keeps its data across a process restart (a temporary one
+        // does not).
+        .with_kind_capabilities(
+            drasi_plugin_sdk::contracts::KindCapabilities::new().with_may_provide(
+                drasi_plugin_sdk::contracts::Claim::component(
+                    drasi_plugin_sdk::contracts::Capability::Persistence,
+                ),
+            ),
+        )
     }
 
     fn validate(&self, request: &IndexProviderRequest) -> anyhow::Result<()> {
@@ -250,7 +259,11 @@ mod tests {
         assert_eq!(providers.len(), 1);
         let (metadata, factory) = &providers[0];
         assert_eq!(metadata.category, ProviderCategory::Index);
-        assert!(!metadata.volatile);
+        assert!(metadata.kind_capabilities.may_provide.contains(
+            &drasi_plugin_sdk::contracts::Claim::component(
+                drasi_plugin_sdk::contracts::Capability::Persistence
+            )
+        ));
         let directory = tempfile::tempdir()?;
         let provider = factory
             .create(&request(

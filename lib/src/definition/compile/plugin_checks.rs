@@ -1,20 +1,25 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! A plugin's own rules that its schema cannot express, checked at apply,
-//! preview and seeding for each component a change adds or updates (3.10).
+//! The declaration of each component a change adds or updates, asked at
+//! apply, preview and seeding (3.10): the factory's own rules that its schema
+//! cannot express, and its claims within its kind's lists.
 
 use drasi_contracts::ConfigurationRefusal;
 
 use super::super::{error::Location, DefinitionIssue, RoleSection};
 use super::values;
-use crate::graph::{ComponentConstruction, DesiredTopology, FactoryRegistry};
+use crate::graph::{
+    kind_admits, ComponentConstruction, DeclareContext, DesiredTopology, FactoryRegistry,
+};
 use crate::management::DesiredInstance;
 
 /// The refusals of the factories of the components `proposed` adds to
-/// `current` or changes in it, each asked with the component's values as
-/// resolved now and without building it; one with a reference that cannot
-/// be resolved now is checked when it is built. Application components are
+/// `current` or changes in it, each asked to declare the component
+/// ([`crate::graph::ComponentFactory::declare`]) with its values as resolved
+/// now and without building it; one with a reference that cannot be resolved
+/// now is checked when it is built. A declaration outside the kind's lists
+/// is a defect of the kind, reported at the component's `kind`. Application components are
 /// built by the program and have none. Each refusal is at the setting the factory
 /// names below the component's `config` (`<section>.<name>.config.<field>`,
 /// under `prefix` when one is given), else at its `config`. Secrets are not
@@ -58,25 +63,48 @@ pub(crate) fn plugin_refusals(
         if checked.incomplete {
             continue;
         }
-        let Err(refusal) = factory.check_configuration(
+        // Slots are bound to resources that are not built yet: their claims
+        // are not known at this check point.
+        let bound = specification
+            .dependencies
+            .keys()
+            .map(|slot| (slot.to_string(), Vec::new()))
+            .collect();
+        let declared = factory.declare(&DeclareContext {
             specification,
-            &checked.values,
-            &checked.unresolved,
-            &inputs,
-        ) else {
-            continue;
-        };
-        if secret_refused(&refusal, &checked.unresolved) {
-            continue;
-        }
+            component_name: Some(&component.name),
+            configuration: &checked.values,
+            unresolved: &checked.unresolved,
+            inputs: &inputs,
+            bound: &bound,
+        });
         let mut location = Location::root();
         if let Some(prefix) = prefix {
             location = location.key(prefix);
         }
-        let config = location
+        let entry = location
             .key(RoleSection::of(component.role).key())
-            .key(component.name.as_str())
-            .key("config");
+            .key(component.name.as_str());
+        let refusal = match declared {
+            Ok(declaration) => {
+                let defect = declaration
+                    .validate(&component.descriptor)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|()| kind_admits(factory.as_ref(), specification, &declaration));
+                if let Err(defect) = defect {
+                    issues.push(DefinitionIssue::new(
+                        entry.key("kind").as_str(),
+                        format!("the kind's declaration is defective: {defect:#}"),
+                    ));
+                }
+                continue;
+            }
+            Err(error) => ConfigurationRefusal::from_error(&error),
+        };
+        if secret_refused(&refusal, &checked.unresolved) {
+            continue;
+        }
+        let config = entry.key("config");
         issues.push(DefinitionIssue::new(
             match &refusal.field {
                 Some(field) => config.key(field),

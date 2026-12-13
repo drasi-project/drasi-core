@@ -29,8 +29,9 @@ use std::io::Write;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
-    ChangeEnvelope, ComponentDescription, ComponentDescriptor, GraphChangeCodec, InputBinding,
-    InputEnvelope, PermanentFailurePolicy, PortId, ReactionCompletion, SnapshotConsumer,
+    ChangeClass, ChangeEnvelope, ComponentDescriptor, GraphChangeCodec, InputBinding,
+    InputEnvelope, InstanceDeclaration, PermanentFailurePolicy, PortId, ReactionCompletion,
+    SnapshotConsumer,
 };
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, LifecycleResult, PauseContext, ResumeContext,
@@ -40,7 +41,7 @@ use drasi_plugin_sdk::types::models::{ElementMetadata, SourceChange};
 use drasi_plugin_sdk::update_planning::{self, BoundaryPlanner, InstanceBoundary};
 use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
-    wire::{ApplyUpdateRequest, CreateRequest, DescribeRequest, UpdateRequest},
+    wire::{ApplyUpdateRequest, CreateRequest, DeclareRequest, UpdateRequest},
     Capabilities, Component, ControlSender, CreatedComponent, Factory, FactoryMetadata,
     PluginComponent, PluginInputBindings, PluginManagement, PluginReaction, ServiceBindings,
     UpdatePlanner,
@@ -61,13 +62,15 @@ fn definition() -> Schema {
             false,
             "Free text with no effect. A change applies in place.",
         )
-        .default(""),
+        .default("")
+        .change(ChangeClass::Live),
         Field::new(
             "journal",
             String,
             false,
             "A file each event is also appended to, as one JSON line, before the view applies it. A change restarts the view.",
-        ),
+        )
+        .change(ChangeClass::Runtime),
         Field::on_permanent_failure(),
     ])
 }
@@ -482,7 +485,7 @@ pub struct ResultsViewReactionFactory;
 
 impl Factory for ResultsViewReactionFactory {
     /// Inputs are not keyed on producer identity.
-    fn describe(&self, request: &DescribeRequest) -> Result<ComponentDescription> {
+    fn declare(&self, request: &DeclareRequest) -> anyhow::Result<InstanceDeclaration> {
         let config = ResultsViewConfig::parse(&request.request.configuration)?;
         Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }

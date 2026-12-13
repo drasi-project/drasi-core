@@ -305,7 +305,7 @@ impl Compiler<'_, '_> {
                                         descriptor.implementation.version.as_ref() == version
                                     })
                             })
-                            .is_some_and(|descriptor| descriptor.volatile),
+                            .is_some_and(|descriptor| !descriptor.may_persist()),
                         ProviderReference::Instance(_) => false,
                     };
                 self.stores.insert(

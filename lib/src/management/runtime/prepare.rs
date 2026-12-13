@@ -947,7 +947,7 @@ impl Driver {
                     }
                 }
             }
-            anyhow::ensure!(!self.guarantees.requires_reconstructible_definitions
+            anyhow::ensure!(!self.guarantees.requires_reconstructible
                 || batch.bindings.components.is_empty() && batch.bindings.resources.is_empty()
                     && batch.bindings.resource_constructors.is_empty() && batch.bindings.pipes.is_empty(),
                 "process-local bindings are not persistently reconstructible");

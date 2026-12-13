@@ -277,7 +277,7 @@ impl BootstrapProviderComponent {
     /// are undeclared. Providers that know their facts declare them with
     /// [`Self::with_description`] (see [`Self::declared_description`]).
     pub fn provider_description() -> crate::graph::ComponentDescription {
-        crate::graph::ComponentDescription::new(crate::graph::ProgressPersistence::Stateless)
+        crate::graph::ComponentDescription::undeclared()
     }
 
     /// A provider node's description declaring `output` on every bootstrap

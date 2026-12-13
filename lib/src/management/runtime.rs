@@ -145,7 +145,7 @@ pub(crate) struct Management {
     graph: Arc<InstanceGraph>,
     running: Arc<RwLock<bool>>,
     confirmed: Arc<AtomicBool>,
-    guarantees: ConfigurationStoreGuarantees,
+    guarantees: StoreFacts,
     runtime: std::sync::Weak<crate::graph::runtime::Runtime>,
 }
 

@@ -673,10 +673,7 @@ struct IdleFeed(ComponentDescriptor);
 #[async_trait]
 impl drasi_lib::graph::Component for IdleFeed {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::new(
-            drasi_lib::graph::ProgressPersistence::Stateless,
-        )
-        .with_outputs(&self.0, drasi_lib::graph::OutputDescription::UNTRACKED)
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.0
@@ -845,7 +842,7 @@ async fn graph_refuses_volatile_queries(
             && matches!(
                 failure.cause.as_ref(),
                 GraphError::Incompatible {
-                    source: Incompatibility::ProducerIdentity { .. },
+                    source: Incompatibility::ProducerOutput { .. },
                     ..
                 }
             ),

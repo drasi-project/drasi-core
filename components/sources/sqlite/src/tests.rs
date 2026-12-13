@@ -877,7 +877,7 @@ async fn token_rotation_applies_in_place() {
         operation_id: "rotate".into(),
         request,
         plan,
-        fingerprint: None,
+        live_facts: None,
     };
     let refused = management
         .apply(

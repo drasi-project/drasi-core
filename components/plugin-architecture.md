@@ -219,7 +219,7 @@ resolution use the declared family and the marker, never the package version.
 
 | Host interface | Accepted plugin interface |
 |---|---|
-| Plugin ABI 0.1.0 | Same major and minor (0.1) while pre-1.0, matching target and wire version 1; rejected before any callback otherwise |
+| Plugin ABI 0.2.0 | Same major and minor (0.2) while pre-1.0, matching target and wire version 2; rejected before any callback otherwise |
 | From version 1.0 of the ABI | Same major with an older or equal minor; tables grow only by appending fields |
 | Missing metadata, wrong target, other ABI family or unknown interface | Rejected; a compatible layout is never guessed |
 
@@ -376,7 +376,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-family = "computation"
-abi-version = "0.1.0"
+abi-version = "0.2.0"
 kind = "example"
 ```
 

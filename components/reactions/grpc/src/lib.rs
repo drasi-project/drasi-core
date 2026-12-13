@@ -105,24 +105,29 @@ fn managed() -> Capabilities {
     }
 }
 
-impl Factory for GrpcReactionFactory {
-    /// Describes unkeyed inputs: delivery is not keyed on producer identity.
-    fn describe(
-        &self,
-        request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        let config = GrpcReactionConfig::parse(request.request.configuration.clone())?;
-        Ok(request.unkeyed_reaction(config.on_permanent_failure))
-    }
-    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        GrpcReactionConfig::definition()
-    }
-    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
+impl GrpcReactionFactory {
+    /// The factory's own rules that its schema cannot express.
+    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
         use drasi_plugin_sdk::contracts::RefusesSetting;
         let config = GrpcReactionConfig::parse(request.request.configuration.clone())?;
         ReactionOutputs::from_inputs(&request.request.inputs, &config.outputs)
             .at_setting("outputs")
             .map(drop)
+    }
+}
+
+impl Factory for GrpcReactionFactory {
+    /// Describes unkeyed inputs: delivery is not keyed on producer identity.
+    fn declare(
+        &self,
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        self.check(request)?;
+        let config = GrpcReactionConfig::parse(request.request.configuration.clone())?;
+        Ok(request.unkeyed_reaction(config.on_permanent_failure))
+    }
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        GrpcReactionConfig::definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
@@ -166,12 +171,20 @@ impl drasi_plugin_sdk::UpdatePlanner for GrpcReactionFactory {
     }
 }
 
+impl GrpcDeliveryReactionFactory {
+    /// The factory's own rules that its schema cannot express.
+    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
+        GrpcDeliveryConfig::parse(request.request.configuration.clone()).map(drop)
+    }
+}
+
 impl Factory for GrpcDeliveryReactionFactory {
     /// Describes exactly-once inputs keyed on durable producer identity.
-    fn describe(
+    fn declare(
         &self,
-        request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        self.check(request)?;
         let config = GrpcDeliveryConfig::parse(request.request.configuration.clone())?;
         Ok(request.delivery_reaction(
             drasi_plugin_sdk::contracts::DeliveryGuarantee::ExactlyOnce,
@@ -180,9 +193,6 @@ impl Factory for GrpcDeliveryReactionFactory {
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
         GrpcDeliveryConfig::definition()
-    }
-    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
-        GrpcDeliveryConfig::parse(request.request.configuration.clone()).map(drop)
     }
 
     fn metadata(&self) -> FactoryMetadata {
@@ -198,6 +208,7 @@ impl Factory for GrpcDeliveryReactionFactory {
             },
             ..managed()
         })
+        .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::delivery_reaction())
     }
 
     fn create(

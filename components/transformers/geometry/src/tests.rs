@@ -1218,7 +1218,7 @@ async fn in_place_update_respects_retained_state() -> Result<()> {
         operation_id: "op".into(),
         request,
         plan,
-        fingerprint: None,
+        live_facts: None,
     };
     h.logic.apply_update(&update)?;
     assert_eq!(h.logic.engine()?.config.limits.max_outputs, 2);

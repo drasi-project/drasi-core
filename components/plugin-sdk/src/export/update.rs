@@ -170,7 +170,7 @@ pub(super) fn recheck_apply(
     let accepted = Assessment::Supported {
         boundary: update.plan.mode.into(),
         data: update.plan.data,
-        fingerprint: update.fingerprint.clone(),
+        live_facts: update.live_facts.clone(),
     };
     if assessment == accepted {
         return Ok(());

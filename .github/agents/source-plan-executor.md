@@ -72,7 +72,7 @@ Implement the plugins **exactly as specified** in the plan:
 - Verify discovery with `cargo run -p xtask -- list-plugins`
 
 #### Factory and configuration
-- A configuration-only `Factory` with `describe` (the component description: output identity and replay, inputs, dependencies), `configuration_details` for every field, and `update_planner`
+- A configuration-only `Factory` with `declare` (the instance's claims: persistence, output identity and replay, input and slot requirements), kind lists in `FactoryMetadata::with_kind_capabilities` (`wire::kind_lists`), change marks on fields that need no rebuild, `configuration_details` for every field, and `update_planner`
 - lowerCamelCase keys, `#[serde(deny_unknown_fields)]` on every configuration struct, defaults equal to the serde defaults, secrets marked `Field::secret()` and redacted in `Debug`
 - Declare every Host service once in `Capabilities::services`; read the bound services from `ServiceBindings` in `Factory::create`
 

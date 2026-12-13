@@ -83,18 +83,23 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
+impl OtelSourceFactory {
+    /// The factory's own rules that its schema cannot express.
+    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
+        OtelSourceConfig::from_value(request.request.configuration.clone())?.validate_exposure()
+    }
+}
+
 impl Factory for OtelSourceFactory {
     /// Describes the output. Without an `admission` binding, outputs carry a
     /// volatile producer identity that is new on every construction. With one,
     /// the graph derives durable acceptance and replay from the bound journal.
-    fn describe(
+    fn declare(
         &self,
-        request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        Ok(request.source_description(
-            drasi_plugin_sdk::contracts::OutputDescription::VOLATILE,
-            drasi_plugin_sdk::contracts::ProgressPersistence::Volatile,
-        ))
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        self.check(request)?;
+        Ok(request.source_declaration(request.volatile_outputs()))
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
         OtelSourceConfig::definition()
@@ -110,10 +115,7 @@ impl Factory for OtelSourceFactory {
             .with_record_namespace(
                 drasi_plugin_sdk::contracts::definition::RecordNamespace::ComponentId,
             )
-    }
-
-    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
-        OtelSourceConfig::from_value(request.request.configuration.clone())?.validate_exposure()
+            .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::volatile_source())
     }
     fn create(
         &self,

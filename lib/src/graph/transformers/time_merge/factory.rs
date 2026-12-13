@@ -328,18 +328,21 @@ fn late_stream(context: &ConstructionContext) -> anyhow::Result<StreamId> {
 impl ComponentFactory for SourceTimeMergeFactory {
     /// Durable exactly when its store is (it then requires its
     /// own persistent storage owner).
-    fn describe(
+    fn declare(
         &self,
-        context: &crate::graph::ConstructionContext,
-    ) -> anyhow::Result<crate::graph::ComponentDescription> {
+        request: &crate::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<drasi_contracts::InstanceDeclaration> {
         let persistent = matches!(
-            context.specification.configuration.get("volatile"),
+            request.specification.configuration.get("volatile"),
             Some(ConfigurationValue::Literal(serde_json::Value::Bool(false)))
         );
-        Ok(super::time_merge_description(
-            &context.specification.descriptor,
+        Ok(super::time_merge_declaration(
+            &request.specification.descriptor,
             persistent,
         ))
+    }
+    fn kind_capabilities(&self) -> drasi_contracts::KindCapabilities {
+        drasi_contracts::KindCapabilities::origin_outputs()
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

@@ -1302,7 +1302,7 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
                         ResourceRole::Checkpoint,
                         Arc::new(QuerySourceProgressResource(owner.clone())),
                     )
-                    .with_capabilities(ResourceCapabilities::DURABLE),
+                    .with_persistence(true),
                 )?;
             let graph = graph.component(
                 drasi_lib::graph::ComponentName::try_new("fixture-component-1")

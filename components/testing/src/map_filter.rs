@@ -17,8 +17,8 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::definition::{DerivedSetting, RecordNamespace};
 use drasi_plugin_sdk::contracts::{
-    ComponentDescription, ComponentDescriptor, ComponentUpdateMode, GraphChangeCodec,
-    InputEnvelope, OutputEnvelope, PortId, StreamId,
+    ChangeClass, ComponentDescriptor, ComponentUpdateMode, GraphChangeCodec, InputEnvelope,
+    InstanceDeclaration, OutputEnvelope, PortId, StreamId,
 };
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, LifecycleResult, PauseContext, ResumeContext,
@@ -28,7 +28,7 @@ use drasi_plugin_sdk::types::models::{Element, ElementValue, SourceChange};
 use drasi_plugin_sdk::update_planning::{self, BoundaryPlanner, InstanceBoundary};
 use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
-    wire::{ApplyUpdateRequest, CreateRequest, DescribeRequest, UpdateRequest},
+    wire::{ApplyUpdateRequest, CreateRequest, DeclareRequest, UpdateRequest},
     Capabilities, Component, ControlSender, CreatedComponent, Factory, FactoryMetadata,
     PluginComponent, PluginManagement, PluginTransformer, ServiceBindings, UpdatePlanner,
 };
@@ -51,7 +51,8 @@ pub(crate) fn definition() -> Schema {
             "Passes elements k<n> with n mod modulus = remainder. A change applies in place.",
         )
         .minimum(1)
-        .maximum(u64::from(u32::MAX)),
+        .maximum(u64::from(u32::MAX))
+        .change(ChangeClass::Live),
         Field::new(
             "remainder",
             Integer,
@@ -59,7 +60,8 @@ pub(crate) fn definition() -> Schema {
             "See modulus. A change applies in place.",
         )
         .minimum(0)
-        .maximum(u64::from(u32::MAX)),
+        .maximum(u64::from(u32::MAX))
+        .change(ChangeClass::Live),
         Field::new(
             "scale",
             Integer,
@@ -67,13 +69,15 @@ pub(crate) fn definition() -> Schema {
             "Multiplies the value property. A change restarts the transformer.",
         )
         .minimum(i64::MIN)
-        .maximum(i64::MAX as u64),
+        .maximum(i64::MAX as u64)
+        .change(ChangeClass::Runtime),
         Field::new(
             "label",
             String,
             true,
             "The label of every output element. A change recreates the transformer.",
-        ),
+        )
+        .change(ChangeClass::Runtime),
     ])
 }
 
@@ -309,7 +313,7 @@ pub struct MapFilterTransformerFactory;
 
 impl Factory for MapFilterTransformerFactory {
     /// Outputs carry a producer identity that is new on every construction.
-    fn describe(&self, request: &DescribeRequest) -> Result<ComponentDescription> {
+    fn declare(&self, request: &DeclareRequest) -> anyhow::Result<InstanceDeclaration> {
         MapFilterConfig::parse(&request.request.configuration)?;
         Ok(request.volatile_transformer())
     }
@@ -330,6 +334,7 @@ impl Factory for MapFilterTransformerFactory {
                 ..Capabilities::default()
             })
             .with_record_namespace(RecordNamespace::FromInput)
+            .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::volatile_transformer())
     }
 
     fn create(

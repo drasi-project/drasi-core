@@ -1,7 +1,7 @@
 # SQL Server stored-procedure reaction: design
 
 `drasi.mssql/storedproc` (crate `drasi-reaction-storedproc-mssql`,
-plugin ABI 0.1.0) calls a SQL Server stored procedure, or any
+plugin ABI 0.2.0) calls a SQL Server stored procedure, or any
 parameterized T-SQL batch, for each graph change it receives.
 
 > **Live qualification is deferred (CW-78).** Everything below is verified by
@@ -256,14 +256,16 @@ counts as success, and a second Erase deletes nothing. The factory declares `era
 
 ## Delivery guarantee and producer epochs
 
-The factory's pure describer (`Factory::describe`) reads the reaction's own
-`deliveryGuarantee` and declares it as the input's `InputDelivery` in the
-reaction's `ComponentDescription`; the Host forwards the description unchanged.
+The factory's pure `Factory::declare` reads the reaction's own
+`deliveryGuarantee` and declares it as the input's requirement
+(`exactlyOnceDelivery` or `outputIdentity(volatile)`) in the reaction's
+`InstanceDeclaration`; the Host forwards the declaration unchanged.
 The graph compares it with the producer's declared output when it binds the
 edge (`check_edge`). `deliveryGuarantee: exactlyOnce` (the default) accepts
-only a `Durable`, replayable producer; a `Volatile` one fails the edge with
-`Incompatibility::ProducerIdentity`, and an `Untracked` or undeclared producer
-fails under either guarantee. The failure is recorded on the edge
+only a producer output providing `outputIdentity(durable)` and `replay`; one
+providing only `outputIdentity(volatile)` fails the edge with
+`Incompatibility::ProducerOutput`, and an output that claims no identity fails
+under either guarantee. The failure is recorded on the edge
 (`BindingState::Failed`) and on the reaction node (terminal `Binding` failure);
 the graph change itself is accepted. The plugin's own check at delivery is an
 internal invariant guard, not the compatibility check.

@@ -587,7 +587,7 @@ async fn updates_are_planned_and_applied_at_a_pause() -> Result<()> {
         operation_id: "update-1".into(),
         request: request(knapsack(10.0), knapsack(4.0)),
         plan: pause.plan().context("plan")?,
-        fingerprint: None,
+        live_facts: None,
     };
     let management = optimization.management().context("management")?;
     assert!(management.assess(&update.request).is_ok());

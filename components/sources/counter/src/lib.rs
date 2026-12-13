@@ -61,17 +61,22 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
+impl CounterSourceFactory {
+    /// The factory's own rules that its schema cannot express.
+    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
+        config::Configuration::parse(request.request.configuration.clone()).map(drop)
+    }
+}
+
 impl Factory for CounterSourceFactory {
     /// Describes an untracked output: it carries only source replay progress
     /// unless published through a Host admission channel.
-    fn describe(
+    fn declare(
         &self,
-        request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        Ok(request.source_description(
-            drasi_plugin_sdk::contracts::OutputDescription::UNTRACKED,
-            drasi_plugin_sdk::contracts::ProgressPersistence::Undeclared,
-        ))
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        self.check(request)?;
+        Ok(request.source_declaration(request.declaration()))
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
@@ -91,10 +96,6 @@ impl Factory for CounterSourceFactory {
             .with_record_namespace(
                 drasi_plugin_sdk::contracts::definition::RecordNamespace::ComponentId,
             )
-    }
-
-    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
-        config::Configuration::parse(request.request.configuration.clone()).map(drop)
     }
     fn create(
         &self,

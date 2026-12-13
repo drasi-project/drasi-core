@@ -32,11 +32,11 @@ impl sdk::Factory for Factory {
             mode_details(),
         )
     }
-    fn describe(
+    fn declare(
         &self,
-        _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared())
+        _request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        Ok(drasi_plugin_sdk::contracts::InstanceDeclaration::undeclared())
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         let directions = match self.0 {
@@ -62,6 +62,7 @@ impl sdk::Factory for Factory {
                         items: None,
                         derived: None,
                         location: false,
+                        change: None,
                         value_type: sdk::config::ValueType::String,
                         required: true,
                         secret: false,
@@ -92,6 +93,8 @@ impl sdk::Factory for Factory {
                 control: true,
                 ..Default::default()
             },
+            kind_capabilities: Default::default(),
+            fingerprint_version: 1,
         }
     }
 
@@ -307,11 +310,11 @@ impl sdk::Factory for ReactionFactory {
             },
         )
     }
-    fn describe(
+    fn declare(
         &self,
-        _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared())
+        _request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        Ok(drasi_plugin_sdk::contracts::InstanceDeclaration::undeclared())
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         let mut metadata = sdk::Factory::metadata(&Factory(ComponentRole::Reaction));

@@ -30,15 +30,21 @@ pub(super) enum NodeObject {
 }
 
 impl NodeObject {
-    /// A constructed component's own declared description; `None` for a
-    /// component that is not constructed yet.
-    pub(in crate::graph) fn description(&self) -> Option<drasi_contracts::ComponentDescription> {
+    /// A constructed component's own declaration: its claims and relational
+    /// facts; `None` for a component that is not constructed yet.
+    pub(in crate::graph) fn description(&self) -> Option<drasi_contracts::InstanceDeclaration> {
+        fn declared(
+            component: &dyn super::super::Component,
+        ) -> drasi_contracts::InstanceDeclaration {
+            drasi_contracts::InstanceDeclaration::new(component.description())
+                .with_claims(component.claims())
+        }
         match self {
-            Self::Source(component) => Some(component.description()),
-            Self::Transformer(component) => Some(component.description()),
-            Self::Reaction(component) => Some(component.description()),
-            Self::Service(component) => Some(component.description()),
-            Self::BootstrapProvider(component) => Some(component.description()),
+            Self::Source(component) => Some(declared(component.as_ref())),
+            Self::Transformer(component) => Some(declared(component.as_ref())),
+            Self::Reaction(component) => Some(declared(component.as_ref())),
+            Self::Service(component) => Some(declared(component.as_ref())),
+            Self::BootstrapProvider(component) => Some(declared(component.as_ref())),
             Self::Deferred { .. } | Self::Unresolved(_) => None,
         }
     }

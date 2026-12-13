@@ -65,13 +65,16 @@ pub fn offer(config: &MySqlSourceConfig) -> Option<BootstrapCoordination> {
 /// Adds the configured source's coordination offer to its description.
 pub(crate) fn declare(
     mode: Mode,
-    request: &drasi_plugin_sdk::wire::DescribeRequest,
-    description: drasi_plugin_sdk::contracts::ComponentDescription,
-) -> Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+    request: &drasi_plugin_sdk::wire::DeclareRequest,
+    declaration: drasi_plugin_sdk::contracts::InstanceDeclaration,
+) -> Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
     let config = MySqlSourceConfig::from_value(mode, &request.request.configuration)?;
     Ok(match offer(&config) {
-        Some(offer) => description.with_coordination(offer),
-        None => description,
+        Some(offer) => {
+            let relations = declaration.relations.clone().with_coordination(offer);
+            declaration.with_relations(relations)
+        }
+        None => declaration,
     })
 }
 

@@ -2,7 +2,7 @@
 
 `drasi-reaction-storedproc-postgres` provides one
 ComputationGraph factory, `drasi.postgres/storedproc` (implementation `1`,
-configuration version `1`, plugin ABI 0.1). This document describes how it
+configuration version `1`, plugin ABI 0.2). This document describes how it
 works. [CONFIGURATION.md](CONFIGURATION.md) lists every setting and how to
 operate the reaction.
 
@@ -43,7 +43,7 @@ the task that drives it. It runs no other worker and opens no listener.
 
 | Piece | Location | Responsibility |
 |---|---|---|
-| Factory and reaction | `src/lib.rs`, `storedproc-common::reaction` | `PostgresStoredProcFactory` and `PostgresStoredProcReaction` are the shared `StoredProcFactory` and `StoredProcReaction`: metadata, published configuration details, describe (guarantee and `onPermanentFailure`), assess, activation credentials, construction without I/O, lifecycle hooks, management apply, `DeliveryHandler`, command rendering |
+| Factory and reaction | `src/lib.rs`, `storedproc-common::reaction` | `PostgresStoredProcFactory` and `PostgresStoredProcReaction` are the shared `StoredProcFactory` and `StoredProcReaction`: metadata, published configuration details, declare (guarantee and `onPermanentFailure`), assess, activation credentials, construction without I/O, lifecycle hooks, management apply, `DeliveryHandler`, command rendering |
 | `Postgres` | `src/backend.rs` | What PostgreSQL contributes to the shared reaction: configuration, login, connector, `$n` parameters |
 | `PostgresStoredProcConfig` | `src/config.rs` | Fields, defaults, validation and routing |
 | `PgConnector` | `src/connection.rs` | One connection attempt (TLS, timeouts) producing a `PgSession` |
@@ -150,14 +150,16 @@ at Start, not migrated.
 
 ### Delivery guarantee and producer epochs
 
-The factory's pure describer (`Factory::describe`) reads the reaction's own
-`deliveryGuarantee` and declares it as the input's `InputDelivery` in the
-reaction's `ComponentDescription`; the Host forwards the description unchanged.
+The factory's pure `Factory::declare` reads the reaction's own
+`deliveryGuarantee` and declares it as the input's requirement
+(`exactlyOnceDelivery` or `outputIdentity(volatile)`) in the reaction's
+`InstanceDeclaration`; the Host forwards the declaration unchanged.
 The graph compares it with the producer's declared output when it binds the
 edge (`check_edge`). `deliveryGuarantee: exactlyOnce` (the default) accepts
-only a `Durable`, replayable producer; a `Volatile` one fails the edge with
-`Incompatibility::ProducerIdentity`, and an `Untracked` or undeclared producer
-fails under either guarantee. The failure is recorded on the edge
+only a producer output providing `outputIdentity(durable)` and `replay`; one
+providing only `outputIdentity(volatile)` fails the edge with
+`Incompatibility::ProducerOutput`, and an output that claims no identity fails
+under either guarantee. The failure is recorded on the edge
 (`BindingState::Failed`) and on the reaction node (terminal `Binding` failure);
 the graph change itself is accepted. The plugin's own check at delivery is an
 internal invariant guard, not the compatibility check.

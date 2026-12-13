@@ -70,6 +70,6 @@ mod tests {
         Header::new::<HostCredentials>()
             .validate::<HostCredentials>()
             .unwrap();
-        assert_eq!(crate::ABI_VERSION, "0.1.0");
+        assert_eq!(crate::ABI_VERSION, "0.2.0");
     }
 }

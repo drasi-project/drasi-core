@@ -1178,7 +1178,7 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
                         ResourceRole::Checkpoint,
                         Arc::new(QuerySourceProgressResource(progress.clone())),
                     )
-                    .with_capabilities(ResourceCapabilities::DURABLE),
+                    .with_persistence(true),
                 )?
                 .component(
                     drasi_lib::graph::ComponentName::try_new("source")

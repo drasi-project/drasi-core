@@ -220,12 +220,17 @@ struct Member {
     relayed: bool,
 }
 
-fn member_description(kind: Kind) -> crate::graph::ComponentDescription {
-    let mut description = durable_description();
+/// A member's declaration: a durable member provides `persistence`; a
+/// memory member does not, so it takes a new snapshot when it returns.
+fn member_description(kind: Kind) -> crate::graph::InstanceDeclaration {
+    let declaration = crate::graph::InstanceDeclaration::new(durable_description());
     if kind == Kind::Memory {
-        description.component.progress = drasi_contracts::ProgressPersistence::Volatile;
+        declaration
+    } else {
+        declaration.providing(crate::graph::Claim::component(
+            crate::graph::Capability::Persistence,
+        ))
     }
-    description
 }
 
 impl Member {
@@ -373,7 +378,10 @@ impl Member {
 #[async_trait::async_trait]
 impl crate::graph::Component for Member {
     fn description(&self) -> crate::graph::ComponentDescription {
-        member_description(self.kind)
+        member_description(self.kind).relations
+    }
+    fn claims(&self) -> crate::graph::InstanceClaims {
+        member_description(self.kind).claims()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -498,11 +506,16 @@ impl MemberFactory {
 
 #[async_trait::async_trait]
 impl ComponentFactory for MemberFactory {
-    fn describe(
+    fn declare(
         &self,
-        _context: &ConstructionContext,
-    ) -> anyhow::Result<crate::graph::ComponentDescription> {
+        _context: &crate::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<crate::graph::InstanceDeclaration> {
         Ok(member_description(Kind::Durable))
+    }
+    fn kind_capabilities(&self) -> crate::graph::KindCapabilities {
+        crate::graph::KindCapabilities::new().with_may_provide(crate::graph::Claim::component(
+            crate::graph::Capability::Persistence,
+        ))
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

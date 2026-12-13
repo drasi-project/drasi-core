@@ -7,7 +7,7 @@ use crate::delivery::{DeliveryBatch, DeliveryBatchIdentity, DeliveryGuarantee, D
 use crate::output::identity::{is_missing_progress, Candidate, Producer};
 use crate::{
     EnvelopeCodec, GraphProducerIdentity, GraphProducerProgress, Incompatibility, InputEnvelope,
-    OutputIdentity, PortId, QueryRecoveryIdentity, QueryResultSnapshot,
+    PortId, QueryRecoveryIdentity, QueryResultSnapshot,
 };
 use std::num::NonZeroUsize;
 
@@ -178,12 +178,14 @@ fn exactly_once_consumers_refuse_volatile_output_permanently() {
     .unwrap();
     assert!(
         error.downcast_ref::<Incompatibility>()
-            == Some(&Incompatibility::ProducerIdentity {
-                required: DeliveryGuarantee::ExactlyOnce,
-                identity: OutputIdentity::Volatile,
+            == Some(&Incompatibility::ProducerOutput {
+                required: crate::Capability::OutputIdentity(crate::IdentityGrade::Durable),
+                provided: "`outputIdentity(volatile)`".into(),
             })
     );
-    assert!(error.to_string().contains("output identity is Volatile"));
+    assert!(error
+        .to_string()
+        .contains("provides `outputIdentity(volatile)`"));
 }
 
 #[test]
@@ -325,9 +327,9 @@ fn volatile_derivation_rejects_snapshots_progress_and_non_query_producers() {
         .err()
         .unwrap()
         .downcast_ref::<Incompatibility>(),
-        Some(&Incompatibility::ProducerIdentity {
-            required: DeliveryGuarantee::ExactlyOnce,
-            identity: OutputIdentity::Volatile,
+        Some(&Incompatibility::ProducerOutput {
+            required: crate::Capability::OutputIdentity(crate::IdentityGrade::Durable),
+            provided: "`outputIdentity(volatile)`".into(),
         })
     );
 }

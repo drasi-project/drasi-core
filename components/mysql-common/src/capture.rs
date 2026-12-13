@@ -45,30 +45,31 @@ pub enum MySqlProgress {
     Single,
 }
 
-/// The description a MySQL source declares, for the loaded plugin and the
+/// The declaration a MySQL source makes, for the loaded plugin and the
 /// in-process wrapper alike. Outputs carry only source replay progress, kept
-/// in the bound progress resource. A replaying source requires that resource
-/// to be durable, so the graph refuses binding it to volatile progress before
-/// anything starts; a source without replay keeps no progress of its own.
-pub fn description(
-    progress: MySqlProgress,
-    descriptor: &drasi_contracts::ComponentDescriptor,
-) -> drasi_contracts::ComponentDescription {
-    use drasi_contracts::{
-        ComponentDescription, DependencyRequirement, DurabilityRequirement, OutputDescription,
-        ProgressPersistence,
-    };
+/// in the bound progress resource, so they claim no producer identity. A
+/// replaying source provides `persistence` and requires it of that resource,
+/// so the graph refuses binding it to volatile progress before anything
+/// starts; a source without replay keeps no progress of its own and claims
+/// nothing.
+pub fn declaration(progress: MySqlProgress) -> drasi_contracts::InstanceDeclaration {
+    use drasi_contracts::{Capability, Claim, InstanceDeclaration};
     match progress {
-        MySqlProgress::None => ComponentDescription::new(ProgressPersistence::Volatile)
-            .with_outputs(descriptor, OutputDescription::UNTRACKED),
-        MySqlProgress::Single => ComponentDescription::new(ProgressPersistence::Durable)
-            .with_outputs(descriptor, OutputDescription::UNTRACKED)
-            .with_dependency(
-                "source_progress",
-                DependencyRequirement {
-                    durability: DurabilityRequirement::Durable,
-                },
-            ),
+        MySqlProgress::None => InstanceDeclaration::undeclared(),
+        MySqlProgress::Single => InstanceDeclaration::undeclared()
+            .providing(Claim::component(Capability::Persistence))
+            .requiring(Claim::slot(Capability::Persistence, "source_progress")),
+    }
+}
+
+/// The lists of a MySQL source keeping `progress` ([`declaration`]).
+pub fn kind_capabilities(progress: MySqlProgress) -> drasi_contracts::KindCapabilities {
+    use drasi_contracts::{Capability, Claim, KindCapabilities};
+    match progress {
+        MySqlProgress::None => KindCapabilities::new(),
+        MySqlProgress::Single => KindCapabilities::new()
+            .with_provides(Claim::component(Capability::Persistence))
+            .with_requires(Claim::slot(Capability::Persistence, "source_progress")),
     }
 }
 

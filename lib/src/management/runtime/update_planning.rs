@@ -1082,8 +1082,9 @@ impl Driver {
                 .flatten()
                 .any(|resource| {
                     publication.resource(resource).is_ok_and(|handle| {
-                        handle.capabilities().durability
-                            == drasi_contracts::ResourceDurability::Durable
+                        handle.claims().iter().any(|claim| {
+                            claim.capability == drasi_contracts::Capability::Persistence
+                        })
                     })
                 })
         };

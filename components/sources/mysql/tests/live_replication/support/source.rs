@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_lib::graph::*;
 use drasi_mysql_common::capture::{
-    description,
+    declaration,
     source::{Activation, MySqlBinlogCapture as Source},
     MySqlConfig, MySqlProgress,
 };
@@ -129,7 +129,10 @@ impl MySqlSource {
 #[async_trait]
 impl Component for MySqlSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        description(self.declared, self.inner.descriptor())
+        declaration(self.declared).relations
+    }
+    fn claims(&self) -> drasi_lib::graph::InstanceClaims {
+        declaration(self.declared).claims()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         self.inner.descriptor()

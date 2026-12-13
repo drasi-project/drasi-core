@@ -96,11 +96,11 @@ struct PluginCreationFailure;
 
 #[async_trait]
 impl ComponentFactory for PluginServiceFactory {
-    fn describe(
+    fn declare(
         &self,
-        _context: &crate::graph::ConstructionContext,
-    ) -> anyhow::Result<crate::graph::ComponentDescription> {
-        Ok(crate::graph::ComponentDescription::undeclared())
+        _context: &crate::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<crate::graph::InstanceDeclaration> {
+        Ok(crate::graph::InstanceDeclaration::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

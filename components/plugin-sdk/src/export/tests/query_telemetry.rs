@@ -14,11 +14,11 @@ impl Factory for QueryFactory {
     fn configuration(&self) -> crate::config::Schema {
         crate::config::Schema::new([])
     }
-    fn describe(
+    fn declare(
         &self,
-        _request: &crate::wire::DescribeRequest,
-    ) -> anyhow::Result<crate::contracts::ComponentDescription> {
-        Ok(crate::contracts::ComponentDescription::undeclared())
+        _request: &crate::wire::DeclareRequest,
+    ) -> anyhow::Result<crate::contracts::InstanceDeclaration> {
+        Ok(crate::contracts::InstanceDeclaration::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         let schema = GraphChangeCodec::schema();
@@ -46,6 +46,8 @@ impl Factory for QueryFactory {
                 semantic_kind: Some(ComponentSemanticKind::Query),
                 ..Default::default()
             },
+            kind_capabilities: Default::default(),
+            fingerprint_version: 1,
         }
     }
 

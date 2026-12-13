@@ -199,13 +199,14 @@ impl Component for ApplicationSource {
     /// producer identity; channel input publishes under a new volatile
     /// identity on every construction.
     fn description(&self) -> crate::graph::ComponentDescription {
-        use crate::graph::{ComponentDescription, OutputDescription, ProgressPersistence};
-        match &self.input {
-            Input::Admission(_) => ComponentDescription::new(ProgressPersistence::Durable)
-                .with_outputs(&self.descriptor, OutputDescription::DURABLE),
-            Input::Channel(_) => ComponentDescription::new(ProgressPersistence::Volatile)
-                .with_outputs(&self.descriptor, OutputDescription::VOLATILE),
-        }
+        crate::graph::ComponentDescription::undeclared()
+    }
+    fn claims(&self) -> drasi_contracts::InstanceClaims {
+        drasi_contracts::InstanceDeclaration::origin_outputs(
+            &self.descriptor,
+            matches!(self.input, Input::Admission(_)),
+        )
+        .claims()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor

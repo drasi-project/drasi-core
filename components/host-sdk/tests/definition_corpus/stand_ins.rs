@@ -186,14 +186,23 @@ impl ComponentFactory for StandIn {
         )
     }
 
-    fn describe(&self, context: &ConstructionContext) -> anyhow::Result<ComponentDescription> {
-        Ok(if self.descriptor.role == ComponentRole::Source {
-            ComponentDescription::new(ProgressPersistence::Volatile).with_outputs(
-                &context.specification.descriptor,
-                OutputDescription::VOLATILE,
-            )
+    fn kind_capabilities(&self) -> KindCapabilities {
+        if self.descriptor.role == ComponentRole::Source {
+            KindCapabilities::origin_outputs()
         } else {
-            ComponentDescription::undeclared()
+            KindCapabilities::new()
+        }
+    }
+
+    fn declare(
+        &self,
+
+        context: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<InstanceDeclaration> {
+        Ok(if self.descriptor.role == ComponentRole::Source {
+            InstanceDeclaration::origin_outputs(&context.specification.descriptor, false)
+        } else {
+            InstanceDeclaration::undeclared()
         })
     }
 

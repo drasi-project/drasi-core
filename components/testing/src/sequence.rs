@@ -25,9 +25,8 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::definition::{DerivedSetting, RecordNamespace};
 use drasi_plugin_sdk::contracts::{
-    BootstrapSnapshot, ChangeEnvelope, ComponentDescription, ComponentDescriptor, ComponentId,
-    ComponentUpdateMode, GraphChangeCodec, OutputDescription, OutputEnvelope, PortId,
-    ProgressPersistence, StreamId,
+    BootstrapSnapshot, ChangeClass, ChangeEnvelope, ComponentDescriptor, ComponentId,
+    ComponentUpdateMode, GraphChangeCodec, InstanceDeclaration, OutputEnvelope, PortId, StreamId,
 };
 use drasi_plugin_sdk::lifecycle::{
     ActivationScope, ApplyContext, ApplyError, Assessment, CancellationToken, DisposeContext,
@@ -40,7 +39,7 @@ use drasi_plugin_sdk::types::models::{
 use drasi_plugin_sdk::update_planning::{self, BoundaryPlanner, InstanceBoundary};
 use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
-    wire::{ApplyUpdateRequest, CreateRequest, DescribeRequest, UpdateRequest, ValidateRequest},
+    wire::{ApplyUpdateRequest, CreateRequest, DeclareRequest, UpdateRequest},
     AdmissionErrorKind, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, Capabilities, Component, ComponentStateService,
     ControlSender, CreatedComponent, ElementNamespace, Factory, FactoryMetadata, HostAdmission,
@@ -72,7 +71,8 @@ pub(crate) fn definition() -> Schema {
             "Selects the scripted sequence. A change applies in place to the steps after it.",
         )
         .minimum(0)
-        .maximum(u64::MAX),
+        .maximum(u64::MAX)
+        .change(ChangeClass::Live),
         Field::new(
             "keys",
             Integer,
@@ -80,7 +80,8 @@ pub(crate) fn definition() -> Schema {
             "How many rows the script touches, k0 to k<keys-1>. A change restarts the source.",
         )
         .minimum(1)
-        .maximum(u64::from(u32::MAX)),
+        .maximum(u64::from(u32::MAX))
+        .change(ChangeClass::Runtime),
         Field::new(
             "groups",
             Integer,
@@ -88,13 +89,15 @@ pub(crate) fn definition() -> Schema {
             "How many groups the rows fall into, g0 to g<groups-1>. A change restarts the source.",
         )
         .minimum(1)
-        .maximum(u64::from(u32::MAX)),
+        .maximum(u64::from(u32::MAX))
+        .change(ChangeClass::Runtime),
         Field::new(
             "label",
             String,
             true,
             "The label of every row. A change applies in place to the steps after it.",
-        ),
+        )
+        .change(ChangeClass::Live),
     ])
 }
 
@@ -595,21 +598,24 @@ impl PluginSource for SequenceSource {
 /// Creates [`TEST_SEQUENCE`] sources.
 pub struct SequenceSourceFactory;
 
+impl SequenceSourceFactory {
+    /// The factory's own rules that its schema cannot express.
+    fn check(&self, request: &DeclareRequest) -> anyhow::Result<()> {
+        SequenceSourceConfig::parse(&request.request.configuration).map(drop)
+    }
+}
+
 impl Factory for SequenceSourceFactory {
     /// Outputs admitted to a journal carry its identity; pulled outputs are
     /// volatile.
-    fn describe(&self, request: &DescribeRequest) -> Result<ComponentDescription> {
+    fn declare(&self, request: &DeclareRequest) -> anyhow::Result<InstanceDeclaration> {
+        self.check(request)?;
         SequenceSourceConfig::parse(&request.request.configuration)?;
-        Ok(request.source_description(OutputDescription::VOLATILE, ProgressPersistence::Volatile))
+        Ok(request.source_declaration(request.volatile_outputs()))
     }
 
     fn configuration(&self) -> Schema {
         definition()
-    }
-
-    /// `groups` cannot exceed `keys`, which the schema cannot express.
-    fn validate(&self, request: &ValidateRequest) -> Result<()> {
-        SequenceSourceConfig::parse(&request.request.configuration).map(drop)
     }
 
     fn metadata(&self) -> FactoryMetadata {
@@ -631,6 +637,8 @@ impl Factory for SequenceSourceFactory {
                 ..Capabilities::default()
             })
             .with_record_namespace(RecordNamespace::ComponentId)
+            // Volatile outputs, or through admission its journal's identity.
+            .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::volatile_source())
     }
 
     fn create(

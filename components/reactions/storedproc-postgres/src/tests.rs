@@ -740,7 +740,7 @@ async fn in_place_and_restart_updates_apply_to_a_stopped_reaction() -> Result<()
             operation_id: "operation".into(),
             request,
             plan,
-            fingerprint: None,
+            live_facts: None,
         }
     };
     let templates = with(

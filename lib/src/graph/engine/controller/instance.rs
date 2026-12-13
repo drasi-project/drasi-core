@@ -22,7 +22,7 @@ pub(in crate::graph::engine) struct InstanceSlot {
     pub(in crate::graph::engine) generation: ComponentGeneration,
     /// The constructed instance's declared description, captured when the
     /// instance is installed so edge checks never contend with its lease.
-    pub(super) description: Mutex<Option<drasi_contracts::ComponentDescription>>,
+    pub(super) description: Mutex<Option<drasi_contracts::InstanceDeclaration>>,
     pub(super) value: Mutex<Option<Instance>>,
     pub(super) configuration: Mutex<super::super::CapturedComponentConfiguration>,
     pub(super) metadata_changes: super::super::registry::MetadataChanges,
@@ -221,7 +221,18 @@ impl InstanceSlot {
         self.query_api.lock_recover().as_ref().map(Arc::downgrade)
     }
 
-    /// The constructed instance's declared description; `None` before
+    /// The constructed instance's declaration (its claims and relational
+    /// facts); `None` before construction.
+    pub(in crate::graph::engine) fn declaration(
+        &self,
+    ) -> GraphResult<Option<drasi_contracts::InstanceDeclaration>> {
+        Ok(self
+            .description
+            .lock_checked("instance description")?
+            .clone())
+    }
+
+    /// The constructed instance's relational facts; `None` before
     /// construction.
     pub(in crate::graph::engine) fn description(
         &self,
@@ -229,10 +240,11 @@ impl InstanceSlot {
         Ok(self
             .description
             .lock_checked("instance description")?
-            .clone())
+            .as_ref()
+            .map(|declaration| declaration.relations.clone()))
     }
 
-    pub(super) fn set_description(&self, description: drasi_contracts::ComponentDescription) {
+    pub(super) fn set_description(&self, description: drasi_contracts::InstanceDeclaration) {
         *self.description.lock_recover() = Some(description);
     }
 
@@ -380,7 +392,11 @@ impl InstanceLease {
         );
         let mut readers = self.component.output_readers();
         let descriptor = self.component.descriptor();
-        if let Some(description) = self.component.description() {
+        if let Some(description) = self
+            .component
+            .description()
+            .map(|declared| declared.relations)
+        {
             for output in descriptor.ports().iter().filter(|p| {
                 p.direction() == super::super::PortDirection::Output
                     && p.kind() == super::super::PortKind::Data

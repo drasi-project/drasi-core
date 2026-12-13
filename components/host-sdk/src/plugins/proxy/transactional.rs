@@ -15,6 +15,9 @@ impl Component for PluginTransactionalProxy {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         self.component.description()
     }
+    fn claims(&self) -> drasi_lib::graph::InstanceClaims {
+        self.component.claims()
+    }
     fn descriptor(&self) -> &ComponentDescriptor {
         self.component.descriptor()
     }

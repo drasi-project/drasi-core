@@ -470,11 +470,11 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
     }
     #[async_trait]
     impl ComponentFactory for ReactionFactory {
-        fn describe(
+        fn declare(
             &self,
-            _context: &drasi_lib::graph::ConstructionContext,
-        ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
-            Ok(drasi_lib::graph::ComponentDescription::undeclared())
+            _context: &drasi_lib::graph::DeclareContext<'_>,
+        ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
+            Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
         }
         fn descriptor(&self) -> &FactoryDescriptor {
             &self.descriptor

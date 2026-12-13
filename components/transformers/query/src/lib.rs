@@ -221,6 +221,13 @@ impl Default for IndexedQueryFactory {
     }
 }
 
+impl IndexedQueryFactory {
+    /// The factory's own rules that its schema cannot express.
+    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
+        check_query(&request.request, &self.middleware)
+    }
+}
+
 impl Factory for IndexedQueryFactory {
     fn supports_query_instrumentation(&self) -> bool {
         true
@@ -229,11 +236,12 @@ impl Factory for IndexedQueryFactory {
     fn configuration(&self) -> Schema {
         query_configuration_schema(&self.middleware)
     }
-    fn describe(
+    fn declare(
         &self,
-        request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        transformer::describe(request)
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        self.check(request)?;
+        transformer::declare(request)
     }
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::transformer(QUERY_INDEXED, &self.configuration())
@@ -249,10 +257,7 @@ impl Factory for IndexedQueryFactory {
             .with_record_namespace(
                 drasi_plugin_sdk::contracts::definition::RecordNamespace::OutputDataset,
             )
-    }
-
-    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
-        check_query(&request.request, &self.middleware)
+            .with_kind_capabilities(transformer::kind_capabilities())
     }
     fn create(
         &self,

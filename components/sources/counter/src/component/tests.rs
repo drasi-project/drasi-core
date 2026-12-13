@@ -78,7 +78,7 @@ async fn interval_update_retains_identity_sequence_and_emitted_values() -> anyho
                 operation_id: "change-interval".into(),
                 request: update,
                 plan,
-                fingerprint: None,
+                live_facts: None,
             },
         )
         .await?;
@@ -168,7 +168,7 @@ async fn stale_or_forged_update_does_not_change_the_counter() -> anyhow::Result<
             mode: ComponentUpdateMode::InPlace,
             data: ComponentUpdateData::Rebootstrap,
         },
-        fingerprint: None,
+        live_facts: None,
     };
     assert!(counter
         .apply(

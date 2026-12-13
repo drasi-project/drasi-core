@@ -36,10 +36,10 @@ impl sdk::Factory for Factory {
     }
     /// Inputs deliver keyed on producer identity with the configured
     /// `deliveryGuarantee` (a transactional delivery reaction only exactly once).
-    fn describe(
+    fn declare(
         &self,
-        request: &sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<sdk::contracts::ComponentDescription> {
+        request: &sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<sdk::contracts::InstanceDeclaration> {
         let guarantee: sdk::contracts::DeliveryGuarantee = match self.0 {
             sdk::DeliveryReactionMode::Transactional => {
                 sdk::contracts::DeliveryGuarantee::ExactlyOnce
@@ -86,6 +86,7 @@ impl sdk::Factory for Factory {
                             items: None,
                             derived: None,
                             location: false,
+                            change: None,
                             value_type: sdk::config::ValueType::String,
                             required: false,
                             secret: false,
@@ -110,6 +111,8 @@ impl sdk::Factory for Factory {
                 },
                 ..Default::default()
             },
+            kind_capabilities: sdk::wire::kind_lists::delivery_reaction(),
+            fingerprint_version: 1,
         }
     }
     fn create(

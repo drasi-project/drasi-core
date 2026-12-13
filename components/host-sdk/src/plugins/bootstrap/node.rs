@@ -110,15 +110,23 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
     }
 
     /// The plugin's own declaration for this configuration, on the node's
-    /// bootstrap output.
-    fn describe(
+    /// bootstrap output; a provider claims nothing. A bootstrap provider's own
+    /// rules are those of its pure describer, which reads only its
+    /// configuration.
+    fn declare(
         &self,
-        context: &drasi_lib::graph::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
-        let configuration = serde_json::to_value(context.configuration())?;
-        Ok(BootstrapProviderComponent::declared_description(
-            &context.specification.descriptor,
-            self.factory.describe(&configuration)?,
+        request: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
+        let configuration = serde_json::to_value(request.configuration)?;
+        let output = self
+            .factory
+            .describe(&configuration)
+            .map_err(|error| drasi_contracts::ConfigurationRefusal::from_error(&error))?;
+        Ok(drasi_lib::graph::InstanceDeclaration::new(
+            BootstrapProviderComponent::declared_description(
+                &request.specification.descriptor,
+                output,
+            ),
         ))
     }
 
@@ -175,22 +183,6 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
         Ok(())
     }
 
-    /// A bootstrap provider's own rules are those of its pure describer,
-    /// which reads only its configuration.
-    fn check_configuration(
-        &self,
-        _specification: &ComponentSpecification,
-        configuration: &BTreeMap<Arc<str>, serde_json::Value>,
-        _unresolved: &[String],
-        _inputs: &[drasi_lib::graph::InputBinding],
-    ) -> Result<(), drasi_contracts::ConfigurationRefusal> {
-        serde_json::to_value(configuration)
-            .map_err(anyhow::Error::from)
-            .and_then(|configuration| self.factory.describe(&configuration))
-            .map(|_| ())
-            .map_err(|error| drasi_contracts::ConfigurationRefusal::from_error(&error))
-    }
-
     async fn create(
         &self,
         context: ConstructionContext,
@@ -216,8 +208,10 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
                 BTreeMap::new()
             };
         let paired = self.factory.requires_source_bootstrap();
-        let description =
-            ComponentFactory::describe(self, &context).map_err(ComponentCreationError::terminal)?;
+        let description = context
+            .declare(self)
+            .map_err(ComponentCreationError::terminal)?
+            .relations;
         let serves_source =
             description
                 .bootstrap_output(&PortId::try_new(BOOTSTRAP_PROVIDER_OUTPUT_PORT).map_err(

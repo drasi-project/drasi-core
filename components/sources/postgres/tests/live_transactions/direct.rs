@@ -119,7 +119,10 @@ impl Component for DirectSource {
     /// The loaded plugin's declaration for the same mode: whole commits
     /// whose cursors require durable query progress.
     fn description(&self) -> ComponentDescription {
-        drasi_source_postgres::description(true, self.inner.descriptor())
+        drasi_source_postgres::declaration(true).relations
+    }
+    fn claims(&self) -> drasi_lib::graph::InstanceClaims {
+        drasi_source_postgres::declaration(true).claims()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         self.inner.descriptor()

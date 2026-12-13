@@ -640,8 +640,8 @@ struct ChannelSourceFactory {
 }
 #[async_trait::async_trait]
 impl ComponentFactory for ChannelSourceFactory {
-    fn describe(&self, _: &ConstructionContext) -> Result<ComponentDescription> {
-        Ok(ComponentDescription::undeclared())
+    fn declare(&self, _: &drasi_lib::graph::DeclareContext<'_>) -> Result<InstanceDeclaration> {
+        Ok(InstanceDeclaration::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

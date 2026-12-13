@@ -398,7 +398,7 @@ async fn an_in_place_update_changes_the_projection_of_the_next_export() -> Resul
                 operation_id: "update".into(),
                 request: update,
                 plan,
-                fingerprint: assessment.fingerprint().map(str::to_owned),
+                live_facts: assessment.live_facts().map(str::to_owned),
             },
         )
         .await

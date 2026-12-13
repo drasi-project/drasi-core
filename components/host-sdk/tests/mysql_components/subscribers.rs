@@ -586,8 +586,8 @@ fn branch(
     )?);
     let progress = format!("{label}-progress");
     let (indexes, capabilities) = match subscriber.kind {
-        Kind::Durable => ("indexes", ResourceCapabilities::DURABLE),
-        Kind::Memory => ("memory", ResourceCapabilities::VOLATILE),
+        Kind::Durable => ("indexes", true),
+        Kind::Memory => ("memory", false),
     };
     let builder = provide(
         builder,
@@ -598,7 +598,7 @@ fn branch(
             ResourceRole::Checkpoint,
             Arc::new(QuerySourceProgressResource(owner.clone())),
         )
-        .with_capabilities(capabilities),
+        .with_persistence(capabilities),
     )?;
     let factory = query_factory();
     let mut configuration = json!({

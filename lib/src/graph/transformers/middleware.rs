@@ -583,36 +583,39 @@ impl MiddlewareTransformer {
     }
 }
 
-/// The description of durable or volatile middleware: durable middleware owns
-/// persistent producer progress in its (required durable) index provider;
-/// volatile middleware starts a new producer incarnation on every construction.
-fn middleware_description(
+/// The declaration of durable or volatile middleware: durable middleware owns
+/// persistent producer progress in its index provider, of which it requires
+/// `persistence`; volatile middleware starts a new producer incarnation on
+/// every construction.
+fn middleware_declaration(
     descriptor: &drasi_contracts::ComponentDescriptor,
     durable: bool,
-) -> crate::graph::ComponentDescription {
-    use crate::graph::{
-        ComponentDescription, DependencyRequirement, DurabilityRequirement, OutputDescription,
-        ProgressPersistence,
-    };
+) -> drasi_contracts::InstanceDeclaration {
+    let declaration = drasi_contracts::InstanceDeclaration::origin_outputs(descriptor, durable);
     if durable {
-        ComponentDescription::new(ProgressPersistence::Durable)
-            .with_outputs(descriptor, OutputDescription::DURABLE)
-            .with_dependency(
-                "indexes",
-                DependencyRequirement {
-                    durability: DurabilityRequirement::Durable,
-                },
-            )
+        declaration.requiring(drasi_contracts::Claim::slot(
+            drasi_contracts::Capability::Persistence,
+            "indexes",
+        ))
     } else {
-        ComponentDescription::new(ProgressPersistence::Volatile)
-            .with_outputs(descriptor, OutputDescription::VOLATILE)
+        declaration
     }
+}
+
+/// The kind lists of middleware ([`middleware_declaration`]).
+fn middleware_kind_capabilities() -> drasi_contracts::KindCapabilities {
+    drasi_contracts::KindCapabilities::origin_outputs().with_may_require(
+        drasi_contracts::Claim::slot(drasi_contracts::Capability::Persistence, "indexes"),
+    )
 }
 
 #[async_trait]
 impl Component for MiddlewareTransformer {
     fn description(&self) -> crate::graph::ComponentDescription {
-        middleware_description(self.descriptor(), self.durable.is_some())
+        middleware_declaration(self.descriptor(), self.durable.is_some()).relations
+    }
+    fn claims(&self) -> drasi_contracts::InstanceClaims {
+        middleware_declaration(self.descriptor(), self.durable.is_some()).claims()
     }
     // INVARIANT: durable middleware validates atomic resource participation
     #[allow(clippy::expect_used)]
@@ -966,14 +969,17 @@ impl Default for MiddlewareTransformerFactory {
 #[async_trait]
 impl ComponentFactory for MiddlewareTransformerFactory {
     /// Durable exactly when its store is.
-    fn describe(
+    fn declare(
         &self,
-        context: &crate::graph::ConstructionContext,
-    ) -> anyhow::Result<crate::graph::ComponentDescription> {
-        Ok(middleware_description(
-            &context.specification.descriptor,
-            MiddlewareSettings::of(&context.specification.configuration)?.durable(),
+        request: &crate::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<drasi_contracts::InstanceDeclaration> {
+        Ok(middleware_declaration(
+            &request.specification.descriptor,
+            MiddlewareSettings::of(&request.specification.configuration)?.durable(),
         ))
+    }
+    fn kind_capabilities(&self) -> drasi_contracts::KindCapabilities {
+        middleware_kind_capabilities()
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

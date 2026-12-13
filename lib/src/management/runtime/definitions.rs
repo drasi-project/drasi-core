@@ -165,12 +165,12 @@ pub(super) fn canonical_graph(graph: &mut DesiredTopology) {
 }
 
 pub(in crate::management) fn normalize(desired: DesiredInstance) -> Result<DesiredInstance> {
-    normalize_for_store(desired, ConfigurationStoreGuarantees::DURABLE)
+    normalize_for_store(desired, StoreFacts::PERSISTENT)
 }
 
 pub(in crate::management) fn normalize_for_store(
     mut desired: DesiredInstance,
-    guarantees: ConfigurationStoreGuarantees,
+    guarantees: StoreFacts,
 ) -> Result<DesiredInstance> {
     if desired.version != super::super::DESIRED_INSTANCE_VERSION {
         return Err(super::super::UnsupportedDesiredInstanceVersion {
@@ -213,7 +213,7 @@ pub(in crate::management) fn normalize_for_store(
         topology.validate_structure()?;
         topology.resolve_required_relationships();
         anyhow::ensure!(
-            !guarantees.requires_reconstructible_definitions
+            !guarantees.requires_reconstructible
                 || topology
                     .components
                     .iter()
@@ -221,7 +221,7 @@ pub(in crate::management) fn normalize_for_store(
             "managed components require reconstruction factories, not opaque object bindings"
         );
         anyhow::ensure!(
-            !guarantees.requires_reconstructible_definitions
+            !guarantees.requires_reconstructible
                 || topology
                     .relationships
                     .iter()
@@ -230,7 +230,7 @@ pub(in crate::management) fn normalize_for_store(
             "managed pipes require reconstructible definitions"
         );
         anyhow::ensure!(
-            !guarantees.requires_reconstructible_definitions
+            !guarantees.requires_reconstructible
                 || topology
                     .resources
                     .iter()

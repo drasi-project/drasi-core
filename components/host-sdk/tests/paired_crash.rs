@@ -522,8 +522,14 @@ impl ComponentFactory for ProviderNode {
     fn descriptor(&self) -> &FactoryDescriptor {
         self.node.descriptor()
     }
-    fn describe(&self, context: &ConstructionContext) -> Result<ComponentDescription> {
-        self.node.describe(context)
+    fn declare(
+        &self,
+        context: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> Result<InstanceDeclaration> {
+        self.node.declare(context)
+    }
+    fn kind_capabilities(&self) -> drasi_lib::graph::KindCapabilities {
+        self.node.kind_capabilities()
     }
     fn specification_from_config(
         &self,
@@ -579,10 +585,10 @@ impl ComponentFactory for ProviderNode {
                 faults: faults.clone(),
             }) as Arc<dyn SubscriberBootstrapProvider>)
         });
-        let description = self
-            .node
-            .describe(&context)
-            .map_err(ComponentCreationError::terminal)?;
+        let description = context
+            .declare(&self.node)
+            .map_err(ComponentCreationError::terminal)?
+            .relations;
         let component = BootstrapProviderComponent::with_descriptor(
             context.specification.descriptor.clone(),
             sessions,
@@ -1163,7 +1169,7 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
             ResourceRole::Checkpoint,
             Arc::new(QuerySourceProgressResource(owner.clone())),
         )
-        .with_capabilities(ResourceCapabilities::DURABLE),
+        .with_persistence(true),
     )?;
     let mut source = if case.kind == Kind::Sqlite {
         source_factory.specification(id("source"), configuration)?

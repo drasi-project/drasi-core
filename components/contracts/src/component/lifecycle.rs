@@ -368,18 +368,18 @@ pub enum Assessment {
         /// What happens to the component's data.
         data: ComponentUpdateData,
         /// Names the live facts the assessment relied on; re-checked at execution.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        fingerprint: Option<String>,
+        #[serde(rename = "liveFacts", default, skip_serializing_if = "Option::is_none")]
+        live_facts: Option<String>,
     },
 }
 
 impl Assessment {
-    /// Returns a supported assessment without a fingerprint.
+    /// Returns a supported assessment that relied on no live facts.
     pub fn supported(boundary: UpdateBoundary, data: ComponentUpdateData) -> Self {
         Self::Supported {
             boundary,
             data,
-            fingerprint: None,
+            live_facts: None,
         }
     }
 
@@ -410,10 +410,10 @@ impl Assessment {
         )
     }
 
-    /// Returns the fingerprint of the facts the assessment relied on, if any.
-    pub fn fingerprint(&self) -> Option<&str> {
+    /// Returns the live facts the assessment relied on, if any.
+    pub fn live_facts(&self) -> Option<&str> {
         match self {
-            Self::Supported { fingerprint, .. } => fingerprint.as_deref(),
+            Self::Supported { live_facts, .. } => live_facts.as_deref(),
             Self::Unsupported { .. } => None,
         }
     }
@@ -633,12 +633,12 @@ mod tests {
         let supported = Assessment::Supported {
             boundary: UpdateBoundary::Pause,
             data: ComponentUpdateData::Preserve,
-            fingerprint: Some("schema-7".into()),
+            live_facts: Some("schema-7".into()),
         };
         let wire = serde_json::to_value(&supported)?;
         assert_eq!(
             wire,
-            serde_json::json!({"outcome": "supported", "boundary": "pause", "data": "preserve", "fingerprint": "schema-7"})
+            serde_json::json!({"outcome": "supported", "boundary": "pause", "data": "preserve", "liveFacts": "schema-7"})
         );
         assert_eq!(serde_json::from_value::<Assessment>(wire)?, supported);
         assert_eq!(

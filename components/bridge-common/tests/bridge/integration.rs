@@ -185,19 +185,19 @@ impl EnvelopeSource for InputSource {
 struct AdmissionOnly {
     descriptor: ComponentDescriptor,
     admission: Arc<SourceAdmission>,
-    /// The identity this fixture declares for its admission channel's output.
-    output: OutputDescription,
+    /// Whether this fixture declares a durable identity for its admission
+    /// channel's output (a volatile one otherwise).
+    durable: bool,
 }
 
 #[async_trait]
 impl Component for AdmissionOnly {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        let progress = if self.output.identity == OutputIdentity::Durable {
-            ProgressPersistence::Durable
-        } else {
-            ProgressPersistence::Volatile
-        };
-        ComponentDescription::new(progress).with_outputs(&self.descriptor, self.output)
+        ComponentDescription::undeclared()
+    }
+    fn claims(&self) -> drasi_lib::graph::InstanceClaims {
+        drasi_lib::graph::InstanceDeclaration::origin_outputs(&self.descriptor, self.durable)
+            .claims()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -360,7 +360,7 @@ async fn durable_link_preserves_complete_transactions(link: Link) -> Result<()> 
             Box::new(AdmissionOnly {
                 descriptor: source_descriptor(schema)?,
                 admission: admission.clone(),
-                output: OutputDescription::DURABLE,
+                durable: true,
             }),
         )
         .component(
@@ -466,7 +466,7 @@ async fn durable_sender_refuses_a_volatile_producer(link: Link) -> Result<()> {
             Box::new(AdmissionOnly {
                 descriptor: source_descriptor(schema)?,
                 admission,
-                output: OutputDescription::VOLATILE,
+                durable: false,
             }),
         )
         .component(
@@ -502,9 +502,11 @@ async fn durable_sender_refuses_a_volatile_producer(link: Link) -> Result<()> {
         matches!(
             failure.cause.underlying(),
             GraphError::Incompatible {
-                source: Incompatibility::ProducerIdentity {
-                    required: drasi_contracts::DeliveryGuarantee::ExactlyOnce,
-                    identity: OutputIdentity::Volatile,
+                source: Incompatibility::ProducerOutput {
+                    required: drasi_contracts::Capability::OutputIdentity(
+                        drasi_contracts::IdentityGrade::Durable
+                    ),
+                    ..
                 },
                 ..
             }

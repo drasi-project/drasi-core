@@ -32,25 +32,49 @@ impl ComponentFactory for PluginComponentFactory {
             .get()
             .and_then(|query| query.face.query_authoring())
     }
-    /// The plugin's own declaration, from its pure describer, for the
-    /// resolved configuration and the declared capabilities of the bound
-    /// resources. The Host interprets none of the configuration. A build
-    /// asks for it first, so the plugin's schema and its own configuration
-    /// check run here on the values resolved for the build.
-    fn describe(
+    /// The plugin's own declaration, from its pure `declare`, for the
+    /// configuration as resolved now (secrets as placeholders) and what the
+    /// bound resources provide. The Host interprets none of the
+    /// configuration; it checks the values against the plugin's schema first.
+    fn declare(
         &self,
-        context: &ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
-        if let Some(query) = self.declared_query(&context.specification) {
-            return query.describe(context);
+        request: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
+        if let Some(query) = self.declared_query(request.specification) {
+            return query.declare(request);
         }
-        self.check_resolved(context)?;
-        let request = self.context_request(context, None);
-        self.describe_request(
-            &request,
-            &context.specification.descriptor,
-            context.dependency_capabilities(),
+        let configuration = serde_json::Value::Object(
+            request
+                .configuration
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.clone()))
+                .collect(),
+        );
+        self.validate_configuration(&configuration)
+            .map_err(|error| drasi_contracts::ConfigurationRefusal::from_error(&error))?;
+        let create = self.request(
+            request.specification.descriptor.id().clone(),
+            configuration,
+            None,
+            if self.metadata.capabilities.binds_inputs {
+                request.inputs.to_vec()
+            } else {
+                Vec::new()
+            },
+        );
+        self.declare_request(
+            &create,
+            &request.specification.descriptor,
+            request.bound.clone(),
+            request.unresolved,
         )
+    }
+    /// The plugin's four lists; a declared query's are the query plugin's.
+    fn kind_capabilities(&self) -> drasi_lib::graph::KindCapabilities {
+        match self.query_authoring.get() {
+            Some(query) => query.face.kind_capabilities(),
+            None => self.metadata.kind_capabilities.clone(),
+        }
     }
     fn port_formats(&self) -> Option<&PortFormatCatalogue> {
         self.port_formats.as_ref()
@@ -231,35 +255,6 @@ impl ComponentFactory for PluginComponentFactory {
         }
         Ok(())
     }
-    /// The plugin's own configuration check. A declared query is the query
-    /// plugin's declaration, which the host translates.
-    fn check_configuration(
-        &self,
-        specification: &ComponentSpecification,
-        configuration: &BTreeMap<Arc<str>, serde_json::Value>,
-        unresolved: &[String],
-        inputs: &[drasi_lib::graph::InputBinding],
-    ) -> std::result::Result<(), drasi_contracts::ConfigurationRefusal> {
-        if self.declared_query(specification).is_some() {
-            return Ok(());
-        }
-        let request = self.request(
-            specification.descriptor.id().clone(),
-            serde_json::Value::Object(
-                configuration
-                    .iter()
-                    .map(|(name, value)| (name.to_string(), value.clone()))
-                    .collect(),
-            ),
-            None,
-            if self.metadata.capabilities.binds_inputs {
-                inputs.to_vec()
-            } else {
-                Vec::new()
-            },
-        );
-        self.check_request(&request, unresolved, specification)
-    }
     fn validate_scope(
         &self,
         graph_id: &str,
@@ -289,9 +284,10 @@ impl ComponentFactory for PluginComponentFactory {
         self.validate(&context.specification)
             .map_err(ComponentCreationError::terminal)?;
         // The instance carries the declaration the graph checks: the plugin's
-        // answer for this context's declared resource capabilities.
-        let description =
-            ComponentFactory::describe(self, &context).map_err(ComponentCreationError::terminal)?;
+        // answer for this context and what its bound resources provide.
+        let description = context
+            .declare(self)
+            .map_err(ComponentCreationError::terminal)?;
         // A factory that declares no managed updates is built afresh for a
         // recreation that keeps its data, such as a rebuild cascading to a
         // bridge that carries a new starting state (7.3, 4.6).
@@ -430,42 +426,44 @@ impl ComponentFactory for PluginComponentFactory {
         // Only a source that declares coordination creates its coordinator;
         // the graph refuses any provider on its bootstrap input that is not
         // paired through the same protocol when coordination is required.
-        let source_bootstrap =
-            if description.coordination.is_some() && !context.bootstrap_producers().is_empty() {
-                let owners = source_progress.as_ref().map(|owner| {
-                    crate::plugins::PluginSourceBootstrapProgress::Single(owner.clone())
-                });
-                owners
-                    .map(|owners| {
-                        // The coordinator receives pushed activation
-                        // credentials only; on-demand credentials stay with
-                        // the source.
-                        let coordinator = self.create_source_bootstrap(
-                            context.component_id.clone(),
-                            configuration.clone(),
-                            scope.clone(),
-                            owners,
-                            identity.clone().filter(|_| {
-                                self.metadata.capabilities.services.activation_credentials
-                            }),
-                        )?;
-                        let declared = description
-                            .coordination
-                            .as_ref()
-                            .map(|coordination| &coordination.protocol);
-                        anyhow::ensure!(
-                            declared == Some(coordinator.protocol()),
-                            "source coordinator implements {} but the source declares {:?}",
-                            coordinator.protocol(),
-                            declared
-                        );
-                        Ok(coordinator)
-                    })
-                    .transpose()
-                    .map_err(ComponentCreationError::terminal)?
-            } else {
-                None
-            };
+        let source_bootstrap = if description.relations.coordination.is_some()
+            && !context.bootstrap_producers().is_empty()
+        {
+            let owners = source_progress
+                .as_ref()
+                .map(|owner| crate::plugins::PluginSourceBootstrapProgress::Single(owner.clone()));
+            owners
+                .map(|owners| {
+                    // The coordinator receives pushed activation
+                    // credentials only; on-demand credentials stay with
+                    // the source.
+                    let coordinator = self.create_source_bootstrap(
+                        context.component_id.clone(),
+                        configuration.clone(),
+                        scope.clone(),
+                        owners,
+                        identity
+                            .clone()
+                            .filter(|_| self.metadata.capabilities.services.activation_credentials),
+                    )?;
+                    let declared = description
+                        .relations
+                        .coordination
+                        .as_ref()
+                        .map(|coordination| &coordination.protocol);
+                    anyhow::ensure!(
+                        declared == Some(coordinator.protocol()),
+                        "source coordinator implements {} but the source declares {:?}",
+                        coordinator.protocol(),
+                        declared
+                    );
+                    Ok(coordinator)
+                })
+                .transpose()
+                .map_err(ComponentCreationError::terminal)?
+        } else {
+            None
+        };
         let mut request = self.request(
             context.component_id.clone(),
             configuration,

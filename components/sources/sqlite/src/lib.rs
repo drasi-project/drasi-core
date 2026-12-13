@@ -137,52 +137,52 @@ fn metadata(mode: Mode) -> FactoryMetadata {
         .with_record_namespace(
             drasi_plugin_sdk::contracts::definition::RecordNamespace::ComponentId,
         )
+        .with_kind_capabilities(if mode.journal() {
+            drasi_sqlite_common::capture::kind_capabilities()
+        } else {
+            drasi_plugin_sdk::contracts::KindCapabilities::new()
+        })
 }
 
-/// Returns the declared description of a `mode` source: the journal factory
-/// requires durable progress; the others keep none.
-pub fn describe(
-    mode: Mode,
-    descriptor: &drasi_plugin_sdk::contracts::ComponentDescriptor,
-) -> drasi_plugin_sdk::contracts::ComponentDescription {
+/// Returns the declaration of a `mode` source: the journal factory requires
+/// persistent progress; the others keep none.
+pub fn declaration(mode: Mode) -> drasi_plugin_sdk::contracts::InstanceDeclaration {
     use drasi_sqlite_common::capture::SqliteProgress;
-    let description = drasi_sqlite_common::capture::description(
-        match mode {
-            Mode::Replay => SqliteProgress::Single,
-            Mode::Changes | Mode::Transactions => SqliteProgress::None,
-        },
-        descriptor,
-    );
+    let declaration = drasi_sqlite_common::capture::declaration(match mode {
+        Mode::Replay => SqliteProgress::Single,
+        Mode::Changes | Mode::Transactions => SqliteProgress::None,
+    });
     if mode.journal() {
-        description.with_rereads()
+        let relations = declaration.relations.clone().with_rereads();
+        declaration.with_relations(relations)
     } else {
-        description
+        declaration
     }
 }
 
-/// Returns the declared description for one configuration: the progress
-/// requirements of [`describe`], the element identities every factory
-/// produces (compared with a connected file snapshot), and, for a journal
-/// factory with `coordinatedSnapshot: true`, the coordination protocol its
-/// paired providers must use. Coordination is then required: the source
-/// admits no live write before its coordinated snapshot.
-pub fn describe_configuration(
+/// Returns the declaration for one configuration: the progress claims of
+/// [`declaration`], the element identities every factory produces (compared
+/// with a connected file snapshot), and, for a journal factory with
+/// `coordinatedSnapshot: true`, the coordination protocol its paired
+/// providers must use. Coordination is then required: the source admits no
+/// live write before its coordinated snapshot.
+pub fn configuration_declaration(
     config: &SqliteSourceConfig,
-    descriptor: &drasi_plugin_sdk::contracts::ComponentDescriptor,
-) -> Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+) -> Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
     let keys: Vec<drasi_sqlite_common::TableKey> = config.settings.table_keys.clone();
-    let description = describe(config.mode, descriptor).with_element_identity(
+    let declaration = declaration(config.mode);
+    let mut relations = declaration.relations.clone().with_element_identity(
         drasi_sqlite_common::capture::element_identity(&config.settings.tables, &keys)?,
     );
-    Ok(if config.mode.journal() && config.coordinated_snapshot {
-        description.with_coordination(drasi_plugin_sdk::contracts::BootstrapCoordination {
-            protocol: drasi_sqlite_common::capture::coordination_protocol(),
-            required: true,
-            catch_up: true,
-        })
-    } else {
-        description
-    })
+    if config.mode.journal() && config.coordinated_snapshot {
+        relations =
+            relations.with_coordination(drasi_plugin_sdk::contracts::BootstrapCoordination {
+                protocol: drasi_sqlite_common::capture::coordination_protocol(),
+                required: true,
+                catch_up: true,
+            });
+    }
+    Ok(declaration.with_relations(relations))
 }
 
 /// Parses and validates a `mode` request. No I/O.
@@ -284,14 +284,11 @@ macro_rules! sqlite_factory {
             }
         }
         impl Factory for $factory {
-            fn describe(
+            fn declare(
                 &self,
-                request: &drasi_plugin_sdk::wire::DescribeRequest,
-            ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-                describe_configuration(&parse($mode, &request.request)?, &request.descriptor)
-            }
-            fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> Result<()> {
-                parse($mode, &request.request).map(drop)
+                request: &drasi_plugin_sdk::wire::DeclareRequest,
+            ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+                configuration_declaration(&parse($mode, &request.request)?)
             }
             fn metadata(&self) -> FactoryMetadata {
                 metadata($mode)

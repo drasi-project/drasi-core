@@ -69,11 +69,10 @@ struct BatchSource {
 impl Component for BatchSource {
     /// Its batch carries a restart-stable producer identity.
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::new(drasi_lib::graph::ProgressPersistence::Durable)
-            .with_outputs(
-                &self.descriptor,
-                drasi_lib::graph::OutputDescription::DURABLE,
-            )
+        drasi_lib::graph::ComponentDescription::undeclared()
+    }
+    fn claims(&self) -> drasi_lib::graph::InstanceClaims {
+        drasi_lib::graph::InstanceDeclaration::origin_outputs(&self.descriptor, true).claims()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -1300,11 +1299,18 @@ async fn delivery_reaction_delivers_volatile_queries_only_at_least_once_by_opt_i
 }
 
 #[test]
-fn delivery_reaction_factories_describe_their_keyed_inputs() -> anyhow::Result<()> {
-    use drasi_lib::graph::InputDelivery;
+fn delivery_reaction_factories_declare_their_keyed_inputs() -> anyhow::Result<()> {
+    use drasi_plugin_sdk::contracts::DeliveryGuarantee;
     let plugin = plugin()?;
     let external = factory(plugin.as_ref(), sdk::DeliveryReactionMode::External);
     let transactional = factory(plugin.as_ref(), sdk::DeliveryReactionMode::Transactional);
+    // The kind's lists cross the boundary with the laws applied.
+    for factory in [&external, &transactional] {
+        assert_eq!(
+            drasi_lib::graph::ComponentFactory::kind_capabilities(factory.as_ref()),
+            sdk::wire::kind_lists::delivery_reaction().with_laws()
+        );
+    }
     let describe = |factory: &PluginComponentFactory, configuration: serde_json::Value| {
         let specification = factory.specification(id(433), configuration.clone())?;
         let request = sdk::wire::CreateRequest {
@@ -1317,29 +1323,37 @@ fn delivery_reaction_factories_describe_their_keyed_inputs() -> anyhow::Result<(
             activation_credentials_bound: false,
             update_directive: None,
         };
-        let description =
-            factory.describe_request(&request, &specification.descriptor, Default::default())?;
-        anyhow::Ok(description.input(&PortId::try_new("in")?).delivery)
+        let declaration = factory.declare_request(
+            &request,
+            &specification.descriptor,
+            Default::default(),
+            &[],
+        )?;
+        anyhow::Ok(
+            declaration
+                .claims()
+                .input_guarantee(&PortId::try_new("in")?),
+        )
     };
     for (configuration, delivery) in [
-        (json!({}), InputDelivery::ExactlyOnce),
+        (json!({}), DeliveryGuarantee::ExactlyOnce),
         (
             json!({"deliveryGuarantee": "exactlyOnce"}),
-            InputDelivery::ExactlyOnce,
+            DeliveryGuarantee::ExactlyOnce,
         ),
         (
             json!({"deliveryGuarantee": "atLeastOnce"}),
-            InputDelivery::AtLeastOnce,
+            DeliveryGuarantee::AtLeastOnce,
         ),
     ] {
         assert_eq!(
             describe(&external, configuration.clone())?,
-            delivery,
+            Some(delivery),
             "{configuration}"
         );
         assert_eq!(
             describe(&transactional, configuration)?,
-            InputDelivery::ExactlyOnce
+            Some(DeliveryGuarantee::ExactlyOnce)
         );
     }
     Ok(())

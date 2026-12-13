@@ -212,13 +212,19 @@ struct DurableAlerts {
 
 #[async_trait]
 impl Component for DurableAlerts {
-    // ANCHOR: durable-description
     fn description(&self) -> ComponentDescription {
+        ComponentDescription::undeclared()
+    }
+
+    // ANCHOR: durable-description
+    fn claims(&self) -> InstanceClaims {
         // Saved reorders survive a restart, and the runner's ledger keys each
         // delivery on the producer's identity, so the input needs a producer
         // whose identity and replay position also survive a restart.
-        ComponentDescription::new(ProgressPersistence::Durable)
-            .with_inputs(&self.descriptor, InputDelivery::ExactlyOnce)
+        InstanceDeclaration::undeclared()
+            .providing(Claim::component(Capability::Persistence))
+            .requiring_on_inputs(&self.descriptor, Capability::ExactlyOnceDelivery)
+            .claims()
     }
     // ANCHOR_END: durable-description
 
@@ -487,7 +493,7 @@ impl PersistentStockroom {
                     ResourceRole::Checkpoint,
                     Arc::new(QuerySourceProgressResource(progress)),
                 )
-                .with_capabilities(ResourceCapabilities::DURABLE),
+                .with_persistence(true),
             )?
             .component(
                 ComponentName::try_new("inventory-snapshot")?,

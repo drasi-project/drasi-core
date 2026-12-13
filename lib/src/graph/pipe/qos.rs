@@ -399,17 +399,10 @@ fn initial(definition: &QosChannelDefinition) -> Metadata {
     }
 }
 
-/// The resource capabilities a storage durability declaration implies:
-/// durable exactly when the storage survives a process restart.
-pub(crate) fn storage_capabilities(
-    durability: drasi_core::interface::StorageDurability,
-) -> drasi_contracts::ResourceCapabilities {
-    use drasi_core::interface::FailureSurvival;
-    match durability.process_restart {
-        FailureSurvival::Guaranteed => drasi_contracts::ResourceCapabilities::DURABLE,
-        FailureSurvival::NotGuaranteed => drasi_contracts::ResourceCapabilities::VOLATILE,
-        FailureSurvival::Unknown => drasi_contracts::ResourceCapabilities::UNDECLARED,
-    }
+/// Whether a storage durability declaration provides `persistence`:
+/// exactly when the storage is guaranteed to survive a process restart.
+pub(crate) fn storage_persistence(durability: drasi_core::interface::StorageDurability) -> bool {
+    durability.process_restart == drasi_core::interface::FailureSurvival::Guaranteed
 }
 
 #[cfg(test)]

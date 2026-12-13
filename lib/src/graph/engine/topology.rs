@@ -183,6 +183,19 @@ impl FactoryRegistry {
         self.factories.get(implementation)
     }
 
+    /// Each registered kind's four lists of claims
+    /// ([`ComponentFactory::kind_capabilities`]): what an instance provides
+    /// and requires, always or depending on its configuration. Tools show
+    /// them before any instance exists.
+    pub fn kind_capabilities(
+        &self,
+    ) -> BTreeMap<ImplementationIdentity, drasi_contracts::KindCapabilities> {
+        self.factories
+            .iter()
+            .map(|(identity, factory)| (identity.clone(), factory.kind_capabilities()))
+            .collect()
+    }
+
     /// Every registered factory with its implementation identity.
     pub(crate) fn implementations(
         &self,

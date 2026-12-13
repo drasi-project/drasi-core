@@ -1004,11 +1004,13 @@ impl TransactionTransformer {
 
 #[async_trait]
 impl Component for TransactionTransformer {
+    fn description(&self) -> crate::graph::ComponentDescription {
+        crate::graph::ComponentDescription::undeclared()
+    }
     /// Construction requires persistent atomic storage: outputs carry the
     /// store's durable producer identity.
-    fn description(&self) -> crate::graph::ComponentDescription {
-        crate::graph::ComponentDescription::new(crate::graph::ProgressPersistence::Durable)
-            .with_outputs(self.descriptor(), crate::graph::OutputDescription::DURABLE)
+    fn claims(&self) -> drasi_contracts::InstanceClaims {
+        drasi_contracts::InstanceDeclaration::origin_outputs(self.descriptor(), true).claims()
     }
     fn recovery_contract(&self) -> crate::graph::ComponentRecovery {
         self.processor().recovery_contract()
@@ -1199,17 +1201,28 @@ impl Default for TransactionTransformerFactory {
 
 #[async_trait]
 impl ComponentFactory for TransactionTransformerFactory {
-    fn describe(
+    fn declare(
         &self,
-        context: &crate::graph::ConstructionContext,
-    ) -> anyhow::Result<crate::graph::ComponentDescription> {
-        Ok(
-            crate::graph::ComponentDescription::new(crate::graph::ProgressPersistence::Durable)
-                .with_outputs(
-                    &context.specification.descriptor,
-                    crate::graph::OutputDescription::DURABLE,
+        request: &crate::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<drasi_contracts::InstanceDeclaration> {
+        Ok(drasi_contracts::InstanceDeclaration::origin_outputs(
+            &request.specification.descriptor,
+            true,
+        ))
+    }
+    fn kind_capabilities(&self) -> drasi_contracts::KindCapabilities {
+        drasi_contracts::KindCapabilities::new()
+            .with_provides(drasi_contracts::Claim::component(
+                drasi_contracts::Capability::Persistence,
+            ))
+            .with_provides(drasi_contracts::Claim::any_output(
+                drasi_contracts::Capability::OutputIdentity(
+                    drasi_contracts::IdentityGrade::Durable,
                 ),
-        )
+            ))
+            .with_provides(drasi_contracts::Claim::any_output(
+                drasi_contracts::Capability::Replay,
+            ))
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

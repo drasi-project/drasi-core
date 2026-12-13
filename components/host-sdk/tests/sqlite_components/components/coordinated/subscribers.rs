@@ -606,14 +606,8 @@ fn branch(
     let progress = format!("{label}-progress");
     let indexes = format!("{label}-indexes");
     let (capabilities, provider): (_, Arc<dyn IndexProvider>) = match subscriber.kind {
-        Kind::Durable => (
-            ResourceCapabilities::DURABLE,
-            rocks(layout.directory.join("indexes").join(label))?,
-        ),
-        Kind::Memory => (
-            ResourceCapabilities::VOLATILE,
-            Arc::new(InMemoryIndexProvider),
-        ),
+        Kind::Durable => (true, rocks(layout.directory.join("indexes").join(label))?),
+        Kind::Memory => (false, Arc::new(InMemoryIndexProvider)),
     };
     let builder = offer(
         builder,
@@ -623,7 +617,7 @@ fn branch(
             ResourceRole::Checkpoint,
             Arc::new(QuerySourceProgressResource(owner.clone())),
         )
-        .with_capabilities(capabilities),
+        .with_persistence(capabilities),
     )?;
     let builder = offer(
         builder,

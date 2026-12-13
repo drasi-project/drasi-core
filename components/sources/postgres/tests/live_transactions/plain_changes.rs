@@ -154,11 +154,7 @@ async fn changes_graph(
                 ResourceRole::Checkpoint,
                 Arc::new(QuerySourceProgressResource(progress.clone())),
             )
-            .with_capabilities(if persistent.is_some() {
-                ResourceCapabilities::DURABLE
-            } else {
-                ResourceCapabilities::VOLATILE
-            }),
+            .with_persistence(persistent.is_some()),
         )?
         .declare_resource(ResourceSpecification {
             id: settings.clone(),

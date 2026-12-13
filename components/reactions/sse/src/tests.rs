@@ -290,11 +290,11 @@ struct Observed {
 }
 
 impl Factory for Observed {
-    fn describe(
+    fn declare(
         &self,
-        _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared())
+        _request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        Ok(drasi_plugin_sdk::contracts::InstanceDeclaration::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         SseReactionFactory.metadata()
@@ -589,7 +589,7 @@ async fn apply_refuses_stale_plans_and_unsettled_boundaries() -> Result<()> {
         operation_id: "test".into(),
         request: request.clone(),
         plan: assessment.plan().context("plan")?,
-        fingerprint: None,
+        live_facts: None,
     };
     // Not paused: an in-place update is refused and nothing changes.
     assert!(management

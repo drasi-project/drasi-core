@@ -80,11 +80,11 @@ impl sdk::Factory for Factory {
             },
         )
     }
-    fn describe(
+    fn declare(
         &self,
-        _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared())
+        _request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        Ok(drasi_plugin_sdk::contracts::InstanceDeclaration::undeclared())
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
@@ -110,6 +110,7 @@ impl sdk::Factory for Factory {
                             items: None,
                             derived: None,
                             location: false,
+                            change: None,
                             value_type,
                             required,
                             secret,
@@ -136,6 +137,8 @@ impl sdk::Factory for Factory {
                 },
                 ..sdk::Capabilities::default()
             },
+            kind_capabilities: Default::default(),
+            fingerprint_version: 1,
         }
     }
 

@@ -31,7 +31,7 @@ use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
 use drasi_lib::management::{
     AcceptanceReceipt, AcceptedComponentCreation, ApplyOptions, CommittedConfiguration,
     ComponentUpdateCompletion, ConfigurationSession, ConfigurationSnapshotSummary,
-    ConfigurationStore, ConfigurationStoreGuarantees, DesiredInstance,
+    ConfigurationStore, DesiredInstance,
 };
 use drasi_lib::test_support::reconciliation::{harness, record, ComponentOperation, Step};
 use drasi_lib::DrasiLib;
@@ -103,8 +103,8 @@ struct FaultSession {
 
 #[async_trait]
 impl ConfigurationStore for FaultStore {
-    fn guarantees(&self) -> ConfigurationStoreGuarantees {
-        self.inner.guarantees()
+    fn capabilities(&self) -> drasi_lib::graph::InstanceClaims {
+        self.inner.capabilities()
     }
 
     async fn open(&self, id: &str) -> Result<Arc<dyn ConfigurationSession>> {

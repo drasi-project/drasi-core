@@ -18,7 +18,7 @@ use drasi_contracts::configuration_change::ConfigurationChange;
 use drasi_lib::management::{
     AcceptanceReceipt, AcceptedComponentCreation, ApplyMode, ApplyOptions, CommittedConfiguration,
     ComponentUpdateCompletion, ConfigurationSession, ConfigurationSnapshotSummary,
-    ConfigurationStore, ConfigurationStoreGuarantees, DesiredInstance,
+    ConfigurationStore, DesiredInstance,
 };
 use drasi_lib::test_support::reconciliation::harness;
 
@@ -57,8 +57,8 @@ struct ExitSession(Arc<dyn ConfigurationSession>);
 
 #[async_trait]
 impl ConfigurationStore for ExitAfterCommit {
-    fn guarantees(&self) -> ConfigurationStoreGuarantees {
-        self.0.guarantees()
+    fn capabilities(&self) -> drasi_lib::graph::InstanceClaims {
+        self.0.capabilities()
     }
     async fn open(&self, id: &str) -> Result<Arc<dyn ConfigurationSession>> {
         Ok(Arc::new(ExitSession(self.0.open(id).await?)))

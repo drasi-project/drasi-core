@@ -862,89 +862,94 @@ other direct-constructor namespaces.
 
 ## Component descriptions and connection checks
 
-A **component description** is what a component states about its own delivery
-and durability guarantees. The graph compares descriptions when it binds an edge
-or a resource, so incompatible connections fail with a precise error instead of
-losing data later. Compatibility is always declared: the graph never infers it
-from resources, configuration keys or a first delivery, and an undeclared fact
-satisfies no requirement.
+A component **declares** what it guarantees as **claims**: capabilities it
+provides and requires at its sites. The graph matches claims when it binds an
+edge or a resource, so incompatible connections fail with a precise error
+instead of losing data later. Compatibility is always declared: the graph never
+infers it from resources, configuration keys or a first delivery. A capability
+that is not claimed is not provided, and a requirement that is not claimed
+requires nothing.
 
-The types live in
-[`description.rs`](../../components/contracts/src/description.rs)
-and are re-exported from `drasi_lib::computation::v1`. The tests are in
-[`computation_component_description.rs`](../tests/computation_component_description.rs).
+The vocabulary lives in
+[`capability.rs`](../../components/contracts/src/component/capability.rs) and
+the declaration and relational facts in
+[`description.rs`](../../components/contracts/src/component/description.rs);
+both are re-exported from `drasi_lib::graph`. The engine's checks are tested in
+[`component_description.rs`](../tests/graph/component_description.rs).
 For the author's view, see
 [Declare what a component guarantees](developer-guide/README.md#declare-what-a-component-guarantees)
 in the developer guide.
 
-### What a description declares
+### What a declaration contains
 
-`ComponentDescription` has five parts:
+An `InstanceDeclaration` has four parts:
 
 | Part | Type | Meaning |
 |---|---|---|
-| `component.progress` | `ProgressPersistence` | Whether the component's own progress survives a restart: `Undeclared`, `Stateless`, `Volatile` or `Durable` |
-| `component.on_permanent_failure` | `PermanentFailurePolicy` | What a reaction does with an input that can never be delivered: `Stall` (default) or `Skip`. See [Reaction delivery failures](#reaction-delivery-failures). |
-| `ports` | `PortDescription` per port | Facts about each data and bootstrap port |
-| `dependencies` | `DependencyRequirement` per named dependency | The durability the component requires of resources bound to that dependency (`Any` or `Durable`) |
-| `coordination`, `element_identity` | `BootstrapCoordination`, `ElementIdentity` | A source's offer to coordinate bootstrap with paired providers, and how it identifies its elements |
+| `provides`, `requires` | `Vec<Claim>` | Capabilities the instance provides and requires, each at a `Site`: the component, one port, every port of a direction, or a resource slot |
+| `relations` | `ComponentDescription` | Relational facts that are not capabilities: a reaction's permanent-failure policy, per-port relay/atomic relations and bootstrap facts, a source's bootstrap coordination and element identity |
+| `fingerprints` | `Option<Fingerprints>` | The configuration's state and runtime fingerprints; `None` uses the fallback |
 
-An output port's `OutputDescription` states the producer identity its stream
-carries (`OutputIdentity`), whether it can replay from a committed position
-(`ReplayAbility`) and how it relates to the component's inputs
-(`OutputRelation`). The constants cover the common cases:
+The capabilities the engine matches today:
 
-| Constant | Identity | Replay | Use |
-|---|---|---|---|
-| `OutputDescription::DURABLE` | `Durable` | `FromPosition` | A restart-stable producer identity that replays committed output, such as a persistent query |
-| `OutputDescription::VOLATILE` | `Volatile` | `None` | An identity whose incarnation changes on every reconstruction, such as an in-memory query |
-| `OutputDescription::UNTRACKED` | `Untracked` | `None` | No producer identity of its own, such as a source whose outputs carry only source replay progress |
-| `OutputDescription::RELAY` | `Untracked` | `None` | A relay that carries its input's progress boundary forward |
-| `OutputDescription::UNDECLARED` | `Undeclared` | `Undeclared` | Nothing declared; satisfies no keyed input |
-
-`OutputDescription::following(durability)` picks `DURABLE` or `VOLATILE` to
-match a resource's declared durability. An input port's `InputDescription`
-states its `InputDelivery`: `Unkeyed` (delivery does not depend on producer
-identity), `ExactlyOnce` or `AtLeastOnce`.
-
-`ComponentDescription::undeclared()` declares nothing. In any description, an
-absent output counts as `UNDECLARED` and an absent input as `Unkeyed`.
-`ComponentDescription::validate` checks a description against its descriptor:
-every described port must exist with the right direction and kind, a relay
-output must be `Untracked`, replay from a position requires a durable identity,
-a durable output identity requires durable component progress, and a paired
-bootstrap output must serve its source's namespace and complete durably.
-
-### Where descriptions come from
-
-| Component | Source of the description | Checks |
+| Capability | Site | Meaning |
 |---|---|---|
-| Factory-built | `ComponentFactory::describe(&ConstructionContext)`, which must be pure: no construction, I/O or inspection of resource objects. It sees bound resources only through their declared `ResourceCapabilities` (`ConstructionContext::dependency_capabilities`). | A `describe` error is a terminal creation failure. An invalid description is `GraphError::Incompatible` in the creation phase. Each declared dependency requirement is compared with its bound resources (`check_dependency`). After construction, and after an in-place update, the instance's `description()` must equal the declaration; otherwise creation fails with `Incompatibility::InstanceDescription` ([`graph/controller.rs`](../src/computation/v1/graph/controller.rs), `declared_description` and the construction path). |
-| Supplied (preconstructed) | `ComputationComponent::description()`, captured once when the component is registered | No factory comparison and no dependency checks |
-| Plugin | The plugin's `Factory::describe(&DescribeRequest)` | The Host adds the facts of the bootstrap ports it owns, validates the description, and refuses a Host-owned consumer whose identity-keyed inputs are undeclared. It never interprets plugin configuration. |
+| `persistence` | Component | The component's own progress survives a restart |
+| `persistence` | Slot | Required of the resources bound to the slot |
+| `outputIdentity(volatile)` | Output | A producer identity whose incarnation changes on every reconstruction, such as an in-memory query's |
+| `outputIdentity(durable)` | Output | A restart-stable producer identity, such as a persistent query's; also provides `outputIdentity(volatile)` and `restartableOutput` |
+| `replay` | Output | The output resends committed output from a position |
+| `exactlyOnceDelivery` | Input | The input keys exactly-once delivery on the producer's identity and position |
+| `outputIdentity(volatile)` | Input | The input keys at-least-once delivery on the producer's identity |
 
-Resources declare their own durability with `ResourceHandle::with_capabilities`;
-`QueryIndexProviderResource::handle` and `QosChannel::resource` are examples.
-Queries describe themselves through their index provider
-(`indexed_description` in [`query.rs`](../src/computation/v1/query.rs)): a
-volatile provider gives `VOLATILE` outputs and a durable one `DURABLE` outputs,
-plus a durable bootstrap input and a committed-output `snapshot`. The middleware
-transformer declares `DURABLE` outputs and a `Durable` requirement on its
-`indexes` dependency in durable mode, and `VOLATILE` outputs otherwise. A
-component whose outputs carry no producer identity of their own, such as a
-source that publishes only source replay progress, declares `UNTRACKED`.
+An output that claims no identity carries none of its own, such as a source
+whose outputs carry only source replay progress, or a relay
+(`OutputRelation::RELAY`), which carries its input's progress boundary forward.
+
+`InstanceDeclaration::validate` checks a declaration against its descriptor:
+every claimed port must exist with the right direction, a relay output claims no
+identity, `replay` requires `outputIdentity(durable)`, a durable output identity
+requires the component to provide `persistence`, and a paired bootstrap output
+must serve its source's namespace and complete durably.
+
+### Kind lists
+
+A factory publishes four lists for its kind (`KindCapabilities`):
+`may_provide`, `may_require`, `always_provides` and `always_requires`. Every
+instance's claims lie within them (`KindCapabilities::admits`); a claim outside
+them is a defect of the factory, a terminal creation failure, never a refusal of
+the configuration. Tools read the lists without asking a factory
+(`FactoryRegistry::kind_capabilities`, `ProviderDescriptor::kind_capabilities`).
+
+### Where declarations come from
+
+| Component | Source of the declaration | Checks |
+|---|---|---|
+| Factory-built | `ComponentFactory::declare(&DeclareContext)`, which must be pure: no construction, resources or I/O. It sees configuration with secrets as placeholders and bound resources only through their claims (`DeclareContext::bound`). | A `declare` error is a terminal creation failure. An invalid declaration is `GraphError::Incompatible` in the creation phase, and a claim outside the kind's lists a terminal creation failure. Each slot requirement is compared with its bound resources' claims (`check_dependency`). After construction, and after an in-place update, the instance's `claims()` and `description()` must equal the declaration; otherwise creation fails with `Incompatibility::InstanceDescription` (`declared_description` in [`compatibility.rs`](../src/graph/engine/controller/compatibility.rs) and the construction path). |
+| Supplied (preconstructed) | `Component::claims()` and `Component::description()`, captured once when the component is registered | No factory comparison and no slot checks |
+| Plugin | The plugin's `Factory::declare(&DeclareRequest)` | The SDK checks each declaration against the kind's lists; the Host adds the facts of the bootstrap ports it owns, validates the declaration, and refuses a Host-owned consumer whose identity-keyed inputs are undeclared. It never interprets plugin configuration. |
+
+Resources declare their claims with `ResourceHandle::with_claims` or
+`with_persistence`; `QueryIndexProviderResource::handle` and
+`QosChannel::resource` are examples. Queries declare themselves through their
+index provider (`indexed_declaration` in [`query.rs`](../src/graph/query.rs)):
+a volatile provider gives outputs a volatile identity, and a persistent one
+`persistence` with durable, replaying outputs, plus a durable bootstrap input
+and a committed-output `snapshot`. The middleware transformer requires
+`persistence` of its `indexes` slot and provides durable outputs in durable
+mode, and volatile outputs otherwise.
 
 ### When the graph compares them
 
 The controller checks each data edge when it binds it
-(`check_edge_compatibility`), comparing the producer's output, the pipe's
-capabilities and the consumer's input with `check_edge`:
+(`check_edge_compatibility`), matching the producer's output claims, the pipe's
+capabilities and the consumer's input claims with `check_edge`:
 
-| Consumer input | Accepted when |
+| Consumer input requires | Accepted when |
 |---|---|
-| `Unkeyed` | Always |
-| `AtLeastOnce` | The output identity is `Volatile` or `Durable` |
-| `ExactlyOnce` | The output identity is `Durable`, and either the output replays `FromPosition` or the pipe offers `PipeCapability::Replay` |
+| Nothing | Always |
+| `outputIdentity(volatile)` | The output provides a volatile or durable identity |
+| `exactlyOnceDelivery` | The output provides `outputIdentity(durable)`, and either the output provides `replay` or the pipe offers `PipeCapability::Replay` |
 
 An edge whose endpoints are not constructed yet is not checked; it stays
 `BindingState::Declared` until both ends exist. A mismatch never rejects the
@@ -958,11 +963,13 @@ graph change:
 - reconciliation clears the failure when either side changes or the edge is
   removed (`is_edge_incompatibility`).
 
-The error names both ends, for example "input '…:in' (ExactlyOnce) cannot be
-connected to output '…:out' (Volatile, replay None)". A dependency mismatch
-found at construction is also a terminal binding failure that blocks the node.
+The error names both ends and the missing capability, for example "input
+'…:in' cannot be connected to output '…:out': the input requires
+`outputIdentity(durable)` of the producer's output, which provides
+`outputIdentity(volatile)`". A slot mismatch found at construction is also a
+terminal binding failure that blocks the node.
 
-In-process, an absent input description means `Unkeyed`, so the graph never
+In-process, an input that requires nothing is unkeyed, so the graph never
 refuses an undeclared keyed input on its own; only the Host's consumer
 check refuses one.
 
@@ -2931,7 +2938,7 @@ component kind it exports:
 |---|---|---|
 | `metadata()` | Yes | `FactoryMetadata`: implementation identity, role, configuration version and schema, ports, reaction completion and capabilities |
 | `configuration_details()` | Yes | Describes every configuration field: meaning, defaults and supported values |
-| `describe(&DescribeRequest)` | Yes | The pure component description, from the configuration, descriptor and the declared capabilities of bound resources ([Component descriptions](#component-descriptions-and-connection-checks)) |
+| `declare(&DeclareRequest)` | Yes | The pure instance declaration (claims within the kind's lists, relational facts, fingerprints), from the configuration, descriptor and the claims of bound resources ([Component descriptions](#component-descriptions-and-connection-checks)) |
 | `create(&CreateRequest, ControlSender, ServiceBindings)` | Yes | The single configuration-only constructor. It must carry an accepted `update_directive` into the new object or reject it. I/O belongs in lifecycle and processing, not here. |
 | `update_planner()` | When `Capabilities::update_modes` is not empty | The pure `UpdatePlanner::assess` for configuration changes |
 | `activation_credentials()` | When `HostServices::activation_credentials` is declared | Names the endpoint that credentials are acquired for |
@@ -3521,8 +3528,8 @@ The essential review questions are:
 - Does every acknowledgement follow the boundary it claims?
 - Do retries keep logical identity and reject conflicting or expired content?
 - Are configuration intent, processing state and external effects kept distinct?
-- Does the component's description state exactly what it guarantees, and does a
-  factory's `describe` equal the instance it builds?
+- Does the component's declaration claim exactly what it guarantees, and does a
+  factory's `declare` equal the instance it builds?
 - Does each lifecycle hook settle its own work, return `unsupported` rather than a
   silent success, and keep `dispose` with `Erase` idempotent?
 - Does a reaction classify permanent failures, so that the graph does not retry them

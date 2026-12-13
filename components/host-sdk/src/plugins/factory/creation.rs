@@ -305,22 +305,27 @@ impl PluginComponentFactory {
         let state = state
             .map(crate::plugins::services::component_state::ComponentStateBinding::new)
             .transpose()?;
-        // The declared capabilities of the bindings this construction holds,
-        // for the plugin's describer: an admission channel's producer
-        // identity and a processing provider's durability.
-        let mut dependencies = drasi_lib::graph::DependencyCapabilities::new();
+        // What the bindings this construction holds provide, for the
+        // plugin's declaration: an admission channel's and a processing
+        // provider's persistence.
+        let mut bound = drasi_lib::graph::BoundClaims::new();
         if let Some(admission) = &admission {
-            dependencies.insert(
+            bound.insert(
                 "admission".into(),
-                vec![if admission.identity().persistent() {
-                    drasi_lib::graph::ResourceCapabilities::DURABLE
-                } else {
-                    drasi_lib::graph::ResourceCapabilities::VOLATILE
-                }],
+                admission
+                    .identity()
+                    .persistent()
+                    .then(|| {
+                        drasi_lib::graph::Claim::component(
+                            drasi_lib::graph::Capability::Persistence,
+                        )
+                    })
+                    .into_iter()
+                    .collect(),
             );
         }
         if let Some(processing) = &processing {
-            dependencies.insert("processing".into(), vec![processing.capabilities()]);
+            bound.insert("processing".into(), processing.claims());
         }
         anyhow::ensure!(
             request.inputs.is_empty() || self.metadata.capabilities.binds_inputs,
@@ -580,7 +585,7 @@ impl PluginComponentFactory {
             .with_source_schema(self.extensions.source_schema)?
             .with_output_reads(self.extensions.output_reads, self.extensions.output_follow)?
             .with_management(self.extensions.management)?;
-        let description = self.describe_request(&request, component.descriptor(), dependencies)?;
+        let description = self.declare_request(&request, component.descriptor(), bound, &[])?;
         Ok(component.with_description(description))
     }
 }

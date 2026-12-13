@@ -595,7 +595,7 @@ pub struct ResourceHandle {
     value: Arc<dyn Any + Send + Sync>,
     cleanup: Option<Arc<dyn ResourceCleanup>>,
     identity: Option<Arc<dyn ResourceIdentity>>,
-    capabilities: drasi_contracts::ResourceCapabilities,
+    claims: Arc<[drasi_contracts::Claim]>,
     telemetry_owner: Option<Arc<crate::observability::ComponentObservations>>,
 }
 
@@ -664,7 +664,7 @@ pub(crate) struct WeakResourceHandle {
     value: std::sync::Weak<dyn Any + Send + Sync>,
     cleanup: Option<std::sync::Weak<dyn ResourceCleanup>>,
     identity: Option<std::sync::Weak<dyn ResourceIdentity>>,
-    capabilities: drasi_contracts::ResourceCapabilities,
+    claims: Arc<[drasi_contracts::Claim]>,
     telemetry_owner: Option<std::sync::Weak<crate::observability::ComponentObservations>>,
 }
 
@@ -681,7 +681,7 @@ impl WeakResourceHandle {
                 Some(identity) => Some(identity.upgrade()?),
                 None => None,
             },
-            capabilities: self.capabilities,
+            claims: self.claims.clone(),
             telemetry_owner: match &self.telemetry_owner {
                 Some(owner) => Some(owner.upgrade()?),
                 None => None,
@@ -706,7 +706,7 @@ impl ResourceHandle {
             value: Arc::downgrade(&self.value),
             cleanup: self.cleanup.as_ref().map(Arc::downgrade),
             identity: self.identity.as_ref().map(Arc::downgrade),
-            capabilities: self.capabilities,
+            claims: self.claims.clone(),
             telemetry_owner: self.telemetry_owner.as_ref().map(Arc::downgrade),
         }
     }
@@ -716,23 +716,32 @@ impl ResourceHandle {
             value,
             cleanup: None,
             identity: None,
-            capabilities: drasi_contracts::ResourceCapabilities::UNDECLARED,
+            claims: Arc::from([]),
             telemetry_owner: None,
         }
     }
 
-    /// Declare the capabilities this resource provides. Undeclared
-    /// capabilities satisfy no component requirement.
-    pub fn with_capabilities(
-        mut self,
-        capabilities: drasi_contracts::ResourceCapabilities,
-    ) -> Self {
-        self.capabilities = capabilities;
+    /// Declare what this resource provides: its claims, at the resource
+    /// itself. A capability that is not claimed satisfies no component
+    /// requirement.
+    pub fn with_claims(mut self, claims: impl IntoIterator<Item = drasi_contracts::Claim>) -> Self {
+        self.claims = claims.into_iter().collect();
         self
     }
 
-    pub fn capabilities(&self) -> drasi_contracts::ResourceCapabilities {
-        self.capabilities
+    /// Declare whether this resource provides `persistence`: whether its
+    /// committed data survives a process restart.
+    pub fn with_persistence(self, persistent: bool) -> Self {
+        self.with_claims(
+            persistent.then(|| {
+                drasi_contracts::Claim::component(drasi_contracts::Capability::Persistence)
+            }),
+        )
+    }
+
+    /// What this resource provides.
+    pub fn claims(&self) -> &[drasi_contracts::Claim] {
+        &self.claims
     }
 
     /// Identify the actual shared instance behind a binding wrapper.
@@ -1056,38 +1065,35 @@ pub trait ComponentFactory: Send + Sync {
     fn binds_inputs(&self) -> bool {
         false
     }
-    /// The declared capabilities and requirements of the instance this
-    /// factory constructs from `context` (its resolved configuration and the
-    /// declared capabilities of its bound resources,
-    /// [`ConstructionContext::dependency_capabilities`]). Pure: no
-    /// construction, I/O or inspection of resource objects. The graph
-    /// compares the constructed instance's [`crate::graph::Component::description`]
-    /// with this declaration (a mismatch is a creation failure), checks each
-    /// declared dependency requirement against its bound resources and each
-    /// bound edge against its peer's description.
-    fn describe(
+    /// The kind's four lists of claims ([`drasi_contracts::KindCapabilities`]):
+    /// what every instance provides and requires, and what an instance may
+    /// provide or require depending on its configuration. Every declaration
+    /// of this factory stays within them; tools read them before any
+    /// instance exists. The default claims nothing.
+    fn kind_capabilities(&self) -> drasi_contracts::KindCapabilities {
+        drasi_contracts::KindCapabilities::default()
+    }
+    /// Declares the instance this factory would build from `request`, without
+    /// building anything: its claims (within [`Self::kind_capabilities`]),
+    /// its relational facts and, when the kind computes them, the
+    /// fingerprints of its configuration (DrasiLib's fallback otherwise).
+    /// It also applies the factory's own rules that its schema cannot
+    /// express: an error carrying a [`drasi_contracts::ConfigurationRefusal`]
+    /// refuses the configuration at the setting it names, any other error
+    /// refuses it as a whole. Pure: no construction, I/O, resources or
+    /// inspection of resource objects. Configuration management asks it
+    /// before a change that adds or updates the component is committed, and
+    /// the graph asks it again at each build; a claim outside the kind's
+    /// lists is a defect of the factory. The graph then compares the built
+    /// instance's claims and relational facts with this declaration (a
+    /// mismatch is a creation failure), checks each slot's requirements
+    /// against its bound resources and each bound edge against its peer.
+    fn declare(
         &self,
-        context: &ConstructionContext,
-    ) -> anyhow::Result<drasi_contracts::ComponentDescription>;
+        request: &DeclareContext<'_>,
+    ) -> anyhow::Result<drasi_contracts::InstanceDeclaration>;
     /// Additional pure definition validation, after generic schema/dependency checks.
     fn validate(&self, specification: &ComponentSpecification) -> anyhow::Result<()>;
-    /// The factory's own rules for a component's configuration that its
-    /// schema cannot express, checked without constructing the component.
-    /// `configuration` holds `specification`'s values as resolved now,
-    /// except the secrets at the JSON pointers `unresolved`, which are given
-    /// as placeholders; a refusal of one of them is not a refusal of the
-    /// configuration. `inputs` are the component's declared incoming
-    /// bindings. Pure: no construction or I/O. The default has no rules of
-    /// its own.
-    fn check_configuration(
-        &self,
-        _specification: &ComponentSpecification,
-        _configuration: &BTreeMap<Arc<str>, serde_json::Value>,
-        _unresolved: &[String],
-        _inputs: &[InputBinding],
-    ) -> Result<(), drasi_contracts::ConfigurationRefusal> {
-        Ok(())
-    }
     fn validate_resources(
         &self,
         specification: &ComponentSpecification,
@@ -1213,6 +1219,42 @@ pub(super) fn collect_input_bindings<'a>(
     bindings.sort();
     bindings.dedup();
     Ok(bindings)
+}
+
+/// What a factory's [`ComponentFactory::declare`] sees of one instance:
+/// its specification, its configuration as resolved now with each secret as
+/// a placeholder (the JSON pointers in `unresolved`; a declaration may not
+/// depend on a secret's value), its declared incoming bindings, and what the
+/// resources bound to each slot provide.
+#[derive(Debug, Clone, Copy)]
+pub struct DeclareContext<'a> {
+    /// The component's specification.
+    pub specification: &'a ComponentSpecification,
+    /// The component's name, when it is known (application components are
+    /// looked up by name).
+    pub component_name: Option<&'a ComponentName>,
+    /// The configuration's values, resolved now; secrets are placeholders.
+    pub configuration: &'a BTreeMap<Arc<str>, serde_json::Value>,
+    /// The JSON pointers of the secret placeholders in `configuration`.
+    pub unresolved: &'a [String],
+    /// The component's declared incoming bindings.
+    pub inputs: &'a [InputBinding],
+    /// For each bound slot, what its resources provide. A slot whose
+    /// resources are not known yet is present without claims.
+    pub bound: &'a drasi_contracts::BoundClaims,
+}
+
+impl DeclareContext<'_> {
+    /// Whether the resources bound to `slot` provide `persistence`; `None`
+    /// when nothing is bound to it.
+    pub fn bound_persistence(&self, slot: &str) -> Option<bool> {
+        self.bound.get(slot).map(|claims| {
+            claims.iter().any(|claim| {
+                claim.capability == drasi_contracts::Capability::Persistence
+                    && claim.site == drasi_contracts::Site::Component
+            })
+        })
+    }
 }
 
 /// Runtime-only context: resolved values and actual resource instances cannot be
@@ -1363,14 +1405,39 @@ impl ConstructionContext {
         &self.configuration
     }
 
-    /// The declared capabilities of the resources bound to each dependency of
-    /// this specification, as [`ComponentFactory::describe`] sees them.
-    pub fn dependency_capabilities(&self) -> drasi_contracts::DependencyCapabilities {
-        dependency_capabilities(&self.specification, &self.resources)
+    /// What the resources bound to each slot of this specification provide
+    /// ([`bound_claims`]).
+    pub fn bound_claims(&self) -> drasi_contracts::BoundClaims {
+        bound_claims(&self.specification, &self.resources)
     }
 
-    /// The handles bound to `dependency`, for a constructor that hands them
-    /// on without knowing their types.
+    /// Asks `factory` to declare this instance, with this build's resolved
+    /// values, its secrets as placeholders (a declaration may not depend on
+    /// a secret's value), its input bindings and what its bound resources
+    /// provide.
+    pub fn declare(
+        &self,
+        factory: &dyn ComponentFactory,
+    ) -> anyhow::Result<drasi_contracts::InstanceDeclaration> {
+        let mut unresolved = Vec::new();
+        let configuration = secret_placeholders(
+            &self.specification.configuration,
+            &self.configuration,
+            &mut unresolved,
+        );
+        let bound = self.bound_claims();
+        factory
+            .declare(&DeclareContext {
+                specification: &self.specification,
+                component_name: Some(self.component_name()),
+                configuration: &configuration,
+                unresolved: &unresolved,
+                inputs: &self.input_bindings,
+                bound: &bound,
+            })
+            .map_err(|error| refused_for_build(&self.specification, error))
+    }
+
     pub(crate) fn resource_handles(&self, dependency: &str) -> GraphResult<Vec<ResourceHandle>> {
         let ids = self
             .specification
@@ -1571,22 +1638,186 @@ pub(super) fn is_bootstrap_port(
     })
 }
 
-/// The declared capabilities of the resources bound to each dependency of a
-/// specification. Unrealized resources are omitted.
-pub(crate) fn dependency_capabilities(
+/// A refusal of a build's configuration, naming the setting it refuses and
+/// the references written in that setting, as resolved for the build
+/// (3.10); any other error is returned as it is.
+fn refused_for_build(
+    specification: &ComponentSpecification,
+    error: anyhow::Error,
+) -> anyhow::Error {
+    fn written(value: &ConfigurationValue, found: &mut Vec<String>) {
+        match value {
+            ConfigurationValue::Literal(_) | ConfigurationValue::Reference { secret: true, .. } => {
+            }
+            ConfigurationValue::Reference { key, .. }
+            | ConfigurationValue::Fallback { key, .. } => {
+                found.push(format!("`${{{key}}}`"));
+            }
+            ConfigurationValue::Object(members) => {
+                for member in members.values() {
+                    written(member, found);
+                }
+            }
+            ConfigurationValue::Array(items) => {
+                for item in items {
+                    written(item, found);
+                }
+            }
+        }
+    }
+    let Some(refusal) = drasi_contracts::ConfigurationRefusal::of(&error).cloned() else {
+        return error;
+    };
+    let top = refusal
+        .field
+        .as_deref()
+        .map(|field| field.split(['.', '[']).next().unwrap_or(field));
+    let mut references = Vec::new();
+    for (name, value) in &specification.configuration {
+        if top.is_none_or(|top| top == name.as_ref()) {
+            written(value, &mut references);
+        }
+    }
+    let setting = refusal
+        .field
+        .as_deref()
+        .map_or_else(String::new, |field| format!(" at `{field}`"));
+    let message = if references.is_empty() {
+        format!("the configuration is refused{setting}: {}", refusal.message)
+    } else {
+        format!(
+            "the configuration is refused{setting} with {} as resolved for this build: {}",
+            references.join(", "),
+            refusal.message
+        )
+    };
+    error.context(message)
+}
+
+/// Checks the invariant that bounds `declared`'s claims by `factory`'s kind
+/// lists ([`drasi_contracts::KindCapabilities::admits`]), at the sites of
+/// `specification`'s descriptor and the factory's slots.
+///
+/// # Errors
+///
+/// Returns the defect, naming the kind, the site and the capability.
+pub(crate) fn kind_admits(
+    factory: &dyn ComponentFactory,
+    specification: &ComponentSpecification,
+    declared: &drasi_contracts::InstanceDeclaration,
+) -> anyhow::Result<()> {
+    let sites = drasi_contracts::KindSites::of(&specification.descriptor).with_slots(
+        factory
+            .descriptor()
+            .dependencies
+            .keys()
+            .map(|slot| slot.to_string()),
+    );
+    factory
+        .kind_capabilities()
+        .admits(&declared.claims(), &sites)
+        .map_err(|defect| {
+            anyhow::anyhow!(
+                "kind {} declares a claim outside its lists: {defect}",
+                factory.descriptor().implementation.name
+            )
+        })
+}
+
+/// What the resources bound to each slot of a specification provide: for
+/// each slot, the claims every bound resource makes (a slot bound to
+/// resources that are not constructed yet is present without claims).
+pub(crate) fn bound_claims(
     specification: &ComponentSpecification,
     resources: &BTreeMap<ResourceId, ResourceHandle>,
-) -> drasi_contracts::DependencyCapabilities {
+) -> drasi_contracts::BoundClaims {
     specification
         .dependencies
         .iter()
         .map(|(name, ids)| {
-            (
-                name.to_string(),
-                ids.iter()
-                    .filter_map(|id| resources.get(id).map(ResourceHandle::capabilities))
-                    .collect(),
-            )
+            let mut handles = ids.iter().filter_map(|id| resources.get(id));
+            let claims = match handles.next() {
+                Some(first) => {
+                    let mut claims = first.claims().to_vec();
+                    for handle in handles {
+                        claims.retain(|claim| handle.claims().contains(claim));
+                    }
+                    claims
+                }
+                None => Vec::new(),
+            };
+            (name.to_string(), claims)
         })
         .collect()
 }
+
+/// `resolved` with each secret reference of `configuration` given as its
+/// placeholder (the reference as written), and the JSON pointer of each
+/// added to `unresolved`.
+fn secret_placeholders(
+    configuration: &BTreeMap<Arc<str>, ConfigurationValue>,
+    resolved: &BTreeMap<Arc<str>, serde_json::Value>,
+    unresolved: &mut Vec<String>,
+) -> BTreeMap<Arc<str>, serde_json::Value> {
+    fn mask(
+        value: &ConfigurationValue,
+        resolved: Option<&serde_json::Value>,
+        pointer: String,
+        unresolved: &mut Vec<String>,
+    ) -> Option<serde_json::Value> {
+        match value {
+            ConfigurationValue::Reference {
+                key, secret: true, ..
+            } => {
+                unresolved.push(pointer);
+                Some(serde_json::Value::String(format!("${{{key}}}")))
+            }
+            ConfigurationValue::Object(members) => {
+                let mut object = resolved.and_then(|value| value.as_object()).cloned()?;
+                for (name, member) in members {
+                    let child =
+                        format!("{pointer}/{}", crate::management::references::escape(name));
+                    if let Some(masked) = mask(member, object.get(name.as_ref()), child, unresolved)
+                    {
+                        object.insert(name.to_string(), masked);
+                    }
+                }
+                Some(serde_json::Value::Object(object))
+            }
+            ConfigurationValue::Array(items) => {
+                let mut array = resolved.and_then(|value| value.as_array()).cloned()?;
+                for (index, item) in items.iter().enumerate() {
+                    if let Some(masked) = mask(
+                        item,
+                        array.get(index),
+                        format!("{pointer}/{index}"),
+                        unresolved,
+                    ) {
+                        if let Some(slot) = array.get_mut(index) {
+                            *slot = masked;
+                        }
+                    }
+                }
+                Some(serde_json::Value::Array(array))
+            }
+            _ => resolved.cloned(),
+        }
+    }
+    resolved
+        .iter()
+        .map(|(name, value)| {
+            let masked = configuration.get(name).and_then(|written| {
+                mask(
+                    written,
+                    Some(value),
+                    format!("/{}", crate::management::references::escape(name)),
+                    unresolved,
+                )
+            });
+            (name.clone(), masked.unwrap_or_else(|| value.clone()))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;

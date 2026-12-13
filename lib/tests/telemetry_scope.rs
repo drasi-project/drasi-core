@@ -96,8 +96,11 @@ impl ProbeFactory {
 
 #[async_trait]
 impl ComponentFactory for ProbeFactory {
-    fn describe(&self, _context: &ConstructionContext) -> anyhow::Result<ComponentDescription> {
-        Ok(ComponentDescription::undeclared())
+    fn declare(
+        &self,
+        _context: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<InstanceDeclaration> {
+        Ok(InstanceDeclaration::undeclared())
     }
 
     fn descriptor(&self) -> &FactoryDescriptor {

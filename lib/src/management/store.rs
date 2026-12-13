@@ -16,35 +16,46 @@ use super::{
     AcceptedComponentUpdate, AcceptedDirective, ComponentUpdateCompletion, DesiredInstance,
 };
 
-/// Storage guarantees chosen by the instance creator, never by component data.
+/// What a configuration store provides, as the rest of the instance uses
+/// it: derived from its claims ([`ConfigurationStore::capabilities`]) with
+/// the laws of the capability set applied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ConfigurationStoreGuarantees {
-    /// Acceptance survives a process restart according to the provider contract.
-    pub durable: bool,
-    /// Every saved component/resource must have a reconstructible recipe.
-    pub requires_reconstructible_definitions: bool,
+pub(crate) struct StoreFacts {
+    /// The store provides `configurationPersistence`: accepted configuration,
+    /// allocated IDs and change history survive a process restart.
+    pub(crate) persistent: bool,
+    /// The store requires `reconstructible` of every component: every saved
+    /// component and resource must have a reconstructible recipe.
+    pub(crate) requires_reconstructible: bool,
 }
 
-impl ConfigurationStoreGuarantees {
-    /// Private in-process storage may retain process-local declarations.
-    pub const MEMORY: Self = Self {
-        durable: false,
-        requires_reconstructible_definitions: false,
+impl StoreFacts {
+    /// The facts of a persistent configuration store.
+    pub(crate) const PERSISTENT: Self = Self {
+        persistent: true,
+        requires_reconstructible: true,
     };
 
-    /// Durable storage requires definitions that can be reconstructed after restart.
-    pub const DURABLE: Self = Self {
-        durable: true,
-        requires_reconstructible_definitions: true,
-    };
-
-    pub(crate) fn validate(self) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            !self.durable || self.requires_reconstructible_definitions,
-            "durable configuration storage requires reconstructible definitions"
-        );
-        Ok(())
+    /// The facts `claims` state, with what they imply by the laws.
+    pub(crate) fn of(claims: &drasi_contracts::InstanceClaims) -> Self {
+        use drasi_contracts::{Capability, Site};
+        let claims = claims.with_laws();
+        Self {
+            persistent: claims.provides(Capability::ConfigurationPersistence, &Site::Component),
+            requires_reconstructible: claims
+                .requires(Capability::Reconstructible, &Site::Component),
+        }
     }
+}
+
+/// The claims of a persistent configuration store: it provides
+/// `configurationPersistence` (and so, by the laws of the set,
+/// `stableComponentIds`, and it requires `reconstructible` of every
+/// component).
+pub fn persistent_configuration_claims() -> drasi_contracts::InstanceClaims {
+    drasi_contracts::InstanceClaims::new().providing(drasi_contracts::Claim::component(
+        drasi_contracts::Capability::ConfigurationPersistence,
+    ))
 }
 
 /// A durably accepted desired definition, not a checkpoint of running objects.
@@ -248,8 +259,13 @@ pub type ConfigurationSeed<'a> =
 /// records, including journals, receipts and snapshots, at rest.
 #[async_trait]
 pub trait ConfigurationStore: Send + Sync {
-    /// Immutable durability and reconstruction guarantees of this provider.
-    fn guarantees(&self) -> ConfigurationStoreGuarantees;
+    /// What this store provides and requires, at the store itself: a store
+    /// whose accepted configuration survives a process restart provides
+    /// `configurationPersistence` ([`persistent_configuration_claims`]); one
+    /// in memory claims nothing. Immutable. The laws of the set add that a
+    /// persistent store provides `stableComponentIds` and requires
+    /// `reconstructible` of every component.
+    fn capabilities(&self) -> drasi_contracts::InstanceClaims;
 
     /// Acquire exclusive management ownership for this instance. Different
     /// instance IDs may share the same physical database.
@@ -363,4 +379,31 @@ pub trait ConfigurationSession: Send + Sync {
 
     /// Reject new calls, finish any admitted storage work, then release ownership.
     async fn close(&self) -> anyhow::Result<()>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn store_facts_follow_claims_and_their_laws() {
+        let memory = crate::management::memory::MemoryConfigStore::default();
+        assert_eq!(
+            StoreFacts::of(&memory.capabilities()),
+            StoreFacts {
+                persistent: false,
+                requires_reconstructible: false,
+            },
+            "a memory store claims nothing"
+        );
+        // A persistent store requires `reconstructible` by the laws, without
+        // claiming it.
+        let persistent = persistent_configuration_claims();
+        assert!(persistent.requires.is_empty());
+        assert_eq!(StoreFacts::of(&persistent), StoreFacts::PERSISTENT);
+        assert!(persistent.with_laws().provides(
+            drasi_contracts::Capability::StableComponentIds,
+            &drasi_contracts::Site::Component
+        ));
+    }
 }

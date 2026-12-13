@@ -135,11 +135,15 @@ impl ComponentFactory for PairedProviderNode {
         self.node.descriptor()
     }
 
-    fn describe(
+    fn declare(
         &self,
-        context: &ConstructionContext,
-    ) -> Result<drasi_lib::graph::ComponentDescription> {
-        self.node.describe(context)
+
+        context: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> Result<drasi_lib::graph::InstanceDeclaration> {
+        self.node.declare(context)
+    }
+    fn kind_capabilities(&self) -> drasi_lib::graph::KindCapabilities {
+        self.node.kind_capabilities()
     }
 
     fn specification_from_config(
@@ -216,10 +220,10 @@ impl ComponentFactory for PairedProviderNode {
                 gate: gates.get(&origin).cloned(),
             }) as Arc<dyn SubscriberBootstrapProvider>)
         });
-        let description = self
-            .node
-            .describe(&context)
-            .map_err(ComponentCreationError::terminal)?;
+        let description = context
+            .declare(&self.node)
+            .map_err(ComponentCreationError::terminal)?
+            .relations;
         let component = BootstrapProviderComponent::with_descriptor(
             context.specification.descriptor.clone(),
             sessions,
@@ -329,7 +333,7 @@ async fn graph_with_options(
                 ResourceRole::Checkpoint,
                 Arc::new(QuerySourceProgressResource(owner.clone())),
             )
-            .with_capabilities(ResourceCapabilities::DURABLE),
+            .with_persistence(true),
         )?;
     }
     let mut source = factory.specification(id("source"), configuration)?;

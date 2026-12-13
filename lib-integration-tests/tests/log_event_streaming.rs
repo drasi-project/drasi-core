@@ -80,11 +80,10 @@ impl TestSource {
 impl Component for TestSource {
     /// A volatile source, as an application source is declared.
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::new(drasi_lib::graph::ProgressPersistence::Volatile)
-            .with_outputs(
-                &self.descriptor,
-                drasi_lib::graph::OutputDescription::VOLATILE,
-            )
+        drasi_lib::graph::ComponentDescription::undeclared()
+    }
+    fn claims(&self) -> drasi_lib::graph::InstanceClaims {
+        drasi_lib::graph::InstanceDeclaration::origin_outputs(&self.descriptor, false).claims()
     }
 
     fn descriptor(&self) -> &ComponentDescriptor {

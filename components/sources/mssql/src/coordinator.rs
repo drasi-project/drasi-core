@@ -51,15 +51,18 @@ pub fn offer(_config: &MsSqlSourceConfig) -> Option<BootstrapCoordination> {
     })
 }
 
-/// Adds the configured source's coordination offer to its description.
+/// Adds the configured source's coordination offer to its declaration.
 pub(crate) fn declare(
-    request: &drasi_plugin_sdk::wire::DescribeRequest,
-    description: drasi_plugin_sdk::contracts::ComponentDescription,
-) -> Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+    request: &drasi_plugin_sdk::wire::DeclareRequest,
+    declaration: drasi_plugin_sdk::contracts::InstanceDeclaration,
+) -> Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
     let config = MsSqlSourceConfig::from_value(&request.request.configuration)?;
     Ok(match offer(&config) {
-        Some(offer) => description.with_coordination(offer),
-        None => description,
+        Some(offer) => {
+            let relations = declaration.relations.clone().with_coordination(offer);
+            declaration.with_relations(relations)
+        }
+        None => declaration,
     })
 }
 

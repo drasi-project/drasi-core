@@ -1,0 +1,378 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! How DrasiLib asks a factory to declare an instance: secrets as
+//! placeholders, what bound resources provide, the kind's lists, and the
+//! lists and claims of the built-in and application kinds.
+
+use super::*;
+use drasi_contracts::{
+    Capability, Claim, IdentityGrade, InstanceClaims, InstanceDeclaration, KindCapabilities,
+    KindSites, PortDirection, PortId, Site,
+};
+use serde_json::json;
+
+fn literal(value: serde_json::Value) -> ConfigurationValue {
+    ConfigurationValue::Literal(value)
+}
+
+fn secret(key: &str) -> ConfigurationValue {
+    ConfigurationValue::Reference {
+        resource: ResourceId::try_new("secrets").expect("resource"),
+        key: Arc::from(key),
+        secret: true,
+    }
+}
+
+fn descriptor() -> ComponentDescriptor {
+    let schema = drasi_contracts::GraphChangeCodec::schema()
+        .descriptor()
+        .clone();
+    ComponentDescriptor::try_new(
+        crate::test_fixtures::component_id(9),
+        vec![
+            crate::graph::PortDescriptor::new(
+                PortId::try_new("in").expect("port"),
+                PortDirection::Input,
+                schema.clone(),
+                crate::graph::PipeRequirements::default(),
+            ),
+            crate::graph::PortDescriptor::new(
+                PortId::try_new("out").expect("port"),
+                PortDirection::Output,
+                schema,
+                crate::graph::PipeRequirements::default(),
+            ),
+        ],
+    )
+    .expect("descriptor")
+}
+
+#[test]
+fn secrets_are_placeholders_at_any_depth_and_listed() {
+    let written = BTreeMap::from([
+        (Arc::from("host"), literal(json!("db"))),
+        (Arc::from("password"), secret("secret:db")),
+        (
+            Arc::from("auth"),
+            ConfigurationValue::Object(BTreeMap::from([
+                (Arc::from("user"), literal(json!("u"))),
+                (Arc::from("token"), secret("secret:token")),
+            ])),
+        ),
+        (
+            Arc::from("headers"),
+            ConfigurationValue::Array(vec![literal(json!("a")), secret("secret:h")]),
+        ),
+    ]);
+    let resolved = BTreeMap::from([
+        (Arc::from("host"), json!("db")),
+        (Arc::from("password"), json!("hunter2")),
+        (Arc::from("auth"), json!({"user": "u", "token": "t0k3n"})),
+        (Arc::from("headers"), json!(["a", "h3"])),
+    ]);
+    let mut unresolved = Vec::new();
+    let masked = secret_placeholders(&written, &resolved, &mut unresolved);
+    unresolved.sort();
+    assert_eq!(unresolved, ["/auth/token", "/headers/1", "/password"]);
+    assert_eq!(masked["password"], json!("${secret:db}"));
+    assert_eq!(
+        masked["auth"],
+        json!({"user": "u", "token": "${secret:token}"})
+    );
+    assert_eq!(masked["headers"], json!(["a", "${secret:h}"]));
+    assert_eq!(masked["host"], json!("db"));
+}
+
+#[test]
+fn a_slot_provides_what_every_resource_bound_to_it_provides() {
+    let persistent =
+        || ResourceHandle::new(ResourceRole::IndexBackend, Arc::new(1u8)).with_persistence(true);
+    let memory =
+        || ResourceHandle::new(ResourceRole::IndexBackend, Arc::new(2u8)).with_persistence(false);
+    let ids = |names: &[&str]| -> Vec<ResourceId> {
+        names
+            .iter()
+            .map(|name| ResourceId::try_new(*name).expect("resource"))
+            .collect()
+    };
+    let specification = ComponentSpecification {
+        descriptor: descriptor(),
+        role: ComponentRole::Transformer,
+        completion: None,
+        implementation: ImplementationIdentity::try_new("test/kind", "1").expect("identity"),
+        configuration_version: 1,
+        configuration: BTreeMap::new(),
+        dependencies: BTreeMap::from([
+            (Arc::from("both"), ids(&["p1", "p2"])),
+            (Arc::from("mixed"), ids(&["p1", "m"])),
+            (Arc::from("unbuilt"), ids(&["later"])),
+        ]),
+    };
+    let resources = BTreeMap::from([
+        (ResourceId::try_new("p1").expect("id"), persistent()),
+        (ResourceId::try_new("p2").expect("id"), persistent()),
+        (ResourceId::try_new("m").expect("id"), memory()),
+    ]);
+    let bound = bound_claims(&specification, &resources);
+    assert_eq!(bound["both"], [Claim::component(Capability::Persistence)]);
+    assert!(bound["mixed"].is_empty());
+    assert!(bound["unbuilt"].is_empty());
+}
+
+#[test]
+fn a_refusal_at_build_names_the_setting_and_its_references() {
+    let specification = ComponentSpecification {
+        descriptor: descriptor(),
+        role: ComponentRole::Source,
+        completion: None,
+        implementation: ImplementationIdentity::try_new("test/kind", "1").expect("identity"),
+        configuration_version: 1,
+        configuration: BTreeMap::from([(
+            Arc::from("groups"),
+            ConfigurationValue::Reference {
+                resource: ResourceId::try_new("env").expect("resource"),
+                key: Arc::from("env:GROUPS"),
+                secret: false,
+            },
+        )]),
+        dependencies: BTreeMap::new(),
+    };
+    let refused = refused_for_build(
+        &specification,
+        drasi_contracts::ConfigurationRefusal::at("groups", "cannot exceed keys").into(),
+    );
+    let message = format!("{refused:#}");
+    assert!(message.contains("at `groups`"), "{message}");
+    assert!(
+        message.contains("`${env:GROUPS}` as resolved for this build"),
+        "{message}"
+    );
+    assert!(drasi_contracts::ConfigurationRefusal::of(&refused).is_some());
+    let other = refused_for_build(&specification, anyhow::anyhow!("not a refusal"));
+    assert_eq!(format!("{other:#}"), "not a refusal");
+}
+
+#[test]
+fn built_in_declarations_stay_within_their_kinds_lists() {
+    let descriptor = descriptor();
+    let sites = KindSites::of(&descriptor).with_slots(["indexes", "source_progress"]);
+    let cases: Vec<(&str, KindCapabilities, InstanceDeclaration)> = vec![
+        (
+            "time merge, persistent",
+            KindCapabilities::origin_outputs(),
+            crate::graph::transformers::time_merge::time_merge_declaration(&descriptor, true),
+        ),
+        (
+            "time merge, volatile",
+            KindCapabilities::origin_outputs(),
+            crate::graph::transformers::time_merge::time_merge_declaration(&descriptor, false),
+        ),
+        (
+            "query on a persistent store",
+            crate::graph::query::indexed_kind_capabilities(),
+            crate::graph::query::indexed_declaration(&descriptor, Some(true)),
+        ),
+        (
+            "query on memory",
+            crate::graph::query::indexed_kind_capabilities(),
+            crate::graph::query::indexed_declaration(&descriptor, Some(false)),
+        ),
+        (
+            "query with no store known",
+            crate::graph::query::indexed_kind_capabilities(),
+            crate::graph::query::indexed_declaration(&descriptor, None),
+        ),
+    ];
+    for (name, lists, declaration) in cases {
+        lists
+            .validate(&sites)
+            .unwrap_or_else(|defect| panic!("{name}: {defect}"));
+        declaration
+            .validate(&descriptor)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        lists
+            .admits(&declaration.claims(), &sites)
+            .unwrap_or_else(|defect| panic!("{name}: {defect}"));
+    }
+    let out = Site::Output(PortId::try_new("out").expect("port"));
+    let persistent = crate::graph::query::indexed_declaration(&descriptor, Some(true)).claims();
+    assert!(persistent.provides(Capability::Persistence, &Site::Component));
+    assert!(persistent.provides(Capability::OutputIdentity(IdentityGrade::Durable), &out));
+    assert!(persistent.provides(Capability::Replay, &out));
+    let memory = crate::graph::query::indexed_declaration(&descriptor, Some(false)).claims();
+    assert_eq!(
+        memory.output_identity(&PortId::try_new("out").expect("port")),
+        Some(IdentityGrade::Volatile)
+    );
+    assert!(!memory.provides(Capability::Persistence, &Site::Component));
+}
+
+#[test]
+fn application_kinds_declare_their_lists_and_claims() {
+    let factories = crate::application::ApplicationComponents::default()
+        .factories()
+        .expect("application factories");
+    for factory in factories {
+        let role = factory.descriptor().role;
+        let mut dependencies = BTreeMap::new();
+        for admission in [false, true] {
+            if admission {
+                dependencies.insert(
+                    Arc::from("admission"),
+                    vec![ResourceId::try_new("journal").expect("resource")],
+                );
+            }
+            let ports = match role {
+                ComponentRole::Source => vec![crate::graph::PortDescriptor::new(
+                    PortId::try_new("out").expect("port"),
+                    PortDirection::Output,
+                    drasi_contracts::GraphChangeCodec::schema()
+                        .descriptor()
+                        .clone(),
+                    crate::graph::PipeRequirements::default(),
+                )],
+                _ => vec![crate::graph::PortDescriptor::new(
+                    PortId::try_new("in").expect("port"),
+                    PortDirection::Input,
+                    drasi_contracts::GraphChangeCodec::schema()
+                        .descriptor()
+                        .clone(),
+                    crate::graph::PipeRequirements::default(),
+                )],
+            };
+            let specification = ComponentSpecification {
+                descriptor: ComponentDescriptor::try_new(
+                    crate::test_fixtures::component_id(3),
+                    ports,
+                )
+                .expect("descriptor"),
+                role,
+                completion: None,
+                implementation: factory.descriptor().implementation.clone(),
+                configuration_version: 1,
+                configuration: BTreeMap::new(),
+                dependencies: dependencies.clone(),
+            };
+            let declared = factory
+                .declare(&DeclareContext {
+                    specification: &specification,
+                    component_name: None,
+                    configuration: &BTreeMap::new(),
+                    unresolved: &[],
+                    inputs: &[],
+                    bound: &BTreeMap::new(),
+                })
+                .expect("declare");
+            kind_admits(factory.as_ref(), &specification, &declared).expect("within its lists");
+            let identity = declared
+                .claims()
+                .output_identity(&PortId::try_new("out").expect("port"));
+            match role {
+                ComponentRole::Source => assert_eq!(
+                    identity,
+                    Some(if admission {
+                        IdentityGrade::Durable
+                    } else {
+                        IdentityGrade::Volatile
+                    }),
+                    "{admission}"
+                ),
+                _ => assert!(declared.claims().is_empty()),
+            }
+        }
+    }
+}
+
+/// A factory whose declaration claims `claims`, within `lists`.
+struct Claiming {
+    descriptor: FactoryDescriptor,
+    claims: InstanceClaims,
+    lists: KindCapabilities,
+}
+
+#[async_trait]
+impl ComponentFactory for Claiming {
+    fn descriptor(&self) -> &FactoryDescriptor {
+        &self.descriptor
+    }
+    fn kind_capabilities(&self) -> KindCapabilities {
+        self.lists.clone()
+    }
+    fn declare(&self, _: &DeclareContext<'_>) -> anyhow::Result<InstanceDeclaration> {
+        Ok(InstanceDeclaration::undeclared().with_claims(self.claims.clone()))
+    }
+    fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn create(
+        &self,
+        _: ConstructionContext,
+    ) -> Result<ConstructedComponent, ComponentCreationError> {
+        Err(ComponentCreationError::terminal(anyhow::anyhow!(
+            "not built"
+        )))
+    }
+}
+
+#[test]
+fn drasi_lib_bounds_every_declaration_by_its_kinds_lists() {
+    let factory = |claims: InstanceClaims, lists: KindCapabilities| Claiming {
+        descriptor: FactoryDescriptor {
+            implementation: ImplementationIdentity::try_new("test/claiming", "1")
+                .expect("identity"),
+            role: ComponentRole::Transformer,
+            configuration_version: 1,
+            configuration: ConfigurationSchema::default(),
+            dependencies: BTreeMap::from([(
+                Arc::from("indexes"),
+                ResourceRequirement::exactly_one::<u8>(ResourceRole::IndexBackend),
+            )]),
+        },
+        claims,
+        lists,
+    };
+    let specification = ComponentSpecification {
+        descriptor: descriptor(),
+        role: ComponentRole::Transformer,
+        completion: None,
+        implementation: ImplementationIdentity::try_new("test/claiming", "1").expect("identity"),
+        configuration_version: 1,
+        configuration: BTreeMap::new(),
+        dependencies: BTreeMap::new(),
+    };
+    let check = |factory: &Claiming| {
+        let declared = factory
+            .declare(&DeclareContext {
+                specification: &specification,
+                component_name: None,
+                configuration: &BTreeMap::new(),
+                unresolved: &[],
+                inputs: &[],
+                bound: &BTreeMap::new(),
+            })
+            .expect("declare");
+        kind_admits(factory, &specification, &declared)
+    };
+    let slot = InstanceClaims::new().requiring(Claim::slot(Capability::Persistence, "indexes"));
+    assert!(check(&factory(
+        slot.clone(),
+        KindCapabilities::new().with_may_require(Claim::slot(Capability::Persistence, "indexes"))
+    ))
+    .is_ok());
+    let defect = check(&factory(slot.clone(), KindCapabilities::new()))
+        .expect_err("a claim outside the lists");
+    let message = format!("{defect:#}");
+    assert!(message.contains("test/claiming"), "{message}");
+    assert!(
+        message.contains("`persistence` at slot 'indexes'"),
+        "{message}"
+    );
+    // A slot the kind does not have is refused too.
+    let unknown = InstanceClaims::new().requiring(Claim::slot(Capability::Persistence, "other"));
+    assert!(check(&factory(
+        unknown,
+        KindCapabilities::new().with_may_require(Claim::slot(Capability::Persistence, "other"))
+    ))
+    .is_err());
+}

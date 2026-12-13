@@ -16,7 +16,7 @@
 //!
 //! # Version rule
 //!
-//! The ABI version is [`ABI_VERSION`] (0.1.0), independent of crate versions.
+//! The ABI version is [`ABI_VERSION`] (0.2.0), independent of crate versions.
 //! Every table starts with a [`Header`]; read and validate it before reading
 //! any other field. While the major is 0 every minor is breaking, so a host
 //! accepts only its own major and exactly its own minor, and the table size
@@ -65,16 +65,16 @@
 use std::{ffi::c_void, fmt, mem::size_of, ptr};
 
 /// The plugin ABI version this crate defines, as `major.minor.patch`.
-pub const ABI_VERSION: &str = "0.1.0";
+pub const ABI_VERSION: &str = "0.2.0";
 /// The major component of [`ABI_VERSION`].
 pub const ABI_MAJOR: u16 = 0;
 /// The minor component of [`ABI_VERSION`].
-pub const ABI_MINOR: u16 = 1;
+pub const ABI_MINOR: u16 = 2;
 /// The family magic every [`Header`] carries (`DRASICG0` in ASCII).
 pub const ABI_MAGIC: u64 = 0x4452_4153_4943_4730; // DRASICG0
 /// The payload wire version a plugin's metadata must declare; other versions
 /// are rejected.
-pub const WIRE_VERSION: u32 = 1;
+pub const WIRE_VERSION: u32 = 2;
 /// The NUL-terminated name of the exported [`MetadataFn`].
 pub const METADATA_SYMBOL: &[u8] = b"drasi_plugin_metadata\0";
 /// The NUL-terminated name of the exported [`EntryFn`].
@@ -569,26 +569,19 @@ pub struct FactoryVtable {
     /// is an `unsupported` Assessment; a failure to assess is an error, never an
     /// implicit Replace.
     pub assess: Option<unsafe extern "C" fn(*mut c_void, BorrowedBytes) -> Reply>,
-    /// Describes the instance a creation request would construct; required
-    /// and pure.
+    /// Declares the instance a creation request would construct; required
+    /// and pure: it builds nothing.
     ///
-    /// Input is a JSON DescribeRequest (the creation
-    /// request, the component descriptor and the declared capabilities of the
-    /// resources bound to each dependency); success returns a JSON
-    /// ComponentDescription, each bounded by MAX_METADATA_BYTES. No
-    /// construction, I/O or inspection of external state.
-    pub describe: Option<unsafe extern "C" fn(*mut c_void, BorrowedBytes) -> Reply>,
-    /// Checks a component's configuration by the factory's own rules that
-    /// its schema cannot express, without constructing it; required and
-    /// pure.
-    ///
-    /// Input is a JSON ValidateRequest (the creation request, with the
-    /// secret values the host leaves unresolved as placeholders, and their
-    /// places); success returns JSON: `null` when the configuration is
-    /// accepted, else the ConfigurationRefusal naming the refused setting.
-    /// Each is bounded by MAX_METADATA_BYTES. No construction, I/O or
-    /// inspection of external state.
-    pub validate: Option<unsafe extern "C" fn(*mut c_void, BorrowedBytes) -> Reply>,
+    /// Input is a JSON DeclareRequest (the creation request with secrets as
+    /// placeholders at the places it lists, the component descriptor, and
+    /// what the resources bound to each slot provide); success returns a
+    /// JSON DeclareResponse: the InstanceDeclaration (the instance's claims,
+    /// always within the kind's four lists, its relational facts and its
+    /// fingerprints), or the ConfigurationRefusal naming the refused
+    /// setting. Each is bounded by MAX_METADATA_BYTES. No construction, I/O
+    /// or inspection of external state. A claim outside the kind's lists is
+    /// an error of the plugin, not a refusal.
+    pub declare: Option<unsafe extern "C" fn(*mut c_void, BorrowedBytes) -> Reply>,
 }
 
 /// The functions of a constructed component's [`ComponentHandle`].
@@ -879,10 +872,9 @@ mod tests {
         assert_eq!(offset_of!(Metadata, target), 16);
         assert_eq!(size_of::<Metadata>(), 16 + 4 * p);
         assert_eq!(size_of::<PluginVtable>(), 16 + 3 * p);
-        assert_eq!(size_of::<FactoryVtable>(), 16 + 5 * p);
+        assert_eq!(size_of::<FactoryVtable>(), 16 + 4 * p);
         assert_eq!(offset_of!(FactoryVtable, assess), 16 + 2 * p);
-        assert_eq!(offset_of!(FactoryVtable, describe), 16 + 3 * p);
-        assert_eq!(offset_of!(FactoryVtable, validate), 16 + 4 * p);
+        assert_eq!(offset_of!(FactoryVtable, declare), 16 + 3 * p);
         assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * p);
         assert_eq!(size_of::<OperationVtable>(), 16 + 3 * p);
         assert_eq!(size_of::<Wake>(), 16 + 4 * p);
@@ -942,7 +934,7 @@ mod tests {
         for invalid in [
             b"no marker".as_slice(),
             twice.as_slice(),
-            b"drasi-plugin-abi=0.1.0",
+            b"drasi-plugin-abi=0.2.0",
             b"drasi-plugin-abi=\0",
             b"drasi-plugin-abi=\xff\0",
         ] {

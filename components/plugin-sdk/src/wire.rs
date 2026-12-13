@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The payloads that cross the plugin ABI, wire version 1
+//! The payloads that cross the plugin ABI, wire version 2
 //! ([`abi::WIRE_VERSION`]). Discovery and configuration use JSON; operation
 //! payloads use bounded named MessagePack with binary buffers and binary
 //! envelopes.
@@ -198,138 +198,237 @@ pub struct UpdateRequest {
     pub proposed: CreateRequest,
 }
 
-/// The input of a factory's pure configuration check
-/// ([`crate::Factory::validate`]): the creation request it would construct
-/// from, without its scope. Its `inputs` are the graph's declared incoming
-/// edges for a factory that binds its inputs, as at construction.
+/// The input of a factory's pure declaration ([`crate::Factory::declare`]):
+/// the creation request it would construct from, the component's
+/// descriptor, and what the resources bound to each slot provide. Its
+/// `request.inputs` are the graph's declared incoming edges for a factory
+/// that binds its inputs, as at construction.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ValidateRequest {
-    /// The creation request to check.
-    pub request: CreateRequest,
-    /// The JSON pointers, within the configuration, of the secret values
-    /// the host does not resolve for a check: each is given as a
-    /// placeholder string, and a refusal of one of them is ignored.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unresolved: Vec<String>,
-    /// The Host services the component is bound to, by dependency name
-    /// (`admission`, `identity`, ...), for a rule that depends on one.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub bindings: Vec<String>,
-}
-
-impl ValidateRequest {
-    /// Whether the component is bound to the service `dependency`.
-    pub fn bound(&self, dependency: &str) -> bool {
-        self.bindings.iter().any(|name| name == dependency)
-    }
-}
-
-/// The input of a factory's pure describer: the creation request it would
-/// construct from, the component's descriptor and the declared capabilities
-/// of the resources bound to each of its dependencies.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DescribeRequest {
-    /// The creation request to describe.
+pub struct DeclareRequest {
+    /// The creation request to declare.
     pub request: CreateRequest,
     /// The component's descriptor.
     pub descriptor: drasi_contracts::ComponentDescriptor,
-    /// The declared capabilities of the resources bound to each dependency.
-    pub dependencies: drasi_contracts::DependencyCapabilities,
+    /// For each bound slot (`admission`, `identity`, ...), what every resource
+    /// bound to it provides (claims at the resource). A slot that is bound
+    /// but whose resources are not known yet is present with no claims.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub bound: drasi_contracts::BoundClaims,
+    /// The JSON pointers, within the configuration, of secret values: each
+    /// is given as a placeholder (a declaration may not depend on a secret's
+    /// value), and a refusal of one of them is ignored. Fingerprints never
+    /// depend on them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unresolved: Vec<String>,
 }
 
-impl DescribeRequest {
-    /// Returns the declared durability of the single resource bound to
-    /// `dependency`,
-    /// or `None` when nothing is bound to it.
-    pub fn bound_durability(
-        &self,
-        dependency: &str,
-    ) -> Option<drasi_contracts::ResourceDurability> {
-        self.dependencies
-            .get(dependency)
-            .and_then(|resources| resources.first())
-            .map(|resource| resource.durability)
+/// A factory's answer to a [`DeclareRequest`] as it crosses the ABI: the
+/// instance's declaration, or the refusal of its configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub enum DeclareResponse {
+    /// The declaration, with its fingerprints.
+    Declared(drasi_contracts::InstanceDeclaration),
+    /// The configuration is refused, at the setting the refusal names.
+    Refused(drasi_contracts::ConfigurationRefusal),
+}
+
+impl DeclareRequest {
+    /// Whether the component is bound to the slot `slot`.
+    pub fn bound(&self, slot: &str) -> bool {
+        self.bound.contains_key(slot)
     }
 
-    /// Returns a source's description: outputs published through a Host admission
-    /// channel carry that channel's producer identity (durable or volatile, as
-    /// the channel declares); otherwise every output is `unadmitted`.
-    pub fn source_description(
-        &self,
-        unadmitted: drasi_contracts::OutputDescription,
-        unadmitted_progress: drasi_contracts::ProgressPersistence,
-    ) -> drasi_contracts::ComponentDescription {
-        use drasi_contracts::{
-            ComponentDescription, OutputDescription, ProgressPersistence, ResourceDurability,
-        };
-        let (output, progress) = match self.bound_durability("admission") {
-            None => (unadmitted, unadmitted_progress),
-            Some(ResourceDurability::Durable) => {
-                (OutputDescription::DURABLE, ProgressPersistence::Durable)
-            }
-            Some(ResourceDurability::Volatile) => {
-                (OutputDescription::VOLATILE, ProgressPersistence::Volatile)
-            }
-            Some(ResourceDurability::Undeclared) => (
-                OutputDescription::UNDECLARED,
-                ProgressPersistence::Undeclared,
-            ),
-        };
-        ComponentDescription::new(progress).with_outputs(&self.descriptor, output)
+    /// Whether the resources bound to `slot` provide `persistence`; `None`
+    /// when nothing is bound to it.
+    pub fn bound_persistence(&self, slot: &str) -> Option<bool> {
+        self.bound.get(slot).map(|claims| {
+            claims.iter().any(|claim| {
+                claim.capability == drasi_contracts::Capability::Persistence
+                    && claim.site == drasi_contracts::Site::Component
+            })
+        })
     }
 
-    /// Returns the description of a source whose outputs carry only source
-    /// replay progress, kept in the progress resource bound to `dependency`
-    /// (`source_progress`).
-    ///
-    /// A
-    /// `durable` source requires that resource to declare durability, so
-    /// wiring it to volatile progress is refused at binding, and its own
-    /// progress then survives a restart; otherwise its progress is volatile
-    /// and any progress resource is accepted.
-    pub fn progress_source_description(
-        &self,
-        dependency: &str,
-        durable: bool,
-    ) -> drasi_contracts::ComponentDescription {
-        progress_source_description(&self.descriptor, dependency, durable)
+    /// A declaration that claims nothing and declares no relational fact.
+    pub fn declaration(&self) -> drasi_contracts::InstanceDeclaration {
+        drasi_contracts::InstanceDeclaration::undeclared()
     }
 
-    /// Returns the description of a transformer whose outputs carry a new
+    /// A declaration whose every output carries a volatile producer identity.
+    pub fn volatile_outputs(&self) -> drasi_contracts::InstanceDeclaration {
+        volatile_outputs(&self.descriptor)
+    }
+
+    /// Returns a source's declaration: outputs published through a Host
+    /// admission channel carry that channel's producer identity (durable,
+    /// with `replay` and the component's `persistence`, on a persistent
+    /// channel; volatile otherwise); without admission it is `unadmitted`.
+    pub fn source_declaration(
+        &self,
+        unadmitted: drasi_contracts::InstanceDeclaration,
+    ) -> drasi_contracts::InstanceDeclaration {
+        use drasi_contracts::{Capability, Claim, IdentityGrade, InstanceDeclaration};
+        match self.bound_persistence("admission") {
+            None => unadmitted,
+            Some(true) => InstanceDeclaration::undeclared()
+                .providing(Claim::component(Capability::Persistence))
+                .providing_on_outputs(
+                    &self.descriptor,
+                    Capability::OutputIdentity(IdentityGrade::Durable),
+                )
+                .providing_on_outputs(&self.descriptor, Capability::Replay),
+            Some(false) => volatile_outputs(&self.descriptor),
+        }
+    }
+
+    /// Returns the declaration of a source whose outputs carry only source
+    /// replay progress, kept in the progress resource bound to `slot`
+    /// (`source_progress`). A `persistent` source requires `persistence` of
+    /// that resource, so wiring it to volatile progress is refused at
+    /// binding, and provides `persistence` itself; otherwise any progress
+    /// resource is accepted.
+    pub fn progress_source_declaration(
+        &self,
+        slot: &str,
+        persistent: bool,
+    ) -> drasi_contracts::InstanceDeclaration {
+        progress_source_declaration(slot, persistent)
+    }
+
+    /// Returns the declaration of a transformer whose outputs carry a new
     /// volatile producer identity on every construction.
-    pub fn volatile_transformer(&self) -> drasi_contracts::ComponentDescription {
-        drasi_contracts::ComponentDescription::new(drasi_contracts::ProgressPersistence::Volatile)
-            .with_outputs(
-                &self.descriptor,
-                drasi_contracts::OutputDescription::VOLATILE,
-            )
+    pub fn volatile_transformer(&self) -> drasi_contracts::InstanceDeclaration {
+        volatile_outputs(&self.descriptor)
     }
 
-    /// Returns the description of a reaction whose inputs do not key delivery
+    /// Returns the declaration of a reaction whose inputs do not key delivery
     /// on producer identity.
     pub fn unkeyed_reaction(
         &self,
         on_permanent_failure: drasi_contracts::PermanentFailurePolicy,
-    ) -> drasi_contracts::ComponentDescription {
-        drasi_contracts::ComponentDescription::new(drasi_contracts::ProgressPersistence::Stateless)
-            .with_inputs(&self.descriptor, drasi_contracts::InputDelivery::Unkeyed)
-            .with_permanent_failure(on_permanent_failure)
+    ) -> drasi_contracts::InstanceDeclaration {
+        drasi_contracts::InstanceDeclaration::new(
+            drasi_contracts::ComponentDescription::undeclared()
+                .with_permanent_failure(on_permanent_failure),
+        )
     }
 
-    /// Returns the description of a delivery reaction whose inputs deliver
-    /// keyed on producer identity with `guarantee`, applying `on_permanent_failure` to an operation that can
-    /// never be delivered (under `skip` the reaction settles it itself; see
-    /// `DeliveryFailure::skipped`).
+    /// Returns the declaration of a delivery reaction whose inputs deliver
+    /// keyed on producer identity with `guarantee` (exactly once requires
+    /// `exactlyOnceDelivery`, at least once a volatile `outputIdentity`),
+    /// applying `on_permanent_failure` to an operation that can never be
+    /// delivered (under `skip` the reaction settles it itself; see
+    /// `DeliveryFailure::skipped`). It keeps its delivery progress, so it
+    /// provides `persistence`.
     pub fn delivery_reaction(
         &self,
         guarantee: drasi_contracts::DeliveryGuarantee,
         on_permanent_failure: drasi_contracts::PermanentFailurePolicy,
-    ) -> drasi_contracts::ComponentDescription {
-        drasi_contracts::ComponentDescription::new(drasi_contracts::ProgressPersistence::Durable)
-            .with_inputs(&self.descriptor, guarantee.into())
-            .with_permanent_failure(on_permanent_failure)
+    ) -> drasi_contracts::InstanceDeclaration {
+        use drasi_contracts::{Capability, Claim, IdentityGrade};
+        self.unkeyed_reaction(on_permanent_failure)
+            .providing(Claim::component(Capability::Persistence))
+            .requiring_on_inputs(
+                &self.descriptor,
+                match guarantee {
+                    drasi_contracts::DeliveryGuarantee::ExactlyOnce => {
+                        Capability::ExactlyOnceDelivery
+                    }
+                    drasi_contracts::DeliveryGuarantee::AtLeastOnce => {
+                        Capability::OutputIdentity(IdentityGrade::Volatile)
+                    }
+                },
+            )
+    }
+}
+
+/// A declaration whose every data output of `descriptor` carries a volatile
+/// producer identity.
+pub fn volatile_outputs(
+    descriptor: &drasi_contracts::ComponentDescriptor,
+) -> drasi_contracts::InstanceDeclaration {
+    drasi_contracts::InstanceDeclaration::undeclared().providing_on_outputs(
+        descriptor,
+        drasi_contracts::Capability::OutputIdentity(drasi_contracts::IdentityGrade::Volatile),
+    )
+}
+
+/// Returns the declaration [`DeclareRequest::progress_source_declaration`]
+/// returns, for in-process wrappers that declare the same source without a
+/// request.
+pub fn progress_source_declaration(
+    slot: &str,
+    persistent: bool,
+) -> drasi_contracts::InstanceDeclaration {
+    use drasi_contracts::{Capability, Claim, InstanceDeclaration};
+    if persistent {
+        InstanceDeclaration::undeclared()
+            .providing(Claim::component(Capability::Persistence))
+            .requiring(Claim::slot(Capability::Persistence, slot))
+    } else {
+        InstanceDeclaration::undeclared()
+    }
+}
+
+/// The kind lists matching the declarations of [`DeclareRequest`]'s helpers,
+/// so a kind that declares through them stays within its lists.
+pub mod kind_lists {
+    use drasi_contracts::{Capability, Claim, IdentityGrade, KindCapabilities};
+
+    /// A source whose outputs carry a volatile identity, or with a Host
+    /// admission channel, a durable one with `replay` and `persistence`
+    /// ([`super::DeclareRequest::source_declaration`] over
+    /// [`super::DeclareRequest::volatile_outputs`]).
+    pub fn volatile_source() -> KindCapabilities {
+        KindCapabilities::new()
+            .with_provides(Claim::any_output(Capability::OutputIdentity(
+                IdentityGrade::Volatile,
+            )))
+            .with_may_provide(Claim::any_output(Capability::OutputIdentity(
+                IdentityGrade::Durable,
+            )))
+            .with_may_provide(Claim::any_output(Capability::Replay))
+            .with_may_provide(Claim::component(Capability::Persistence))
+    }
+
+    /// A source whose outputs carry no identity of their own unless a Host
+    /// admission channel gives them one.
+    pub fn untracked_source() -> KindCapabilities {
+        KindCapabilities::new()
+            .with_may_provide(Claim::any_output(Capability::OutputIdentity(
+                IdentityGrade::Durable,
+            )))
+            .with_may_provide(Claim::any_output(Capability::Replay))
+            .with_may_provide(Claim::component(Capability::Persistence))
+    }
+
+    /// A source whose progress may be kept in the resource bound to `slot`
+    /// ([`super::DeclareRequest::progress_source_declaration`]).
+    pub fn progress_source(slot: &str) -> KindCapabilities {
+        KindCapabilities::new()
+            .with_may_provide(Claim::component(Capability::Persistence))
+            .with_may_require(Claim::slot(Capability::Persistence, slot))
+    }
+
+    /// A transformer whose outputs carry a volatile identity.
+    pub fn volatile_transformer() -> KindCapabilities {
+        KindCapabilities::new().with_provides(Claim::any_output(Capability::OutputIdentity(
+            IdentityGrade::Volatile,
+        )))
+    }
+
+    /// A delivery reaction whose inputs deliver exactly once or at least
+    /// once, as its configuration selects
+    /// ([`super::DeclareRequest::delivery_reaction`]).
+    pub fn delivery_reaction() -> KindCapabilities {
+        KindCapabilities::new()
+            .with_provides(Claim::component(Capability::Persistence))
+            .with_may_require(Claim::any_input(Capability::ExactlyOnceDelivery))
+            .with_may_require(Claim::any_input(Capability::OutputIdentity(
+                IdentityGrade::Volatile,
+            )))
     }
 }
 
@@ -348,9 +447,10 @@ pub struct ApplyUpdateRequest {
     pub request: UpdateRequest,
     /// The accepted plan.
     pub plan: ComponentUpdatePlan,
-    /// The accepted assessment's fingerprint; re-checked before apply.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fingerprint: Option<String>,
+    /// The live facts the accepted assessment relied on; re-checked before
+    /// apply.
+    #[serde(rename = "liveFacts", default, skip_serializing_if = "Option::is_none")]
+    pub live_facts: Option<String>,
 }
 
 /// A constructed component's metadata: its descriptor, capabilities, state
@@ -612,28 +712,6 @@ mod tests {
         assert!(decode::<Vec<Envelope<'_>>>(&[0xdd, 255, 255, 255, 255]).is_err());
         assert!(decode::<serde_bytes::ByteBuf>(&[0xc6, 255, 255, 255, 255]).is_err());
     }
-}
-
-/// Returns the description [`DescribeRequest::progress_source_description`]
-/// returns, for in-process wrappers that describe the same source without a
-/// request.
-pub fn progress_source_description(
-    descriptor: &drasi_contracts::ComponentDescriptor,
-    dependency: &str,
-    durable: bool,
-) -> drasi_contracts::ComponentDescription {
-    use drasi_contracts::{
-        ComponentDescription, DependencyRequirement, DurabilityRequirement, OutputDescription,
-        ProgressPersistence,
-    };
-    let (progress, durability) = if durable {
-        (ProgressPersistence::Durable, DurabilityRequirement::Durable)
-    } else {
-        (ProgressPersistence::Volatile, DurabilityRequirement::Any)
-    };
-    ComponentDescription::new(progress)
-        .with_outputs(descriptor, OutputDescription::UNTRACKED)
-        .with_dependency(dependency, DependencyRequirement { durability })
 }
 
 /// Lifecycle operation payload: the context of INITIALIZE, START, PAUSE,

@@ -10,6 +10,9 @@ impl Component for PluginComponentProxy {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         self.description.clone()
     }
+    fn claims(&self) -> drasi_lib::graph::InstanceClaims {
+        self.claims.clone()
+    }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }

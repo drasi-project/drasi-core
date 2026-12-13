@@ -80,12 +80,20 @@ mod plugin_exports {
     drasi_plugin_sdk::export_plugin!(super::plugin());
 }
 
+impl ViewTransformerFactory {
+    /// The factory's own rules that its schema cannot express.
+    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
+        component::ViewLogic::check(&request.request)
+    }
+}
+
 impl Factory for ViewTransformerFactory {
-    fn describe(
+    fn declare(
         &self,
-        request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        transformer::describe(request)
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        self.check(request)?;
+        transformer::declare(request)
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
@@ -98,10 +106,7 @@ impl Factory for ViewTransformerFactory {
             .with_record_namespace(
                 drasi_plugin_sdk::contracts::definition::RecordNamespace::FromInput,
             )
-    }
-
-    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
-        component::ViewLogic::check(&request.request)
+            .with_kind_capabilities(transformer::kind_capabilities())
     }
     fn create(
         &self,

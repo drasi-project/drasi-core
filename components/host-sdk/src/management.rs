@@ -423,8 +423,8 @@ impl HostManagementResources {
             ProviderInstance {
                 identity,
                 resource: InstanceResource::Indexes {
+                    claims: drasi_lib::graph::index_provider_claims(provider.as_ref()),
                     provider,
-                    volatile: false,
                 },
             },
         );
@@ -568,7 +568,7 @@ impl HostManagementResources {
                     implementation.is_none() && configuration_version.is_none(),
                     "indexes pins apply only to a host provider instance"
                 );
-                return self
+                let handle = self
                     .construct_provider(
                         scope,
                         specification,
@@ -578,7 +578,14 @@ impl HostManagementResources {
                         dependencies,
                         !own_location,
                     )
-                    .await;
+                    .await?;
+                // A temporary store is removed at shutdown: whatever its
+                // provider provides, it does not provide `persistence`.
+                return Ok(if own_location {
+                    handle.with_claims(Vec::new())
+                } else {
+                    handle
+                });
             }
             ProviderReference::Instance(name) => name,
         };
@@ -755,8 +762,14 @@ impl HostManagementResources {
             ResourceEntry::Indexes {
                 provider: ProviderReference::Factory(selector),
                 ..
-            } => providers::selector_entry(selector, &self.providers)
-                .map_or(true, |entry| !entry.metadata().volatile),
+            } => providers::selector_entry(selector, &self.providers).map_or(true, |entry| {
+                let lists = &entry.metadata().kind_capabilities;
+                lists
+                    .provides
+                    .iter()
+                    .chain(&lists.may_provide)
+                    .any(|claim| claim.capability == drasi_lib::graph::Capability::Persistence)
+            }),
             ResourceEntry::SharedStorage { .. }
             | ResourceEntry::SharedQos(_)
             | ResourceEntry::DeliveryReaction(_)
@@ -1093,17 +1106,18 @@ impl ManagementResourceResolver for HostManagementResources {
             }
             ResourceEntry::SourceProgress { component, indexes } => {
                 validate_source_progress(specification, indexes, &dependency_roles(dependencies))?;
-                let capabilities = dependencies
+                let claims = dependencies
                     .get(indexes)
                     .context("source progress index dependency is unavailable")?
-                    .capabilities();
+                    .claims()
+                    .to_vec();
                 ResourceHandle::new(
                     ResourceRole::Checkpoint,
                     Arc::new(QuerySourceProgressResource(Arc::new(
                         QuerySourceProgress::new(graph, component.clone())?,
                     ))),
                 )
-                .with_capabilities(capabilities)
+                .with_claims(claims)
             }
             ResourceEntry::Processing { publication } => {
                 let store = store_dependency(
@@ -1120,7 +1134,7 @@ impl ManagementResourceResolver for HostManagementResources {
                             .with_publication(*publication),
                     ),
                 )
-                .with_capabilities(store.capabilities())
+                .with_claims(store.claims().to_vec())
             }
             ResourceEntry::SecretStore { provider } => {
                 self.resolve_provider(

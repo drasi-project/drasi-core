@@ -38,42 +38,44 @@ fn configured(specification: &ComponentSpecification, key: &str) -> String {
     }
 }
 
-fn output(identity: &str) -> OutputDescription {
+fn producer_description(descriptor: &ComponentDescriptor, identity: &str) -> InstanceDeclaration {
     match identity {
-        "durable" => OutputDescription::DURABLE,
-        "volatile" => OutputDescription::VOLATILE,
-        "relay" => OutputDescription::RELAY,
-        _ => OutputDescription::UNTRACKED,
+        "durable" => InstanceDeclaration::origin_outputs(descriptor, true),
+        "volatile" => InstanceDeclaration::origin_outputs(descriptor, false),
+        "relay" => InstanceDeclaration::new(
+            ComponentDescription::undeclared().with_outputs(descriptor, OutputRelation::RELAY),
+        ),
+        _ => InstanceDeclaration::undeclared(),
     }
 }
 
-fn producer_description(descriptor: &ComponentDescriptor, identity: &str) -> ComponentDescription {
-    let progress = match identity {
-        "durable" => ProgressPersistence::Durable,
-        "volatile" => ProgressPersistence::Volatile,
-        _ => ProgressPersistence::Stateless,
-    };
-    ComponentDescription::new(progress).with_outputs(descriptor, output(identity))
-}
-
-fn consumer_description(descriptor: &ComponentDescriptor, delivery: &str) -> ComponentDescription {
-    let delivery = match delivery {
-        "exactlyOnce" => InputDelivery::ExactlyOnce,
-        "atLeastOnce" => InputDelivery::AtLeastOnce,
-        _ => InputDelivery::Unkeyed,
-    };
-    ComponentDescription::new(ProgressPersistence::Durable).with_inputs(descriptor, delivery)
+fn consumer_description(descriptor: &ComponentDescriptor, delivery: &str) -> InstanceDeclaration {
+    let declaration =
+        InstanceDeclaration::undeclared().providing(Claim::component(Capability::Persistence));
+    match delivery {
+        "exactlyOnce" => {
+            declaration.requiring_on_inputs(descriptor, Capability::ExactlyOnceDelivery)
+        }
+        "atLeastOnce" => declaration.requiring_on_inputs(
+            descriptor,
+            Capability::OutputIdentity(IdentityGrade::Volatile),
+        ),
+        _ => declaration,
+    }
 }
 
 struct Producer {
     descriptor: ComponentDescriptor,
-    description: ComponentDescription,
+    description: InstanceDeclaration,
 }
 
 #[async_trait]
 impl Component for Producer {
     fn description(&self) -> ComponentDescription {
-        self.description.clone()
+        self.description.relations.clone()
+    }
+    fn claims(&self) -> InstanceClaims {
+        self.description.claims()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -90,13 +92,16 @@ impl EnvelopeSource for Producer {
 
 struct Consumer {
     descriptor: ComponentDescriptor,
-    description: ComponentDescription,
+    description: InstanceDeclaration,
 }
 
 #[async_trait]
 impl Component for Consumer {
     fn description(&self) -> ComponentDescription {
-        self.description.clone()
+        self.description.relations.clone()
+    }
+    fn claims(&self) -> InstanceClaims {
+        self.description.claims()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -123,11 +128,24 @@ struct ProducerFactory(FactoryDescriptor);
 
 #[async_trait]
 impl ComponentFactory for ProducerFactory {
-    fn describe(&self, context: &ConstructionContext) -> anyhow::Result<ComponentDescription> {
+    fn declare(
+        &self,
+        context: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<InstanceDeclaration> {
         Ok(producer_description(
             &context.specification.descriptor,
-            &configured(&context.specification, "identity"),
+            &configured(context.specification, "identity"),
         ))
+    }
+    fn kind_capabilities(&self) -> KindCapabilities {
+        // An untracked or relay producer claims no identity, so even the
+        // volatile one is only possible.
+        KindCapabilities::new()
+            .with_may_provide(Claim::any_output(Capability::OutputIdentity(
+                IdentityGrade::Durable,
+            )))
+            .with_may_provide(Claim::any_output(Capability::Replay))
+            .with_may_provide(Claim::component(Capability::Persistence))
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.0
@@ -157,8 +175,20 @@ struct ConsumerFactory(FactoryDescriptor);
 
 #[async_trait]
 impl ComponentFactory for ConsumerFactory {
-    fn describe(&self, context: &ConstructionContext) -> anyhow::Result<ComponentDescription> {
-        Ok(describe_consumer(&context.specification))
+    fn declare(
+        &self,
+        context: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<InstanceDeclaration> {
+        Ok(describe_consumer(context.specification))
+    }
+    fn kind_capabilities(&self) -> KindCapabilities {
+        KindCapabilities::new()
+            .with_provides(Claim::component(Capability::Persistence))
+            .with_may_require(Claim::any_input(Capability::ExactlyOnceDelivery))
+            .with_may_require(Claim::any_input(Capability::OutputIdentity(
+                IdentityGrade::Volatile,
+            )))
+            .with_may_require(Claim::slot(Capability::Persistence, "store"))
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.0
@@ -187,18 +217,13 @@ impl ComponentFactory for ConsumerFactory {
     }
 }
 
-fn describe_consumer(specification: &ComponentSpecification) -> ComponentDescription {
+fn describe_consumer(specification: &ComponentSpecification) -> InstanceDeclaration {
     let description = consumer_description(
         &specification.descriptor,
         &configured(specification, "delivery"),
     );
     if specification.dependencies.contains_key("store") {
-        description.with_dependency(
-            "store",
-            DependencyRequirement {
-                durability: DurabilityRequirement::Durable,
-            },
-        )
+        description.requiring(Claim::slot(Capability::Persistence, "store"))
     } else {
         description
     }
@@ -400,7 +425,7 @@ fn assert_incompatible_edge(observed: &ObservedGraph, from: u128, to: u128) {
         matches!(
             failure.cause.underlying(),
             GraphError::Incompatible {
-                source: Incompatibility::ProducerIdentity { .. },
+                source: Incompatibility::ProducerOutput { .. } | Incompatibility::ConnectionReplay,
                 ..
             }
         ),
@@ -618,7 +643,7 @@ async fn constructed_components_declare_through_their_instance() {
 async fn resource_bindings_are_checked_against_declared_requirements() {
     let fixture = Fixture::new();
     let store = ResourceId::try_new("store").expect("resource");
-    let build = |capabilities: ResourceCapabilities| {
+    let build = |claims: Vec<Claim>| {
         fixture
             .consumer(fixture.builder(), 2, "unkeyed", Some("store"))
             .declare_resource(ResourceSpecification {
@@ -630,15 +655,14 @@ async fn resource_bindings_are_checked_against_declared_requirements() {
             .expect("declare")
             .provide_resource(
                 store.clone(),
-                ResourceHandle::new(ResourceRole::StateStore, Arc::new(Store))
-                    .with_capabilities(capabilities),
+                ResourceHandle::new(ResourceRole::StateStore, Arc::new(Store)).with_claims(claims),
             )
             .expect("provide")
             .build()
             .expect("graph")
     };
-    for capabilities in [ResourceCapabilities::VOLATILE, ResourceCapabilities::UNDECLARED] {
-        deployed(build(capabilities), |control| async move {
+    for claims in [Vec::new(), vec![Claim::component(Capability::Secrets)]] {
+        deployed(build(claims), |control| async move {
             let node = control.observed().components[&component(2)].clone();
             let failure = node.failure.expect("binding failure");
             assert_eq!(failure.phase, FailurePhase::Binding);
@@ -646,7 +670,7 @@ async fn resource_bindings_are_checked_against_declared_requirements() {
             assert!(matches!(
                 failure.cause.underlying(),
                 GraphError::Incompatible {
-                    source: Incompatibility::ResourceDurability { .. },
+                    source: Incompatibility::Resource { .. },
                     ..
                 }
             ));
@@ -654,12 +678,15 @@ async fn resource_bindings_are_checked_against_declared_requirements() {
         })
         .await;
     }
-    deployed(build(ResourceCapabilities::DURABLE), |control| async move {
-        let node = control.observed().components[&component(2)].clone();
-        // Constructed and waiting only for its (absent) input binding.
-        assert!(node.failure.is_none(), "{node:?}");
-        assert_ne!(node.realization, RealizationState::CreationFailed);
-    })
+    deployed(
+        build(vec![Claim::component(Capability::Persistence)]),
+        |control| async move {
+            let node = control.observed().components[&component(2)].clone();
+            // Constructed and waiting only for its (absent) input binding.
+            assert!(node.failure.is_none(), "{node:?}");
+            assert_ne!(node.realization, RealizationState::CreationFailed);
+        },
+    )
     .await;
 }
 
@@ -685,6 +712,66 @@ async fn an_instance_that_differs_from_its_factory_declaration_fails_creation() 
         assert_eq!(node.realization, RealizationState::CreationFailed);
     })
     .await;
+}
+
+/// A factory whose declaration claims outside its kind's lists is defective:
+/// the instance fails creation terminally and is never constructed.
+struct UnlistedFactory(Arc<ProducerFactory>);
+
+#[async_trait]
+impl ComponentFactory for UnlistedFactory {
+    fn declare(
+        &self,
+        context: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<InstanceDeclaration> {
+        self.0.declare(context)
+    }
+    fn descriptor(&self) -> &FactoryDescriptor {
+        self.0.descriptor()
+    }
+    fn validate(&self, specification: &ComponentSpecification) -> anyhow::Result<()> {
+        self.0.validate(specification)
+    }
+    async fn create(
+        &self,
+        context: ConstructionContext,
+    ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
+        self.0.create(context).await
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_declaration_outside_the_kinds_lists_fails_creation() {
+    let fixture = Fixture::new();
+    let unlisted = Arc::new(UnlistedFactory(fixture.producers.clone()));
+    for (identity, created) in [("untracked", true), ("volatile", false)] {
+        let graph = fixture
+            .builder()
+            .component(
+                name("producer-1"),
+                producer_spec(&fixture.producers, 1, identity, None),
+                unlisted.clone(),
+            )
+            .build()
+            .expect("graph");
+        deployed(graph, |control| async move {
+            let node = control.observed().components[&component(1)].clone();
+            if created {
+                assert!(node.failure.is_none(), "{identity}: {:?}", node.failure);
+                return;
+            }
+            let failure = node.failure.expect("creation failure");
+            assert_eq!(failure.phase, FailurePhase::Creation);
+            assert_eq!(failure.disposition, FailureDisposition::Terminal);
+            let message = format!("{:#}", failure.cause.underlying());
+            assert!(
+                message.contains("outputIdentity(volatile)"),
+                "the defect names the claim: {message}"
+            );
+            assert_eq!(node.realization, RealizationState::CreationFailed);
+        })
+        .await;
+    }
 }
 
 /// A query's outputs follow its index provider's declared durability: an

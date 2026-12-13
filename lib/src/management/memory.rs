@@ -15,8 +15,8 @@ use drasi_contracts::configuration_change::ConfigurationChange;
 use super::{
     AcceptanceReceipt, AcceptedComponentCreation, CommittedConfiguration,
     ComponentUpdateCompletion, ConfigurationSeed, ConfigurationSession,
-    ConfigurationSnapshotSummary, ConfigurationStore, ConfigurationStoreGuarantees,
-    DesiredInstance, ManagementError, StoredConfiguration,
+    ConfigurationSnapshotSummary, ConfigurationStore, DesiredInstance, ManagementError,
+    StoredConfiguration,
 };
 
 /// The most journal entries the memory store keeps. An entry with an
@@ -66,8 +66,10 @@ impl Session {
 
 #[async_trait]
 impl ConfigurationStore for MemoryConfigStore {
-    fn guarantees(&self) -> ConfigurationStoreGuarantees {
-        ConfigurationStoreGuarantees::MEMORY
+    /// Memory configuration does not survive the process: the store claims
+    /// nothing.
+    fn capabilities(&self) -> drasi_contracts::InstanceClaims {
+        drasi_contracts::InstanceClaims::new()
     }
 
     async fn open(&self, instance_id: &str) -> anyhow::Result<Arc<dyn ConfigurationSession>> {

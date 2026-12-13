@@ -79,23 +79,25 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
+impl GrpcSourceFactory {
+    /// The factory's own rules that its schema cannot express.
+    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
+        GrpcSourceConfig::from_value(request.request.configuration.clone())?.validate_exposure()
+    }
+}
+
 impl Factory for GrpcSourceFactory {
     /// Describes the output: it carries a new volatile producer identity per
     /// construction unless published through a Host admission channel.
-    fn describe(
+    fn declare(
         &self,
-        request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        Ok(request.source_description(
-            drasi_plugin_sdk::contracts::OutputDescription::VOLATILE,
-            drasi_plugin_sdk::contracts::ProgressPersistence::Volatile,
-        ))
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        self.check(request)?;
+        Ok(request.source_declaration(request.volatile_outputs()))
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
         GrpcSourceConfig::definition()
-    }
-    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
-        GrpcSourceConfig::from_value(request.request.configuration.clone())?.validate_exposure()
     }
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::source(NETWORK_GRPC_SOURCE, &GrpcSourceConfig::definition())
@@ -103,6 +105,7 @@ impl Factory for GrpcSourceFactory {
             .with_record_namespace(
                 drasi_plugin_sdk::contracts::definition::RecordNamespace::FromInput,
             )
+            .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::volatile_source())
     }
 
     fn create(

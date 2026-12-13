@@ -710,12 +710,10 @@ impl DrasiLibBuilder {
     pub async fn build(self) -> Result<DrasiLib> {
         let mut builder = self;
         let management = builder.management.take().unwrap_or_default();
-        if management
-            .store
-            .as_ref()
-            .is_some_and(|store| store.guarantees().requires_reconstructible_definitions)
-            && (!builder.component_batches.is_empty()
-                || !builder.component_batch_factories.is_empty())
+        if management.store.as_ref().is_some_and(|store| {
+            crate::management::StoreFacts::of(&store.capabilities()).requires_reconstructible
+        }) && (!builder.component_batches.is_empty()
+            || !builder.component_batch_factories.is_empty())
         {
             return Err(DrasiError::invalid_config(
                 "persistent instances restore authoritative definitions; add reconstructible components through apply_desired_state instead of preconstructed builder objects",

@@ -48,7 +48,7 @@ fn indexes(path: &Path) -> Result<Arc<dyn IndexProvider>> {
 /// MySQL server, so a start would fail differently.
 #[tokio::test(flavor = "current_thread")]
 async fn replay_bound_to_volatile_progress_is_refused_at_binding() -> Result<()> {
-    for capabilities in [Some(ResourceCapabilities::VOLATILE), None] {
+    for claims in [Some(Vec::new()), None] {
         let owner = owner("plugin-mysql");
         let mut settings = config(9, MySqlOutput::Transactions);
         settings.replay = Some(MySqlRetention::Server);
@@ -66,8 +66,8 @@ async fn replay_bound_to_volatile_progress_is_refused_at_binding() -> Result<()>
                 drasi_core::graph::InMemoryIndexProvider,
             ))),
         );
-        let handle = match capabilities {
-            Some(capabilities) => handle.with_capabilities(capabilities),
+        let handle = match claims {
+            Some(claims) => handle.with_claims(claims),
             None => handle,
         };
         let mut specification = plugin::specification(&factory, id(77), &settings, "changes")?;
@@ -108,11 +108,11 @@ async fn replay_bound_to_volatile_progress_is_refused_at_binding() -> Result<()>
                 && matches!(
                     failure.cause.underlying(),
                     GraphError::Incompatible {
-                        source: Incompatibility::ResourceDurability { .. },
+                        source: Incompatibility::Resource { .. },
                         ..
                     }
                 ),
-            "{capabilities:?}: {failure:?}"
+            "{failure:?}"
         );
     }
     Ok(())

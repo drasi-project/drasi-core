@@ -1730,8 +1730,7 @@ runs no work of its own, so a macro writes its hooks:
 #[async_trait]
 impl Component for Audit {
     fn description(&self) -> ComponentDescription {
-        ComponentDescription::new(ProgressPersistence::Volatile)
-            .with_outputs(&self.descriptor, OutputDescription::UNTRACKED)
+        ComponentDescription::undeclared()
     }
 
     fn descriptor(&self) -> &ComponentDescriptor {
@@ -1742,9 +1741,10 @@ impl Component for Audit {
 }
 ```
 
-Its description says that its progress lives in memory and that its output
-carries no producer identity of its own; [Declare what a component
-guarantees](#declare-what-a-component-guarantees) explains both. Chapter 7
+Its description declares no relational fact, and it keeps the default
+`claims()`, which claims nothing: its progress lives in memory and its output
+carries no producer identity of its own. [Declare what a component
+guarantees](#declare-what-a-component-guarantees) explains claims. Chapter 7
 explains the six hooks and when to write them yourself.
 
 The batch replaces `inventory -> low-stock` with two edges, adds the transformer,
@@ -1797,61 +1797,70 @@ can read them.
 
 #### Declare what a component guarantees
 
-Every component describes itself through `Component::description`.
-The graph uses the returned `ComponentDescription` to check each connection
-before any data flows and to decide how a reaction's failures are handled.
-Stockroom's file source declares:
+Every component declares what it guarantees as **claims**: capabilities it
+*provides* and capabilities it *requires*, each at a site of the component
+(the component itself, one of its ports, or a resource slot). `Component::claims`
+returns them; `Component::description` returns the relational facts that are not
+capabilities, such as a reaction's permanent-failure policy or a bootstrap
+pairing. The graph matches claims to check each connection before any data
+flows. An `InstanceDeclaration` holds both, so one function can serve a component
+and its factory. Stockroom's file source declares:
 
 <!-- excerpt: stockroom/src/main.rs#file-description -->
 ```rust
-fn file_source_description(descriptor: &ComponentDescriptor) -> ComponentDescription {
+fn file_source_declaration() -> InstanceDeclaration {
     // Comparison state lives in memory, and outputs carry no producer identity
-    // that survives a restart.
-    ComponentDescription::new(ProgressPersistence::Volatile)
-        .with_outputs(descriptor, OutputDescription::UNTRACKED)
+    // of their own, so the file source claims nothing.
+    InstanceDeclaration::undeclared()
 }
 ```
 
-A description answers three questions:
+The capabilities that decide whether an edge can carry data are:
 
-| Question | Declared with | Choices |
+| Capability | Claimed at | Meaning |
 |---|---|---|
-| Does the component's own progress survive a restart? | `ComponentDescription::new(...)` | `ProgressPersistence::Stateless`, `Volatile` or `Durable` |
-| What producer identity does each output carry? | `.with_outputs(descriptor, ...)` | `OutputDescription::DURABLE`, `VOLATILE`, `UNTRACKED` or `RELAY` |
-| What does each input require of the identity it receives? | `.with_inputs(descriptor, ...)` | `InputDelivery::Unkeyed`, `AtLeastOnce` or `ExactlyOnce` |
+| `persistence` | The component | Its own progress survives a restart |
+| `outputIdentity(volatile)` or `outputIdentity(durable)` | An output | The output publishes under a producer identity; a durable one also survives a restart |
+| `replay` | An output | The output can resend from a committed position |
+| `exactlyOnceDelivery` | An input | The input keys delivery on the producer's identity and position |
+| `outputIdentity(volatile)` | An input | The input keys at-least-once delivery on the producer's identity |
+
+`InstanceDeclaration::undeclared()` claims nothing; `.providing(claim)` and
+`.requiring(claim)` add claims, and `.providing_on_outputs(descriptor, ...)` and
+`.requiring_on_inputs(descriptor, ...)` add one at every data port.
 
 A **producer identity** names the stream an output publishes, so that a
 subscriber can key what it has received on it. A durable identity, and positions
 within its stream, survive a restart; a volatile identity changes each time
 the producer is constructed. A producer that restarts with fresh numbering, such
 as an in-memory transformer, still numbers each output port above the last
-change that port carried, so its subscribers never see a sequence repeat. An
-untracked output carries no identity of its
-own. The file source and `Audit` attach no producer progress to what they
-publish, so they declare `UNTRACKED`; a component that does, such as
-middleware, declares `VOLATILE` or `DURABLE`. A relay
-output carries its input's progress instead of its own. Queries declare
-outputs that follow their index storage: an in-memory query's outputs are
-volatile and a RocksDB query's outputs are durable (Chapter 9).
+change that port carried, so its subscribers never see a sequence repeat. The
+file source and `Audit` attach no producer progress to what they publish, so
+they claim no identity; a component that does, such as middleware, provides
+`outputIdentity(volatile)` or `outputIdentity(durable)`. A durable identity
+also provides the volatile one, and requires the component to provide
+`persistence`. Queries provide identities that follow their index storage: an
+in-memory query's outputs are volatile and a RocksDB query's outputs are durable
+(Chapter 9).
 
 The graph checks each data edge when it binds it:
 
-| The subscriber's input declares | The producer's output must offer |
+| The subscriber's input requires | The producer's output must provide |
 |---|---|
-| `Unkeyed` | Anything |
-| `AtLeastOnce` | A volatile or durable identity |
-| `ExactlyOnce` | A durable identity, and replay from a committed position by the output itself or by a replaying pipe between them |
+| Nothing | Anything |
+| `outputIdentity(volatile)` | A volatile or durable identity |
+| `exactlyOnceDelivery` | A durable identity, and `replay`, by the output itself or by a replaying pipe between them |
 
 Stockroom's `Alerts` view keeps its rows in memory and does not key its input
 on the producer:
 
 <!-- excerpt: stockroom/src/main.rs#alert-description -->
 ```rust
-fn alert_description(descriptor: &ComponentDescriptor) -> ComponentDescription {
-    // The view lives in memory. Its input accepts changes from any producer;
-    // it does not key delivery on the producer's identity.
-    ComponentDescription::new(ProgressPersistence::Volatile)
-        .with_inputs(descriptor, InputDelivery::Unkeyed)
+fn alert_declaration() -> InstanceDeclaration {
+    // The view lives in memory, so it provides no `persistence`. Its input
+    // accepts changes from any producer: it does not key delivery on the
+    // producer's identity, so it requires nothing of the producer.
+    InstanceDeclaration::undeclared()
 }
 ```
 
@@ -1859,32 +1868,38 @@ An incompatible edge never carries data. The graph marks the edge failed, and
 the subscribing component fails with a terminal error that names the guarantee
 its input needs; `start` reports it.
 
-**Try it.** In `alert_description`, change `InputDelivery::Unkeyed` to
-`InputDelivery::ExactlyOnce` and run `cargo run --locked`. Stockroom stops
+**Try it.** In `alert_declaration`, append
+`.requiring(Claim::any_input(Capability::ExactlyOnceDelivery))` to
+`InstanceDeclaration::undeclared()` and run `cargo run --locked`. Stockroom stops
 before any data flows:
 
 ```text
 Starting Stockroom for low-stock. Press Ctrl-C to stop.
-Stockroom: component 'alerts' failed: input requires ExactlyOnce delivery keyed on producer identity, but the producer's output identity is Volatile
+Stockroom: component 'alerts' failed: the input requires `outputIdentity(durable)` of the producer's output, which provides `outputIdentity(volatile)`
 ```
 
 The in-memory query's output identity is volatile, which cannot support
-exactly-once delivery. Change the input to `InputDelivery::AtLeastOnce` and
-Stockroom starts, because a volatile identity is enough for at-least-once.
-Restore `Unkeyed` when you finish. Chapter 12's durable reorder reaction declares
-`ExactlyOnce` and reads a durable query's output, so its edge is accepted.
+exactly-once delivery. Require
+`Capability::OutputIdentity(IdentityGrade::Volatile)` instead and Stockroom
+starts, because a volatile identity is enough for at-least-once. Remove the
+requirement when you finish. Chapter 12's durable reorder reaction requires
+`exactlyOnceDelivery` and reads a durable query's output, so its edge is
+accepted.
 
-`ComponentDescription::undeclared()` makes no claims: its progress and outputs
-are undeclared, so its outputs satisfy no keyed input, its inputs are unkeyed,
-and a reaction uses the Stall policy. Declaring real facts lets the graph reject a
-wrong connection before it loses data. A reaction can also declare its
+A component that claims nothing provides nothing, so its outputs satisfy no
+keyed input, and requires nothing, so its inputs are unkeyed;
+`ComponentDescription::undeclared()` declares no relational fact, so a reaction
+uses the Stall policy. Claiming real capabilities lets the graph reject a wrong
+connection before it loses data. A reaction can also declare its
 permanent-failure policy, as described in
 [Handle delivery failures](#handle-delivery-failures). The graph checks each
 edge when it binds, so changing what a component guarantees means replacing the
-component (Chapter 17). A factory's `describe` method must return
-the same description as the components it creates (Chapter 15). The
+component (Chapter 17). A factory's `declare` method must return the same claims
+as the components it creates (Chapter 15). The
+[capability module](../../../components/contracts/src/component/capability.rs)
+lists every capability, and the
 [description module](../../../components/contracts/src/component/description.rs)
-documents every field.
+documents the relational facts.
 
 #### Chain maintained outputs
 
@@ -4328,7 +4343,7 @@ let batch = query
             ResourceRole::Checkpoint,
             Arc::new(QuerySourceProgressResource(progress)),
         )
-        .with_capabilities(ResourceCapabilities::DURABLE),
+        .with_persistence(true),
     )?
     .component(ComponentName::try_new("inventory-snapshot")?, bootstrap, bootstrap_factory)
     .component(ComponentName::try_new("inventory")?, source, source_factory)
@@ -5040,18 +5055,20 @@ a delivery fails transiently, the graph retries the same input in place
 ([Handle delivery failures](#handle-delivery-failures)).
 
 The reaction owns this runner, returns `contract` from `recovery_contract`, and
-awaits `deliver_transactional` in `handle`. Its description declares durable
-progress and an input that needs exactly-once delivery, because the runner keys
-each delivery on the producer's identity and position:
+awaits `deliver_transactional` in `handle`. Its claims provide `persistence`
+and require `exactlyOnceDelivery` at its input, because the runner keys each
+delivery on the producer's identity and position:
 
 <!-- excerpt: stockroom/src/persistence.rs#durable-description -->
 ```rust
-fn description(&self) -> ComponentDescription {
+fn claims(&self) -> InstanceClaims {
     // Saved reorders survive a restart, and the runner's ledger keys each
     // delivery on the producer's identity, so the input needs a producer
     // whose identity and replay position also survive a restart.
-    ComponentDescription::new(ProgressPersistence::Durable)
-        .with_inputs(&self.descriptor, InputDelivery::ExactlyOnce)
+    InstanceDeclaration::undeclared()
+        .providing(Claim::component(Capability::Persistence))
+        .requiring_on_inputs(&self.descriptor, Capability::ExactlyOnceDelivery)
+        .claims()
 }
 ```
 
@@ -5862,19 +5879,24 @@ A custom `ComponentFactory` follows the same separation:
 | Initialization | Prepare the object's lifetime resources once, after required binding |
 | Activation | Perform repeatable start/readiness work under graph lifecycle ownership |
 
-`describe` is required. It receives the same `ConstructionContext` that
-construction will, including the declared capabilities of the bound resources,
-and must not construct anything or perform I/O. The graph uses the result to
-check dependencies against their resources and edges against their peers
-([Chapter 5](#declare-what-a-component-guarantees)), then compares it with the
-created component's own `description()`; a mismatch is a creation failure.
-Stockroom's file factory calls the same function as the component, so the two
-cannot drift apart:
+`declare` is required. It receives a `DeclareContext`: the component
+specification, its name, its configuration with every secret replaced by its
+reference text, its inputs, and the claims the resources bound to each slot
+provide. It must not construct anything, acquire resources or perform I/O. The
+graph uses the result to check slots against their resources and edges against
+their peers ([Chapter 5](#declare-what-a-component-guarantees)), then compares
+it with the created component's own `claims()` and `description()`; a mismatch
+is a creation failure. A factory whose instances claim capabilities also
+publishes `kind_capabilities`, the lists of what any instance of its kind may
+provide or require; a claim outside them is a defect of the factory and fails
+creation. Stockroom's file factory claims nothing, so it keeps the default empty
+lists, and it calls the same function as the component, so the two cannot drift
+apart:
 
 <!-- excerpt: stockroom/src/managed.rs#describe-file-factory -->
 ```rust
-fn describe(&self, context: &ConstructionContext) -> anyhow::Result<ComponentDescription> {
-    Ok(file_source_description(&context.specification.descriptor))
+fn declare(&self, _context: &DeclareContext<'_>) -> anyhow::Result<InstanceDeclaration> {
+    Ok(file_source_declaration())
 }
 ```
 
@@ -6994,8 +7016,8 @@ automatically. If the object is still running, its later stop, for example
 during shutdown, uses `StopMode::Abort`.
 
 When it applies an `InPlace` or `Restart` update, the graph asks the factory to
-describe the new configuration and checks that the updated object reports the
-same description; a mismatch fails the update. The update keeps the component's
+declare the new configuration and checks that the updated object reports the
+same claims and description; a mismatch fails the update. The update keeps the component's
 connections, so their edge checks are not repeated. Plan a change that alters
 what the component guarantees as `Recreate`: the new object is described and
 its edges are checked again. The HTTP reaction, for example, changes
@@ -7265,7 +7287,7 @@ places:
 | `passive_component_lifecycle!()`, whose hooks all succeed | `passive_lifecycle!()`, whose hooks all succeed |
 | Deleting the component reaches `dispose` as `StateIntent::Erase`; a component that owns nothing completes it as a no-op | The host requests `StateIntent::Erase` on every deletion and erases what it keeps for the component; `Capabilities::erases_owned_state` declares that the plugin also owns external state it erases |
 | `configuration()` can report that the configuration is unavailable | `configuration()` is required; the host validates its result against the factory's schema |
-| `description()` declares the component's guarantees, and a factory's `describe` must declare the same | The factory's `describe` alone declares them; the host uses its answer as the component's description |
+| `claims()` and `description()` declare the component's guarantees, and a factory's `declare` must declare the same | The factory's `declare` alone declares them; the host uses its answer as the component's claims and description |
 | `ComponentManagement` with `assess` and `apply` | `PluginManagement`, returned from `PluginComponent::management()` and declared with `Capabilities::management` and the supported `Capabilities::update_modes` |
 | Factory `plan_update` returns a `ComponentUpdatePlan` | `Factory::update_planner()` returns an `UpdatePlanner`, whose `assess` returns an `Assessment` |
 
@@ -7277,20 +7299,27 @@ object:
 
 | Method | Required | Returns |
 |---|---|---|
-| `metadata()` | Yes | `FactoryMetadata`: implementation name and version, role, configuration version and schema, ports and their schemas, a reaction's completion, and `Capabilities` |
+| `metadata()` | Yes | `FactoryMetadata`: implementation name and version, role, configuration version and schema, ports and their schemas, a reaction's completion, `Capabilities`, and the kind's capability lists |
 | `configuration()` | Yes | The configuration `Schema`: every field with its type, description, default and allowed values |
-| `describe(&DescribeRequest)` | Yes | The component's description for one configuration and the declared capabilities of its bound resources |
+| `declare(&DeclareRequest)` | Yes | The instance's `InstanceDeclaration` for one configuration and the claims of its bound resources |
 | `create(&CreateRequest, ControlSender, ServiceBindings)` | Yes | The inactive component, as a `CreatedComponent` |
 | `update_planner()` | When `Capabilities::update_modes` is not empty | An `UpdatePlanner`, whose `assess(&UpdateRequest)` classifies a configuration change |
 | `activation_credentials()` | When the factory declares activation credentials | The endpoint the host acquires credentials for |
 | `bootstrap_coordination()` | When the factory declares bootstrap coordination | The coordinator that opens the source's paired bootstrap providers |
 
-`describe` returns the component's **description**: what its progress, outputs
-and inputs guarantee, and what it requires of its bound resources
+`declare` returns the instance's **declaration**: the capabilities it provides
+and requires at its sites, including what it requires of its bound resources,
+and its relational facts
 ([Declare what a component guarantees](#declare-what-a-component-guarantees)).
-The host passes the answer to the graph unchanged and never interprets the
-plugin's configuration. `DescribeRequest` has helpers for common cases, such as
-`volatile_transformer()` and `unkeyed_reaction(policy)`.
+It must be pure: no construction, resources or I/O. Every claim must lie within
+the lists `FactoryMetadata::with_kind_capabilities` publishes for the kind; the
+SDK checks the lists when the library loads and each declaration when it is
+made. The SDK also computes the instance's configuration fingerprints from the
+schema's `Field::change` marks. The host passes the answer to the graph
+unchanged and never interprets the plugin's configuration. `DeclareRequest` has
+helpers for common cases, such as `volatile_transformer()`,
+`unkeyed_reaction(policy)` and `delivery_reaction(guarantee, policy)`, and
+`wire::kind_lists` has the matching lists.
 
 Describe the configuration once. A `config::Schema`, built from
 `config::Field`s, supplies both `configuration()` and the schema that
@@ -8181,7 +8210,7 @@ The book supplies the application path; the reference supplies the catalog.
 | Compose components and connections | `drasi_lib::graph`; [schemas, ports, and pipes](../computation-graph-schemas-ports-pipes.md) |
 | Create, find and rename components | `ComponentId`, `ComponentName`, `ComponentIds`, `component_by_name`, `component_by_id`, `rename_component_by_id`; [identity](#keep-identity-scopes-separate) |
 | Manage an object's lifetime | `Component`, `ComponentHandle`, `passive_component_lifecycle!`, `WorkerFailures`; [lifecycle hooks](#follow-an-object-from-creation-to-disposal) |
-| Declare what a component guarantees | `ComponentDescription`, `ProgressPersistence`, `OutputDescription`, `InputDelivery`; [component descriptions](#declare-what-a-component-guarantees) |
+| Declare what a component guarantees | `InstanceDeclaration`, `Claim`, `Capability`, `ComponentDescription`; [component descriptions](#declare-what-a-component-guarantees) |
 | Handle reaction delivery failures | `DeliveryFailure`, `PermanentFailurePolicy`, `ObservedComponent::skipped_inputs`; [delivery failures](#handle-delivery-failures) |
 | Remove a component | `DrasiLib::remove_component`, `ComponentRemoval`; [removal and erase](#follow-an-object-from-creation-to-disposal) |
 | Shut down and confirm cleanup | `DrasiLib::shutdown_with_outcome`, `ShutdownOutcome`; [cleanup errors](#preserve-errors-across-cleanup) |

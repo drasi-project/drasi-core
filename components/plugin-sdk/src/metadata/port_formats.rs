@@ -197,6 +197,8 @@ mod tests {
                 port_formats: alternatives,
                 ..Capabilities::default()
             },
+            kind_capabilities: Default::default(),
+            fingerprint_version: 1,
         }
     }
 
@@ -284,6 +286,7 @@ mod tests {
                 items: None,
                 derived: None,
                 location: false,
+                change: None,
                 value_type: ValueType::Array,
                 required: false,
                 secret: false,
@@ -294,6 +297,7 @@ mod tests {
                 items: None,
                 derived: None,
                 location: false,
+                change: None,
                 value_type: ValueType::Object,
                 required: true,
                 secret: false,

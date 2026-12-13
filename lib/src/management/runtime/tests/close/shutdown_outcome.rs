@@ -27,8 +27,8 @@ struct ProbeStore {
 
 #[async_trait::async_trait]
 impl ConfigurationStore for ProbeStore {
-    fn guarantees(&self) -> ConfigurationStoreGuarantees {
-        self.inner.guarantees()
+    fn capabilities(&self) -> crate::graph::InstanceClaims {
+        self.inner.capabilities()
     }
 
     async fn open(&self, instance_id: &str) -> Result<Arc<dyn ConfigurationSession>> {

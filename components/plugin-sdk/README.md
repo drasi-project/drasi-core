@@ -1,7 +1,7 @@
 # Plugin SDK
 
 The SDK for writing Drasi plugins. It uses `drasi-plugin-abi` **0.1.0** with
-**wire version 1**, independent of workspace package versions. While the plugin ABI major is 0, every minor version is breaking, so a host
+**wire version 2**, independent of workspace package versions. While the plugin ABI major is 0, every minor version is breaking, so a host
 accepts only a plugin whose ABI major and minor both equal its own. From
 1.0, a host accepts the same major with an older or equal minor. Hosts reject
 every other ABI version and any unknown wire version.
@@ -15,7 +15,7 @@ depends on this SDK alone: shared messages, schemas and codecs are
 result values are `drasi_plugin_sdk::types` (`drasi-core-types`). Each item
 has one path: the authoring API and the Host services at the crate root, the
 configuration schema in `config`, lifecycle contexts in `lifecycle`, the
-create/update/describe requests in `wire`, and conformance helpers in
+create/update/declare requests in `wire`, and conformance helpers in
 `testing` (feature `test-support`). `use drasi_plugin_sdk::prelude::*;`
 imports the items most plugins use. The `__host` module is the Host SDK's
 internal marshalling, not plugin API. None requires the graph runtime, query
@@ -47,30 +47,46 @@ evaluator or query parsers.
    Its synchronous `create()` receives a `CreateRequest`, a `ControlSender` and
    every bound Host service together (`ServiceBindings`), returning a
    `CreatedComponent`. Its
-   required, pure `describe(&DescribeRequest)` returns the instance's
-   `ComponentDescription` from the creation request, the component descriptor
-   and the declared `ResourceCapabilities` of resources bound to each
-   dependency (for example `admission` or `processing`): output identity and
-   replay, each input's `InputDelivery`, and dependency requirements. No I/O
-   or construction. The Host forwards the answer unchanged (ABI
-   `FactoryVtable::describe`) and the graph compares descriptions when it binds
-   edges and resources. `DescribeRequest` helpers cover the common cases
-   (`source_description`, `volatile_transformer`, `unkeyed_reaction`, `delivery_reaction`).
+   required, pure `declare(&DeclareRequest)` returns the instance's
+   `InstanceDeclaration` from the creation request, the component descriptor
+   and the claims of resources bound to each slot (for example `admission` or
+   `processing`; `bound_persistence("processing")`): the capabilities it
+   provides and requires at its sites (`persistence` of the component,
+   `outputIdentity(volatile|durable)` and `replay` of an output,
+   `exactlyOnceDelivery` or `outputIdentity(volatile)` of an input,
+   `persistence` of a slot) and its relational facts. No I/O, resources or
+   construction. The Host forwards the answer unchanged (ABI
+   `FactoryVtable::declare`) and the graph matches claims when it binds edges
+   and resources. `DeclareRequest` helpers cover the common cases
+   (`source_declaration`, `progress_source_declaration`, `volatile_outputs`,
+   `volatile_transformer`, `unkeyed_reaction`, `delivery_reaction`).
    A delivery reaction must declare its keyed inputs; one that offers `atLeastOnce`
    reads its own `deliveryGuarantee` configuration.
+   Every claim must lie within the four lists the kind publishes with
+   `FactoryMetadata::with_kind_capabilities` (`may_provide`, `may_require`,
+   `always_provides`, `always_requires`; `wire::kind_lists` has the lists of
+   the common cases). `PluginDefinition::new` validates the lists, and the SDK
+   checks each declaration against them when it is made: a claim outside them
+   is a plugin defect, never a refusal of the configuration.
+   The SDK fills in the instance's configuration fingerprints from the
+   schema's change marks (`Field::change`: unmarked fields are `state`, a
+   `runtime` change needs only a restart, a `live` change neither) unless the
+   plugin supplies them. Derived settings (`x-drasi-derived`) and secrets
+   never enter a fingerprint. Raise `FactoryMetadata::with_fingerprint_version`
+   when the meaning of the configuration changes; a changed version counts as
+   a state change.
    Rules the schema cannot express (which `startFrom` values a kind accepts,
-   one setting bounding another) go in `validate(&ValidateRequest)`: the
-   configuration parsing `create()` runs, minus construction. DrasiLib asks it
-   (ABI `FactoryVtable::validate`) before committing a change that adds or
-   updates the component and the Host before building it, with values
-   resolved then. Secrets are placeholders at `ValidateRequest::unresolved`;
-   the request carries the graph's inputs for a factory that binds them and
-   the bound Host services (`bound("admission")`). A refusal names its
-   setting with a `ConfigurationRefusal` in the error's chain
-   (`ConfigurationRefusal::ensure`, `RefusesSetting::at_setting`), so a
-   definition is refused at `<section>.<name>.config.<field>`; a rule about a
-   secret setting must name it, since only such a refusal of a placeholder is
-   ignored. The default has no rules.
+   one setting bounding another) refuse in `declare`: the configuration
+   parsing `create()` runs, minus construction. DrasiLib asks it before
+   committing a change that adds or updates the component and the Host before
+   building it, with values resolved then. Secrets are placeholders at
+   `DeclareRequest::unresolved`; the request carries the graph's inputs for a
+   factory that binds them and the bound resources' claims
+   (`bound("admission")`). A refusal names its setting with a
+   `ConfigurationRefusal` in the error's chain (`ConfigurationRefusal::at`,
+   `ensure`, `RefusesSetting::at_setting`), so a definition is refused at
+   `<section>.<name>.config.<field>`; a rule about a secret setting must name
+   it, since only such a refusal of a placeholder is ignored.
 3. Register factories and executable schemas in `PluginDefinition::new`. It
    validates each factory's declaration when the plugin is defined: role rules
    and contradictory service combinations, every configuration field
@@ -360,7 +376,7 @@ crate-type = ["lib", "cdylib"]
 dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
-abi-version = "0.1.0"
+abi-version = "0.2.0"
 kind = "example-native"
 ```
 
@@ -722,9 +738,9 @@ A plugin publishes provider components through the bootstrap extension
 `BootstrapProvider` role. A provider node has one `snapshot` output and no live
 ports; it serves one provider instance per session for the consumer named in
 the request. Provider nodes accept a `source_progress` dependency for durable
-bootstrap. The node's description is the factory's pure `describe` answer
+bootstrap. The node's description is the bootstrap factory's pure `describe` answer
 (completion, pairing protocol, element namespace, identity), forwarded
-unchanged; the graph checks the provider's edge against the consumer's
+unchanged, and the node claims nothing; the graph checks the provider's edge against the consumer's
 bootstrap input and the source's declared coordination and identities when it
 binds. Source-paired providers (`BootstrapFactoryMetadata::pairing`, usually
 `PairedBootstrapFactory`) reach the coordinator their connected source
@@ -815,7 +831,7 @@ the metadata schema and enforce their conditional requirements in construction.
 annotation. The separately negotiated versioned creation envelope sets it for
 existing factory callbacks, including progress and coordinated-source creation.
 Ordinary Rust request literals set it to `false`; the base request encoding,
-base ABI 0.1.0 layouts, and wire version 1 remain unchanged.
+base ABI 0.2.0 layouts, and wire version 2 remain unchanged.
 
 A bound instance receives the resolved credentials in `PluginComponent::start`,
 through `StartContext::credentials()` or `take_credentials()`. Credentialed
@@ -1400,7 +1416,7 @@ The same participant also works when the host container uses `SharedStorageGroup
 and shared QoS outputs. Its state, the container's input progress/retained output
 and the selected journal appends then commit together. The host reserves pipe
 capacity before invoking the participant. No new ABI interface or storage handle
-crosses the boundary: ABI 0.1 transaction participants use their existing
+crosses the boundary: ABI 0.2 transaction participants use their existing
 revocable mailbox. This does not give standalone transformers output
 tracking, make separate stores atomic, or deduplicate external effects.
 
@@ -1666,8 +1682,8 @@ service. It has its own exact header, version, reserved fields and read-only
 observation callback. The SDK rejects a base table for a scheduling factory,
 an unexpected scheduling table for an ordinary factory, and malformed or
 unsupported extension versions. Transaction requests still use the same
-revocable mailbox, with no plugin commit method. Base ABI 0.1.0 layouts
-and envelope wire version 1 are unchanged.
+revocable mailbox, with no plugin commit method. Base ABI 0.2.0 layouts
+and envelope wire version 2 are unchanged.
 
 The stateful delayed-emission transformer in
 [`host-sdk/tests/fixtures/scheduling_fixture.rs`](../host-sdk/tests/fixtures/scheduling_fixture.rs)
@@ -1972,7 +1988,10 @@ component and bootstrap factories:
 configuration_version, &config::Schema)`): its kind and implementation
 version, category, category protocol version, configuration version, schema
 and details (every field described, lowerCamelCase keys), `max_concurrency`
-(1..=64, default 16) and, for index providers only, `volatile`. Kinds follow
+(1..=64, default 16) and the kind's capability lists
+(`with_kind_capabilities`; an index provider whose instances can persist lists
+`persistence` of the component as may-provide, and the Host derives each
+instance's claim from the instance). Kinds follow
 `drasi.<family>/<name>`. `validate` is pure and `create` is
 configuration-only; readiness I/O belongs in the provider's `open`, cleanup in
 `close`. The SDK exports them through `drasi_plugin_providers`

@@ -18,6 +18,7 @@
 mod compile;
 mod error;
 mod export;
+mod fingerprint;
 mod load;
 mod registry;
 mod schema;
@@ -55,6 +56,7 @@ pub use drasi_contracts::definition::*;
 pub use error::{DefinitionError, DefinitionIssue};
 pub use export::{export, ExportOptions, ExportRefused};
 pub(crate) use export::{export_owned, frame};
+pub use fingerprint::{fallback_fingerprints, FALLBACK_FINGERPRINT_VERSION};
 pub use load::GraphDefinitionExt;
 pub use registry::{ProviderDescriptor, ProviderRegistry};
 pub use schema::definition_schema;

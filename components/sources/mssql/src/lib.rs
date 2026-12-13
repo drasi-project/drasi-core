@@ -75,35 +75,30 @@ pub fn plugin() -> Result<PluginDefinition> {
     )
 }
 
-/// Returns the declared description. Outputs carry only source replay
-/// progress, kept in the source's port view (`source_progress`), which
-/// confirms the oldest position its subscribers saved. The source replays
-/// from that position and holds a
-/// fresh origin until the owner committed it, so its progress is exactly as
-/// durable as the bound owner declares: a durable owner gives a source that
-/// resumes after a process restart, a volatile owner one that starts again
-/// at `startPosition`. Either binding is accepted.
-pub fn description(
-    source_progress: Option<drasi_plugin_sdk::contracts::ResourceDurability>,
-    descriptor: &drasi_plugin_sdk::contracts::ComponentDescriptor,
-) -> drasi_plugin_sdk::contracts::ComponentDescription {
-    use drasi_plugin_sdk::contracts::{
-        ComponentDescription, DependencyRequirement, DurabilityRequirement, OutputDescription,
-        ProgressPersistence, ResourceDurability,
-    };
-    let progress = match source_progress {
-        Some(ResourceDurability::Durable) => ProgressPersistence::Durable,
-        Some(ResourceDurability::Volatile) => ProgressPersistence::Volatile,
-        Some(ResourceDurability::Undeclared) | None => ProgressPersistence::Undeclared,
-    };
-    ComponentDescription::new(progress)
-        .with_outputs(descriptor, OutputDescription::UNTRACKED)
-        .with_dependency(
-            "source_progress",
-            DependencyRequirement {
-                durability: DurabilityRequirement::Any,
-            },
-        )
+/// Returns the declaration. Outputs carry only source replay progress, kept
+/// in the source's port view (`source_progress`), which confirms the oldest
+/// position its subscribers saved, so they claim no producer identity. The
+/// source replays from that position and holds a fresh origin until the
+/// owner committed it, so it provides `persistence` exactly when the bound
+/// owner does: a persistent owner gives a source that resumes after a
+/// process restart, another one that starts again at `startPosition`. Either
+/// binding is accepted.
+pub fn declaration(
+    source_progress: Option<bool>,
+) -> drasi_plugin_sdk::contracts::InstanceDeclaration {
+    use drasi_plugin_sdk::contracts::{Capability, Claim, InstanceDeclaration};
+    let declaration = InstanceDeclaration::undeclared();
+    if source_progress == Some(true) {
+        declaration.providing(Claim::component(Capability::Persistence))
+    } else {
+        declaration
+    }
+}
+
+/// The lists of the source ([`declaration`]).
+pub fn kind_capabilities() -> drasi_plugin_sdk::contracts::KindCapabilities {
+    use drasi_plugin_sdk::contracts::{Capability, Claim, KindCapabilities};
+    KindCapabilities::new().with_may_provide(Claim::component(Capability::Persistence))
 }
 
 impl MsSqlChangesFactory {
@@ -139,16 +134,13 @@ impl MsSqlChangesFactory {
 }
 
 impl Factory for MsSqlChangesFactory {
-    fn describe(
+    fn declare(
         &self,
-        request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
         coordinator::declare(
             request,
-            description(
-                request.bound_durability("source_progress"),
-                &request.descriptor,
-            ),
+            declaration(request.bound_persistence("source_progress")),
         )
     }
     fn metadata(&self) -> FactoryMetadata {
@@ -171,12 +163,10 @@ impl Factory for MsSqlChangesFactory {
             .with_record_namespace(
                 drasi_plugin_sdk::contracts::definition::RecordNamespace::ComponentId,
             )
+            .with_kind_capabilities(kind_capabilities())
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
         config::definition()
-    }
-    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> Result<()> {
-        MsSqlSourceConfig::from_value(&request.request.configuration).map(drop)
     }
 
     fn create(
@@ -273,14 +263,13 @@ mod tests {
         Ok(())
     }
 
-    /// The source's progress is its owner's cursor, so it declares exactly
-    /// the durability the bound owner declares and accepts either binding;
-    /// outputs carry no producer identity.
+    /// The source's progress is its owner's cursor, so it provides
+    /// `persistence` exactly when the bound owner does and accepts either
+    /// binding; outputs carry no producer identity.
     #[test]
-    fn description_follows_the_bound_source_progress_durability() -> Result<()> {
+    fn declaration_follows_the_bound_source_progress_persistence() -> Result<()> {
         use drasi_plugin_sdk::contracts::{
-            check_dependency, ComponentDescriptor, OutputDescription, PortId, ProgressPersistence,
-            ResourceCapabilities, ResourceDurability,
+            check_dependency, Capability, Claim, ComponentDescriptor, PortId, Site,
         };
         let id = drasi_plugin_sdk::contracts::ComponentId::generate();
         let request = drasi_plugin_sdk::testing::create_request(
@@ -289,48 +278,36 @@ mod tests {
             serde_json::json!({"stream": "s/out", "database": "d", "user": "u", "password": "p"}),
         );
         let descriptor = ComponentDescriptor::try_new(id, MsSqlSource::ports())?;
-        for (bound, expected) in [
-            (
-                Some(ResourceDurability::Durable),
-                ProgressPersistence::Durable,
-            ),
-            (
-                Some(ResourceDurability::Volatile),
-                ProgressPersistence::Volatile,
-            ),
-            (
-                Some(ResourceDurability::Undeclared),
-                ProgressPersistence::Undeclared,
-            ),
-            (None, ProgressPersistence::Undeclared),
+        let metadata = MsSqlChangesFactory.metadata();
+        for (bound, persistent) in [
+            (Some(vec![Claim::component(Capability::Persistence)]), true),
+            (Some(Vec::new()), false),
+            (None, false),
         ] {
             let declared =
-                MsSqlChangesFactory.describe(&drasi_plugin_sdk::wire::DescribeRequest {
+                MsSqlChangesFactory.declare(&drasi_plugin_sdk::wire::DeclareRequest {
                     request: request.clone(),
                     descriptor: descriptor.clone(),
-                    dependencies: bound
-                        .map(|durability| {
-                            (
-                                "source_progress".to_owned(),
-                                vec![ResourceCapabilities { durability }],
-                            )
-                        })
+                    bound: bound
+                        .map(|claims| ("source_progress".to_owned(), claims))
                         .into_iter()
                         .collect(),
+                    unresolved: Vec::new(),
                 })?;
-            assert_eq!(declared.component.progress, expected, "{bound:?}");
+            let claims = declared.claims();
             assert_eq!(
-                declared.output(&PortId::try_new("out")?),
-                OutputDescription::UNTRACKED
+                claims.provides(Capability::Persistence, &Site::Component),
+                persistent
             );
+            assert_eq!(claims.output_identity(&PortId::try_new("out")?), None);
             declared
                 .validate(&descriptor)
                 .map_err(|error| anyhow::anyhow!("{error}"))?;
-            for capabilities in [
-                ResourceCapabilities::DURABLE,
-                ResourceCapabilities::VOLATILE,
-            ] {
-                assert!(check_dependency(&declared, "source_progress", capabilities).is_ok());
+            metadata
+                .kind_capabilities
+                .admits(&claims, &metadata.kind_sites())?;
+            for resource in [vec![Claim::component(Capability::Persistence)], Vec::new()] {
+                assert!(check_dependency(&claims, "source_progress", &resource).is_ok());
             }
         }
         Ok(())

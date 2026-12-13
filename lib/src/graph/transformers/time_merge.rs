@@ -724,7 +724,10 @@ impl Component for SourceTimeMergeTransformer {
     /// A persistent merge owns durable producer progress; a volatile merge
     /// starts a new producer incarnation on every construction.
     fn description(&self) -> crate::graph::ComponentDescription {
-        time_merge_description(&self.descriptor, self.transaction.is_some())
+        crate::graph::ComponentDescription::undeclared()
+    }
+    fn claims(&self) -> drasi_contracts::InstanceClaims {
+        time_merge_declaration(&self.descriptor, self.transaction.is_some()).claims()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -1026,16 +1029,9 @@ impl Transformer for SourceTimeMergeTransformer {
 
 /// A persistent merge owns durable producer progress; a volatile merge
 /// starts a new producer incarnation on every construction.
-pub(in crate::graph) fn time_merge_description(
+pub(in crate::graph) fn time_merge_declaration(
     descriptor: &ComponentDescriptor,
     persistent: bool,
-) -> crate::graph::ComponentDescription {
-    use crate::graph::{ComponentDescription, OutputDescription, ProgressPersistence};
-    if persistent {
-        ComponentDescription::new(ProgressPersistence::Durable)
-            .with_outputs(descriptor, OutputDescription::DURABLE)
-    } else {
-        ComponentDescription::new(ProgressPersistence::Volatile)
-            .with_outputs(descriptor, OutputDescription::VOLATILE)
-    }
+) -> drasi_contracts::InstanceDeclaration {
+    drasi_contracts::InstanceDeclaration::origin_outputs(descriptor, persistent)
 }

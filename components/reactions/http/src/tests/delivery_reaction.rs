@@ -373,7 +373,7 @@ async fn in_place_update_changes_the_token_at_pause() -> Result<()> {
         operation_id: "rotate".into(),
         request,
         plan: assessment.plan().context("plan")?,
-        fingerprint: None,
+        live_facts: None,
     };
     delivery_reaction.pause(&contexts::pause()).await?;
     delivery_reaction

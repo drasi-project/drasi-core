@@ -99,13 +99,11 @@ fn source(
         ],
     )
     .expect("source descriptor");
-    let mut description = ComponentDescription::new(ProgressPersistence::Stateless)
-        .with_outputs(&descriptor, OutputDescription::UNTRACKED)
-        .with_bootstrap_ports(
-            &descriptor,
-            BootstrapInputDescription::SOURCE_RELAY,
-            BootstrapOutputDescription::RELAYED,
-        );
+    let mut description = ComponentDescription::undeclared().with_bootstrap_ports(
+        &descriptor,
+        BootstrapInputDescription::SOURCE_RELAY,
+        BootstrapOutputDescription::RELAYED,
+    );
     description.coordination = coordination;
     description.element_identity = element_identity;
     Source {
@@ -147,8 +145,11 @@ fn consumer(input: BootstrapInputDescription) -> Consumer {
         ],
     )
     .expect("consumer descriptor");
-    let description = ComponentDescription::new(ProgressPersistence::Stateless)
-        .with_bootstrap_ports(&descriptor, input, BootstrapOutputDescription::UNDECLARED);
+    let description = ComponentDescription::undeclared().with_bootstrap_ports(
+        &descriptor,
+        input,
+        BootstrapOutputDescription::UNDECLARED,
+    );
     Consumer {
         descriptor,
         description,

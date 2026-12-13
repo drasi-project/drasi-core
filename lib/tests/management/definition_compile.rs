@@ -95,15 +95,23 @@ impl ComponentFactory for Fixture {
         &self.descriptor
     }
 
-    fn describe(&self, context: &ConstructionContext) -> anyhow::Result<ComponentDescription> {
+    fn declare(
+        &self,
+
+        context: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<InstanceDeclaration> {
         Ok(if self.is_source() {
-            ComponentDescription::new(ProgressPersistence::Volatile).with_outputs(
-                &context.specification.descriptor,
-                OutputDescription::VOLATILE,
-            )
+            InstanceDeclaration::origin_outputs(&context.specification.descriptor, false)
         } else {
-            ComponentDescription::undeclared()
+            InstanceDeclaration::undeclared()
         })
+    }
+    fn kind_capabilities(&self) -> KindCapabilities {
+        if self.is_source() {
+            KindCapabilities::origin_outputs()
+        } else {
+            KindCapabilities::new()
+        }
     }
 
     fn specification_from_config(

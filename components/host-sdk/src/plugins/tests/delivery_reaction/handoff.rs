@@ -368,11 +368,10 @@ struct HandedSource {
 impl Component for HandedSource {
     /// Its batch carries a restart-stable producer identity.
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
-        drasi_lib::graph::ComponentDescription::new(drasi_lib::graph::ProgressPersistence::Durable)
-            .with_outputs(
-                &self.descriptor,
-                drasi_lib::graph::OutputDescription::DURABLE,
-            )
+        drasi_lib::graph::ComponentDescription::undeclared()
+    }
+    fn claims(&self) -> drasi_lib::graph::InstanceClaims {
+        drasi_lib::graph::InstanceDeclaration::origin_outputs(&self.descriptor, true).claims()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor

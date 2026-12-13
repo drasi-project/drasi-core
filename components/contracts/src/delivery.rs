@@ -19,10 +19,11 @@ use sha2::{Digest, Sha256};
 /// identity. `AtLeastOnce` additionally accepts producers with a volatile
 /// identity (in-memory queries and volatile graph producers): their delivery
 /// carries an epoch, deduplicates within one producer incarnation, and cannot
-/// resume across a process restart. A consumer declares its guarantee as its
-/// inputs' [`crate::InputDelivery`] in its [`crate::ComponentDescription`], and
-/// the graph checks it against the producer's declared output when the edge is
-/// bound ([`crate::check_edge`]).
+/// resume across a process restart. A consumer declares its guarantee as a
+/// requirement of its inputs (`exactlyOnceDelivery`, or a volatile
+/// `outputIdentity` for at least once; [`crate::InstanceClaims::input_guarantee`]),
+/// and the graph checks it against the producer's output claims when the edge
+/// is bound ([`crate::check_edge`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DeliveryGuarantee {
@@ -456,7 +457,7 @@ impl DeliveryBatch {
     ///
     /// The graph refuses incompatible producers when the edge is bound
     /// ([`crate::check_edge`]); the permanent
-    /// [`crate::Incompatibility::ProducerIdentity`] error here is only an
+    /// [`crate::Incompatibility::ProducerOutput`] error here is only an
     /// internal invariant guard, never the compatibility check.
     pub fn new_with_guarantee(
         scope: DeliveryScope,
@@ -474,9 +475,9 @@ impl DeliveryBatch {
                     return Err(error);
                 };
                 if !guarantee.is_at_least_once() {
-                    return Err(crate::Incompatibility::ProducerIdentity {
-                        required: DeliveryGuarantee::ExactlyOnce,
-                        identity: crate::OutputIdentity::Volatile,
+                    return Err(crate::Incompatibility::ProducerOutput {
+                        required: crate::Capability::OutputIdentity(crate::IdentityGrade::Durable),
+                        provided: "`outputIdentity(volatile)`".to_owned(),
                     }
                     .into());
                 }

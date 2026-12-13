@@ -18,7 +18,7 @@ pub(super) struct Driver {
     pub(super) resolver: Arc<dyn ManagementResourceResolver>,
     pub(super) runtime: Arc<crate::graph::runtime::Runtime>,
     pub(super) store: Arc<dyn ConfigurationSession>,
-    pub(super) guarantees: ConfigurationStoreGuarantees,
+    pub(super) guarantees: StoreFacts,
     pub(super) current: CommittedConfiguration,
     pub(super) applied: DesiredTopology,
     pub(super) pending_realization: Option<PendingRealization>,
@@ -201,7 +201,7 @@ impl Driver {
     pub(super) fn pending(&self) {
         self.status.send_replace(ManagementStatus {
             revision: self.current.revision,
-            persistent: self.guarantees.durable,
+            persistent: self.guarantees.persistent,
             reconciling: true,
             error: None,
             applied: false,
@@ -323,7 +323,7 @@ impl Driver {
             );
             authorization.validate_removed(&desired.topology)?;
             authorization.validate_transition(
-                self.guarantees.durable,
+                self.guarantees.persistent,
                 self.current.revision,
                 &self.current.desired.topology,
                 Some(required),
@@ -404,7 +404,7 @@ impl Driver {
             if receipt.request_id != request
                 || receipt.creation != creation
                 || receipt.change != change
-                || receipt.durable != self.guarantees.durable
+                || receipt.durable != self.guarantees.persistent
                 || receipt.revision > committed.revision
                 || receipt.revision == committed.revision && committed.desired != desired
                 || !retry
@@ -576,7 +576,7 @@ impl Driver {
     ) -> ManagementStatus {
         let mut status = ManagementStatus {
             revision: self.current.revision,
-            persistent: self.guarantees.durable,
+            persistent: self.guarantees.persistent,
             reconciling: false,
             applied: false,
             topology_converged: false,
@@ -680,7 +680,7 @@ impl Driver {
                             journal: super::super::ConfigurationJournal::new(
                                 self.store.clone(),
                                 self.desired.subscribe(),
-                                self.guarantees.durable,
+                                self.guarantees.persistent,
                             ),
                         }),
                         application_stores: Some(self.application_stores.clone()),

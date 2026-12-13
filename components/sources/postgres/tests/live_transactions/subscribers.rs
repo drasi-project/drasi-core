@@ -393,12 +393,9 @@ fn subscribe(
                 inner: rocksdb(&directory.join(label))?,
                 held: subscriber.held.clone(),
             }),
-            ResourceCapabilities::DURABLE,
+            true,
         ),
-        Storage::Memory => (
-            Arc::new(InMemoryIndexProvider),
-            ResourceCapabilities::VOLATILE,
-        ),
+        Storage::Memory => (Arc::new(InMemoryIndexProvider), false),
     };
     let mut builder = provide(
         builder,
@@ -416,7 +413,7 @@ fn subscribe(
             ResourceRole::Checkpoint,
             Arc::new(QuerySourceProgressResource(subscriber.progress.clone())),
         )
-        .with_capabilities(capabilities),
+        .with_persistence(capabilities),
     )?;
     let mut configuration = json!({
         "query": "MATCH (n:person) RETURN n.id AS id, n.name AS name",

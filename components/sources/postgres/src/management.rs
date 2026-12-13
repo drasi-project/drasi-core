@@ -148,7 +148,7 @@ pub(crate) fn plan(
         Assessment::Supported { boundary, data, .. } if start_changed => Assessment::Supported {
             boundary,
             data,
-            fingerprint: Some(NO_CHECKPOINT.into()),
+            live_facts: Some(NO_CHECKPOINT.into()),
         },
         other => other,
     }
@@ -263,7 +263,7 @@ mod tests {
         assert_eq!(boundary(&before), Some(UpdateBoundary::Stop));
         assert!(matches!(
             before,
-            Assessment::Supported { fingerprint: Some(ref f), .. } if f == NO_CHECKPOINT
+            Assessment::Supported { live_facts: Some(ref f), .. } if f == NO_CHECKPOINT
         ));
         assert_eq!(
             boundary(&assess_change(

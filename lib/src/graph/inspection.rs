@@ -764,11 +764,11 @@ impl Default for TopologySourceFactory {
 }
 #[async_trait]
 impl ComponentFactory for TopologySourceFactory {
-    fn describe(
+    fn declare(
         &self,
-        _context: &crate::graph::ConstructionContext,
-    ) -> anyhow::Result<crate::graph::ComponentDescription> {
-        Ok(crate::graph::ComponentDescription::undeclared())
+        _request: &crate::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<drasi_contracts::InstanceDeclaration> {
+        Ok(drasi_contracts::InstanceDeclaration::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

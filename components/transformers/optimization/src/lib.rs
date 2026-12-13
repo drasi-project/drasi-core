@@ -69,13 +69,21 @@ mod plugin_exports {
     drasi_plugin_sdk::export_plugin!(super::plugin());
 }
 
+impl OptimizationTransformerFactory {
+    /// The factory's own rules that its schema cannot express.
+    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
+        OptimizationConfig::parse(request.request.configuration.clone()).map(drop)
+    }
+}
+
 impl Factory for OptimizationTransformerFactory {
     /// Describes a volatile transformer: outputs carry a new producer identity
     /// on every construction.
-    fn describe(
+    fn declare(
         &self,
-        request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        self.check(request)?;
         Ok(request.volatile_transformer())
     }
 
@@ -98,10 +106,7 @@ impl Factory for OptimizationTransformerFactory {
                 update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
                 ..Capabilities::default()
             })
-    }
-
-    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
-        OptimizationConfig::parse(request.request.configuration.clone()).map(drop)
+            .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::volatile_transformer())
     }
     fn create(
         &self,

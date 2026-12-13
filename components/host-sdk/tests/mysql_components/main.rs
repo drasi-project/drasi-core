@@ -496,7 +496,7 @@ async fn tracked_graph(
     )
     // The query keeps its checkpoints in RocksDB indexes, so the progress is
     // durable, as the tracked factory requires.
-    .with_capabilities(ResourceCapabilities::DURABLE);
+    .with_persistence(true);
     let mut builder = ComponentBatch::builder();
     for (name, role, handle) in [
         ("progress", ResourceRole::Checkpoint, progress),

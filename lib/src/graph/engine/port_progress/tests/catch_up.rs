@@ -173,6 +173,7 @@ struct Durable {
     atomic: bool,
     /// Edits its declared description.
     declare: fn(&mut crate::graph::ComponentDescription),
+    persistent: bool,
 }
 
 fn durable_descriptor(component: u128) -> ComponentDescriptor {
@@ -208,6 +209,13 @@ fn durable_description() -> crate::graph::ComponentDescription {
     )
 }
 
+/// A persistent subscriber's claims: it provides `persistence`.
+fn persistent_claims() -> crate::graph::InstanceClaims {
+    crate::graph::InstanceClaims::new().providing(crate::graph::Claim::component(
+        crate::graph::Capability::Persistence,
+    ))
+}
+
 impl Durable {
     fn new(component: u128, saved: &Arc<Saved>, policy: QueryRecoveryPolicy) -> Self {
         Self {
@@ -219,7 +227,15 @@ impl Durable {
             control: None,
             atomic: false,
             declare: |_| {},
+            persistent: true,
         }
+    }
+
+    /// A subscriber that commits its progress but does not provide
+    /// `persistence`: its progress does not survive a restart.
+    fn volatile(mut self) -> Self {
+        self.persistent = false;
+        self
     }
 
     fn declaring(mut self, declare: fn(&mut crate::graph::ComponentDescription)) -> Self {
@@ -361,6 +377,13 @@ impl crate::graph::Component for Durable {
         (self.declare)(&mut description);
         description
     }
+    fn claims(&self) -> crate::graph::InstanceClaims {
+        if self.persistent {
+            persistent_claims()
+        } else {
+            crate::graph::InstanceClaims::new()
+        }
+    }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -459,11 +482,19 @@ impl DurableFactory {
 
 #[async_trait::async_trait]
 impl ComponentFactory for DurableFactory {
-    fn describe(
+    fn declare(
         &self,
-        _context: &ConstructionContext,
-    ) -> anyhow::Result<crate::graph::ComponentDescription> {
-        Ok(durable_description())
+        _context: &crate::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<crate::graph::InstanceDeclaration> {
+        Ok(
+            crate::graph::InstanceDeclaration::new(durable_description())
+                .with_claims(persistent_claims()),
+        )
+    }
+    fn kind_capabilities(&self) -> crate::graph::KindCapabilities {
+        crate::graph::KindCapabilities::new().with_provides(crate::graph::Claim::component(
+            crate::graph::Capability::Persistence,
+        ))
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
@@ -1889,9 +1920,7 @@ async fn a_subscriber_that_cannot_catch_up_is_refused_at_bind() {
         let saved = Arc::new(Saved::default());
         let mut durable = Durable::new(DURABLE, &saved, QueryRecoveryPolicy::Strict);
         durable = match offer {
-            Offer::UndeclaredVolatileSubscriber => durable.declaring(|description| {
-                description.component.progress = drasi_contracts::ProgressPersistence::Volatile
-            }),
+            Offer::UndeclaredVolatileSubscriber => durable.volatile(),
             Offer::HistoryPairedOwnSeed => {
                 durable.declaring(|description| description.local_seed = true)
             }

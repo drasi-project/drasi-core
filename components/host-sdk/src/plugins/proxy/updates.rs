@@ -231,7 +231,7 @@ impl PluginComponentProxy {
         };
         Ok(assessment
             .filter(|assessment| assessment.plan() == Some(plan))
-            .and_then(|assessment| assessment.fingerprint().map(str::to_owned)))
+            .and_then(|assessment| assessment.live_facts().map(str::to_owned)))
     }
 
     pub(super) async fn apply_managed_update(
@@ -287,7 +287,7 @@ impl PluginComponentProxy {
                     operation_id,
                     request,
                     plan: context.plan,
-                    fingerprint,
+                    live_facts: fingerprint,
                 },
                 preparing: false,
                 prepared: false,

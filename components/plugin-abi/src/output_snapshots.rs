@@ -87,7 +87,7 @@ mod tests {
         assert_eq!(size_of::<OutputSnapshotHandle>(), 2 * pointer);
         assert_eq!(size_of::<OutputSnapshotVtable>(), 16 + 2 * pointer);
         assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * pointer);
-        assert_eq!(ABI_VERSION, "0.1.0");
-        assert_eq!(WIRE_VERSION, 1);
+        assert_eq!(ABI_VERSION, "0.2.0");
+        assert_eq!(WIRE_VERSION, 2);
     }
 }

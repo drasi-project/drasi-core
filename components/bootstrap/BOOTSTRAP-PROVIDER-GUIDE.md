@@ -2,7 +2,7 @@
 
 This guide states what a bootstrap provider (a `BootstrapFactory`
 and the providers it creates) must do beyond compiling against the
-computation SDK (ABI 0.1). It applies to every crate in this directory and to
+computation SDK (ABI 0.2). It applies to every crate in this directory and to
 the coordinators of the sources they pair with. The SQLite crates are the
 reference implementation of a paired family; the HTTP crate is the reference
 for an unpaired provider.
@@ -35,7 +35,8 @@ refuses a description whose pairing differs, a paired or progress-bound
 provider that is not durable, or a paired provider that does not serve its
 source's namespace.
 
-Sources declare the other side in their own `Factory::describe`:
+Sources declare the other side in the relational facts of their own
+`Factory::declare`:
 
 - `ComponentDescription::coordination` (`BootstrapCoordination { protocol,
   required }`): the protocol the source's coordinator implements, and whether
@@ -84,7 +85,7 @@ A paired family has three parts:
   `drasi_postgres_common::replication::coordination`);
 - the source factory: `HostServices::bootstrap_coordination` declared with one
   progress mode, `Factory::bootstrap_coordination` returning its
-  `SourceBootstrapCoordination::create_bootstrap_coordinator` and a `describe` that declares the offer
+  `SourceBootstrapCoordination::create_bootstrap_coordinator` and a `declare` that declares the offer
   (only for configurations that can coordinate, such as `coordinatedSnapshot:
   true` or `startFrom: snapshot`);
 - the bootstrap library's factory: usually the SDK's

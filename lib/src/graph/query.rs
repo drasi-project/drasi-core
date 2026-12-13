@@ -81,88 +81,99 @@ pub(crate) fn progress_identity(
 
 pub struct QueryIndexProviderResource(pub Arc<dyn IndexProvider>);
 
-/// The capabilities an index provider declares about itself, for the
-/// resource handle that binds it: durable exactly when the provider is
-/// persistent.
-pub fn index_provider_capabilities(
-    provider: &dyn IndexProvider,
-) -> drasi_contracts::ResourceCapabilities {
+/// What an index provider provides, for the resource handle that binds it:
+/// `persistence` exactly when the provider is persistent.
+pub fn index_provider_claims(provider: &dyn IndexProvider) -> Vec<drasi_contracts::Claim> {
     if provider.is_volatile() {
-        drasi_contracts::ResourceCapabilities::VOLATILE
+        Vec::new()
     } else {
-        drasi_contracts::ResourceCapabilities::DURABLE
+        vec![drasi_contracts::Claim::component(drasi_contracts::Capability::Persistence)]
     }
 }
 
 impl QueryIndexProviderResource {
-    /// A resource handle binding `provider`, declaring its durability.
+    /// A resource handle binding `provider`, declaring what it provides.
     pub fn handle(
         role: super::ResourceRole,
         provider: Arc<dyn IndexProvider>,
     ) -> super::ResourceHandle {
-        let capabilities = index_provider_capabilities(provider.as_ref());
-        super::ResourceHandle::new(role, Arc::new(Self(provider))).with_capabilities(capabilities)
+        let claims = index_provider_claims(provider.as_ref());
+        super::ResourceHandle::new(role, Arc::new(Self(provider))).with_claims(claims)
     }
 }
 
-/// The description of a component whose progress and outputs follow the
-/// durability its index provider declares: a durable provider gives durable,
-/// replayable outputs, a volatile one volatile outputs.
-pub(super) fn indexed_description(
+/// The declaration of a component whose state and outputs follow what its
+/// index provider provides: on a provider with `persistence`, it provides
+/// `persistence` and its outputs a durable identity with `replay`; on
+/// another, its outputs a volatile identity; with no provider known,
+/// nothing. A query reads durable or quiescent initialization on its
+/// bootstrap input and serves its committed output snapshot on its
+/// bootstrap output.
+pub(super) fn indexed_declaration(
     descriptor: &ComponentDescriptor,
-    durability: drasi_contracts::ResourceDurability,
-) -> drasi_contracts::ComponentDescription {
-    use drasi_contracts::{
-        ComponentDescription, OutputDescription, ProgressPersistence, ResourceDurability,
-    };
-    let progress = match durability {
-        ResourceDurability::Durable => ProgressPersistence::Durable,
-        ResourceDurability::Volatile => ProgressPersistence::Volatile,
-        ResourceDurability::Undeclared => ProgressPersistence::Undeclared,
-    };
-    // A query reads durable or quiescent initialization on its bootstrap
-    // input and serves its committed output snapshot on its bootstrap output.
-    ComponentDescription::new(progress)
-        .with_outputs(descriptor, OutputDescription::following(durability))
-        .with_bootstrap_ports(
+    persistence: Option<bool>,
+) -> drasi_contracts::InstanceDeclaration {
+    use drasi_contracts::{Capability, Claim, IdentityGrade, InstanceDeclaration};
+    let declaration = InstanceDeclaration::new(
+        drasi_contracts::ComponentDescription::undeclared().with_bootstrap_ports(
             descriptor,
             drasi_contracts::BootstrapInputDescription::DURABLE,
             drasi_contracts::BootstrapOutputDescription::OUTPUT_SNAPSHOT,
-        )
+        ),
+    );
+    match persistence {
+        Some(true) => declaration
+            .providing(Claim::component(Capability::Persistence))
+            .providing_on_outputs(
+                descriptor,
+                Capability::OutputIdentity(IdentityGrade::Durable),
+            )
+            .providing_on_outputs(descriptor, Capability::Replay),
+        Some(false) => declaration.providing_on_outputs(
+            descriptor,
+            Capability::OutputIdentity(IdentityGrade::Volatile),
+        ),
+        None => declaration,
+    }
 }
 
-/// A query's description: [`indexed_description`] for its bound index
+/// The kind lists of a component declared by [`indexed_declaration`].
+pub(super) fn indexed_kind_capabilities() -> drasi_contracts::KindCapabilities {
+    use drasi_contracts::{Capability, Claim, IdentityGrade, KindCapabilities};
+    KindCapabilities::new()
+        .with_may_provide(Claim::component(Capability::Persistence))
+        .with_may_provide(Claim::any_output(Capability::OutputIdentity(
+            IdentityGrade::Durable,
+        )))
+        .with_may_provide(Claim::any_output(Capability::Replay))
+}
+
+/// A query's declaration: [`indexed_declaration`] for its bound index
 /// provider. A bound `bootstrap` resource is the query's component-wide seed,
 /// so its connected inputs carry only the live suffix.
-pub(crate) fn query_description(
-    context: &super::ConstructionContext,
-) -> drasi_contracts::ComponentDescription {
-    let mut description = indexed_description(
-        &context.specification.descriptor,
-        bound_durability(context, "indexes"),
+pub(crate) fn query_declaration(
+    specification: &super::ComponentSpecification,
+    bound: &drasi_contracts::BoundClaims,
+) -> drasi_contracts::InstanceDeclaration {
+    let mut declaration = indexed_declaration(
+        &specification.descriptor,
+        bound_persistence(bound, "indexes"),
     );
-    description.local_seed = context
-        .specification
+    declaration.relations.local_seed = specification
         .dependencies
         .get("bootstrap")
         .is_some_and(|resources| !resources.is_empty());
-    description
+    declaration
 }
 
-/// The declared durability of the single resource bound to `dependency`
-/// (`Undeclared` when none is bound or it declares nothing).
-pub(super) fn bound_durability(
-    context: &super::ConstructionContext,
-    dependency: &str,
-) -> drasi_contracts::ResourceDurability {
-    context
-        .dependency_capabilities()
-        .get(dependency)
-        .and_then(|resources| resources.first())
-        .map_or(
-            drasi_contracts::ResourceDurability::Undeclared,
-            |resource| resource.durability,
-        )
+/// Whether the resources bound to `slot` provide `persistence`; `None` when
+/// nothing is bound to it.
+pub(super) fn bound_persistence(bound: &drasi_contracts::BoundClaims, slot: &str) -> Option<bool> {
+    bound.get(slot).map(|claims| {
+        claims
+            .iter()
+            .any(|claim| claim.capability == drasi_contracts::Capability::Persistence)
+    })
 }
 
 /// `QueryConfig` authoring and resource validation around a query plugin's
@@ -441,25 +452,28 @@ impl super::QueryAuthoring for ContinuousQueryFactory {
 
 #[async_trait]
 impl ComponentFactory for ContinuousQueryFactory {
-    /// Outputs follow the durability the bound index provider declares.
+    /// Outputs follow what the bound index provider provides.
     ///
     /// The query commits its source checkpoints in that provider, so a bound
-    /// `source_progress` resource that declares a different durability is a
-    /// false declaration and the query refuses it.
-    fn describe(
+    /// `source_progress` resource that provides `persistence` over an index
+    /// provider that does not is a false declaration and the query refuses
+    /// it. A resource that claims nothing is accepted with any provider: a
+    /// volatile resource and one that declares nothing claim the same.
+    fn declare(
         &self,
-        context: &crate::graph::ConstructionContext,
-    ) -> anyhow::Result<crate::graph::ComponentDescription> {
-        use drasi_contracts::ResourceDurability;
-        let durability = bound_durability(context, "indexes");
-        let progress = bound_durability(context, "source_progress");
+        request: &crate::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<drasi_contracts::InstanceDeclaration> {
+        let indexes = bound_persistence(request.bound, "indexes");
+        let progress = bound_persistence(request.bound, "source_progress");
         anyhow::ensure!(
-            progress == ResourceDurability::Undeclared || progress == durability,
-            "the query's source_progress resource declares {progress:?} durability but its \
-             index provider declares {durability:?}; the query stores its checkpoints in \
-             that provider"
+            !(progress == Some(true) && indexes == Some(false)),
+            "the query's source_progress resource provides `persistence` but its index \
+             provider does not; the query stores its checkpoints in that provider",
         );
-        Ok(query_description(context))
+        Ok(query_declaration(request.specification, request.bound))
+    }
+    fn kind_capabilities(&self) -> drasi_contracts::KindCapabilities {
+        indexed_kind_capabilities()
     }
     fn supports_state_reconstruction(&self) -> bool {
         self.constructor.supports_state_reconstruction()

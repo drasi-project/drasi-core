@@ -457,11 +457,7 @@ fn query(
     indexes: Arc<dyn IndexProvider>,
     progress: Arc<QuerySourceProgress>,
 ) -> Result<ComponentBatchBuilder> {
-    let capabilities = if indexes.is_volatile() {
-        ResourceCapabilities::VOLATILE
-    } else {
-        ResourceCapabilities::DURABLE
-    };
+    let capabilities = !indexes.is_volatile();
     let mut builder = builder
         .declare_resource(ResourceSpecification {
             id: resource(&format!("{label}-indexes")),
@@ -485,7 +481,7 @@ fn query(
                 ResourceRole::Checkpoint,
                 Arc::new(QuerySourceProgressResource(progress)),
             )
-            .with_capabilities(capabilities),
+            .with_persistence(capabilities),
         )?;
     let mut specification = query_factory()?.specification_from_config(
         id(label),

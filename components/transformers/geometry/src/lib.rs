@@ -74,12 +74,20 @@ mod plugin_exports {
     drasi_plugin_sdk::export_plugin!(super::plugin());
 }
 
+impl GeometryTransformerFactory {
+    /// The factory's own rules that its schema cannot express.
+    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
+        component::GeometryLogic::check(&request.request).map(drop)
+    }
+}
+
 impl Factory for GeometryTransformerFactory {
-    fn describe(
+    fn declare(
         &self,
-        request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        transformer::describe(request)
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        self.check(request)?;
+        transformer::declare(request)
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
@@ -99,10 +107,7 @@ impl Factory for GeometryTransformerFactory {
             .with_record_namespace(
                 drasi_plugin_sdk::contracts::definition::RecordNamespace::ComponentId,
             )
-    }
-
-    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
-        component::GeometryLogic::check(&request.request).map(drop)
+            .with_kind_capabilities(transformer::kind_capabilities())
     }
     fn create(
         &self,

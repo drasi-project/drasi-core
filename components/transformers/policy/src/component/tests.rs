@@ -211,7 +211,7 @@ async fn apply(
         operation_id: "op".into(),
         request,
         plan: assessment.plan().context("plan")?,
-        fingerprint: None,
+        live_facts: None,
     };
     policy
         .management()

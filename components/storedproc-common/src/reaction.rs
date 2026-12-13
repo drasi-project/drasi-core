@@ -283,13 +283,26 @@ impl<B: StoredProcBackend> StoredProcFactory<B> {
     }
 }
 
+impl<B: StoredProcBackend> StoredProcFactory<B> {
+    /// The factory's own rules that its schema cannot express.
+    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
+        use drasi_plugin_sdk::contracts::RefusesSetting;
+        let config = B::parse(&request.request.configuration, request.bound("identity"))?;
+        let outputs =
+            ReactionOutputs::from_inputs(&request.request.inputs, B::settings(&config).outputs)
+                .at_setting("outputs")?;
+        B::validate_outputs(&config, &outputs)
+    }
+}
+
 impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
     /// Describes a reaction whose inputs deliver with its configured
     /// `deliveryGuarantee` and which applies its `onPermanentFailure`.
-    fn describe(
+    fn declare(
         &self,
-        request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        self.check(request)?;
         let config = B::parse(
             &request.request.configuration,
             request.request.activation_credentials_bound,
@@ -320,19 +333,11 @@ impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
             },
             ..Capabilities::default()
         })
+        .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::delivery_reaction())
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
         B::definition()
-    }
-
-    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
-        use drasi_plugin_sdk::contracts::RefusesSetting;
-        let config = B::parse(&request.request.configuration, request.bound("identity"))?;
-        let outputs =
-            ReactionOutputs::from_inputs(&request.request.inputs, B::settings(&config).outputs)
-                .at_setting("outputs")?;
-        B::validate_outputs(&config, &outputs)
     }
     fn create(
         &self,
@@ -721,9 +726,11 @@ impl<B: StoredProcBackend> DeliveryHandler for StoredProcReaction<B> {
         if item.position.epoch().is_some() && !self.delivery_guarantee().is_at_least_once() {
             // Internal invariant guard only: the graph refuses this pairing
             // when the edge is configured.
-            return Err(drasi_contracts::Incompatibility::ProducerIdentity {
-                required: DeliveryGuarantee::ExactlyOnce,
-                identity: drasi_contracts::OutputIdentity::Volatile,
+            return Err(drasi_contracts::Incompatibility::ProducerOutput {
+                required: drasi_contracts::Capability::OutputIdentity(
+                    drasi_contracts::IdentityGrade::Durable,
+                ),
+                provided: "`outputIdentity(volatile)`".into(),
             }
             .into());
         }

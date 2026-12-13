@@ -599,7 +599,7 @@ impl ProviderRegistry {
                     &metadata.configuration,
                     Some(&metadata.details),
                 )),
-                volatile: metadata.volatile,
+                kind_capabilities: metadata.kind_capabilities.clone(),
             })?;
         }
         Ok(())

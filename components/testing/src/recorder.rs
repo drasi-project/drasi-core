@@ -19,8 +19,9 @@ use std::{io::Write, sync::Arc};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
-    ChangeEnvelope, ComponentDescription, ComponentDescriptor, DeliveryGuarantee, DeliveryHandler,
-    DeliveryItem, GraphChangeCodec, InputEnvelope, PermanentFailurePolicy, ReactionCompletion,
+    Capability, ChangeClass, ChangeEnvelope, Claim, ComponentDescriptor, DeliveryGuarantee,
+    DeliveryHandler, DeliveryItem, GraphChangeCodec, InputEnvelope, InstanceDeclaration,
+    KindCapabilities, PermanentFailurePolicy, ReactionCompletion,
 };
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, LifecycleResult, PauseContext, ResumeContext,
@@ -30,7 +31,7 @@ use drasi_plugin_sdk::types::models::SourceChange;
 use drasi_plugin_sdk::update_planning::{self, BoundaryPlanner, InstanceBoundary};
 use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
-    wire::{ApplyUpdateRequest, CreateRequest, DescribeRequest, UpdateRequest},
+    wire::{ApplyUpdateRequest, CreateRequest, DeclareRequest, UpdateRequest},
     Capabilities, Component, ControlSender, CreatedComponent, DeliveryReactionMode, Factory,
     FactoryMetadata, HostServices, PluginComponent, PluginManagement, PluginReaction,
     ServiceBindings, UpdatePlanner,
@@ -47,8 +48,8 @@ pub const TEST_DELIVERY_RECORDER: &str = "drasi.test/delivery-recorder";
 pub(crate) fn definition() -> Schema {
     use ValueType::*;
     Schema::new([
-        Field::new("note", String, false, "Free text with no effect. A change applies in place.").default(""),
-        Field::new("journal", String, false, "A file each record is also appended to, as one JSON line, before the input completes. A change restarts the recorder."),
+        Field::new("note", String, false, "Free text with no effect. A change applies in place.").default("").change(ChangeClass::Live),
+        Field::new("journal", String, false, "A file each record is also appended to, as one JSON line, before the input completes. A change restarts the recorder.").change(ChangeClass::Runtime),
         Field::on_permanent_failure(),
     ])
 }
@@ -384,7 +385,7 @@ pub struct RecorderReactionFactory;
 
 impl Factory for RecorderReactionFactory {
     /// Inputs are not keyed on producer identity.
-    fn describe(&self, request: &DescribeRequest) -> Result<ComponentDescription> {
+    fn declare(&self, request: &DeclareRequest) -> anyhow::Result<InstanceDeclaration> {
         let config = RecorderConfig::parse(&request.request.configuration)?;
         Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }
@@ -427,7 +428,7 @@ pub struct DeliveryRecorderReactionFactory;
 
 impl Factory for DeliveryRecorderReactionFactory {
     /// Exactly-once inputs keyed on durable producer identity.
-    fn describe(&self, request: &DescribeRequest) -> Result<ComponentDescription> {
+    fn declare(&self, request: &DeclareRequest) -> anyhow::Result<InstanceDeclaration> {
         let config = RecorderConfig::parse(&request.request.configuration)?;
         Ok(request.delivery_reaction(DeliveryGuarantee::ExactlyOnce, config.on_permanent_failure))
     }
@@ -446,6 +447,12 @@ impl Factory for DeliveryRecorderReactionFactory {
             delivery_reaction: Some(DeliveryReactionMode::External),
             ..HostServices::default()
         }))
+        // It delivers exactly once and keeps its delivery progress.
+        .with_kind_capabilities(
+            KindCapabilities::new()
+                .with_provides(Claim::component(Capability::Persistence))
+                .with_requires(Claim::any_input(Capability::ExactlyOnceDelivery)),
+        )
     }
 
     fn create(

@@ -202,7 +202,7 @@ mod tests {
             plan: Assessment::supported(boundary, ComponentUpdateData::Preserve)
                 .plan()
                 .unwrap(),
-            fingerprint: None,
+            live_facts: None,
         }
     }
 

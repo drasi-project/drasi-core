@@ -157,11 +157,11 @@ impl FedInputFactory {
 
 #[async_trait]
 impl ComponentFactory for FedInputFactory {
-    fn describe(
+    fn declare(
         &self,
-        _context: &drasi_lib::graph::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
-        Ok(drasi_lib::graph::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
+        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
@@ -1303,11 +1303,11 @@ impl Factory {
 
 #[async_trait]
 impl ComponentFactory for Factory {
-    fn describe(
+    fn declare(
         &self,
-        _context: &drasi_lib::graph::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
-        Ok(drasi_lib::graph::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
+        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
@@ -2340,8 +2340,8 @@ mod close_cancellation {
 
     #[async_trait]
     impl ConfigurationStore for Store {
-        fn guarantees(&self) -> ConfigurationStoreGuarantees {
-            self.inner.guarantees()
+        fn capabilities(&self) -> drasi_lib::graph::InstanceClaims {
+            self.inner.capabilities()
         }
 
         async fn open(&self, id: &str) -> Result<Arc<dyn ConfigurationSession>> {
@@ -2551,8 +2551,8 @@ mod restore_errors {
 
     #[async_trait]
     impl ConfigurationStore for RestoreStore {
-        fn guarantees(&self) -> ConfigurationStoreGuarantees {
-            ConfigurationStoreGuarantees::DURABLE
+        fn capabilities(&self) -> drasi_lib::graph::InstanceClaims {
+            drasi_lib::management::persistent_configuration_claims()
         }
 
         async fn open(&self, _: &str) -> Result<Arc<dyn ConfigurationSession>> {
@@ -2716,8 +2716,8 @@ struct FaultSession {
 }
 #[async_trait]
 impl ConfigurationStore for FaultStore {
-    fn guarantees(&self) -> ConfigurationStoreGuarantees {
-        self.inner.guarantees()
+    fn capabilities(&self) -> drasi_lib::graph::InstanceClaims {
+        self.inner.capabilities()
     }
 
     async fn open(&self, id: &str) -> Result<Arc<dyn ConfigurationSession>> {
@@ -3166,11 +3166,14 @@ async fn blocked_creation_does_not_delay_durable_acceptance_and_cancelled_waits_
     }
     #[async_trait]
     impl ComponentFactory for BlockingFactory {
-        fn describe(
+        fn declare(
             &self,
-            context: &drasi_lib::graph::ConstructionContext,
-        ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
-            self.inner.describe(context)
+            context: &drasi_lib::graph::DeclareContext<'_>,
+        ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
+            self.inner.declare(context)
+        }
+        fn kind_capabilities(&self) -> drasi_lib::graph::KindCapabilities {
+            self.inner.kind_capabilities()
         }
         fn descriptor(&self) -> &FactoryDescriptor {
             self.inner.descriptor()
@@ -3496,11 +3499,14 @@ async fn pending_managed_construction_allows_unrelated_admission_and_component_s
     }
     #[async_trait]
     impl ComponentFactory for GatedFactory {
-        fn describe(
+        fn declare(
             &self,
-            context: &drasi_lib::graph::ConstructionContext,
-        ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
-            self.inner.describe(context)
+            context: &drasi_lib::graph::DeclareContext<'_>,
+        ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
+            self.inner.declare(context)
+        }
+        fn kind_capabilities(&self) -> drasi_lib::graph::KindCapabilities {
+            self.inner.kind_capabilities()
         }
         fn descriptor(&self) -> &FactoryDescriptor {
             self.inner.descriptor()

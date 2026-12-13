@@ -42,8 +42,8 @@ use anyhow::{Context, Result};
 use config::{Mode, PostgresSourceConfig};
 use drasi_plugin_sdk::contracts::{ComponentUpdateMode, StreamId};
 use drasi_plugin_sdk::{
-    contracts::ComponentDescription, lifecycle::Assessment, wire::CreateRequest,
-    wire::DescribeRequest, wire::UpdateRequest, ActivationCredentialContext,
+    contracts::InstanceDeclaration, lifecycle::Assessment, wire::CreateRequest,
+    wire::DeclareRequest, wire::UpdateRequest, ActivationCredentialContext,
     ActivationCredentialEndpoint, Capabilities, Component, ControlSender, CreatedComponent,
     Factory, FactoryMetadata, HostServices, PluginDefinition, PluginSourceBootstrapCoordinator,
     ServiceBindings, SourceBootstrapCoordination, SourceBootstrapProgress, UpdatePlanner,
@@ -115,6 +115,9 @@ fn metadata(mode: Mode) -> FactoryMetadata {
         .with_record_namespace(
             drasi_plugin_sdk::contracts::definition::RecordNamespace::ComponentId,
         )
+        .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::progress_source(
+            PROGRESS_DEPENDENCY,
+        ))
 }
 
 /// Parses and validates a factory request for `mode`.
@@ -139,29 +142,25 @@ fn credential_context(mode: Mode, request: &CreateRequest) -> Result<ActivationC
 /// kept in the progress bound to the source. A mode whose cursors must
 /// survive a process restart requires that progress to be durable, so the
 /// graph refuses wiring it to volatile progress before anything starts.
-fn describe(mode: Mode, request: &DescribeRequest) -> Result<ComponentDescription> {
+fn declare(mode: Mode, request: &DeclareRequest) -> Result<InstanceDeclaration> {
     let config = PostgresSourceConfig::from_value(mode, &request.request.configuration)?;
-    let description = description(config.recoverable(), &request.descriptor);
+    let declaration = declaration(config.recoverable());
     // The source owns its paired providers' settings: it declares the
     // protocol they must use instead of their configuration repeating its own.
     Ok(match bootstrap::offer(mode, config.coordinated_snapshot) {
-        Some(offer) => description.with_coordination(offer),
-        None => description,
+        Some(offer) => {
+            let relations = declaration.relations.clone().with_coordination(offer);
+            declaration.with_relations(relations)
+        }
+        None => declaration,
     })
 }
 
-/// Returns the description of a source whose cursors are `recoverable`
+/// Returns the declaration of a source whose cursors are `recoverable`
 /// across a process restart; direct (test) bindings of the same source
 /// declare the same.
-pub fn description(
-    recoverable: bool,
-    descriptor: &drasi_plugin_sdk::contracts::ComponentDescriptor,
-) -> ComponentDescription {
-    drasi_plugin_sdk::wire::progress_source_description(
-        descriptor,
-        PROGRESS_DEPENDENCY,
-        recoverable,
-    )
+pub fn declaration(recoverable: bool) -> InstanceDeclaration {
+    drasi_plugin_sdk::wire::progress_source_declaration(PROGRESS_DEPENDENCY, recoverable)
 }
 
 /// The dependency the source's progress is bound to.
@@ -195,11 +194,8 @@ macro_rules! postgres_factory {
             }
         }
         impl Factory for $factory {
-            fn describe(&self, request: &DescribeRequest) -> Result<ComponentDescription> {
-                describe($mode, request)
-            }
-            fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> Result<()> {
-                PostgresSourceConfig::from_value($mode, &request.request.configuration).map(drop)
+            fn declare(&self, request: &DeclareRequest) -> Result<InstanceDeclaration> {
+                declare($mode, request)
             }
             fn metadata(&self) -> FactoryMetadata {
                 metadata($mode)

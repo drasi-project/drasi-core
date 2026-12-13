@@ -69,13 +69,21 @@ mod plugin_exports {
     drasi_plugin_sdk::export_plugin!(super::plugin());
 }
 
+impl PolicyTransformerFactory {
+    /// The factory's own rules that its schema cannot express.
+    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
+        config::PolicyConfig::parse(request.request.configuration.clone()).map(drop)
+    }
+}
+
 impl Factory for PolicyTransformerFactory {
     /// Describes a volatile transformer: outputs carry a new producer identity
     /// on every construction.
-    fn describe(
+    fn declare(
         &self,
-        request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        self.check(request)?;
         Ok(request.volatile_transformer())
     }
 
@@ -97,14 +105,11 @@ impl Factory for PolicyTransformerFactory {
             .with_record_namespace(
                 drasi_plugin_sdk::contracts::definition::RecordNamespace::FromInput,
             )
+            .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::volatile_transformer())
     }
 
     fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
         Some(self)
-    }
-
-    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
-        config::PolicyConfig::parse(request.request.configuration.clone()).map(drop)
     }
     fn create(
         &self,

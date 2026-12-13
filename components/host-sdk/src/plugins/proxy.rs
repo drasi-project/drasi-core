@@ -60,9 +60,12 @@ pub struct PluginComponentProxy {
     pub(super) inner: Arc<RemoteComponent>,
     telemetry_binding: Option<super::telemetry::PluginTelemetryBinding>,
     descriptor: ComponentDescriptor,
-    /// The plugin's own declaration for this instance (its factory's pure
-    /// describer), forwarded unchanged.
+    /// The relational facts of the plugin's own declaration for this
+    /// instance (its factory's pure `declare`), with the Host's bootstrap
+    /// port facts.
     description: drasi_lib::graph::ComponentDescription,
+    /// The claims of the plugin's declaration, forwarded unchanged.
+    claims: drasi_lib::graph::InstanceClaims,
     metadata: FactoryMetadata,
     creation_request: drasi_plugin_sdk::wire::CreateRequest,
     pub(super) codec: Arc<BinaryEnvelopeCodec>,

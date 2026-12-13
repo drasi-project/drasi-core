@@ -268,11 +268,11 @@ impl ServiceFactory {
 
 #[async_trait]
 impl ComponentFactory for ServiceFactory {
-    fn describe(
+    fn declare(
         &self,
-        _context: &drasi_lib::graph::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
-        Ok(drasi_lib::graph::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
+        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.0
@@ -809,8 +809,8 @@ struct StoreOwner(Arc<Store>);
 
 #[async_trait]
 impl ConfigurationStore for StoreOwner {
-    fn guarantees(&self) -> ConfigurationStoreGuarantees {
-        ConfigurationStoreGuarantees::DURABLE
+    fn capabilities(&self) -> drasi_lib::graph::InstanceClaims {
+        drasi_lib::management::persistent_configuration_claims()
     }
 
     async fn open(&self, _: &str) -> anyhow::Result<Arc<dyn ConfigurationSession>> {
@@ -915,11 +915,11 @@ struct Factory {
 
 #[async_trait]
 impl ComponentFactory for Factory {
-    fn describe(
+    fn declare(
         &self,
-        _context: &drasi_lib::graph::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
-        Ok(drasi_lib::graph::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
+        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

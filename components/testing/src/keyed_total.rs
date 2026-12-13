@@ -33,8 +33,8 @@ use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::definition::{DerivedSetting, RecordNamespace};
 use drasi_plugin_sdk::contracts::sync::RwLockExt;
 use drasi_plugin_sdk::contracts::{
-    ChangeEnvelope, ComponentDescription, ComponentId, ComponentUpdateData, ComponentUpdateMode,
-    ComponentUpdatePlan, GraphChangeCodec, StreamId,
+    ChangeClass, ChangeEnvelope, ComponentId, ComponentUpdateData, ComponentUpdateMode,
+    ComponentUpdatePlan, GraphChangeCodec, InstanceDeclaration, StreamId,
 };
 use drasi_plugin_sdk::lifecycle::Assessment;
 use drasi_plugin_sdk::types::models::{
@@ -47,7 +47,7 @@ use drasi_plugin_sdk::{
         StatefulTransformer, TransformerLogic,
     },
     update_planning::{self, inputs_changed},
-    wire::{ApplyUpdateRequest, CreateRequest, DescribeRequest, UpdateRequest},
+    wire::{ApplyUpdateRequest, CreateRequest, DeclareRequest, UpdateRequest},
     Capabilities, Component, ControlSender, CreatedComponent, Factory, FactoryMetadata,
     HostProcessingContext, ServiceBindings, UpdatePlanner,
 };
@@ -66,8 +66,8 @@ fn own_fields() -> [Field; 6] {
         Field::new("groupBy", String, true, "The input property whose value names an element's group. A change rebuilds or resets the state."),
         Field::new("sum", String, true, "The integer input property summed per group. A change rebuilds or resets the state."),
         Field::new("scale", Integer, true, "Multiplies every summed value. A change rebuilds or resets the state.").minimum(i64::MIN).maximum(i64::MAX as u64),
-        Field::new("label", String, true, "The label of every output node. A change applies in place to later outputs."),
-        Field::new("tag", String, false, "Free text that does not affect results. A change recreates the transformer and keeps its state.").default(""),
+        Field::new("label", String, true, "The label of every output node. A change applies in place to later outputs.").change(ChangeClass::Live),
+        Field::new("tag", String, false, "Free text that does not affect results. A change recreates the transformer and keeps its state.").default("").change(ChangeClass::Runtime),
     ]
 }
 
@@ -331,9 +331,9 @@ impl TransformerLogic for KeyedTotalLogic {
 pub struct KeyedTotalTransformerFactory;
 
 impl Factory for KeyedTotalTransformerFactory {
-    fn describe(&self, request: &DescribeRequest) -> Result<ComponentDescription> {
+    fn declare(&self, request: &DeclareRequest) -> anyhow::Result<InstanceDeclaration> {
         KeyedTotalConfig::parse(&request.request.configuration)?;
-        transformer::describe(request)
+        transformer::declare(request)
     }
 
     fn configuration(&self) -> Schema {
@@ -347,6 +347,7 @@ impl Factory for KeyedTotalTransformerFactory {
                 ..transformer::capabilities(true)
             })
             .with_record_namespace(RecordNamespace::ComponentId)
+            .with_kind_capabilities(transformer::kind_capabilities())
     }
 
     fn create(

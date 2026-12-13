@@ -7,10 +7,10 @@ use super::*;
 use drasi_contracts::sync::MutexExt;
 
 impl ProcessingBinding {
-    /// The capabilities the bound processing provider declares: durable
-    /// exactly when it is persistent.
-    pub(in crate::plugins) fn capabilities(&self) -> drasi_lib::graph::ResourceCapabilities {
-        drasi_lib::graph::index_provider_capabilities(self.provider.as_ref())
+    /// What the bound processing provider provides: `persistence` exactly
+    /// when it is persistent.
+    pub(in crate::plugins) fn claims(&self) -> Vec<drasi_lib::graph::Claim> {
+        drasi_lib::graph::index_provider_claims(self.provider.as_ref())
     }
 
     pub(in crate::plugins) fn new(

@@ -22,11 +22,12 @@ pub(crate) mod apply;
 pub(crate) use apply::DefinitionRequest;
 pub use apply::{ApplyMode, ApplyOptions, ApplyOutcome, PermanentValues};
 mod store;
+pub use store::persistent_configuration_claims;
+pub(crate) use store::StoreFacts;
 pub use store::{
     AcceptanceReceipt, AcceptedComponentCreation, AcceptedComponentIdentity,
     CommittedConfiguration, ComponentIdAllocation, ConfigurationSeed, ConfigurationSession,
-    ConfigurationSnapshotSummary, ConfigurationStore, ConfigurationStoreGuarantees,
-    InitialConfiguration, ManagementError,
+    ConfigurationSnapshotSummary, ConfigurationStore, InitialConfiguration, ManagementError,
 };
 mod authoring;
 mod change;

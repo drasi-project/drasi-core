@@ -61,11 +61,11 @@ impl sdk::Factory for Factory {
             },
         )
     }
-    fn describe(
+    fn declare(
         &self,
-        _: &sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<sdk::contracts::ComponentDescription> {
-        Ok(sdk::contracts::ComponentDescription::undeclared())
+        _: &sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<sdk::contracts::InstanceDeclaration> {
+        Ok(sdk::contracts::InstanceDeclaration::undeclared())
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
@@ -81,6 +81,8 @@ impl sdk::Factory for Factory {
             ports: vec![],
             completion: None,
             capabilities: Default::default(),
+            kind_capabilities: Default::default(),
+            fingerprint_version: 1,
         }
     }
     fn create(

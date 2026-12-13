@@ -107,6 +107,8 @@ impl Factory for ShapedFactory {
                 services: self.shape.services.clone(),
                 ..self.shape.capabilities.clone()
             },
+            kind_capabilities: Default::default(),
+            fingerprint_version: 1,
         }
     }
     fn configuration(&self) -> crate::config::Schema {
@@ -122,11 +124,11 @@ impl Factory for ShapedFactory {
             description,
         )])
     }
-    fn describe(
+    fn declare(
         &self,
-        _: &crate::wire::DescribeRequest,
-    ) -> anyhow::Result<crate::contracts::ComponentDescription> {
-        Ok(crate::contracts::ComponentDescription::undeclared())
+        _: &crate::wire::DeclareRequest,
+    ) -> anyhow::Result<crate::contracts::InstanceDeclaration> {
+        Ok(crate::contracts::InstanceDeclaration::undeclared())
     }
     fn update_planner(&self) -> Option<&dyn crate::UpdatePlanner> {
         self.shape

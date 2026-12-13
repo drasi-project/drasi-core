@@ -50,24 +50,29 @@ pub const NETWORK_SSE_REACTION: &str = "drasi.network/sse-reaction";
 /// Creates [`NETWORK_SSE_REACTION`] reactions.
 pub struct SseReactionFactory;
 
-impl Factory for SseReactionFactory {
-    /// Describes unkeyed inputs: delivery is not keyed on producer identity.
-    fn describe(
-        &self,
-        request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        let config = SseReactionConfig::parse(request.request.configuration.clone())?;
-        Ok(request.unkeyed_reaction(config.on_permanent_failure))
-    }
-    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
-        SseReactionConfig::definition()
-    }
-    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
+impl SseReactionFactory {
+    /// The factory's own rules that its schema cannot express.
+    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
         use drasi_plugin_sdk::contracts::RefusesSetting;
         let config = SseReactionConfig::parse(request.request.configuration.clone())?;
         let outputs = ReactionOutputs::from_inputs(&request.request.inputs, &config.outputs)
             .at_setting("outputs")?;
         config.validate_outputs(&outputs).at_setting("routes")
+    }
+}
+
+impl Factory for SseReactionFactory {
+    /// Describes unkeyed inputs: delivery is not keyed on producer identity.
+    fn declare(
+        &self,
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        self.check(request)?;
+        let config = SseReactionConfig::parse(request.request.configuration.clone())?;
+        Ok(request.unkeyed_reaction(config.on_permanent_failure))
+    }
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        SseReactionConfig::definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {

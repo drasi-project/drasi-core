@@ -35,32 +35,33 @@ pub trait Factory: Send + Sync + 'static {
     /// Returns the component's configuration: every field with its type, meaning,
     /// default and supported values. Pure and constant.
     fn configuration(&self) -> crate::config::Schema;
-    /// Returns the declared capabilities and requirements of the component this
-    /// factory would construct from `request`: a plain function of its
-    /// configuration, descriptor and the declared capabilities of its bound
-    /// resources. No construction, I/O or external state. The Host forwards
-    /// the answer unchanged and the graph checks every edge and resource
-    /// binding against it.
-    fn describe(
-        &self,
-        request: &crate::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_contracts::ComponentDescription>;
-    /// Checks a component's configuration by the factory's own rules that its
-    /// schema cannot express (for example which `startFrom` values this kind
-    /// accepts), without constructing it: the configuration parsing and
-    /// validation [`Factory::create`] runs, minus construction. No I/O or
-    /// external state. The host has already checked the configuration
-    /// against the factory's schema, and calls this before it commits a
-    /// change that adds or updates a component and before it constructs
-    /// one. A refusal names its setting with a
+    /// Declares the instance this factory would construct from `request`,
+    /// without constructing anything: one pure call, a plain function of its
+    /// configuration, descriptor and what its bound resources provide. No
+    /// construction, I/O or external state.
+    ///
+    /// It returns the instance's claims, which must stay within the kind's
+    /// four lists ([`FactoryMetadata::kind_capabilities`]; a claim outside
+    /// them is a defect of the plugin, refused as such), its relational facts
+    /// and, optionally, its fingerprints. Without fingerprints the SDK
+    /// computes them from the schema's change marks
+    /// ([`crate::config::fingerprints`]), so most factories leave them out.
+    ///
+    /// It also applies the factory's own rules that its schema cannot
+    /// express (for example which `startFrom` values this kind accepts): the
+    /// configuration parsing and validation [`Factory::create`] runs, minus
+    /// construction. A refusal names its setting with a
     /// [`drasi_contracts::ConfigurationRefusal`] in the error's chain;
     /// otherwise it refuses the configuration as a whole. The values at
-    /// `request.unresolved` are placeholders for secrets. The default
-    /// has no rules of its own.
-    fn validate(&self, request: &crate::wire::ValidateRequest) -> anyhow::Result<()> {
-        let _ = request;
-        Ok(())
-    }
+    /// `request.unresolved` are placeholders for secrets, and a declaration
+    /// may not depend on them. The host has already checked the
+    /// configuration against the factory's schema, and calls this before it
+    /// commits a change that adds or updates a component and before it
+    /// constructs one.
+    fn declare(
+        &self,
+        request: &crate::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_contracts::InstanceDeclaration>;
     /// Pure opt-in to implemented evaluator/phase instrumentation, queried only
     /// through the telemetry table; it does not change the factory metadata.
     fn supports_query_instrumentation(&self) -> bool {
@@ -416,6 +417,12 @@ impl PluginDefinition {
                 .collect(),
         };
         metadata.validate()?;
+        // The published lists carry what their claims imply by the laws of
+        // the set, so every reader sees the same lists.
+        let mut metadata = metadata;
+        for factory in &mut metadata.factories {
+            factory.kind_capabilities = factory.kind_capabilities.with_laws();
+        }
         for (factory, metadata) in factories.iter().zip(&metadata.factories) {
             validate_declared_implementations(factory.as_ref(), metadata).with_context(|| {
                 format!(
@@ -554,6 +561,7 @@ impl PluginDefinition {
                 metadata.validate(&self.metadata.plugin).with_context(|| {
                     format!("invalid provider factory {}", metadata.implementation.name)
                 })?;
+                metadata.kind_capabilities = metadata.kind_capabilities.with_laws();
                 anyhow::ensure!(
                     identities.insert((
                         metadata.implementation.name.clone(),
@@ -701,6 +709,59 @@ impl PluginDefinition {
         });
         indexes
     }
+}
+
+/// Asks `factory` to declare the instance of `request` and checks its
+/// answer as the SDK does at every declaration: an error of the factory is
+/// a refusal of the configuration (at the setting a
+/// [`drasi_contracts::ConfigurationRefusal`] in its chain names); a
+/// declaration inconsistent with the descriptor, a claim outside the kind's
+/// four lists, or fingerprints of another version are defects of the
+/// plugin and returned as errors. Fingerprints the factory leaves out are
+/// computed from the schema's change marks ([`crate::config::fingerprints`]).
+///
+/// # Errors
+///
+/// Returns the plugin's defect, naming the kind, the site and the
+/// capability.
+pub fn checked_declaration(
+    factory: &dyn Factory,
+    metadata: &FactoryMetadata,
+    request: &crate::wire::DeclareRequest,
+) -> anyhow::Result<crate::wire::DeclareResponse> {
+    let kind = &metadata.implementation.name;
+    let mut declaration = match factory.declare(request) {
+        Ok(declaration) => declaration,
+        Err(error) => {
+            return Ok(crate::wire::DeclareResponse::Refused(
+                drasi_contracts::ConfigurationRefusal::from_error(&error),
+            ))
+        }
+    };
+    declaration
+        .validate(&request.descriptor)
+        .with_context(|| format!("kind {kind} declares an inconsistent instance"))?;
+    metadata
+        .kind_capabilities
+        .admits(&declaration.claims(), &metadata.kind_sites())
+        .with_context(|| format!("kind {kind} declares a claim outside its lists"))?;
+    match &declaration.fingerprints {
+        Some(fingerprints) => anyhow::ensure!(
+            fingerprints.version == metadata.fingerprint_version,
+            "kind {kind} declares fingerprints of version {} but its fingerprint version is {}",
+            fingerprints.version,
+            metadata.fingerprint_version
+        ),
+        None => {
+            declaration.fingerprints = Some(crate::config::fingerprints(
+                &metadata.configuration,
+                metadata.fingerprint_version,
+                &request.request.configuration,
+                &request.unresolved,
+            ))
+        }
+    }
+    Ok(crate::wire::DeclareResponse::Declared(declaration))
 }
 
 /// Checks that the factory-level implementations a declaration requires are

@@ -142,7 +142,26 @@ fn provider_declarations_are_validated_when_defined() -> anyhow::Result<()> {
     assert!(invalid(|metadata| metadata.configuration_version = 0));
     assert!(invalid(|metadata| metadata.max_concurrency = 0));
     assert!(invalid(|metadata| metadata.max_concurrency = 65));
-    assert!(invalid(|metadata| metadata.volatile = true));
+    // A provider has no ports or slots, and claims only at itself.
+    assert!(invalid(|metadata| {
+        metadata.kind_capabilities = crate::contracts::KindCapabilities::new().with_provides(
+            crate::contracts::Claim::any_output(crate::contracts::Capability::Replay),
+        )
+    }));
+    assert!(invalid(|metadata| {
+        metadata.kind_capabilities = crate::contracts::KindCapabilities::new().with_may_require(
+            crate::contracts::Claim::slot(crate::contracts::Capability::Persistence, "store"),
+        )
+    }));
+    assert!(invalid(|metadata| {
+        metadata.kind_capabilities = crate::contracts::KindCapabilities::new()
+            .with_provides(crate::contracts::Claim::component(
+                crate::contracts::Capability::Secrets,
+            ))
+            .with_may_provide(crate::contracts::Claim::component(
+                crate::contracts::Capability::Secrets,
+            ))
+    }));
     assert!(invalid(
         |metadata| metadata.category = ProviderCategory::Identity
     ));
@@ -184,8 +203,7 @@ fn index_providers_are_static_only() -> anyhow::Result<()> {
             Ok(Arc::new(drasi_core::graph::InMemoryIndexProvider))
         }
     }
-    let mut declaration = metadata("test/indexes", ProviderCategory::Index);
-    declaration.volatile = true;
+    let declaration = metadata("test/indexes", ProviderCategory::Index);
     let indexes = || ProviderFactory::Indexes(Arc::new(Indexes(declaration.clone())));
     let error = ExportedPlugin::new(definition(vec![indexes(), store("test/store")])?)
         .err()

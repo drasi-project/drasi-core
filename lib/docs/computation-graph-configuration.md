@@ -48,9 +48,11 @@ persisted restoration are separate from these graph naming APIs.
 
 Every initialized DrasiLib has a configuration store. Without a configured
 backend it uses a private `MemoryConfigStore`; acceptance receipts then report
-`durable: false`, and a fresh instance starts with fresh records. Store providers
-declare `ConfigurationStoreGuarantees` explicitly. `DURABLE` requires
-reconstructible component and resource recipes; selecting a store never changes
+`durable: false`, and a fresh instance starts with fresh records. Stores declare
+what they provide through `ConfigurationStore::capabilities()`: the memory store
+claims nothing, and a persistent store provides `configurationPersistence` and
+requires `reconstructible` (`persistent_configuration_claims()`), so its
+component and resource recipes must be reconstructible; selecting a store never changes
 the instance's immutable `allowExternalComponentIds` policy.
 
 Definition-based single and batch operations share preparation, ID assignment,

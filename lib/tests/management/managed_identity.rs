@@ -103,8 +103,8 @@ struct Provider(Arc<FileStore>);
 
 #[async_trait]
 impl ConfigurationStore for Provider {
-    fn guarantees(&self) -> ConfigurationStoreGuarantees {
-        ConfigurationStoreGuarantees::DURABLE
+    fn capabilities(&self) -> drasi_lib::graph::InstanceClaims {
+        drasi_lib::management::persistent_configuration_claims()
     }
 
     async fn open(&self, _: &str) -> anyhow::Result<Arc<dyn ConfigurationSession>> {
@@ -253,11 +253,11 @@ struct PluginComponentFactory(FactoryDescriptor);
 
 #[async_trait]
 impl ComponentFactory for PluginComponentFactory {
-    fn describe(
+    fn declare(
         &self,
-        _context: &drasi_lib::graph::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
-        Ok(drasi_lib::graph::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
+        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.0

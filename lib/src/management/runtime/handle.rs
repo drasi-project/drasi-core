@@ -12,7 +12,7 @@ fn refreshes_query_inputs(operation: &AuthoringOperation) -> bool {
 
 impl Management {
     pub(crate) fn persistent(&self) -> bool {
-        self.guarantees.durable
+        self.guarantees.persistent
     }
 
     pub(crate) async fn open(
@@ -29,8 +29,7 @@ impl Management {
         let provider = options
             .store
             .unwrap_or_else(|| Arc::new(super::super::memory::MemoryConfigStore::default()));
-        let guarantees = provider.guarantees();
-        guarantees.validate()?;
+        let guarantees = StoreFacts::of(&provider.capabilities());
         let store = match options.session.take() {
             Some(session) => session,
             None => provider.open(&instance_id).await?,
@@ -57,7 +56,7 @@ impl Management {
         };
         let (status, status_rx) = watch::channel(ManagementStatus {
             revision: current.revision,
-            persistent: guarantees.durable,
+            persistent: guarantees.persistent,
             reconciling: true,
             error: None,
             applied: false,

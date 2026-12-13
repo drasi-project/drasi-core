@@ -70,12 +70,20 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
+impl LogReactionFactory {
+    /// The factory's own rules that its schema cannot express.
+    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
+        LogReactionConfig::parse(request.request.configuration.clone()).map(drop)
+    }
+}
+
 impl Factory for LogReactionFactory {
     /// Describes unkeyed inputs: delivery is not keyed on producer identity.
-    fn describe(
+    fn declare(
         &self,
-        request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        self.check(request)?;
         let config = LogReactionConfig::parse(request.request.configuration.clone())?;
         Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }
@@ -96,10 +104,6 @@ impl Factory for LogReactionFactory {
             erases_owned_state: true,
             ..Capabilities::default()
         })
-    }
-
-    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
-        LogReactionConfig::parse(request.request.configuration.clone()).map(drop)
     }
     fn create(
         &self,

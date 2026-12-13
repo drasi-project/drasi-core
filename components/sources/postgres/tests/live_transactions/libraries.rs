@@ -264,7 +264,7 @@ async fn open(
                 ResourceRole::Checkpoint,
                 Arc::new(QuerySourceProgressResource(progress.clone())),
             )
-            .with_capabilities(ResourceCapabilities::DURABLE),
+            .with_persistence(true),
         )?
         .declare_resource(ResourceSpecification {
             id: settings.clone(),

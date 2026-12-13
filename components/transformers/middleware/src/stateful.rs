@@ -128,12 +128,20 @@ fn definition() -> Schema {
 /// Middleware that maintains the transformed current state of its input.
 pub struct StatefulMiddlewareTransformerFactory;
 
+impl StatefulMiddlewareTransformerFactory {
+    /// The factory's own rules that its schema cannot express.
+    fn check(&self, request: &drasi_plugin_sdk::wire::DeclareRequest) -> anyhow::Result<()> {
+        Configuration::parse(&request.request.configuration).map(drop)
+    }
+}
+
 impl Factory for StatefulMiddlewareTransformerFactory {
-    fn describe(
+    fn declare(
         &self,
-        request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> Result<drasi_plugin_sdk::contracts::ComponentDescription> {
-        transformer::describe(request)
+        request: &drasi_plugin_sdk::wire::DeclareRequest,
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::InstanceDeclaration> {
+        self.check(request)?;
+        transformer::declare(request)
     }
 
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
@@ -146,10 +154,7 @@ impl Factory for StatefulMiddlewareTransformerFactory {
             .with_record_namespace(
                 drasi_plugin_sdk::contracts::definition::RecordNamespace::FromInput,
             )
-    }
-
-    fn validate(&self, request: &drasi_plugin_sdk::wire::ValidateRequest) -> anyhow::Result<()> {
-        Configuration::parse(&request.request.configuration).map(drop)
+            .with_kind_capabilities(transformer::kind_capabilities())
     }
     fn create(
         &self,

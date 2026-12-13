@@ -243,8 +243,12 @@ impl ComponentFactory for ProbeFactory {
         })
     }
 
-    fn describe(&self, _context: &ConstructionContext) -> anyhow::Result<ComponentDescription> {
-        Ok(ComponentDescription::undeclared())
+    fn declare(
+        &self,
+
+        _context: &drasi_lib::graph::DeclareContext<'_>,
+    ) -> anyhow::Result<InstanceDeclaration> {
+        Ok(InstanceDeclaration::undeclared())
     }
 
     fn validate(&self, _specification: &ComponentSpecification) -> anyhow::Result<()> {

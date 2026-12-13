@@ -28,7 +28,11 @@ async fn factory_validates_connections_without_connecting() -> anyhow::Result<()
     let mut definition = plugin()?;
     let providers = definition.split_index_providers();
     assert_eq!(providers.len(), 1);
-    assert!(!providers[0].0.volatile);
+    assert!(providers[0].0.kind_capabilities.may_provide.contains(
+        &drasi_plugin_sdk::contracts::Claim::component(
+            drasi_plugin_sdk::contracts::Capability::Persistence
+        )
+    ));
     let factory = &providers[0].1;
     let provider = factory
         .create(&request(json!({"connectionString": "redis://127.0.0.1:1"})))

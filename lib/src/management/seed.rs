@@ -76,8 +76,7 @@ pub(crate) async fn open(
     instance_id: &str,
     seed: Seed<'_>,
 ) -> anyhow::Result<Opened> {
-    let guarantees = store.guarantees();
-    guarantees.validate()?;
+    let guarantees = super::StoreFacts::of(&store.capabilities());
     let session = store.open(instance_id).await?;
     match seeded(&session, instance_id, guarantees, seed).await {
         Ok(opened) => Ok(opened),
@@ -88,7 +87,7 @@ pub(crate) async fn open(
 async fn seeded(
     session: &Arc<dyn ConfigurationSession>,
     instance_id: &str,
-    guarantees: super::ConfigurationStoreGuarantees,
+    guarantees: super::StoreFacts,
     seed: Seed<'_>,
 ) -> anyhow::Result<Opened> {
     let outcome = match seed.definition {

@@ -2,7 +2,7 @@
 
 ## Shared telemetry
 
-A plugin library exports every table of the plugin ABI 0.1.0 table set, including its telemetry table, and the loader refuses a library that lacks one. Factories bind the actual graph-owned telemetry before
+A plugin library exports every table of the plugin ABI 0.2.0 table set, including its telemetry table, and the loader refuses a library that lacks one. Factories bind the actual graph-owned telemetry before
 calling constructors, including service-aware construction. Opaque metric tokens
 are scoped to the binding and generation; updates call the host recorder directly
 and never enter the droppable span queue. Log records use the selected
@@ -54,7 +54,7 @@ reset acknowledgement still need a graph-owned protocol; see
 
 Externally supplied objects without an update-capable recipe use explicit graph
 changes and remove/add instead. Their normal stop/disposal hooks still run.
-Plugin ABI **0.1.0** carries factory plans and
+Plugin ABI **0.2.0** carries factory plans and
 retained-object updates; earlier plugin ABI layouts are rejected. The generic
 adapter rejects update assessment requiring unresolved configuration
 references or construction-time input bindings rather than inventing values.
@@ -634,7 +634,7 @@ run** them.
 A host uses this crate to:
 
 1. **Discover** plugin shared libraries (`.so`/`.dylib`/`.dll`) in a directory
-2. **Load** libraries of the plugin ABI (ABI 0.1.0) and validate their metadata and target; a library of any other
+2. **Load** libraries of the plugin ABI (ABI 0.2.0) and validate their metadata and target; a library of any other
    ABI fails with an "unsupported plugin ABI" error
 3. **Register** their component, bootstrap and provider factories in a
    `PluginRegistry`, from which a DrasiLib instance takes its factory
@@ -663,7 +663,7 @@ A host uses this crate to:
 Plugin-side `PluginComponent` interfaces and shared messages no longer depend on
 the runtime. This host package is where those operations become graph-owned
 components, runtime configuration schemas and actual storage/progress bindings.
-The plugin ABI is **0.1.0**, with wire version **1**. Rebuild plugin
+The plugin ABI is **0.2.0**, with wire version **2**. Rebuild plugin
 libraries against the matching SDK; binaries built for another ABI major or
 minor are rejected before any plugin callback.
 
@@ -726,7 +726,7 @@ that selection with `register_query_factory`. Missing or ambiguous selection is
 an error, never a fallback. See the
 [query plugin guide](../transformers/query/README.md).
 
-Plugin ABI 0.1 uses wire version 1: bounded MessagePack and bulk binary envelope
+Plugin ABI 0.2 uses wire version 2: bounded MessagePack and bulk binary envelope
 buffers. Build plugin libraries and the host from matching sources; unknown
 wire versions are rejected before plugin entry. Response buffers remain
 producer-owned while being decoded, then are released through their callback;

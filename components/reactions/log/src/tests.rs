@@ -498,7 +498,7 @@ async fn apply_refuses_a_stale_or_unpaused_update() -> Result<()> {
         operation_id: "op".into(),
         request: request.clone(),
         plan: assessment.plan().context("plan")?,
-        fingerprint: None,
+        live_facts: None,
     };
     let ctx = contexts::apply(UpdateBoundary::Pause);
     assert!(reaction
