@@ -266,6 +266,41 @@ impl Driver {
             &updates,
             prepared.directives,
         )?;
-        Ok(change.unwrap_or_else(|| requests::empty_change(self.current.revision, &request_id)))
+        let mut change =
+            change.unwrap_or_else(|| requests::empty_change(self.current.revision, &request_id));
+        change.erased_unread = erased_unread(&change, &control.observed());
+        Ok(change)
     }
+}
+
+/// The connections `change` deletes whose reader stays and is not running:
+/// what the reader has not read on them is erased with them (7.2).
+fn erased_unread(
+    change: &ConfigurationChange,
+    observed: &ObservedGraph,
+) -> Vec<drasi_contracts::configuration_change::ConnectionKey> {
+    use drasi_contracts::configuration_change::{ChangeRecord, ConfigurationOperation};
+    change
+        .operations
+        .iter()
+        .filter_map(|operation| match operation {
+            ConfigurationOperation::Deleted {
+                before: ChangeRecord::Connection(connection),
+            } => Some(connection),
+            _ => None,
+        })
+        .filter(|connection| {
+            let reader_deleted = change.operations.iter().any(|operation| {
+                matches!(operation, ConfigurationOperation::Deleted {
+                    before: ChangeRecord::Component(component),
+                } if component.id == connection.consumer)
+            });
+            !reader_deleted
+                && observed
+                    .components
+                    .get(&connection.consumer)
+                    .is_some_and(|reader| reader.lifecycle != ComponentLifecycle::Running)
+        })
+        .map(|connection| connection.key())
+        .collect()
 }

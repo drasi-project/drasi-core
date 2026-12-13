@@ -237,8 +237,10 @@ pub(super) async fn execute_reserved(
                     .iter()
                     .find(|output| output.edge == edge_index)
                     .map(|output| output.progress.clone());
-                // Only a processing consumer drains its input: one that is
-                // stopped or failed keeps what it holds, as in a stop drain.
+                // A running consumer reads what its producer published
+                // before the connection changes; one that is not processing
+                // does not hold the change back, and what it has not read on
+                // a deleted connection is erased with it (7.2).
                 let processing = operations
                     .active
                     .get(&index)

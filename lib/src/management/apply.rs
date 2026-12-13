@@ -81,6 +81,7 @@ pub(crate) fn empty_change(revision: u64, request_id: &str) -> ConfigurationChan
         request_id: request_id.to_owned(),
         operations: Vec::new(),
         directives: Vec::new(),
+        erased_unread: Vec::new(),
     }
 }
 

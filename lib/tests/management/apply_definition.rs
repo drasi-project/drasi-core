@@ -1095,3 +1095,40 @@ async fn a_partial_edit_reads_an_existing_query() -> anyhow::Result<()> {
     core.shutdown().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn a_preview_lists_the_unread_changes_a_stopped_reader_loses() -> anyhow::Result<()> {
+    let application = Application::default();
+    let core = instance(FIRST, &application).await?;
+    core.start().await?;
+    converged(&core).await?;
+    // `alerts` moves from `late` to `totals`: its connection from `late` is
+    // deleted while it stays.
+    let moved = definition(&FIRST.replace("inputs: [late]", "inputs: [totals]"));
+    let running = core
+        .preview_definition(&moved, &ApplyOptions::default())
+        .await?;
+    assert!(running.erased_unread.is_empty(), "{running:?}");
+
+    let alerts = id(&core, "alerts");
+    core.stop_reaction_by_id(&alerts).await?;
+    let stopped = core
+        .preview_definition(&moved, &ApplyOptions::default())
+        .await?;
+    assert_eq!(
+        stopped
+            .erased_unread
+            .iter()
+            .map(|connection| (connection.consumer.clone(), connection.producer.clone()))
+            .collect::<Vec<_>>(),
+        vec![(alerts, id(&core, "late"))]
+    );
+    let outcome = core
+        .apply_definition(&moved, ApplyOptions::default())
+        .await?;
+    assert!(
+        outcome.change.erased_unread.is_empty(),
+        "an accepted change lists no loss"
+    );
+    Ok(())
+}

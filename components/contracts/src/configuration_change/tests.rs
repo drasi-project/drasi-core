@@ -128,6 +128,12 @@ fn example() -> ConfigurationChange {
             ChangeDirective::Replace(vec![id(LATE)]),
             ChangeDirective::Retire,
         ],
+        erased_unread: vec![ConnectionKey {
+            consumer: id(LATE),
+            input_port: PortId::try_new("in").unwrap(),
+            producer: id(ORDERS),
+            output_port: PortId::try_new("out").unwrap(),
+        }],
     }
 }
 

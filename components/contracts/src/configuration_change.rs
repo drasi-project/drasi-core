@@ -62,6 +62,12 @@ pub struct ConfigurationChange {
     /// ID.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub directives: Vec<ChangeDirective>,
+    /// The deleted connections whose reader stays and is not running, by
+    /// reader and producer: the changes it has not read on them are erased
+    /// with the connection (7.2). A preview lists them; an accepted change
+    /// lists none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub erased_unread: Vec<ConnectionKey>,
 }
 
 /// One operation of a change: the same three cases as Drasi's change

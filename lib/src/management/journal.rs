@@ -91,6 +91,7 @@ pub fn configuration_change(
         request_id: request_id.to_owned(),
         operations,
         directives,
+        erased_unread: Vec::new(),
     }))
 }
 

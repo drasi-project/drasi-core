@@ -398,23 +398,22 @@ async fn removal_contract() -> Result<()> {
                         .stop()
                         .await
                         .context("stopping the admitted source")?;
+                    // The stopped consumer does not hold the connection's
+                    // deletion back: what it has not read is erased (7.2).
                     let preview = control
                         .preview(
                             control.desired_snapshot().revision,
-                            vec![DesiredMutation::RemoveComponents {
-                                selection: GraphSelection::All,
+                            vec![DesiredMutation::Unbind {
+                                edge: control.desired_snapshot().edges[0].definition.clone(),
                                 policy: RemovalPolicy::Reject,
                             }],
                         )
                         .await?;
-                    let pending = control
+                    let unbound = control
                         .reconcile(preview, TopologyBindings::default())
                         .await?;
-                    assert!(!pending.committed, "{pending:?}");
-                    assert!(pending.failures.iter().any(|failure| matches!(
-                        failure.cause.as_ref(),
-                        GraphError::ReconciliationTimeout
-                    )));
+                    assert!(unbound.committed, "{unbound:?}");
+                    assert!(unbound.failures.is_empty(), "{unbound:?}");
                     assert_eq!(control.observed().components.len(), 2);
                     source.observed()?;
                     assert!(!admission.is_active()?);
@@ -422,27 +421,24 @@ async fn removal_contract() -> Result<()> {
                         admission.admit(&session, 2, &event(2)?).await,
                         Err(PipeError::Closed)
                     ));
-                    let progress = channel.progress().await?;
-                    assert_eq!(progress.accepted, 1);
-                    assert_eq!(progress.processed["capture"], 0);
-                    assert!(progress.retired.is_empty());
-                    assert_eq!(
-                        channel.admission_receipt(&session, 1).await?,
-                        Some(receipt.clone())
-                    );
-                    let consumer = control.component_handle_by_id(&ComponentId::try_new(
-                        "701d75b8-b661-5f75-a091-8e21d0bfa98d",
-                    )?)?;
-                    consumer.start().await?;
-                    receive(&mut delivered, "1").await?;
                     tokio::time::timeout(Duration::from_secs(5), async {
-                        while channel.progress().await?.processed["capture"] != 1 {
+                        while !channel
+                            .progress()
+                            .await?
+                            .retired
+                            .iter()
+                            .any(|name| name == "capture")
+                        {
                             tokio::task::yield_now().await;
                         }
                         Ok::<_, anyhow::Error>(())
                     })
                     .await??;
-                    consumer.stop().await?;
+                    let progress = channel.progress().await?;
+                    assert_eq!(progress.accepted, 1);
+                    assert_eq!(progress.processed["capture"], 0);
+                    admission.retire_producer(&session).await?;
+                    assert!(delivered.try_recv().is_err());
                     let preview = control
                         .preview(
                             control.desired_snapshot().revision,
@@ -461,31 +457,30 @@ async fn removal_contract() -> Result<()> {
                         source.observed(),
                         Err(GraphError::StaleGeneration)
                     ));
-                    assert_eq!(channel.admission_receipt(&session, 1).await?, Some(receipt));
                 } else {
-                    assert_eq!(accepted.as_ref(), Some(&(session.clone(), receipt.clone())));
-                    assert!(!original.is_active()?);
+                    // The retired session is gone: the producer registers
+                    // anew, and the old handles stay fenced.
+                    let (retired, _) = accepted.as_ref().context("the first run's session")?;
+                    assert_ne!(retired, &session);
+                    assert_ne!(
+                        Some(&receipt),
+                        accepted.as_ref().map(|(_, receipt)| receipt)
+                    );
                     assert!(matches!(
-                        original.admit(&session, 2, &event(2)?).await,
-                        Err(PipeError::Closed)
-                    ));
-                    assert_eq!(channel.progress().await?.processed["capture"], 1);
-                    assert_eq!(channel.progress().await?.accepted, 1);
-                    admission.retire_producer(&session).await?;
-                    assert!(matches!(
-                        admission.admission_receipt(&session, 1).await,
+                        admission.admission_receipt(retired, 1).await,
                         Err(PipeError::Backend(error))
                             if error.downcast_ref::<AdmissionRejection>()
                                 == Some(&AdmissionRejection::SessionExpired)
                     ));
-                    let replacement = admission
-                        .register_producer(ComponentId::try_new(
-                            "05917d50-b359-5767-9855-c3b33fa5e5e9",
-                        )?)
-                        .await?;
-                    assert_ne!(replacement, session);
-                    admit(&admission, &replacement, 1, &event(2)?).await?;
-                    receive(&mut delivered, "2").await?;
+                    assert!(!original.is_active()?);
+                    assert!(matches!(
+                        original.admit(retired, 2, &event(2)?).await,
+                        Err(PipeError::Closed)
+                    ));
+                    // The new connection starts afresh at the journal's
+                    // earliest record: the first write, then the new one.
+                    receive(&mut delivered, "1").await?;
+                    receive(&mut delivered, "1").await?;
                     assert_eq!(channel.progress().await?.accepted, 2);
                     assert!(delivered.try_recv().is_err());
                 }
@@ -824,6 +819,140 @@ async fn erasing_removal_contract() -> Result<()> {
 #[test]
 fn application_erasing_removal_deletes_its_graph_owned_journal() -> Result<()> {
     both_runtimes(erasing_removal_contract)
+}
+
+/// Removing a source with an admitted, undelivered write together with its
+/// stopped consumer commits without waiting for the consumer, and erases
+/// the consumer's cursor and the obligation it held (7.2): nothing in the
+/// borrowed journal is kept for them.
+async fn removed_reader_contract() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let instance = "application-removed-reader";
+    let channel = instance_channel(directory.path(), instance).await?;
+    let admission = SourceAdmission::new(channel.clone(), PortId::try_new("out")?).await?;
+    let source = ApplicationSource::durable(
+        ComponentId::try_new("8e4daf7b-2ea0-555a-8546-199f53b070f1")?,
+        admission.clone(),
+    )?;
+    let output = source.output();
+    let consumer = ComponentId::try_new("701d75b8-b661-5f75-a091-8e21d0bfa98d")?;
+    let journal = ResourceId::try_new("journal")?;
+    let (sender, mut delivered) = mpsc::channel(8);
+    let batch = ComponentBatch::builder()
+        .source(
+            drasi_lib::graph::ComponentName::try_new("input")?,
+            Box::new(source),
+        )
+        .reaction(
+            drasi_lib::graph::ComponentName::try_new("capture")?,
+            Box::new(Capture {
+                descriptor: ComponentDescriptor::try_new(
+                    consumer.clone(),
+                    vec![PortDescriptor::new(
+                        PortId::try_new("in")?,
+                        PortDirection::Input,
+                        GraphChangeCodec::schema().descriptor().clone(),
+                        PipeRequirements::default(),
+                    )],
+                )?,
+                output: sender,
+                block: false,
+            }),
+        )
+        .bind_stream(output.clone(), StreamId::try_new("input/out")?)
+        .declare_resource(ResourceSpecification {
+            id: journal.clone(),
+            role: ResourceRole::StateStore,
+            ownership: ResourceOwnership::Borrowed,
+            binding: "application-input".into(),
+        })?
+        .provide_resource(journal.clone(), channel.resource())?
+        .connect(
+            EdgeDefinition::new(
+                output,
+                Endpoint::new(consumer.clone(), PortId::try_new("in")?),
+            ),
+            Box::new(
+                channel
+                    .definition()
+                    .pipe(journal, "capture", SubscriptionStart::Earliest),
+            ),
+        )
+        .build()?;
+    let core = drasi_lib::DrasiLib::builder()
+        .with_allow_external_component_ids(true)
+        .with_id(instance)
+        .with_components(batch)
+        .build()
+        .await?;
+    core.start().await?;
+    tokio::time::timeout(Duration::from_secs(10), admission.wait_active()).await??;
+    core.stop_reaction_by_id(&consumer)
+        .await
+        .context("stopping the consumer")?;
+    let session = admission
+        .register_producer(ComponentId::try_new(
+            "05917d50-b359-5767-9855-c3b33fa5e5e9",
+        )?)
+        .await?;
+    admit(&admission, &session, 1, &event(1)?)
+        .await
+        .context("admitting a write")?;
+    assert!(matches!(
+        admission.retire_producer(&session).await,
+        Err(PipeError::Backend(error))
+            if error.downcast_ref::<AdmissionRejection>()
+                == Some(&AdmissionRejection::PendingObligations)
+    ));
+    let configuration = core.desired_configuration()?;
+    let mut desired = configuration.desired.clone();
+    let topology = &mut desired.topology;
+    topology.components.clear();
+    topology.relationships.clear();
+    topology.boundary_relationships.clear();
+    topology.recovery_requirements.clear();
+    topology.control_connections.clear();
+    topology.subscriptions.clear();
+    topology.readiness_required.clear();
+    topology.component_resources.clear();
+    topology.component_plugins.clear();
+    desired.configuration.components.clear();
+    desired.configuration.references.clear();
+    let began = std::time::Instant::now();
+    core.apply_desired_state(configuration.revision, "remove-both", desired)
+        .await
+        .context("removing both")?;
+    let status = core.reconcile_desired_state().await?;
+    assert!(status.converged(), "{status:?}");
+    assert!(
+        began.elapsed() < drasi_lib::graph::DEFAULT_CLEANUP_TIMEOUT,
+        "the removal waited {:?} for the stopped consumer",
+        began.elapsed()
+    );
+    assert!(
+        delivered.try_recv().is_err(),
+        "the stopped consumer read nothing"
+    );
+    core.shutdown().await?;
+    drop((core, admission));
+    channel.shutdown().await?;
+    drop(channel);
+
+    let reopened = instance_channel(directory.path(), instance).await?;
+    let progress = reopened.progress().await?;
+    assert!(!progress.processed.contains_key("capture"), "{progress:?}");
+    assert_eq!(progress.accepted, 0, "{progress:?}");
+    assert!(
+        reopened.admission_receipt(&session, 1).await.is_err(),
+        "the write's obligation is erased with its producer session"
+    );
+    reopened.shutdown().await?;
+    Ok(())
+}
+
+#[test]
+fn application_removal_with_its_stopped_reader_erases_the_reader_obligation() -> Result<()> {
+    both_runtimes(removed_reader_contract)
 }
 
 const QUERY: &str = "bcabe476-8ac6-5d54-8fe4-8f803b96ab96";
