@@ -172,8 +172,9 @@ impl PluginComponent for BridgeSource {
         &self.descriptor
     }
 
+    /// The settings it was given: without the one it learns from the graph.
     fn configuration(&self) -> anyhow::Result<serde_json::Value> {
-        Ok(serde_json::to_value(&self.config)?)
+        Ok(self.config.settings(ComponentRole::Source))
     }
 
     /// Does nothing: configuration parsing validated the TLS recipe, and

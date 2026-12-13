@@ -90,8 +90,12 @@ schemas still use the object-based constructors.
 
 `definition.specification(None)` describes a volatile merger.
 `definition.specification(Some(storage_id))` describes a durable merger using
-an actual `SourceTimeMergeStorage` resource. Both retain the complete definition;
-the graph and component IDs must match their real owners. For a `DrasiLib`
+an actual `SourceTimeMergeStorage` resource. Both store the flat settings a
+graph definition writes (`reorderWindowMs`, `maxWaitMs`, `idleTimeoutMs`,
+`maxBufferedEvents`, `maxBufferedBytes`, `latePolicy`: `failAndRetain`,
+`route` or `discard`) and the derived `graphId`, `componentId`, `stream`,
+`inputStreams` and `volatile`; the graph and component IDs must match their
+real owners. The `late` port's stream is the one the graph binds to it. For a `DrasiLib`
 instance, use `core.graph_info().await?.id` as the definition's graph ID.
 No component or storage is opened while describing the specification.
 

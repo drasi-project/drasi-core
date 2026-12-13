@@ -6,6 +6,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
+use drasi_contracts::definition::{NestedKind, NESTED_KEYWORD};
 use serde_json::{json, Value};
 
 use super::super::{error::Location, DefinitionIssue, DerivedSetting, InputEntry, Publication};
@@ -251,7 +252,17 @@ impl Compiler<'_, '_> {
                 .map(|constraint| constraint.position())
                 .unwrap_or_default();
             let secret = field.is_some_and(|field| field.secret) || position.is_secret();
-            let place = values::At::new(&position, &at, &format!("/{}", escape(key)))
+            let pointer = format!("/{}", escape(key));
+            if position.keyword(NESTED_KEYWORD).and_then(Value::as_str)
+                == Some(NestedKind::Steps.as_str())
+            {
+                converted.insert(
+                    Arc::from(key.as_str()),
+                    self.steps(index, key, value, &at, &pointer, &scope, &mut issues),
+                );
+                continue;
+            }
+            let place = values::At::new(&position, &at, &pointer)
                 .with_type(field.and_then(|field| json_type(field.value_type)));
             converted.insert(
                 Arc::from(key.as_str()),
@@ -722,7 +733,7 @@ fn endpoint(view: &View) -> [(&'static str, Value); 2] {
 
 /// The place of the setting a plugin's message names ("configuration field
 /// X"), when the author wrote it; otherwise the `config` block.
-fn setting_location(
+pub(super) fn setting_location(
     config: &Location,
     authored: &super::super::PluginConfig,
     message: &str,
@@ -739,7 +750,7 @@ fn setting_location(
     match named {
         Some(token) => {
             let first = token.split(['.', '[']).next().unwrap_or_default();
-            if authored.contains_key(first) || message.starts_with("missing configuration field") {
+            if authored.contains_key(first) || message.contains("missing configuration field") {
                 config.key(token)
             } else {
                 config.clone()

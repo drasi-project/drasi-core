@@ -40,8 +40,13 @@ change reconstructs the endpoint. The independently versioned bridge wire is
 ## Configuration and registration
 
 Both endpoints use `BridgeConfig`: camelCase keys at every level, and an unknown
-key at any level (including inside `namespace`, `transport` and `limits`) rejects. This receiver example
-shows all configuration keys:
+key at any level (including inside `namespace`, `transport` and `limits`) rejects.
+Each endpoint learns one setting from the graph instead of its configuration:
+the source's `profile` is `durable` exactly when its `admission` journal is
+bound, and the reaction's `stream` is the stream of its one input connection
+(the reaction factory declares `binds_inputs`). `BridgeConfig::settings(role)`
+gives an endpoint's configuration without that setting. This receiver example
+shows the source's configuration keys:
 
 ```json
 {
@@ -53,7 +58,6 @@ shows all configuration keys:
   "stream": "analysis/ingress",
   "peerStream": "plant/changes",
   "delivery": "events",
-  "profile": "durable",
   "failureScope": "processRestart",
   "namespace": {
     "version": 1,
@@ -82,8 +86,10 @@ shows all configuration keys:
 }
 ```
 
-The sender exchanges `stream` and `peerStream`; the rest of its semantic
-configuration is identical. `stream` must equal the local graph binding.
+The sender has no `stream` and writes `profile` (`volatile` or `durable`,
+the receiver's profile); the rest of its semantic configuration is identical,
+with `peerStream` naming the receiver's stream. The source's `stream` is its
+output's, which a graph definition fills in.
 `failureScope` and `limits` are optional, with defaults shown. The sender
 retries a refused or interrupted input until its time budget runs out, with
 the shared backoff of the plugins (`drasi_contracts::reconnect`): the first
@@ -91,7 +97,7 @@ retry waits a random time between half and all of `retryDelayMs` (0–5000),
 each later one doubles that ceiling up to 5 s, and no retry starts once the
 next wait would pass `retryBudgetMs` (1–3600000) from the first attempt. There
 is no attempt count: the old `retryAttempts` key is refused as unknown. All other fields
-are required. `profile` is explicitly `volatile` or `durable`. Every link uses
+are required. Every link uses
 the **exact** standard graph schema descriptor, not just matching names or
 fingerprints. `delivery` is `events` or `completeTransactions`: it selects
 behavior, never a data schema. Source, query, transformer and source-transaction

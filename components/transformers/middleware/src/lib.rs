@@ -82,15 +82,17 @@ impl Factory for MiddlewareTransformerFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(STANDARD_MIDDLEWARE, &definition()).with_capabilities(
-            Capabilities {
+        FactoryMetadata::transformer(STANDARD_MIDDLEWARE, &definition())
+            .with_capabilities(Capabilities {
                 output_snapshots: vec![PortId::output()],
                 output_projections: [(PortId::output(), PortId::input())].into(),
                 input_binding_updates: true,
                 output_progress: Some(OutputProgress::Origin),
                 ..Capabilities::default()
-            },
-        )
+            })
+            .with_record_namespace(
+                drasi_plugin_sdk::contracts::definition::RecordNamespace::FromInput,
+            )
     }
 
     fn create(

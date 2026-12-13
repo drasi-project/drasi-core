@@ -91,6 +91,9 @@ impl Factory for HttpSourceFactory {
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::source(NETWORK_HTTP_SOURCE, &HttpSourceConfig::definition())
             .with_capabilities(ingress::source_capabilities())
+            .with_record_namespace(
+                drasi_plugin_sdk::contracts::definition::RecordNamespace::ComponentId,
+            )
     }
 
     fn create(

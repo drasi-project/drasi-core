@@ -79,16 +79,18 @@ impl Factory for CounterSourceFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(STANDARD_COUNTER, &config::definition()).with_capabilities(
-            Capabilities {
+        FactoryMetadata::source(STANDARD_COUNTER, &config::definition())
+            .with_capabilities(Capabilities {
                 control: true,
                 management: true,
                 update_modes: vec![ComponentUpdateMode::InPlace],
                 // Outputs carry source replay progress, not a producer identity of their
                 // own (Host admission, when bound, publishes under its durable identity).
                 ..Capabilities::default()
-            },
-        )
+            })
+            .with_record_namespace(
+                drasi_plugin_sdk::contracts::definition::RecordNamespace::ComponentId,
+            )
     }
 
     fn create(

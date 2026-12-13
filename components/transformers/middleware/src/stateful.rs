@@ -143,6 +143,9 @@ impl Factory for StatefulMiddlewareTransformerFactory {
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::transformer(STANDARD_STATEFUL_MIDDLEWARE, &definition())
             .with_capabilities(transformer::capabilities(false))
+            .with_record_namespace(
+                drasi_plugin_sdk::contracts::definition::RecordNamespace::FromInput,
+            )
     }
 
     fn create(

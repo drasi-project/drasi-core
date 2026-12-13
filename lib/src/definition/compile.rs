@@ -15,8 +15,10 @@
 //! component's store and identity (5.3), and generates a scheduled source
 //! for each component whose factory asks for one (4.5). An entry exists only
 //! for a store something uses. `results` is refused at the field: results
-//! reads from a definition are deferred. The built-in kinds' settings are a
-//! later stage.
+//! reads from a definition are deferred. The built-in kinds' slots are bound
+//! as 4.5 says for each kind; a transaction's steps resolve among the
+//! registered factories; a durable time merge, middleware
+//! transformer or transaction is read only through durable `qos` pipes.
 //!
 //! Environment and parameter references are resolved with the values of
 //! this run before anything is compiled; the compiled state holds the
@@ -52,6 +54,7 @@ mod inputs;
 mod providers;
 mod settings;
 mod slots;
+mod steps;
 #[cfg(test)]
 mod tests;
 mod values;
@@ -721,12 +724,29 @@ impl<'d, 'c> Compiler<'d, 'c> {
         kind: &str,
         version: Option<&str>,
     ) -> Option<Arc<dyn ComponentFactory>> {
+        match self.find_kind(location, kind, version) {
+            Ok(factory) => Some(factory),
+            Err(issue) => {
+                self.issues.push(issue);
+                None
+            }
+        }
+    }
+
+    /// The registered factory of `kind` and `version`, for the entry at
+    /// `location`.
+    pub(super) fn find_kind(
+        &self,
+        location: &Location,
+        kind: &str,
+        version: Option<&str>,
+    ) -> Result<Arc<dyn ComponentFactory>, DefinitionIssue> {
+        let refuse = |at: Location, message: String| DefinitionIssue::new(at.as_str(), message);
         if INTERNAL_KINDS.contains(&kind) {
-            self.issue(
-                &location.key("kind"),
+            return Err(refuse(
+                location.key("kind"),
                 format!("kind `{kind}` is internal: DrasiLib generates it and a definition cannot name it"),
-            );
-            return None;
+            ));
         }
         let candidates: Vec<_> = self
             .context
@@ -735,11 +755,10 @@ impl<'d, 'c> Compiler<'d, 'c> {
             .filter(|(identity, _)| identity.name.as_ref() == kind)
             .collect();
         if candidates.is_empty() {
-            self.issue(
-                &location.key("kind"),
+            return Err(refuse(
+                location.key("kind"),
                 format!("kind `{kind}` is not registered"),
-            );
-            return None;
+            ));
         }
         let versions = || {
             candidates
@@ -753,25 +772,23 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 .iter()
                 .find(|(identity, _)| identity.version.as_ref() == version)
             {
-                Some((_, factory)) => Some(Arc::clone(factory)),
-                None => {
-                    let message = format!(
+                Some((_, factory)) => Ok(Arc::clone(factory)),
+                None => Err(refuse(
+                    location.key("version"),
+                    format!(
                         "kind `{kind}` has no registered version `{version}`; registered: {}",
                         versions()
-                    );
-                    self.issue(&location.key("version"), message);
-                    None
-                }
+                    ),
+                )),
             },
-            None if candidates.len() == 1 => Some(Arc::clone(candidates[0].1)),
-            None => {
-                let message = format!(
+            None if candidates.len() == 1 => Ok(Arc::clone(candidates[0].1)),
+            None => Err(refuse(
+                location.key("kind"),
+                format!(
                     "kind `{kind}` has several registered versions ({}); write `version`",
                     versions()
-                );
-                self.issue(&location.key("kind"), message);
-                None
-            }
+                ),
+            )),
         }
     }
 

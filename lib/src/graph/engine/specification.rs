@@ -32,6 +32,41 @@ pub use drasi_contracts::{
     PortFormatAlternative, PortFormatCatalogue, PortPrimaries, PORT_FORMATS_KEY,
 };
 
+/// The settings of a stored configuration object, checked against `schema`
+/// (required and unknown fields, value types and constraints). References
+/// stay unresolved.
+pub(crate) fn configuration_settings(
+    schema: &ConfigurationSchema,
+    configuration: ConfigurationValue,
+) -> anyhow::Result<BTreeMap<Arc<str>, ConfigurationValue>> {
+    let settings: BTreeMap<Arc<str>, ConfigurationValue> = match configuration {
+        ConfigurationValue::Object(members) => members,
+        ConfigurationValue::Literal(serde_json::Value::Object(members)) => members
+            .into_iter()
+            .map(|(key, value)| (Arc::from(key.as_str()), ConfigurationValue::Literal(value)))
+            .collect(),
+        _ => anyhow::bail!("configuration must be an object"),
+    };
+    schema.validate_values(&settings, &BTreeMap::new(), &BTreeMap::new())?;
+    Ok(settings)
+}
+
+/// The literal value of the setting `name`, which decides something a
+/// reference cannot: the component's ports or its identity.
+pub(crate) fn literal_setting<'a>(
+    settings: &'a BTreeMap<Arc<str>, ConfigurationValue>,
+    name: &str,
+    decides: &str,
+) -> anyhow::Result<Option<&'a serde_json::Value>> {
+    match settings.get(name) {
+        None => Ok(None),
+        Some(ConfigurationValue::Literal(value)) => Ok(Some(value)),
+        Some(_) => anyhow::bail!(
+            "configuration field {name} decides {decides} and cannot take a reference"
+        ),
+    }
+}
+
 /// The configuration of a factory that takes only literal values; a
 /// reference is refused, naming its field.
 pub(crate) fn literal_configuration(
@@ -128,6 +163,40 @@ pub struct ConfigurationField {
 }
 
 impl ConfigurationField {
+    /// A setting described for a definition's author: its type, whether it
+    /// is required, its description and any further schema keywords of its
+    /// value, such as an `enum` or a marker (`x-drasi-derived`).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `keywords` is not an inline schema object.
+    pub fn described(
+        value_type: ConfigurationType,
+        required: bool,
+        description: &str,
+        keywords: serde_json::Value,
+    ) -> anyhow::Result<Self> {
+        let mut schema = match keywords {
+            serde_json::Value::Object(schema) => schema,
+            serde_json::Value::Null => serde_json::Map::new(),
+            _ => anyhow::bail!("schema keywords must be an object"),
+        };
+        schema.insert("description".into(), description.into());
+        if let Some(json_type) = value_type.json_type() {
+            schema
+                .entry("type")
+                .or_insert_with(|| serde_json::Value::from(json_type));
+        }
+        Ok(Self {
+            value_type,
+            required,
+            secret: false,
+            constraint: Some(drasi_contracts::ConfigurationConstraint::try_new(
+                serde_json::Value::Object(schema),
+            )?),
+        })
+    }
+
     fn accepts(&self, value: &serde_json::Value) -> bool {
         self.value_type.accepts(value)
             && self
@@ -144,6 +213,39 @@ pub struct ConfigurationSchema {
 }
 
 impl ConfigurationSchema {
+    /// The schema as JSON Schema: each field's type, constraint,
+    /// description and markers, the required fields, and whether other
+    /// fields are accepted.
+    pub fn json_schema(&self) -> serde_json::Value {
+        let mut properties = serde_json::Map::new();
+        let mut required = Vec::new();
+        for (name, field) in &self.fields {
+            let mut schema = field
+                .constraint
+                .as_ref()
+                .map(|constraint| constraint.schema().clone())
+                .unwrap_or_default();
+            if let Some(json_type) = field.value_type.json_type() {
+                schema
+                    .entry("type")
+                    .or_insert_with(|| serde_json::Value::from(json_type));
+            }
+            if field.secret {
+                schema.insert("writeOnly".into(), true.into());
+            }
+            properties.insert(name.to_string(), serde_json::Value::Object(schema));
+            if field.required {
+                required.push(serde_json::Value::from(name.as_ref()));
+            }
+        }
+        serde_json::json!({
+            "type": "object",
+            "properties": properties,
+            "required": required,
+            "additionalProperties": self.allow_additional,
+        })
+    }
+
     /// Declare the optional literal `ports` field a factory needs to accept
     /// per-port format overrides. See [`ComponentFactory::port_formats`].
     pub fn with_port_formats(mut self) -> Self {
@@ -829,6 +931,21 @@ pub trait ComponentFactory: Send + Sync {
         _port: &crate::graph::PortId,
     ) -> Option<drasi_contracts::definition::RecordNamespace> {
         None
+    }
+    /// The output ports of a component described by `specification` whose
+    /// current results can be read ([`drasi_contracts::QueryViewProvider`]):
+    /// its ports with query reads. The default declares none.
+    fn query_read_ports(
+        &self,
+        _specification: &ComponentSpecification,
+    ) -> Vec<crate::graph::PortId> {
+        Vec::new()
+    }
+    /// Whether this factory's kind can be a step of a
+    /// `drasi.lib/transaction-transformer`: the host's transactional
+    /// registry builds it inside the transaction's commit. The default is no.
+    fn transactional_step(&self) -> bool {
+        false
     }
     /// The dependency slots a graph definition binds for this factory's
     /// components, by name. The default is every dependency the descriptor

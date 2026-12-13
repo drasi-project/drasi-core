@@ -6,12 +6,116 @@ use super::*;
 /// The source time-merge transformer's kind.
 pub(in crate::graph) const LIB_SOURCE_TIME_MERGE: &str = "drasi.lib/source-time-merge";
 
+/// What happens to an event older than the last one sent on `out`, as a
+/// definition writes it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum LatePolicy {
+    #[default]
+    FailAndRetain,
+    Route,
+    Discard,
+}
+
+impl From<LatePolicy> for LateEventPolicy {
+    fn from(policy: LatePolicy) -> Self {
+        match policy {
+            LatePolicy::FailAndRetain => Self::FailAndRetain,
+            LatePolicy::Route => Self::Route,
+            LatePolicy::Discard => Self::Discard,
+        }
+    }
+}
+
+impl From<LateEventPolicy> for LatePolicy {
+    fn from(policy: LateEventPolicy) -> Self {
+        match policy {
+            LateEventPolicy::FailAndRetain => Self::FailAndRetain,
+            LateEventPolicy::Route => Self::Route,
+            LateEventPolicy::Discard => Self::Discard,
+        }
+    }
+}
+
+/// The stored settings (4.5): the authored bounds and policy, and the
+/// derived graph ID, component ID, output stream, input streams and
+/// volatility. The `late` port's stream is the one the graph binds to it.
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Recipe {
-    definition: SourceTimeMergeDefinition,
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Settings {
+    graph_id: String,
+    component_id: ComponentId,
+    stream: StreamId,
+    input_streams: Vec<StreamId>,
+    volatile: bool,
+    reorder_window_ms: u64,
+    max_wait_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    idle_timeout_ms: Option<u64>,
+    max_buffered_events: NonZeroUsize,
+    max_buffered_bytes: NonZeroUsize,
     #[serde(default)]
-    persistent: bool,
+    late_policy: LatePolicy,
+}
+
+impl Settings {
+    fn of(definition: &SourceTimeMergeDefinition, persistent: bool) -> Self {
+        Self {
+            graph_id: definition.graph_id.clone(),
+            component_id: definition.id.clone(),
+            stream: definition.output_stream.clone(),
+            input_streams: definition.sources.clone(),
+            volatile: !persistent,
+            reorder_window_ms: definition.reorder_window_ms,
+            max_wait_ms: definition.max_wait_ms,
+            idle_timeout_ms: definition.idle_timeout_ms,
+            max_buffered_events: definition.max_buffered_events,
+            max_buffered_bytes: definition.max_buffered_bytes,
+            late_policy: definition.late_policy.into(),
+        }
+    }
+
+    fn persistent(&self) -> bool {
+        !self.volatile
+    }
+
+    /// The merger's definition, with `late` as the late output's stream.
+    fn definition(&self, late: Option<StreamId>) -> SourceTimeMergeDefinition {
+        let late_policy = LateEventPolicy::from(self.late_policy);
+        SourceTimeMergeDefinition {
+            graph_id: self.graph_id.clone(),
+            id: self.component_id.clone(),
+            sources: self.input_streams.clone(),
+            output_stream: self.stream.clone(),
+            late_output_stream: (late_policy == LateEventPolicy::Route)
+                .then_some(late)
+                .flatten(),
+            reorder_window_ms: self.reorder_window_ms,
+            max_wait_ms: self.max_wait_ms,
+            idle_timeout_ms: self.idle_timeout_ms,
+            max_buffered_events: self.max_buffered_events,
+            max_buffered_bytes: self.max_buffered_bytes,
+            late_policy,
+        }
+    }
+
+    /// The merger's ports. A routed late port is described under a stream
+    /// distinct from the others; the graph binds its actual stream.
+    fn descriptor(&self) -> anyhow::Result<ComponentDescriptor> {
+        let late = StreamId::try_new(format!("{}/late", self.component_id))?;
+        self.definition(Some(late))
+            .descriptor(&GraphChangeCodec::schema(), self.persistent())
+    }
+
+    fn configuration(&self) -> anyhow::Result<BTreeMap<Arc<str>, ConfigurationValue>> {
+        let serde_json::Value::Object(values) = serde_json::to_value(self)? else {
+            anyhow::bail!("time merge settings are an object");
+        };
+        Ok(values
+            .into_iter()
+            .map(|(key, value)| (Arc::from(key.as_str()), ConfigurationValue::Literal(value)))
+            .collect())
+    }
 }
 
 impl SourceTimeMergeDefinition {
@@ -32,16 +136,7 @@ impl SourceTimeMergeDefinition {
             completion: None,
             implementation: ImplementationIdentity::try_new(LIB_SOURCE_TIME_MERGE, "1")?,
             configuration_version: 1,
-            configuration: BTreeMap::from([
-                (
-                    Arc::from("definition"),
-                    ConfigurationValue::Literal(serde_json::to_value(self)?),
-                ),
-                (
-                    Arc::from("persistent"),
-                    ConfigurationValue::Literal(persistent.into()),
-                ),
-            ]),
+            configuration: Settings::of(self, persistent).configuration()?,
             dependencies: storage
                 .map(|id| BTreeMap::from([(Arc::from("storage"), vec![id])]))
                 .unwrap_or_default(),
@@ -56,6 +151,126 @@ pub(crate) struct SourceTimeMergeFactory {
     descriptor: FactoryDescriptor,
 }
 
+/// The settings a definition writes and those DrasiLib derives (4.5).
+// INVARIANT: constant time merge settings
+#[allow(clippy::expect_used)]
+fn settings_schema() -> ConfigurationSchema {
+    use drasi_contracts::definition::{DerivedSetting, DERIVED_KEYWORD};
+    let derived = |value_type, description: &str, setting: DerivedSetting| {
+        ConfigurationField::described(
+            value_type,
+            true,
+            description,
+            serde_json::json!({DERIVED_KEYWORD: setting.as_str()}),
+        )
+        .expect("constant time merge settings")
+    };
+    let setting = |value_type, required, description: &str, keywords| {
+        ConfigurationField::described(value_type, required, description, keywords)
+            .expect("constant time merge settings")
+    };
+    let positive = serde_json::json!({"minimum": 1});
+    ConfigurationSchema {
+        fields: BTreeMap::from([
+            (
+                Arc::from("graphId"),
+                derived(
+                    ConfigurationType::String,
+                    "The ID of the graph.",
+                    DerivedSetting::GraphId,
+                ),
+            ),
+            (
+                Arc::from("componentId"),
+                derived(
+                    ConfigurationType::String,
+                    "The merger's own component ID.",
+                    DerivedSetting::ComponentId,
+                ),
+            ),
+            (
+                Arc::from("stream"),
+                derived(
+                    ConfigurationType::String,
+                    "The stream of the ordered `out` port.",
+                    DerivedSetting::Stream,
+                ),
+            ),
+            (
+                Arc::from("inputStreams"),
+                derived(
+                    ConfigurationType::Array,
+                    "The stream of each input, in order; the order breaks ties between equal times.",
+                    DerivedSetting::InputStreams,
+                ),
+            ),
+            (
+                Arc::from("volatile"),
+                derived(
+                    ConfigurationType::Boolean,
+                    "Whether the buffer is lost at a restart: true exactly when the component's store is volatile.",
+                    DerivedSetting::Volatile,
+                ),
+            ),
+            (
+                Arc::from("reorderWindowMs"),
+                setting(
+                    ConfigurationType::Integer,
+                    true,
+                    "How far behind an input's latest time, in milliseconds, an event may arrive and still be put in order.",
+                    serde_json::json!({"minimum": 0}),
+                ),
+            ),
+            (
+                Arc::from("maxWaitMs"),
+                setting(
+                    ConfigurationType::Integer,
+                    true,
+                    "The longest an event is held, in milliseconds, before it and everything earlier is released.",
+                    positive.clone(),
+                ),
+            ),
+            (
+                Arc::from("idleTimeoutMs"),
+                setting(
+                    ConfigurationType::Integer,
+                    false,
+                    "An input with no events for this many milliseconds stops holding the others back. Without it every input always counts.",
+                    positive.clone(),
+                ),
+            ),
+            (
+                Arc::from("maxBufferedEvents"),
+                setting(
+                    ConfigurationType::Integer,
+                    true,
+                    "The most events held.",
+                    positive.clone(),
+                ),
+            ),
+            (
+                Arc::from("maxBufferedBytes"),
+                setting(
+                    ConfigurationType::Integer,
+                    true,
+                    "The most bytes held.",
+                    positive,
+                ),
+            ),
+            (
+                Arc::from("latePolicy"),
+                setting(
+                    ConfigurationType::String,
+                    false,
+                    "What happens to an event older than the last one sent on `out`: failAndRetain (default) keeps it and fails the component, route sends it on the `late` port, discard drops it with a warning and a count. The `late` port exists only with route, so this setting takes no reference.",
+                    serde_json::json!({"enum": ["failAndRetain", "route", "discard"]}),
+                ),
+            ),
+        ]),
+        allow_additional: false,
+    }
+}
+
 impl Default for SourceTimeMergeFactory {
     // INVARIANT: fixed time merge identity
     #[allow(clippy::expect_used)]
@@ -66,29 +281,7 @@ impl Default for SourceTimeMergeFactory {
                     .expect("fixed time merge identity"),
                 role: ComponentRole::Transformer,
                 configuration_version: 1,
-                configuration: ConfigurationSchema {
-                    fields: BTreeMap::from([
-                        (
-                            Arc::from("definition"),
-                            ConfigurationField {
-                                constraint: None,
-                                value_type: ConfigurationType::Object,
-                                required: true,
-                                secret: false,
-                            },
-                        ),
-                        (
-                            Arc::from("persistent"),
-                            ConfigurationField {
-                                constraint: None,
-                                value_type: ConfigurationType::Boolean,
-                                required: false,
-                                secret: false,
-                            },
-                        ),
-                    ]),
-                    allow_additional: false,
-                },
+                configuration: settings_schema(),
                 dependencies: BTreeMap::from([(
                     Arc::from("storage"),
                     ResourceRequirement {
@@ -103,29 +296,45 @@ impl Default for SourceTimeMergeFactory {
     }
 }
 
-fn recipe(specification: &ComponentSpecification) -> anyhow::Result<Recipe> {
-    let values = specification
-        .configuration
+fn settings(specification: &ComponentSpecification) -> anyhow::Result<Settings> {
+    settings_of(&specification.configuration)
+}
+
+fn settings_of(configuration: &BTreeMap<Arc<str>, ConfigurationValue>) -> anyhow::Result<Settings> {
+    let values = configuration
         .iter()
         .map(|(name, value)| match value.literal() {
             Some(value) => Ok((name.to_string(), value)),
-            None => anyhow::bail!("time merge port and storage settings must be literal"),
+            None => anyhow::bail!(
+                "configuration field {name} of a time merge cannot take a reference here"
+            ),
         })
         .collect::<anyhow::Result<serde_json::Map<_, _>>>()?;
     Ok(serde_json::from_value(serde_json::Value::Object(values))?)
 }
 
+/// The stream the graph binds to the merger's `late` port.
+fn late_stream(context: &ConstructionContext) -> anyhow::Result<StreamId> {
+    let graph = context.output_catalogue().desired_graph();
+    graph
+        .nodes
+        .iter()
+        .find(|node| node.descriptor.id() == &context.component_id)
+        .and_then(|node| node.output_streams.get(&port("late")).cloned())
+        .ok_or_else(|| anyhow::anyhow!("the time merge's late port has no bound stream"))
+}
+
 #[async_trait]
 impl ComponentFactory for SourceTimeMergeFactory {
-    /// Durable exactly when the recipe is persistent (it then requires its
+    /// Durable exactly when its store is (it then requires its
     /// own persistent storage owner).
     fn describe(
         &self,
         context: &crate::graph::ConstructionContext,
     ) -> anyhow::Result<crate::graph::ComponentDescription> {
         let persistent = matches!(
-            context.specification.configuration.get("persistent"),
-            Some(ConfigurationValue::Literal(serde_json::Value::Bool(true)))
+            context.specification.configuration.get("volatile"),
+            Some(ConfigurationValue::Literal(serde_json::Value::Bool(false)))
         );
         Ok(super::time_merge_description(
             &context.specification.descriptor,
@@ -138,6 +347,13 @@ impl ComponentFactory for SourceTimeMergeFactory {
 
     fn record_schemas(&self) -> Vec<Arc<Schema>> {
         vec![GraphChangeCodec::schema()]
+    }
+    fn record_namespace(
+        &self,
+        _specification: &ComponentSpecification,
+        _port: &crate::graph::PortId,
+    ) -> Option<drasi_contracts::definition::RecordNamespace> {
+        Some(drasi_contracts::definition::RecordNamespace::FromInput)
     }
 
     fn primary_ports(&self) -> PortPrimaries {
@@ -153,40 +369,41 @@ impl ComponentFactory for SourceTimeMergeFactory {
         id: ComponentId,
         configuration: ConfigurationValue,
     ) -> anyhow::Result<ComponentSpecification> {
-        let recipe: Recipe =
-            serde_json::from_value(crate::graph::literal_configuration(configuration)?)?;
+        let configuration =
+            crate::graph::configuration_settings(&self.descriptor.configuration, configuration)?;
+        crate::graph::literal_setting(&configuration, "latePolicy", "the merger's ports")?;
+        crate::graph::literal_setting(&configuration, "volatile", "the merger's ports")?;
+        let settings = settings_of(&configuration)?;
         anyhow::ensure!(
-            recipe.definition.id == id,
-            "time merge definition belongs to another component"
+            settings.component_id == id,
+            "time merge settings belong to another component"
         );
-        let mut specification = recipe.definition.specification(None)?;
-        specification.descriptor = recipe
-            .definition
-            .descriptor(&GraphChangeCodec::schema(), recipe.persistent)?;
-        specification.configuration.insert(
-            Arc::from("persistent"),
-            ConfigurationValue::Literal(recipe.persistent.into()),
-        );
-        Ok(specification)
+        Ok(ComponentSpecification {
+            descriptor: settings.descriptor()?,
+            role: ComponentRole::Transformer,
+            completion: None,
+            implementation: self.descriptor.implementation.clone(),
+            configuration_version: self.descriptor.configuration_version,
+            configuration,
+            dependencies: BTreeMap::new(),
+        })
     }
 
     fn validate(&self, specification: &ComponentSpecification) -> anyhow::Result<()> {
-        let recipe = recipe(specification)?;
+        let settings = settings(specification)?;
         anyhow::ensure!(
             specification.role == ComponentRole::Transformer
                 && specification.completion.is_none()
-                && specification.descriptor
-                    == recipe
-                        .definition
-                        .descriptor(&GraphChangeCodec::schema(), recipe.persistent)?,
-            "time merge descriptor differs from its definition"
+                && &settings.component_id == specification.descriptor.id()
+                && specification.descriptor == settings.descriptor()?,
+            "time merge descriptor differs from its settings"
         );
         let storage = specification
             .dependencies
             .get("storage")
             .map_or(0, Vec::len);
         anyhow::ensure!(
-            storage == usize::from(recipe.persistent),
+            storage == usize::from(settings.persistent()),
             "persistent time merge requires exactly one storage owner; volatile mode takes none"
         );
         Ok(())
@@ -201,8 +418,8 @@ impl ComponentFactory for SourceTimeMergeFactory {
     ) -> anyhow::Result<()> {
         self.validate(specification)?;
         anyhow::ensure!(
-            recipe(specification)?.definition.graph_id == graph,
-            "time merge definition belongs to another graph"
+            settings(specification)?.graph_id == graph,
+            "time merge settings belong to another graph"
         );
         for id in specification
             .dependencies
@@ -235,13 +452,21 @@ impl ComponentFactory for SourceTimeMergeFactory {
         &self,
         context: ConstructionContext,
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        let recipe = recipe(&context.specification).map_err(ComponentCreationError::terminal)?;
+        let settings =
+            settings(&context.specification).map_err(ComponentCreationError::terminal)?;
+        let late = if settings.late_policy == LatePolicy::Route {
+            Some(late_stream(&context).map_err(ComponentCreationError::terminal)?)
+        } else {
+            None
+        };
+        let persistent = settings.persistent();
+        let definition = settings.definition(late);
         let inputs: BTreeSet<_> = context
             .input_bindings()
             .iter()
             .map(|binding| binding.stream.clone())
             .collect();
-        if inputs != recipe.definition.sources.iter().cloned().collect()
+        if inputs != definition.sources.iter().cloned().collect()
             || context
                 .input_bindings()
                 .iter()
@@ -252,15 +477,15 @@ impl ComponentFactory for SourceTimeMergeFactory {
             )));
         }
         let mut merger = SourceTimeMergeTransformer::construct(
-            recipe.definition,
+            definition,
             GraphChangeCodec::schema(),
-            recipe.persistent,
+            persistent,
         )
         .map_err(ComponentCreationError::terminal)?;
         merger
             .set_construction_scope(context.instance_id.clone())
             .map_err(ComponentCreationError::terminal)?;
-        if recipe.persistent {
+        if persistent {
             let storage = context
                 .resources::<SourceTimeMergeStorage>("storage")
                 .map_err(ComponentCreationError::terminal)?

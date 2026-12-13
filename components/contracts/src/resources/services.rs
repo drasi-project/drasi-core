@@ -67,6 +67,10 @@ pub struct OutputSnapshots {
     pub max_readers: usize,
 }
 
+/// The kind of the standard time merge storage, which a definition's
+/// `sourceTimeMergeStorage` entries name and the Host SDK provides.
+pub const SOURCE_TIME_MERGE_STORAGE: &str = "drasi.host/source-time-merge-storage";
+
 /// One time merge's independent persistent buffer. Its store, `indexes`, is
 /// the entry's single resource dependency, of role `IndexBackend`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

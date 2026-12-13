@@ -134,6 +134,9 @@ fn metadata(mode: Mode) -> FactoryMetadata {
             reread_check: mode.journal(),
             ..Capabilities::default()
         })
+        .with_record_namespace(
+            drasi_plugin_sdk::contracts::definition::RecordNamespace::ComponentId,
+        )
 }
 
 /// Returns the declared description of a `mode` source: the journal factory

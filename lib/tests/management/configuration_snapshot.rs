@@ -503,7 +503,7 @@ async fn builtin_config_getters_preserve_definitions_and_do_not_include_processi
     assert_eq!(before, middleware.configuration().unwrap());
     assert_eq!(
         before,
-        json!({"stream":"middleware/out","middleware":[],"pipeline":[]})
+        json!({"stream":"middleware/out","volatile":true,"middleware":[],"pipeline":[]})
     );
     middleware.stop(&lifecycle_contexts::stop()).await.unwrap();
     middleware

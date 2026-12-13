@@ -1340,6 +1340,7 @@ fn transaction_factory_opt_in_and_linear_schema_contract_are_enforced() {
         steps: ["first", "second"]
             .into_iter()
             .map(|id| TransactionStepDefinition {
+                name: id.into(),
                 id: component_id(match id {
                     "first" => 1,
                     "second" => 2,

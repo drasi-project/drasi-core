@@ -96,6 +96,13 @@ pub struct Capabilities {
     /// Optional query read semantics over declared outputs, not an execution role.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub output_queries: Vec<PortId>,
+    /// The namespace the records of each declared output carry: the
+    /// component's own ID, the port's output dataset
+    /// (`dataset_namespace`), or the namespace each record arrives with. A
+    /// definition can name an output's record namespace only when its port
+    /// declares one that is not taken from the input.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub record_namespaces: BTreeMap<PortId, drasi_contracts::definition::RecordNamespace>,
     /// Include canonical output-state observations in query transform replies.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub query_observations: bool,
@@ -591,6 +598,23 @@ impl FactoryMetadata {
         self
     }
 
+    /// Declares that the records of every declared output carry
+    /// `namespace` ([`Capabilities::record_namespaces`]). Call it after
+    /// [`Self::with_ports`] and [`Self::with_capabilities`].
+    pub fn with_record_namespace(
+        mut self,
+        namespace: drasi_contracts::definition::RecordNamespace,
+    ) -> Self {
+        for port in &self.ports {
+            if port.direction() == PortDirection::Output {
+                self.capabilities
+                    .record_namespaces
+                    .insert(port.id().clone(), namespace);
+            }
+        }
+        self
+    }
+
     /// Replaces the conventional ports.
     pub fn with_ports(mut self, ports: Vec<PortDescriptor>) -> Self {
         self.ports = ports;
@@ -942,6 +966,14 @@ impl FactoryMetadata {
                     "output {kind} port {port} is not a declared output port"
                 );
             }
+        }
+        for port in c.record_namespaces.keys() {
+            anyhow::ensure!(
+                self.ports
+                    .iter()
+                    .any(|p| p.id() == port && p.direction() == PortDirection::Output),
+                "record namespace port {port} is not a declared output port"
+            );
         }
         anyhow::ensure!(
             !c.query_observations

@@ -59,6 +59,25 @@ impl ComponentFactory for PluginComponentFactory {
     fn binds_inputs(&self) -> bool {
         self.metadata.capabilities.binds_inputs
     }
+    /// The plugin's declaration of the namespace each output's records
+    /// carry.
+    fn record_namespace(
+        &self,
+        _specification: &ComponentSpecification,
+        port: &PortId,
+    ) -> Option<drasi_contracts::definition::RecordNamespace> {
+        self.metadata
+            .capabilities
+            .record_namespaces
+            .get(port)
+            .copied()
+    }
+    fn query_read_ports(&self, _specification: &ComponentSpecification) -> Vec<PortId> {
+        self.metadata.capabilities.output_queries.clone()
+    }
+    fn transactional_step(&self) -> bool {
+        self.metadata.capabilities.transactional
+    }
     /// A query factory describes a declared query (its stream defaults to
     /// `<component>/out`); bind `processing` to the specification to run
     /// the plugin configuration directly.

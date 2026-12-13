@@ -197,6 +197,7 @@ let definition = TransactionTransformerDefinition {
     outbox_capacity: NonZeroUsize::new(128).expect("positive capacity"),
     steps: vec![
         TransactionStepDefinition {
+            name: "decode".into(),
             id: ComponentId::derive_owned(&transaction_id, "decode")?,
             implementation: ImplementationIdentity::try_new("drasi.lib/middleware-transformer", "1")?,
             configuration_version: 1,
@@ -215,6 +216,7 @@ let definition = TransactionTransformerDefinition {
             }),
         },
         TransactionStepDefinition {
+            name: "parse".into(),
             id: ComponentId::derive_owned(&transaction_id, "parse")?,
             implementation: ImplementationIdentity::try_new("drasi.lib/middleware-transformer", "1")?,
             configuration_version: 1,
@@ -298,8 +300,13 @@ Provide `TransactionalTransformerRegistryResource` with role `Component` and
 provider wrapper; no hidden query is created. An optional `source_progress`
 dependency can supply the container's `QuerySourceProgressResource`.
 
-The registry constructs configuration-only steps to validate the declared
-ports. Factory construction must not perform I/O or side effects.
+The specification stores the flat settings a graph definition writes:
+`steps` (each with its `name`, `id`, implementation, configuration and the
+record schemas of its input and output) and `outboxCapacity`, and the derived
+`componentId`, `graphId` and `stream`. In a graph definition each step names a
+registered `kind` that declares it can take part in a transaction; DrasiLib
+learns the step's ports from that kind's factory. The registry constructs
+configuration-only steps to validate the declared ports. Factory construction must not perform I/O or side effects.
 `step_descriptors()` exposes the step names and interfaces for inspection without
 pretending they are independently running graph nodes.
 

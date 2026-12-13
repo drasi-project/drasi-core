@@ -88,28 +88,7 @@ impl MiddlewareTransformerDefinition {
     /// Declare this transformer using a supplied middleware registry resource.
     /// Bind the `out` port to `output_stream` when connecting the graph.
     pub fn specification(&self, registry: ResourceId) -> anyhow::Result<ComponentSpecification> {
-        Ok(ComponentSpecification {
-            descriptor: self.descriptor(),
-            role: ComponentRole::Transformer,
-            completion: None,
-            implementation: ImplementationIdentity::try_new(LIB_MIDDLEWARE_TRANSFORMER, "1")?,
-            configuration_version: 1,
-            configuration: BTreeMap::from([
-                (
-                    Arc::from("stream"),
-                    ConfigurationValue::Literal(serde_json::json!(self.output_stream.as_str())),
-                ),
-                (
-                    Arc::from("middleware"),
-                    ConfigurationValue::Literal(serde_json::to_value(&self.middleware)?),
-                ),
-                (
-                    Arc::from("pipeline"),
-                    ConfigurationValue::Literal(serde_json::to_value(&self.pipeline)?),
-                ),
-            ]),
-            dependencies: BTreeMap::from([(Arc::from("middleware"), vec![registry])]),
-        })
+        self.specify(registry, None, None)
     }
 
     /// Uses `QueryIndexProviderResource` for the actual persistent index provider.
@@ -122,15 +101,116 @@ impl MiddlewareTransformerDefinition {
         options: DurableMiddlewareOptions,
     ) -> anyhow::Result<ComponentSpecification> {
         crate::graph::validate_identifier("middleware graph", &options.graph_id)?;
-        let mut spec = self.specification(registry)?;
-        spec.descriptor = self.durable_descriptor();
-        spec.configuration.insert(
-            Arc::from("durability"),
-            ConfigurationValue::Literal(serde_json::to_value(options)?),
-        );
-        spec.dependencies
-            .insert(Arc::from("indexes"), vec![indexes]);
-        Ok(spec)
+        self.specify(registry, Some(indexes), Some(options))
+    }
+
+    fn specify(
+        &self,
+        registry: ResourceId,
+        indexes: Option<ResourceId>,
+        options: Option<DurableMiddlewareOptions>,
+    ) -> anyhow::Result<ComponentSpecification> {
+        let settings = MiddlewareSettings {
+            stream: Some(self.output_stream.clone()),
+            graph_id: options.as_ref().map(|options| options.graph_id.clone()),
+            volatile: Some(options.is_none()),
+            middleware: self.middleware.clone(),
+            pipeline: self.pipeline.clone(),
+            outbox_capacity: options.as_ref().map(|options| options.outbox_capacity),
+        };
+        let mut dependencies = BTreeMap::from([(Arc::from("middleware"), vec![registry])]);
+        if let Some(indexes) = indexes {
+            dependencies.insert(Arc::from("indexes"), vec![indexes]);
+        }
+        Ok(ComponentSpecification {
+            descriptor: descriptor(self.id.clone(), settings.durable()),
+            role: ComponentRole::Transformer,
+            completion: None,
+            implementation: ImplementationIdentity::try_new(LIB_MIDDLEWARE_TRANSFORMER, "1")?,
+            configuration_version: 1,
+            configuration: settings.configuration()?,
+            dependencies,
+        })
+    }
+}
+
+/// The stored settings (4.5): the authored middleware, pipeline and outbox
+/// capacity, and the derived output stream, graph ID and volatility. As a
+/// transaction step it takes only `middleware` and `pipeline` and is never
+/// durable on its own.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MiddlewareSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stream: Option<StreamId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    graph_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    volatile: Option<bool>,
+    middleware: Vec<SourceMiddlewareConfig>,
+    pipeline: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    outbox_capacity: Option<std::num::NonZeroUsize>,
+}
+
+impl MiddlewareSettings {
+    fn of(configuration: &BTreeMap<Arc<str>, ConfigurationValue>) -> anyhow::Result<Self> {
+        let values = configuration
+            .iter()
+            .map(|(name, value)| match value.literal() {
+                Some(value) => Ok((name.to_string(), value)),
+                None => anyhow::bail!(
+                    "configuration field {name} of a middleware transformer cannot take a reference"
+                ),
+            })
+            .collect::<anyhow::Result<serde_json::Map<_, _>>>()?;
+        Ok(serde_json::from_value(serde_json::Value::Object(values))?)
+    }
+
+    /// Durable exactly when DrasiLib says the component's store is.
+    fn durable(&self) -> bool {
+        self.volatile == Some(false)
+    }
+
+    /// The durable options, which a durable store requires and a volatile
+    /// one refuses.
+    fn options(&self) -> anyhow::Result<Option<DurableMiddlewareOptions>> {
+        match (self.durable(), self.outbox_capacity, &self.graph_id) {
+            (true, Some(outbox_capacity), Some(graph_id)) => {
+                crate::graph::validate_identifier("middleware graph", graph_id)?;
+                Ok(Some(DurableMiddlewareOptions {
+                    graph_id: graph_id.clone(),
+                    outbox_capacity,
+                }))
+            }
+            (true, None, _) => anyhow::bail!(
+                "missing configuration field outboxCapacity: a middleware transformer on a durable store keeps its accepted outputs until every consumer has acknowledged them"
+            ),
+            (true, Some(_), None) => anyhow::bail!("missing configuration field graphId"),
+            (false, Some(_), _) => anyhow::bail!(
+                "configuration field outboxCapacity applies only to a middleware transformer on a durable store"
+            ),
+            (false, None, _) => Ok(None),
+        }
+    }
+
+    fn validate(&self) -> anyhow::Result<()> {
+        self.options()?;
+        for name in &self.pipeline {
+            crate::graph::validate_identifier("middleware pipeline step", name)?;
+        }
+        let names = validate_middleware_configs(&self.middleware, None)?;
+        validate_pipeline(&names, &self.pipeline)
+    }
+
+    fn configuration(&self) -> anyhow::Result<BTreeMap<Arc<str>, ConfigurationValue>> {
+        let serde_json::Value::Object(values) = serde_json::to_value(self)? else {
+            anyhow::bail!("middleware settings are an object");
+        };
+        Ok(values
+            .into_iter()
+            .map(|(key, value)| (Arc::from(key.as_str()), ConfigurationValue::Literal(value)))
+            .collect())
     }
 }
 
@@ -557,15 +637,18 @@ impl Component for MiddlewareTransformer {
     }
 
     fn configuration(&self) -> anyhow::Result<serde_json::Value> {
-        let mut configuration = serde_json::json!({
-            "stream": self.definition.output_stream,
-            "middleware": self.definition.middleware,
-            "pipeline": self.definition.pipeline,
-        });
-        if let Some(durable) = &self.durable {
-            configuration["durability"] = serde_json::to_value(durable.options())?;
-        }
-        Ok(configuration)
+        let options = self
+            .durable
+            .as_ref()
+            .map(|durable| durable.options().clone());
+        Ok(serde_json::to_value(MiddlewareSettings {
+            stream: Some(self.definition.output_stream.clone()),
+            graph_id: options.as_ref().map(|options| options.graph_id.clone()),
+            volatile: Some(options.is_none()),
+            middleware: self.definition.middleware.clone(),
+            pipeline: self.definition.pipeline.clone(),
+            outbox_capacity: options.map(|options| options.outbox_capacity),
+        })?)
     }
 
     async fn start(&mut self, _context: &crate::graph::StartContext) -> anyhow::Result<()> {
@@ -702,10 +785,11 @@ fn retryable_result(result: &anyhow::Result<Vec<OutputEnvelope>>) -> bool {
     )
 }
 
-/// Builds a MiddlewareTransformer from `stream`, `middleware` and `pipeline`
-/// configuration fields and one `QueryMiddlewareResource` dependency.
-/// `durability` additionally requires persistent `indexes`; `source_progress`
-/// optionally exposes the middleware's own committed input boundary.
+/// Builds a MiddlewareTransformer from its `middleware`, `pipeline` and
+/// derived `stream` settings and one `QueryMiddlewareResource` dependency.
+/// With `volatile: false` it is durable: it needs `graphId`,
+/// `outboxCapacity` and persistent `indexes`; `source_progress` optionally
+/// exposes the middleware's own committed input boundary.
 pub struct MiddlewareTransformerFactory {
     descriptor: FactoryDescriptor,
 }
@@ -753,6 +837,90 @@ impl crate::graph::TransactionalTransformer for MiddlewareTransformer {
     }
 }
 
+/// The settings a definition writes and those DrasiLib derives (4.5).
+// INVARIANT: constant middleware settings
+#[allow(clippy::expect_used)]
+fn settings_schema() -> ConfigurationSchema {
+    use drasi_contracts::definition::{DerivedSetting, DERIVED_KEYWORD};
+    let setting = |value_type, required, description: &str, keywords| {
+        ConfigurationField::described(value_type, required, description, keywords)
+            .expect("constant middleware settings")
+    };
+    let derived = |value_type, description: &str, setting_kind: DerivedSetting| {
+        setting(
+            value_type,
+            false,
+            description,
+            serde_json::json!({DERIVED_KEYWORD: setting_kind.as_str()}),
+        )
+    };
+    ConfigurationSchema {
+        fields: BTreeMap::from([
+            (
+                Arc::from("stream"),
+                derived(
+                    ConfigurationType::String,
+                    "The stream of the `out` port.",
+                    DerivedSetting::Stream,
+                ),
+            ),
+            (
+                Arc::from("graphId"),
+                derived(
+                    ConfigurationType::String,
+                    "The ID of the graph, which scopes durable state.",
+                    DerivedSetting::GraphId,
+                ),
+            ),
+            (
+                Arc::from("volatile"),
+                derived(
+                    ConfigurationType::Boolean,
+                    "Whether the component's store is volatile; with a durable store the transformer is durable.",
+                    DerivedSetting::Volatile,
+                ),
+            ),
+            (
+                Arc::from("middleware"),
+                setting(
+                    ConfigurationType::Array,
+                    true,
+                    "The middleware definitions, in the format the query plugin's middleware settings use: each has a `name`, a `kind` the host's middleware registry holds, and that kind's `config`.",
+                    serde_json::json!({"items": {
+                        "type": "object",
+                        "required": ["name", "kind", "config"],
+                        "properties": {
+                            "name": {"type": "string", "minLength": 1, "pattern": drasi_contracts::ComponentName::JSON_SCHEMA_PATTERN},
+                            "kind": {"type": "string", "minLength": 1},
+                            "config": {"type": "object"},
+                        },
+                        "additionalProperties": false,
+                    }}),
+                ),
+            ),
+            (
+                Arc::from("pipeline"),
+                setting(
+                    ConfigurationType::Array,
+                    true,
+                    "Names from `middleware`, in the order they run. Every input goes through the same pipeline.",
+                    serde_json::json!({"items": {"type": "string", "minLength": 1}}),
+                ),
+            ),
+            (
+                Arc::from("outboxCapacity"),
+                setting(
+                    ConfigurationType::Integer,
+                    false,
+                    "How many accepted outputs are kept until every consumer has acknowledged them. Required with a durable store; refused with a volatile one.",
+                    serde_json::json!({"minimum": 1}),
+                ),
+            ),
+        ]),
+        allow_additional: false,
+    }
+}
+
 impl Default for MiddlewareTransformerFactory {
     // INVARIANT: middleware implementation
     #[allow(clippy::expect_used)]
@@ -763,28 +931,7 @@ impl Default for MiddlewareTransformerFactory {
                     .expect("middleware implementation"),
                 role: ComponentRole::Transformer,
                 configuration_version: 1,
-                configuration: ConfigurationSchema {
-                    fields: [
-                        ("stream", ConfigurationType::String, true),
-                        ("middleware", ConfigurationType::Array, true),
-                        ("pipeline", ConfigurationType::Array, true),
-                        ("durability", ConfigurationType::Object, false),
-                    ]
-                    .into_iter()
-                    .map(|(name, value_type, required)| {
-                        (
-                            Arc::from(name),
-                            ConfigurationField {
-                                constraint: None,
-                                value_type,
-                                required,
-                                secret: false,
-                            },
-                        )
-                    })
-                    .collect(),
-                    allow_additional: false,
-                },
+                configuration: settings_schema(),
                 dependencies: BTreeMap::from([
                     (
                         Arc::from("middleware"),
@@ -816,34 +963,74 @@ impl Default for MiddlewareTransformerFactory {
     }
 }
 
-fn literal<'a>(spec: &'a ComponentSpecification, name: &str) -> Option<&'a serde_json::Value> {
-    match spec.configuration.get(name) {
-        Some(ConfigurationValue::Literal(value)) => Some(value),
-        _ => None,
-    }
-}
-
 #[async_trait]
 impl ComponentFactory for MiddlewareTransformerFactory {
-    /// Durable exactly when the specification configures durability.
+    /// Durable exactly when its store is.
     fn describe(
         &self,
         context: &crate::graph::ConstructionContext,
     ) -> anyhow::Result<crate::graph::ComponentDescription> {
         Ok(middleware_description(
             &context.specification.descriptor,
-            context
-                .specification
-                .configuration
-                .contains_key("durability"),
+            MiddlewareSettings::of(&context.specification.configuration)?.durable(),
         ))
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
     }
 
+    fn record_namespace(
+        &self,
+        _specification: &ComponentSpecification,
+        _port: &PortId,
+    ) -> Option<drasi_contracts::definition::RecordNamespace> {
+        Some(drasi_contracts::definition::RecordNamespace::FromInput)
+    }
+
+    fn transactional_step(&self) -> bool {
+        true
+    }
+
+    fn specification_from_config(
+        &self,
+        id: ComponentId,
+        configuration: ConfigurationValue,
+    ) -> anyhow::Result<ComponentSpecification> {
+        let configuration =
+            crate::graph::configuration_settings(&self.descriptor.configuration, configuration)?;
+        for name in ["volatile", "outboxCapacity"] {
+            crate::graph::literal_setting(
+                &configuration,
+                name,
+                "whether the transformer is durable",
+            )?;
+        }
+        let durable = matches!(
+            configuration.get("volatile"),
+            Some(ConfigurationValue::Literal(serde_json::Value::Bool(false)))
+        );
+        let specification = ComponentSpecification {
+            descriptor: descriptor(id, durable),
+            role: ComponentRole::Transformer,
+            completion: None,
+            implementation: self.descriptor.implementation.clone(),
+            configuration_version: self.descriptor.configuration_version,
+            configuration,
+            dependencies: BTreeMap::new(),
+        };
+        if specification
+            .configuration
+            .values()
+            .all(|value| value.literal().is_some())
+        {
+            MiddlewareSettings::of(&specification.configuration)?.validate()?;
+        }
+        Ok(specification)
+    }
+
     fn validate(&self, spec: &ComponentSpecification) -> anyhow::Result<()> {
-        let durable = spec.configuration.contains_key("durability");
+        let settings = MiddlewareSettings::of(&spec.configuration)?;
+        let durable = settings.durable();
         anyhow::ensure!(
             spec.role == ComponentRole::Transformer
                 && spec.completion.is_none()
@@ -863,35 +1050,11 @@ impl ComponentFactory for MiddlewareTransformerFactory {
                     .is_none_or(Vec::is_empty),
             "volatile middleware cannot declare persistent source progress"
         );
-        if let Some(options) = literal(spec, "durability") {
-            let options: DurableMiddlewareOptions = serde_json::from_value(options.clone())?;
-            crate::graph::validate_identifier("middleware graph", &options.graph_id)?;
-        }
-        if let Some(stream) = literal(spec, "stream") {
-            StreamId::try_new(
-                stream
-                    .as_str()
-                    .ok_or_else(|| anyhow::anyhow!("invalid middleware output stream"))?,
-            )?;
-        }
-        let configs = literal(spec, "middleware")
-            .map(|value| serde_json::from_value::<Vec<SourceMiddlewareConfig>>(value.clone()))
-            .transpose()?;
-        let pipeline = literal(spec, "pipeline")
-            .map(|value| serde_json::from_value::<Vec<String>>(value.clone()))
-            .transpose()?;
-        if let Some(pipeline) = &pipeline {
-            for name in pipeline {
-                crate::graph::validate_identifier("middleware pipeline step", name)?;
-            }
-        }
-        if let Some(configs) = &configs {
-            let names = validate_middleware_configs(configs, None)?;
-            if let Some(pipeline) = &pipeline {
-                validate_pipeline(&names, pipeline)?;
-            }
-        }
-        Ok(())
+        anyhow::ensure!(
+            settings.stream.is_some(),
+            "missing configuration field stream"
+        );
+        settings.validate()
     }
 
     fn validate_resources(
@@ -909,13 +1072,11 @@ impl ComponentFactory for MiddlewareTransformerFactory {
                 );
             }
         }
-        if let Some(value) = literal(spec, "middleware") {
-            let configs: Vec<SourceMiddlewareConfig> = serde_json::from_value(value.clone())?;
-            for id in spec.dependencies.get("middleware").into_iter().flatten() {
-                if let Some(resource) = resources.get(id) {
-                    let registry = resource.get::<QueryMiddlewareResource>()?;
-                    validate_middleware_configs(&configs, Some(&registry.0))?;
-                }
+        let configs = MiddlewareSettings::of(&spec.configuration)?.middleware;
+        for id in spec.dependencies.get("middleware").into_iter().flatten() {
+            if let Some(resource) = resources.get(id) {
+                let registry = resource.get::<QueryMiddlewareResource>()?;
+                validate_middleware_configs(&configs, Some(&registry.0))?;
             }
         }
         Ok(())
@@ -929,8 +1090,7 @@ impl ComponentFactory for MiddlewareTransformerFactory {
         resources: &BTreeMap<ResourceId, ResourceHandle>,
     ) -> anyhow::Result<()> {
         self.validate_resources(spec, declarations, resources)?;
-        if let Some(options) = literal(spec, "durability") {
-            let options: DurableMiddlewareOptions = serde_json::from_value(options.clone())?;
+        if let Some(options) = MiddlewareSettings::of(&spec.configuration)?.options()? {
             anyhow::ensure!(
                 options.graph_id == graph_id,
                 "middleware durability belongs to another graph"
@@ -965,28 +1125,27 @@ impl ComponentFactory for MiddlewareTransformerFactory {
             .ok_or_else(|| {
                 ComponentCreationError::terminal(anyhow::anyhow!("missing middleware registry"))
             })?;
-        let configuration = context.configuration();
-        let value = |name: &str| {
-            configuration.get(name).ok_or_else(|| {
-                ComponentCreationError::terminal(anyhow::anyhow!(
-                    "missing middleware configuration field {name}"
-                ))
-            })
-        };
-        let stream = value("stream")?.as_str().ok_or_else(|| {
-            ComponentCreationError::terminal(anyhow::anyhow!("invalid middleware output stream"))
+        let settings: MiddlewareSettings = serde_json::from_value(serde_json::Value::Object(
+            context
+                .configuration()
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.clone()))
+                .collect(),
+        ))
+        .map_err(ComponentCreationError::terminal)?;
+        let stream = settings.stream.clone().ok_or_else(|| {
+            ComponentCreationError::terminal(anyhow::anyhow!("missing middleware output stream"))
         })?;
+        let options = settings
+            .options()
+            .map_err(ComponentCreationError::terminal)?;
         let definition = MiddlewareTransformerDefinition {
             id: context.component_id.clone(),
-            output_stream: StreamId::try_new(stream).map_err(ComponentCreationError::terminal)?,
-            middleware: serde_json::from_value(value("middleware")?.clone())
-                .map_err(ComponentCreationError::terminal)?,
-            pipeline: serde_json::from_value(value("pipeline")?.clone())
-                .map_err(ComponentCreationError::terminal)?,
+            output_stream: stream,
+            middleware: settings.middleware,
+            pipeline: settings.pipeline,
         };
-        let mut transformer = if let Some(options) = configuration.get("durability") {
-            let options: DurableMiddlewareOptions = serde_json::from_value(options.clone())
-                .map_err(ComponentCreationError::terminal)?;
+        let mut transformer = if let Some(options) = options {
             if options.graph_id != context.graph_id.as_ref() {
                 return Err(ComponentCreationError::terminal(anyhow::anyhow!(
                     "middleware durability belongs to another graph"

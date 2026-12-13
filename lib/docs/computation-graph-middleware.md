@@ -321,15 +321,18 @@ Supply a `ResourceRole::Middleware` resource containing
 `MiddlewareRegistryResource(Arc<MiddlewareTypeRegistry>)`. This is also compatible
 with the existing `QueryMiddlewareResource` name.
 
-Its configuration fields are `stream` (string), `middleware` (array) and
-`pipeline` (array). The [factory test](../tests/computation_middleware_factory.rs)
-shows the complete resource declaration and graph.
+Its settings are `middleware` (array), `pipeline` (array) and, when durable,
+`outboxCapacity`; `stream`, `graphId` and `volatile` are derived settings that
+a graph definition fills in (4.5 of the graph definition specification). The
+[factory test](../tests/computation_middleware_factory.rs) shows the complete
+resource declaration and graph.
 
 For durable mode, use
 `definition.durable_specification(registry_id, indexes_id, options)`.
-It adds `durability` configuration and an `indexes` dependency containing a
-`QueryIndexProviderResource`. An optional `source_progress` dependency can contain
-the middleware's `QuerySourceProgressResource`.
+It sets `volatile: false`, `graphId` and `outboxCapacity`, and adds an `indexes`
+dependency containing a `QueryIndexProviderResource`. An optional
+`source_progress` dependency can contain the middleware's
+`QuerySourceProgressResource`.
 
 From the drasi-core repository root:
 

@@ -72,7 +72,11 @@ impl Factory for BridgeSourceFactory {
     /// durable admission journal under a restart-stable producer identity; a
     /// volatile link under a new volatile identity on every construction.
     fn describe(&self, request: &DescribeRequest) -> anyhow::Result<ComponentDescription> {
-        let config = definition::parse(&request.request, ComponentRole::Source)?;
+        let config = definition::parse(
+            &request.request,
+            ComponentRole::Source,
+            request.bound_durability("admission").is_some(),
+        )?;
         Ok(config::receiver_description(
             &request.descriptor,
             config.profile,
@@ -94,6 +98,7 @@ impl Factory for BridgeSourceFactory {
                 ..Capabilities::default()
             },
         )
+        .with_record_namespace(drasi_plugin_sdk::contracts::definition::RecordNamespace::FromInput)
     }
 
     fn create(
@@ -102,7 +107,8 @@ impl Factory for BridgeSourceFactory {
         _control: ControlSender,
         services: ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
-        let config = definition::parse(request, ComponentRole::Source)?;
+        let config =
+            definition::parse(request, ComponentRole::Source, services.admission.is_some())?;
         let scope = request
             .scope
             .as_ref()

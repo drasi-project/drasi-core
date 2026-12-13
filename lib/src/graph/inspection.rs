@@ -189,7 +189,8 @@ impl GraphInspector {
 }
 
 /// A resource that gives components read access to the graph's inspector.
-pub(super) struct GraphInspectionResource(pub GraphInspector);
+/// DrasiLib builds it for an `inspection` entry.
+pub(crate) struct GraphInspectionResource(pub GraphInspector);
 
 /// A state's name in the topology projection: the type's own serialized form,
 /// never its `Debug` text.
@@ -705,13 +706,28 @@ impl EnvelopeSource for TopologySource {
     }
 }
 
-/// The factory of [`TopologySource`] components.
+/// A topology source's one typed graph output.
+fn topology_descriptor(id: ComponentId) -> anyhow::Result<ComponentDescriptor> {
+    Ok(ComponentDescriptor::try_new(
+        id,
+        vec![PortDescriptor::new(
+            PortId::try_new("out")?,
+            PortDirection::Output,
+            GraphChangeCodec::schema().descriptor().clone(),
+            PipeRequirements::default(),
+        )],
+    )?)
+}
+
+/// The factory of [`TopologySource`] components. Its one setting, `stream`,
+/// is derived; its `inspection` slot is the graph's own inspector, which
+/// DrasiLib builds for an `inspection` entry.
 pub struct TopologySourceFactory {
     descriptor: FactoryDescriptor,
 }
 
 impl Default for TopologySourceFactory {
-    // INVARIANT: a constant implementation identity is valid.
+    // INVARIANT: a constant implementation identity and settings are valid.
     #[allow(clippy::expect_used)]
     fn default() -> Self {
         Self {
@@ -723,12 +739,16 @@ impl Default for TopologySourceFactory {
                 configuration: ConfigurationSchema {
                     fields: BTreeMap::from([(
                         Arc::from("stream"),
-                        ConfigurationField {
-                            constraint: None,
-                            value_type: ConfigurationType::String,
-                            required: true,
-                            secret: false,
-                        },
+                        ConfigurationField::described(
+                            ConfigurationType::String,
+                            true,
+                            "The stream of the `out` port.",
+                            serde_json::json!({
+                                drasi_contracts::definition::DERIVED_KEYWORD:
+                                    drasi_contracts::definition::DerivedSetting::Stream.as_str(),
+                            }),
+                        )
+                        .expect("constant topology settings"),
                     )]),
                     allow_additional: false,
                 },
@@ -753,16 +773,35 @@ impl ComponentFactory for TopologySourceFactory {
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
     }
+    fn record_schemas(&self) -> Vec<Arc<crate::graph::Schema>> {
+        vec![GraphChangeCodec::schema()]
+    }
+    fn record_namespace(
+        &self,
+        _specification: &ComponentSpecification,
+        _port: &crate::graph::PortId,
+    ) -> Option<drasi_contracts::definition::RecordNamespace> {
+        Some(drasi_contracts::definition::RecordNamespace::ComponentId)
+    }
+    fn specification_from_config(
+        &self,
+        id: ComponentId,
+        configuration: ConfigurationValue,
+    ) -> anyhow::Result<ComponentSpecification> {
+        let configuration =
+            crate::graph::configuration_settings(&self.descriptor.configuration, configuration)?;
+        Ok(ComponentSpecification {
+            descriptor: topology_descriptor(id)?,
+            role: ComponentRole::Source,
+            completion: None,
+            implementation: self.descriptor.implementation.clone(),
+            configuration_version: self.descriptor.configuration_version,
+            configuration,
+            dependencies: BTreeMap::new(),
+        })
+    }
     fn validate(&self, spec: &ComponentSpecification) -> anyhow::Result<()> {
-        let expected = ComponentDescriptor::try_new(
-            spec.descriptor.id().clone(),
-            vec![PortDescriptor::new(
-                PortId::try_new("out")?,
-                PortDirection::Output,
-                GraphChangeCodec::schema().descriptor().clone(),
-                PipeRequirements::default(),
-            )],
-        )?;
+        let expected = topology_descriptor(spec.descriptor.id().clone())?;
         if spec.descriptor != expected {
             anyhow::bail!("topology source requires its typed graph output");
         }

@@ -91,12 +91,14 @@ impl Factory for GeometryTransformerFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(STANDARD_GEOMETRY, &config::definition()).with_capabilities(
-            Capabilities {
+        FactoryMetadata::transformer(STANDARD_GEOMETRY, &config::definition())
+            .with_capabilities(Capabilities {
                 update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
                 ..transformer::capabilities(true)
-            },
-        )
+            })
+            .with_record_namespace(
+                drasi_plugin_sdk::contracts::definition::RecordNamespace::ComponentId,
+            )
     }
 
     fn create(

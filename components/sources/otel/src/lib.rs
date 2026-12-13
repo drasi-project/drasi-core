@@ -107,6 +107,9 @@ impl Factory for OtelSourceFactory {
                 capabilities.services.component_state = true;
                 capabilities
             })
+            .with_record_namespace(
+                drasi_plugin_sdk::contracts::definition::RecordNamespace::ComponentId,
+            )
     }
 
     fn create(

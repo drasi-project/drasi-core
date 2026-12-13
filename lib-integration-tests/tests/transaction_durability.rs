@@ -208,6 +208,7 @@ async fn transaction_unstarted(
             .into_iter()
             .map(|(id, label, add, multiply)| {
                 Ok(TransactionStepDefinition {
+                    name: label.to_string(),
                     id: ComponentId::try_new(id)?,
                     implementation: factory.implementation(),
                     configuration_version: 1,

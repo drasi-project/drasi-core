@@ -168,6 +168,9 @@ impl Factory for MsSqlChangesFactory {
                 },
                 ..Capabilities::default()
             })
+            .with_record_namespace(
+                drasi_plugin_sdk::contracts::definition::RecordNamespace::ComponentId,
+            )
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
         config::definition()

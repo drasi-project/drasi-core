@@ -298,6 +298,21 @@ pub struct BridgeConfig {
 }
 
 impl BridgeConfig {
+    /// The configuration one endpoint is given: every setting except the one
+    /// it learns from the graph, the reaction's `stream` (its input's) and
+    /// the source's `profile` (durable exactly with an admission journal).
+    pub fn settings(&self, role: ComponentRole) -> serde_json::Value {
+        let mut value = serde_json::to_value(self).unwrap_or(serde_json::Value::Null);
+        if let Some(settings) = value.as_object_mut() {
+            settings.remove(if role == ComponentRole::Source {
+                "profile"
+            } else {
+                "stream"
+            });
+        }
+        value
+    }
+
     pub fn validate(&self) -> Result<()> {
         for id in [
             &self.link_id,

@@ -937,7 +937,7 @@ fn bridge(
         )
     };
     let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(definition)?;
-    let specification = plugin.factories()[0].specification(id, serde_json::to_value(value)?)?;
+    let specification = plugin.factories()[0].specification(id, value.settings(role))?;
     add(config, name, specification);
     if role == ComponentRole::Source {
         config

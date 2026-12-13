@@ -74,13 +74,15 @@ impl Factory for ArithmeticTransformerFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(STANDARD_ARITHMETIC, &config::definition()).with_capabilities(
-            Capabilities {
+        FactoryMetadata::transformer(STANDARD_ARITHMETIC, &config::definition())
+            .with_capabilities(Capabilities {
                 transactional: true,
                 // Outputs carry a producer identity that is new on every construction.
                 ..Capabilities::default()
-            },
-        )
+            })
+            .with_record_namespace(
+                drasi_plugin_sdk::contracts::definition::RecordNamespace::FromInput,
+            )
     }
 
     fn create(

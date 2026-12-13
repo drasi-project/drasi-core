@@ -425,6 +425,10 @@ pub use drasi_contracts::wire::query_codec::{
 };
 pub use drasi_contracts::{ElementImage, ElementPatch};
 pub(crate) use engine::RejectedResources;
+pub(crate) use engine::{
+    configuration_settings, literal_configuration, literal_setting, ComponentUpdateExecution,
+    GraphRegistrySnapshot, RecoveryFreeze,
+};
 pub use engine::{
     emission_id, BindingToken, CapturedComponentConfiguration, ComponentAddition,
     ComponentConflict, ComponentConstruction, ComponentCreationError, ComponentFactory,
@@ -440,9 +444,7 @@ pub use engine::{
     ResourceConstructor, ResourceHandle, ResourceOwnership, ResourceRequirement, ResourceRole,
     ResourceSpecification, TopologyBindings, DESIRED_TOPOLOGY_VERSION, PORT_FORMATS_KEY,
 };
-pub(crate) use engine::{
-    literal_configuration, ComponentUpdateExecution, GraphRegistrySnapshot, RecoveryFreeze,
-};
+pub(crate) use inspection::GraphInspectionResource;
 pub use pipe::bounded::{
     BoundedPipe, BoundedPipeConfig, ByteBoundedPipeConfig, PipeControl, PipeProvider, ProvidedPipe,
 };
@@ -483,3 +485,4 @@ pub use recovery::consumer::{
     ConsumerRecoveryError, ConsumerRecoveryPolicy, DeliveryProgressResource, DeliveryProgressStore,
     IndexDeliveryProgress, MemoryDeliveryProgress, QueryReplayFactory, QueryReplayTransformer,
 };
+pub(crate) use recovery::consumer::{QueryResultsResource, LIB_QUERY_REPLAY};

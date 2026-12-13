@@ -69,7 +69,7 @@ impl Factory for BridgeReactionFactory {
     /// identity and requires exactly-once input; a volatile sender is
     /// unkeyed.
     fn describe(&self, request: &DescribeRequest) -> anyhow::Result<ComponentDescription> {
-        let config = definition::parse(&request.request, ComponentRole::Reaction)?;
+        let config = definition::parse(&request.request, ComponentRole::Reaction, false)?;
         Ok(config::sender_description(&request.descriptor, &config))
     }
 
@@ -83,6 +83,8 @@ impl Factory for BridgeReactionFactory {
             Capabilities {
                 // A durable sender removes its own mapping file.
                 erases_owned_state: true,
+                // Its stream is its one input connection's.
+                binds_inputs: true,
                 ..Capabilities::default()
             },
         )
@@ -94,7 +96,7 @@ impl Factory for BridgeReactionFactory {
         _control: ControlSender,
         _services: ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
-        let config = definition::parse(request, ComponentRole::Reaction)?;
+        let config = definition::parse(request, ComponentRole::Reaction, false)?;
         let scope = request
             .scope
             .as_ref()

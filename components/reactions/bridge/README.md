@@ -14,7 +14,9 @@ PluginLibrary::from_definition(drasi_reaction_bridge::plugin()?)?
 
 The [shared bridge contract](../../bridge-common) covers configuration, volatile
 versus durable acceptance, sender mapping recovery, namespace preservation,
-transports, TLS, explicit cuts and cleanup. The durable profile requires
+transports, TLS, explicit cuts and cleanup. The reaction has no `stream`
+setting: it declares `binds_inputs` and reads exactly one input connection,
+whose stream it sends. The durable profile requires
 `mappingDirectory`: the sender's mapping file is saved before first
 transmission, and a receiver receipt proves admission, never downstream
 completion or whole-graph drain. The `tls` configuration key carries the client

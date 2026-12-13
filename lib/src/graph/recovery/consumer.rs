@@ -42,6 +42,7 @@ pub use progress::{
     ConsumerCheckpoint, ConsumerRecoveryError, DeliveryProgressResource, DeliveryProgressStore,
     IndexDeliveryProgress, MemoryDeliveryProgress,
 };
+pub(crate) use replay::LIB_QUERY_REPLAY;
 pub use replay::{QueryReplayFactory, QueryReplayTransformer};
 pub(crate) struct QueryResultsResource(pub Arc<dyn QueryRecoveryReader>);
 

@@ -95,6 +95,9 @@ impl Factory for ViewTransformerFactory {
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::transformer(STANDARD_VIEW, &definition())
             .with_capabilities(transformer::capabilities(false))
+            .with_record_namespace(
+                drasi_plugin_sdk::contracts::definition::RecordNamespace::FromInput,
+            )
     }
 
     fn create(

@@ -246,6 +246,9 @@ impl Factory for IndexedQueryFactory {
                 update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
                 ..transformer::capabilities(true)
             })
+            .with_record_namespace(
+                drasi_plugin_sdk::contracts::definition::RecordNamespace::OutputDataset,
+            )
     }
 
     fn create(

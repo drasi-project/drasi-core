@@ -207,6 +207,77 @@ pub(super) struct ManagedResource {
     pub(super) entry: crate::graph::ResourceEntry,
     /// Gives a temporary store its location; `None` outside an instance.
     pub(super) temporary: Option<super::temporary::TemporaryStores>,
+    /// The graph's own objects; `None` outside an instance.
+    pub(super) graph: Option<GraphObjects>,
+}
+
+/// The objects of the running graph that DrasiLib builds its own entries
+/// from: `inspection` from the inspector, `queryRecovery` from the
+/// published output readers. Neither holds a component or the graph's
+/// controller.
+#[derive(Clone)]
+pub(super) struct GraphObjects {
+    pub(super) inspector: crate::graph::GraphInspector,
+    pub(super) outputs: crate::graph::OutputCatalogue,
+}
+
+impl ManagedResource {
+    /// The entries only DrasiLib has the objects for; `None` for an entry
+    /// the host's resolver resolves.
+    fn resolve_own(
+        &self,
+        dependencies: &BTreeMap<ResourceId, ResourceHandle>,
+    ) -> Option<Result<ResourceHandle>> {
+        use crate::graph::{ResourceEntry, ResourceRole};
+        let expect = |role: ResourceRole| {
+            anyhow::ensure!(
+                dependencies.is_empty() && self.specification.role == role,
+                "a `{}` entry is a {role:?} resource without dependencies",
+                self.entry.kind_name()
+            );
+            self.graph.as_ref().ok_or_else(|| {
+                anyhow::anyhow!(
+                    "a `{}` entry is resolved by the DrasiLib instance whose graph it reads",
+                    self.entry.kind_name()
+                )
+            })
+        };
+        Some(match &self.entry {
+            // A component's queue of scheduled work is DrasiLib's own object.
+            ResourceEntry::Scheduling { .. } => {
+                if dependencies.is_empty() && self.specification.role == ResourceRole::FutureQueue {
+                    Ok(Arc::new(crate::graph::QuerySchedulingResource::default()).resource())
+                } else {
+                    Err(anyhow::anyhow!(
+                        "a `scheduling` entry is a FutureQueue resource without dependencies"
+                    ))
+                }
+            }
+            ResourceEntry::Inspection {} => expect(ResourceRole::Inspection).map(|graph| {
+                ResourceHandle::new(
+                    ResourceRole::Inspection,
+                    Arc::new(crate::graph::GraphInspectionResource(
+                        graph.inspector.clone(),
+                    )),
+                )
+            }),
+            ResourceEntry::QueryRecovery { component, port } => expect(ResourceRole::LiveResults)
+                .map(|graph| {
+                    ResourceHandle::new(
+                        ResourceRole::LiveResults,
+                        Arc::new(crate::graph::QueryResultsResource(
+                            graph
+                                .outputs
+                                .query_recovery(crate::graph::OutputEndpoint::new(
+                                    component.clone(),
+                                    port.clone(),
+                                )),
+                        )),
+                    )
+                }),
+            _ => return None,
+        })
+    }
 }
 
 #[async_trait::async_trait]
@@ -219,14 +290,8 @@ impl ResourceConstructor for ManagedResource {
         &self,
         dependencies: &BTreeMap<ResourceId, ResourceHandle>,
     ) -> Result<ResourceHandle> {
-        // A component's queue of scheduled work is DrasiLib's own object.
-        if let crate::graph::ResourceEntry::Scheduling { .. } = &self.entry {
-            anyhow::ensure!(
-                dependencies.is_empty()
-                    && self.specification.role == crate::graph::ResourceRole::FutureQueue,
-                "a `scheduling` entry is a FutureQueue resource without dependencies"
-            );
-            return Ok(Arc::new(crate::graph::QuerySchedulingResource::default()).resource());
+        if let Some(resolved) = self.resolve_own(dependencies) {
+            return resolved;
         }
         let entry = match &self.temporary {
             Some(temporary) => temporary.fill(&self.specification.id, &self.entry)?,

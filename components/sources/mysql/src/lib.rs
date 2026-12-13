@@ -117,6 +117,9 @@ fn metadata(mode: Mode) -> FactoryMetadata {
             },
             ..Capabilities::default()
         })
+        .with_record_namespace(
+            drasi_plugin_sdk::contracts::definition::RecordNamespace::ComponentId,
+        )
 }
 
 /// Parses and validates a factory request for `mode`.

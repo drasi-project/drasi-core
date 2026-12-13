@@ -19,6 +19,7 @@ use crate::management::{
     ComponentRecord, DesiredInstance, GeneratedFor, IdentityBinding, ResourceOrigin,
 };
 
+mod built_ins;
 mod connections;
 mod generated;
 mod identity;
@@ -78,6 +79,10 @@ pub(super) struct Fixture {
     namespace: Option<RecordNamespace>,
     /// A `late: true` setting adds a `late` output port.
     late_port: bool,
+    /// Its output ports have query reads.
+    query_reads: bool,
+    /// It can be a step of a transaction.
+    transactional: bool,
 }
 
 impl Fixture {
@@ -97,6 +102,8 @@ impl Fixture {
             primaries: PortPrimaries::default(),
             namespace: None,
             late_port: false,
+            query_reads: false,
+            transactional: false,
         }
     }
 
@@ -142,6 +149,23 @@ impl ComponentFactory for Fixture {
 
     fn record_namespace(&self, _: &ComponentSpecification, _: &PortId) -> Option<RecordNamespace> {
         self.namespace
+    }
+
+    fn query_read_ports(&self, specification: &ComponentSpecification) -> Vec<PortId> {
+        if !self.query_reads {
+            return Vec::new();
+        }
+        specification
+            .descriptor
+            .ports()
+            .iter()
+            .filter(|port| port.direction() == PortDirection::Output)
+            .map(|port| port.id().clone())
+            .collect()
+    }
+
+    fn transactional_step(&self) -> bool {
+        self.transactional
     }
 
     fn specification_from_config(

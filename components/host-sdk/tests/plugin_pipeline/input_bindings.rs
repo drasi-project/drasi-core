@@ -311,6 +311,7 @@ fn transaction_steps_reject_required_input_binding_updates() -> Result<()> {
         })
         .context("missing input-binding transaction fixture")?;
     let definition = TransactionStepDefinition {
+        name: "step".into(),
         id: id("step"),
         implementation: factory.implementation(),
         configuration_version: factory.configuration_version(),

@@ -890,6 +890,7 @@ fn shared_graph_with_pipes(
                     .into_iter()
                     .map(|id| {
                         Ok(TransactionStepDefinition {
+                            name: id.into(),
                             id: ComponentId::try_new(id)?,
                             implementation: ImplementationIdentity::try_new(
                                 drasi_lib::graph::LIB_MIDDLEWARE_TRANSFORMER,

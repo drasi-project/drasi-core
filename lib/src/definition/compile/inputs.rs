@@ -107,6 +107,28 @@ impl Compiler<'_, '_> {
         }
     }
 
+    /// The kind of the producer at `producer` when it is a durable time
+    /// merge, middleware transformer or transaction whose port `port` keeps
+    /// its output until acknowledged (4.5).
+    fn durable_built_in(&self, producer: usize, port: &g::PortId) -> Option<String> {
+        const DURABLE_KINDS: [&str; 3] = [
+            "drasi.lib/source-time-merge",
+            "drasi.lib/middleware-transformer",
+            "drasi.lib/transaction-transformer",
+        ];
+        let member = &self.members[producer];
+        let kind = member.entry.kind.as_str();
+        let acknowledged = member.ports().iter().any(|candidate| {
+            candidate.id() == port
+                && candidate.direction() == g::PortDirection::Output
+                && candidate
+                    .requirements()
+                    .required()
+                    .contains(&g::PipeCapability::ExplicitAcknowledgement)
+        });
+        (DURABLE_KINDS.contains(&kind) && acknowledged).then(|| kind.to_owned())
+    }
+
     /// Resolves every component's inputs and bootstrap provider.
     pub(super) fn connect(&mut self) {
         for index in 0..self.members.len() {
@@ -383,6 +405,18 @@ impl Compiler<'_, '_> {
             let Some(pipe) = pipe else {
                 continue;
             };
+            if let Some(kind) = self.durable_built_in(producer, &from_port) {
+                if !matches!(&pipe, g::DesiredPipe::Qos(qos) if qos.definition.durable) {
+                    self.issue(
+                        &if map { field("pipe") } else { at.clone() },
+                        format!(
+                            "`{}` (kind `{kind}`) is durable: it keeps its output until each reader acknowledges it, so this input reads it through a `qos` pipe on a durable store",
+                            settings.from
+                        ),
+                    );
+                    continue;
+                }
+            }
             resolved.push(Input {
                 producer,
                 from_port,

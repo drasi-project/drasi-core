@@ -97,6 +97,9 @@ impl Factory for GrpcSourceFactory {
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::source(NETWORK_GRPC_SOURCE, &GrpcSourceConfig::definition())
             .with_capabilities(ingress::source_capabilities())
+            .with_record_namespace(
+                drasi_plugin_sdk::contracts::definition::RecordNamespace::FromInput,
+            )
     }
 
     fn create(

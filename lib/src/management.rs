@@ -423,6 +423,7 @@ pub fn resource_constructor(
         specification,
         entry,
         temporary: None,
+        graph: None,
     })
 }
 

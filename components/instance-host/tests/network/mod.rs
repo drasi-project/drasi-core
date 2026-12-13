@@ -644,7 +644,10 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
             drasi_reaction_bridge::plugin()?,
         )?;
         let specification = plugin.factories()[0]
-            .specification(sender.sender_endpoint.clone(), serde_json::to_value(&sender)?)?;
+            .specification(
+                sender.sender_endpoint.clone(),
+                sender.settings(drasi_lib::graph::ComponentRole::Reaction),
+            )?;
         let builder = ComponentBatch::builder()
             .source(drasi_lib::graph::ComponentName::try_new("fixture-source-1").expect("fixture component name"), Box::new(AdmissionInput {
                 descriptor: ComponentDescriptor::try_new(

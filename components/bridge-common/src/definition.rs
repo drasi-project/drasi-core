@@ -30,25 +30,32 @@ pub fn definition(role: ComponentRole) -> Schema {
             field
         }
     };
-    let stream = Field::new(
-        "stream",
-        String,
-        true,
-        "This endpoint's local stream binding.",
-    );
     let mut options = vec![
         Field::new("linkId", String, true, "Identifier of the link, shared by both endpoints."),
         own(Field::new("senderInstance", String, true, "Instance ID of the sending DrasiLib instance."), !source, DerivedSetting::InstanceId),
         own(Field::new("receiverInstance", String, true, "Instance ID of the receiving DrasiLib instance."), source, DerivedSetting::InstanceId),
         own(Field::new("senderEndpoint", ComponentId, true, "Component UUID of the bridge reaction."), !source, DerivedSetting::ComponentId),
         own(Field::new("receiverEndpoint", ComponentId, true, "Component UUID of the bridge source."), source, DerivedSetting::ComponentId),
-        // The source's stream is its output's; the reaction's is its input's.
-        own(stream, source, DerivedSetting::Stream),
         Field::new("peerStream", String, true, "The other endpoint's stream binding."),
         Field::new("delivery", String, true, "events, or completeTransactions to require a current complete-transaction marker on every frame.")
             .allowed(["events", "completeTransactions"].map(Value::from)),
-        Field::new("profile", String, true, "volatile (bounded receiver queue) or durable (receiver admission journal and sender mapping file).")
-            .allowed(["volatile", "durable"].map(Value::from)),
+    ];
+    if source {
+        // The source's stream is its output's. Its profile is durable
+        // exactly when it has a receiver admission journal.
+        options.push(
+            Field::new("stream", String, true, "This endpoint's output stream.")
+                .derived(DerivedSetting::Stream),
+        );
+    } else {
+        // The reaction's stream is its one input's, which it learns from its
+        // input connection.
+        options.push(
+            Field::new("profile", String, true, "volatile (the receiver's bounded queue) or durable (the receiver's admission journal and this sender's mapping file); the same as the bridge source's.")
+                .allowed(["volatile", "durable"].map(Value::from)),
+        );
+    }
+    options.extend([
         Field::new("failureScope", String, false, "The failure a durable link's commits survive.")
             .default(Value::from("processRestart"))
             .allowed(["processRestart", "powerLoss", "storageLoss"].map(Value::from)),
@@ -57,7 +64,7 @@ pub fn definition(role: ComponentRole) -> Schema {
         Field::new("limits", Object, false, "Frame, value, queue, timeout and retry limits.")
             .default(serde_json::to_value(Limits::default()).unwrap_or(Value::Null)),
         Field::new("tls", Object, false, "Mutual-TLS identity (bridgeTls recipe: role, trustRoots, certificateChain, privateKey, peerCertificateSha256); required exactly for the tls transport. Relative paths resolve against the working directory."),
-    ];
+    ]);
     if !source {
         options.push(Field::new(
             "mappingDirectory",
@@ -97,10 +104,46 @@ pub fn metadata(role: ComponentRole, capabilities: Capabilities) -> FactoryMetad
     metadata.with_capabilities(capabilities)
 }
 
+/// An endpoint's configuration with the setting it learns from the graph:
+/// the source's `profile` from whether `admission` is bound, the reaction's
+/// `stream` from its one input connection's stream (`inputs`).
+pub fn endpoint_config(
+    mut configuration: Value,
+    role: ComponentRole,
+    admission: bool,
+    inputs: &[&drasi_contracts::StreamId],
+) -> anyhow::Result<BridgeConfig> {
+    let settings = configuration
+        .as_object_mut()
+        .ok_or_else(|| anyhow::anyhow!("bridge configuration must be an object"))?;
+    if role == ComponentRole::Source {
+        let profile = if admission { "durable" } else { "volatile" };
+        settings.insert("profile".into(), Value::from(profile));
+    } else {
+        let [input] = inputs else {
+            anyhow::bail!(
+                "the bridge reaction reads exactly one input connection; it has {}",
+                inputs.len()
+            );
+        };
+        settings.insert("stream".into(), Value::from(input.as_str()));
+    }
+    Ok(serde_json::from_value(configuration)?)
+}
+
 /// Parses and validates a construction's configuration for `role`, including
 /// the endpoint's instance scope and its configured component UUID.
-pub fn parse(request: &CreateRequest, role: ComponentRole) -> anyhow::Result<BridgeConfig> {
-    let config: BridgeConfig = serde_json::from_value(request.configuration.clone())?;
+///
+/// Two settings come from the graph rather than the configuration: the
+/// reaction's `stream` is the stream of its one input connection, and the
+/// source's `profile` is durable exactly when `admission` is bound.
+pub fn parse(
+    request: &CreateRequest,
+    role: ComponentRole,
+    admission: bool,
+) -> anyhow::Result<BridgeConfig> {
+    let inputs: Vec<_> = request.inputs.iter().map(|input| &input.stream).collect();
+    let config = endpoint_config(request.configuration.clone(), role, admission, &inputs)?;
     config.validate_role(role)?;
     let source = role == ComponentRole::Source;
     anyhow::ensure!(
@@ -132,9 +175,14 @@ mod tests {
     use super::*;
 
     /// Each endpoint's own instance and component ID are derived; the peer's
-    /// are authored. Only the source's stream is its output's.
+    /// are authored. Only the source's stream is its output's; the reaction
+    /// has no stream setting and the source no profile.
     #[test]
     fn each_endpoint_derives_its_own_identity_and_not_its_peers() {
+        let fields = |role| definition(role).published().fields;
+        assert!(!fields(ComponentRole::Reaction).contains_key("stream"));
+        assert!(fields(ComponentRole::Reaction).contains_key("profile"));
+        assert!(!fields(ComponentRole::Source).contains_key("profile"));
         let derived = |role| {
             definition(role)
                 .published()

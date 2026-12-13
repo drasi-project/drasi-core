@@ -324,6 +324,7 @@ impl TransactionalTransformerFactory for ArithmeticFactory {
 
 fn step(name: &str, config: serde_json::Value) -> TransactionStepDefinition {
     TransactionStepDefinition {
+        name: name.into(),
         id: id(name),
         implementation: ImplementationIdentity::try_new("test/arithmetic", "1")
             .expect("implementation"),
@@ -2062,6 +2063,7 @@ async fn builtin_middleware_participates_and_unwind_state_survives_reconstructio
     )));
     let mut definition = definition();
     definition.steps = vec![TransactionStepDefinition {
+        name: "expand".into(),
         id: id("expand"),
         implementation: ImplementationIdentity::try_new(LIB_MIDDLEWARE_TRANSFORMER, "1")
             .expect("implementation"),
@@ -2167,6 +2169,7 @@ async fn documented_decoder_then_parser_configuration_runs_as_two_transactional_
     ]
     .into_iter()
     .map(|(name, kind, config)| TransactionStepDefinition {
+        name: name.into(),
         id: id(name),
         implementation: ImplementationIdentity::try_new(LIB_MIDDLEWARE_TRANSFORMER, "1")
             .expect("implementation"),
@@ -2486,6 +2489,7 @@ async fn query_inputs_use_query_identity_and_position_and_can_feed_another_trans
     let registry = Arc::new(registry);
     let mut configured = definition();
     configured.steps = vec![TransactionStepDefinition {
+        name: "rows".into(),
         id: id("rows"),
         implementation: ImplementationIdentity::try_new("test/query-rows", "1")
             .expect("implementation"),
@@ -2816,7 +2820,8 @@ async fn custom_schemas_flow_directly_and_incompatible_or_branched_steps_are_rej
         .register(Arc::new(ArithmeticFactory(Arc::new(Probe::default()))))
         .expect("arithmetic");
     let mut definition = definition();
-    let number_step = |name| TransactionStepDefinition {
+    let number_step = |name: &str| TransactionStepDefinition {
+        name: name.into(),
         id: id(name),
         implementation: ImplementationIdentity::try_new("test/number", "1")
             .expect("implementation"),

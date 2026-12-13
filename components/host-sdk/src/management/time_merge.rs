@@ -4,7 +4,8 @@
 use super::*;
 
 /// The kind of the Host's source time-merge storage.
-pub const HOST_SOURCE_TIME_MERGE_STORAGE: &str = "drasi.host/source-time-merge-storage";
+pub const HOST_SOURCE_TIME_MERGE_STORAGE: &str =
+    drasi_contracts::resources::SOURCE_TIME_MERGE_STORAGE;
 
 /// The `sourceTimeMergeStorage` entry of the Host's implementation for one
 /// merger's independent persistent storage owner.

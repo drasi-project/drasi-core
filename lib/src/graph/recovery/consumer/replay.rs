@@ -491,7 +491,61 @@ pub struct QueryReplayFactory {
 }
 
 /// The kind of a query's replay source.
-pub(in crate::graph) const LIB_QUERY_REPLAY: &str = "drasi.lib/query-replay";
+pub(crate) const LIB_QUERY_REPLAY: &str = "drasi.lib/query-replay";
+
+/// The settings a definition writes and those DrasiLib derives (4.5).
+// INVARIANT: constant replay settings
+#[allow(clippy::expect_used)]
+fn settings_schema() -> crate::graph::ConfigurationSchema {
+    use crate::graph::{ConfigurationField, ConfigurationType};
+    use drasi_contracts::definition::{DerivedSetting, DERIVED_KEYWORD};
+    crate::graph::ConfigurationSchema {
+        fields: std::collections::BTreeMap::from([
+            (
+                Arc::from("inputs"),
+                ConfigurationField::described(
+                    ConfigurationType::Array,
+                    true,
+                    "The replay's one input: the producer whose results it replays, and its port.",
+                    serde_json::json!({
+                        DERIVED_KEYWORD: DerivedSetting::Inputs.as_str(),
+                        "items": {
+                            "type": "object",
+                            "required": ["component"],
+                            "properties": {
+                                "component": {"type": "string", "format": "uuid"},
+                                "port": {"type": ["string", "null"]},
+                            },
+                            "additionalProperties": false,
+                        },
+                    }),
+                )
+                .expect("constant replay settings"),
+            ),
+            (
+                Arc::from("stream"),
+                ConfigurationField::described(
+                    ConfigurationType::String,
+                    true,
+                    "The stream of the `out` port.",
+                    serde_json::json!({DERIVED_KEYWORD: DerivedSetting::Stream.as_str()}),
+                )
+                .expect("constant replay settings"),
+            ),
+            (
+                Arc::from("recovery"),
+                ConfigurationField::described(
+                    ConfigurationType::String,
+                    false,
+                    "What to do when output the reaction has not handled is no longer kept: strict (default) fails, autoReset sends the current results as a replacement for the whole view, autoSkipGap tells the reaction that a gap was skipped and carries on from what is kept.",
+                    serde_json::json!({"enum": ["strict", "autoReset", "autoSkipGap"]}),
+                )
+                .expect("constant replay settings"),
+            ),
+        ]),
+        allow_additional: false,
+    }
+}
 
 impl Default for QueryReplayFactory {
     // INVARIANT: a constant implementation identity is valid.
@@ -506,23 +560,7 @@ impl Default for QueryReplayFactory {
                 .expect("implementation"),
                 role: crate::graph::ComponentRole::Transformer,
                 configuration_version: 1,
-                configuration: crate::graph::ConfigurationSchema {
-                    fields: [("query_id", true), ("stream", true), ("recovery", false)]
-                        .into_iter()
-                        .map(|(name, required)| {
-                            (
-                                Arc::from(name),
-                                crate::graph::ConfigurationField {
-                                    constraint: None,
-                                    value_type: crate::graph::ConfigurationType::String,
-                                    required,
-                                    secret: false,
-                                },
-                            )
-                        })
-                        .collect(),
-                    allow_additional: false,
-                },
+                configuration: settings_schema(),
                 dependencies: std::collections::BTreeMap::from([
                     (
                         Arc::from("results"),
@@ -533,13 +571,58 @@ impl Default for QueryReplayFactory {
                     (
                         Arc::from("progress"),
                         crate::graph::ResourceRequirement::exactly_one::<DeliveryProgressResource>(
-                            crate::graph::ResourceRole::StateStore,
+                            crate::graph::ResourceRole::IndexBackend,
                         ),
                     ),
                 ]),
             },
         }
     }
+}
+
+/// The replay's one query change input and output.
+fn replay_descriptor(id: ComponentId) -> anyhow::Result<ComponentDescriptor> {
+    Ok(ComponentDescriptor::try_new(
+        id,
+        vec![
+            PortDescriptor::new(
+                PortId::try_new("in")?,
+                PortDirection::Input,
+                QueryChangeCodec::schema().descriptor().clone(),
+                PipeRequirements::default(),
+            ),
+            PortDescriptor::new(
+                PortId::try_new("out")?,
+                PortDirection::Output,
+                QueryChangeCodec::schema().descriptor().clone(),
+                PipeRequirements::default(),
+            ),
+        ],
+    )?)
+}
+
+/// The producer a replay replays: the component of its one input.
+fn replayed(inputs: &serde_json::Value) -> anyhow::Result<crate::ComponentId> {
+    match inputs.as_array().map(Vec::as_slice) {
+        Some([input]) => Ok(crate::ComponentId::try_new(
+            input
+                .get("component")
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| {
+                    anyhow::anyhow!("configuration field inputs[0] names no component")
+                })?,
+        )?),
+        _ => anyhow::bail!("configuration field inputs: a query replay reads exactly one input"),
+    }
+}
+
+fn policy(recovery: Option<&str>) -> anyhow::Result<ConsumerRecoveryPolicy> {
+    Ok(match recovery.unwrap_or("strict") {
+        "strict" => ConsumerRecoveryPolicy::Strict,
+        "autoReset" => ConsumerRecoveryPolicy::AutoReset,
+        "autoSkipGap" => ConsumerRecoveryPolicy::AutoSkipGap,
+        _ => anyhow::bail!("unknown consumer recovery policy"),
+    })
 }
 
 #[async_trait]
@@ -553,21 +636,43 @@ impl crate::graph::ComponentFactory for QueryReplayFactory {
     fn descriptor(&self) -> &crate::graph::FactoryDescriptor {
         &self.descriptor
     }
+    fn record_schemas(&self) -> Vec<Arc<crate::graph::Schema>> {
+        vec![QueryChangeCodec::schema()]
+    }
+    fn record_namespace(
+        &self,
+        _specification: &crate::graph::ComponentSpecification,
+        _port: &crate::graph::PortId,
+    ) -> Option<drasi_contracts::definition::RecordNamespace> {
+        Some(drasi_contracts::definition::RecordNamespace::FromInput)
+    }
+    fn specification_from_config(
+        &self,
+        id: ComponentId,
+        configuration: crate::graph::ConfigurationValue,
+    ) -> anyhow::Result<crate::graph::ComponentSpecification> {
+        let configuration =
+            crate::graph::configuration_settings(&self.descriptor.configuration, configuration)?;
+        crate::graph::literal_setting(&configuration, "inputs", "the replayed producer")?;
+        Ok(crate::graph::ComponentSpecification {
+            descriptor: replay_descriptor(id)?,
+            role: crate::graph::ComponentRole::Transformer,
+            completion: None,
+            implementation: self.descriptor.implementation.clone(),
+            configuration_version: self.descriptor.configuration_version,
+            configuration,
+            dependencies: std::collections::BTreeMap::new(),
+        })
+    }
     fn validate(&self, spec: &crate::graph::ComponentSpecification) -> anyhow::Result<()> {
-        for port in spec.descriptor.ports() {
-            crate::graph::validate_schema(QueryChangeCodec::schema().descriptor(), port.schema())?;
-        }
-        if spec.descriptor.ports().len() != 2
-            || !spec
-                .descriptor
-                .ports()
-                .iter()
-                .any(|port| port.id().as_str() == "in" && port.direction() == PortDirection::Input)
-            || !spec.descriptor.ports().iter().any(|port| {
-                port.id().as_str() == "out" && port.direction() == PortDirection::Output
-            })
+        anyhow::ensure!(
+            spec.descriptor == replay_descriptor(spec.descriptor.id().clone())?,
+            "query replay requires one query change input and one output"
+        );
+        if let Some(crate::graph::ConfigurationValue::Literal(value)) =
+            spec.configuration.get("inputs")
         {
-            anyhow::bail!("query replay requires one input and one output");
+            replayed(value)?;
         }
         if let Some(crate::graph::ConfigurationValue::Literal(value)) =
             spec.configuration.get("stream")
@@ -581,9 +686,9 @@ impl crate::graph::ComponentFactory for QueryReplayFactory {
         if let Some(crate::graph::ConfigurationValue::Literal(value)) =
             spec.configuration.get("recovery")
         {
-            if !matches!(value.as_str(), Some("strict" | "autoReset" | "autoSkipGap")) {
-                anyhow::bail!("unknown consumer recovery policy");
-            }
+            policy(Some(value.as_str().ok_or_else(|| {
+                anyhow::anyhow!("unknown consumer recovery policy")
+            })?))?;
         }
         Ok(())
     }
@@ -591,56 +696,36 @@ impl crate::graph::ComponentFactory for QueryReplayFactory {
         &self,
         context: crate::graph::ConstructionContext,
     ) -> Result<crate::graph::ConstructedComponent, crate::graph::ComponentCreationError> {
+        fn terminal(error: impl Into<anyhow::Error>) -> crate::graph::ComponentCreationError {
+            crate::graph::ComponentCreationError::terminal(error)
+        }
         let results = context
             .resources::<QueryResultsResource>("results")
-            .map_err(crate::graph::ComponentCreationError::terminal)?
+            .map_err(terminal)?
             .pop()
-            .ok_or_else(|| {
-                crate::graph::ComponentCreationError::terminal(anyhow::anyhow!(
-                    "missing query results"
-                ))
-            })?;
+            .ok_or_else(|| terminal(anyhow::anyhow!("missing query results")))?;
         let progress = context
             .resources::<DeliveryProgressResource>("progress")
-            .map_err(crate::graph::ComponentCreationError::terminal)?
+            .map_err(terminal)?
             .pop()
-            .ok_or_else(|| {
-                crate::graph::ComponentCreationError::terminal(anyhow::anyhow!(
-                    "missing consumer progress"
-                ))
-            })?;
+            .ok_or_else(|| terminal(anyhow::anyhow!("missing consumer progress")))?;
         let config = context.configuration();
-        let query = config
-            .get("query_id")
-            .and_then(serde_json::Value::as_str)
-            .ok_or_else(|| {
-                crate::graph::ComponentCreationError::terminal(anyhow::anyhow!("missing query id"))
-            })?;
+        let query = replayed(
+            config
+                .get("inputs")
+                .ok_or_else(|| terminal(anyhow::anyhow!("missing configuration field inputs")))?,
+        )
+        .map_err(terminal)?;
         let stream = config
             .get("stream")
             .and_then(serde_json::Value::as_str)
-            .ok_or_else(|| {
-                crate::graph::ComponentCreationError::terminal(anyhow::anyhow!("missing stream"))
-            })?;
-        let policy = match config
-            .get("recovery")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("strict")
-        {
-            "strict" => ConsumerRecoveryPolicy::Strict,
-            "autoReset" => ConsumerRecoveryPolicy::AutoReset,
-            "autoSkipGap" => ConsumerRecoveryPolicy::AutoSkipGap,
-            _ => {
-                return Err(crate::graph::ComponentCreationError::terminal(
-                    anyhow::anyhow!("unknown consumer recovery policy"),
-                ))
-            }
-        };
+            .ok_or_else(|| terminal(anyhow::anyhow!("missing stream")))?;
+        let policy =
+            policy(config.get("recovery").and_then(serde_json::Value::as_str)).map_err(terminal)?;
         let instance = QueryReplayTransformer::with_reader(
             context.component_id.clone(),
-            crate::graph::ComponentId::try_new(query)
-                .map_err(crate::graph::ComponentCreationError::terminal)?,
-            StreamId::try_new(stream).map_err(crate::graph::ComponentCreationError::terminal)?,
+            query,
+            StreamId::try_new(stream).map_err(terminal)?,
             results.0.clone(),
             progress.0.clone(),
             policy,

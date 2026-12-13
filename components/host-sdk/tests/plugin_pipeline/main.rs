@@ -1250,7 +1250,7 @@ fn transaction_definition(
             ("first", json!({"stream":"first/out","add":2,"multiply":1,"counterProperty":"first_count"})),
             ("second", json!({"stream":"second/out","add":0,"multiply":4,"counterProperty":"second_count"})),
         ].into_iter().map(|(name, configuration)| TransactionStepDefinition {
-            id: id(name), implementation: implementation.clone(), configuration_version: 1, configuration,
+            name: name.into(), id: id(name), implementation: implementation.clone(), configuration_version: 1, configuration,
         }).collect(),
         outbox_capacity: NonZeroUsize::new(8).expect("capacity"),
     })
@@ -1803,7 +1803,7 @@ async fn persistent_resource_recipe_and_transaction_configuration_roundtrip() ->
         )
         .component(
             name("transaction"),
-            specification,
+            specification.clone(),
             Arc::new(TransactionTransformerFactory::default()),
         )
         .component(
@@ -1832,9 +1832,16 @@ async fn persistent_resource_recipe_and_transaction_configuration_roundtrip() ->
     assert_eq!(values(&captured(&output_path)?)?, [20]);
     let snapshot = graph.configuration_snapshot()?;
     assert_eq!(snapshot.topology.resource_configurations[&indexes], recipe);
+    // The captured configuration is the transaction's stored settings.
     assert_eq!(
         configuration(&snapshot, "transaction")?,
-        json!({"transaction":definition})
+        Value::Object(
+            specification
+                .configuration
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.literal().unwrap_or(Value::Null)))
+                .collect()
+        )
     );
     let decoded: GraphConfigurationSnapshot =
         serde_json::from_slice(&serde_json::to_vec(&snapshot)?)?;

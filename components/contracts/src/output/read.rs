@@ -763,6 +763,20 @@ impl WeakOutputPortReaders {
             .transpose()
     }
 
+    /// Returns the query view provider, if registered.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutputReadError::Retired`] when the provider was dropped.
+    pub fn upgrade_query(
+        &self,
+    ) -> Result<Option<Arc<dyn crate::QueryViewProvider>>, OutputReadError> {
+        self.query
+            .as_ref()
+            .map(|provider| provider.upgrade().ok_or(OutputReadError::Retired))
+            .transpose()
+    }
+
     /// Returns the replay provider, if registered.
     ///
     /// # Errors

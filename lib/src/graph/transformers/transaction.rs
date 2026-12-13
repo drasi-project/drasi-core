@@ -60,6 +60,9 @@ pub trait TransactionalTransformer: Transformer {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TransactionStepDefinition {
+    /// The step's name, unique among its transaction's steps.
+    pub name: String,
+    /// The step's ID, which selects its stored data.
     pub id: ComponentId,
     pub implementation: ImplementationIdentity,
     pub configuration_version: u32,
@@ -177,22 +180,209 @@ impl TransactionTransformerDefinition {
         registry_id: ResourceId,
         indexes_id: ResourceId,
     ) -> anyhow::Result<ComponentSpecification> {
+        let prepared = Prepared::new(self, registry)?;
         Ok(ComponentSpecification {
-            descriptor: self.descriptor(registry)?,
+            descriptor: prepared.descriptor.clone(),
             role: ComponentRole::Transformer,
             completion: None,
             implementation: ImplementationIdentity::try_new(LIB_TRANSACTION_TRANSFORMER, "1")?,
             configuration_version: 1,
-            configuration: BTreeMap::from([(
-                Arc::from("transaction"),
-                ConfigurationValue::Literal(serde_json::to_value(self)?),
-            )]),
+            configuration: TransactionSettings::of(self, &prepared).configuration()?,
             dependencies: BTreeMap::from([
                 (Arc::from("transformers"), vec![registry_id]),
                 (Arc::from("indexes"), vec![indexes_id]),
             ]),
         })
     }
+}
+
+/// One step as stored: its name, ID, kind and settings, and the record
+/// schemas its input and output carry, which DrasiLib learned from the
+/// step kind's factory and which decide the transaction's ports.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct StoredStep {
+    name: String,
+    id: ComponentId,
+    implementation: ImplementationIdentity,
+    configuration_version: u32,
+    configuration: serde_json::Value,
+    input: SchemaDescriptor,
+    output: SchemaDescriptor,
+}
+
+/// The stored settings (4.5): the authored steps and outbox capacity, and
+/// the derived component ID, graph ID and output stream.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TransactionSettings {
+    component_id: ComponentId,
+    graph_id: String,
+    stream: StreamId,
+    steps: Vec<StoredStep>,
+    outbox_capacity: NonZeroUsize,
+}
+
+impl TransactionSettings {
+    fn of(definition: &TransactionTransformerDefinition, prepared: &Prepared) -> Self {
+        Self {
+            component_id: definition.id.clone(),
+            graph_id: definition.graph_id.clone(),
+            stream: definition.output_stream.clone(),
+            steps: prepared
+                .steps
+                .iter()
+                .map(|step| StoredStep {
+                    name: step.definition.name.clone(),
+                    id: step.definition.id.clone(),
+                    implementation: step.definition.implementation.clone(),
+                    configuration_version: step.definition.configuration_version,
+                    configuration: step.definition.configuration.clone(),
+                    input: step.input.descriptor().clone(),
+                    output: step.output.descriptor().clone(),
+                })
+                .collect(),
+            outbox_capacity: definition.outbox_capacity,
+        }
+    }
+
+    fn parse(configuration: &BTreeMap<Arc<str>, serde_json::Value>) -> anyhow::Result<Self> {
+        Ok(serde_json::from_value(serde_json::Value::Object(
+            configuration
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.clone()))
+                .collect(),
+        ))?)
+    }
+
+    fn definition(self) -> TransactionTransformerDefinition {
+        TransactionTransformerDefinition {
+            graph_id: self.graph_id,
+            id: self.component_id,
+            output_stream: self.stream,
+            steps: self
+                .steps
+                .into_iter()
+                .map(|step| TransactionStepDefinition {
+                    name: step.name,
+                    id: step.id,
+                    implementation: step.implementation,
+                    configuration_version: step.configuration_version,
+                    configuration: step.configuration,
+                })
+                .collect(),
+            outbox_capacity: self.outbox_capacity,
+        }
+    }
+
+    fn configuration(&self) -> anyhow::Result<BTreeMap<Arc<str>, ConfigurationValue>> {
+        let serde_json::Value::Object(values) = serde_json::to_value(self)? else {
+            anyhow::bail!("transaction settings are an object");
+        };
+        Ok(values
+            .into_iter()
+            .map(|(key, value)| (Arc::from(key.as_str()), ConfigurationValue::Literal(value)))
+            .collect())
+    }
+}
+
+/// The ports of a transaction: `in` takes what the first step takes and
+/// `out` gives what the last step gives, kept until acknowledged.
+fn transaction_descriptor(
+    id: ComponentId,
+    input: SchemaDescriptor,
+    output: SchemaDescriptor,
+) -> anyhow::Result<ComponentDescriptor> {
+    Ok(ComponentDescriptor::try_new(
+        id,
+        vec![
+            PortDescriptor::new(
+                PortId::try_new("in")?,
+                PortDirection::Input,
+                input,
+                PipeRequirements::new([
+                    PipeCapability::FifoPerStream,
+                    PipeCapability::Backpressure,
+                ]),
+            ),
+            PortDescriptor::new(
+                PortId::try_new("out")?,
+                PortDirection::Output,
+                output,
+                PipeRequirements::new([
+                    PipeCapability::FifoPerStream,
+                    PipeCapability::Backpressure,
+                    PipeCapability::DurableAcceptance,
+                    PipeCapability::Replay,
+                    PipeCapability::ExplicitAcknowledgement,
+                ]),
+            ),
+        ],
+    )?)
+}
+
+/// What a stored list of steps decides, read without resolving the
+/// references a step's own settings may hold: the steps' names and IDs and
+/// the schemas of the transaction's ports.
+fn step_facts(steps: &ConfigurationValue) -> anyhow::Result<(SchemaDescriptor, SchemaDescriptor)> {
+    let items: Vec<ConfigurationValue> = match steps {
+        ConfigurationValue::Literal(serde_json::Value::Array(items)) => items
+            .iter()
+            .cloned()
+            .map(ConfigurationValue::Literal)
+            .collect(),
+        ConfigurationValue::Array(items) => items.clone(),
+        _ => anyhow::bail!("configuration field steps must be a list of steps"),
+    };
+    anyhow::ensure!(
+        !items.is_empty(),
+        "configuration field steps needs at least one step"
+    );
+    let mut names = BTreeSet::new();
+    let mut ids = BTreeSet::new();
+    let mut schemas = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        let member = |name: &str| -> anyhow::Result<serde_json::Value> {
+            let value = match item {
+                ConfigurationValue::Literal(serde_json::Value::Object(members)) => {
+                    members.get(name).cloned().map(ConfigurationValue::Literal)
+                }
+                ConfigurationValue::Object(members) => members.get(name).cloned(),
+                _ => None,
+            }
+            .ok_or_else(|| anyhow::anyhow!("configuration field steps[{index}] has no `{name}`"))?;
+            value.literal().ok_or_else(|| {
+                anyhow::anyhow!(
+                    "configuration field steps[{index}].{name} decides the transaction's steps and cannot take a reference"
+                )
+            })
+        };
+        let name: String = serde_json::from_value(member("name")?)?;
+        let id: ComponentId = serde_json::from_value(member("id")?)?;
+        anyhow::ensure!(
+            names.insert(name.clone()),
+            "configuration field steps[{index}].name: two steps are named `{name}`"
+        );
+        anyhow::ensure!(
+            ids.insert(id),
+            "configuration field steps[{index}].id: two steps have one ID"
+        );
+        let input: SchemaDescriptor = serde_json::from_value(member("input")?)?;
+        let output: SchemaDescriptor = serde_json::from_value(member("output")?)?;
+        if let Some((_, previous)) = schemas.last() {
+            drasi_contracts::data::validate_schema(previous, &input).map_err(|error| {
+                anyhow::anyhow!(
+                    "configuration field steps[{index}]: step `{name}` does not take what the step before it gives: {error}"
+                )
+            })?;
+        }
+        schemas.push((input, output));
+    }
+    let input = schemas.first().map(|(input, _)| input.clone());
+    let output = schemas.last().map(|(_, output)| output.clone());
+    input
+        .zip(output)
+        .ok_or_else(|| anyhow::anyhow!("configuration field steps needs at least one step"))
 }
 
 struct Step {
@@ -223,10 +413,16 @@ impl Prepared {
         let mut ids = BTreeSet::new();
         let mut schemas: BTreeMap<(SchemaId, u32), Arc<Schema>> = BTreeMap::new();
         let mut steps: Vec<Step> = Vec::new();
+        let mut names = BTreeSet::new();
         for config in &definition.steps {
             anyhow::ensure!(
                 ids.insert(config.id.clone()),
                 "duplicate transaction step ID"
+            );
+            anyhow::ensure!(
+                names.insert(config.name.as_str()),
+                "duplicate transaction step name {}",
+                config.name
             );
             let transformer = registry.create(config)?;
             let descriptor = transformer.descriptor().clone();
@@ -286,36 +482,15 @@ impl Prepared {
                 transformer,
             });
         }
-        let descriptor = ComponentDescriptor::try_new(
+        let descriptor = transaction_descriptor(
             definition.id.clone(),
-            vec![
-                PortDescriptor::new(
-                    PortId::try_new("in")?,
-                    PortDirection::Input,
-                    steps[0].input.descriptor().clone(),
-                    PipeRequirements::new([
-                        PipeCapability::FifoPerStream,
-                        PipeCapability::Backpressure,
-                    ]),
-                ),
-                PortDescriptor::new(
-                    PortId::try_new("out")?,
-                    PortDirection::Output,
-                    steps
-                        .last()
-                        .context("nonempty sequence")?
-                        .output
-                        .descriptor()
-                        .clone(),
-                    PipeRequirements::new([
-                        PipeCapability::FifoPerStream,
-                        PipeCapability::Backpressure,
-                        PipeCapability::DurableAcceptance,
-                        PipeCapability::Replay,
-                        PipeCapability::ExplicitAcknowledgement,
-                    ]),
-                ),
-            ],
+            steps[0].input.descriptor().clone(),
+            steps
+                .last()
+                .context("nonempty sequence")?
+                .output
+                .descriptor()
+                .clone(),
         )?;
         let mut codec =
             EnvelopeCodec::new(const { NonZeroUsize::new(MAX_BATCH_BYTES).expect("limit") });
@@ -673,7 +848,10 @@ impl Component for LinearTransaction {
     }
 
     fn configuration(&self) -> anyhow::Result<serde_json::Value> {
-        Ok(serde_json::json!({"transaction": self.definition}))
+        Ok(serde_json::to_value(TransactionSettings::of(
+            &self.definition,
+            &self.prepared,
+        ))?)
     }
 
     async fn start(&mut self, _context: &crate::graph::StartContext) -> anyhow::Result<()> {
@@ -915,6 +1093,71 @@ pub struct TransactionTransformerFactory {
     descriptor: FactoryDescriptor,
 }
 
+/// The settings a definition writes and those DrasiLib derives (4.5).
+// INVARIANT: constant transaction settings
+#[allow(clippy::expect_used)]
+fn settings_schema() -> ConfigurationSchema {
+    use drasi_contracts::definition::{
+        DerivedSetting, NestedKind, DERIVED_KEYWORD, NESTED_KEYWORD,
+    };
+    let setting = |value_type, description: &str, keywords| {
+        ConfigurationField::described(value_type, true, description, keywords)
+            .expect("constant transaction settings")
+    };
+    let derived = |value_type, description: &str, kind: DerivedSetting| {
+        setting(
+            value_type,
+            description,
+            serde_json::json!({DERIVED_KEYWORD: kind.as_str()}),
+        )
+    };
+    ConfigurationSchema {
+        fields: BTreeMap::from([
+            (
+                Arc::from("componentId"),
+                derived(
+                    ConfigurationType::String,
+                    "The transaction's own component ID.",
+                    DerivedSetting::ComponentId,
+                ),
+            ),
+            (
+                Arc::from("graphId"),
+                derived(
+                    ConfigurationType::String,
+                    "The ID of the graph.",
+                    DerivedSetting::GraphId,
+                ),
+            ),
+            (
+                Arc::from("stream"),
+                derived(
+                    ConfigurationType::String,
+                    "The stream of the `out` port.",
+                    DerivedSetting::Stream,
+                ),
+            ),
+            (
+                Arc::from("steps"),
+                setting(
+                    ConfigurationType::Array,
+                    "The steps, in the order they run; at least one. Each has a unique `name`, a `kind` that can take part in a transaction, an optional `version` and `id`, and that kind's `config`. All steps commit together or not at all, and the ports are the first step's input and the last step's output, so nothing in a step that decides a port takes a reference.",
+                    serde_json::json!({NESTED_KEYWORD: NestedKind::Steps.as_str(), "minItems": 1}),
+                ),
+            ),
+            (
+                Arc::from("outboxCapacity"),
+                setting(
+                    ConfigurationType::Integer,
+                    "How many accepted outputs are kept until every consumer has acknowledged them.",
+                    serde_json::json!({"minimum": 1}),
+                ),
+            ),
+        ]),
+        allow_additional: false,
+    }
+}
+
 impl Default for TransactionTransformerFactory {
     // INVARIANT: a constant implementation identity is valid.
     #[allow(clippy::expect_used)]
@@ -925,18 +1168,7 @@ impl Default for TransactionTransformerFactory {
                     .expect("implementation"),
                 role: ComponentRole::Transformer,
                 configuration_version: 1,
-                configuration: ConfigurationSchema {
-                    fields: BTreeMap::from([(
-                        Arc::from("transaction"),
-                        ConfigurationField {
-                            constraint: None,
-                            value_type: ConfigurationType::Object,
-                            required: true,
-                            secret: false,
-                        },
-                    )]),
-                    allow_additional: false,
-                },
+                configuration: settings_schema(),
                 dependencies: BTreeMap::from([
                     (
                         Arc::from("transformers"),
@@ -983,23 +1215,64 @@ impl ComponentFactory for TransactionTransformerFactory {
         &self.descriptor
     }
 
+    fn record_namespace(
+        &self,
+        _specification: &ComponentSpecification,
+        _port: &PortId,
+    ) -> Option<drasi_contracts::definition::RecordNamespace> {
+        Some(drasi_contracts::definition::RecordNamespace::FromInput)
+    }
+
+    fn specification_from_config(
+        &self,
+        id: ComponentId,
+        configuration: ConfigurationValue,
+    ) -> anyhow::Result<ComponentSpecification> {
+        let configuration =
+            crate::graph::configuration_settings(&self.descriptor.configuration, configuration)?;
+        let component: Option<ComponentId> =
+            crate::graph::literal_setting(&configuration, "componentId", "its identity")?
+                .map(|value| serde_json::from_value(value.clone()))
+                .transpose()?;
+        anyhow::ensure!(
+            component.as_ref() == Some(&id),
+            "transaction settings belong to another component"
+        );
+        let steps = configuration
+            .get("steps")
+            .ok_or_else(|| anyhow::anyhow!("missing configuration field steps"))?;
+        let (input, output) = step_facts(steps)?;
+        Ok(ComponentSpecification {
+            descriptor: transaction_descriptor(id, input, output)?,
+            role: ComponentRole::Transformer,
+            completion: None,
+            implementation: self.descriptor.implementation.clone(),
+            configuration_version: self.descriptor.configuration_version,
+            configuration,
+            dependencies: BTreeMap::new(),
+        })
+    }
+
     fn validate(&self, spec: &ComponentSpecification) -> anyhow::Result<()> {
         anyhow::ensure!(
             spec.role == ComponentRole::Transformer && spec.completion.is_none(),
             "transaction container must be a transformer"
         );
-        if let Some(ConfigurationValue::Literal(value)) = spec.configuration.get("transaction") {
-            let definition: TransactionTransformerDefinition =
-                serde_json::from_value(value.clone())?;
+        if let Some(ConfigurationValue::Literal(value)) = spec.configuration.get("componentId") {
             anyhow::ensure!(
-                &definition.id == spec.descriptor.id(),
-                "transaction definition ID mismatch"
-            );
-            anyhow::ensure!(
-                !definition.steps.is_empty(),
-                "transaction sequence must not be empty"
+                value.as_str() == Some(spec.descriptor.id().as_str()),
+                "transaction settings belong to another component"
             );
         }
+        let steps = spec
+            .configuration
+            .get("steps")
+            .ok_or_else(|| anyhow::anyhow!("missing configuration field steps"))?;
+        let (input, output) = step_facts(steps)?;
+        anyhow::ensure!(
+            spec.descriptor == transaction_descriptor(spec.descriptor.id().clone(), input, output)?,
+            "transaction descriptor does not match its steps"
+        );
         Ok(())
     }
 
@@ -1011,13 +1284,19 @@ impl ComponentFactory for TransactionTransformerFactory {
         resources: &BTreeMap<ResourceId, ResourceHandle>,
     ) -> anyhow::Result<()> {
         self.validate(spec)?;
-        if let Some(ConfigurationValue::Literal(value)) = spec.configuration.get("transaction") {
-            let definition: TransactionTransformerDefinition =
-                serde_json::from_value(value.clone())?;
+        if let Some(ConfigurationValue::Literal(value)) = spec.configuration.get("graphId") {
             anyhow::ensure!(
-                definition.graph_id == graph_id,
-                "transaction definition belongs to another graph"
+                value.as_str() == Some(graph_id),
+                "transaction settings belong to another graph"
             );
+        }
+        let literal = spec
+            .configuration
+            .iter()
+            .map(|(name, value)| Some((name.clone(), value.literal()?)))
+            .collect::<Option<BTreeMap<_, _>>>();
+        if let Some(configuration) = literal {
+            let definition = TransactionSettings::parse(&configuration)?.definition();
             for id in spec.dependencies.get("transformers").into_iter().flatten() {
                 if let Some(handle) = resources.get(id) {
                     let registry = handle.get::<TransactionalTransformerRegistryResource>()?;
@@ -1044,13 +1323,7 @@ impl ComponentFactory for TransactionTransformerFactory {
         context: ConstructionContext,
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
         let create = async {
-            let definition: TransactionTransformerDefinition = serde_json::from_value(
-                context
-                    .configuration()
-                    .get("transaction")
-                    .ok_or_else(|| anyhow::anyhow!("missing transaction definition"))?
-                    .clone(),
-            )?;
+            let definition = TransactionSettings::parse(context.configuration())?.definition();
             anyhow::ensure!(
                 definition.graph_id == context.graph_id.as_ref()
                     && definition.id == context.component_id,
@@ -1108,11 +1381,19 @@ impl TransactionalTransformerFactory for TransactionalMiddlewareFactory {
         &self,
         definition: &TransactionStepDefinition,
     ) -> anyhow::Result<Box<dyn TransactionalTransformer>> {
+        // A step's derived settings name the step and its graph; its
+        // output stream is the transaction's own step stream.
         #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
         struct Configuration {
             middleware: Vec<drasi_core::models::SourceMiddlewareConfig>,
             pipeline: Vec<String>,
+            #[serde(default)]
+            #[allow(dead_code)]
+            stream: Option<StreamId>,
+            #[serde(default)]
+            #[allow(dead_code)]
+            graph_id: Option<String>,
         }
         let config: Configuration = serde_json::from_value(definition.configuration.clone())?;
         Ok(Box::new(MiddlewareTransformer::new(

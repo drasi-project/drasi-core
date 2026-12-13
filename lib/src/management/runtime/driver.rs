@@ -532,6 +532,10 @@ impl Driver {
                         specification: resource.clone(),
                         entry: configuration.clone(),
                         temporary: Some(self.temporary.clone()),
+                        graph: Some(super::GraphObjects {
+                            inspector: control.inspector(),
+                            outputs: control.output_catalogue(),
+                        }),
                     }),
                 );
             }

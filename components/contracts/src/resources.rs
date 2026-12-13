@@ -24,6 +24,7 @@ pub use providers::{ProviderReference, ProviderSelector};
 pub use qos::{QosChannelSettings, QosRecovery, QosRetention, SharedQos, DEFAULT_MAX_ENTRY_BYTES};
 pub use services::{
     DeliveryReaction, OutputSnapshotSelector, OutputSnapshots, SourceTimeMergeStorage,
+    SOURCE_TIME_MERGE_STORAGE,
 };
 
 /// The JSON Schema form of [`drasi_core_types::interface::FailureMode`].

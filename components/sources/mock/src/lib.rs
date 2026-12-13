@@ -107,8 +107,8 @@ impl Factory for MockSourceFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(STANDARD_MOCK, &config::definition()).with_capabilities(
-            Capabilities {
+        FactoryMetadata::source(STANDARD_MOCK, &config::definition())
+            .with_capabilities(Capabilities {
                 // Only injection uses the control channel.
                 control: cfg!(test),
                 management: true,
@@ -116,8 +116,10 @@ impl Factory for MockSourceFactory {
                 // The mock owns no state; its erasing dispose is a no-op.
                 erases_owned_state: true,
                 ..Capabilities::default()
-            },
-        )
+            })
+            .with_record_namespace(
+                drasi_plugin_sdk::contracts::definition::RecordNamespace::ComponentId,
+            )
     }
 
     fn create(

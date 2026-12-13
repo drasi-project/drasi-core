@@ -12,10 +12,11 @@ PluginLibrary::from_definition(drasi_source_bridge::plugin()?)?
     .register_factories(&mut registry)?;
 ```
 
-The factory declares the `source_admission` Host service. The durable profile
-requires its `admission` dependency (a QoS journal configured for this link's
-producer admission); the volatile profile forbids it and admits frames into a
-bounded queue that `next` drains. The `tls` configuration key carries the
+The factory declares the `source_admission` Host service. The source has no
+`profile` setting: its profile is durable exactly when its `admission`
+dependency (a QoS journal configured for this link's producer admission) is
+bound, and volatile otherwise, when it admits frames into a bounded queue that
+`next` drains. The `tls` configuration key carries the
 server identity for the `tls` transport.
 
 Pause refuses new data with a retryable `Busy` and returns once no admission is

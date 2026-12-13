@@ -131,7 +131,7 @@ impl Link {
         } else {
             config.sender_endpoint.clone()
         };
-        let specification = factory.specification(id, serde_json::to_value(config)?)?;
+        let specification = factory.specification(id, config.settings(role))?;
         Ok((specification, factory))
     }
 }

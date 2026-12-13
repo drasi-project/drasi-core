@@ -989,8 +989,14 @@ impl Ingress {
     }
 }
 
-/// A bridge endpoint's literal configuration.
-fn bridge_config(spec: &drasi_lib::graph::ComponentSpecification) -> Result<BridgeConfig> {
+/// A bridge endpoint's literal configuration, with what it learns from the
+/// graph: the source's profile from its admission journal, the reaction's
+/// stream from its one input connection.
+fn bridge_config(
+    component: &drasi_lib::graph::DesiredComponent,
+    spec: &drasi_lib::graph::ComponentSpecification,
+    desired: &DesiredInstance,
+) -> Result<BridgeConfig> {
     let mut object = serde_json::Map::new();
     for (name, value) in &spec.configuration {
         match value.literal() {
@@ -1000,7 +1006,35 @@ fn bridge_config(spec: &drasi_lib::graph::ComponentSpecification) -> Result<Brid
             None => anyhow::bail!("composition stop requires a literal bridge configuration"),
         }
     }
-    Ok(serde_json::from_value(serde_json::Value::Object(object))?)
+    let id = component.descriptor.id();
+    let inputs: Vec<_> = desired
+        .topology
+        .relationships
+        .iter()
+        .filter(|relationship| &relationship.definition.to.component == id)
+        .filter_map(|relationship| {
+            let from = &relationship.definition.from;
+            desired
+                .topology
+                .components
+                .iter()
+                .find(|producer| producer.descriptor.id() == &from.component)
+                .and_then(|producer| producer.streams.get(&from.port))
+        })
+        .collect();
+    let role = if spec.implementation.name.as_ref() == drasi_bridge_common::BRIDGE_SOURCE {
+        ComponentRole::Source
+    } else {
+        ComponentRole::Reaction
+    };
+    drasi_bridge_common::definition::endpoint_config(
+        serde_json::Value::Object(object),
+        role,
+        spec.dependencies
+            .get("admission")
+            .is_some_and(|journals| !journals.is_empty()),
+        &inputs,
+    )
 }
 
 async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
@@ -1036,7 +1070,7 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
             ) {
                 continue;
             }
-            let config = bridge_config(spec)?;
+            let config = bridge_config(component, spec, &desired)?;
             let id = component.descriptor.id().to_string();
             if implementation == drasi_bridge_common::BRIDGE_SOURCE {
                 let journal = match spec.dependencies.get("admission") {

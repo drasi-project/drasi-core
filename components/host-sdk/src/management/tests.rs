@@ -566,7 +566,7 @@ async fn processing_resolves_over_its_index_dependency_with_its_publication() ->
 #[tokio::test(flavor = "current_thread")]
 async fn delivery_progress_opens_over_its_index_dependency() -> Result<()> {
     let resolver = host_resources()?;
-    let specification = declaration("progress", ResourceRole::StateStore)?;
+    let specification = declaration("progress", ResourceRole::IndexBackend)?;
     let handle = resolver
         .resolve_with_dependencies(
             "instance",

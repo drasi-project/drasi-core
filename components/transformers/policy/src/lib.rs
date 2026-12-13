@@ -94,6 +94,9 @@ impl Factory for PolicyTransformerFactory {
                 update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
                 ..Capabilities::default()
             })
+            .with_record_namespace(
+                drasi_plugin_sdk::contracts::definition::RecordNamespace::FromInput,
+            )
     }
 
     fn update_planner(&self) -> Option<&dyn UpdatePlanner> {

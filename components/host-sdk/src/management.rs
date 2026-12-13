@@ -978,7 +978,7 @@ impl ManagementResourceResolver for HostManagementResources {
                 )?,
                 ResourceEntry::DeliveryProgress { .. } => validate_store_entry(
                     entry.kind_name(),
-                    ResourceRole::StateStore,
+                    ResourceRole::IndexBackend,
                     resource,
                     &dependencies,
                 )?,
@@ -1127,10 +1127,12 @@ impl ManagementResourceResolver for HostManagementResources {
                 )
                 .with_capabilities(store.capabilities())
             }
+            // A store-like resource, so that a reaction reading a replay
+            // receives it as its store.
             ResourceEntry::DeliveryProgress { component } => {
                 let store = store_dependency(
                     entry.kind_name(),
-                    ResourceRole::StateStore,
+                    ResourceRole::IndexBackend,
                     specification,
                     dependencies,
                 )?;
@@ -1139,7 +1141,7 @@ impl ManagementResourceResolver for HostManagementResources {
                     IndexDeliveryProgress::open(provider.as_ref(), graph, component).await?,
                 );
                 ResourceHandle::new(
-                    ResourceRole::StateStore,
+                    ResourceRole::IndexBackend,
                     Arc::new(DeliveryProgressResource(progress.clone())),
                 )
                 .with_capabilities(store.capabilities())
