@@ -8,7 +8,7 @@ The documents are maintained here: change them here, with the tests.
 
 The documents under `drasi-core/`, `drasi-server/` and
 `learning-drasi-server/` are copies of the 117 example definitions of the
-workspace's `ideal-seeds/` directory, one per DrasiLib instance of the sample
+ideal seeds in `lib/docs/ideal-seeds/`, one per DrasiLib instance of the sample
 programs and configurations of those three repositories, at the same relative
 paths. Each document's header comments name the program or configuration it
 describes. The seeds predate the specification; each copy was brought into
