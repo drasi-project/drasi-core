@@ -82,6 +82,7 @@ fn metadata() -> sdk::FactoryMetadata {
                     constraint: None,
                     properties: None,
                     items: None,
+                    derived: None,
                     value_type: sdk::config::ValueType::String,
                     required: false,
                     secret: true,

@@ -147,8 +147,20 @@ graph/instance IDs and business-record namespaces remain their own identifiers.
 JSON `EnvelopeCodec` and MessagePack `BinaryEnvelopeCodec` use format **3**.
 Both reject other formats, including envelopes without component annotations.
 
+The `definition` module holds the graph definition types (`GraphDefinition`
+and its entries), plain serializable data that describes a whole DrasiLib
+graph; DrasiLib reads and writes them as YAML and compiles them. It also holds
+the schema markers a plugin's published schema carries: `DerivedSetting`
+(`x-drasi-derived`), `ReferenceTarget` (`x-drasi-ref`) and `NestedKind`
+(`x-drasi-nested`). With the `schema` feature, `graph_definition_schema()`
+generates the format's JSON Schema; the committed
+`schemas/graph-definition.schema.json` must equal it (a test regenerates it
+with `DRASI_UPDATE_SCHEMAS=1`).
+
 `ConfigurationConstraint` supplies validated, inline JSON Schema constraints for
-identity-bearing nested settings. Configuration admission, graph admission,
+identity-bearing nested settings. A position that names a component carries
+`x-drasi-ref: component`; `output_aliases()` carries the derived
+`inputLabels` marker. Configuration admission, graph admission,
 and discovery use the same constraint. Execution inputs contain UUIDs only;
 assigned query authoring inputs retain explicit name and ID reference forms.
 Schema references and base URIs are rejected; configuration validation performs no

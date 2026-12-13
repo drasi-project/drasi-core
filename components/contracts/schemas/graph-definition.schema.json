@@ -1,0 +1,1913 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "Activation": {
+      "description": "Whether the producer must be running before the consumer.",
+      "oneOf": [
+        {
+          "const": "independent",
+          "description": "The two start independently.",
+          "type": "string"
+        },
+        {
+          "const": "requiresRunning",
+          "description": "The producer must be running first.",
+          "type": "string"
+        }
+      ]
+    },
+    "Admission": {
+      "additionalProperties": false,
+      "description": "The durable journal of the writes a source accepts from outside the graph.",
+      "properties": {
+        "capacity": {
+          "description": "The journal's capacity. Default 10000.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "failureScope": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FailureScope"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The failure accepted writes survive. Default `processRestart`."
+        },
+        "maxEntryBytes": {
+          "description": "The largest entry accepted. Default 67108864.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "maxProducers": {
+          "description": "The most writers kept. Default 64.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "receiptsPerProducer": {
+          "description": "The receipts kept per writer. Default 128.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "retention": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Retention"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What happens when the journal is full. Default `backpressure`."
+        },
+        "storage": {
+          "description": "The store that holds the journal.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "storage"
+      ],
+      "type": "object"
+    },
+    "BootstrapEntry": {
+      "anyOf": [
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/BootstrapMode"
+            }
+          ],
+          "description": "`inputs` or `none`."
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/BootstrapProvider"
+            }
+          ],
+          "description": "A bootstrap provider."
+        }
+      ],
+      "description": "Where a component's starting state comes from."
+    },
+    "BootstrapMode": {
+      "description": "`inputs`: each input supplies its current state; `none`: the component\nstarts empty.",
+      "oneOf": [
+        {
+          "const": "inputs",
+          "description": "Each input supplies its current state, then its changes.",
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "description": "The component starts empty and follows changes.",
+          "type": "string"
+        }
+      ]
+    },
+    "BootstrapPipe": {
+      "additionalProperties": false,
+      "description": "The pipe from a bootstrap provider.",
+      "properties": {
+        "capacity": {
+          "description": "The queue's capacity. Default `defaults.bootstrapPipeCapacity`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "BootstrapProvider": {
+      "additionalProperties": false,
+      "description": "A bootstrap provider that supplies starting state.",
+      "properties": {
+        "pipe": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BootstrapPipe"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The connection from the provider."
+        },
+        "provider": {
+          "description": "The provider's name under `bootstrapProviders`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider"
+      ],
+      "type": "object"
+    },
+    "BootstrapWindow": {
+      "additionalProperties": false,
+      "description": "What is kept for a subscriber while it subscribes.",
+      "properties": {
+        "maxBytes": {
+          "description": "The most bytes kept.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "maxEnvelopes": {
+          "description": "The most envelopes kept.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Completion": {
+      "description": "When an application reaction completes an input.",
+      "oneOf": [
+        {
+          "const": "accepted",
+          "description": "When the reaction accepts it.",
+          "type": "string"
+        },
+        {
+          "const": "handled",
+          "description": "When the reaction has handled it.",
+          "type": "string"
+        }
+      ]
+    },
+    "ComponentEntry": {
+      "additionalProperties": false,
+      "description": "One component: a plugin, or a component the program supplies\n(`kind: application`).",
+      "properties": {
+        "admission": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Admission"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The durable journal for writes a source accepts from outside the graph."
+        },
+        "autoStart": {
+          "description": "Whether the component starts with the instance. Default\n`defaults.autoStart`, else `true`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "bootstrap": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BootstrapEntry"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the component's starting state comes from. Default `inputs`."
+        },
+        "completion": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Completion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When an application reaction completes an input."
+        },
+        "config": {
+          "additionalProperties": true,
+          "description": "The plugin's settings, validated by its published schema.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "controlInputs": {
+          "description": "Components that may send this one control notifications.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "delivery": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Delivery"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Delivery tracking of a reaction."
+        },
+        "description": {
+          "description": "Free text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "The component's UUID. One the instance does not already have needs\n`instance.allowExternalComponentIds`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "identity": {
+          "description": "An identity provider, or `none`. Default `defaults.identity`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "inputMerge": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/InputMerge"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How the component takes events from its inputs. Default `arrival`."
+        },
+        "inputs": {
+          "description": "What the component reads, in rank order.",
+          "items": {
+            "$ref": "#/definitions/InputEntry"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "description": "The registered factory kind, or `application`.",
+          "type": "string"
+        },
+        "publication": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Publication"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whether output is published in the same commit as the component's\nstate. Default `atomic`."
+        },
+        "recovery": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RecoveryEntry"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What must survive a failure."
+        },
+        "results": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ResultsEntry"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Makes the component's current results readable through the API.\nDefault `false`."
+        },
+        "snapshots": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SnapshotsEntry"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Readers of current output."
+        },
+        "storage": {
+          "description": "The store for the component's state. Default `defaults.storage`,\nelse `memory`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "streams": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Output port to a fixed stream name. Default `<component id>/<port>`.",
+          "type": "object"
+        },
+        "version": {
+          "description": "The factory's implementation version; required only when the host\nhas more than one version of the kind.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "Defaults": {
+      "additionalProperties": false,
+      "description": "Graph-wide defaults. They are stored, so components added later get them.",
+      "properties": {
+        "autoStart": {
+          "description": "Whether components start with the instance. Default `true`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "bootstrapPipeCapacity": {
+          "description": "The capacity of a bootstrap provider's pipe. Default `pipeCapacity`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "identity": {
+          "description": "The identity provider of every component that takes credentials and\nnames none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pipeCapacity": {
+          "description": "The capacity of a pipe that names none. Default 32.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pipeRequirements": {
+          "description": "Capabilities every pipe of the graph must have.",
+          "items": {
+            "$ref": "#/definitions/PipeRequirement"
+          },
+          "type": "array"
+        },
+        "snapshots": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SnapshotDefaults"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Limits of readers of current output."
+        },
+        "storage": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StorageDefault"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The store of every component that names none. Default `memory`."
+        }
+      },
+      "type": "object"
+    },
+    "Delivery": {
+      "additionalProperties": false,
+      "description": "A reaction's delivery tracking. Every setting is required.",
+      "properties": {
+        "failureScope": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/FailureScope"
+            }
+          ],
+          "description": "The failure recorded deliveries survive."
+        },
+        "maxStreams": {
+          "description": "The most input streams tracked.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "receiptsPerStream": {
+          "description": "The receipts kept per stream.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "failureScope",
+        "maxStreams",
+        "receiptsPerStream"
+      ],
+      "type": "object"
+    },
+    "FailureScope": {
+      "description": "The failure a guarantee must survive.",
+      "oneOf": [
+        {
+          "const": "processRestart",
+          "description": "A restart of the process.",
+          "type": "string"
+        },
+        {
+          "const": "powerLoss",
+          "description": "A loss of power.",
+          "type": "string"
+        },
+        {
+          "const": "storageLoss",
+          "description": "A loss of the storage device.",
+          "type": "string"
+        }
+      ]
+    },
+    "GapPolicy": {
+      "description": "What a receiver that needs a dropped entry does.",
+      "oneOf": [
+        {
+          "const": "strict",
+          "description": "It fails.",
+          "type": "string"
+        },
+        {
+          "const": "skipWithNotification",
+          "description": "The loss is logged and counted.",
+          "type": "string"
+        }
+      ]
+    },
+    "Guarantee": {
+      "description": "A recovery guarantee.",
+      "oneOf": [
+        {
+          "const": "acceptance",
+          "description": "Accepted input survives.",
+          "type": "string"
+        },
+        {
+          "const": "replay",
+          "description": "Input can be read again.",
+          "type": "string"
+        },
+        {
+          "const": "committedProcessing",
+          "description": "Committed processing survives.",
+          "type": "string"
+        },
+        {
+          "const": "publication",
+          "description": "Published output survives.",
+          "type": "string"
+        },
+        {
+          "const": "externalEffects",
+          "description": "External effects are not repeated.",
+          "type": "string"
+        }
+      ]
+    },
+    "HandledBranchLatency": {
+      "additionalProperties": false,
+      "description": "Source-to-reaction timing limits. `{}` turns timing on with the defaults.",
+      "properties": {
+        "maxBytes": {
+          "description": "The most bytes kept.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "maxRecords": {
+          "description": "The most records kept.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "IdentityProviderEntry": {
+      "additionalProperties": false,
+      "description": "An identity provider's entry.",
+      "properties": {
+        "config": {
+          "additionalProperties": true,
+          "description": "The provider's settings.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "context": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "String properties fixed by the operator; they override properties\nthat components supply.",
+          "type": "object"
+        },
+        "description": {
+          "description": "Free text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "description": "An identity provider kind or `application`.",
+          "type": "string"
+        },
+        "version": {
+          "description": "The provider's version.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "InputEntry": {
+      "anyOf": [
+        {
+          "description": "A producer, or `producer.port`.",
+          "type": "string"
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/InputSettings"
+            }
+          ],
+          "description": "A producer with settings."
+        }
+      ],
+      "description": "One entry of a component's `inputs`: `name`, `name.port` or a map."
+    },
+    "InputMerge": {
+      "description": "How a component with several inputs takes their events.",
+      "oneOf": [
+        {
+          "const": "arrival",
+          "description": "In the order they arrive.",
+          "type": "string"
+        },
+        {
+          "const": "eventTime",
+          "description": "Among the inputs with an event ready, the earliest event time.",
+          "type": "string"
+        }
+      ]
+    },
+    "InputSettings": {
+      "additionalProperties": false,
+      "description": "An input written as a map.",
+      "properties": {
+        "as": {
+          "description": "The input's label. Default the producer's name, or `name.port` for\na port other than the producer's primary one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "config": {
+          "additionalProperties": true,
+          "description": "The consumer plugin's settings for this one input.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "from": {
+          "description": "The producer's name.",
+          "type": "string"
+        },
+        "initialState": {
+          "description": "Whether this input supplies starting state; overrides the\ncomponent's `bootstrap`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "pipe": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PipeEntry"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How the connection delivers."
+        },
+        "policy": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PolicyEntry"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The connection's behaviour."
+        },
+        "port": {
+          "description": "The producer's output port. Default its primary output port.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "toPort": {
+          "description": "This component's input port. Default its primary input port.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "from"
+      ],
+      "type": "object"
+    },
+    "InstanceSettings": {
+      "additionalProperties": false,
+      "description": "Instance settings. An omitted setting takes the value shown.",
+      "properties": {
+        "activationTimeoutMs": {
+          "description": "Per-component activation deadline. Default 300000.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "allowExternalComponentIds": {
+          "description": "Accept component IDs the instance did not assign. Fixed at seeding.\nDefault `false`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "cleanupTimeoutMs": {
+          "description": "Per-owner cleanup deadline. Default 5000.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "constructionTimeoutMs": {
+          "description": "Per-component construction deadline. Default 5000.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "feedbackShutdown": {
+          "description": "Drain same-graph feedback before a whole-graph stop. Default `false`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "The instance's ID, read only when the builder sets none. Default\n`drasi-lib`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resourceConstructionTimeoutMs": {
+          "description": "Per-resource construction deadline. Default 30000.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "shutdownTimeoutMs": {
+          "description": "Overall stop deadline. Default 60000.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "startupTimeoutMs": {
+          "description": "Overall startup deadline. Default 600000.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "telemetry": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TelemetryEntry"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "DrasiLib's own telemetry settings."
+        }
+      },
+      "type": "object"
+    },
+    "LagPolicy": {
+      "description": "What a broadcast receiver that falls behind does.",
+      "oneOf": [
+        {
+          "const": "report",
+          "description": "The receiver fails, saying what it missed.",
+          "type": "string"
+        },
+        {
+          "const": "skipWithNotification",
+          "description": "The loss is logged and counted.",
+          "type": "string"
+        }
+      ]
+    },
+    "LinkLimits": {
+      "additionalProperties": false,
+      "description": "Span link limits.",
+      "properties": {
+        "maxBytes": {
+          "description": "The most bytes of linked context one span carries. Default 65536.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "maxLinks": {
+          "description": "The most links one span carries. Default 128.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ParameterDefinition": {
+      "additionalProperties": false,
+      "description": "A value substituted for `${param:NAME}` when the document is loaded.",
+      "properties": {
+        "default": {
+          "description": "The value when neither the host nor `env` supplies one."
+        },
+        "description": {
+          "description": "What the parameter means.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "env": {
+          "description": "An environment variable to read when the host supplies no value.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "PipeEntry": {
+      "additionalProperties": false,
+      "description": "How one connection delivers. `kind` defaults to `bounded`; each kind\ntakes only its own settings.",
+      "properties": {
+        "capacity": {
+          "description": "The pipe's capacity. Default `defaults.pipeCapacity` for `bounded`\nand `broadcast`; required for `retained` and `qos`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "gapPolicy": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/GapPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`retained`, `qos`: what a receiver that needs a dropped entry does.\nDefault `strict`."
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PipeKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The pipe's kind. Default `bounded`."
+        },
+        "lagPolicy": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LagPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`broadcast`: what a receiver that falls behind does. Default `report`."
+        },
+        "maxBytes": {
+          "description": "`bounded`: also bound the queue by size.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "maxEntryBytes": {
+          "description": "`qos`: the largest entry accepted. Default 67108864.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "recovery": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/QosRecovery"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`qos`: the producer publishes again after a restart without\nduplicating."
+        },
+        "retention": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Retention"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`retained`, `qos`: what happens when full. Default `backpressure`."
+        },
+        "start": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SubscriptionStart"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`qos`: where a new subscriber begins. Default `earliest`."
+        },
+        "storage": {
+          "description": "`retained`, `qos`: the store that keeps the history; required.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subscriber": {
+          "description": "`qos`: the name the channel keeps a position for. Default the\nconsumer's component ID.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "PipeKind": {
+      "description": "A pipe's kind.",
+      "oneOf": [
+        {
+          "const": "bounded",
+          "description": "A queue in memory.",
+          "type": "string"
+        },
+        {
+          "const": "broadcast",
+          "description": "Drops the oldest when full.",
+          "type": "string"
+        },
+        {
+          "const": "retained",
+          "description": "History kept in a store.",
+          "type": "string"
+        },
+        {
+          "const": "qos",
+          "description": "A channel kept in a store, with a read position per subscriber.",
+          "type": "string"
+        }
+      ]
+    },
+    "PipeRequirement": {
+      "description": "A capability every pipe of the graph must have.",
+      "oneOf": [
+        {
+          "const": "fifoPerStream",
+          "description": "FIFO for each producer stream.",
+          "type": "string"
+        },
+        {
+          "const": "rankedEventOrder",
+          "description": "Inputs merged by event time and rank.",
+          "type": "string"
+        },
+        {
+          "const": "backpressure",
+          "description": "A full pipe makes the producer wait.",
+          "type": "string"
+        },
+        {
+          "const": "durableAcceptance",
+          "description": "An accepted entry survives a crash.",
+          "type": "string"
+        },
+        {
+          "const": "explicitAcknowledgement",
+          "description": "Delivered entries are acknowledged separately.",
+          "type": "string"
+        },
+        {
+          "const": "replay",
+          "description": "Retained entries can be read again.",
+          "type": "string"
+        },
+        {
+          "const": "retainedHistory",
+          "description": "History is kept.",
+          "type": "string"
+        },
+        {
+          "const": "transactions",
+          "description": "Atomic delivery and acknowledgement.",
+          "type": "string"
+        },
+        {
+          "const": "exactlyOnce",
+          "description": "Exactly-once delivery.",
+          "type": "string"
+        }
+      ]
+    },
+    "PolicyEntry": {
+      "additionalProperties": false,
+      "description": "A connection's behaviour. Every key is optional.",
+      "properties": {
+        "activation": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Activation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whether the producer must be running first. Default `requiresRunning`\nwhen the input supplies starting state, else `independent`."
+        },
+        "bootstrapWindow": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BootstrapWindow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What is kept for a subscriber while it subscribes. Default 1024\nenvelopes and 16 MiB."
+        },
+        "dynamicallyReplaceable": {
+          "description": "The connection may be rebound while running. Default `true`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "fenceProducerOnFailure": {
+          "description": "The consumer's failure stops the producer. Default `false`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "orphanPermitted": {
+          "description": "The connection may stay unbound. Default `false`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "propagateFailure": {
+          "description": "The producer's failure fails the consumer. Default `false`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "rebindOnConsumerReplace": {
+          "description": "Rebind when the consumer is recreated. Default `false`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "requiredForBinding": {
+          "description": "The connection must bind for the consumer to run. Default `true`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "requiredForCreation": {
+          "description": "The consumer cannot be created without the producer. Default `false`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "stateTransfer": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StateTransfer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How starting state travels. Default `stream`."
+        }
+      },
+      "type": "object"
+    },
+    "Publication": {
+      "description": "Whether output is published in the same commit as the component's state.",
+      "oneOf": [
+        {
+          "const": "atomic",
+          "description": "In the same commit.",
+          "type": "string"
+        },
+        {
+          "const": "nonAtomic",
+          "description": "Separately.",
+          "type": "string"
+        }
+      ]
+    },
+    "QosRecovery": {
+      "additionalProperties": false,
+      "description": "A QoS channel's replay recovery.",
+      "properties": {
+        "failureScope": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FailureScope"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The failure the receipts survive."
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/QosRecoveryKind"
+            }
+          ],
+          "description": "Always `replay`."
+        },
+        "receiptCapacity": {
+          "description": "The receipts kept.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "QosRecoveryKind": {
+      "description": "The kind of a QoS channel's recovery.",
+      "oneOf": [
+        {
+          "const": "replay",
+          "description": "The producer publishes its outputs again.",
+          "type": "string"
+        }
+      ]
+    },
+    "RecoveryEntry": {
+      "additionalProperties": false,
+      "description": "What must survive a failure.",
+      "properties": {
+        "failureScope": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FailureScope"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The failure to survive. Omitted means for the life of the process."
+        },
+        "guarantees": {
+          "description": "The guarantees required.",
+          "items": {
+            "$ref": "#/definitions/Guarantee"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "ResultsEntry": {
+      "anyOf": [
+        {
+          "description": "Whether the results are served with every default.",
+          "type": "boolean"
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ResultsSettings"
+            }
+          ],
+          "description": "The results are served with these settings."
+        }
+      ],
+      "description": "`results`: `false`, `true` or settings. `true` is the settings with every\ndefault."
+    },
+    "ResultsMode": {
+      "description": "How subscribers to a component's results are served.",
+      "oneOf": [
+        {
+          "const": "channel",
+          "description": "A queue per subscriber.",
+          "type": "string"
+        },
+        {
+          "const": "broadcast",
+          "description": "One queue, many receivers.",
+          "type": "string"
+        }
+      ]
+    },
+    "ResultsSettings": {
+      "additionalProperties": false,
+      "description": "How a component's current results are served.",
+      "properties": {
+        "capacity": {
+          "description": "The size of a subscriber's queue. Default 1000.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ResultsMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How subscribers are served. Default `channel`."
+        },
+        "ports": {
+          "description": "The served ports. Default the primary output port.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "timeoutMs": {
+          "description": "How long a read waits for the starting state. Default 300000.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Retention": {
+      "description": "What happens when a durable channel is full.",
+      "oneOf": [
+        {
+          "const": "backpressure",
+          "description": "The producer waits.",
+          "type": "string"
+        },
+        {
+          "const": "pruneOldest",
+          "description": "The oldest entries are dropped.",
+          "type": "string"
+        }
+      ]
+    },
+    "RoleStorage": {
+      "additionalProperties": false,
+      "description": "The default store of each role section.",
+      "properties": {
+        "bootstrapProviders": {
+          "description": "The store of bootstrap providers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reactions": {
+          "description": "The store of reactions.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "services": {
+          "description": "The store of services.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sources": {
+          "description": "The store of sources.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "transformers": {
+          "description": "The store of transformers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Sampling": {
+      "anyOf": [
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SamplingName"
+            }
+          ],
+          "description": "`always` or `never`."
+        },
+        {
+          "description": "A fraction of root traces.",
+          "format": "double",
+          "type": "number"
+        }
+      ],
+      "description": "Root trace sampling: `always`, `never`, or a fraction from 0 to 1."
+    },
+    "SamplingName": {
+      "description": "A named sampling rule.",
+      "oneOf": [
+        {
+          "const": "always",
+          "description": "Every root trace.",
+          "type": "string"
+        },
+        {
+          "const": "never",
+          "description": "No root trace.",
+          "type": "string"
+        }
+      ]
+    },
+    "SecretStoreEntry": {
+      "additionalProperties": false,
+      "description": "A secret store's entry.",
+      "properties": {
+        "config": {
+          "additionalProperties": true,
+          "description": "The provider's settings.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "description": {
+          "description": "Free text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "description": "A secret store kind or `application`.",
+          "type": "string"
+        },
+        "version": {
+          "description": "The provider's version.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "SnapshotDefaults": {
+      "additionalProperties": false,
+      "description": "Default limits of readers of current output.",
+      "properties": {
+        "maxReaders": {
+          "description": "The most concurrent readers. Default 16.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "timeoutMs": {
+          "description": "How long a read may take. Default 300000.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "SnapshotsEntry": {
+      "additionalProperties": false,
+      "description": "Readers of current output.",
+      "properties": {
+        "maxReaders": {
+          "description": "The most concurrent readers. Default `defaults.snapshots.maxReaders`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "outputs": {
+          "description": "The outputs the component may read, as `name` or `name.port`.\nDefault the component's inputs.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "timeoutMs": {
+          "description": "How long a read may take. Default `defaults.snapshots.timeoutMs`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "StartAfter": {
+      "additionalProperties": false,
+      "description": "A start after a position.",
+      "properties": {
+        "after": {
+          "description": "The position.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "after"
+      ],
+      "type": "object"
+    },
+    "StateTransfer": {
+      "anyOf": [
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/StateTransferName"
+            }
+          ],
+          "description": "`stream`."
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TemporaryFileTransfer"
+            }
+          ],
+          "description": "Through a temporary file."
+        }
+      ],
+      "description": "How starting state travels: `stream` or `{temporaryFile: {maxFileBytes}}`."
+    },
+    "StateTransferName": {
+      "description": "A named state transfer.",
+      "oneOf": [
+        {
+          "const": "stream",
+          "description": "Starting state travels on the stream.",
+          "type": "string"
+        }
+      ]
+    },
+    "StorageDefault": {
+      "anyOf": [
+        {
+          "description": "The store of every role.",
+          "type": "string"
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/RoleStorage"
+            }
+          ],
+          "description": "The store of each role section that names one."
+        }
+      ],
+      "description": "The default store: one name, or one per role section."
+    },
+    "StoreEntry": {
+      "additionalProperties": false,
+      "description": "A store's entry: an index provider, `memory` or `application`.",
+      "properties": {
+        "config": {
+          "additionalProperties": true,
+          "description": "The provider's settings.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "description": {
+          "description": "Free text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "description": "An index provider kind, `memory` or `application`.",
+          "type": "string"
+        },
+        "temporary": {
+          "description": "Asks the host for a private, empty location removed at shutdown.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "version": {
+          "description": "The provider's version, as for a component.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "SubscriptionStart": {
+      "anyOf": [
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SubscriptionStartName"
+            }
+          ],
+          "description": "`earliest` or `latest`."
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/StartAfter"
+            }
+          ],
+          "description": "After a position."
+        }
+      ],
+      "description": "Where a new QoS subscriber begins."
+    },
+    "SubscriptionStartName": {
+      "description": "A named start.",
+      "oneOf": [
+        {
+          "const": "earliest",
+          "description": "The oldest retained entry.",
+          "type": "string"
+        },
+        {
+          "const": "latest",
+          "description": "The next entry.",
+          "type": "string"
+        }
+      ]
+    },
+    "TelemetryEntry": {
+      "additionalProperties": false,
+      "description": "DrasiLib's own telemetry settings. Where traces and metrics are sent is\nthe host's choice.",
+      "properties": {
+        "excludeMetrics": {
+          "description": "Substrings; a metric whose name contains one is excluded.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "handledBranchLatency": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/HandledBranchLatency"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Source-to-reaction timing. Absent means off."
+        },
+        "linkLimits": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LinkLimits"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The links, and bytes of linked context, one span carries."
+        },
+        "metrics": {
+          "description": "Metrics on, within the profile. Default `true`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "profile": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TelemetryProfileName"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Default `off`."
+        },
+        "requireDistributedTracing": {
+          "description": "Refuse to start without distributed tracing. Default `false`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "requirePluginMetrics": {
+          "description": "Refuse to start without plugin metrics. Default `false`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "requirePluginQueryObservations": {
+          "description": "Refuse to start without plugin query observations. Default `false`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sampling": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Sampling"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Which traces are recorded. Default `always`."
+        },
+        "traceDirectives": {
+          "description": "A filter that selects which spans are recorded.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tracing": {
+          "description": "Tracing on, within the profile. Default `true`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "TelemetryProfileName": {
+      "description": "A telemetry profile.",
+      "oneOf": [
+        {
+          "const": "off",
+          "description": "No telemetry.",
+          "type": "string"
+        },
+        {
+          "const": "basic",
+          "description": "Basic telemetry.",
+          "type": "string"
+        },
+        {
+          "const": "debug",
+          "description": "Debug telemetry.",
+          "type": "string"
+        },
+        {
+          "const": "persistence",
+          "description": "Persistence telemetry.",
+          "type": "string"
+        }
+      ]
+    },
+    "TemporaryFileLimits": {
+      "additionalProperties": false,
+      "description": "A temporary file's limits.",
+      "properties": {
+        "maxFileBytes": {
+          "description": "The largest file.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "maxFileBytes"
+      ],
+      "type": "object"
+    },
+    "TemporaryFileTransfer": {
+      "additionalProperties": false,
+      "description": "Starting state through a temporary file.",
+      "properties": {
+        "temporaryFile": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TemporaryFileLimits"
+            }
+          ],
+          "description": "The file's limits."
+        }
+      },
+      "required": [
+        "temporaryFile"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "One YAML document that describes a whole DrasiLib graph.\n\nThe sections are in the order of the normal form. Component names are\nthe keys of the role sections and are unique across all of them.",
+  "properties": {
+    "bootstrapProviders": {
+      "additionalProperties": {
+        "$ref": "#/definitions/ComponentEntry"
+      },
+      "description": "Bootstrap providers, by name.",
+      "type": "object"
+    },
+    "defaults": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Defaults"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Graph-wide defaults."
+    },
+    "identityProviders": {
+      "additionalProperties": {
+        "$ref": "#/definitions/IdentityProviderEntry"
+      },
+      "description": "Named identity providers.",
+      "type": "object"
+    },
+    "instance": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/InstanceSettings"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Instance settings."
+    },
+    "parameters": {
+      "additionalProperties": {
+        "$ref": "#/definitions/ParameterDefinition"
+      },
+      "description": "Values substituted when the document is loaded. A normal-form\ndefinition has none.",
+      "type": "object"
+    },
+    "reactions": {
+      "additionalProperties": {
+        "$ref": "#/definitions/ComponentEntry"
+      },
+      "description": "Reactions, by name.",
+      "type": "object"
+    },
+    "secretStores": {
+      "additionalProperties": {
+        "$ref": "#/definitions/SecretStoreEntry"
+      },
+      "description": "Named secret stores.",
+      "type": "object"
+    },
+    "services": {
+      "additionalProperties": {
+        "$ref": "#/definitions/ComponentEntry"
+      },
+      "description": "Services, by name.",
+      "type": "object"
+    },
+    "sources": {
+      "additionalProperties": {
+        "$ref": "#/definitions/ComponentEntry"
+      },
+      "description": "Sources, by name.",
+      "type": "object"
+    },
+    "storage": {
+      "additionalProperties": {
+        "$ref": "#/definitions/StoreEntry"
+      },
+      "description": "Named stores for component state. `memory` always exists.",
+      "type": "object"
+    },
+    "transformers": {
+      "additionalProperties": {
+        "$ref": "#/definitions/ComponentEntry"
+      },
+      "description": "Transformers, queries included, by name.",
+      "type": "object"
+    },
+    "version": {
+      "description": "The format version; always 1.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "title": "Graph definition",
+  "type": "object"
+}

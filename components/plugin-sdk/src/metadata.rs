@@ -944,10 +944,6 @@ impl FactoryMetadata {
             }
         }
         anyhow::ensure!(
-            c.output_queries.is_empty() || self.semantic_kind() == ComponentSemanticKind::Query,
-            "query read semantics require a declared query component"
-        );
-        anyhow::ensure!(
             !c.query_observations
                 || (self.role == ComponentRole::Transformer && c.output_queries.len() == 1),
             "query observations require one registered query output on a transformer"
@@ -1072,6 +1068,46 @@ mod tests {
     use super::*;
     use crate::config::ValueType;
     use serde_json::json;
+
+    /// Any transformer may declare a port with query reads; it is not a
+    /// query's alone.
+    #[test]
+    fn a_transformer_that_is_not_a_query_may_declare_query_reads() -> anyhow::Result<()> {
+        let schema = drasi_contracts::GraphChangeCodec::schema();
+        let plugin = PluginIdentity {
+            id: "query-reads-test".into(),
+            version: "1".into(),
+        };
+        let mut metadata = FactoryMetadata {
+            implementation: ImplementationIdentity::try_new("test/served-view", "1")?,
+            role: ComponentRole::Transformer,
+            configuration_version: 1,
+            configuration: PublishedSchema::from_fields([]),
+            ports: vec![
+                PortDescriptor::new(
+                    PortId::try_new("in")?,
+                    PortDirection::Input,
+                    schema.descriptor().clone(),
+                    Default::default(),
+                ),
+                PortDescriptor::new(
+                    PortId::try_new("out")?,
+                    PortDirection::Output,
+                    schema.descriptor().clone(),
+                    Default::default(),
+                ),
+            ],
+            completion: None,
+            capabilities: Capabilities {
+                output_queries: vec![PortId::try_new("out")?],
+                ..Default::default()
+            },
+        };
+        metadata.implementation.plugin = Some(plugin.clone());
+        assert_ne!(metadata.semantic_kind(), ComponentSemanticKind::Query);
+        metadata.validate(&plugin, &[schema.descriptor().clone()])?;
+        Ok(())
+    }
 
     #[test]
     fn optional_processing_capabilities_require_matching_contracts() -> anyhow::Result<()> {

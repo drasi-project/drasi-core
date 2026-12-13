@@ -99,13 +99,77 @@ impl ConfigurationConstraint {
     // INVARIANT: constant output alias schema
     #[allow(clippy::expect_used)]
     /// Returns a reaction's alias map. Aliases are presentation labels, not component names.
+    /// DrasiLib fills the map from the reaction's input labels; it is the
+    /// derived `inputLabels` setting and an author never writes it.
     pub fn output_aliases() -> Self {
         Self::try_new(json!({
             "type": "object",
+            crate::definition::DERIVED_KEYWORD: crate::definition::DerivedSetting::InputLabels.as_str(),
             "propertyNames": {"minLength": 1, "pattern": crate::ComponentName::JSON_SCHEMA_PATTERN},
             "additionalProperties": Self::endpoint(false),
         }))
         .expect("constant output alias schema")
+    }
+
+    // INVARIANT: constant component reference schema
+    #[allow(clippy::expect_used)]
+    /// Returns the constraint of a position that names a component of the
+    /// same graph. A definition writes the component's name there; the
+    /// stored value is its UUID.
+    pub fn component_reference() -> Self {
+        Self::try_new(Self::component_id()).expect("constant component reference schema")
+    }
+
+    // INVARIANT: constant namespace reference schema
+    #[allow(clippy::expect_used)]
+    /// Returns the constraint of a position that holds the namespace of a
+    /// producer's records. A definition writes `name` or `name.port` there;
+    /// the stored value is the namespace that output's records carry.
+    pub fn namespace_reference() -> Self {
+        Self::try_new(json!({
+            "type": "string",
+            "minLength": 1,
+            crate::definition::REFERENCE_KEYWORD: crate::definition::ReferenceTarget::Namespace.as_str(),
+        }))
+        .expect("constant namespace reference schema")
+    }
+
+    // INVARIANT: constant nested steps schema
+    #[allow(clippy::expect_used)]
+    /// Returns the constraint of a position that holds a list of step
+    /// entries (`{name, kind, version?, id?, config?}`).
+    pub fn nested_steps() -> Self {
+        Self::try_new(json!({
+            "type": "array",
+            crate::definition::NESTED_KEYWORD: crate::definition::NestedKind::Steps.as_str(),
+            "items": {
+                "type": "object",
+                "required": ["name", "kind"],
+                "properties": {
+                    "name": {"type": "string", "minLength": 1},
+                    "kind": {"type": "string", "minLength": 1},
+                    "version": {"type": "string"},
+                    "id": {"type": "string", "format": "uuid"},
+                    "config": {"type": "object"},
+                },
+                "additionalProperties": false,
+            },
+        }))
+        .expect("constant nested steps schema")
+    }
+
+    // INVARIANT: constant nested definition schema
+    #[allow(clippy::expect_used)]
+    /// Returns the constraint of a position that holds a whole graph
+    /// definition for another instance, which that instance compiles.
+    pub fn nested_definition() -> Self {
+        Self::try_new(json!({
+            "type": "object",
+            crate::definition::NESTED_KEYWORD: crate::definition::NestedKind::Definition.as_str(),
+            "required": ["version"],
+            "not": {"required": ["parameters"]},
+        }))
+        .expect("constant nested definition schema")
     }
 
     // INVARIANT: constant object; constant query input schema
@@ -188,12 +252,21 @@ impl ConfigurationConstraint {
         .expect("constant assigned query identity schema")
     }
 
+    /// A component's UUID at a position that names a component.
+    fn component_id() -> Value {
+        json!({
+            "type": "string",
+            "format": "uuid",
+            crate::definition::REFERENCE_KEYWORD: crate::definition::ReferenceTarget::Component.as_str(),
+        })
+    }
+
     fn endpoint(port_required: bool) -> Value {
         json!({
             "type": "object",
             "required": if port_required { vec!["component", "port"] } else { vec!["component"] },
             "properties": {
-                "component": {"type": "string", "format": "uuid"},
+                "component": Self::component_id(),
                 "port": {"type": if port_required { json!("string") } else { json!(["string", "null"]) }, "minLength": 1, "pattern": crate::ComponentName::JSON_SCHEMA_PATTERN},
             },
             "additionalProperties": false,

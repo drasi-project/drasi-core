@@ -97,6 +97,7 @@ fn field(value_type: sdk::config::ValueType) -> sdk::config::PublishedField {
         constraint: None,
         properties: None,
         items: None,
+        derived: None,
         value_type,
         required: false,
         secret: false,

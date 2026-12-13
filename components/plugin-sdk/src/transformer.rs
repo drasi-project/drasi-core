@@ -351,26 +351,32 @@ impl Options {
 }
 
 /// Returns the runtime's optional configuration fields, for a factory's schema.
+/// `bootstrap`, `volatile` and `publication` are derived settings: DrasiLib
+/// fills them from the component's bootstrap, store and publication.
 pub fn configuration_fields() -> [Field; 6] {
+    use drasi_contracts::definition::DerivedSetting;
     [
         Field::new(
             "bootstrap",
             ValueType::Boolean,
             false,
             "Initialize state from the bound bootstrap provider or the connected input's current state.",
-        ),
+        )
+        .derived(DerivedSetting::Bootstrap),
         Field::new(
             "volatile",
             ValueType::Boolean,
             false,
             "Keep state in memory only; every initialization publishes a new output epoch.",
-        ),
+        )
+        .derived(DerivedSetting::Volatile),
         Field::new(
             "publication",
             ValueType::String,
             false,
             "Publication of state, output and input progress: atomic (default) or nonAtomic.",
-        ),
+        )
+        .derived(DerivedSetting::Publication),
         Field::new(
             "recovery",
             ValueType::String,

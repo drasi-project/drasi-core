@@ -367,3 +367,54 @@ fn nested_declarations_must_be_consistent_and_described() {
         );
     assert!(ensure_camel_case(&schema).is_err());
 }
+
+#[test]
+fn a_derived_setting_is_published_with_its_marker() {
+    use drasi_contracts::definition::{DerivedSetting, DERIVED_KEYWORD};
+    let schema = Schema::new([
+        Field::new("stream", ValueType::String, true, "Output stream.")
+            .derived(DerivedSetting::Stream),
+        Field::new("outputs", ValueType::Object, false, "Input labels.")
+            .constraint(drasi_contracts::ConfigurationConstraint::output_aliases()),
+        Field::new("count", ValueType::Integer, false, "Number of items."),
+    ]);
+    schema.validate().unwrap();
+    let published = schema.published();
+    assert_eq!(
+        published.fields["stream"].derived_setting(),
+        Some(DerivedSetting::Stream)
+    );
+    assert_eq!(
+        published.fields["outputs"].derived_setting(),
+        Some(DerivedSetting::InputLabels)
+    );
+    assert_eq!(published.fields["count"].derived_setting(), None);
+    let rendered = json_schema(&published, Some(&schema.details()));
+    assert_eq!(
+        rendered["properties"]["stream"][DERIVED_KEYWORD],
+        json!("stream")
+    );
+    assert_eq!(
+        rendered["properties"]["outputs"][DERIVED_KEYWORD],
+        json!("inputLabels")
+    );
+    assert!(rendered["properties"]["count"]
+        .get(DERIVED_KEYWORD)
+        .is_none());
+    // The marker travels with the published schema.
+    let encoded = serde_json::to_value(&published).unwrap();
+    assert_eq!(
+        serde_json::from_value::<PublishedSchema>(encoded).unwrap(),
+        published
+    );
+}
+
+#[test]
+fn a_derived_setting_cannot_be_secret() {
+    let error = Schema::new([Field::new("token", ValueType::String, false, "Token.")
+        .secret()
+        .derived(drasi_contracts::definition::DerivedSetting::ComponentId)])
+    .validate()
+    .unwrap_err();
+    assert!(error.to_string().contains("derived"), "{error:#}");
+}

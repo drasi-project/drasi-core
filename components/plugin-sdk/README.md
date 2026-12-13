@@ -868,6 +868,25 @@ Form hints (`config::Ui`: `group`, `order`, `widget`, `placeholder`, `help`,
 and so on) are published as the `x-ui:*` extensions Drasi configuration forms
 read. They never change which values are accepted.
 
+### Settings the graph fills in
+
+A setting that only repeats what the graph already says (an output stream,
+the component's own ID, whether it bootstraps) is declared
+`.derived(DerivedSetting::...)`, with the closed set
+`drasi_contracts::definition::DerivedSetting`. DrasiLib fills it in from the
+graph, so a graph definition never writes it; the published JSON Schema carries
+the marker as `x-drasi-derived`. `PublishedField::derived_setting()` reads it,
+including from a constraint that carries it, as `output_aliases()` does for a
+reaction's input labels (`inputLabels`). A position that names another
+component of the graph is built with `output_aliases()`, `query_inputs()`,
+`snapshot_inputs()` or `component_reference()` (`x-drasi-ref: component`); one
+that holds
+the namespace of a producer's records uses `namespace_reference()`
+(`x-drasi-ref: namespace`). `nested_steps()` and `nested_definition()` mark
+positions holding step entries or another instance's whole definition
+(`x-drasi-nested`). The stateful transformer runtime's `bootstrap`, `volatile`
+and `publication` settings are derived.
+
 ### References, secrets and environment defaults
 
 The host resolves references in configuration before the plugin sees it; the

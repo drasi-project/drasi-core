@@ -60,7 +60,7 @@ harness = false
 
 [dependencies]
 drasi-core-types = { workspace = true }
-drasi-contracts = { workspace = true }
+drasi-contracts = { workspace = true, features = ["schema"] }
 drasi-query-common = { workspace = true }
 drasi-core = { workspace = true }
 drasi-query-ast.workspace = true

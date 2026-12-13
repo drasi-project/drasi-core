@@ -102,6 +102,7 @@ drasi_plugin_sdk::export_plugin!(plugin());
 /// registry's kinds, so the graph rejects a definition naming an
 /// unregistered kind when it binds the query.
 fn query_configuration_schema(middleware: &MiddlewareTypeRegistry) -> Schema {
+    use drasi_plugin_sdk::contracts::definition::DerivedSetting;
     use ValueType::*;
     Schema::new([
         Field::new("query", String, true, "The continuous query text."),
@@ -123,7 +124,8 @@ fn query_configuration_schema(middleware: &MiddlewareTypeRegistry) -> Schema {
             false,
             "The query's declared inputs and their labels.",
         )
-        .constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::query_inputs()),
+        .constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::query_inputs())
+        .derived(DerivedSetting::Inputs),
         Field::new(
             "middleware",
             Array,
@@ -152,25 +154,29 @@ fn query_configuration_schema(middleware: &MiddlewareTypeRegistry) -> Schema {
             String,
             false,
             "Output stream; defaults to <component>/out.",
-        ),
+        )
+        .derived(DerivedSetting::Stream),
         Field::new(
             "bootstrap",
             Boolean,
             false,
             "Initialize from the provider bound on the bootstrap input.",
-        ),
+        )
+        .derived(DerivedSetting::Bootstrap),
         Field::new(
             "volatile",
             Boolean,
             false,
             "Use the explicitly volatile processing profile (in-memory providers).",
-        ),
+        )
+        .derived(DerivedSetting::Volatile),
         Field::new(
             "publication",
             String,
             false,
             "Output publication: atomic (default) or explicit non-atomic.",
-        ),
+        )
+        .derived(DerivedSetting::Publication),
         Field::new(
             "recovery",
             String,

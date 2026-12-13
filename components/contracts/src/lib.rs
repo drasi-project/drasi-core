@@ -25,6 +25,7 @@ mod bootstrap;
 pub mod component;
 #[doc(hidden)]
 pub mod data;
+pub mod definition;
 #[doc(hidden)]
 pub mod delivery;
 #[doc(hidden)]

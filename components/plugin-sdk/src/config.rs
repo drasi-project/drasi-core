@@ -83,6 +83,10 @@ pub struct PublishedField {
     /// object field that declares no `properties` (a map with arbitrary keys).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub items: Option<Box<PublishedField>>,
+    /// The graph fact DrasiLib fills this setting with; an author never
+    /// writes a derived setting (`x-drasi-derived`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub derived: Option<drasi_contracts::definition::DerivedSetting>,
 }
 
 impl PublishedField {
@@ -95,7 +99,21 @@ impl PublishedField {
             constraint: None,
             properties: None,
             items: None,
+            derived: None,
         }
+    }
+
+    /// The derived setting this field is: its own marker, or the marker its
+    /// constraint carries (as the reactions' alias map does).
+    pub fn derived_setting(&self) -> Option<drasi_contracts::definition::DerivedSetting> {
+        self.derived.or_else(|| {
+            self.constraint
+                .as_ref()?
+                .schema()
+                .get(drasi_contracts::definition::DERIVED_KEYWORD)?
+                .as_str()
+                .and_then(drasi_contracts::definition::DerivedSetting::parse)
+        })
     }
 
     pub(crate) fn accepts(&self, value: &Value) -> bool {
@@ -144,6 +162,10 @@ impl PublishedField {
     }
 
     fn validate_definition(&self, path: &str) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.derived_setting().is_none() || !self.secret,
+            "configuration field {path} is derived, so it cannot be secret"
+        );
         if let Some(properties) = &self.properties {
             anyhow::ensure!(
                 self.value_type == ValueType::Object,
@@ -862,6 +884,13 @@ impl Field {
         self.details.deprecated = true;
         self
     }
+    /// Marks the field as a derived setting: DrasiLib fills it in from the
+    /// graph and an author never writes it. The published schema carries the
+    /// marker as `x-drasi-derived`.
+    pub fn derived(mut self, setting: drasi_contracts::definition::DerivedSetting) -> Self {
+        self.field.derived = Some(setting);
+        self
+    }
     /// Marks the field secret: hosts accept only an unresolved secret
     /// reference for it, never a literal, and it cannot publish a default.
     pub fn secret(mut self) -> Self {
@@ -1191,6 +1220,12 @@ pub(crate) fn field_json_schema(
     }
     if field.secret {
         property.insert("writeOnly".into(), json!(true));
+    }
+    if let Some(setting) = field.derived_setting() {
+        property.insert(
+            drasi_contracts::definition::DERIVED_KEYWORD.into(),
+            json!(setting.as_str()),
+        );
     }
     if let Some(constraint) = &field.constraint {
         let all_of = property

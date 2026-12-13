@@ -4,7 +4,10 @@
 //! The published configuration of the bridge source and reaction factories, and
 //! the checked parse every factory entry point shares.
 
-use drasi_contracts::{ComponentRole, PortDescriptor, PortDirection, PortId, ReactionCompletion};
+use drasi_contracts::{
+    definition::DerivedSetting, ComponentRole, PortDescriptor, PortDirection, PortId,
+    ReactionCompletion,
+};
 use drasi_plugin_sdk::{
     config::Field, config::Schema, config::ValueType, wire::CreateRequest, Capabilities,
     FactoryMetadata,
@@ -18,13 +21,29 @@ use crate::{BridgeConfig, Limits, PortableDelivery, BRIDGE_REACTION, BRIDGE_SOUR
 pub fn definition(role: ComponentRole) -> Schema {
     use ValueType::{ComponentId, Object, String};
     let source = role == ComponentRole::Source;
+    // This endpoint's own instance and component ID are derived from the
+    // graph; the peer's belong to the other instance and stay authored.
+    let own = |field: Field, mine: bool, setting: DerivedSetting| {
+        if mine {
+            field.derived(setting)
+        } else {
+            field
+        }
+    };
+    let stream = Field::new(
+        "stream",
+        String,
+        true,
+        "This endpoint's local stream binding.",
+    );
     let mut options = vec![
         Field::new("linkId", String, true, "Identifier of the link, shared by both endpoints."),
-        Field::new("senderInstance", String, true, "Instance ID of the sending DrasiLib instance."),
-        Field::new("receiverInstance", String, true, "Instance ID of the receiving DrasiLib instance."),
-        Field::new("senderEndpoint", ComponentId, true, "Component UUID of the bridge reaction."),
-        Field::new("receiverEndpoint", ComponentId, true, "Component UUID of the bridge source."),
-        Field::new("stream", String, true, "This endpoint's local stream binding."),
+        own(Field::new("senderInstance", String, true, "Instance ID of the sending DrasiLib instance."), !source, DerivedSetting::InstanceId),
+        own(Field::new("receiverInstance", String, true, "Instance ID of the receiving DrasiLib instance."), source, DerivedSetting::InstanceId),
+        own(Field::new("senderEndpoint", ComponentId, true, "Component UUID of the bridge reaction."), !source, DerivedSetting::ComponentId),
+        own(Field::new("receiverEndpoint", ComponentId, true, "Component UUID of the bridge source."), source, DerivedSetting::ComponentId),
+        // The source's stream is its output's; the reaction's is its input's.
+        own(stream, source, DerivedSetting::Stream),
         Field::new("peerStream", String, true, "The other endpoint's stream binding."),
         Field::new("delivery", String, true, "events, or completeTransactions to require a current complete-transaction marker on every frame.")
             .allowed(["events", "completeTransactions"].map(Value::from)),
@@ -106,4 +125,38 @@ pub fn parse(request: &CreateRequest, role: ComponentRole) -> anyhow::Result<Bri
         crate::config::identifier(&scope.graph_id)?;
     }
     Ok(config)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each endpoint's own instance and component ID are derived; the peer's
+    /// are authored. Only the source's stream is its output's.
+    #[test]
+    fn each_endpoint_derives_its_own_identity_and_not_its_peers() {
+        let derived = |role| {
+            definition(role)
+                .published()
+                .fields
+                .into_iter()
+                .filter_map(|(name, field)| Some((name, field.derived_setting()?)))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            derived(ComponentRole::Source),
+            [
+                ("receiverEndpoint".into(), DerivedSetting::ComponentId),
+                ("receiverInstance".into(), DerivedSetting::InstanceId),
+                ("stream".into(), DerivedSetting::Stream),
+            ]
+        );
+        assert_eq!(
+            derived(ComponentRole::Reaction),
+            [
+                ("senderEndpoint".into(), DerivedSetting::ComponentId),
+                ("senderInstance".into(), DerivedSetting::InstanceId),
+            ]
+        );
+    }
 }

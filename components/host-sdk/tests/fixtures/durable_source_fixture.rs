@@ -52,6 +52,7 @@ impl sdk::Factory for Factory {
                         constraint: None,
                         properties: None,
                         items: None,
+                        derived: None,
                         value_type: sdk::config::ValueType::String,
                         required: true,
                         secret: false,

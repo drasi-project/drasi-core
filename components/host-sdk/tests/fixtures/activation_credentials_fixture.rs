@@ -108,6 +108,7 @@ impl sdk::Factory for Factory {
                             constraint: None,
                             properties: None,
                             items: None,
+                            derived: None,
                             value_type,
                             required,
                             secret,

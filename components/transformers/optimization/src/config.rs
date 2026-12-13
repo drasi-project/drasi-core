@@ -5,7 +5,7 @@
 //! defaults and structural validation.
 
 use anyhow::{bail, ensure, Context, Result};
-use drasi_plugin_sdk::contracts::{ConfigurationConstraint, StreamId};
+use drasi_plugin_sdk::contracts::{definition::DerivedSetting, ConfigurationConstraint, StreamId};
 use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -613,7 +613,8 @@ impl OptimizationConfig {
                 String,
                 true,
                 "Nonempty stream identifier for this transformer's own volatile output.",
-            ),
+            )
+            .derived(DerivedSetting::Stream),
             Field::new(
                 "namespace",
                 String,
@@ -715,7 +716,15 @@ impl OptimizationConfig {
                 true,
                 "Ordered index sets: {name, label?, namespace?, where?, key?} selects input records; {name, from, expand: {count, index}, where?} expands an earlier set.",
             )
-            .try_constraint(array()),
+            .try_constraint(constraint(json!({
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "namespace": ConfigurationConstraint::namespace_reference().schema(),
+                    },
+                },
+            }))),
             Field::new(
                 "variables",
                 Array,
