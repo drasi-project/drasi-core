@@ -141,10 +141,6 @@ class CodeNameTests(unittest.TestCase):
     def test_transitional_names_are_checked_only_in_rust(self):
         self.assertEqual(words("ci/tool.py", "computation = 'v1'\n"), [])
         self.assertEqual(words("Makefile", "computation::v1:\n"), [])
-        self.assertEqual(
-            words("lib/docs/developer-guide/stockroom/src/main.rs", "use computation::v1::*;"),
-            [],
-        )
 
     def test_transitional_rust_file_names_are_checked(self):
         self.assertEqual(

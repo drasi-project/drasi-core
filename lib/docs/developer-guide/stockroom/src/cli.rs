@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use anyhow::Context;
-use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_lib::{graph::*, DrasiLib};
 use rand::RngCore;
 use std::{collections::BTreeSet, path::Path, sync::Arc, time::Duration};
 use tokio::{io::AsyncWriteExt, sync::watch};
@@ -29,8 +29,8 @@ impl Shutdown {
 }
 
 pub(super) struct Health {
-    inspector: ComputationInspector,
-    changes: watch::Receiver<Arc<ComputationInspection>>,
+    inspector: GraphInspector,
+    changes: watch::Receiver<Arc<GraphInspection>>,
     sequence: u64,
     retrying: BTreeSet<ComponentId>,
     #[cfg(test)]
@@ -39,7 +39,7 @@ pub(super) struct Health {
 
 impl Health {
     pub(super) fn new(core: &DrasiLib) -> anyhow::Result<Self> {
-        let inspector = core.computation_control()?.inspector();
+        let inspector = core.graph_control()?.inspector();
         let mut changes = inspector.subscribe();
         let initial = changes.borrow_and_update().clone();
         let mut health = Self {
@@ -55,7 +55,7 @@ impl Health {
     }
 
     // ANCHOR: health-inspect
-    fn inspect(&mut self, snapshot: &ComputationInspection) -> anyhow::Result<()> {
+    fn inspect(&mut self, snapshot: &GraphInspection) -> anyhow::Result<()> {
         let mut failures = Vec::new();
         for (id, component) in &snapshot.observed.components {
             let label = snapshot
@@ -182,7 +182,7 @@ pub(super) async fn declared_component(
     id: &ComponentId,
     name: &ComponentName,
 ) -> anyhow::Result<ComponentHandle> {
-    let control = core.computation_control()?;
+    let control = core.graph_control()?;
     let inspector = control.inspector();
     let mut publications = inspector.subscribe();
     tokio::time::timeout(
@@ -209,11 +209,11 @@ fn summary<'a>(
     Some(context.map_or_else(|| root.clone(), |context| format!("{context}: {root}")))
 }
 
-/// What a sink reported, without the graph's component and delivery-class wrappers.
+/// What a reaction reported, without the graph's component and delivery-class wrappers.
 fn delivery_cause(cause: &GraphError) -> String {
     let error: &(dyn std::error::Error + 'static) = cause;
     let chain: Vec<_> = std::iter::successors(Some(error), |error| error.source()).collect();
-    // The sink's own error starts below its delivery classification, if it has one.
+    // The reaction's own error starts below its delivery classification, if it has one.
     let own = chain
         .iter()
         .rposition(|error| error.is::<DeliveryFailure>())

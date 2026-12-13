@@ -3,8 +3,7 @@
 
 use super::*;
 use drasi_config_store_redb::RedbConfigurationStore;
-use drasi_lib::graph::ResourceEntry;
-use drasi_lib::management::{ConfigurationStore, ManagementResourceResolver};
+use drasi_lib::management::{ConfigurationStore, SeedOutcome};
 
 struct FileFactory(FactoryDescriptor);
 struct AlertFactory(FactoryDescriptor);
@@ -15,15 +14,27 @@ fn file_factory() -> anyhow::Result<Arc<FileFactory>> {
         role: ComponentRole::Source,
         configuration_version: 1,
         configuration: ConfigurationSchema {
-            fields: [(
-                "path".into(),
-                ConfigurationField {
-                    constraint: None,
-                    value_type: ConfigurationType::String,
-                    required: true,
-                    secret: false,
-                },
-            )]
+            fields: [
+                (
+                    "path".into(),
+                    ConfigurationField {
+                        constraint: None,
+                        value_type: ConfigurationType::String,
+                        required: true,
+                        secret: false,
+                    },
+                ),
+                // DrasiLib fills in the stream of the `out` port.
+                (
+                    "stream".into(),
+                    ConfigurationField::described(
+                        ConfigurationType::String,
+                        true,
+                        "The stream of the `out` port.",
+                        serde_json::json!({"x-drasi-derived": "stream"}),
+                    )?,
+                ),
+            ]
             .into(),
             allow_additional: false,
         },
@@ -34,7 +45,7 @@ fn file_factory() -> anyhow::Result<Arc<FileFactory>> {
 fn alert_factory() -> anyhow::Result<Arc<AlertFactory>> {
     Ok(Arc::new(AlertFactory(FactoryDescriptor {
         implementation: ImplementationIdentity::try_new("stockroom/alerts", "1")?,
-        role: ComponentRole::Sink,
+        role: ComponentRole::Reaction,
         configuration_version: 1,
         configuration: ConfigurationSchema {
             fields: [(
@@ -75,11 +86,43 @@ fn alert_descriptor(id: ComponentId) -> GraphResult<ComponentDescriptor> {
     )
 }
 
+/// The settings a definition gives one of these factories: plain values,
+/// because neither factory takes a reference.
+fn literal_settings(
+    configuration: ConfigurationValue,
+) -> anyhow::Result<BTreeMap<Arc<str>, ConfigurationValue>> {
+    match configuration {
+        ConfigurationValue::Literal(serde_json::Value::Object(values)) => Ok(values
+            .into_iter()
+            .map(|(name, value)| (name.into(), ConfigurationValue::Literal(value)))
+            .collect()),
+        ConfigurationValue::Object(values) => Ok(values),
+        _ => anyhow::bail!("settings must be an object"),
+    }
+}
+
 #[async_trait]
 impl ComponentFactory for FileFactory {
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.0
     }
+    // ANCHOR: file-specification
+    fn specification_from_config(
+        &self,
+        id: ComponentId,
+        configuration: ConfigurationValue,
+    ) -> anyhow::Result<ComponentSpecification> {
+        Ok(ComponentSpecification {
+            descriptor: source_descriptor(id)?,
+            role: ComponentRole::Source,
+            completion: None,
+            implementation: self.0.implementation.clone(),
+            configuration_version: self.0.configuration_version,
+            configuration: literal_settings(configuration)?,
+            dependencies: Default::default(),
+        })
+    }
+    // ANCHOR_END: file-specification
     // ANCHOR: describe-file-factory
     fn describe(&self, context: &ConstructionContext) -> anyhow::Result<ComponentDescription> {
         Ok(file_source_description(&context.specification.descriptor))
@@ -97,14 +140,17 @@ impl ComponentFactory for FileFactory {
         context: ConstructionContext,
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
         let build = || -> anyhow::Result<_> {
-            let path = context
-                .configuration()
-                .get("path")
-                .and_then(serde_json::Value::as_str)
-                .context("missing inventory path")?;
+            let setting = |name: &str| {
+                context
+                    .configuration()
+                    .get(name)
+                    .and_then(serde_json::Value::as_str)
+                    .with_context(|| format!("missing inventory {name}"))
+            };
             Ok(ConstructedComponent::source(Box::new(Inventory::with_id(
                 context.component_id.clone(),
-                Path::new(path),
+                StreamId::try_new(setting("stream")?)?,
+                Path::new(setting("path")?),
             )?)))
         };
         build().map_err(ComponentCreationError::terminal)
@@ -116,13 +162,28 @@ impl ComponentFactory for AlertFactory {
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.0
     }
+    fn specification_from_config(
+        &self,
+        id: ComponentId,
+        configuration: ConfigurationValue,
+    ) -> anyhow::Result<ComponentSpecification> {
+        Ok(ComponentSpecification {
+            descriptor: alert_descriptor(id)?,
+            role: ComponentRole::Reaction,
+            completion: Some(ReactionCompletion::Handled),
+            implementation: self.0.implementation.clone(),
+            configuration_version: self.0.configuration_version,
+            configuration: literal_settings(configuration)?,
+            dependencies: Default::default(),
+        })
+    }
     fn describe(&self, context: &ConstructionContext) -> anyhow::Result<ComponentDescription> {
         Ok(alert_description(&context.specification.descriptor))
     }
     fn validate(&self, spec: &ComponentSpecification) -> anyhow::Result<()> {
         ensure!(
             spec.descriptor == alert_descriptor(spec.descriptor.id().clone())?
-                && spec.completion == Some(SinkCompletion::Handled),
+                && spec.completion == Some(ReactionCompletion::Handled),
             "invalid alert descriptor"
         );
         Ok(())
@@ -155,13 +216,10 @@ impl ComponentFactory for AlertFactory {
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
         let (view, reader) = watch::channel(ResultView::default());
         #[cfg(test)]
-        tests::VIEWS
-            .lock()
-            .expect("alert views")
-            .push(reader);
+        tests::VIEWS.lock().expect("alert views").push(reader);
         #[cfg(not(test))]
         drop(reader);
-        Ok(ConstructedComponent::sink(Box::new(Alerts {
+        Ok(ConstructedComponent::reaction(Box::new(Alerts {
             descriptor: context.specification.descriptor.clone(),
             label: alert_label(context.configuration()),
             view,
@@ -173,135 +231,47 @@ impl ComponentFactory for AlertFactory {
     }
 }
 
-struct MemoryResources;
-
-#[async_trait]
-impl ManagementResourceResolver for MemoryResources {
-    async fn resolve(
-        &self,
-        _instance: &str,
-        _graph: &str,
-        specification: &ResourceSpecification,
-        configuration: &ResourceEntry,
-    ) -> anyhow::Result<ResourceHandle> {
-        ensure!(
-            specification.id.as_str() == "query-indexes"
-                && specification.role == ResourceRole::IndexBackend
-                && specification.binding.as_ref() == "query-indexes"
-                && configuration
-                    == &ResourceEntry::MemoryIndexes {
-                        enable_archive: false,
-                    },
-            "unsupported managed resource"
-        );
-        Ok(
-            drasi_lib::computation::v1::QueryIndexProviderResource::handle(
-                ResourceRole::IndexBackend,
-                Arc::new(InMemoryComputationProvider),
-            ),
-        )
-    }
-}
-
-fn desired(
-    ids: &mut ComponentIds,
-    path: &Path,
-    threshold: Option<i64>,
-    factories: &FactoryRegistry,
-) -> GraphResult<DesiredTopology> {
-    // ANCHOR: allocated-identities
-    let inventory_id = ids.allocate()?;
-    let query_id = ids.allocate()?;
-    let alerts_id = ids.allocate()?;
-    // ANCHOR_END: allocated-identities
-    let source = factories.get_by_name("stockroom/file", Some("1"))?.clone();
-    let sink = factories
-        .get_by_name("stockroom/alerts", Some("1"))?
-        .clone();
-    // Registered from the query plugin in `open`.
-    let query = factories
-        .get_by_name("drasi.query/continuous", None)?
-        .clone();
-    let source_spec = ComponentSpecification {
-        descriptor: source_descriptor(inventory_id.clone())?,
-        role: ComponentRole::Source,
-        completion: None,
-        implementation: source.descriptor().implementation.clone(),
-        configuration_version: 1,
-        configuration: [(
-            "path".into(),
-            ConfigurationValue::Literal(serde_json::json!(path)),
-        )]
-        .into(),
-        dependencies: Default::default(),
-    };
-    let sink_spec = ComponentSpecification {
-        descriptor: alert_descriptor(alerts_id.clone())?,
-        role: ComponentRole::Sink,
-        completion: Some(SinkCompletion::Handled),
-        implementation: sink.descriptor().implementation.clone(),
-        configuration_version: 1,
-        configuration: [(
-            "label".into(),
-            ConfigurationValue::Literal(serde_json::json!("low-stock")),
-        )]
-        .into(),
-        dependencies: Default::default(),
-    };
-    let text = threshold.map_or_else(
-        || LOW_STOCK.to_owned(),
+fn query_text(threshold: Option<i64>) -> String {
+    threshold.map_or_else(
+        || LOW_STOCK.split_whitespace().collect::<Vec<_>>().join(" "),
         |threshold| {
             format!(
-        "MATCH (p:Product) WHERE p.quantity < {threshold} RETURN p.sku AS sku, p.quantity AS quantity"
-    )
+                "MATCH (p:Product) WHERE p.quantity < {threshold} RETURN p.sku AS sku, p.quantity AS quantity"
+            )
         },
-    );
-    let indexes = ResourceId::try_new("query-indexes")?;
-    let mut query_spec = query
-        .specification_from_config(
-            query_id.clone(),
-            serde_json::json!({"query":text, "stream":"low-stock/out"}).into(),
-        )
-        .map_err(|source| GraphError::Validation {
-            component: query_id.clone(),
-            source,
-        })?;
-    query_spec
-        .dependencies
-        .insert("indexes".into(), vec![indexes.clone()]);
-    let mut batch = ComponentBatch::builder()
-        .component(ComponentName::try_new("inventory")?, source_spec, source)
-        .component(ComponentName::try_new("low-stock")?, query_spec, query)
-        .component(ComponentName::try_new("alerts")?, sink_spec, sink)
-        .declare_resource(ResourceSpecification {
-            id: indexes.clone(),
-            role: ResourceRole::IndexBackend,
-            ownership: ResourceOwnership::Graph,
-            binding: "query-indexes".into(),
-        })?
-        .resource_configuration(
-            indexes,
-            ResourceEntry::MemoryIndexes {
-                enable_archive: false,
-            },
-        )?;
-    for (name, producer) in [("inventory", inventory_id.clone()), ("low-stock", query_id.clone())] {
-        batch = batch.bind_stream(
-            endpoint(producer, "out")?,
-            StreamId::try_new(format!("{name}/out"))?,
-        );
-    }
-    for (producer, consumer) in [(inventory_id, query_id.clone()), (query_id, alerts_id)] {
-        batch = batch.connect(
-            EdgeDefinition::new(endpoint(producer, "out")?, endpoint(consumer, "in")?),
-            Box::new(BoundedPipeConfig { capacity: 8 }),
-        );
-    }
-    // ANCHOR: desired-from-batch
-    let batch = batch.build()?;
-    Ok(batch.definition)
-    // ANCHOR_END: desired-from-batch
+    )
 }
+
+// ANCHOR: stockroom-definition
+/// The managed Stockroom as a graph definition: each component by name,
+/// the kind that builds it, its settings and what it reads.
+fn definition(path: &Path, query: &str) -> anyhow::Result<String> {
+    Ok(format!(
+        r#"
+version: 1
+storage:
+  query-state: {{kind: memory}}
+sources:
+  inventory:
+    kind: stockroom/file
+    config: {{path: {path}}}
+transformers:
+  low-stock:
+    kind: drasi.query/indexed
+    storage: query-state
+    inputs: [inventory]
+    config: {{query: {query}}}
+reactions:
+  alerts:
+    kind: stockroom/alerts
+    inputs: [low-stock]
+    config: {{label: low-stock}}
+"#,
+        path = serde_json::to_string(path)?,
+        query = serde_json::to_string(query)?,
+    ))
+}
+// ANCHOR_END: stockroom-definition
 
 async fn open(
     path: &Path,
@@ -312,48 +282,54 @@ async fn open(
     factories.register(file_factory()?)?;
     factories.register(alert_factory()?)?;
     crate::query_plugin()?.register_factories(&mut factories)?;
+    let resources = drasi_host_sdk::management::HostManagementResources::new(
+        &drasi_host_sdk::PluginRegistry::new(),
+        Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
+    )?;
+    let query = query_text(threshold);
     // ANCHOR: managed-builder
     let core = DrasiLib::builder()
         .with_id("stockroom-managed")
         .with_component_logging(crate::component_logging()?)
-        .with_component_factories(factories.clone())
-        .with_management_resources(Arc::new(MemoryResources))
+        .with_component_factories(factories)
+        .with_management_resources(Arc::new(resources))
         .with_configuration_store(store)
+        .with_definition_yaml(definition(path, &query)?)
         .build()
         .await?;
     // ANCHOR_END: managed-builder
     let setup = async {
         let mut health = cli::Health::new(&core)?;
-        let current = core.desired_configuration()?;
-        if current.revision == 0 {
-            let path = path.to_owned();
-            let request = core.new_configuration_request_id().await?;
-            // ANCHOR: accept-created-components
-            core.create_managed_components(
-                current.revision,
-                request,
-                move |ids| desired(ids, &path, threshold, &factories),
-            )
-            .await?;
-            // ANCHOR_END: accept-created-components
-        } else if let Some(threshold) = threshold {
-            let expected = format!(
-                "MATCH (p:Product) WHERE p.quantity < {threshold} RETURN p.sku AS sku, p.quantity AS quantity"
-            );
-            let query = current.desired.topology.components.iter()
-                .find(|component| component.descriptor.semantic_kind() == Some(ComponentSemanticKind::Query))
-                .context("saved Stockroom definition has no query")?;
-            let ComponentConstruction::Factory(spec) = &query.construction else {
-                anyhow::bail!("saved Stockroom query requires a factory recipe");
-            };
-            ensure!(
-                spec.configuration.get("query") == Some(&ConfigurationValue::Literal(serde_json::json!(expected))),
-                "this lesson preserves the saved query; use its accepted threshold or a new configuration directory"
-            );
+        // ANCHOR: seed-outcome
+        if let SeedOutcome::Stored { .. } = core.seed_outcome() {
+            // The stored configuration is used; this run's definition was ignored.
+            if threshold.is_some() {
+                let current = core.desired_configuration()?;
+                let saved = current
+                    .desired
+                    .topology
+                    .components
+                    .iter()
+                    .find(|component| {
+                        component.descriptor.semantic_kind() == Some(ComponentSemanticKind::Query)
+                    })
+                    .context("saved Stockroom definition has no query")?;
+                let ComponentConstruction::Factory(spec) = &saved.construction else {
+                    anyhow::bail!("saved Stockroom query requires a factory recipe");
+                };
+                ensure!(
+                    spec.configuration.get("query")
+                        == Some(&ConfigurationValue::Literal(serde_json::json!(query))),
+                    "this lesson preserves the saved query; use its accepted threshold or a new configuration directory"
+                );
+            }
         }
+        // ANCHOR_END: seed-outcome
         let status = core.reconcile_desired_state().await?;
-        ensure!(status.error.is_none() && status.resource_errors.is_empty(),
-            "managed definition could not be applied: {status:?}");
+        ensure!(
+            status.error.is_none() && status.resource_errors.is_empty(),
+            "managed definition could not be applied: {status:?}"
+        );
         let mut components = Vec::new();
         for component in &core.desired_configuration()?.desired.topology.components {
             components.push((
@@ -363,10 +339,9 @@ async fn open(
         }
         core.start().await?;
         for (name, component) in components {
-            tokio::time::timeout(
-                Duration::from_secs(10),
-                component.wait_started(),
-            ).await.with_context(|| format!("wait for component '{name}' readiness"))??;
+            tokio::time::timeout(Duration::from_secs(10), component.wait_started())
+                .await
+                .with_context(|| format!("wait for component '{name}' readiness"))??;
         }
         health.check()?;
         Ok(health)
@@ -416,6 +391,8 @@ pub(super) async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use drasi_lib::definition::ExportOptions;
+    use drasi_lib::management::ApplyOptions;
 
     /// The views of the alert reactions the factory built: the results
     /// reach the application only through its reactions.
@@ -508,7 +485,7 @@ mod tests {
             ensure!(reopened.desired == saved.desired);
             ensure!(core.component_by_name(&ComponentName::try_new("inventory")?).is_err());
             ensure!(core.component_by_name(&ComponentName::try_new("warehouse-input")?)?.id() == &inventory_id);
-            let control = core.computation_control()?;
+            let control = core.graph_control()?;
             let preview = control.preview(
                     control.desired_snapshot().revision,
                     vec![DesiredMutation::Restart(GraphSelection::Exact(vec![
@@ -519,20 +496,26 @@ mod tests {
             let error = control.reconcile(preview, TopologyBindings::default()).await
                 .expect_err("managed mutation must use desired-state ownership");
             ensure!(error.to_string().contains("managed configuration must be changed"));
-            let mut next = reopened.desired.clone();
-            let query = next.topology.components.iter_mut()
-                .find(|component| component.name.as_str() == "low-stock")
-                .context("saved topology omitted query")?;
-            let ComponentConstruction::Factory(spec) = &mut query.construction else {
-                anyhow::bail!("query is not reconstructible");
-            };
-            spec.configuration.insert("query".into(), ConfigurationValue::Literal(
-                serde_json::json!("MATCH (p:Product) WHERE p.quantity < 6 RETURN p.sku AS sku, p.quantity AS quantity"),
-            ));
             // The query plugin plans its own configuration updates.
+            let mut next = core.export_definition(ExportOptions::default()).await?;
+            next.transformers
+                .get_mut("low-stock")
+                .context("exported definition omitted the query")?
+                .config
+                .get_or_insert_default()
+                .insert("query".into(), serde_json::json!(
+                    "MATCH (p:Product) WHERE p.quantity < 6 RETURN p.sku AS sku, p.quantity AS quantity"
+                ));
             let receipt = core
-                .apply_desired_state(reopened.revision, "change-threshold", next)
-                .await?;
+                .apply_definition(
+                    &next,
+                    ApplyOptions {
+                        expected_revision: Some(reopened.revision),
+                        ..Default::default()
+                    },
+                )
+                .await?
+                .receipt;
             ensure!(receipt.revision == reopened.revision + 1);
             ensure!(core.desired_configuration()?.revision == receipt.revision);
             Ok(())
@@ -541,13 +524,75 @@ mod tests {
         finish(&core, work).await
     }
 
+    /// The book's resource entries and definitions read as their Rust types.
+    #[test]
+    fn the_books_documents_deserialize() -> anyhow::Result<()> {
+        use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
+        for entry in [
+            r#"{"kind": "secretStore", "provider": "secrets"}"#,
+            r#"{"kind": "identity", "provider": "warehouse-identity", "context": {"audience": "warehouse"}}"#,
+        ] {
+            serde_json::from_str::<drasi_lib::graph::ResourceEntry>(entry)?;
+        }
+        let generated = definition(
+            Path::new("/home/you/stockroom/inventory.json"),
+            &query_text(None),
+        )?;
+        let shown = GraphDefinition::from_yaml(
+            r#"
+version: 1
+storage:
+  query-state: {kind: memory}
+sources:
+  inventory:
+    kind: stockroom/file
+    config: {path: "/home/you/stockroom/inventory.json"}
+transformers:
+  low-stock:
+    kind: drasi.query/indexed
+    storage: query-state
+    inputs: [inventory]
+    config: {query: "MATCH (p:Product) WHERE p.quantity < p.minimum RETURN p.sku AS sku, p.quantity AS quantity"}
+reactions:
+  alerts:
+    kind: stockroom/alerts
+    inputs: [low-stock]
+    config: {label: low-stock}
+"#,
+        )?;
+        ensure!(GraphDefinition::from_yaml(&generated)? == shown);
+        GraphDefinition::from_yaml(
+            r#"
+version: 1
+isolation:
+  gpu: {description: Heavy calculation in its own process}
+sources:
+  input:
+    kind: drasi.standard/counter
+    config: {count: 100000, intervalMs: 20}
+transformers:
+  arithmetic:
+    kind: drasi.standard/arithmetic
+    isolation: gpu
+    inputs: [input]
+    config: {add: 10}
+reactions:
+  capture:
+    kind: drasi.standard/capture
+    inputs: [arithmetic]
+    config: {path: /absolute/results.jsonl}
+"#,
+        )?;
+        Ok(())
+    }
+
     #[test]
     fn alert_plan_accepts_only_label_changes() -> anyhow::Result<()> {
         let factory = alert_factory()?;
         let current = ComponentSpecification {
             descriptor: alert_descriptor(component_id(759))?,
-            role: ComponentRole::Sink,
-            completion: Some(SinkCompletion::Handled),
+            role: ComponentRole::Reaction,
+            completion: Some(ReactionCompletion::Handled),
             implementation: factory.descriptor().implementation.clone(),
             configuration_version: 1,
             configuration: [(
@@ -589,23 +634,25 @@ mod tests {
             let generation = alerts.generation();
             // ANCHOR: relabel-alerts
             let saved = core.desired_configuration()?;
-            let mut desired = saved.desired.clone();
-            let component = desired
-                .topology
-                .components
-                .iter_mut()
-                .find(|component| component.descriptor.id() == alerts.id())
-                .context("saved topology omitted the alert sink")?;
-            let ComponentConstruction::Factory(specification) = &mut component.construction else {
-                anyhow::bail!("the alert sink is not reconstructible");
-            };
-            specification.configuration.insert(
-                "label".into(),
-                ConfigurationValue::Literal(serde_json::json!("reorder")),
-            );
+            let mut definition = core.export_definition(ExportOptions::default()).await?;
+            definition
+                .reactions
+                .get_mut("alerts")
+                .context("the exported definition omitted the alert reaction")?
+                .config
+                .get_or_insert_default()
+                .insert("label".into(), serde_json::json!("reorder"));
             let receipt = core
-                .apply_desired_state(saved.revision, "relabel-alerts", desired)
-                .await?;
+                .apply_definition(
+                    &definition,
+                    ApplyOptions {
+                        request_id: Some("relabel-alerts".into()),
+                        expected_revision: Some(saved.revision),
+                        ..Default::default()
+                    },
+                )
+                .await?
+                .receipt;
             // ANCHOR_END: relabel-alerts
             let updates = receipt.updates()?;
             let [update] = updates.as_slice() else {
@@ -630,7 +677,7 @@ mod tests {
                 core.component_by_id(alerts.id())?.generation() == generation,
                 "an in-place update keeps the same object"
             );
-            let snapshot = core.snapshot_computation_configuration().await?;
+            let snapshot = core.snapshot_graph_configuration().await?;
             let captured = snapshot
                 .graph_components
                 .context("the instance has no components")?;
@@ -640,10 +687,10 @@ mod tests {
                     Some(CapturedComponentConfiguration::Available { values })
                         if values == &serde_json::json!({"label": "reorder"})
                 ),
-                "the running sink did not report its new label"
+                "the running reaction did not report its new label"
             );
             println!(
-                "The running sink now reports label \"reorder\"; its generation is unchanged."
+                "The running reaction now reports label \"reorder\"; its generation is unchanged."
             );
             Ok(())
         }

@@ -127,7 +127,9 @@ async fn main() -> Result<()> {
     // throughput for high-volume scenarios.
 
     let source_id = ComponentId::try_new(SOURCE_ID)?;
-    let http_factory = factories.get_by_name(NETWORK_HTTP_SOURCE, Some("1"))?.clone();
+    let http_factory = factories
+        .get_by_name(NETWORK_HTTP_SOURCE, Some("1"))?
+        .clone();
     let http_source = http_factory.specification_from_config(
         source_id.clone(),
         json!({
@@ -214,7 +216,7 @@ async fn run(
                     .with_input_by_id(source_id.clone())
                     .auto_start(true)
                     .enable_bootstrap(true)
-                    .build()?
+                    .build()
                     .with_assigned_id(query_id.clone()),
             );
         outputs.insert(name.into(), json!({"component": id, "port": "out"}));
@@ -318,4 +320,3 @@ fn initial_data(path: &Path, source: &ComponentId) -> Result<Vec<SourceChange>> 
     }
     Ok(changes)
 }
-

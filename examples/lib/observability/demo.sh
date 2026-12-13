@@ -226,7 +226,8 @@ wait_for PostgreSQL "$engine" exec "$postgres" pg_isready -U postgres
 "$engine" exec -i "$postgres" psql -U postgres -v ON_ERROR_STOP=1 >/dev/null <<'SQL'
 CREATE TABLE trace_items (id INTEGER PRIMARY KEY, name TEXT NOT NULL, value INTEGER NOT NULL);
 ALTER TABLE trace_items REPLICA IDENTITY FULL;
-CREATE PUBLICATION drasi_trace_demo FOR TABLE trace_items;
+CREATE PUBLICATION drasi_trace_demo FOR TABLE trace_items WITH (publish = 'insert, update, delete');
+SELECT pg_create_logical_replication_slot('drasi_trace_demo', 'pgoutput');
 SQL
 fi
 printf '%s\n' 'Starting Jaeger for the selected single-source demo...'
@@ -283,7 +284,7 @@ else
         seed_headers+=(--header "traceparent: 00-$incoming_id-$incoming_parent-01" --header 'tracestate: demo=upstream')
     fi
     curl --fail-with-body --silent --show-error --max-time 10 \
-        "http://127.0.0.1:$http_port/sources/http/events" "${seed_headers[@]}" \
+        "http://127.0.0.1:$http_port/sources/63aa2f62-9914-8e3c-bfce-0e9a79c1a20e/events" "${seed_headers[@]}" \
         --data '{"operation":"insert","element":{"type":"node","id":"http-1","labels":["trace_items"],"properties":{"id":1,"name":"HTTP demo","value":7}}}'
     printf '\n'
 fi

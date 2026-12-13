@@ -14,13 +14,13 @@ use drasi_host_sdk::plugins::{PluginComponentFactory, PluginLibrary};
 use drasi_lib::application::ApplicationReaction;
 use drasi_lib::ComponentSemanticKind;
 use drasi_lib::{
-    graph::*,
     error::OperationFailures,
+    graph::*,
     observability::{
-        ComponentLogRuntime, ExecutionContext, ExecutionScope, LogLevel,
-        LogMessage, LogMetadata, LogPolicy, MetricRegistrationContext, PluginSpanCollector,
-        OpenTelemetryContextAdapter, OpenTelemetrySpanProcessor, TelemetryAttribute,
-        TelemetryOptions, TELEMETRY_TARGET,
+        ComponentLogRuntime, ExecutionContext, ExecutionScope, LogLevel, LogMessage, LogMetadata,
+        LogPolicy, MetricRegistrationContext, OpenTelemetryContextAdapter,
+        OpenTelemetrySpanProcessor, PluginSpanCollector, TelemetryAttribute, TelemetryOptions,
+        TELEMETRY_TARGET,
     },
     DrasiLib,
 };
@@ -104,7 +104,7 @@ struct PostgresSettings;
 #[async_trait]
 impl ConfigurationResolver for PostgresSettings {
     fn validate_reference(&self, key: &str) -> Result<()> {
-        ensure!(key == "postgres", "unknown configuration reference");
+        ensure!(key == "password", "unknown configuration reference");
         Ok(())
     }
 
@@ -112,25 +112,7 @@ impl ConfigurationResolver for PostgresSettings {
         self.validate_reference(key)?;
         let password = env::var("PGPASSWORD").context("set PGPASSWORD for the demo database")?;
         ensure!(!password.is_empty(), "PGPASSWORD must be nonempty");
-        Ok(json!({
-            "connection": {
-                "host": "127.0.0.1",
-                "port": port("PGPORT", 15437)?,
-                "database": "postgres",
-                "user": "postgres",
-                "password": password,
-                "ssl_mode": "disable",
-                "tables": ["trace_items"],
-                "slot_name": "drasi_trace_demo",
-                "publication_name": "drasi_trace_demo",
-                "table_keys": [{"table": "trace_items", "key_columns": ["id"]}]
-            },
-            "start_lsn": "0/0",
-            "transactions": {"max_changes": 64, "max_bytes": 1048576, "max_duration_ms": 10000},
-            "max_protocol_bytes": 1048576,
-            "io_timeout_ms": 10000,
-            "feedback_interval_ms": 100
-        }))
+        Ok(json!(password))
     }
 }
 
@@ -284,28 +266,38 @@ async fn run(
         let mut pg = source_factory.specification(
             id("postgres")?,
             json!({
-                "stream": stream("postgres")?, "settings": {}, "persistent": false,
-                "auto_create_slot": true, "start_from_slot": true, "reconnect_attempts": 0
+                "stream": stream("postgres")?, "persistent": false,
+                "host": "127.0.0.1", "port": port("PGPORT", 15437)?,
+                "database": "postgres", "user": "postgres", "sslMode": "disable",
+                "publication": "drasi_trace_demo", "tables": ["trace_items"],
+                "tableKeys": [{"table": "trace_items", "keyColumns": ["id"]}],
+                "slotOwnership": "external", "slotName": "drasi_trace_demo",
+                "maxTransactionChanges": 64, "maxTransactionBytes": 1048576,
+                "maxTransactionDurationMs": 10000, "maxProtocolBytes": 1048576,
+                "ioTimeoutMs": 10000, "feedbackIntervalMs": 100, "reconnectBudgetMs": 0
             }),
         )?;
         pg.configuration.insert(
-            "settings".into(),
+            "password".into(),
             ConfigurationValue::Reference {
                 resource: resource("postgres-settings")?,
-                key: "postgres".into(),
+                key: "password".into(),
                 secret: true,
             },
-        );
-        pg.dependencies.insert(
-            "source_progress".into(),
-            vec![resource("postgres-progress")?],
         );
         batch = batch.component(ComponentName::try_new("postgres")?, pg, source_factory);
         Some(progress)
     } else {
-        batch = batch.component(ComponentName::try_new("http")?, source_factory.specification(id("http")?, json!({
-            "stream": stream("http")?, "sourceId": "http", "host": "127.0.0.1", "port": http_port
-        }))?, source_factory);
+        batch = batch.component(
+            ComponentName::try_new("http")?,
+            source_factory.specification(
+                id("http")?,
+                json!({
+                    "stream": stream("http")?, "host": "127.0.0.1", "port": http_port
+                }),
+            )?,
+            source_factory,
+        );
         None
     };
     {
@@ -537,7 +529,7 @@ async fn run(
     let result = async {
         core.start().await?;
         if source == "http" {
-            println!("READY HTTP http://127.0.0.1:{http_port}/sources/http/events");
+            println!("READY HTTP http://127.0.0.1:{http_port}/sources/{}/events", id("http")?);
         } else {
             println!("READY PostgreSQL publication/slot drasi_trace_demo; wait for its slot to be active before inserting");
         }

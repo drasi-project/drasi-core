@@ -2,12 +2,10 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_core::{
-    computation::ComputationIndexProvider, interface::FailureMode, models::ElementValue,
-};
-use drasi_host_sdk::{computation::PluginLibrary, management::HostConfigurationResolver};
+use drasi_core::{graph::IndexProvider, interface::FailureMode, models::ElementValue};
+use drasi_host_sdk::{management::HostConfigurationResolver, plugins::PluginLibrary};
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use rand::{distributions::Alphanumeric, Rng};
 use std::num::{NonZeroU64, NonZeroUsize};
@@ -213,7 +211,7 @@ struct DurableAlerts {
 }
 
 #[async_trait]
-impl ComputationComponent for DurableAlerts {
+impl Component for DurableAlerts {
     // ANCHOR: durable-description
     fn description(&self) -> ComponentDescription {
         // Saved reorders survive a restart, and the runner's ledger keys each
@@ -263,9 +261,9 @@ impl ComputationComponent for DurableAlerts {
 }
 
 #[async_trait]
-impl EnvelopeSink for DurableAlerts {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for DurableAlerts {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.delivery_ready.wait_for(|ready| *ready).await?;
@@ -303,7 +301,6 @@ pub(super) struct PersistentStockroom {
     journal: Arc<QosChannel>,
     completion: watch::Receiver<u64>,
     health: cli::Health,
-    #[cfg(test)]
     runner: Arc<Mutex<DeliveryRunner>>,
     last_file: Option<BTreeMap<String, Product>>,
 }
@@ -311,15 +308,14 @@ pub(super) struct PersistentStockroom {
 impl PersistentStockroom {
     async fn open(directory: &Path, hold: bool) -> anyhow::Result<Self> {
         tokio::fs::create_dir_all(directory).await?;
-        let provider: Arc<dyn ComputationIndexProvider> =
-            Arc::new(RocksDbComputationProvider::new(
-                directory.join("indexes"),
-                RocksIndexOptions::new(
-                    false,
-                    false,
-                    RocksDbMemoryBudget::from_total_budget_bytes(128 * 1024 * 1024)?,
-                ),
-            ));
+        let provider: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
+            directory.join("indexes"),
+            RocksIndexOptions::new(
+                false,
+                false,
+                RocksDbMemoryBudget::from_total_budget_bytes(128 * 1024 * 1024)?,
+            ),
+        ));
         let limits = SourceTransactionLimits {
             max_changes: size(128),
             max_bytes: size(1024 * 1024),
@@ -333,10 +329,13 @@ impl PersistentStockroom {
         PluginLibrary::from_definition(drasi_bootstrap_sqlite::plugin()?)?
             .register_factories(&mut factories)?;
         let source_factory = factories
-            .get_by_name(drasi_source_sqlite::SQLITE_REPLAY, Some("1"))?
+            .get_by_name(drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS, Some("1"))?
             .clone();
         let bootstrap_factory = factories
-            .get_by_name(drasi_bootstrap_sqlite::COORDINATED_BOOTSTRAP, Some("1"))?
+            .get_by_name(
+                drasi_bootstrap_sqlite::SQLITE_COORDINATED_BOOTSTRAP,
+                Some("1"),
+            )?
             .clone();
         // ANCHOR_END: sqlite-plugins
         // ANCHOR: sqlite-source
@@ -431,7 +430,7 @@ impl PersistentStockroom {
         // ANCHOR_END: output-journal
         // ANCHOR: delivery-runner
         let indexes = provider.create_indexes(GRAPH, &component_id(759)).await?;
-        let contract = ComponentRecovery::transactional_consumer(&indexes)?;
+        let contract = ComponentRecovery::transactional_delivery_reaction(&indexes)?;
         let runner = Arc::new(Mutex::new(DeliveryRunner::new_transactional(
             DeliveryScope::new(INSTANCE.into(), GRAPH.into(), component_id(759))?,
             indexes,
@@ -498,7 +497,7 @@ impl PersistentStockroom {
             .component(ComponentName::try_new("inventory")?, source, source_factory);
         let batch = query
             .add(batch, "low-stock")?
-            .sink(
+            .reaction(
                 ComponentName::try_new("alerts")?,
                 Box::new(DurableAlerts {
                     descriptor: descriptor(
@@ -598,7 +597,6 @@ impl PersistentStockroom {
             journal,
             completion,
             health,
-            #[cfg(test)]
             runner,
             last_file: None,
         })
@@ -609,7 +607,7 @@ impl PersistentStockroom {
             return finish(&self.core, work).await;
         }
         let interruption = async {
-            let control = self.core.computation_control()?;
+            let control = self.core.graph_control()?;
             let revision = control.desired_snapshot().revision;
             let stopped = control
                 .stop_components(
@@ -620,7 +618,7 @@ impl PersistentStockroom {
             if stopped.summary != OperationSummary::Completed {
                 return Err(LifecycleReportError::Stop(stopped).into());
             }
-            // Drain actual input owners before interrupting the deliberately held sink.
+            // Drain actual input owners before interrupting the deliberately held reaction.
             let forced = control
                 .force_cancel_components(revision, GraphSelection::All)
                 .await?;
@@ -724,7 +722,7 @@ pub(super) async fn run(
     let work = match work {
         Ok(()) => {
             async {
-                let control = app.core.computation_control()?;
+                let control = app.core.graph_control()?;
                 let mut members = vec![component_id(758), component_id(757)];
                 if !hold {
                     members.push(component_id(759));
@@ -751,7 +749,7 @@ mod tests {
     use super::*;
 
     #[tokio::test(flavor = "current_thread")]
-    async fn durable_consumer_stop_start_keeps_its_state_owner() -> anyhow::Result<()> {
+    async fn durable_reaction_stop_start_keeps_its_state_owner() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let input = directory.path().join("inventory.json");
         tokio::fs::write(

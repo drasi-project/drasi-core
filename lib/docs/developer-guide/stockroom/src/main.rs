@@ -9,10 +9,10 @@
 use anyhow::{ensure, Context};
 use async_trait::async_trait;
 use drasi_core::{
-    computation::InMemoryComputationProvider,
+    graph::InMemoryIndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_lib::{graph::*, DrasiLib};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashMap, VecDeque},
@@ -33,6 +33,7 @@ mod network;
 #[cfg(feature = "persistence")]
 mod persistence;
 
+#[cfg(feature = "persistence")]
 const GRAPH: &str = ComponentBatch::GRAPH_ID;
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 const LOW_STOCK: &str = "
@@ -252,6 +253,7 @@ fn inventory_changes<T: FileRow>(
 
 struct FileSource<T: FileRow> {
     descriptor: ComponentDescriptor,
+    stream: StreamId,
     path: PathBuf,
     current: BTreeMap<String, T>,
     pending: VecDeque<SourceChange>,
@@ -264,10 +266,14 @@ type Inventory = FileSource<Product>;
 
 impl<T: FileRow> FileSource<T> {
     fn new(path: &Path) -> anyhow::Result<Self> {
-        Self::with_id(component_id(T::ID), path)
+        Self::with_id(
+            component_id(T::ID),
+            StreamId::try_new(format!("{}/out", T::SOURCE))?,
+            path,
+        )
     }
 
-    fn with_id(id: ComponentId, path: &Path) -> anyhow::Result<Self> {
+    fn with_id(id: ComponentId, stream: StreamId, path: &Path) -> anyhow::Result<Self> {
         let mut poll = tokio::time::interval(POLL_INTERVAL);
         poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         Ok(Self {
@@ -279,6 +285,7 @@ impl<T: FileRow> FileSource<T> {
                     GraphChangeCodec::schema().descriptor().clone(),
                 )],
             )?,
+            stream,
             path: path.into(),
             current: BTreeMap::new(),
             pending: VecDeque::new(),
@@ -310,7 +317,7 @@ fn file_source_description(descriptor: &ComponentDescriptor) -> ComponentDescrip
 // ANCHOR_END: file-description
 
 #[async_trait]
-impl<T: FileRow> ComputationComponent for FileSource<T> {
+impl<T: FileRow> Component for FileSource<T> {
     fn description(&self) -> ComponentDescription {
         file_source_description(&self.descriptor)
     }
@@ -364,7 +371,7 @@ impl<T: FileRow> EnvelopeSource for FileSource<T> {
                     port: PortId::try_new("out")?,
                     envelope: GraphChangeCodec::encode_change(
                         change,
-                        StreamId::try_new(format!("{}/out", T::SOURCE))?,
+                        self.stream.clone(),
                         self.sequence,
                         None,
                     )?,
@@ -403,7 +410,7 @@ struct Audit {
 
 // ANCHOR: audit-component
 #[async_trait]
-impl ComputationComponent for Audit {
+impl Component for Audit {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::new(ProgressPersistence::Volatile)
             .with_outputs(&self.descriptor, OutputDescription::UNTRACKED)
@@ -546,7 +553,7 @@ fn alert_description(descriptor: &ComponentDescriptor) -> ComponentDescription {
 // ANCHOR_END: alert-description
 
 #[async_trait]
-impl ComputationComponent for Alerts {
+impl Component for Alerts {
     fn description(&self) -> ComponentDescription {
         alert_description(&self.descriptor)
     }
@@ -615,15 +622,15 @@ impl ComponentManagement for Alerts {
 }
 // ANCHOR_END: apply-alert-update
 
-// ANCHOR: alert-sink
+// ANCHOR: alert-reaction
 #[async_trait]
-impl EnvelopeSink for Alerts {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Alerts {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
 
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
-        // A change this sink cannot read fails the same way on every retry,
+        // A change this reaction cannot read fails the same way on every retry,
         // so it is permanent. Output errors stay transient and are retried.
         let (view, message) = self.render(&input).map_err(DeliveryFailure::permanent)?;
         if self.display {
@@ -634,7 +641,7 @@ impl EnvelopeSink for Alerts {
         Ok(())
     }
 }
-// ANCHOR_END: alert-sink
+// ANCHOR_END: alert-reaction
 
 impl Alerts {
     fn render(&self, input: &InputEnvelope) -> anyhow::Result<(ResultView, String)> {
@@ -676,9 +683,9 @@ async fn add_low_stock_count(core: &DrasiLib, bootstrap: bool) -> anyhow::Result
         .add_query_with_handle(
             drasi_lib::Query::cypher(name.clone())
                 .query("MATCH (r:Result) RETURN count(r) AS items")
-                .from_input_by_name(ComponentName::try_new("low-stock")?)
+                .with_input_by_name(ComponentName::try_new("low-stock")?)
                 .enable_bootstrap(bootstrap)
-                .build()?,
+                .build(),
         )
         .await?;
     tokio::time::timeout(Duration::from_secs(10), query.wait_started())
@@ -703,9 +710,11 @@ async fn finish<T>(core: &DrasiLib, work: anyhow::Result<T>) -> anyhow::Result<T
 
 #[cfg(feature = "callbacks")]
 // ANCHOR: application-callback
-fn application_callback(view: watch::Sender<ResultView>) -> anyhow::Result<Box<dyn EnvelopeSink>> {
+fn application_callback(
+    view: watch::Sender<ResultView>,
+) -> anyhow::Result<Box<dyn EnvelopeReaction>> {
     use drasi_lib::application::ApplicationReaction;
-    let sink = ApplicationReaction::callback(
+    let reaction = ApplicationReaction::callback(
         component_id(759),
         QueryChangeCodec::schema().descriptor().clone(),
         move |input: InputEnvelope| {
@@ -723,7 +732,7 @@ fn application_callback(view: watch::Sender<ResultView>) -> anyhow::Result<Box<d
             }
         },
     )?;
-    Ok(Box::new(sink))
+    Ok(Box::new(reaction))
 }
 // ANCHOR_END: application-callback
 
@@ -735,13 +744,13 @@ fn normalization() -> anyhow::Result<MiddlewareTransformer> {
             id: component_id(760),
             output_stream: StreamId::try_new("normalize/out")?,
             middleware: serde_json::from_value(serde_json::json!([
-                {"kind":"parse_json","name":"read-payload","config":{
-                    "target_property":"payload","output_property":"parsed","on_error":"fail",
-                    "max_json_size":65536,"max_nesting_depth":8
+                {"kind":"parseJson","name":"read-payload","config":{
+                    "targetProperty":"payload","outputProperty":"parsed","onError":"fail",
+                    "maxJsonBytes":65536,"maxNestingDepth":8
                 }},
                 {"kind":"promote","name":"quantity-at-root","config":{
-                    "mappings":[{"path":"$.parsed.quantity","target_name":"quantity"}],
-                    "on_conflict":"overwrite","on_error":"fail"
+                    "mappings":[{"path":"$.parsed.quantity","targetName":"quantity"}],
+                    "onConflict":"overwrite","onError":"fail"
                 }}
             ]))?,
             pipeline: vec!["read-payload".into(), "quantity-at-root".into()],
@@ -762,13 +771,13 @@ fn middleware_registry() -> Arc<drasi_core::middleware::MiddlewareTypeRegistry> 
 
 // ANCHOR: query-plugin
 /// The continuous query plugin, loaded statically once per process.
-fn query_plugin() -> anyhow::Result<Arc<drasi_host_sdk::computation::PluginLibrary>> {
-    static PLUGIN: std::sync::OnceLock<Arc<drasi_host_sdk::computation::PluginLibrary>> =
+fn query_plugin() -> anyhow::Result<Arc<drasi_host_sdk::plugins::PluginLibrary>> {
+    static PLUGIN: std::sync::OnceLock<Arc<drasi_host_sdk::plugins::PluginLibrary>> =
         std::sync::OnceLock::new();
     if let Some(plugin) = PLUGIN.get() {
         return Ok(plugin.clone());
     }
-    let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
+    let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?;
     Ok(PLUGIN.get_or_init(|| plugin).clone())
@@ -792,7 +801,7 @@ fn query_factory() -> anyhow::Result<Arc<dyn ComponentFactory>> {
 pub(crate) struct PluginQuery {
     specification: ComponentSpecification,
     factory: Arc<dyn ComponentFactory>,
-    indexes: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
+    indexes: Arc<dyn drasi_core::graph::IndexProvider>,
 }
 
 impl PluginQuery {
@@ -801,19 +810,26 @@ impl PluginQuery {
         text: &str,
         stream: &str,
         execution: &QueryExecutionSettings,
-        indexes: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
+        indexes: Arc<dyn drasi_core::graph::IndexProvider>,
     ) -> anyhow::Result<Self> {
         let factory = query_factory()?;
-        let mut specification = factory.specification_from_config(
-            id.clone(),
-            serde_json::json!({
-                "query": text,
-                "stream": stream,
-                "outbox_capacity": 128,
-                "execution": execution,
-            })
-            .into(),
-        )?;
+        let mut configuration = serde_json::json!({
+            "query": text,
+            "stream": stream,
+            "outboxCapacity": 128,
+        });
+        if !execution.joins.is_empty() {
+            configuration["joins"] = serde_json::to_value(&execution.joins)?;
+        }
+        if let Some(limits) = execution.source_transactions {
+            configuration["sourceTransactions"] = serde_json::json!({
+                "maxChanges": limits.max_changes,
+                "maxBytes": limits.max_bytes,
+                "maxDurationMs": limits.max_duration_ms,
+            });
+        }
+        let mut specification =
+            factory.specification_from_config(id.clone(), configuration.into())?;
         specification.dependencies.insert(
             "indexes".into(),
             vec![ResourceId::try_new(format!("{id}-indexes"))?],
@@ -913,9 +929,9 @@ impl Component for LiveResults {
 }
 
 #[async_trait]
-impl EnvelopeSink for LiveResults {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for LiveResults {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
 
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
@@ -932,7 +948,7 @@ fn low_stock_query() -> anyhow::Result<(PluginQuery, QueryReader)> {
         LOW_STOCK,
         "low-stock/out",
         &QueryExecutionSettings::default(),
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
     )?;
     let results = query.results();
     // ANCHOR_END: query-construction
@@ -952,7 +968,7 @@ async fn build_application(
     let audit = matches!(scenario, Scenario::Audit);
     let (query_name, query_text) = scenario.query();
     let (view, reader) = watch::channel(ResultView::default());
-    let alerts: Box<dyn EnvelopeSink> = if scenario == Scenario::Callback {
+    let alerts: Box<dyn EnvelopeReaction> = if scenario == Scenario::Callback {
         #[cfg(feature = "callbacks")]
         {
             application_callback(view)?
@@ -1006,7 +1022,7 @@ async fn build_application(
             query_text,
             &format!("{query_name}/out"),
             &execution,
-            Arc::new(InMemoryComputationProvider),
+            Arc::new(InMemoryIndexProvider),
         )?;
         let results = query.results();
         (query, results)
@@ -1016,7 +1032,7 @@ async fn build_application(
     let alerts_component_id = alerts.descriptor().id().clone();
     let mut batch = query
         .add(ComponentBatch::builder(), query_name)?
-        .sink(ComponentName::try_new("alerts")?, alerts);
+        .reaction(ComponentName::try_new("alerts")?, alerts);
     if let Some((directory, http_port, sse_port)) = plugins {
         #[cfg(feature = "plugins")]
         {
@@ -1098,7 +1114,7 @@ async fn build_application(
         edges.push((catalog_id, query_component_id.clone()));
     }
     let events = if let Some((events, receiver)) = live {
-        batch = batch.sink(
+        batch = batch.reaction(
             ComponentName::try_new("live-results")?,
             Box::new(LiveResults {
                 descriptor: descriptor(
@@ -1491,9 +1507,9 @@ mod tests {
     }
 
     #[async_trait]
-    impl ComputationComponent for LifecycleProbe {
-        fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-            drasi_lib::computation::v1::ComponentDescription::undeclared()
+    impl Component for LifecycleProbe {
+        fn description(&self) -> drasi_lib::graph::ComponentDescription {
+            drasi_lib::graph::ComponentDescription::undeclared()
         }
         fn descriptor(&self) -> &ComponentDescriptor {
             &self.descriptor
@@ -1529,7 +1545,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl ComputationService for LifecycleProbe {
+    impl Service for LifecycleProbe {
         async fn run(&mut self) -> anyhow::Result<()> {
             std::future::pending().await
         }
@@ -1544,9 +1560,9 @@ mod tests {
     impl ComponentFactory for ProbeFactory {
         fn describe(
             &self,
-            _context: &drasi_lib::computation::v1::ConstructionContext,
-        ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-            Ok(drasi_lib::computation::v1::ComponentDescription::undeclared())
+            _context: &drasi_lib::graph::ConstructionContext,
+        ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+            Ok(drasi_lib::graph::ComponentDescription::undeclared())
         }
         fn descriptor(&self) -> &FactoryDescriptor {
             &self.descriptor
@@ -1688,9 +1704,9 @@ mod tests {
     }
 
     #[async_trait]
-    impl ComputationComponent for FailsLater {
-        fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-            drasi_lib::computation::v1::ComponentDescription::undeclared()
+    impl Component for FailsLater {
+        fn description(&self) -> drasi_lib::graph::ComponentDescription {
+            drasi_lib::graph::ComponentDescription::undeclared()
         }
         fn descriptor(&self) -> &ComponentDescriptor {
             &self.descriptor
@@ -1699,7 +1715,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl ComputationService for FailsLater {
+    impl Service for FailsLater {
         async fn run(&mut self) -> anyhow::Result<()> {
             self.fail.notified().await;
             anyhow::bail!("injected destination failure")
@@ -1732,7 +1748,7 @@ mod tests {
             core.start().await?;
             cli::wait_started(&core, "destination", Duration::from_secs(5)).await?;
             health.check()?;
-            let control = core.computation_control()?;
+            let control = core.graph_control()?;
             let mut observed = control.subscribe_observed();
             fail.notify_one();
             tokio::time::timeout(
@@ -1771,14 +1787,14 @@ mod tests {
         finish(&core, work).await
     }
 
-    struct FlakySink {
+    struct FlakyReaction {
         descriptor: ComponentDescriptor,
         failures: usize,
         delivered: watch::Sender<usize>,
     }
 
     #[async_trait]
-    impl ComputationComponent for FlakySink {
+    impl Component for FlakyReaction {
         fn description(&self) -> ComponentDescription {
             alert_description(&self.descriptor)
         }
@@ -1791,9 +1807,9 @@ mod tests {
     }
 
     #[async_trait]
-    impl EnvelopeSink for FlakySink {
-        fn completion(&self) -> SinkCompletion {
-            SinkCompletion::Handled
+    impl EnvelopeReaction for FlakyReaction {
+        fn completion(&self) -> ReactionCompletion {
+            ReactionCompletion::Handled
         }
 
         async fn handle(&mut self, _input: InputEnvelope) -> anyhow::Result<()> {
@@ -1814,7 +1830,7 @@ mod tests {
         let (query, _results) = low_stock_query()?;
         let (delivered, mut deliveries) = watch::channel(0);
         let schema = QueryChangeCodec::schema().descriptor().clone();
-        let sink = FlakySink {
+        let reaction = FlakyReaction {
             descriptor: descriptor(component_id(759), &[("in", PortDirection::Input, schema)])?,
             failures: 2,
             delivered,
@@ -1825,8 +1841,8 @@ mod tests {
                 ComponentName::try_new("inventory")?,
                 Box::new(Inventory::new(&path)?),
             )
-            .sink(ComponentName::try_new("alerts")?, Box::new(sink));
-        for (name, producer, consumer) in [
+            .reaction(ComponentName::try_new("alerts")?, Box::new(reaction));
+        for (name, producer, subscriber) in [
             ("inventory", component_id(758), component_id(757)),
             ("low-stock", component_id(757), component_id(759)),
         ] {
@@ -1836,7 +1852,7 @@ mod tests {
                     StreamId::try_new(format!("{name}/out"))?,
                 )
                 .connect(
-                    EdgeDefinition::new(endpoint(producer, "out")?, endpoint(consumer, "in")?),
+                    EdgeDefinition::new(endpoint(producer, "out")?, endpoint(subscriber, "in")?),
                     Box::new(BoundedPipeConfig { capacity: 8 }),
                 );
         }
@@ -1853,7 +1869,7 @@ mod tests {
             for name in ["inventory", "low-stock", "alerts"] {
                 cli::wait_started(&core, name, Duration::from_secs(5)).await?;
             }
-            // Lowering stock sends the first change; the sink fails twice, then succeeds.
+            // Lowering stock sends the first change; the reaction fails twice, then succeeds.
             save(&path, &inventory(3)).await?;
             tokio::time::timeout(
                 Duration::from_secs(10),
@@ -1901,7 +1917,7 @@ mod tests {
                         ComponentName::try_new("inventory")?,
                         Box::new(Inventory::new(&path)?),
                     )
-                    .sink(
+                    .reaction(
                         ComponentName::try_new("alerts")?,
                         Box::new(Alerts {
                             descriptor: descriptor(

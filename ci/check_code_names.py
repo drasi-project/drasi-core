@@ -80,8 +80,6 @@ V1_SEGMENT = re.compile(r"(?<![\w])v1\s*::|::\s*v1\b|\bmod\s+v1\b")
 V1_ALLOWED = re.compile(r"\bproto::(?:[a-z_]+::)*v1\b")
 V1_ALLOWED_FILES = {"components/sources/otel/src/otlp.rs"}
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-# The developer guide's companion code is refreshed together with the guide.
-TRANSITIONAL_EXCLUDED_PREFIXES = ("lib/docs/developer-guide/",)
 
 EXCLUDED_PREFIXES = ("components/legacy/",)
 # This checker and its test necessarily spell the checked words.
@@ -247,7 +245,7 @@ def rust_without_strings(code):
 
 def transitional_violations(path, code):
     """Transitional names in Rust identifiers, module paths and file names."""
-    if not path.endswith(".rs") or path.startswith(TRANSITIONAL_EXCLUDED_PREFIXES):
+    if not path.endswith(".rs"):
         return []
     code = V1_ALLOWED.sub(lambda m: " " * len(m.group(0)), rust_without_strings(code))
     code = SINK_ALLOWED.sub(lambda m: " " * len(m.group(0)), code)

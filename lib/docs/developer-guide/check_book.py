@@ -160,13 +160,13 @@ def compile_contexts(project):
     illustrations = {block[2]: block[3] for block in blocks if block[1] == "illustration"}
     if len(illustrations) != sum(block[1] == "illustration" for block in blocks):
         raise SystemExit("Illustration IDs must be unique.")
-    provider = "provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>"
+    provider = "provider: Arc<dyn drasi_core::graph::IndexProvider>"
     query = "query: PluginQuery"
     batch = "mut batch: ComponentBatchBuilder"
     contexts = {
         "component-members": f"inventory: Inventory, {query}, alerts: Alerts",
         "input-edge": batch,
-        "readiness": "core: &DrasiLib, results: QueryResults",
+        "readiness": "core: &DrasiLib, results: QueryReader",
         "quantity-patch": "items",
         "synthetic-join": "",
         "live-results": "",
@@ -178,7 +178,7 @@ def compile_contexts(project):
         "delivery-tracking": query,
         "recovery-requirement": "",
         "sqlite-bootstrap": f"{query}, mut source: ComponentSpecification, bootstrap: ComponentSpecification, source_factory: Arc<dyn ComponentFactory>, bootstrap_factory: Arc<dyn ComponentFactory>",
-        "bootstrap-binding": f"{query}, {batch}, bootstrap_provider: Arc<dyn ComputationBootstrapProvider>",
+        "bootstrap-binding": f"{query}, {batch}, bootstrap_provider: Arc<dyn SubscriberBootstrapProvider>",
         "channel-definition": "items",
         "envelope-codec": "items",
         "source-admission": provider,

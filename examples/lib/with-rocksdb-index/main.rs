@@ -46,7 +46,6 @@
 //! ```
 
 use anyhow::{Context, Result};
-use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -215,7 +214,9 @@ fn components(
 
     // The HTTP source receives stock price updates at
     // POST /sources/<SOURCE_ID>/events and admits them into the journal.
-    let http_factory = factories.get_by_name(NETWORK_HTTP_SOURCE, Some("1"))?.clone();
+    let http_factory = factories
+        .get_by_name(NETWORK_HTTP_SOURCE, Some("1"))?
+        .clone();
     let mut http_source = http_factory.specification_from_config(
         source_id.clone(),
         json!({"stream": SOURCE_STREAM, "host": "127.0.0.1", "port": 9000}).into(),
@@ -313,7 +314,11 @@ fn components(
                 source_output,
                 Endpoint::new(query_id, PortId::try_new("in")?),
             ),
-            Box::new(journal.definition().pipe(journal_resource, "all-prices", SubscriptionStart::Earliest)),
+            Box::new(journal.definition().pipe(
+                journal_resource,
+                "all-prices",
+                SubscriptionStart::Earliest,
+            )),
         )
         .connect(
             EdgeDefinition::new(
@@ -382,4 +387,3 @@ fn initial_data(path: &Path, source: &ComponentId) -> Result<Vec<SourceChange>> 
     }
     Ok(changes)
 }
-

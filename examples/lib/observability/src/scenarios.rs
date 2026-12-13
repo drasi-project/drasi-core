@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 use anyhow::{bail, ensure, Context, Result};
-use drasi_network_common::wire::{HttpElement, HttpSourceChange};
 use drasi_lib::observability::{ExecutionContext, TelemetryProfile, TelemetrySettings};
+use drasi_network_common::wire::{HttpElement, HttpSourceChange};
 use metrics_exporter_prometheus::PrometheusHandle;
 use serde_json::{json, Value};
 use std::{
@@ -169,7 +169,10 @@ impl Lab {
             client: reqwest::Client::builder()
                 .timeout(Duration::from_secs(5))
                 .build()?,
-            endpoint: format!("http://127.0.0.1:{port}/sources/http/events"),
+            endpoint: format!(
+                "http://127.0.0.1:{port}/sources/{}/events",
+                super::id("http")?
+            ),
             gate,
             handled: Mutex::new(BTreeMap::new()),
             session: AsyncMutex::new(Session {
@@ -203,7 +206,10 @@ impl Lab {
                 if !*paused.borrow_and_update() {
                     break;
                 }
-                paused.changed().await.context("slow reaction control closed")?;
+                paused
+                    .changed()
+                    .await
+                    .context("slow reaction control closed")?;
             }
             tokio::time::sleep(SLOW_DELAY).await;
         }
@@ -594,7 +600,12 @@ mod tests {
             metric_total(metrics, "drasi_query_events", "http-query").unwrap(),
             0.0
         );
-        assert!(metric_total("count{component_id=\"reaction\"} invalid", "count", "reaction").is_err());
+        assert!(metric_total(
+            "count{component_id=\"reaction\"} invalid",
+            "count",
+            "reaction"
+        )
+        .is_err());
     }
 
     #[tokio::test]

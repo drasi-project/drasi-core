@@ -31,7 +31,7 @@ drasi-transformer-query = { path = "../drasi-core/components/transformers/query"
 drasi-middleware = { path = "../drasi-core/middleware", features = ["parse_json", "promote"], optional = true }
 drasi-index-rocksdb = { path = "../drasi-core/components/indexes/rocksdb", optional = true }
 drasi-source-sqlite = { path = "../drasi-core/components/sources/sqlite", optional = true }
-drasi-bootstrap-sqlite = { path = "../drasi-core/components/bootstrappers/sqlite", optional = true }
+drasi-bootstrap-sqlite = { path = "../drasi-core/components/bootstrap/sqlite", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["json"], optional = true }
 drasi-config-store-redb = { path = "../drasi-core/components/config_stores/redb", optional = true }
 

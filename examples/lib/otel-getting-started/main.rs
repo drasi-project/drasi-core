@@ -48,7 +48,9 @@ async fn main() -> Result<()> {
     // so the listener is not loopback-only. This local demo accepts exports
     // without a token; set `authToken` in any shared environment.
     let source_id = ComponentId::try_new(SOURCE_ID)?;
-    let otel_factory = factories.get_by_name(NETWORK_OTEL_SOURCE, Some("1"))?.clone();
+    let otel_factory = factories
+        .get_by_name(NETWORK_OTEL_SOURCE, Some("1"))?
+        .clone();
     let source = otel_factory.specification_from_config(
         source_id.clone(),
         json!({
@@ -91,7 +93,7 @@ async fn main() -> Result<()> {
             .auto_start(true)
             // The OTel source projects live telemetry; it has no snapshot.
             .enable_bootstrap(false)
-            .build()?
+            .build()
             .with_assigned_id(query_id.clone());
         drasi
             .add_components(

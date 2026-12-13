@@ -9,10 +9,8 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
+use drasi_lib::observability::{ComponentLogKey, ComponentLogRuntime, PluginSpanCollector};
 use drasi_lib::ComponentSemanticKind;
-use drasi_lib::observability::{
-    ComponentLogKey, ComponentLogRuntime, PluginSpanCollector,
-};
 use metrics_exporter_prometheus::PrometheusHandle;
 use serde_json::{json, Value};
 use std::{future::IntoFuture, sync::Arc, time::Duration};
@@ -106,7 +104,10 @@ async fn logs(State(state): State<DashboardState>) -> Json<Vec<Value>> {
         (ComponentSemanticKind::Query, format!("{source}-query")),
     ];
     if state.lab.config.uses_transformer() {
-        components.push((ComponentSemanticKind::Transformer, super::TRANSFORMER.into()));
+        components.push((
+            ComponentSemanticKind::Transformer,
+            super::TRANSFORMER.into(),
+        ));
     }
     if state.lab.config.scenario == "latency" {
         components.extend([

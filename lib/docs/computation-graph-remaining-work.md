@@ -49,7 +49,7 @@ listed under [Closed entries](#closed-entries).
 | Work area | Entries |
 |---|---|
 | Known silent data loss (High) | [Re-read after a restart](#cw-121), [relay stopped before its first change](#cw-122), [subscriber replacement window](#cw-123), [remaining intermittent tests](#cw-124) |
-| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [graph definitions](#cw-125), [temporary state-transfer files](#cw-136), [plugin reactions reading a query replay](#cw-137), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying sinks at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
+| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying sinks at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
 | Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through transformers](#cw-110) |
 | Plugins: shared work | [Pause and stop](#cw-96), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#sink-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and transformer review](#cw-103) |
 | Sources | [Network runtime](#plugin-source-network), [PostgreSQL](#plugin-source-postgres), [MySQL](#plugin-source-mysql), [SQL Server](#plugin-source-mssql), [SQLite](#plugin-source-sqlite), [HTTP](#plugin-source-http), [gRPC](#plugin-source-grpc), [bridge](#plugin-source-bridge), [counter and mock](#plugin-source-counter-mock) |
@@ -740,56 +740,6 @@ far.
 **Done when:** every compatibility fact the graph relies on is declared in
 the description and checked when the edge or resource is bound.
 
-<a id="cw-125"></a>
-
-### Seed and change a DrasiLib instance from a graph definition (CW-125)
-
-**Kind:** Improvement. **Area:** Core (`lib`, contracts, configuration
-store), Host SDK and Server. **Priority:** Medium. **Effort:** Large.
-
-A DrasiLib instance is built in code or through batches of component changes;
-there is no single document that describes a whole graph. A graph definition
-is designed but not started. The design draft (`graph-definition-design.md`)
-is kept with the ComputationGraph workspace notes, not in this repository; its
-main points are below.
-
-**What remains:**
-
-- **Graph definition.** A YAML document that describes a complete DrasiLib
-  graph: named components, the plugin that implements each one, each plugin's
-  own settings, what each consumer reads and the resources components use.
-  DrasiLib derives IDs, ports, schemas, streams and connections from the
-  registered factories. Plugin settings are opaque blocks validated by each
-  plugin's own schema.
-- **Seeding.** The builder accepts a definition as text or a file path. When
-  the instance's configuration store has no accepted configuration, the
-  definition is compiled into the stored desired state; after that it is not
-  used or kept in sync.
-- **Desired state.** A caller can later pass a different definition. DrasiLib
-  diffs it against the current configuration and migrates to it.
-- **One change path.** Every change (a whole definition, a batch, one
-  component, a removal) becomes a full desired state, is diffed against the
-  current state and is expressed as one configuration change: a `ChangeSet`
-  of added, updated and deleted graph, component, connection and resource
-  records, with one-time instructions as typed directives in the same
-  records. The change is committed atomically with the new state and is the
-  input to the migration manager.
-- **Export.** DrasiLib generates a definition from its current configuration.
-  Component IDs are left out by default and can be included.
-- **Shared types.** `GraphDefinition` and the configuration change live in
-  `drasi-contracts`, each with a generated, committed JSON Schema.
-
-Live input rebinding is [CW-94](#cw-94); named endpoints are
-[CW-93](#cw-93). The follow-on changes in Drasi Server belong to
-[Phase 2](#phase-2).
-
-**Evidence:** no `GraphDefinition` type exists in `drasi-core/components/contracts`
-or `drasi-core/lib`.
-
-**Done when:** an instance can be seeded from a definition, migrated to a
-second definition and exported back to an equivalent definition, with tests
-for each step and for a refused definition.
-
 <a id="cw-136"></a>
 
 ### Write temporary state-transfer files into the instance's temporary directory (CW-136)
@@ -817,17 +767,6 @@ directory stays the default.
 **Done when:** a `temporaryFile` transfer of an instance built with a
 temporary directory writes inside that directory, and one without keeps
 using the system temporary directory, with a test for each.
-
-<a id="cw-137"></a>
-
-### Let a plugin reaction with delivery tracking read a query replay (CW-137)
-
-**Kind:** Improvement. **Area:** Core (`lib`), Host SDK and plugin SDK.
-**Priority:** Low. **Effort:** Medium.
-
-**Resolved:** `drasi.lib/query-replay` and `CheckpointedReaction` were
-removed. A reaction, application or plugin, gets its inputs' current contents
-at every start through a snapshot input; no reaction records a replay position.
 
 <a id="cw-138"></a>
 
@@ -961,8 +900,6 @@ through its bootstrap request. These gaps remain:
 10. **SQL Server snapshot cleanup trusts a dropped connection** to end its
     session. MySQL verifies that the session ended; SQL Server would need
     extra server permissions to do the same.
-11. **Naming.** Done: the sink delivery-progress store was removed with
-    `CheckpointedReaction`.
 
 **Evidence:** `drasi-core/lib/src/graph/engine/port_progress.rs`
 (`check_catch_up`); `drasi-core/lib/src/graph/bootstrap/provider.rs`
@@ -1694,7 +1631,7 @@ substitute for any defect fix. It is the last step of the
   into `graph/engine/controller/`.
 - Slim query hosting. It is about 8,000 production lines although queries are
   plugins: `runtime/graph_query.rs`, `runtime/query_assembly.rs`,
-  `query/api.rs`, `query/catalog.rs`, `query/scheduling.rs` and the output
+  `query/api.rs`, `query/scheduling.rs` and the output
   catalogue (`output/catalogue.rs`), all under `lib/src/graph/`. Decide what
   belongs in the query plugin or `drasi-query-common` and what DrasiLib must
   keep.
@@ -5678,19 +5615,11 @@ lint enforces it.
 
 **What remains:**
 
-- The standalone `examples/lib/observability` workspace has a stale lock and
-  still uses snake_case PostgreSQL settings, including the refused
-  `key_columns` (`src/main.rs:126`).
 - The shared build folder `drasi-core/target-shared/` is not git-ignored
   (`.gitignore` ignores only `target/`), so `git status` lists it.
-- The developer guide's stockroom fragments warn about an unused
-  `NonZeroUsize` import when they are built
-  (`lib/docs/developer-guide/stockroom/src/persistence.rs` imports
-  `NonZeroU64` and `NonZeroUsize` for every fragment).
-- Two nested projects outside the workspace have stale lock files. Refresh
-  them, and add a CI step that builds nested projects with `--locked`.
-- `examples/lib/otel-getting-started` (its own workspace) declares unused
-  `prost`, `tonic` and `tonic-prost`. `cargo machete` is otherwise clean.
+- CI builds no standalone `examples/lib` crate, so an API change can break
+  them silently; only `observability` tracks a lock. Add a CI step that
+  builds each of them, with `--locked` where a lock is tracked.
 - CI checks that review 3 asked for:
   - `cargo machete` (unused dependencies), with the existing ignore lists
     (for example `grpc-common`'s `tonic`);
@@ -5722,40 +5651,34 @@ lint enforces it.
 The three broken links in the repository's documents are in
 [CW-73](#cw-73).
 
-**Done when:** `git status` is clean after a build into `target-shared`, the
-guide's fragments build without warnings, CI builds the nested projects
-with `--locked` and runs the three checks above, and each remaining item is
+**Done when:** `git status` is clean after a build into `target-shared`, CI
+builds the standalone examples and runs the three checks above, and each remaining item is
 fixed or recorded as deliberate.
 
 <a id="cw-134"></a>
 
 ### Refresh the books and guides after the code work settles (CW-134)
 
-**Kind:** Documentation. **Area:** Developer guide, maintainers guide,
-plugin, reaction and transformer guides, architecture documents.
+**Kind:** Documentation. **Area:** Maintainers guide, plugin, reaction and
+transformer guides, architecture documents.
 **Priority:** Medium. **Effort:** Medium.
 
 The books and guides are refreshed once, after the code work in this
 section and the plugin harness ([DX-11](#dx-11)) are done, instead of after
-each change. Until then they can describe code that has since changed, and
-the developer guide's compiled examples (`check_book.py --test`) are not
-part of the routine checks.
+each change. Until then they can describe code that has since changed. The
+developer guide is current: its starter and compiled examples pass
+`check_book.py --test --network`, CI runs that check again, and
+`check_code_names.py` covers the starter.
 
 **What remains:**
 
-- Bring the developer guide, the maintainers guide, the plugin, reaction and
-  transformer guides and the architecture documents in line with the code.
-- Run `python3 lib/docs/developer-guide/check_book.py --test` and fix every
-  example that no longer builds or behaves as described. Its CI step in
-  `.github/workflows/test.yml` is suspended (commented out) during the
-  cleanup pass, because the renames break the guide's example code; restore
-  it. Also remove `check_code_names.py`'s exclusion of the developer guide's
-  code.
-- Fold in the guide parts of [CW-73](#cw-73) and [CW-133](#cw-133).
+- Bring the maintainers guide, the plugin, reaction and transformer guides
+  and the architecture documents in line with the code.
+- Fold in the guide parts of [CW-73](#cw-73).
 - Known stale guide statements after the cleanup pass (the reports in the
   coordinator's `docs/review-2/` folder list every line):
-  `DependencyStoppedError` (maintainers guide, developer guide: a start
-  against a stopped query is blocked and waits instead); "a plain
+  `DependencyStoppedError` (maintainers guide: a start against a stopped
+  query is blocked and waits instead); "a plain
   `anyhow::Error` becomes a terminal failure" (now the shared retry rule);
   `spawn_owned_worker` (now crate-private; plugins use
   `spawn_owned_component_worker` or `spawn_owned_scoped_worker`);
@@ -5763,8 +5686,7 @@ part of the routine checks.
   `drasi_network_common::update::BoundaryPlanner` in SOURCE-GUIDE.md;
   links to `src/computation/v1/query_{recovery,delivery}.rs` (now
   `query_fixture/`) and `src/queries/output_state.rs` (now
-  `src/query_results.rs`); `create_component_with_identity` (developer
-  guide, removed with the test-only factory entry points); the extension
+  `src/query_results.rs`); the extension
   plumbing in `BOOTSTRAP-PROVIDER-GUIDE.md`; and the DrasiLib integration
   test file names (now `lib/tests/<area>/main.rs`).
 - Known stale statements after review 3 (the Wave N, O and P reports in the
@@ -5784,15 +5706,6 @@ part of the routine checks.
     seconds between attempts"). The delivery runner has no retry policy now:
     each delivery is one attempt and the graph retries with backoff
     (decision 1).
-  - Developer guide (`lib/docs/developer-guide/README.md`): the counter kind
-    `drasi.standard/volatile-counter` (:7770; now `drasi.standard/counter`,
-    annotation `drasi.standard.counter.volatile`) and
-    `coordinated-row-bootstrap` (:7778); `maxRetries` (:1642, :1645, :6766,
-    :7807); snake_case middleware keys and the `parse_json` kind
-    (:2090-2103); `drasi.query/continuous` (:5901 and the stockroom's
-    `managed.rs:212`); `from_input_*` (:2003, :2017, :2046, :8113 and the
-    stockroom's `main.rs:682`); snake_case declared-query keys (:5910 and the
-    stockroom's `main.rs:816-817`); `components/bootstrappers/` links.
   - `components/reactions/REACTION-GUIDE.md:101,127-128`:
     `drasi_network_common::retry` and in-reaction retries with
     `retryBudgetMs` (now `outcome::InputOutcome` and one attempt).
@@ -6297,8 +6210,7 @@ disagree, and they are not systematically tested.
 **What remains:**
 
 - Test public outcomes for: partial startup/shutdown, missing or duplicate
-  components, replaced query readers, missing result history, and races between
-  the initial result snapshot and live updates.
+  components, and races between a reaction's starting state and live updates.
 - Define what the compatibility graph view (`DrasiLib::get_graph`) shows versus
   full inspection. `ComponentKind` has only Instance, Source, Query,
   Reaction, BootstrapProvider and IdentityProvider, so a generic
@@ -7419,4 +7331,6 @@ Resolved entries keep their anchors so that links keep working.
 | <a id="mk-01"></a><a id="ct-01"></a><a id="source-d-4"></a>MK-01, CT-01, Source D-4: a mock source plugin | `drasi-core/components/sources/mock` (`drasi-source-mock`) provides `drasi.standard/mock` and `drasi.standard/mock-bootstrap` with the legacy generators, interval management, injection behind `test-support`, a declared no-op erase, `DESIGN.md` and `CONFIGURATION.md`; crate tests and `components/host-sdk/tests/mock_source.rs` cover it linked and loaded. Decision (Source D-4): a separate plugin, keeping counter minimal. |
 | <a id="br-01"></a>BR-01: Pause in the bridge source | Pause refuses new data with a retryable `Busy` and returns once no admission is in flight; receipts and control stay live. The sender retries a paused receiver until its `limits.retryBudgetMs` runs out ([BS-01](#bs-01)); `bridge-common/tests/bridge/integration.rs` covers both (`paused_receiver_refuses_new_data_as_busy_and_keeps_control_live`, `a_receiver_paused_longer_than_the_retry_budget_fails_the_input`). |
 | <a id="cw-98"></a><a id="source-d-1"></a><a id="sink-d-1"></a>CW-98, Source D-1, Sink D-1: Erase for plugins that own nothing or own shared state | A component's state lives as long as the component: every deletion (an apply that omits it, a merge or partial-edit removal, `remove_component`, `remove_*_by_*`) disposes it with `StateIntent::Erase`, with no directive and no `erases_owned_state` check. DrasiLib and the Host erase what they keep for it (processing state, checkpoints and progress, its cursors on durable journals, its admission journal, delivery progress and transactional state, component state), and a plugin or component that owns nothing completes Erase as a no-op (the SDK's and `passive_component_lifecycle!`'s `dispose`); `erases_owned_state` now only declares that the plugin also owns external state. A removed store's declaration deletes nothing. The conformance kit runs Erase twice for every plugin (`testing::erase`); kit adoption is [Source X-02](#source-x-02). |
+| <a id="cw-125"></a>CW-125: seed and change a DrasiLib instance from a graph definition | `GraphDefinition` (`drasi-contracts`) is one YAML document for a whole graph. The builder seeds from it (`with_definition`, `with_definition_yaml`, `with_definition_file`, `with_application_component`, `with_parameters`); an existing instance previews, applies or merges one (`preview_definition`, `apply_definition`), exports its normal form (`export_definition`, `normalize_definition`) and serves its schema (`definition_schema`). Every change is diffed into one journalled configuration change (`configuration_changes`). Tests: `lib/tests/management/apply_definition.rs`, `definition_compile.rs`, `lib-integration-tests/tests/definition_seeding.rs` and the Host SDK `definition_corpus`. |
+| <a id="cw-137"></a>CW-137: a plugin reaction with delivery tracking reading a query replay | `drasi.lib/query-replay` and `CheckpointedReaction` are removed: results leave a graph only through reactions, and a reaction, application or plugin, gets its inputs' current contents at every start through a snapshot input, so no reaction records a replay position. |
 | <a id="ct-02"></a>CT-02: let the counter be removed with erase | Every deletion requests Erase whether or not the factory declares `erases_owned_state`, and the counter, which owns no state, completes it as a no-op ([CW-98](#cw-98)). |

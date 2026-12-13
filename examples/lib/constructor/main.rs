@@ -56,11 +56,9 @@ use drasi_core::models::{
 };
 use drasi_host_sdk::plugins::PluginLibrary;
 use drasi_lib::application::ApplicationBootstrapProvider;
-use drasi_lib::{
-    graph::*, AssignedQueryConfig, DrasiLib, QueryInputConfig, QueryLanguage,
-};
+use drasi_lib::{graph::*, AssignedQueryConfig, DrasiLib, QueryInputConfig, QueryLanguage};
 use drasi_reaction_log::{
-    config::{LogOutput, OperationTemplates, TemplateSpec},
+    config::{LogOutput, LogTemplate, OperationTemplates},
     LogReactionConfig, STANDARD_LOG,
 };
 use drasi_source_http::{HttpSourceConfig, NETWORK_HTTP_SOURCE};
@@ -123,7 +121,7 @@ async fn run(core: &Arc<DrasiLib>, factories: &FactoryRegistry) -> Result<()> {
     let source_id = ComponentId::try_new(SOURCE_ID)?;
     let mut http_config: HttpSourceConfig =
         serde_json::from_value(serde_json::json!({ "stream": SOURCE_STREAM }))?;
-    http_config.host = "127.0.0.1".to_string();
+    http_config.listener.host = "127.0.0.1".to_string();
     http_config.port = 9000;
     http_config.timeout_ms = 10_000;
 
@@ -133,7 +131,9 @@ async fn run(core: &Arc<DrasiLib>, factories: &FactoryRegistry) -> Result<()> {
     // The plugin's factory turns the configuration into a component
     // specification; DrasiLib constructs the source from it.
 
-    let http_factory = factories.get_by_name(NETWORK_HTTP_SOURCE, Some("1"))?.clone();
+    let http_factory = factories
+        .get_by_name(NETWORK_HTTP_SOURCE, Some("1"))?
+        .clone();
     let http_source = http_factory.specification_from_config(
         source_id.clone(),
         serde_json::to_value(&http_config)?.into(),
@@ -218,9 +218,9 @@ async fn run(core: &Arc<DrasiLib>, factories: &FactoryRegistry) -> Result<()> {
             },
         )])),
         default_template: Some(OperationTemplates {
-            added: Some(TemplateSpec::new("[+] {{after.symbol}}: ${{after.price}} (prev: ${{after.previous_close}}, vol: {{after.volume}})")),
-            updated: Some(TemplateSpec::new("[~] {{after.symbol}}: ${{before.price}} -> ${{after.price}} (vol: {{after.volume}})")),
-            deleted: Some(TemplateSpec::new("[-] {{before.symbol}} removed")),
+            added: Some(LogTemplate::new("[+] {{after.symbol}}: ${{after.price}} (prev: ${{after.previous_close}}, vol: {{after.volume}})")),
+            updated: Some(LogTemplate::new("[~] {{after.symbol}}: ${{before.price}} -> ${{after.price}} (vol: {{after.volume}})")),
+            deleted: Some(LogTemplate::new("[-] {{before.symbol}} removed")),
         }),
         output: LogOutput::Stdout,
         ..Default::default()
@@ -306,4 +306,3 @@ fn initial_data(path: &Path, source: &ComponentId) -> Result<Vec<SourceChange>> 
     }
     Ok(changes)
 }
-

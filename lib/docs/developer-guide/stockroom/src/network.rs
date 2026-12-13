@@ -16,9 +16,9 @@ fn load_factory(
     directory: &Path,
     package: &str,
     implementation: &str,
-) -> anyhow::Result<Arc<drasi_host_sdk::computation::PluginComponentFactory>> {
+) -> anyhow::Result<Arc<drasi_host_sdk::plugins::PluginComponentFactory>> {
     let path = library(directory, package);
-    let plugin = drasi_host_sdk::computation::load(&path)
+    let plugin = drasi_host_sdk::plugins::load(&path)
         .with_context(|| format!("load trusted library {}", path.display()))?;
     plugin
         .factories()
@@ -55,7 +55,7 @@ pub(super) fn connect(
         ),
         (
             "drasi_reaction_sse",
-            "drasi.network/sse-sink",
+            "drasi.network/sse-reaction",
             "notifications",
             component_id(765),
             serde_json::json!({
@@ -84,7 +84,11 @@ pub(super) async fn add_webhook(
     directory: &Path,
     url: &str,
 ) -> anyhow::Result<()> {
-    let factory = load_factory(directory, "drasi_reaction_http", "drasi.network/http-sink")?;
+    let factory = load_factory(
+        directory,
+        "drasi_reaction_http",
+        "drasi.network/http-reaction",
+    )?;
     let query_id = core
         .component_by_name(&ComponentName::try_new("low-stock")?)?
         .id()
@@ -100,7 +104,7 @@ pub(super) async fn add_webhook(
                     serde_json::json!({
                         "outputs":{"low-stock":{"component":query_id,"port":"out"}},
                         "url":destination,
-                        "timeoutMs":5000, "maxRetries":0, "onPermanentFailure":"stall"
+                        "timeoutMs":5000, "onPermanentFailure":"stall"
                     }),
                 )
                 .map_err(|source| GraphError::Validation {

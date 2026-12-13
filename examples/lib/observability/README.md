@@ -210,7 +210,7 @@ have no headers and create independent traces, not children of the seed.
 Alternatively, after **"Demo is live"** in `make observability-demo`, send:
 
 ```sh
-curl --fail-with-body http://127.0.0.1:19090/sources/http/events \
+curl --fail-with-body http://127.0.0.1:19090/sources/63aa2f62-9914-8e3c-bfce-0e9a79c1a20e/events \
   -H 'Content-Type: application/json' \
   -H 'traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01' \
   -H 'tracestate: demo=upstream' \
@@ -488,7 +488,7 @@ must be distinct; an inactive source's port is not reserved.
 To generate another HTTP trace while the demo is live:
 
 ```sh
-curl --fail-with-body http://127.0.0.1:19090/sources/http/events \
+curl --fail-with-body http://127.0.0.1:19090/sources/63aa2f62-9914-8e3c-bfce-0e9a79c1a20e/events \
   -H 'Content-Type: application/json' \
   --data '{"operation":"insert","element":{"type":"node","id":"http-2","labels":["trace_items"],"properties":{"id":2,"name":"Another demo","value":12}}}'
 ```
