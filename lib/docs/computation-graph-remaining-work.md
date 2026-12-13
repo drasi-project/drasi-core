@@ -48,7 +48,7 @@ listed under [Closed entries](#closed-entries).
 | Work area | Entries |
 |---|---|
 | Known silent data loss (High) | [Re-read after a restart](#cw-121), [relay stopped before its first change](#cw-122), [subscriber replacement window](#cw-123), [remaining intermittent tests](#cw-124) |
-| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [incompatible edges in the start report](#cw-141), [recreation in a running isolated child](#cw-142), [source progress after a reset erases external state](#cw-144), [a reset before construction completes](#cw-145), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
+| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [temporary state-transfer files](#cw-136), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [differences for changes-only subscribers of a rebuild](#cw-140), [incompatible edges in the start report](#cw-141), [recreation in a running isolated child](#cw-142), [source progress after a reset erases external state](#cw-144), [a reset before construction completes](#cw-145), [start and stop for bootstrap providers and services](#cw-146), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying reactions at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
 | Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through continuous models](#cw-110) |
 | Plugins: shared work | [Pause and stop](#cw-96), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#sink-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and continuous model review](#cw-103) |
 | Sources | [Network runtime](#plugin-source-network), [PostgreSQL](#plugin-source-postgres), [MySQL](#plugin-source-mysql), [SQL Server](#plugin-source-mssql), [SQLite](#plugin-source-sqlite), [HTTP](#plugin-source-http), [gRPC](#plugin-source-grpc), [bridge](#plugin-source-bridge), [counter and mock](#plugin-source-counter-mock) |
@@ -963,6 +963,26 @@ can reach the old state; configuration management must supply them.
 
 **Done when:** a Reset of a component whose construction failed starts the
 new one from none of the old state, with a test.
+
+<a id="cw-146"></a>
+
+### Start and stop bootstrap providers and services (CW-146)
+
+**Kind:** Gap. **Area:** Core (`lib`).
+**Priority:** Low. **Effort:** Small.
+
+DrasiLib starts and stops sources, continuous models and reactions, but not
+bootstrap providers or services: `GraphRuntime::start_component` and
+`stop_component` accept only those three roles (`lib/src/graph/runtime.rs`),
+and the public API has per-role methods only (`lib_core/ops/*_ops.rs`). Drasi
+Server therefore answers start and stop on its `bootstrap-providers` and
+`services` collections with 501.
+
+**What remains:** one lifecycle call by component ID that covers every role,
+and the Server's collections using it.
+
+**Done when:** a bootstrap provider and a service can be stopped and started
+through DrasiLib and the Server, with tests.
 
 <a id="cw-119"></a>
 
