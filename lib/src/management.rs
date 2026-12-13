@@ -26,6 +26,8 @@ pub use store::{
     InitialConfiguration, ManagementError,
 };
 mod authoring;
+mod change;
+pub use change::{apply_change, configuration_records, diff, diff_in_run};
 pub(crate) mod memory;
 pub use authoring::{ConfigurationRequest, NewComponentDefinition};
 mod transitions;
@@ -36,6 +38,7 @@ mod runtime;
 pub(crate) use runtime::{AuthoringOperation, Management};
 mod declarations;
 mod record;
+pub(crate) use record::provider_resource;
 pub use record::{
     ComponentBindings, ComponentRecord, ConfigurationRecord, ConnectionSetting, GeneratedFor,
     IdentityBinding, ReferenceAddress, ReferenceSite, ResourceOrigin, ResourceSetting,

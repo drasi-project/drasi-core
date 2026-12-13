@@ -22,9 +22,9 @@ use async_trait::async_trait;
 
 use super::{ComponentRole, EdgeDefinition, Endpoint, GraphError, GraphResult, NodeObject};
 use crate::graph::{
-    validate_identifier, ComponentDescriptor, ComponentGeneration, ComponentId, EnvelopeReaction,
-    EnvelopeSource, FailureDisposition, OutputEndpoint, ReactionCompletion, ResourceId, StreamId,
-    Transformer,
+    validate_identifier, ComponentDescriptor, ComponentGeneration, ComponentId, ComponentName,
+    EnvelopeReaction, EnvelopeSource, FailureDisposition, OutputEndpoint, ReactionCompletion,
+    ResourceId, StreamId, Transformer,
 };
 
 pub use drasi_contracts::{
@@ -1182,6 +1182,7 @@ pub struct ConstructionContext {
     pub component_id: ComponentId,
     pub generation: ComponentGeneration,
     pub specification: Arc<ComponentSpecification>,
+    component_name: ComponentName,
     configuration: BTreeMap<Arc<str>, serde_json::Value>,
     resources: BTreeMap<ResourceId, ResourceHandle>,
     output_catalogue: crate::graph::OutputCatalogue,
@@ -1218,6 +1219,8 @@ pub(crate) struct ComponentUpdateExecution {
 }
 
 pub(crate) struct ConstructionBindings {
+    /// The component's name when it is constructed.
+    pub(crate) name: ComponentName,
     pub(crate) inputs: Vec<InputBinding>,
     pub(crate) bootstrap_producers: Vec<ComponentId>,
     pub(crate) data_inputs: bool,
@@ -1226,6 +1229,12 @@ pub(crate) struct ConstructionBindings {
 }
 
 impl ConstructionContext {
+    /// The component's name when it is constructed. A name can change in
+    /// place; the component's identity is [`Self::component_id`].
+    pub fn component_name(&self) -> &ComponentName {
+        &self.component_name
+    }
+
     /// Whether this construction replaces an existing graph generation with the
     /// same immutable component identity.
     pub fn is_replacement(&self) -> bool {
@@ -1378,6 +1387,7 @@ impl ConstructionContext {
             component_id: specification.descriptor.id().clone(),
             generation,
             specification,
+            component_name: bindings.name,
             configuration,
             resources,
             output_catalogue,

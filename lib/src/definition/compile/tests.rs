@@ -29,7 +29,7 @@ mod run_values;
 mod slots;
 mod temporary;
 
-pub(in crate::definition) const INSTANCE: &str = "test-instance";
+pub(crate) const INSTANCE: &str = "test-instance";
 
 fn schema() -> SchemaDescriptor {
     GraphChangeCodec::schema().descriptor().clone()
@@ -236,7 +236,7 @@ impl ComponentFactory for Fixture {
 }
 
 /// The fixture factories every test compiles against.
-pub(in crate::definition) fn factories() -> FactoryRegistry {
+pub(crate) fn factories() -> FactoryRegistry {
     use ComponentRole::*;
     use ConfigurationType as T;
     use PortDirection::{Input, Output};
@@ -446,7 +446,7 @@ pub(in crate::definition) fn factories() -> FactoryRegistry {
 }
 
 /// The fixture provider factories.
-pub(in crate::definition) fn providers() -> ProviderRegistry {
+pub(crate) fn providers() -> ProviderRegistry {
     use crate::definition::ProviderSection::*;
     let required = |value_type, secret: bool| ConfigurationField {
         value_type,

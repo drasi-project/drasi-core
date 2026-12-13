@@ -25,6 +25,10 @@ mod settings;
 
 pub(crate) use settings::{check_stored_settings, resolved_instance};
 
+/// The fixture factories definition tests compile against.
+#[cfg(test)]
+pub(crate) use compile::tests as fixtures;
+
 pub use compile::{compile, compile_with_ids, normalize, CompileContext};
 pub use drasi_contracts::definition::*;
 pub use error::{DefinitionError, DefinitionIssue};

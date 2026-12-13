@@ -450,6 +450,7 @@ impl Operations {
                             &factory.descriptor().configuration,
                             output_catalogue.clone(),
                             super::super::ConstructionBindings {
+                                name: node.name.clone(),
                                 inputs: input_bindings,
                                 bootstrap_producers: super::super::specification::snapshot_bootstrap_producers(
                                     &admission_snapshot,
@@ -602,6 +603,7 @@ impl Operations {
                                             scope.clone(), graph_id.clone(), generation, update.proposed.clone(),
                                             resources.clone(), &factory.descriptor().configuration,
                                             output_catalogue.clone(), super::super::ConstructionBindings {
+                                                name: node.name.clone(),
                                                 inputs: bindings,
                                                 bootstrap_producers: super::super::specification::snapshot_bootstrap_producers(&admission_snapshot, node.descriptor.id()),
                                                 data_inputs: super::super::specification::snapshot_has_data_inputs(&admission_snapshot, node.descriptor.id()),
@@ -783,6 +785,7 @@ impl Operations {
                                 scope.clone(), graph_id.clone(), generation, update.proposed.clone(),
                                 resources.clone(), &factory.descriptor().configuration,
                                 output_catalogue.clone(), super::super::ConstructionBindings {
+                                    name: node.name.clone(),
                                     inputs: bindings,
                                     bootstrap_producers: super::super::specification::snapshot_bootstrap_producers(&admission_snapshot, node.descriptor.id()),
                                     data_inputs: super::super::specification::snapshot_has_data_inputs(&admission_snapshot, node.descriptor.id()),

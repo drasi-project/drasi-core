@@ -148,6 +148,7 @@ impl RoleSection {
 /// definition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ProviderSection {
     /// `storage`.
     Storage,
@@ -778,7 +779,7 @@ pub fn step_entry_schema() -> Value {
 /// true else <schema>`, so that a problem inside the value is reported at its
 /// own location instead of at the optional field.
 #[cfg(feature = "schema")]
-fn optional_as_condition(schema: &mut schemars::Schema) {
+pub(crate) fn optional_as_condition(schema: &mut schemars::Schema) {
     let Some(object) = schema.as_object_mut() else {
         return;
     };

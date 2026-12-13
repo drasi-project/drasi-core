@@ -43,6 +43,7 @@ pub enum OutputProgress {
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum PipeCapability {
     /// FIFO for each logical producer stream using authoritative sequence.
     FifoPerStream,

@@ -40,6 +40,7 @@ pub trait WakeupSource: Send + Sync {
 /// This is an instance-level declaration, never a per-call downgrade or a
 /// consequence of pipe capabilities.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ReactionCompletion {
     /// Accepted by the reaction or its queue. No claim of durable acceptance,
     /// completed processing, or completed external effects.

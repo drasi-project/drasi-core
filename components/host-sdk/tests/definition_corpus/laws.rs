@@ -11,7 +11,7 @@
 //!   apart from the IDs DrasiLib assigns; with an exact export, including
 //!   them.
 //! - Law 4 (applying `export(current)` to its own instance is an empty
-//!   change) needs the diff of section 7 and is asserted with it.
+//!   change) needs the apply of section 8.2; its diff side is in `diff`.
 //!
 //! Seeding is compiling and storing: the stored state is the compiled one in
 //! the form the configuration store keeps ([`DesiredInstance::normalized`]).
@@ -30,7 +30,7 @@ use crate::corpus::{documents, Document};
 use crate::host::{application_components, host, instance_id, parameters, temporary_directory};
 
 /// Runs `body` with the context a document compiles in, in the test host.
-fn in_context<T>(
+pub(crate) fn in_context<T>(
     definition: &GraphDefinition,
     temporary: &std::path::Path,
     current: Option<&DesiredInstance>,
@@ -52,7 +52,7 @@ fn in_context<T>(
 }
 
 /// The state `definition` seeds, as the configuration store keeps it.
-fn seed(
+pub(crate) fn seed(
     definition: &GraphDefinition,
     temporary: &std::path::Path,
     current: Option<&DesiredInstance>,
@@ -64,7 +64,7 @@ fn seed(
     .map_err(|error| error.to_string())
 }
 
-fn exported(
+pub(crate) fn exported(
     desired: &DesiredInstance,
     definition: &GraphDefinition,
     temporary: &std::path::Path,
@@ -84,7 +84,7 @@ fn normalized(
     })
 }
 
-fn tier_two() -> Vec<Document> {
+pub(crate) fn tier_two() -> Vec<Document> {
     documents()
         .into_iter()
         .filter(|document| !document.tier_one())

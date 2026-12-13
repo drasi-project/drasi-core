@@ -9,8 +9,21 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::graph::{ComponentId, DesiredTopology, EdgeDefinition, PortId, ResourceId};
+
+/// The resource a declared store, secret store or identity provider is
+/// keyed by, and its entry has: `storage/<name>`, `secret-store/<name>` or
+/// `identity/<name>`; `None` for a name no resource ID can hold.
+pub(crate) fn provider_resource(section: ProviderSection, name: &str) -> Option<ResourceId> {
+    let prefix = match section {
+        ProviderSection::Storage => "storage",
+        ProviderSection::SecretStores => "secret-store",
+        ProviderSection::IdentityProviders => "identity",
+    };
+    ResourceId::try_new(format!("{prefix}/{name}")).ok()
+}
+use drasi_contracts::configuration_change::SnapshotsBinding;
 use drasi_contracts::definition::{
-    Admission, Delivery, ProviderSection, Publication, ResultsEntry, SnapshotsEntry,
+    Admission, Delivery, ProviderSection, Publication, ResultsEntry,
 };
 
 /// The configuration-only facts of a desired state, keyed by the component
@@ -39,6 +52,13 @@ impl ConfigurationRecord {
     /// The component that `id` was generated for, and the field.
     pub fn origin(&self, id: &ComponentId) -> Option<&GeneratedFor> {
         self.components.get(id)?.origin.as_ref()
+    }
+
+    /// Puts the record in its stored form: reference sites sorted and
+    /// without duplicates, and no empty component record.
+    pub(crate) fn canonicalize(&mut self) {
+        self.references = super::change::canonical_sites(&self.references);
+        self.components.retain(|_, record| !record.is_empty());
     }
 
     /// Drops the entries of components, resources and connections `topology`
@@ -87,7 +107,7 @@ impl ConfigurationRecord {
         {
             anyhow::bail!(
                 "the reference of {} lands where the desired state has nothing",
-                site.field
+                site.location(topology)
             );
         }
         Ok(())
@@ -148,7 +168,7 @@ impl ComponentRecord {
 /// The stores, identity and settings an author named for a component, as
 /// written in normal form: `None` is a field the author did not write or
 /// wrote equal to its default. Effective values follow from these and the
-/// instance's defaults.
+/// instance's defaults. A component they name is named by its ID.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ComponentBindings {
@@ -161,9 +181,9 @@ pub struct ComponentBindings {
     /// The `delivery` settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivery: Option<Delivery>,
-    /// The `snapshots` settings.
+    /// The `snapshots` settings, with the outputs named by component ID.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub snapshots: Option<SnapshotsEntry>,
+    pub snapshots: Option<SnapshotsBinding>,
     /// The `admission` settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub admission: Option<Admission>,
@@ -244,11 +264,15 @@ pub enum ResourceOrigin {
 /// One environment or parameter reference: the field it was written in, the
 /// expression as written, and where its resolved value is stored. Each start
 /// resolves it again (3.10).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReferenceSite {
-    /// The field of the definition, for example
-    /// `transformers.hot.inputs[0].pipe.capacity`.
+    /// The component whose entry the reference is written in; `field` is
+    /// then relative to that entry, so that a rename changes nothing here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component: Option<ComponentId>,
+    /// The field of the definition, for example `defaults.pipeCapacity`, or
+    /// of the component's entry, for example `inputs[0].pipe.capacity`.
     pub field: String,
     /// The value as written: `${env:NAME}`, `${env:NAME:-default}`,
     /// `${param:NAME}`, or a string with parameter references in it.
@@ -257,8 +281,32 @@ pub struct ReferenceSite {
     pub address: ReferenceAddress,
 }
 
+impl ReferenceSite {
+    /// The field the reference is written in, in the definition the desired
+    /// state `topology` belongs to, for example
+    /// `transformers.hot.inputs[0].pipe.capacity`.
+    pub fn location(&self, topology: &DesiredTopology) -> String {
+        let Some(id) = &self.component else {
+            return self.field.clone();
+        };
+        match topology
+            .components
+            .iter()
+            .find(|component| component.descriptor.id() == id)
+        {
+            Some(component) => format!(
+                "{}.{}.{}",
+                drasi_contracts::definition::RoleSection::of(component.role).key(),
+                component.name,
+                self.field
+            ),
+            None => format!("{id}.{}", self.field),
+        }
+    }
+}
+
 /// Where a resolved reference is stored in the desired state.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum ReferenceAddress {
     /// A setting of a connection's pipe or policy.
@@ -319,7 +367,7 @@ impl ReferenceAddress {
 }
 
 /// A connection setting a reference may fill.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ConnectionSetting {
     /// The pipe's capacity.
     Capacity,
@@ -360,7 +408,7 @@ pub enum ConnectionSetting {
 }
 
 /// A setting of a generated resource entry a reference may fill.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ResourceSetting {
     /// A `qos` channel's or retained history's capacity.
     Capacity,

@@ -490,7 +490,10 @@ reactions:
         specification.implementation.name.as_ref(),
         "drasi.lib/application-reaction"
     );
-    assert_eq!(specification.configuration["name"], literal(json!("audit")));
+    assert!(
+        !specification.configuration.contains_key("name"),
+        "the constructor is found by the component's name, which is not stored again"
+    );
     assert_eq!(audit.completion, Some(ReactionCompletion::Handled));
     assert_eq!(audit.descriptor.ports()[0].id().as_str(), "in");
     assert_eq!(

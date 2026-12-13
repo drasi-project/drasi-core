@@ -308,7 +308,9 @@ impl<'r> Settings<'r> {
             self.delivery(delivery, &at.key("delivery"));
         }
         if let Some(snapshots) = &mut bindings.snapshots {
-            self.snapshots(snapshots, &at.key("snapshots"));
+            let at = at.key("snapshots");
+            self.value(&mut snapshots.max_readers, &at.key("maxReaders"));
+            self.value(&mut snapshots.timeout_ms, &at.key("timeoutMs"));
         }
     }
 }

@@ -50,6 +50,9 @@ use super::{
 };
 use crate::graph::{self as g, ComponentFactory, FactoryRegistry};
 use crate::management::references::{self, Run};
+use drasi_contracts::configuration_change::SnapshotsBinding;
+use drasi_contracts::resources::OutputSnapshotSelector;
+
 use crate::management::{
     ComponentBindings, ComponentRecord, ConfigurationRecord, DesiredInstance, DesiredProvider,
     IdentityBinding, ReferenceAddress, ReferenceSite, ResourceOrigin,
@@ -64,7 +67,7 @@ mod settings;
 mod slots;
 mod steps;
 #[cfg(test)]
-pub(super) mod tests;
+pub(crate) mod tests;
 mod values;
 
 pub(super) use inputs::DEFAULT_PIPE_CAPACITY;
@@ -448,6 +451,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
     /// `address`.
     fn record_site(&mut self, field: &str, expression: String, address: ReferenceAddress) {
         let site = ReferenceSite {
+            component: None,
             field: field.to_owned(),
             expression,
             address,
@@ -1015,6 +1019,30 @@ impl<'d, 'c> Compiler<'d, 'c> {
         self.configuration.resource_origins.insert(id, origin);
     }
 
+    /// Makes each reference site written in a component's entry relative to
+    /// that component, which it then names by ID: a rename changes nothing
+    /// stored.
+    fn relative_sites(&mut self) {
+        let prefixes: Vec<(String, g::ComponentId)> = self
+            .members
+            .iter()
+            .filter_map(|member| {
+                Some((format!("{}.", member.location.as_str()), member.id.clone()?))
+            })
+            .collect();
+        for site in &mut self.configuration.references {
+            let Some((prefix, id)) = prefixes
+                .iter()
+                .filter(|(prefix, _)| site.field.starts_with(prefix.as_str()))
+                .max_by_key(|(prefix, _)| prefix.len())
+            else {
+                continue;
+            };
+            site.field = site.field[prefix.len()..].to_owned();
+            site.component = Some(id.clone());
+        }
+    }
+
     /// The desired state, checked by the graph's own validation.
     fn assemble(mut self, normal: &GraphDefinition) -> Result<DesiredInstance, DefinitionError> {
         if self.uses_configuration.get() {
@@ -1028,6 +1056,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 );
             }
         }
+        self.relative_sites();
         let mut topology = DesiredInstance::default().topology;
         topology.graph_id = self.context.graph_id.to_owned();
         if let Some(current) = self.context.current {
@@ -1097,7 +1126,21 @@ impl<'d, 'c> Compiler<'d, 'c> {
                         }
                     }),
                     delivery: entry.delivery.clone(),
-                    snapshots: entry.snapshots.clone(),
+                    snapshots: entry.snapshots.as_ref().map(|snapshots| SnapshotsBinding {
+                        outputs: snapshots
+                            .outputs
+                            .iter()
+                            .filter_map(|output| {
+                                let (name, port) = self.producer_name(output)?;
+                                Some(OutputSnapshotSelector {
+                                    component: self.ids.get(name)?.clone(),
+                                    port: port.and_then(|port| g::PortId::try_new(port).ok()),
+                                })
+                            })
+                            .collect(),
+                        max_readers: snapshots.max_readers.clone(),
+                        timeout_ms: snapshots.timeout_ms.clone(),
+                    }),
                     admission: entry.admission.clone(),
                     publication: entry.publication,
                     results: entry.results.clone(),
@@ -1172,7 +1215,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
         let resolution = references::resolve(&desired, self.context.parameters)?;
         if let Some(site) = resolution.changed.first() {
             return Err(DefinitionError::single(
-                site.field.as_str(),
+                site.location(&desired.topology),
                 format!(
                     "`{}` does not land where it was compiled; this is a defect in DrasiLib",
                     site.expression

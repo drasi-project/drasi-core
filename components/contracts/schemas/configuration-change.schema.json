@@ -1,0 +1,3415 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "AcceptedPlan": {
+      "additionalProperties": false,
+      "description": "A component update the configuration owner accepted: the factory's plan\nand the operation ID that identifies its execution across retries and\nprocess recovery. With the update's before and after images it is the\nwhole accepted update.",
+      "properties": {
+        "data": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ComponentUpdateData"
+            }
+          ],
+          "description": "What happens to the component's data."
+        },
+        "mode": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ComponentUpdateMode"
+            }
+          ],
+          "description": "Whether the component is updated in place, restarted or recreated."
+        },
+        "operationId": {
+          "description": "The stable identity of the update's execution.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationId",
+        "mode",
+        "data"
+      ],
+      "type": "object"
+    },
+    "Admission": {
+      "additionalProperties": false,
+      "description": "The durable journal of the writes a source accepts from outside the graph.",
+      "properties": {
+        "capacity": {
+          "description": "The journal's capacity. Default 10000.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "failureScope": {
+          "description": "The failure accepted writes survive. Default `processRestart`.",
+          "else": {
+            "else": {
+              "$ref": "#/definitions/FailureScope"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "maxEntryBytes": {
+          "description": "The largest entry accepted. Default 67108864.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "maxProducers": {
+          "description": "The most writers kept. Default 64.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "receiptsPerProducer": {
+          "description": "The receipts kept per writer. Default 128.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "retention": {
+          "description": "What happens when the journal is full. Default `backpressure`.",
+          "else": {
+            "else": {
+              "$ref": "#/definitions/Retention"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "storage": {
+          "description": "The store that holds the journal.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "storage"
+      ],
+      "type": "object"
+    },
+    "ChangeDirective": {
+      "description": "A directive as a change records it, naming components and stores by ID.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Recreate these components, even if unchanged.",
+          "properties": {
+            "replace": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "replace"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Restart these components without reconstructing them.",
+          "properties": {
+            "restart": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "restart"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Remove the durable data of these removed components or stores.",
+          "properties": {
+            "eraseData": {
+              "items": {
+                "$ref": "#/definitions/DataTargetId"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "eraseData"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Leave the durable data of these removed components or stores.",
+          "properties": {
+            "keepData": {
+              "items": {
+                "$ref": "#/definitions/DataTargetId"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "keepData"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "retire",
+          "description": "Authorise retiring the recovery domain the change removes.",
+          "type": "string"
+        }
+      ]
+    },
+    "ChangeRecord": {
+      "description": "The record of one keyed part of the desired configuration.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The instance settings. Never added or deleted.",
+          "properties": {
+            "record": {
+              "const": "instance",
+              "type": "string"
+            },
+            "settings": {
+              "description": "The settings; none when the instance was given none.",
+              "else": {
+                "$ref": "#/definitions/InstanceSettings"
+              },
+              "if": {
+                "type": "null"
+              },
+              "then": true
+            }
+          },
+          "required": [
+            "record"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The graph-wide settings. Never added or deleted.",
+          "properties": {
+            "defaults": {
+              "description": "The authored `defaults`, in normal form.",
+              "else": {
+                "$ref": "#/definitions/Defaults"
+              },
+              "if": {
+                "type": "null"
+              },
+              "then": true
+            },
+            "graphId": {
+              "description": "The graph's ID.",
+              "type": "string"
+            },
+            "parameters": {
+              "additionalProperties": {
+                "$ref": "#/definitions/ParameterDefinition"
+              },
+              "description": "The declared parameters. The values of a run are never stored.",
+              "type": "object"
+            },
+            "pipeRequirements": {
+              "description": "The capabilities every pipe of the graph must have.",
+              "items": {
+                "$ref": "#/definitions/PipeCapability"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "record": {
+              "const": "graph",
+              "type": "string"
+            }
+          },
+          "required": [
+            "record",
+            "graphId"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One resource: a declared store, secret store or identity provider,\nor a resource entry DrasiLib generated.",
+          "properties": {
+            "declaration": {
+              "description": "The store, secret store or identity provider as declared.",
+              "else": {
+                "$ref": "#/definitions/ProviderDeclaration"
+              },
+              "if": {
+                "type": "null"
+              },
+              "then": true
+            },
+            "dependencies": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "The resources it depends on, with the role each must have.",
+              "type": "object"
+            },
+            "entry": {
+              "description": "Its entry: the settings the host's resolver builds it from.",
+              "else": {
+                "$ref": "#/definitions/ResourceEntry"
+              },
+              "if": {
+                "type": "null"
+              },
+              "then": true
+            },
+            "id": {
+              "description": "The resource's ID.",
+              "type": "string"
+            },
+            "origin": {
+              "description": "What a generated entry was generated for.",
+              "else": {
+                "$ref": "#/definitions/ResourceOrigin"
+              },
+              "if": {
+                "type": "null"
+              },
+              "then": true
+            },
+            "record": {
+              "const": "resource",
+              "type": "string"
+            },
+            "references": {
+              "description": "The environment and parameter references that land in its entry or\ndeclaration.",
+              "items": {
+                "$ref": "#/definitions/ReferenceSite"
+              },
+              "type": "array"
+            },
+            "specification": {
+              "description": "The declared resource, when the graph declares it.",
+              "else": {
+                "$ref": "#/definitions/ResourceSpecificationRecord"
+              },
+              "if": {
+                "type": "null"
+              },
+              "then": true
+            }
+          },
+          "required": [
+            "record",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One component, declared or generated.",
+          "properties": {
+            "autoStart": {
+              "description": "Whether it starts with the instance.",
+              "type": "boolean"
+            },
+            "binding": {
+              "description": "The binding of an object the program built, in place of a factory.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "bindings": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ComponentBindings"
+                }
+              ],
+              "description": "The stores, identity and settings the author named."
+            },
+            "completion": {
+              "description": "When a reaction completes an input.",
+              "else": {
+                "$ref": "#/definitions/ReactionCompletion"
+              },
+              "if": {
+                "type": "null"
+              },
+              "then": true
+            },
+            "config": {
+              "additionalProperties": {
+                "$ref": "#/definitions/ConfigurationValue"
+              },
+              "description": "Its configuration as stored: literals and unresolved references,\nderived settings included.",
+              "type": "object"
+            },
+            "configurationVersion": {
+              "description": "The version of the factory's configuration format.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "controlInputs": {
+              "description": "The components whose control output it reads (`controlInputs`).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "dependencies": {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "description": "The resources bound to each of the factory's dependency slots.",
+              "type": "object"
+            },
+            "description": {
+              "description": "The author's free text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "descriptor": {
+              "description": "Its ports and declared facts."
+            },
+            "hostPlugin": {
+              "description": "The plugin package the host reported for it.",
+              "else": {
+                "$ref": "#/definitions/PluginIdentity"
+              },
+              "if": {
+                "type": "null"
+              },
+              "then": true
+            },
+            "id": {
+              "description": "The component's ID.",
+              "type": "string"
+            },
+            "inputMerge": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/InputMerge"
+                }
+              ],
+              "description": "How it merges its inputs."
+            },
+            "inputOrder": {
+              "description": "Its input connections in the order its `inputs` are written, when\nnothing else keeps that order.",
+              "items": {
+                "$ref": "#/definitions/ConnectionKey"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "description": "The kind of the factory that builds it; none for an object the\nprogram built.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "description": "Its name.",
+              "type": "string"
+            },
+            "origin": {
+              "description": "Set only on a component DrasiLib generated for another one.",
+              "else": {
+                "$ref": "#/definitions/GeneratedFor"
+              },
+              "if": {
+                "type": "null"
+              },
+              "then": true
+            },
+            "plugin": {
+              "description": "The plugin that provides the factory, when its identity names one.",
+              "else": {
+                "$ref": "#/definitions/PluginIdentity"
+              },
+              "if": {
+                "type": "null"
+              },
+              "then": true
+            },
+            "record": {
+              "const": "component",
+              "type": "string"
+            },
+            "recovery": {
+              "description": "The recovery it asserts, in the stored form of the graph's recovery\nrequirements.",
+              "items": true,
+              "type": "array"
+            },
+            "references": {
+              "description": "The environment and parameter references that land in its\nconfiguration.",
+              "items": {
+                "$ref": "#/definitions/ReferenceSite"
+              },
+              "type": "array"
+            },
+            "resources": {
+              "description": "The resources the instance provides to it.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "role": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ComponentRole"
+                }
+              ],
+              "description": "Its role."
+            },
+            "streams": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "The output stream of each output port.",
+              "type": "object"
+            },
+            "subscriptions": {
+              "description": "The producers it subscribes to by name before they exist.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "version": {
+              "description": "The factory's version.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "waitForReaders": {
+              "description": "Whether its producers wait for it before they report ready\n(`waitForReaders`).",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "record",
+            "id",
+            "name",
+            "role",
+            "descriptor",
+            "autoStart",
+            "inputMerge"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One connection from a producer's output port to a consumer's input\nport.",
+          "properties": {
+            "consumer": {
+              "description": "The consumer's ID.",
+              "type": "string"
+            },
+            "inputPort": {
+              "description": "The consumer's input port.",
+              "type": "string"
+            },
+            "outputPort": {
+              "description": "The producer's output port.",
+              "type": "string"
+            },
+            "pipe": {
+              "description": "The pipe, in DrasiLib's stored form."
+            },
+            "policy": {
+              "description": "The relationship policy, in DrasiLib's stored form."
+            },
+            "producer": {
+              "description": "The producer's ID.",
+              "type": "string"
+            },
+            "record": {
+              "const": "connection",
+              "type": "string"
+            },
+            "references": {
+              "description": "The environment and parameter references that land in its pipe or\npolicy.",
+              "items": {
+                "$ref": "#/definitions/ReferenceSite"
+              },
+              "type": "array"
+            },
+            "unbound": {
+              "description": "Whether the connection waits for an endpoint the configuration does\nnot declare.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "record",
+            "consumer",
+            "inputPort",
+            "producer",
+            "outputPort",
+            "pipe",
+            "policy"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ComponentBindings": {
+      "additionalProperties": false,
+      "description": "The stores, identity and settings an author named for a component, in\nnormal form.",
+      "properties": {
+        "admission": {
+          "description": "The `admission` settings.",
+          "else": {
+            "$ref": "#/definitions/Admission"
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "delivery": {
+          "description": "The `delivery` settings.",
+          "else": {
+            "$ref": "#/definitions/Delivery"
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "identity": {
+          "description": "The named identity provider, or `none`.",
+          "else": {
+            "$ref": "#/definitions/IdentityBinding"
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "publication": {
+          "description": "The `publication` mode.",
+          "else": {
+            "$ref": "#/definitions/Publication"
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "results": {
+          "description": "The `results` settings.",
+          "else": {
+            "$ref": "#/definitions/ResultsEntry"
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "snapshots": {
+          "description": "The `snapshots` settings, with the outputs named by component ID.",
+          "else": {
+            "$ref": "#/definitions/SnapshotsBinding"
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "storage": {
+          "description": "The named store.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ComponentRole": {
+      "description": "A component's execution role: its port shape and lifecycle contract.\n\nContinuous queries execute as [`ComponentRole::Transformer`] and declare\n[`ComponentSemanticKind::Query`] on their descriptor. A source that\nconsumes upstream changes or a reaction that emits results uses that\nsame input/output execution contract with its own semantic kind.",
+      "oneOf": [
+        {
+          "const": "Source",
+          "description": "Brings changes into the graph from an external system.",
+          "type": "string"
+        },
+        {
+          "const": "Transformer",
+          "description": "Reads changes on its inputs and writes changes on its outputs.",
+          "type": "string"
+        },
+        {
+          "const": "Reaction",
+          "description": "Delivers its inputs outside the graph; it has no outputs.",
+          "type": "string"
+        },
+        {
+          "const": "Service",
+          "description": "Runs alongside the graph without data ports.",
+          "type": "string"
+        },
+        {
+          "const": "BootstrapProvider",
+          "description": "Serves bootstrap snapshots through bootstrap output ports only. It has\nno data ports and answers addressed bootstrap requests per session.",
+          "type": "string"
+        }
+      ]
+    },
+    "ComponentUpdateData": {
+      "description": "What happens to component-owned processing state during an update.",
+      "oneOf": [
+        {
+          "const": "preserve",
+          "description": "Preserve state that the component author has determined remains compatible.",
+          "type": "string"
+        },
+        {
+          "const": "rebootstrap",
+          "description": "Rebuild state from an authoritative bootstrap with a consistent live handover.",
+          "type": "string"
+        },
+        {
+          "const": "reset",
+          "description": "Discard incompatible component-owned state and use configured streaming/replay\nstartup, without promising reconstruction from an authoritative snapshot.",
+          "type": "string"
+        }
+      ]
+    },
+    "ComponentUpdateMode": {
+      "description": "How a supported update changes the current component instance.",
+      "oneOf": [
+        {
+          "const": "inPlace",
+          "description": "Pause processing and update the same activated object.",
+          "type": "string"
+        },
+        {
+          "const": "restart",
+          "description": "Stop, update and start the same initialized object.",
+          "type": "string"
+        },
+        {
+          "const": "recreate",
+          "description": "Retire the old object and construct a new object with the same logical UUID.",
+          "type": "string"
+        }
+      ]
+    },
+    "ConfigurationOperation": {
+      "description": "One operation of a change: the same three cases as Drasi's change\noperations, with whole before and after images.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A record the change adds.",
+          "properties": {
+            "op": {
+              "const": "added",
+              "type": "string"
+            },
+            "record": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ChangeRecord"
+                }
+              ],
+              "description": "The record as added."
+            }
+          },
+          "required": [
+            "op",
+            "record"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A record the change updates.",
+          "properties": {
+            "after": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ChangeRecord"
+                }
+              ],
+              "description": "The record after the change."
+            },
+            "before": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ChangeRecord"
+                }
+              ],
+              "description": "The record before the change."
+            },
+            "op": {
+              "const": "updated",
+              "type": "string"
+            },
+            "plan": {
+              "description": "For a component, the accepted update: how it is applied and what\nhappens to its data, as its factory planned it, under the\noperation ID its execution is tracked by. None for a change that\nrestarts nothing, such as a new name or description.",
+              "else": {
+                "$ref": "#/definitions/AcceptedPlan"
+              },
+              "if": {
+                "type": "null"
+              },
+              "then": true
+            }
+          },
+          "required": [
+            "op",
+            "before",
+            "after"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A record the change deletes.",
+          "properties": {
+            "before": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ChangeRecord"
+                }
+              ],
+              "description": "The record before the change."
+            },
+            "op": {
+              "const": "deleted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "before"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ConfigurationValue": {
+      "description": "One configuration value. Composite values hold references at any depth;\na composite without references is always written as a `Literal`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A value without references.",
+          "properties": {
+            "Literal": true
+          },
+          "required": [
+            "Literal"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A value read from a resource's resolver under `key`.",
+          "properties": {
+            "Reference": {
+              "properties": {
+                "key": {
+                  "description": "The key the resolver reads.",
+                  "type": "string"
+                },
+                "resource": {
+                  "description": "The resolving resource.",
+                  "type": "string"
+                },
+                "secret": {
+                  "description": "Whether the value is a secret.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "resource",
+                "key",
+                "secret"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Reference"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A non-secret reference whose `default` is used when the resolver\nreports the key unset (`${NAME:-default}` for environment values).",
+          "properties": {
+            "Fallback": {
+              "properties": {
+                "default": {
+                  "description": "The value used when the key is unset."
+                },
+                "key": {
+                  "description": "The key the resolver reads.",
+                  "type": "string"
+                },
+                "resource": {
+                  "description": "The resolving resource.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "resource",
+                "key",
+                "default"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Fallback"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An object whose members may be references.",
+          "properties": {
+            "Object": {
+              "additionalProperties": {
+                "$ref": "#/definitions/ConfigurationValue"
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "Object"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An array whose items may be references.",
+          "properties": {
+            "Array": {
+              "items": {
+                "$ref": "#/definitions/ConfigurationValue"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "Array"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ConnectionKey": {
+      "additionalProperties": false,
+      "description": "A connection's key: its consumer and input port, then its producer and\noutput port.",
+      "properties": {
+        "consumer": {
+          "description": "The consumer's ID.",
+          "type": "string"
+        },
+        "inputPort": {
+          "description": "The consumer's input port.",
+          "type": "string"
+        },
+        "outputPort": {
+          "description": "The producer's output port.",
+          "type": "string"
+        },
+        "producer": {
+          "description": "The producer's ID.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "consumer",
+        "inputPort",
+        "producer",
+        "outputPort"
+      ],
+      "type": "object"
+    },
+    "DataTargetId": {
+      "description": "A component or store whose durable data a directive names, by ID.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A component.",
+          "properties": {
+            "component": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "component"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A declared store, by its resource ID.",
+          "properties": {
+            "store": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "store"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Defaults": {
+      "additionalProperties": false,
+      "description": "Graph-wide defaults. They are stored, so components added later get them.",
+      "properties": {
+        "autoStart": {
+          "description": "Whether components start with the instance. Default `true`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "bootstrapPipeCapacity": {
+          "description": "The capacity of a bootstrap provider's pipe. Default `pipeCapacity`.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "identity": {
+          "description": "The identity provider of every component that takes credentials and\nnames none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pipeCapacity": {
+          "description": "The capacity of a pipe that names none. Default 32.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "pipeRequirements": {
+          "description": "Capabilities every pipe of the graph must have.",
+          "items": {
+            "$ref": "#/definitions/PipeRequirement"
+          },
+          "type": "array"
+        },
+        "snapshots": {
+          "description": "Limits of readers of current output.",
+          "else": {
+            "$ref": "#/definitions/SnapshotDefaults"
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "storage": {
+          "description": "The store of every component that names none. Default `memory`.",
+          "else": {
+            "$ref": "#/definitions/StorageDefault"
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        }
+      },
+      "type": "object"
+    },
+    "Delivery": {
+      "additionalProperties": false,
+      "description": "A reaction's delivery tracking. Every setting is required.",
+      "properties": {
+        "failureScope": {
+          "description": "The failure recorded deliveries survive.",
+          "else": {
+            "$ref": "#/definitions/FailureScope"
+          },
+          "if": {
+            "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+            "type": "string"
+          },
+          "then": {
+            "type": "string"
+          }
+        },
+        "maxStreams": {
+          "description": "The most input streams tracked.",
+          "else": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "if": {
+            "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+            "type": "string"
+          },
+          "then": {
+            "type": "string"
+          }
+        },
+        "receiptsPerStream": {
+          "description": "The receipts kept per stream.",
+          "else": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "if": {
+            "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+            "type": "string"
+          },
+          "then": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "failureScope",
+        "maxStreams",
+        "receiptsPerStream"
+      ],
+      "type": "object"
+    },
+    "FailureModeSchema": {
+      "description": "The JSON Schema form of [`drasi_core_types::interface::FailureMode`].",
+      "enum": [
+        "processRestart",
+        "powerLoss",
+        "storageLoss"
+      ],
+      "type": "string"
+    },
+    "FailureScope": {
+      "description": "The failure a guarantee must survive.",
+      "oneOf": [
+        {
+          "const": "processRestart",
+          "description": "A restart of the process.",
+          "type": "string"
+        },
+        {
+          "const": "powerLoss",
+          "description": "A loss of power.",
+          "type": "string"
+        },
+        {
+          "const": "storageLoss",
+          "description": "A loss of the storage device.",
+          "type": "string"
+        }
+      ]
+    },
+    "GeneratedFor": {
+      "additionalProperties": false,
+      "description": "The component, and its field, a generated component or resource was\ngenerated for.",
+      "properties": {
+        "component": {
+          "description": "The component it serves.",
+          "type": "string"
+        },
+        "field": {
+          "description": "The field of that component that asked for it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "component",
+        "field"
+      ],
+      "type": "object"
+    },
+    "HandledBranchLatency": {
+      "additionalProperties": false,
+      "description": "Source-to-reaction timing limits. `{}` turns timing on with the defaults.",
+      "properties": {
+        "maxBytes": {
+          "description": "The most bytes kept.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "maxRecords": {
+          "description": "The most records kept.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        }
+      },
+      "type": "object"
+    },
+    "IdentityBinding": {
+      "description": "A component's `identity` as written.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The named identity provider.",
+          "properties": {
+            "provider": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "provider"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "none",
+          "description": "`none`: no identity, even when the defaults name one.",
+          "type": "string"
+        }
+      ]
+    },
+    "ImplementationIdentity": {
+      "description": "The implementation a component runs: its factory kind, version and plugin.",
+      "properties": {
+        "name": {
+          "description": "The factory kind, such as `drasi.postgres/transactions`.",
+          "type": "string"
+        },
+        "plugin": {
+          "description": "The plugin that provides the implementation, if any.",
+          "else": {
+            "$ref": "#/definitions/PluginIdentity"
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "version": {
+          "description": "The implementation version.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "type": "object"
+    },
+    "InputMerge": {
+      "description": "How a component with several inputs takes their events.",
+      "oneOf": [
+        {
+          "const": "arrival",
+          "description": "In the order they arrive.",
+          "type": "string"
+        },
+        {
+          "const": "eventTime",
+          "description": "Among the inputs with an event ready, the earliest event time.",
+          "type": "string"
+        }
+      ]
+    },
+    "InstanceSettings": {
+      "additionalProperties": false,
+      "description": "Instance settings. An omitted setting takes the value shown.",
+      "properties": {
+        "activationTimeoutMs": {
+          "description": "Per-component activation deadline. Default 300000.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "allowExternalComponentIds": {
+          "description": "Accept component IDs the instance did not assign. Fixed at seeding.\nDefault `false`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "cleanupTimeoutMs": {
+          "description": "Per-owner cleanup deadline. Default 5000.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "constructionTimeoutMs": {
+          "description": "Per-component construction deadline. Default 5000.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "feedbackShutdown": {
+          "description": "Drain same-graph feedback before a whole-graph stop. Default `false`.",
+          "else": {
+            "else": {
+              "type": "boolean"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "id": {
+          "description": "The instance's ID, read only when the builder sets none. Default\n`drasi-lib`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resourceConstructionTimeoutMs": {
+          "description": "Per-resource construction deadline. Default 30000.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "shutdownTimeoutMs": {
+          "description": "Overall stop deadline. Default 60000.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "startupTimeoutMs": {
+          "description": "Overall startup deadline. Default 600000.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "telemetry": {
+          "description": "DrasiLib's own telemetry settings.",
+          "else": {
+            "$ref": "#/definitions/TelemetryEntry"
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        }
+      },
+      "type": "object"
+    },
+    "LinkLimits": {
+      "additionalProperties": false,
+      "description": "Span link limits.",
+      "properties": {
+        "maxBytes": {
+          "description": "The most bytes of linked context one span carries. Default 65536.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "maxLinks": {
+          "description": "The most links one span carries. Default 128.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        }
+      },
+      "type": "object"
+    },
+    "OutputSnapshotSelector": {
+      "additionalProperties": false,
+      "description": "One allow-listed output: a component and, optionally, one of its output\nports. An omitted port selects the component's primary output when a read\nis opened.",
+      "properties": {
+        "component": {
+          "description": "The component whose output may be read.",
+          "type": "string"
+        },
+        "port": {
+          "default": null,
+          "description": "The output port; the primary output when omitted.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "type": "object"
+    },
+    "ParameterDefinition": {
+      "additionalProperties": false,
+      "description": "A parameter `${param:NAME}` refers to. Its value for a run is the one the\nhost gives, else the environment variable `env` names when it is set,\nelse `default`.",
+      "properties": {
+        "default": {
+          "description": "The value when neither the host nor `env` supplies one. A value read\nfrom `env` is converted to its type."
+        },
+        "description": {
+          "description": "What the parameter means.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "env": {
+          "description": "An environment variable to read when the host supplies no value.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "PipeCapability": {
+      "description": "Provider promises which must be negotiated before a graph starts.\nThese descriptors implement no delivery guarantees by themselves.",
+      "oneOf": [
+        {
+          "const": "FifoPerStream",
+          "description": "FIFO for each logical producer stream using authoritative sequence.",
+          "type": "string"
+        },
+        {
+          "const": "RankedEventOrder",
+          "description": "Merge available source heads by event time and query-local rank, without\nmoving a later logical source sequence ahead of an earlier admitted one.",
+          "type": "string"
+        },
+        {
+          "const": "Backpressure",
+          "description": "Capacity pressure waits/rejects explicitly rather than silently dropping.",
+          "type": "string"
+        },
+        {
+          "const": "DurableAcceptance",
+          "description": "Successful enqueue survives the provider's documented crash boundary.",
+          "type": "string"
+        },
+        {
+          "const": "ExplicitAcknowledgement",
+          "description": "Delivered events have an explicit, separate handling acknowledgement.",
+          "type": "string"
+        },
+        {
+          "const": "Replay",
+          "description": "Provider can replay retained data from a supported position.",
+          "type": "string"
+        },
+        {
+          "const": "RetainedHistory",
+          "description": "Retained history within the declared storage lifetime; not crash durability.",
+          "type": "string"
+        },
+        {
+          "const": "Transactions",
+          "description": "Provider supports atomic delivery/ack operations in a negotiated scope.",
+          "type": "string"
+        },
+        {
+          "const": "ExactlyOnce",
+          "description": "Exactly-once within the transport's negotiated scope, NOT arbitrary\ndownstream effects. A future host must negotiate that scope separately.",
+          "type": "string"
+        }
+      ]
+    },
+    "PipeRequirement": {
+      "description": "A capability every pipe of the graph must have.",
+      "oneOf": [
+        {
+          "const": "fifoPerStream",
+          "description": "FIFO for each producer stream.",
+          "type": "string"
+        },
+        {
+          "const": "rankedEventOrder",
+          "description": "Inputs merged by event time and rank.",
+          "type": "string"
+        },
+        {
+          "const": "backpressure",
+          "description": "A full pipe makes the producer wait.",
+          "type": "string"
+        },
+        {
+          "const": "durableAcceptance",
+          "description": "An accepted entry survives a crash.",
+          "type": "string"
+        },
+        {
+          "const": "explicitAcknowledgement",
+          "description": "Delivered entries are acknowledged separately.",
+          "type": "string"
+        },
+        {
+          "const": "replay",
+          "description": "Retained entries can be read again.",
+          "type": "string"
+        },
+        {
+          "const": "retainedHistory",
+          "description": "History is kept.",
+          "type": "string"
+        },
+        {
+          "const": "transactions",
+          "description": "Atomic delivery and acknowledgement.",
+          "type": "string"
+        },
+        {
+          "const": "exactlyOnce",
+          "description": "Exactly-once delivery.",
+          "type": "string"
+        }
+      ]
+    },
+    "PluginIdentity": {
+      "description": "The plugin package an implementation comes from.",
+      "properties": {
+        "id": {
+          "description": "The plugin's identifier.",
+          "type": "string"
+        },
+        "version": {
+          "description": "The plugin's version.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ],
+      "type": "object"
+    },
+    "ProviderDeclaration": {
+      "additionalProperties": false,
+      "description": "A store, secret store or identity provider as declared.",
+      "properties": {
+        "config": {
+          "additionalProperties": {
+            "$ref": "#/definitions/ConfigurationValue"
+          },
+          "description": "Its settings as written; references stay unresolved.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "context": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "An identity provider's operator-fixed properties.",
+          "type": "object"
+        },
+        "description": {
+          "description": "The author's free text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "description": "The provider factory kind, or `memory` or `application`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name, its identity within its section.",
+          "type": "string"
+        },
+        "section": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ProviderSection"
+            }
+          ],
+          "description": "The section that declares it."
+        },
+        "temporary": {
+          "description": "`true` for a store that asks for a private, empty location.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "version": {
+          "description": "The provider factory version the host resolved.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "section",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "ProviderReference": {
+      "anyOf": [
+        {
+          "description": "A named host instance, including an object the program supplied.",
+          "type": "string"
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ProviderSelector"
+            }
+          ],
+          "description": "A provider factory the graph constructs."
+        }
+      ],
+      "description": "A provider entry's reference to a host instance or a factory."
+    },
+    "ProviderSection": {
+      "description": "The section that declares a store or provider. Serialized as its key in a\ndefinition.",
+      "oneOf": [
+        {
+          "const": "storage",
+          "description": "`storage`.",
+          "type": "string"
+        },
+        {
+          "const": "secretStores",
+          "description": "`secretStores`.",
+          "type": "string"
+        },
+        {
+          "const": "identityProviders",
+          "description": "`identityProviders`.",
+          "type": "string"
+        }
+      ]
+    },
+    "ProviderSelector": {
+      "additionalProperties": false,
+      "description": "A provider factory and its configuration. Configuration values use\n[`ConfigurationValue`]'s serialized form: `{\"Literal\": value}` or\n`{\"Reference\": {\"resource\", \"key\", \"secret\"}}`.",
+      "properties": {
+        "configuration": {
+          "additionalProperties": {
+            "$ref": "#/definitions/ConfigurationValue"
+          },
+          "default": {},
+          "description": "The provider's configuration.",
+          "type": "object"
+        },
+        "configurationVersion": {
+          "description": "The provider's configuration version.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "description": "The provider kind (implementation name), such as\n`drasi.file/secret-store`.",
+          "type": "string"
+        },
+        "version": {
+          "description": "The implementation version; needed only when several are registered.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "configurationVersion"
+      ],
+      "type": "object"
+    },
+    "Publication": {
+      "description": "Whether output is published in the same commit as the component's state.",
+      "oneOf": [
+        {
+          "const": "atomic",
+          "description": "In the same commit.",
+          "type": "string"
+        },
+        {
+          "const": "nonAtomic",
+          "description": "Separately.",
+          "type": "string"
+        }
+      ]
+    },
+    "QosChannelSettings": {
+      "additionalProperties": false,
+      "description": "One producer stream and its retention settings. Subscribers are not part\nof the channel: each edge's pipe names its own subscriber.",
+      "properties": {
+        "capacity": {
+          "description": "The number of entries the channel retains.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "durable": {
+          "description": "Whether the channel is journaled in a durable store.",
+          "type": "boolean"
+        },
+        "maxEntryBytes": {
+          "description": "The largest journal entry, in bytes (default\n[`DEFAULT_MAX_ENTRY_BYTES`]).",
+          "format": "uint",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "retention": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/QosRetention"
+            }
+          ],
+          "description": "What the channel does when it is full."
+        },
+        "stream": {
+          "description": "The producer stream the channel carries.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "stream",
+        "capacity",
+        "durable",
+        "retention"
+      ],
+      "type": "object"
+    },
+    "QosRecovery": {
+      "description": "A QoS channel's recovery: client admission for a source, or output replay\nreceipts for a producer. The construction scope and graph come from the\nowning instance during resolution, never from the entry.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Client admission with bounded retry receipts.",
+          "properties": {
+            "component": {
+              "description": "The admitting source.",
+              "type": "string"
+            },
+            "failureScope": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/FailureModeSchema"
+                }
+              ],
+              "description": "The failure the journal must survive."
+            },
+            "kind": {
+              "const": "admission",
+              "type": "string"
+            },
+            "maxProducers": {
+              "description": "The most producers with retained sessions.",
+              "format": "uint",
+              "minimum": 1,
+              "type": "integer"
+            },
+            "receiptsPerProducer": {
+              "description": "The most retry receipts kept per producer.",
+              "format": "uint",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "component",
+            "failureScope",
+            "maxProducers",
+            "receiptsPerProducer"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Output replay receipts.",
+          "properties": {
+            "failureScope": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/FailureModeSchema"
+                }
+              ],
+              "description": "The failure the journal must survive."
+            },
+            "kind": {
+              "const": "replay",
+              "type": "string"
+            },
+            "receiptCapacity": {
+              "description": "The most replay receipts kept.",
+              "format": "uint",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "failureScope",
+            "receiptCapacity"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "QosRetention": {
+      "description": "What a QoS channel does when its retained history is full.",
+      "oneOf": [
+        {
+          "const": "backpressure",
+          "description": "Refuse new input until subscribers acknowledge.",
+          "type": "string"
+        },
+        {
+          "const": "pruneOldest",
+          "description": "Drop the oldest input; lagging subscribers detect the gap.",
+          "type": "string"
+        }
+      ]
+    },
+    "QueryPublicationMode": {
+      "description": "How a query publishes output relative to its commit.",
+      "oneOf": [
+        {
+          "const": "atomic",
+          "description": "Output is published in the same commit as the query's state.",
+          "type": "string"
+        },
+        {
+          "const": "nonAtomic",
+          "description": "Output is published after the commit; a pending marker fences\nuncertain output until reset/recovery.",
+          "type": "string"
+        }
+      ]
+    },
+    "ReactionCompletion": {
+      "description": "What a reaction's successful handle call means.\n\nThis is an instance-level declaration, never a per-call downgrade or a\nconsequence of pipe capabilities.",
+      "oneOf": [
+        {
+          "const": "Accepted",
+          "description": "Accepted by the reaction or its queue. No claim of durable acceptance,\ncompleted processing, or completed external effects.",
+          "type": "string"
+        },
+        {
+          "const": "Handled",
+          "description": "Processing completed at the declared reaction boundary. Not automatic\nend-to-end acknowledgement, atomic external effects, or exactly-once.",
+          "type": "string"
+        }
+      ]
+    },
+    "ReferenceSite": {
+      "additionalProperties": false,
+      "description": "One environment or parameter reference: the field it was written in,\nthe expression as written, and where its resolved value is stored.",
+      "properties": {
+        "address": {
+          "description": "Where the resolved value is stored, in DrasiLib's stored form."
+        },
+        "component": {
+          "description": "The component whose entry the reference is written in; `field` is\nthen relative to that entry, so that renaming the component changes\nnothing here.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expression": {
+          "description": "The value as written, for example `${param:CAPACITY}`.",
+          "type": "string"
+        },
+        "field": {
+          "description": "The field of the definition, for example `defaults.pipeCapacity`, or\nof the component's entry, for example `inputs[0].pipe.capacity`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "expression",
+        "address"
+      ],
+      "type": "object"
+    },
+    "ResourceEntry": {
+      "description": "The stored settings of one resource, tagged by `kind`.\n\nThe shared kinds describe what DrasiLib builds from a definition. A host\nmay add kinds of its own as [`ResourceEntry::Custom`] entries, whose\nqualified names cannot collide with a shared kind.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A volatile in-process memory store.",
+          "properties": {
+            "enableArchive": {
+              "description": "Keep each element's history, which past-value functions need.",
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "memoryIndexes",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A declared store: index storage from a named host provider or a\nprovider factory the graph constructs.",
+          "properties": {
+            "configurationVersion": {
+              "description": "The configuration version a host provider instance must have.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "implementation": {
+              "description": "The implementation a host provider instance must have.",
+              "else": {
+                "$ref": "#/definitions/ImplementationIdentity"
+              },
+              "if": {
+                "type": "null"
+              },
+              "then": true
+            },
+            "kind": {
+              "const": "indexes",
+              "type": "string"
+            },
+            "provider": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ProviderReference"
+                }
+              ],
+              "description": "The host provider instance or provider factory."
+            },
+            "temporary": {
+              "description": "Ask the host for a private, empty location it removes at shutdown.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "provider"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A stateful component's processing storage. Its store is the entry's\nsingle resource dependency, of role `IndexBackend`.",
+          "properties": {
+            "kind": {
+              "const": "processing",
+              "type": "string"
+            },
+            "publication": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/QueryPublicationMode"
+                }
+              ],
+              "default": "atomic",
+              "description": "How the component publishes output relative to its commit."
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A declared secret store, bound as a configuration resolver for\n`secret:NAME` and `secret-json:NAME` references.",
+          "properties": {
+            "kind": {
+              "const": "secretStore",
+              "type": "string"
+            },
+            "provider": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ProviderReference"
+                }
+              ],
+              "description": "The host provider instance or provider factory."
+            }
+          },
+          "required": [
+            "kind",
+            "provider"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A declared identity provider.",
+          "properties": {
+            "context": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Properties fixed by the operator; they override properties that\ncomponents supply.",
+              "type": "object"
+            },
+            "kind": {
+              "const": "identity",
+              "type": "string"
+            },
+            "provider": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ProviderReference"
+                }
+              ],
+              "description": "The host provider instance or provider factory."
+            }
+          },
+          "required": [
+            "kind",
+            "provider"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The resolver for environment references. It has no settings, so the\nstored state never holds a secret value.",
+          "properties": {
+            "kind": {
+              "const": "configuration",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A QoS channel.",
+          "properties": {
+            "channel": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/QosChannelSettings"
+                }
+              ],
+              "description": "The channel's stream and retention settings."
+            },
+            "kind": {
+              "const": "qos",
+              "type": "string"
+            },
+            "provider": {
+              "description": "The host index provider instance that stores a durable channel.\nWithout one, a durable channel is stored in the entry's single\nresource dependency, a store of role `IndexBackend`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "recovery": {
+              "description": "Client admission or output replay receipts.",
+              "else": {
+                "$ref": "#/definitions/QosRecovery"
+              },
+              "if": {
+                "type": "null"
+              },
+              "then": true
+            }
+          },
+          "required": [
+            "kind",
+            "channel"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A component's saved input positions.",
+          "properties": {
+            "component": {
+              "description": "The component whose input positions are saved.",
+              "type": "string"
+            },
+            "indexes": {
+              "description": "The component's index resource, which is the entry's only\ndependency and decides its durability.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "sourceProgress",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "component",
+            "indexes"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Delivery tracking for a reaction.",
+          "properties": {
+            "failureScope": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/FailureModeSchema"
+                }
+              ],
+              "description": "The failure the delivery ledger must survive."
+            },
+            "kind": {
+              "const": "deliveryReaction",
+              "type": "string"
+            },
+            "maxStreams": {
+              "description": "The most delivery streams tracked.",
+              "format": "uint",
+              "minimum": 1,
+              "type": "integer"
+            },
+            "receiptsPerStream": {
+              "description": "The most receipts kept per stream.",
+              "format": "uint",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "failureScope",
+            "maxStreams",
+            "receiptsPerStream"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Readers of current output.",
+          "properties": {
+            "kind": {
+              "const": "outputSnapshots",
+              "type": "string"
+            },
+            "maxReaders": {
+              "default": 16,
+              "description": "The most concurrent readers (default 16).",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "outputs": {
+              "description": "The outputs that may be read.",
+              "items": {
+                "$ref": "#/definitions/OutputSnapshotSelector"
+              },
+              "type": "array"
+            },
+            "timeoutMs": {
+              "default": 300000,
+              "description": "How long one read may take, in milliseconds (default 300000).",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "outputs"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The catalog of query results.",
+          "properties": {
+            "kind": {
+              "const": "queryCatalog",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The middleware registry.",
+          "properties": {
+            "kind": {
+              "const": "middleware",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The transactional transformer registry.",
+          "properties": {
+            "kind": {
+              "const": "transactionalTransformers",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A time merge's durable buffer.",
+          "properties": {
+            "component": {
+              "description": "The merger that owns the buffer.",
+              "type": "string"
+            },
+            "configurationVersion": {
+              "description": "The storage's configuration version.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "implementation": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ImplementationIdentity"
+                }
+              ],
+              "description": "The storage implementation the host must provide."
+            },
+            "indexes": {
+              "description": "The store the buffer is kept in.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "sourceTimeMergeStorage",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "implementation",
+            "configurationVersion",
+            "component",
+            "indexes"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The history a `retained` pipe keeps. A durable history is stored in\nthe entry's single resource dependency, a store of role\n`IndexBackend`; a volatile one is kept in memory and has none.",
+          "properties": {
+            "capacity": {
+              "description": "The number of entries kept.",
+              "format": "uint",
+              "minimum": 1,
+              "type": "integer"
+            },
+            "durable": {
+              "description": "Whether the history is kept in a durable store.",
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "retainedHistory",
+              "type": "string"
+            },
+            "retention": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/QosRetention"
+                }
+              ],
+              "description": "What the history does when it is full."
+            }
+          },
+          "required": [
+            "kind",
+            "capacity",
+            "retention",
+            "durable"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The graph's own inspector. DrasiLib resolves this kind itself.",
+          "properties": {
+            "kind": {
+              "const": "inspection",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The current results and kept output of a port with query reads.\nDrasiLib resolves this kind itself.",
+          "properties": {
+            "component": {
+              "description": "The component whose output is read.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "queryRecovery",
+              "type": "string"
+            },
+            "port": {
+              "description": "The output port.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "component",
+            "port"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The position a reaction has handled. Its store is the entry's single\nresource dependency, of role `IndexBackend`.",
+          "properties": {
+            "component": {
+              "description": "The reaction whose progress is kept.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "deliveryProgress",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "component"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A component's queue of scheduled work. DrasiLib resolves this kind\nitself.",
+          "properties": {
+            "component": {
+              "description": "The component whose scheduled work is queued.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "scheduling",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "component"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The host's ability to run child instances.",
+          "properties": {
+            "kind": {
+              "const": "childSupervisor",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Storage shared by a producer and its QoS journals in one transaction\ngroup, from a named host index provider.",
+          "properties": {
+            "component": {
+              "description": "The producer that owns the group.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "sharedStorage",
+              "type": "string"
+            },
+            "provider": {
+              "description": "The host index provider instance.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "provider",
+            "component"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A QoS journal in a shared storage group.",
+          "properties": {
+            "channel": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/QosChannelSettings"
+                }
+              ],
+              "description": "The channel's stream and retention settings."
+            },
+            "kind": {
+              "const": "sharedQos",
+              "type": "string"
+            },
+            "recovery": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/QosRecovery"
+                }
+              ],
+              "description": "The channel's output replay receipts."
+            }
+          },
+          "required": [
+            "kind",
+            "channel",
+            "recovery"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A host's own kind. DrasiLib stores it without reading `config`.",
+          "properties": {
+            "config": {
+              "default": null,
+              "description": "The host's settings."
+            },
+            "kind": {
+              "const": "custom",
+              "type": "string"
+            },
+            "name": {
+              "description": "The qualified kind name, `<family>/<name>`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ResourceOrigin": {
+      "description": "What a generated resource entry was generated for.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A declared store, secret store or identity provider.",
+          "properties": {
+            "provider": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "description": "Its name.",
+                  "type": "string"
+                },
+                "section": {
+                  "allOf": [
+                    {
+                      "$ref": "#/definitions/ProviderSection"
+                    }
+                  ],
+                  "description": "The section that declares it."
+                }
+              },
+              "required": [
+                "section",
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "provider"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A component's dependency slot.",
+          "properties": {
+            "slot": {
+              "additionalProperties": false,
+              "properties": {
+                "component": {
+                  "description": "The component.",
+                  "type": "string"
+                },
+                "slot": {
+                  "description": "The slot's name.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "component",
+                "slot"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "slot"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The channel that keeps one producer port's output in a store.",
+          "properties": {
+            "channel": {
+              "additionalProperties": false,
+              "properties": {
+                "component": {
+                  "description": "The producer.",
+                  "type": "string"
+                },
+                "port": {
+                  "description": "The producer's port.",
+                  "type": "string"
+                },
+                "storage": {
+                  "description": "The store's name.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "component",
+                "port",
+                "storage"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "channel"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The history of the `retained` pipe of one connection.",
+          "properties": {
+            "pipe": {
+              "additionalProperties": false,
+              "properties": {
+                "connection": {
+                  "allOf": [
+                    {
+                      "$ref": "#/definitions/ConnectionKey"
+                    }
+                  ],
+                  "description": "The connection."
+                },
+                "storage": {
+                  "description": "The store that keeps the history.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "connection",
+                "storage"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "pipe"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "graph",
+          "description": "The graph as a whole.",
+          "type": "string"
+        }
+      ]
+    },
+    "ResourceSpecificationRecord": {
+      "additionalProperties": false,
+      "description": "A declared resource: its role, who owns it, and its binding.",
+      "properties": {
+        "binding": {
+          "description": "Its binding name.",
+          "type": "string"
+        },
+        "ownership": {
+          "description": "Whether the graph owns it or borrows it.",
+          "type": "string"
+        },
+        "role": {
+          "description": "The role the resource has for the components bound to it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "ownership",
+        "binding"
+      ],
+      "type": "object"
+    },
+    "ResultsEntry": {
+      "description": "`false`, `true` (every default), or results settings.",
+      "else": {
+        "$ref": "#/definitions/ResultsSettings"
+      },
+      "if": {
+        "type": "boolean"
+      },
+      "then": {
+        "type": "boolean"
+      }
+    },
+    "ResultsMode": {
+      "description": "How subscribers to a component's results are served.",
+      "oneOf": [
+        {
+          "const": "channel",
+          "description": "A queue per subscriber.",
+          "type": "string"
+        },
+        {
+          "const": "broadcast",
+          "description": "One queue, many receivers.",
+          "type": "string"
+        }
+      ]
+    },
+    "ResultsSettings": {
+      "additionalProperties": false,
+      "description": "How a component's current results are served.",
+      "properties": {
+        "capacity": {
+          "description": "The size of a subscriber's queue. Default 1000.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "mode": {
+          "description": "How subscribers are served. Default `channel`.",
+          "else": {
+            "else": {
+              "$ref": "#/definitions/ResultsMode"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "ports": {
+          "description": "The served ports. Default the primary output port.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "timeoutMs": {
+          "description": "How long a read waits for the starting state. Default 300000.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        }
+      },
+      "type": "object"
+    },
+    "Retention": {
+      "description": "What happens when a durable channel is full.",
+      "oneOf": [
+        {
+          "const": "backpressure",
+          "description": "The producer waits.",
+          "type": "string"
+        },
+        {
+          "const": "pruneOldest",
+          "description": "The oldest entries are dropped.",
+          "type": "string"
+        }
+      ]
+    },
+    "RoleStorage": {
+      "additionalProperties": false,
+      "description": "The default store of each role section.",
+      "properties": {
+        "bootstrapProviders": {
+          "description": "The store of bootstrap providers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reactions": {
+          "description": "The store of reactions.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "services": {
+          "description": "The store of services.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sources": {
+          "description": "The store of sources.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "transformers": {
+          "description": "The store of transformers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Sampling": {
+      "description": "`always`, `never`, or a fraction of root traces from 0 to 1.",
+      "else": {
+        "maximum": 1,
+        "minimum": 0,
+        "type": "number"
+      },
+      "if": {
+        "type": "string"
+      },
+      "then": {
+        "$ref": "#/definitions/SamplingName"
+      }
+    },
+    "SamplingName": {
+      "description": "A named sampling rule.",
+      "oneOf": [
+        {
+          "const": "always",
+          "description": "Every root trace.",
+          "type": "string"
+        },
+        {
+          "const": "never",
+          "description": "No root trace.",
+          "type": "string"
+        }
+      ]
+    },
+    "SnapshotDefaults": {
+      "additionalProperties": false,
+      "description": "Default limits of readers of current output.",
+      "properties": {
+        "maxReaders": {
+          "description": "The most concurrent readers. Default 16.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "timeoutMs": {
+          "description": "How long a read may take. Default 300000.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        }
+      },
+      "type": "object"
+    },
+    "SnapshotsBinding": {
+      "additionalProperties": false,
+      "description": "A component's `snapshots` as written, with each output it names by its\ncomponent's ID, so that renaming that component changes nothing here.",
+      "properties": {
+        "maxReaders": {
+          "description": "The most concurrent readers.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "outputs": {
+          "description": "The outputs the component may read; none means its inputs. A port\nis named only when the author named one.",
+          "items": {
+            "$ref": "#/definitions/OutputSnapshotSelector"
+          },
+          "type": "array"
+        },
+        "timeoutMs": {
+          "description": "How long a read may take.",
+          "else": {
+            "else": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        }
+      },
+      "type": "object"
+    },
+    "StorageDefault": {
+      "description": "The store of every role, or one per role section.",
+      "else": {
+        "$ref": "#/definitions/RoleStorage"
+      },
+      "if": {
+        "type": "string"
+      },
+      "then": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "TelemetryEntry": {
+      "additionalProperties": false,
+      "description": "DrasiLib's own telemetry settings. Where traces and metrics are sent is\nthe host's choice.",
+      "properties": {
+        "excludeMetrics": {
+          "description": "Substrings; a metric whose name contains one is excluded.",
+          "items": {
+            "else": {
+              "type": "string"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "type": "array"
+        },
+        "handledBranchLatency": {
+          "description": "Source-to-reaction timing. Absent means off.",
+          "else": {
+            "$ref": "#/definitions/HandledBranchLatency"
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "linkLimits": {
+          "description": "The links, and bytes of linked context, one span carries.",
+          "else": {
+            "$ref": "#/definitions/LinkLimits"
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "metrics": {
+          "description": "Metrics on, within the profile. Default `true`.",
+          "else": {
+            "else": {
+              "type": "boolean"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "profile": {
+          "description": "Default `off`.",
+          "else": {
+            "else": {
+              "$ref": "#/definitions/TelemetryProfileName"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "requireDistributedTracing": {
+          "description": "Refuse to start without distributed tracing. Default `false`.",
+          "else": {
+            "else": {
+              "type": "boolean"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "requirePluginMetrics": {
+          "description": "Refuse to start without plugin metrics. Default `false`.",
+          "else": {
+            "else": {
+              "type": "boolean"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "requirePluginQueryObservations": {
+          "description": "Refuse to start without plugin query observations. Default `false`.",
+          "else": {
+            "else": {
+              "type": "boolean"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "sampling": {
+          "description": "Which traces are recorded. Default `always`.",
+          "else": {
+            "else": {
+              "$ref": "#/definitions/Sampling"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "traceDirectives": {
+          "description": "A filter that selects which spans are recorded.",
+          "else": {
+            "else": {
+              "type": "string"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        },
+        "tracing": {
+          "description": "Tracing on, within the profile. Default `true`.",
+          "else": {
+            "else": {
+              "type": "boolean"
+            },
+            "if": {
+              "pattern": "(^|[^$])\\$\\{(env-json|env|secret-json|secret|param|definition):",
+              "type": "string"
+            },
+            "then": {
+              "type": "string"
+            }
+          },
+          "if": {
+            "type": "null"
+          },
+          "then": true
+        }
+      },
+      "type": "object"
+    },
+    "TelemetryProfileName": {
+      "description": "A telemetry profile.",
+      "oneOf": [
+        {
+          "const": "off",
+          "description": "No telemetry.",
+          "type": "string"
+        },
+        {
+          "const": "basic",
+          "description": "Basic telemetry.",
+          "type": "string"
+        },
+        {
+          "const": "debug",
+          "description": "Debug telemetry.",
+          "type": "string"
+        },
+        {
+          "const": "persistence",
+          "description": "Persistence telemetry.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "description": "One accepted change of an instance's desired configuration.",
+  "properties": {
+    "directives": {
+      "description": "The request's one-time directives, naming components and stores by\nID.",
+      "items": {
+        "$ref": "#/definitions/ChangeDirective"
+      },
+      "type": "array"
+    },
+    "fromRevision": {
+      "description": "The revision it was computed against.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "operations": {
+      "description": "The operations, in the order of their keys ([`RecordKey`]).",
+      "items": {
+        "$ref": "#/definitions/ConfigurationOperation"
+      },
+      "type": "array"
+    },
+    "requestId": {
+      "description": "The request's idempotency ID.",
+      "type": "string"
+    },
+    "revision": {
+      "description": "The revision this change produces.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "revision",
+    "fromRevision",
+    "requestId",
+    "operations"
+  ],
+  "title": "Configuration change",
+  "type": "object"
+}

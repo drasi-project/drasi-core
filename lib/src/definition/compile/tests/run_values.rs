@@ -76,7 +76,7 @@ fn sites(desired: &DesiredInstance) -> BTreeMap<String, Vec<ReferenceAddress>> {
     let mut sites: BTreeMap<String, Vec<ReferenceAddress>> = BTreeMap::new();
     for site in &desired.configuration.references {
         sites
-            .entry(site.field.clone())
+            .entry(site.location(&desired.topology))
             .or_default()
             .push(site.address.clone());
     }
@@ -266,11 +266,19 @@ fn a_later_run_resolves_every_site_with_its_own_values() {
     let changed: BTreeSet<_> = resolution
         .changed
         .iter()
-        .map(|site| site.field.as_str())
+        .map(|site| site.location(&desired.topology))
         .collect();
     assert!(changed.contains("defaults.pipeCapacity"));
     assert!(changed.contains("transformers.late.config.query"));
     assert!(!changed.contains("sources.orders.config.port"));
+    // A site written in a component's entry names the component by ID.
+    let query = resolution
+        .changed
+        .iter()
+        .find(|site| site.location(&desired.topology) == "transformers.late.config.query")
+        .unwrap();
+    assert_eq!(query.component, Some(id(desired, "late")));
+    assert_eq!(query.field, "config.query");
     // A run with the same values changes nothing.
     assert!(resolve(&stored, &BTreeMap::new())
         .unwrap()

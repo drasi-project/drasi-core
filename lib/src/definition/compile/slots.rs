@@ -329,8 +329,8 @@ impl Compiler<'_, '_> {
     }
 
     /// The stored form of an application component (3.12): a component of
-    /// DrasiLib's application kind of its role, which names it, records its
-    /// output streams and binds what the definition gives it. Its
+    /// DrasiLib's application kind of its role, which records its output
+    /// streams and binds what the definition gives it. Its
     /// constructor receives these when DrasiLib creates it.
     fn bind_application(&mut self, index: usize) {
         use crate::application::kinds;
@@ -404,10 +404,9 @@ impl Compiler<'_, '_> {
                 return;
             }
         };
-        let mut configuration = std::collections::BTreeMap::from([(
-            Arc::from(kinds::NAME_FIELD),
-            g::ConfigurationValue::Literal(serde_json::Value::from(self.members[index].name)),
-        )]);
+        // The component is not named here: its constructor is found by the
+        // component's current name, so a rename changes nothing stored.
+        let mut configuration = std::collections::BTreeMap::new();
         if !streams.is_empty() {
             configuration.insert(
                 Arc::from(kinds::STREAMS_FIELD),

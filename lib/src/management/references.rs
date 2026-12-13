@@ -417,7 +417,7 @@ pub(crate) fn resolve(
     for site in &stored.configuration.references {
         let problem = |message: String| {
             DefinitionIssue::new(
-                site.field.as_str(),
+                site.location(&stored.topology),
                 format!("`{}`: {message}", site.expression),
             )
         };
@@ -433,7 +433,8 @@ pub(crate) fn resolve(
             if *first != value {
                 issues.push(problem(format!(
                     "resolves to {value}, and `{}` (`{}`) to {first}; they fill one setting, so they must be equal",
-                    other.field, other.expression
+                    other.location(&stored.topology),
+                    other.expression
                 )));
             }
             continue;
@@ -453,6 +454,27 @@ pub(crate) fn resolve(
     }
 }
 
+/// `stored` with each reference site filled with the values of this run,
+/// where it resolves; a site that does not resolve keeps the value it last
+/// resolved to. Unlike [`resolve`] it checks nothing: it puts two desired
+/// states on the values of one run before they are compared.
+pub(crate) fn refresh(
+    stored: &DesiredInstance,
+    parameters: &BTreeMap<String, Value>,
+) -> DesiredInstance {
+    let run = Run {
+        declarations: &stored.parameters,
+        parameters,
+    };
+    let mut desired = stored.clone();
+    for site in &stored.configuration.references {
+        if let Ok(value) = evaluate(&site.expression, &run) {
+            apply(&mut desired, &site.address, &value).ok();
+        }
+    }
+    desired
+}
+
 /// Refuses a site that names an undeclared parameter or a provider the
 /// desired state does not declare.
 pub(crate) fn validate(desired: &DesiredInstance) -> anyhow::Result<()> {
@@ -466,7 +488,7 @@ pub(crate) fn validate(desired: &DesiredInstance) -> anyhow::Result<()> {
                 anyhow::ensure!(
                     desired.parameters.contains_key(body),
                     "the reference of {} names undeclared parameter {body}",
-                    site.field
+                    site.location(&desired.topology)
                 );
             }
         }
@@ -477,7 +499,7 @@ pub(crate) fn validate(desired: &DesiredInstance) -> anyhow::Result<()> {
                     .iter()
                     .any(|provider| provider.section == *section && &provider.name == name),
                 "the reference of {} names undeclared {} entry {name}",
-                site.field,
+                site.location(&desired.topology),
                 section.key()
             );
         }

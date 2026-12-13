@@ -23,6 +23,7 @@
 )]
 mod bootstrap;
 pub mod component;
+pub mod configuration_change;
 #[doc(hidden)]
 pub mod data;
 pub mod definition;

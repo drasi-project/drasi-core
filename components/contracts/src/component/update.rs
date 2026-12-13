@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 /// How a supported update changes the current component instance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ComponentUpdateMode {
     /// Pause processing and update the same activated object.
     InPlace,
@@ -21,6 +22,7 @@ pub enum ComponentUpdateMode {
 /// What happens to component-owned processing state during an update.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ComponentUpdateData {
     /// Preserve state that the component author has determined remains compatible.
     Preserve,
@@ -39,6 +41,7 @@ pub enum ComponentUpdateData {
 /// Unsupported changes are errors, never an implicit default plan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ComponentUpdatePlan {
     /// Whether to retain, restart or reconstruct the current object.
     pub mode: ComponentUpdateMode,

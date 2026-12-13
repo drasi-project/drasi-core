@@ -158,10 +158,12 @@ fn check_run(desired: &DesiredInstance, seed: &Seed<'_>) -> anyhow::Result<()> {
         .components
         .iter()
         .filter_map(|component| match &component.construction {
-            ComponentConstruction::Factory(specification) => {
-                crate::application::kinds::component_name(specification)
+            ComponentConstruction::Factory(specification)
+                if crate::application::kinds::is_application(&specification.implementation) =>
+            {
+                Some(component.name.to_string())
             }
-            ComponentConstruction::External { .. } => None,
+            _ => None,
         })
         .collect();
     let missing: Vec<_> = declared.difference(seed.applications).cloned().collect();

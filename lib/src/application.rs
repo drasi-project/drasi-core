@@ -42,8 +42,7 @@ pub(crate) use constructor::ApplicationComponents;
 pub use constructor::{ApplicationConstructor, ApplicationContext};
 pub(crate) mod kinds {
     pub(crate) use super::constructor::{
-        component_name, implementation, is_application, ADMISSION_SLOT, IDENTITY_SLOT, NAME_FIELD,
-        STORAGE_SLOT, STREAMS_FIELD,
+        implementation, is_application, ADMISSION_SLOT, IDENTITY_SLOT, STORAGE_SLOT, STREAMS_FIELD,
     };
 }
 pub use handle::ApplicationSourceHandle;

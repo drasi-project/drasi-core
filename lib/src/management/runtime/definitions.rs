@@ -156,6 +156,12 @@ pub(super) fn canonical_graph(graph: &mut DesiredTopology) {
         .sort_by(|left, right| left.definition.cmp(&right.definition));
     graph.control_connections.sort();
     graph.subscriptions.sort();
+    graph
+        .recovery_requirements
+        .sort_by(|left, right| left.consumer.cmp(&right.consumer));
+    graph
+        .component_resources
+        .retain(|_, resources| !resources.is_empty());
 }
 
 pub(in crate::management) fn normalize(desired: DesiredInstance) -> Result<DesiredInstance> {
@@ -236,6 +242,7 @@ pub(in crate::management) fn normalize_for_store(
         );
         canonical_graph(topology);
     }
+    desired.configuration.canonicalize();
     desired.configuration.validate(&desired.topology)?;
     super::super::references::validate(&desired)?;
     super::super::declarations::normalize(&mut desired)?;

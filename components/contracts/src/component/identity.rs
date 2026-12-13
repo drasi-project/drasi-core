@@ -67,6 +67,7 @@ impl ImplementationIdentity {
 /// consumes upstream changes or a reaction that emits results uses that
 /// same input/output execution contract with its own semantic kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ComponentRole {
     /// Brings changes into the graph from an external system.
     Source,

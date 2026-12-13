@@ -5,10 +5,13 @@
 //! application`, 3.12) and the constructors the program supplies for them.
 //!
 //! A definition stores an application component as a component of one of
-//! DrasiLib's own application kinds, which names it and records its output
-//! streams. That form needs no object, so a durable store keeps it. Whenever
-//! the graph creates the component, the kind's factory calls the program's
-//! constructor with what DrasiLib assigned and bound.
+//! DrasiLib's own application kinds, which records its output streams. That
+//! form needs no object, so a durable store keeps it, and it does not name
+//! the component: whenever the graph creates the component, the kind's
+//! factory calls the constructor the program supplies under the component's
+//! current name, with what DrasiLib assigned and bound. A rename therefore
+//! changes nothing stored but the name, and the next creation uses the
+//! constructor of the new name.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -42,8 +45,6 @@ const KINDS: [(ComponentRole, &str); 5] = [
     (ComponentRole::Service, "drasi.lib/application-service"),
 ];
 const VERSION: &str = "1";
-/// The configuration field that names the component.
-pub(crate) const NAME_FIELD: &str = "name";
 /// The configuration field that maps each output port to its stream.
 pub(crate) const STREAMS_FIELD: &str = "streams";
 /// The dependency slots of an application component.
@@ -178,17 +179,6 @@ pub(crate) fn is_application(implementation: &ImplementationIdentity) -> bool {
         .any(|(_, kind)| implementation.name.as_ref() == *kind)
 }
 
-/// The name of the application component `specification` describes.
-pub(crate) fn component_name(specification: &ComponentSpecification) -> Option<String> {
-    if !is_application(&specification.implementation) {
-        return None;
-    }
-    match specification.configuration.get(NAME_FIELD)? {
-        crate::graph::ConfigurationValue::Literal(Value::String(name)) => Some(name.clone()),
-        _ => None,
-    }
-}
-
 struct ApplicationFactory {
     descriptor: FactoryDescriptor,
     components: ApplicationComponents,
@@ -231,16 +221,10 @@ impl ApplicationFactory {
                 role,
                 configuration_version: 1,
                 configuration: ConfigurationSchema {
-                    fields: BTreeMap::from([
-                        (
-                            Arc::from(NAME_FIELD),
-                            field(ConfigurationType::String, true),
-                        ),
-                        (
-                            Arc::from(STREAMS_FIELD),
-                            field(ConfigurationType::Object, false),
-                        ),
-                    ]),
+                    fields: BTreeMap::from([(
+                        Arc::from(STREAMS_FIELD),
+                        field(ConfigurationType::Object, false),
+                    )]),
                     allow_additional: false,
                 },
                 dependencies,
@@ -277,11 +261,7 @@ impl ComponentFactory for ApplicationFactory {
         })
     }
 
-    fn validate(&self, specification: &ComponentSpecification) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            component_name(specification).is_some(),
-            "an application component's specification names the component"
-        );
+    fn validate(&self, _: &ComponentSpecification) -> anyhow::Result<()> {
         Ok(())
     }
 
@@ -290,15 +270,8 @@ impl ComponentFactory for ApplicationFactory {
         context: ConstructionContext,
     ) -> Result<ConstructedComponent, ComponentCreationError> {
         let configuration = context.configuration();
-        let name = configuration
-            .get(NAME_FIELD)
-            .and_then(Value::as_str)
-            .ok_or_else(|| {
-                ComponentCreationError::terminal(anyhow::anyhow!(
-                    "an application component's specification names the component"
-                ))
-            })?;
-        let name = ComponentName::try_new(name).map_err(ComponentCreationError::terminal)?;
+        // The program knows its components by name, never by ID.
+        let name = context.component_name().clone();
         let constructor = self.components.get(name.as_str()).ok_or_else(|| {
             ComponentCreationError::retryable(anyhow::anyhow!(
                 "the program supplies no constructor for application component `{name}`"

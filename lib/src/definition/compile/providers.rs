@@ -563,10 +563,5 @@ fn category(section: ProviderSection) -> &'static str {
 
 /// The resource of a declared store or provider; `None` for an invalid name.
 fn resource_id(section: ProviderSection, name: &str) -> Option<g::ResourceId> {
-    let prefix = match section {
-        ProviderSection::Storage => "storage",
-        ProviderSection::SecretStores => "secret-store",
-        ProviderSection::IdentityProviders => "identity",
-    };
-    g::ResourceId::try_new(format!("{prefix}/{name}")).ok()
+    crate::management::provider_resource(section, name)
 }

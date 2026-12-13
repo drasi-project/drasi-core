@@ -49,7 +49,7 @@ listed under [Closed entries](#closed-entries).
 | Work area | Entries |
 |---|---|
 | Known silent data loss (High) | [Re-read after a restart](#cw-121), [relay stopped before its first change](#cw-122), [subscriber replacement window](#cw-123), [remaining intermittent tests](#cw-124) |
-| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [graph definitions](#cw-125), [temporary state-transfer files](#cw-136), [plugin reactions reading a query replay](#cw-137), [record namespace from a setting](#cw-138), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying sinks at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
+| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [graph definitions](#cw-125), [temporary state-transfer files](#cw-136), [plugin reactions reading a query replay](#cw-137), [record namespace from a setting](#cw-138), [typed configuration change records](#cw-139), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying sinks at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
 | Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through transformers](#cw-110) |
 | Plugins: shared work | [Pause and stop](#cw-96), [erasing disposal](#cw-98), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#sink-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and transformer review](#cw-103) |
 | Sources | [Network runtime](#plugin-source-network), [PostgreSQL](#plugin-source-postgres), [MySQL](#plugin-source-mysql), [SQL Server](#plugin-source-mssql), [SQLite](#plugin-source-sqlite), [HTTP](#plugin-source-http), [gRPC](#plugin-source-grpc), [bridge](#plugin-source-bridge), [counter and mock](#plugin-source-counter-mock) |
@@ -881,6 +881,33 @@ optimization transformer declares it.
 
 **Done when:** a definition can name the optimization transformer's output at
 a namespace position, with and without its `namespace` setting, with a test.
+
+<a id="cw-139"></a>
+
+### Type the configuration change's pipes, policies and recovery (CW-139)
+
+**Kind:** Improvement. **Area:** Contracts and core (`lib`).
+**Priority:** Low. **Effort:** Medium.
+
+A configuration change (`drasi_contracts::configuration_change`) is typed
+throughout, except where its records carry a type the graph engine owns: a
+connection's pipe and relationship policy, a component's recovery
+requirements, a reference site's address and a resource's role and
+ownership. Those are written in DrasiLib's stored form, as plain JSON (or
+strings), so the generated `configuration-change.schema.json` describes them
+only as values (decided 7 December 2026: no engine type moves for the diff).
+
+**What remains:** move or mirror `DesiredPipe` with its pipe settings,
+`RelationshipPolicy`, `RecoveryRequirement`, `ReferenceAddress`,
+`ResourceRole` and `ResourceOwnership` into contracts as plain serializable
+types with schemas, and use them in the change records.
+
+**Evidence:** the `Value` and `String` fields of `ConnectionRecord`,
+`ComponentRecord::recovery`, `ReferenceSite::address` and
+`ResourceSpecificationRecord` (`components/contracts/src/configuration_change.rs`).
+
+**Done when:** the committed schema types each of these fields, and a change
+read back from JSON is refused when one of them is malformed, with a test.
 
 <a id="cw-119"></a>
 

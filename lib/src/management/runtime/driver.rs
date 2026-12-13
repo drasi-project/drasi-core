@@ -686,7 +686,13 @@ impl Driver {
         let fields = resolution
             .changed
             .iter()
-            .map(|site| format!("{} (`{}`)", site.field, site.expression))
+            .map(|site| {
+                format!(
+                    "{} (`{}`)",
+                    site.location(&self.current.desired.topology),
+                    site.expression
+                )
+            })
             .collect::<Vec<_>>()
             .join(", ");
         let refused = |error: anyhow::Error| {

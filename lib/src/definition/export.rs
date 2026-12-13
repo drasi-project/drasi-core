@@ -531,7 +531,21 @@ impl<'a> Exporter<'a> {
             admission: bindings.admission,
             results: bindings.results,
             delivery: bindings.delivery,
-            snapshots: bindings.snapshots,
+            snapshots: bindings.snapshots.map(|snapshots| super::SnapshotsEntry {
+                outputs: snapshots
+                    .outputs
+                    .iter()
+                    .filter_map(|output| {
+                        let name = self.names.get(&output.component)?;
+                        Some(match &output.port {
+                            Some(port) => format!("{name}.{port}"),
+                            None => (*name).to_owned(),
+                        })
+                    })
+                    .collect(),
+                max_readers: snapshots.max_readers,
+                timeout_ms: snapshots.timeout_ms,
+            }),
             recovery: topology
                 .recovery_requirements
                 .iter()
@@ -783,7 +797,7 @@ impl<'a> Exporter<'a> {
         field: &Location,
     ) -> Option<&'a ReferenceSite> {
         self.desired.configuration.references.iter().find(|site| {
-            site.field == field.as_str()
+            site.location(&self.desired.topology) == field.as_str()
                 && matches!(&site.address, ReferenceAddress::Resource { resource: at, setting: which }
                     if at == resource && *which == setting)
         })
@@ -801,7 +815,9 @@ impl<'a> Exporter<'a> {
         defaults: &[&str],
     ) -> Option<Setting<T>> {
         match self.connection_site(edge, which) {
-            Some(site) if defaults.contains(&site.field.as_str()) => None,
+            Some(site) if site.component.is_none() && defaults.contains(&site.field.as_str()) => {
+                None
+            }
             Some(site) => Some(Setting::Reference(site.expression.clone())),
             None if default == Some(&value) => None,
             None => Some(Setting::Value(value)),

@@ -80,6 +80,13 @@ exporting the state it seeds gives its normal form, an export seeds an
 instance that exports it again, and an export compiles to the stored state
 it came from.
 
+The configuration change (`diff.rs`, 7.3) is checked over tier 2 as well:
+an export compiled against the state it came from is an empty change, every
+pair of tier 2 states obeys the laws of a change, and single-edit variants
+of each document (adding, removing and renaming components, editing their
+settings, inputs, pipes and policies, stores, defaults, instance settings and
+references) change exactly the records each edit should.
+
 ## Out of this version
 
 Application components with more than one port of a direction are not part

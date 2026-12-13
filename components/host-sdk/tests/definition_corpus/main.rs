@@ -8,11 +8,15 @@
 //!   and together these documents use every field of the schema.
 //! - Tier 3: a fixed set seeds an instance and runs.
 //! - Laws: tier 2 round-trips through export (6.4).
+//! - Diff: the configuration change (7.3) of every pair of tier 2 states,
+//!   of single-edit variants of each document, and of each document's
+//!   export compiled against its state.
 //! - Refusals: each invalid document is refused at exactly the document
 //!   locations it names.
 
 mod corpus;
 mod coverage;
+mod diff;
 mod host;
 mod laws;
 mod refusals;

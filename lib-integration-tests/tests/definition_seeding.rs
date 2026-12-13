@@ -133,6 +133,15 @@ fn resources() -> Arc<drasi_host_sdk::management::HostManagementResources> {
 }
 
 fn with_constructors(builder: DrasiLibBuilder, calls: &Arc<Calls>) -> DrasiLibBuilder {
+    with_reaction_named(builder, calls, "audit")
+}
+
+/// The constructors, with the reaction's supplied under `reaction`.
+fn with_reaction_named(
+    builder: DrasiLibBuilder,
+    calls: &Arc<Calls>,
+    reaction: &str,
+) -> DrasiLibBuilder {
     let (source, relay, audit) = (calls.clone(), calls.clone(), calls.clone());
     builder
         .with_management_resources(resources())
@@ -153,7 +162,7 @@ fn with_constructors(builder: DrasiLibBuilder, calls: &Arc<Calls>) -> DrasiLibBu
                 stream,
             })))
         })
-        .with_application_component("audit", move |context: ApplicationContext| {
+        .with_application_component(reaction, move |context: ApplicationContext| {
             audit.record(&context);
             {
                 let mut failures = audit.failures.lock().expect("calls");
@@ -199,8 +208,13 @@ fn capacity(desired: &DesiredInstance, from: &str, to: &str) -> anyhow::Result<u
 /// Starts the instance and carries one record from the source to the
 /// reaction.
 async fn carries(core: &DrasiLib, calls: &Calls) -> anyhow::Result<()> {
+    carries_to(core, calls, "audit").await
+}
+
+/// As [`carries`], with the reaction named `reaction`.
+async fn carries_to(core: &DrasiLib, calls: &Calls, reaction: &str) -> anyhow::Result<()> {
     core.start().await?;
-    for name in ["orders", "relay", "audit"] {
+    for name in ["orders", "relay", reaction] {
         core.component_by_name(&ComponentName::try_new(name)?)?
             .wait_started()
             .await?;
@@ -400,6 +414,87 @@ async fn durable_seeding() -> anyhow::Result<()> {
     );
     core.shutdown().await?;
     Ok(())
+}
+
+/// Renames the application reaction with its ID, in a running durable
+/// instance, then reopens the instance with a constructor for the new name
+/// only.
+async fn rename_in_place() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("configuration.redb");
+    let calls = Arc::new(Calls::default());
+    let core = open(&path, PIPELINE, BTreeMap::new(), &calls).await?;
+    carries(&core, &calls).await?;
+    let committed = core.desired_configuration()?;
+    let audit = id(&committed.desired, "audit")?;
+    // The stored reaction does not name itself, so a rename with its ID is
+    // the component's name alone.
+    let mut renamed = committed.desired.clone();
+    renamed
+        .topology
+        .components
+        .iter_mut()
+        .find(|component| component.descriptor.id() == &audit)
+        .context("the reaction")?
+        .name = ComponentName::try_new("watch")?;
+    let change = drasi_lib::management::diff(&committed.desired, &renamed)?;
+    assert_eq!(change.len(), 1, "{change:?}");
+    core.supply_application_component("watch", |_: ApplicationContext| {
+        anyhow::bail!("a rename does not construct the component again")
+    })?;
+    core.apply_desired_state(committed.revision, "rename-audit", renamed)
+        .await?;
+    core.reconcile_desired_state().await?;
+    let watch = core.component_by_name(&ComponentName::try_new("watch")?)?;
+    assert_eq!(watch.id(), &audit);
+    assert_eq!(calls.of("audit").len(), 1, "renamed in place, not rebuilt");
+    core.shutdown().await?;
+
+    // The next creation calls the constructor supplied under the new name,
+    // with the same ID; the old name has none.
+    let calls = Arc::new(Calls::default());
+    let store = Arc::new(RedbConfigurationStore::new(&path, [9; 32])?);
+    let core = with_reaction_named(
+        DrasiLib::builder()
+            .with_configuration_store(store)
+            .with_definition_yaml(PIPELINE),
+        &calls,
+        "watch",
+    )
+    .build()
+    .await?;
+    carries_to(&core, &calls, "watch").await?;
+    let built = calls.of("watch");
+    assert_eq!(built.len(), 1);
+    assert_eq!(built[0].0, audit);
+    assert!(calls.of("audit").is_empty());
+    core.shutdown().await?;
+
+    // A program that still supplies only the old name is refused, naming
+    // both.
+    let store = Arc::new(RedbConfigurationStore::new(&path, [9; 32])?);
+    let error = with_constructors(
+        DrasiLib::builder()
+            .with_configuration_store(store)
+            .with_definition_yaml(PIPELINE),
+        &Arc::new(Calls::default()),
+    )
+    .build()
+    .await
+    .err()
+    .context("the old name's constructor alone is refused")?;
+    let message = format!("{error:#}");
+    assert!(message.contains("no constructor for: watch"), "{message}");
+    assert!(message.contains("does not declare: audit"), "{message}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_renamed_application_component_is_built_by_the_constructor_of_its_new_name(
+) -> anyhow::Result<()> {
+    tokio::time::timeout(Duration::from_secs(90), rename_in_place())
+        .await
+        .context("the renamed instance did not reopen in time")?
 }
 
 #[tokio::test]
