@@ -142,7 +142,7 @@ pub(super) fn convert(
                 None => {
                     issues.push(DefinitionIssue::new(
                         location.as_str(),
-                        format!("`{name}` names no component declared in this definition"),
+                        format!("`{name}` names no component declared in this definition [R3]"),
                     ));
                     ConfigurationValue::Literal(value.clone())
                 }
@@ -432,7 +432,7 @@ fn reference(
                     Some((store, resource)) => (store.as_str(), resource),
                     None => {
                         return Err(format!(
-                            "secret store `{store}` is not declared under secretStores"
+                            "secret store `{store}` is not declared under secretStores [R3]"
                         ))
                     }
                 },
@@ -441,7 +441,7 @@ fn reference(
                     match (stores.next(), stores.next()) {
                         (None, _) => {
                             return Err(format!(
-                                "`${{{word}{name}}}` needs a secret store, and the definition declares none"
+                                "`${{{word}{name}}}` requires `secrets` [M1.k]; the definition declares no secret store: declare one under `secretStores`"
                             ))
                         }
                         (Some((store, resource)), None) => (store.as_str(), resource),

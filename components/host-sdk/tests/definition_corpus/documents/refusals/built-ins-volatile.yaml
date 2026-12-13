@@ -1,6 +1,6 @@
 # A transaction on a volatile store, and a middleware transformer with an
 # outbox on a volatile store.
-# expect: transformers.normalize :: volatile
+# expect: transformers.normalize :: [M1.h]
 # expect: transformers.cleaned.config.outboxCapacity :: durable store
 version: 1
 sources:

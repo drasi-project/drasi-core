@@ -1,3 +1,6 @@
+# Note (5.5): a query that keeps its state in a persistent store restarts from the position it kept only if its
+#   producer's output is restartable (M1.a); this source's is not, so the query reads it through a persistent
+#   lossless `qos` channel.
 # Seed for drasi-server/examples/configs/05-advanced-features/multi-instance.yaml (instance analytics)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
 
@@ -23,14 +26,14 @@ sources:
 transformers:
   event-count:
     kind: drasi.query/indexed
-    inputs: [analytics-events]
+    inputs: [{from: analytics-events, pipe: {kind: qos, storage: indexes, capacity: 64}}]
     config:
       query: |
         MATCH (e:Event)
         RETURN count(e) AS TotalEvents
   event-by-type:
     kind: drasi.query/indexed
-    inputs: [analytics-events]
+    inputs: [{from: analytics-events, pipe: {kind: qos, storage: indexes, capacity: 64}}]
     config:
       query: |
         MATCH (e:Event)

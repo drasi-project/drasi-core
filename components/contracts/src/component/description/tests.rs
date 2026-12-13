@@ -6,8 +6,16 @@ use super::*;
 fn pipe(replay: bool) -> PipeCapabilities {
     use crate::PipeCapability::*;
     if replay {
-        PipeCapabilities::try_new([DurableAcceptance, ExplicitAcknowledgement, Replay], None)
-            .unwrap()
+        PipeCapabilities::try_new(
+            [
+                DurableAcceptance,
+                ExplicitAcknowledgement,
+                Replay,
+                Backpressure,
+            ],
+            None,
+        )
+        .unwrap()
     } else {
         PipeCapabilities::try_new([], None).unwrap()
     }
@@ -104,7 +112,7 @@ fn edges_compare_identity_replay_and_pipe() {
             provided: "`outputIdentity(volatile)`".into(),
         }
         .to_string(),
-        "the input requires `outputIdentity(durable)` of the producer's output, which provides `outputIdentity(volatile)`"
+        "the input requires `outputIdentity(durable)` of the producer's output, which provides `outputIdentity(volatile)` [M1.b]"
     );
 }
 
@@ -384,7 +392,7 @@ fn dependencies_compare_required_and_provided_persistence() {
             required: Capability::Persistence,
         }
         .to_string(),
-        "slot 'delivery' requires `persistence` of its bound resource, which does not provide it"
+        "slot 'delivery' requires `persistence` of its bound resource, which does not provide it [M1.h]"
     );
 }
 

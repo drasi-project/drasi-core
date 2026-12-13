@@ -133,6 +133,14 @@ impl IndexProviderFactory for GarnetIndexesFactory {
         settings(&request.request.configuration).map(|_| ())
     }
 
+    /// A Garnet store provides `persistence` only when its configuration
+    /// declares that the server keeps the data across a restart
+    /// (`durability: processRestart`).
+    fn declare(&self, configuration: &Value) -> anyhow::Result<Vec<Claim>> {
+        let (_, _, durability) = settings(configuration)?;
+        Ok(drasi_contracts::storage_claims(durability))
+    }
+
     async fn create(
         &self,
         request: &IndexProviderRequest,

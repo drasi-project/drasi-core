@@ -61,6 +61,19 @@ pub enum Configuration {
     Redb,
 }
 
+impl Configuration {
+    /// The configuration store a spec runs with: a graph that keeps its data
+    /// in a durable store needs stable component IDs, which the redb store
+    /// gives (5.5, M1.i); the memory store gives none.
+    pub fn for_spec(spec: &crate::spec::Spec) -> Self {
+        if spec.store == crate::spec::Store::Durable {
+            Self::Redb
+        } else {
+            Self::Memory
+        }
+    }
+}
+
 /// One instance and the directory it keeps its stores in.
 pub struct Lab {
     pub core: DrasiLib,

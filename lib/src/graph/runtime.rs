@@ -196,9 +196,18 @@ pub(crate) struct Runtime {
     mutations: Mutex<()>,
     changed: watch::Sender<u64>,
     logs: Arc<crate::observability::ComponentLogRegistry>,
+    /// Check point 2 at each build, shared with the graph (5.5).
+    creation_check: super::engine::CreationCheckSlot,
 }
 
 impl Runtime {
+    /// Installs check point 2, which each build of a component makes (5.5).
+    pub(crate) fn set_creation_check(&self, check: Arc<dyn super::engine::CreationCheck>) {
+        if let Ok(mut slot) = self.creation_check.write() {
+            *slot = Some(check);
+        }
+    }
+
     pub(crate) fn public_control(self: &Arc<Self>) -> anyhow::Result<GraphControl> {
         let owner = Arc::downgrade(self);
         let rename_owner = owner.clone();
@@ -256,6 +265,7 @@ impl Runtime {
             mutations: Mutex::new(()),
             changed: watch::channel(0).0,
             logs,
+            creation_check: Default::default(),
         })
     }
 
@@ -318,6 +328,7 @@ impl Runtime {
         }
         let mut graph = builder.build()?;
         graph.set_component_identity_policy(self.config.allow_external_component_ids);
+        graph.set_creation_check(self.creation_check.clone());
         let observer: Arc<dyn PublicationObserver> = self.events.clone();
         graph.inspector().observe(&observer);
 

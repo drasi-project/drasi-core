@@ -14,7 +14,10 @@
 //! checked by their plugins' own rules; the problems reported must be at
 //! exactly the expected locations. By default the
 //! program supplies every application component the document declares;
-//! `# applications: a, b` names the ones it supplies instead.
+//! `# applications: a, b` names the ones it supplies instead. The host is
+//! the test host's ([`crate::host::host_facts`]); `# host: <fact>, ...`
+//! changes it, with `memory-configuration-store` (no stable component IDs),
+//! `no-temporary-directory` and `child-instances`.
 
 use std::{
     collections::BTreeSet,
@@ -22,11 +25,11 @@ use std::{
 };
 
 use drasi_lib::definition::{
-    check_plugin_rules, DefinitionIssue, GraphDefinition, GraphDefinitionExt,
+    check_configuration, CheckContext, DefinitionIssue, GraphDefinition, GraphDefinitionExt,
 };
 
 use crate::corpus::{collect, root, REFUSALS};
-use crate::host::{compile_with_applications, host, temporary_directory};
+use crate::host::{host, temporary_directory};
 
 const DOCUMENT: &str = "<document>";
 
@@ -34,6 +37,7 @@ struct Refusal {
     name: String,
     expected: Vec<(String, String)>,
     applications: Option<BTreeSet<String>>,
+    host: BTreeSet<String>,
     path: PathBuf,
 }
 
@@ -52,12 +56,21 @@ fn refusals() -> Vec<Refusal> {
             let text = std::fs::read_to_string(&path).expect("refusal");
             let mut expected = Vec::new();
             let mut applications = None;
+            let mut host = BTreeSet::new();
             for line in text.lines() {
                 if let Some(expectation) = line.strip_prefix("# expect: ") {
                     let (location, fragment) = expectation
                         .split_once(" :: ")
                         .unwrap_or_else(|| panic!("{name}: `# expect: <location> :: <fragment>`"));
                     expected.push((location.trim().to_owned(), fragment.trim().to_owned()));
+                } else if let Some(facts) = line.strip_prefix("# host:") {
+                    host.extend(
+                        facts
+                            .split(',')
+                            .map(str::trim)
+                            .filter(|fact| !fact.is_empty())
+                            .map(str::to_owned),
+                    );
                 } else if let Some(names) = line.strip_prefix("# applications:") {
                     applications = Some(
                         names
@@ -74,6 +87,7 @@ fn refusals() -> Vec<Refusal> {
                 name,
                 expected,
                 applications,
+                host,
                 path,
             }
         })
@@ -81,17 +95,46 @@ fn refusals() -> Vec<Refusal> {
 }
 
 /// The problems of a refusal: those of loading it, else those of compiling
-/// it, else those of its plugins' own rules, as seeding checks them (3.10).
+/// it, else those of matching the whole state it describes (check point 1,
+/// 5.5), as seeding does.
 fn problems(refusal: &Refusal, temporary: &Path) -> Vec<DefinitionIssue> {
     let definition = match GraphDefinition::from_path(&refusal.path) {
         Ok(definition) => definition,
         Err(error) => return error.issues,
     };
-    match compile_with_applications(&definition, refusal.applications.as_ref(), temporary) {
-        Ok(desired) => check_plugin_rules(&host().factories, &desired)
-            .err()
-            .map(|error| error.issues)
-            .unwrap_or_default(),
+    let host = host();
+    let applications = refusal
+        .applications
+        .clone()
+        .unwrap_or_else(|| crate::host::application_components(&definition));
+    let mut facts = crate::host::host_facts(temporary, applications);
+    for fact in &refusal.host {
+        match fact.as_str() {
+            "memory-configuration-store" => {
+                facts.configuration_store = drasi_lib::graph::InstanceClaims::new();
+            }
+            "no-temporary-directory" => facts.temporary_directory = None,
+            "child-instances" => facts.child_instances = true,
+            other => panic!("{}: unknown host fact `{other}`", refusal.name),
+        }
+    }
+    let parameters = crate::host::parameters(&definition);
+    let instance = crate::host::instance_id(&definition);
+    let compiled = drasi_lib::definition::compile(
+        &definition,
+        &drasi_lib::definition::CompileContext::new(&host.factories, &instance)
+            .with_provider_registry(&host.providers)
+            .with_host_facts(&facts)
+            .with_parameters(&parameters),
+    );
+    match compiled {
+        Ok(desired) => check_configuration(
+            &desired,
+            &CheckContext::new(&host.factories, &host.providers, &facts),
+        )
+        .err()
+        .map(|error| error.issues)
+        .unwrap_or_default(),
         Err(error) => error.issues,
     }
 }

@@ -110,6 +110,7 @@ impl Compiler<'_, '_> {
         };
         let snapshot_input = self
             .context
+            .host
             .application_snapshot_inputs
             .contains(member.name);
         let schema = g::GraphChangeCodec::schema().descriptor().clone();
@@ -816,9 +817,9 @@ impl Compiler<'_, '_> {
     /// The namespace of the records of `name` or `name.port`, as its factory
     /// declares it (4.3).
     fn namespace(&self, text: &str) -> Result<String, String> {
-        let (name, port) = self
-            .producer_name(text)
-            .ok_or_else(|| format!("`{text}` names no component declared in this definition"))?;
+        let (name, port) = self.producer_name(text).ok_or_else(|| {
+            format!("`{text}` names no component declared in this definition [R3]")
+        })?;
         let producer = &self.members[self.by_name[name]];
         let (Some(factory), Some(specification), Some(id)) =
             (&producer.factory, &producer.specification, &producer.id)

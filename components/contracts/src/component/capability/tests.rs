@@ -257,6 +257,34 @@ fn the_laws_add_what_a_claim_implies() {
 }
 
 #[test]
+fn persistent_data_needs_stable_component_ids() {
+    let persistent = InstanceClaims::new()
+        .providing(Claim::component(Capability::Persistence))
+        .with_laws();
+    assert!(persistent.requires(Capability::StableComponentIds, &Site::Component));
+    // Data kept on a volatile store is lost at a restart: no stable ID is
+    // needed to find it again.
+    let volatile = InstanceClaims::new()
+        .providing(Claim::output(VOLATILE, port("out")))
+        .with_laws();
+    assert!(!volatile.requires(Capability::StableComponentIds, &Site::Component));
+    // The kind lists follow: a kind that may provide `persistence` may
+    // require stable IDs, and one that always does always requires them.
+    let may = KindCapabilities::new()
+        .with_may_provide(Claim::component(Capability::Persistence))
+        .with_laws();
+    assert!(may
+        .may_require
+        .contains(&Claim::component(Capability::StableComponentIds)));
+    let always = KindCapabilities::new()
+        .with_provides(Claim::component(Capability::Persistence))
+        .with_laws();
+    assert!(always
+        .requires
+        .contains(&Claim::component(Capability::StableComponentIds)));
+}
+
+#[test]
 fn claims_answer_what_an_instance_provides_and_requires() {
     let claims = InstanceClaims::new()
         .providing(Claim::output(DURABLE, port("out")))
@@ -295,7 +323,19 @@ fn claims_answer_what_an_instance_provides_and_requires() {
 fn a_connection_provides_by_the_connection_law() {
     use PipeCapability::*;
     let plain = PipeCapabilities::try_new([FifoPerStream, Backpressure], None).unwrap();
-    let replaying =
+    let replaying = PipeCapabilities::try_new(
+        [
+            DurableAcceptance,
+            ExplicitAcknowledgement,
+            Replay,
+            Backpressure,
+        ],
+        None,
+    )
+    .unwrap();
+    // A durable channel that drops its oldest entries is lossy: it provides
+    // neither `persistence` nor `replay`.
+    let lossy =
         PipeCapabilities::try_new([DurableAcceptance, ExplicitAcknowledgement, Replay], None)
             .unwrap();
     let durable = InstanceClaims::new().providing(Claim::output(DURABLE, port("out")));
@@ -306,6 +346,8 @@ fn a_connection_provides_by_the_connection_law() {
     let cases = [
         (&durable, &plain, false, false),
         (&durable, &replaying, true, true),
+        (&durable, &lossy, false, false),
+        (&durable_replay, &lossy, true, false),
         (&durable_replay, &plain, true, false),
         (&volatile, &replaying, false, true),
     ];

@@ -69,12 +69,21 @@ impl Driver {
             directives.push(ChangeDirective::Replace(recreated));
         }
         let mut issues = self.refused_updates(&proposed, &directives, control);
-        // A plugin's own rules, for what the change adds or updates (3.10).
-        issues.extend(crate::definition::plugin_refusals(
-            &self.factories,
-            Some(&current.topology),
+        // Check point 1: the whole proposed state, and the plugin's own
+        // rules for what the change adds or updates (5.5).
+        let host = self.host_facts();
+        let context =
+            crate::definition::CheckContext::new(&self.factories, &self.temporary.providers, &host)
+                .with_current(current)
+                .with_declarations(&self.declarations)
+                .with_owner(match request {
+                    DefinitionRequest::Host(change) => Some(change.owner.as_str()),
+                    _ => None,
+                });
+        issues.extend(crate::definition::compatibility_refusals(
             &proposed,
-            matches!(request, DefinitionRequest::Host(_)).then_some("put"),
+            &context,
+            crate::definition::CheckPoint::Configuration,
         ));
         if !issues.is_empty() {
             return Err(DefinitionError { issues }.into());
@@ -118,25 +127,16 @@ impl Driver {
                 })
             })
             .collect();
-        let snapshot_inputs = self.applications.snapshot_inputs();
-        let directory = self
-            .temporary
-            .area
-            .as_ref()
-            .map(|area| area.directory().to_path_buf());
+        let mut host = self.host_facts();
+        host.application_components = applications;
         let owners = hosted::reserved(&self.host_owners, &self.current.desired);
         let mut context = CompileContext::new(&self.factories, &self.instance_id)
             .with_provider_registry(&self.temporary.providers)
             .with_parameters(&parameters)
-            .with_application_components(&applications)
-            .with_application_snapshot_inputs(&snapshot_inputs)
+            .with_host_facts(&host)
             .with_current(base)
             .with_external_ids(control.allows_external_component_ids())
-            .with_isolation(self.isolation.is_some())
             .with_host_owners(&owners);
-        if let Some(directory) = &directory {
-            context = context.with_temporary_directory(directory);
-        }
         if let Some(owner) = owner {
             context = context.with_owner(owner);
         }

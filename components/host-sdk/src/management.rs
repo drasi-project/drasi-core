@@ -902,13 +902,16 @@ impl ConfigurationResolver for HostConfigurationResolver {
 
 #[async_trait]
 impl ManagementResourceResolver for HostManagementResources {
-    /// The instances that hold an index provider: application providers
-    /// (`with_application_provider`) and provider instances the host built.
-    fn application_stores(&self) -> std::collections::BTreeSet<String> {
+    /// The instances that hold an index provider, with what each provides:
+    /// application providers (`with_application_provider`) and provider
+    /// instances the host built.
+    fn application_stores(
+        &self,
+    ) -> std::collections::BTreeMap<String, Vec<drasi_lib::graph::Claim>> {
         self.instances
             .iter()
             .filter(|(_, instance)| instance.indexes().is_some())
-            .map(|(name, _)| name.clone())
+            .map(|(name, instance)| (name.clone(), instance.claims.clone()))
             .collect()
     }
 

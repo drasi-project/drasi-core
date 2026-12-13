@@ -13,11 +13,19 @@ fn compile_with_directory(
 ) -> std::result::Result<DesiredInstance, DefinitionError> {
     let definition = GraphDefinition::from_yaml(text).unwrap();
     let (factories, providers) = (factories(), providers());
-    let mut context = CompileContext::new(&factories, INSTANCE).with_provider_registry(&providers);
+    let mut host = crate::definition::HostFacts::new();
     if let Some(directory) = directory {
-        context = context.with_temporary_directory(directory);
+        host = host.with_temporary_directory(directory);
     }
-    compile(&definition, &context)
+    let context = CompileContext::new(&factories, INSTANCE)
+        .with_provider_registry(&providers)
+        .with_host_facts(&host);
+    let desired = compile(&definition, &context)?;
+    crate::definition::check_configuration(
+        &desired,
+        &crate::definition::CheckContext::new(&factories, &providers, &host),
+    )?;
+    Ok(desired)
 }
 
 const TEMPORARY: &str = r#"
@@ -32,6 +40,7 @@ transformers:
 fn a_temporary_store_needs_the_temporary_directory_and_its_location_is_left_to_drasi_lib() {
     let error = compile_with_directory(TEMPORARY, None).unwrap_err();
     assert!(refused_at(&error, "storage.scratch.temporary").contains("with_temporary_directory"));
+    assert!(refused_at(&error, "storage.scratch.temporary").contains("[M1.m]"));
 
     let desired = compile_with_directory(TEMPORARY, Some(Path::new("/tmp/drasi"))).unwrap();
     let ResourceEntry::Indexes {

@@ -274,6 +274,19 @@ pub trait IndexProviderFactory: Send + Sync + 'static {
     fn validate(&self, _request: &IndexProviderRequest) -> anyhow::Result<()> {
         Ok(())
     }
+    /// What a store of this `configuration` provides, at itself, beyond what
+    /// the kind always provides: `persistence` when its committed data
+    /// survives a process restart. Pure: it builds, opens and connects
+    /// nothing, and stays within the kind's lists. DrasiLib asks it when a
+    /// configuration is checked, before the store exists; a temporary store
+    /// provides nothing whatever this declares. The default declares
+    /// nothing more than the kind's `provides`.
+    fn declare(
+        &self,
+        _configuration: &serde_json::Value,
+    ) -> anyhow::Result<Vec<drasi_contracts::Claim>> {
+        Ok(Vec::new())
+    }
     /// Creates an index provider.
     ///
     /// # Errors

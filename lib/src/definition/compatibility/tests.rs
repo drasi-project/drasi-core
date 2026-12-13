@@ -1,0 +1,482 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! Check point 1: every rule and every M1 site, with a definition that
+//! passes and one that is refused, each refusal asserted at its place in
+//! the document and naming its rule. The `finding_*` tests are the
+//! combinations of the 9 December scan that map to a rule (design §4).
+
+use std::path::Path;
+
+use drasi_contracts::{Capability, Claim, InstanceClaims};
+
+use super::{check_configuration, CheckContext, HostFacts};
+use crate::definition::fixtures::{factories, providers, INSTANCE};
+use crate::definition::{
+    compile, CompileContext, DefinitionError, GraphDefinition, GraphDefinitionExt,
+};
+use crate::graph as g;
+use crate::management::DesiredInstance;
+
+/// A persistent configuration store's claims.
+fn persistent() -> InstanceClaims {
+    InstanceClaims::new().providing(Claim::component(Capability::ConfigurationPersistence))
+}
+
+/// A host with a persistent configuration store, a temporary directory
+/// and child instances: every scope requirement that is not the subject of
+/// a test is met.
+fn host() -> HostFacts {
+    HostFacts::new()
+        .with_configuration_store(persistent())
+        .with_temporary_directory(Path::new("/drasi/tmp"))
+        .with_child_instances(true)
+}
+
+fn compiled(text: &str, host: &HostFacts) -> Result<DesiredInstance, DefinitionError> {
+    let definition = GraphDefinition::from_yaml(text).unwrap_or_else(|error| panic!("{error}"));
+    let (factories, providers) = (factories(), providers());
+    let context = CompileContext::new(&factories, INSTANCE)
+        .with_provider_registry(&providers)
+        .with_host_facts(host);
+    compile(&definition, &context)
+}
+
+/// Compiles `text` and matches the whole state it describes.
+fn matched(text: &str, host: &HostFacts) -> Result<DesiredInstance, DefinitionError> {
+    let desired = compiled(text, host)?;
+    let (factories, providers) = (factories(), providers());
+    check_configuration(&desired, &CheckContext::new(&factories, &providers, host))?;
+    Ok(desired)
+}
+
+/// The message refusing `text` at `location`, which names `rule`; fails
+/// listing every problem otherwise.
+#[track_caller]
+fn refused(text: &str, host: &HostFacts, location: &str, rule: &str) -> String {
+    let error = matched(text, host).expect_err("the definition is refused");
+    let issue = error
+        .at(location)
+        .unwrap_or_else(|| panic!("no problem at `{location}`; the problems are:\n{error}"));
+    assert!(
+        issue.message.contains(&format!("[{rule}]")),
+        "`{location}` does not name [{rule}]: {}",
+        issue.message
+    );
+    issue.message.clone()
+}
+
+#[track_caller]
+fn accepted(text: &str, host: &HostFacts) -> DesiredInstance {
+    matched(text, host).unwrap_or_else(|error| panic!("{error}"))
+}
+
+const STORES: &str = "storage:\n  main: {kind: test/indexes, config: {path: /data}}\n";
+
+// --- (a) Connection ------------------------------------------------------
+
+/// M1.a; finding 1: a reader that keeps its state in a persistent store
+/// cannot restart from a producer that numbers its changes again in each
+/// process.
+#[test]
+fn finding_01_persistent_reader_of_a_process_local_source() {
+    let text = format!(
+        "version: 1\n{STORES}sources:\n  counter: {{kind: test/feed}}\ntransformers:\n  q: {{kind: test/durable-reader, storage: main, inputs: [counter]}}\n"
+    );
+    let message = refused(&text, &host(), "transformers.q.inputs[0].from", "M1.a");
+    assert!(
+        message.contains("`q` requires `restartableOutput` of `counter`"),
+        "{message}"
+    );
+    assert!(
+        message.contains("keep `q` on a volatile store"),
+        "{message}"
+    );
+    // A restartable producer, or the reader on a volatile store, is accepted.
+    accepted(&text.replace("test/feed", "test/restartable"), &host());
+    accepted(&text.replace(", storage: main", ""), &host());
+}
+
+/// M1.a through a persistent lossless channel: a `qos` pipe on a store that
+/// provides `persistence` restarts a reader of any producer.
+#[test]
+fn a_persistent_lossless_channel_restarts_a_persistent_reader() {
+    let text = format!(
+        "version: 1\n{STORES}sources:\n  counter: {{kind: test/feed}}\ntransformers:\n  q: {{kind: test/durable-reader, storage: main, inputs: [{{from: counter, pipe: {{kind: qos, storage: main, capacity: 8}}}}]}}\n"
+    );
+    accepted(&text, &host());
+    // A channel that drops its oldest entries is lossy.
+    refused(
+        &text.replace("capacity: 8}", "capacity: 8, retention: pruneOldest}"),
+        &host(),
+        "transformers.q.inputs[0].from",
+        "M1.a",
+    );
+}
+
+/// M1.b: an at-least-once keyed input needs a producer identity.
+#[test]
+fn a_keyed_input_requires_an_output_identity() {
+    let text = "version: 1\nsources:\n  counter: {kind: test/feed}\nreactions:\n  r: {kind: test/keyed-reaction, inputs: [counter]}\n";
+    let message = refused(text, &host(), "reactions.r.inputs[0].from", "M1.b");
+    assert!(message.contains("no output identity"), "{message}");
+    accepted(
+        "version: 1\ntransformers:\n  q: {kind: test/durable-reader}\nreactions:\n  r: {kind: test/keyed-reaction, inputs: [q]}\n",
+        &host(),
+    );
+}
+
+/// M1.c; finding 13: exactly-once behind a volatile producer.
+#[test]
+fn finding_13_exactly_once_behind_a_volatile_producer() {
+    let text = format!(
+        "version: 1\n{STORES}transformers:\n  q: {{kind: test/durable-reader}}\nreactions:\n  r: {{kind: test/keyed-reaction, config: {{exactlyOnce: true}}, inputs: [q]}}\n"
+    );
+    let message = refused(&text, &host(), "reactions.r.inputs[0].from", "M1.c");
+    assert!(message.contains("`outputIdentity(durable)`"), "{message}");
+    assert!(
+        message.contains("deliveryGuarantee: atLeastOnce"),
+        "{message}"
+    );
+    // On a persistent store the producer's output has a durable identity
+    // and replays.
+    accepted(
+        &text.replace(
+            "test/durable-reader}",
+            "test/durable-reader, storage: main}",
+        ),
+        &host(),
+    );
+}
+
+/// M1.d; finding 20: `initialState: true` of a producer with no state lane
+/// is refused rather than silently dropped.
+#[test]
+fn finding_20_initial_state_with_no_lane() {
+    let text = "version: 1\nsources:\n  feed: {kind: test/feed}\ntransformers:\n  t: {kind: test/transformer, inputs: [{from: feed, initialState: true}]}\n";
+    let message = refused(
+        text,
+        &host(),
+        "transformers.t.inputs[0].initialState",
+        "M1.d",
+    );
+    assert!(message.contains("`startingState`"), "{message}");
+    // A producer with a state lane gives starting state.
+    let desired = accepted(&text.replace("test/feed", "test/source"), &host());
+    assert_eq!(
+        crate::definition::fixtures::relationship(&desired, "feed", "t")
+            .policy
+            .initial_state,
+        Some(true)
+    );
+}
+
+/// M1.e: under `committedProcessing`, a stateful producer on the recovery
+/// path publishes in its commit.
+#[test]
+fn committed_processing_requires_atomic_commit_along_the_path() {
+    let text = format!(
+        "version: 1\n{STORES}sources:\n  feed: {{kind: test/restartable}}\ntransformers:\n  m: {{kind: test/durable-reader, storage: main, publication: nonAtomic, inputs: [feed]}}\n  t: {{kind: test/durable-reader, storage: main, inputs: [m], recovery: {{guarantees: [committedProcessing]}}}}\n"
+    );
+    let message = refused(&text, &host(), "transformers.t.inputs[0].from", "M1.e");
+    assert!(message.contains("`m`"), "{message}");
+    accepted(&text.replace(", publication: nonAtomic", ""), &host());
+}
+
+/// R4 and the connection law: a producer that keeps its output until each
+/// reader acknowledges it is read through a persistent connection.
+#[test]
+fn an_acknowledged_persistent_output_needs_a_persistent_connection() {
+    // Applies only through declarations: `test/durable-reader`'s output
+    // asks for no acknowledgement, so any pipe reads it.
+    let text = format!(
+        "version: 1\n{STORES}sources:\n  feed: {{kind: test/restartable}}\ntransformers:\n  m: {{kind: test/durable-reader, storage: main, inputs: [feed]}}\nreactions:\n  r: {{kind: test/plain-reaction, inputs: [m]}}\n"
+    );
+    accepted(&text, &host());
+}
+
+// --- (b) Binding ---------------------------------------------------------
+
+/// M1.h; finding 11: `delivery` and `admission` on a store without
+/// `persistence`.
+#[test]
+fn finding_11_persistence_requested_of_a_volatile_store() {
+    let delivery = "version: 1\nsources:\n  feed: {kind: test/restartable}\nreactions:\n  r: {kind: test/delivering, delivery: {failureScope: processRestart, maxStreams: 4, receiptsPerStream: 4}, inputs: [feed]}\n";
+    let message = refused(delivery, &host(), "reactions.r.delivery", "M1.h");
+    assert!(message.contains("its delivery tracking"), "{message}");
+    accepted(
+        &format!(
+            "version: 1\n{STORES}sources:\n  feed: {{kind: test/restartable}}\nreactions:\n  r: {{kind: test/delivering, storage: main, delivery: {{failureScope: processRestart, maxStreams: 4, receiptsPerStream: 4}}, inputs: [feed]}}\n"
+        ),
+        &host(),
+    );
+    let admission =
+        "version: 1\nsources:\n  orders: {kind: test/admitting, admission: {storage: memory}}\n";
+    refused(
+        admission,
+        &host(),
+        "sources.orders.admission.storage",
+        "M1.h",
+    );
+    accepted(
+        &format!("version: 1\n{STORES}sources:\n  orders: {{kind: test/admitting, admission: {{storage: main}}}}\n"),
+        &host(),
+    );
+}
+
+/// M1.h: a `qos` pipe's replay `recovery` keeps receipts in its channel.
+#[test]
+fn qos_replay_recovery_requires_a_persistent_channel() {
+    let text = "version: 1\nstorage:\n  scratch: {kind: test/volatile-indexes}\nsources:\n  feed: {kind: test/restartable}\ntransformers:\n  r: {kind: test/passthrough, inputs: [{from: feed, pipe: {kind: qos, storage: scratch, capacity: 8, recovery: {kind: replay, failureScope: processRestart, receiptCapacity: 4}}}]}\n";
+    refused(
+        text,
+        &host(),
+        "transformers.r.inputs[0].pipe.storage",
+        "M1.h",
+    );
+    accepted(
+        &text.replace(
+            "scratch: {kind: test/volatile-indexes}",
+            "scratch: {kind: test/indexes, config: {path: /data}}",
+        ),
+        &host(),
+    );
+}
+
+// --- (c) Scope -----------------------------------------------------------
+
+/// M1.i; the 9 December decision: persistent data with a memory
+/// configuration store and no authored `id`.
+#[test]
+fn persistent_data_needs_stable_component_ids() {
+    let text = format!(
+        "version: 1\n{STORES}sources:\n  feed: {{kind: test/restartable}}\ntransformers:\n  q: {{kind: test/durable-reader, storage: main, inputs: [feed]}}\n"
+    );
+    let memory = HostFacts::new();
+    let message = refused(&text, &memory, "transformers.q.storage", "M1.i");
+    assert!(
+        message.contains("predictable component IDs are off"),
+        "{message}"
+    );
+    assert!(message.contains("give `q` an `id`"), "{message}");
+    // A persistent configuration store, or an authored `id`, gives stable
+    // IDs.
+    accepted(&text, &host());
+    accepted(
+        &format!("instance:\n  allowExternalComponentIds: true\n{text}").replace(
+            "q: {kind",
+            "q: {id: 00000000-0000-4000-8000-0000000000aa, kind",
+        ),
+        &memory,
+    );
+}
+
+/// M1.i: a kind that always requires `configurationPersistence` is refused
+/// at its `kind` before its configuration is matched.
+#[test]
+fn a_kind_that_always_requires_configuration_persistence_is_refused_at_its_kind() {
+    let text = "version: 1\nsources:\n  c: {kind: test/config-bound}\n";
+    let message = refused(text, &HostFacts::new(), "sources.c.kind", "M1.i");
+    assert!(
+        message.contains("always requires `configurationPersistence`"),
+        "{message}"
+    );
+    accepted(text, &host());
+}
+
+/// M1.k: a merge that removes the only secret store refuses the references
+/// that used it, at those references.
+#[test]
+fn removing_the_only_secret_store_refuses_the_references_that_used_it() {
+    let text = "version: 1\nsecretStores:\n  vault: {kind: test/secret-store, config: {path: /s, key: '${secret:k}'}}\nsources:\n  db: {kind: test/source, config: {password: '${secret:db}'}}\n";
+    let mut desired = compiled(&text.replace(", key: '${secret:k}'", ""), &host())
+        .unwrap_or_else(|error| panic!("{error}"));
+    let (factories, providers) = (factories(), providers());
+    let host = host();
+    let context = CheckContext::new(&factories, &providers, &host);
+    check_configuration(&desired, &context).unwrap();
+    // The whole state without the secret store and its entry.
+    desired
+        .providers
+        .retain(|provider| provider.name != "vault");
+    desired
+        .topology
+        .resources
+        .retain(|resource| resource.role != g::ResourceRole::SecretStore);
+    let error = check_configuration(&desired, &context).unwrap_err();
+    let message = &error
+        .at("sources.db.config.password")
+        .unwrap_or_else(|| panic!("{error}"))
+        .message;
+    assert!(message.contains("[M1.k]"), "{message}");
+    assert!(message.contains("declares no secret store"), "{message}");
+}
+
+/// M1.l: a kind that requires `identity` of its scope.
+#[test]
+fn identity_is_asked_of_the_scope() {
+    let text = "version: 1\nsources:\n  s: {kind: test/needs-identity}\n";
+    refused(text, &host(), "sources.s.kind", "M1.l");
+    accepted(
+        "version: 1\nidentityProviders:\n  azure: {kind: test/identity}\nsources:\n  s: {kind: test/needs-identity, identity: azure}\n",
+        &host(),
+    );
+}
+
+/// M1.m; finding 16: a temporary store provides no `persistence` and
+/// requires the instance's temporary directory.
+#[test]
+fn finding_16_temporary_store_requires_temporary_storage_and_provides_no_persistence() {
+    let text = "version: 1\nstorage:\n  scratch: {kind: test/temporary-indexes, temporary: true}\nsources:\n  feed: {kind: test/feed}\ntransformers:\n  q: {kind: test/durable-reader, storage: scratch, inputs: [feed]}\n";
+    refused(
+        text,
+        &HostFacts::new()
+            .with_configuration_store(persistent())
+            .with_child_instances(true),
+        "storage.scratch.temporary",
+        "M1.m",
+    );
+    // With the directory it is accepted, and a persistent reader of a
+    // process-local source on it is not refused: it keeps no persistent
+    // state.
+    accepted(text, &host());
+}
+
+// --- Relational rules -------------------------------------------------------
+
+/// R1; finding 6: an explicit `requiresRunning` reader of a producer that
+/// starts after its readers never starts.
+#[test]
+fn finding_06_activation_deadlocks() {
+    let text = "version: 1\nsources:\n  s: {kind: test/after-readers}\ntransformers:\n  t: {kind: test/transformer, inputs: [{from: s, policy: {activation: requiresRunning}}]}\n";
+    let message = refused(
+        text,
+        &host(),
+        "transformers.t.inputs[0].policy.activation",
+        "R1",
+    );
+    assert!(
+        message.contains("`t`") && message.contains("`s`"),
+        "{message}"
+    );
+    // The default activation follows the declaration: the reader does not
+    // wait for the producer.
+    let desired = accepted(
+        &text.replace(", policy: {activation: requiresRunning}", ""),
+        &host(),
+    );
+    assert_eq!(
+        crate::definition::fixtures::relationship(&desired, "s", "t")
+            .policy
+            .activation,
+        g::ActivationCoupling::Independent
+    );
+}
+
+/// R1: a source with an attached paired provider starts after its readers
+/// (a graph fact DrasiLib derives), so its readers do not wait for it.
+#[test]
+fn a_paired_provider_makes_its_source_start_after_its_readers() {
+    let text = "version: 1\nsources:\n  s: {kind: test/coordinated-source, bootstrap: {provider: p}}\nbootstrapProviders:\n  p: {kind: test/paired-provider}\ntransformers:\n  t: {kind: test/transformer, inputs: [s]}\n";
+    let desired = accepted(text, &host());
+    assert_eq!(
+        crate::definition::fixtures::relationship(&desired, "s", "t")
+            .policy
+            .activation,
+        g::ActivationCoupling::Independent
+    );
+}
+
+/// R7: the plugin's own rule lands at the setting it names; a claim
+/// outside the kind's lists is a defect reported at `kind`.
+#[test]
+fn a_plugins_own_rule_and_a_defective_declaration() {
+    let message = refused(
+        "version: 1\nsources:\n  c: {kind: test/claiming, config: {refuse: true}}\n",
+        &host(),
+        "sources.c.config.refuse",
+        "R7",
+    );
+    assert!(message.starts_with("is refused"), "{message}");
+    let error = matched(
+        "version: 1\nsources:\n  d: {kind: test/defective}\n",
+        &host(),
+    )
+    .unwrap_err();
+    let message = &error.at("sources.d.kind").expect("a defect").message;
+    assert!(message.contains("`secrets` at the component"), "{message}");
+}
+
+/// R7 is asked only of what a change adds or updates.
+#[test]
+fn an_unchanged_component_is_not_declared_again() {
+    let text = "version: 1\nsources:\n  d: {kind: test/defective}\n";
+    let current = compiled(text, &host()).unwrap();
+    let (factories, providers) = (factories(), providers());
+    let host = host();
+    let context = CheckContext::new(&factories, &providers, &host).with_current(&current);
+    assert!(check_configuration(&current, &context).is_ok());
+}
+
+/// A kept declaration is reused only for the same values: the same check
+/// asks no factory again, and a changed setting is asked again and refused.
+#[test]
+fn kept_declarations_are_reused_only_for_the_same_values() {
+    let (factories, providers) = (factories(), providers());
+    let host = host();
+    let declarations = super::Declarations::default();
+    let context = CheckContext::new(&factories, &providers, &host).with_declarations(&declarations);
+    let kept = || declarations.0.lock().unwrap().clone();
+    let accepted = compiled(
+        "version: 1\nsources:\n  c: {kind: test/claiming, config: {refuse: false}}\n",
+        &host,
+    )
+    .unwrap();
+    check_configuration(&accepted, &context).unwrap();
+    let first = kept();
+    assert_eq!(first.len(), 1);
+    check_configuration(&accepted, &context).unwrap();
+    assert_eq!(kept(), first);
+    let changed = compiled(
+        "version: 1\nsources:\n  c: {kind: test/claiming, config: {refuse: true}}\n",
+        &host,
+    )
+    .unwrap();
+    let error = check_configuration(&changed, &context).unwrap_err();
+    assert!(error.at("sources.c.config.refuse").is_some(), "{error}");
+}
+
+/// R6; finding 15: two inputs that read one channel under one subscriber.
+#[test]
+fn finding_15_duplicate_qos_subscriber() {
+    let text = format!(
+        "version: 1\n{STORES}sources:\n  feed: {{kind: test/restartable}}\ntransformers:\n  a: {{kind: test/passthrough, inputs: [{{from: feed, pipe: {{kind: qos, storage: main, capacity: 8, subscriber: shared}}}}]}}\n  b: {{kind: test/passthrough, inputs: [{{from: feed, pipe: {{kind: qos, storage: main, capacity: 8, subscriber: shared}}}}]}}\n"
+    );
+    refused(
+        &text,
+        &host(),
+        "transformers.b.inputs[0].pipe.subscriber",
+        "R6",
+    );
+    accepted(
+        &text.replacen("subscriber: shared", "subscriber: first", 1),
+        &host(),
+    );
+}
+
+/// Generated components are matched too: an isolated persistent reader of
+/// a source reads it through a volatile bridge (M1.a; finding 12).
+#[test]
+fn finding_12_persistent_reader_across_isolation() {
+    let text = format!(
+        "version: 1\n{STORES}isolation:\n  gpu: {{}}\nsources:\n  feed: {{kind: test/source}}\ntransformers:\n  q: {{kind: test/durable-reader, storage: main, isolation: gpu, inputs: [feed]}}\n"
+    );
+    let error = matched(&text, &host()).expect_err("refused");
+    assert!(
+        error
+            .issues
+            .iter()
+            .any(|issue| issue.message.contains("[M1.a]")),
+        "{error}"
+    );
+}

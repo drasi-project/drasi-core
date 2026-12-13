@@ -81,9 +81,13 @@ impl Driver {
         let mut directives = Vec::new();
         let mut given = BTreeMap::new();
         let mut compiled = false;
+        // Whether the request writes the stored state as a whole or by
+        // entry, and so is matched at check point 1 here (5.5).
+        let mut matched = false;
         let mut owner = None;
         let (input, graph_topology, request_digest) = match operation {
             AuthoringOperation::Definitions(input) => {
+                matched = true;
                 let request_digest = digest(b"definitions\0", &input)?;
                 if let Some(receipt) = &prior {
                     anyhow::ensure!(
@@ -99,6 +103,7 @@ impl Driver {
                 directives: requested,
                 plans,
             } => {
+                matched = true;
                 let request_digest = digest(b"directed\0", &(&input, &requested, &plans))?;
                 if let Some(receipt) = &prior {
                     anyhow::ensure!(
@@ -393,6 +398,7 @@ impl Driver {
                         GraphError::StaleGeneration
                     );
                 }
+                matched = true;
                 let mut desired = self.current.desired.clone();
                 edit(&mut desired)?;
                 desired.configuration.retain_known(&desired.topology);
@@ -525,6 +531,17 @@ impl Driver {
             Ok(())
         }
         .await;
+        // Check point 1 (5.5) for the requests that write the stored state
+        // as a whole or by entry; a compiled definition was matched when it
+        // was prepared, and process-local batches bind their objects at
+        // creation.
+        let checked = checked.and_then(|()| {
+            if matched {
+                self.check_configuration(&desired)
+            } else {
+                Ok(())
+            }
+        });
         let prepared = checked.and_then(|()| self.normalize_desired(desired));
         let desired = match prepared {
             Ok(desired) => desired,
@@ -649,18 +666,22 @@ impl Driver {
         if !issues.is_empty() {
             return Err(crate::definition::DefinitionError { issues }.into());
         }
-        // A partial edit is a merge of its entries (7.1).
-        let merged = self.compile_definition(&definition, desired, true, control, ids, None)?;
-        let issues = crate::definition::plugin_refusals(
-            &self.factories,
-            Some(&desired.topology),
-            &merged,
-            None,
-        );
-        if !issues.is_empty() {
-            return Err(crate::definition::DefinitionError { issues }.into());
-        }
-        Ok(merged)
+        // A partial edit is a merge of its entries (7.1); the whole state it
+        // gives is matched when the request is accepted (5.5).
+        self.compile_definition(&definition, desired, true, control, ids, None)
+    }
+
+    /// Check point 1 (5.5): the whole proposed state against what this
+    /// process provides, with the plugin's own rules for what it adds or
+    /// updates.
+    pub(super) fn check_configuration(&self, desired: &DesiredInstance) -> Result<()> {
+        let host = self.host_facts();
+        let context =
+            crate::definition::CheckContext::new(&self.factories, &self.temporary.providers, &host)
+                .with_current(&self.current.desired)
+                .with_declarations(&self.declarations);
+        crate::definition::check_configuration(desired, &context)?;
+        Ok(())
     }
 
     pub(super) fn normalize_desired(&self, desired: DesiredInstance) -> Result<DesiredInstance> {

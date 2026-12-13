@@ -1,0 +1,10 @@
+# M1.d (finding 20): `initialState: true` of a producer that gives no
+# starting state is refused, not silently dropped (5.5).
+# expect: reactions.audit.inputs[0].initialState :: [M1.d]
+version: 1
+sources:
+  orders: {kind: application}
+reactions:
+  audit:
+    kind: drasi.standard/log
+    inputs: [{from: orders, initialState: true}]

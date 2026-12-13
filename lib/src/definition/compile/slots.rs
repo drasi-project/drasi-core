@@ -195,17 +195,9 @@ impl Compiler<'_, '_> {
             self.issue(&location.key("storage"), super::undeclared_store(&storage));
             return None;
         };
-        // The engine's admission refuses a volatile channel ("client
-        // admission requires a persistent QoS channel").
-        if volatile {
-            self.issue(
-                &location.key("storage"),
-                format!(
-                    "store `{storage}` is volatile: an admission journal keeps every write it accepts across a restart, so it needs a durable store"
-                ),
-            );
-            return None;
-        }
+        // A journal on a store without `persistence` is refused when the
+        // state is matched (M1.h): it keeps every write it accepts across a
+        // restart.
         let entry_reference = self
             .expressions
             .contains_key(location.key("maxEntryBytes").as_str());
@@ -478,10 +470,12 @@ impl Compiler<'_, '_> {
                     };
                     let message = match binding {
                         Binding::Delivery => format!("kind `{kind}` needs `delivery`"),
-                        Binding::Identity => format!("kind `{kind}` needs `identity`"),
+                        Binding::Identity => format!(
+                            "kind `{kind}` requires `identity` [M1.l]; name an identity provider in `identity` or `defaults.identity`"
+                        ),
                         Binding::Admission => format!("kind `{kind}` needs `admission`"),
                         Binding::DurableStore | Binding::DurableProgress => format!(
-                            "kind `{kind}` needs a durable store, and store `{}` is volatile",
+                            "kind `{kind}` requires `persistence` of its store [M1.h]; store `{}` provides none: name a store that provides `persistence`",
                             self.members[index].store
                         ),
                         _ => format!(
@@ -803,7 +797,7 @@ impl Compiler<'_, '_> {
                 let Some((name, port)) = self.producer_name(output) else {
                     issues.push((
                         at,
-                        format!("`{output}` names no component declared in this definition"),
+                        format!("`{output}` names no component declared in this definition [R3]"),
                     ));
                     continue;
                 };

@@ -198,6 +198,14 @@ impl IndexProviderFactory for RocksDbIndexesFactory {
         settings(&request.request.configuration).map(|_| ())
     }
 
+    /// A RocksDB store keeps its data in its directory across a process
+    /// restart: it provides `persistence` (a temporary one is removed at
+    /// shutdown, which DrasiLib knows from the store's `temporary`).
+    fn declare(&self, configuration: &Value) -> anyhow::Result<Vec<Claim>> {
+        settings(configuration)?;
+        Ok(vec![Claim::component(Capability::Persistence)])
+    }
+
     async fn create(
         &self,
         request: &IndexProviderRequest,
@@ -274,10 +282,13 @@ mod tests {
     {
         let (metadata, _) = factory()?;
         assert_eq!(metadata.category, ProviderCategory::Index);
+        // With the laws of the set applied at load: what persists is keyed
+        // by its owners' IDs, so it may require stable component IDs.
         assert_eq!(
             metadata.kind_capabilities,
             KindCapabilities::new()
                 .with_may_provide(Claim::component(Capability::Persistence))
+                .with_may_require(Claim::component(Capability::StableComponentIds))
                 .with_may_require(Claim::component(Capability::TemporaryStorage))
         );
         metadata

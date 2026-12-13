@@ -45,6 +45,7 @@ secretStores:
 sources:
   inventory:
     kind: drasi.sqlite/replay-transactions
+    storage: durable
     bootstrap:
       provider: inventory-snapshot
     config:

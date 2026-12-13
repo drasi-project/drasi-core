@@ -803,20 +803,26 @@ async fn a_host_owned_secret_store_stays_out_of_the_authors_definition() -> anyh
 }
 
 /// `FIRST` with its queries on a durable store `main`, fed through the
-/// source's journal.
+/// source's journal. Their data on `main` is found again after a restart
+/// only under the same IDs: with a memory configuration store, each writes
+/// its `id` (5.5, M1.i).
 const DURABLE: &str = r#"
 version: 1
+instance:
+  allowExternalComponentIds: true
 storage:
   main: {kind: application}
 sources:
-  orders: {kind: application, admission: {storage: main}}
+  orders: {id: 00000000-0000-4000-8000-0000000000a1, kind: application, admission: {storage: main}}
 transformers:
   late:
+    id: 00000000-0000-4000-8000-0000000000a2
     kind: drasi.query/indexed
     storage: main
     inputs: [orders]
     config: {query: "MATCH (o:Order) WHERE o.late RETURN o.id AS id"}
   totals:
+    id: 00000000-0000-4000-8000-0000000000a3
     kind: drasi.query/indexed
     storage: main
     inputs: [orders]

@@ -22,7 +22,7 @@ use crate::management::DesiredInstance;
 struct Host {
     factories: FactoryRegistry,
     providers: crate::definition::ProviderRegistry,
-    applications: BTreeSet<String>,
+    host: crate::definition::HostFacts,
     parameters: BTreeMap<String, Value>,
 }
 
@@ -31,13 +31,14 @@ impl Host {
         Self {
             factories: factories(),
             providers: providers(),
-            applications: BTreeSet::new(),
+            host: crate::definition::HostFacts::new(),
             parameters: BTreeMap::new(),
         }
     }
 
     fn applications(mut self, names: &[&str]) -> Self {
-        self.applications = names.iter().map(|name| name.to_string()).collect();
+        self.host =
+            std::mem::take(&mut self.host).with_application_components(names.iter().copied());
         self
     }
 
@@ -49,7 +50,7 @@ impl Host {
     fn context(&self) -> CompileContext<'_> {
         CompileContext::new(&self.factories, INSTANCE)
             .with_provider_registry(&self.providers)
-            .with_application_components(&self.applications)
+            .with_host_facts(&self.host)
             .with_parameters(&self.parameters)
     }
 

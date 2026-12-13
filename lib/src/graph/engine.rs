@@ -58,7 +58,7 @@ mod topology;
 pub use controller::reconcile::{DesiredMutation, ReconciliationPreview, ReconciliationReport};
 pub(crate) use specification::{
     configuration_settings, kind_admits, literal_configuration, literal_setting,
-    ComponentUpdateExecution, ConstructionBindings,
+    ComponentUpdateExecution, ConstructionBindings, CreationCheck, CreationCheckSlot,
 };
 pub use specification::{
     ComponentCreationError, ComponentFactory, ComponentSpecification, ComponentUpdateContext,
@@ -175,6 +175,9 @@ pub struct Graph {
     observation_resources: BTreeSet<ResourceId>,
     management_protected: Arc<std::sync::atomic::AtomicBool>,
     allow_external_component_ids: bool,
+    /// Check point 2 at each build (5.5), installed by configuration
+    /// management.
+    creation_check: specification::CreationCheckSlot,
     retirement: Option<Arc<retirement::RetirementState>>,
     tasks: Arc<controller::ExecutionTasks>,
     edge_switches: std::sync::Mutex<edge_delivery::Switches>,
@@ -184,6 +187,12 @@ pub struct Graph {
 impl Graph {
     pub(crate) fn set_component_identity_policy(&mut self, allow_external: bool) {
         self.allow_external_component_ids = allow_external;
+    }
+
+    /// Shares the slot of the check each build of a component makes
+    /// (check point 2, 5.5).
+    pub(crate) fn set_creation_check(&mut self, slot: specification::CreationCheckSlot) {
+        self.creation_check = slot;
     }
 
     pub(crate) fn into_component_batch(self) -> GraphResult<super::ComponentBatch> {

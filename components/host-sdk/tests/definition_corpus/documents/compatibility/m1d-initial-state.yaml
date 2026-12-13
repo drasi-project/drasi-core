@@ -1,0 +1,14 @@
+# M1.d: a query's output gives a new reader its current contents, so its
+# reader may ask for starting state (5.5).
+version: 1
+sources:
+  ticks: {kind: drasi.standard/counter, config: {count: 4}}
+transformers:
+  totals:
+    kind: drasi.query/indexed
+    inputs: [ticks]
+    config: {query: "MATCH (c:Counter) RETURN c.value AS value"}
+reactions:
+  audit:
+    kind: drasi.standard/log
+    inputs: [{from: totals, initialState: true}]

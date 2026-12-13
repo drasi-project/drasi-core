@@ -29,7 +29,8 @@ impl Management {
         let provider = options
             .store
             .unwrap_or_else(|| Arc::new(super::super::memory::MemoryConfigStore::default()));
-        let guarantees = StoreFacts::of(&provider.capabilities());
+        let configuration_claims = provider.capabilities();
+        let guarantees = StoreFacts::of(&configuration_claims);
         let owns_configuration = guarantees.persistent
             || !matches!(
                 options.outcome,
@@ -87,6 +88,8 @@ impl Management {
             runtime,
             store,
             guarantees,
+            configuration_claims,
+            declarations: Default::default(),
             applied: DesiredInstance::default().topology,
             pending_realization: None,
             pending_bindings: Vec::new(),
@@ -122,6 +125,16 @@ impl Management {
                 owns_configuration,
             },
         ));
+        // Check point 2 at each build (5.5).
+        crate::management::creation::install(
+            &driver.runtime,
+            crate::management::creation::ManagedCreationCheck {
+                factories: driver.factories.clone(),
+                providers: driver.temporary.providers.clone(),
+                host: driver.host_facts(),
+                desired: desired_rx.clone(),
+            },
+        );
         let weak_runtime = Arc::downgrade(&driver.runtime);
         let (commands, receive) = mpsc::channel(32);
         let task = tokio::spawn(async move { driver.run(receive).await });

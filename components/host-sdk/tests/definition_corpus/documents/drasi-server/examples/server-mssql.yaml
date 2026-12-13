@@ -1,3 +1,5 @@
+# Note (5.5): delivery tracking requires `persistence` of its store (M1.h), so the reaction keeps it in
+#   the RocksDB store `delivery-state`.
 # Seed for drasi-server/examples/server-mssql.rs (instance server-mssql)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, persistConfig, port
 # Runtime-only (not in the seed): SQL Server with CDC and SQL Server Agent, dbo.Items and a CDC-enabled dbo.DrasiBarrier
@@ -26,6 +28,8 @@ instance:
 defaults:
   pipeCapacity: 8
   bootstrapPipeCapacity: 8
+storage:
+  delivery-state: {kind: drasi.rocksdb/indexes, config: {path: delivery-state}}
 sources:
   items:
     kind: drasi.mssql/changes
@@ -62,6 +66,7 @@ reactions:
     kind: drasi.mssql/storedproc
     inputs: [all]
     bootstrap: none
+    storage: delivery-state
     delivery:
       failureScope: processRestart
       maxStreams: 2

@@ -1,6 +1,6 @@
 # A query that keeps its state in a durable store reading an application
 # source without `admission`, which it cannot read again after a restart.
-# expect: transformers.totals.inputs[0] :: admission
+# expect: transformers.totals.inputs[0].from :: [M1.a]
 version: 1
 storage:
   main: {kind: application}

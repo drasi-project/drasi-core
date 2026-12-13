@@ -771,12 +771,24 @@ impl DrasiLibBuilder {
                 .map(|(name, provider)| (name.clone(), provider.clone()))
                 .collect(),
         );
-        let stores = management
-            .application_stores
-            .keys()
-            .cloned()
-            .chain(management.resources.application_stores())
-            .collect();
+        // What this process contributes to the environment (5.5).
+        let mut host = crate::definition::HostFacts::new()
+            .with_configuration_store(store.capabilities())
+            .with_child_instances(management.isolation.is_some())
+            .with_application_components(applications.iter().cloned())
+            .with_application_snapshot_inputs(snapshot_inputs.iter().cloned());
+        if let Some(directory) = &builder.temporary_directory {
+            host = host.with_temporary_directory(directory.clone());
+        }
+        for (name, claims) in management.resources.application_stores() {
+            host = host.with_application_store(name, claims);
+        }
+        for (name, provider) in management.application_stores.iter() {
+            host = host.with_application_store(
+                name.clone(),
+                crate::graph::index_provider_claims(provider.as_ref()),
+            );
+        }
         let opened = crate::management::seed::open(
             &store,
             &id,
@@ -785,11 +797,7 @@ impl DrasiLibBuilder {
                 factories: &management.factories,
                 providers: &providers,
                 parameters: &management.parameters,
-                temporary_directory: builder.temporary_directory.as_deref(),
-                applications: &applications,
-                snapshot_inputs: &snapshot_inputs,
-                stores: &stores,
-                isolation: management.isolation.is_some(),
+                host: &host,
                 host_owners: &management.host_owners,
                 allow_external_ids: builder.allow_external_component_ids.unwrap_or_else(|| {
                     definition
@@ -810,10 +818,20 @@ impl DrasiLibBuilder {
         drop(definition);
         let stored =
             crate::definition::resolved_instance(&opened.committed.desired, &management.parameters);
-        if let Err(error) = stored
+        let started = stored
             .map_err(definition_error)
             .and_then(|stored| builder.apply_stored(stored))
-        {
+            .and_then(|()| {
+                // Check point 2 at this start (5.5).
+                crate::management::creation::check_start(
+                    &opened.committed.desired,
+                    &management.factories,
+                    &providers,
+                    &host,
+                )
+                .map_err(DrasiError::invalid_config_cause)
+            });
+        if let Err(error) = started {
             if let Err(cleanup) = opened.session.close().await {
                 log::warn!("configuration session did not close: {cleanup:#}");
             }

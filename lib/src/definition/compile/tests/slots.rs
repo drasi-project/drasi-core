@@ -400,7 +400,7 @@ transformers:
     for key in ["kind", "capacity"] {
         assert_eq!(
             refused_at(&error, &format!("transformers.a.inputs[0].pipe.{key}")),
-            "`api` has `admission`, so this input reads its journal and its pipe may set only `subscriber` and `start`"
+            "`api` has `admission`, so this input reads its journal and its pipe may set only `subscriber` and `start` [R5]"
         );
     }
     assert_eq!(
@@ -413,9 +413,9 @@ transformers:
     );
     assert!(refused_at(&error, "sources.lost.admission.storage")
         .contains("store `nowhere` is not declared"));
-    assert!(refused_at(&error, "sources.scratch.admission.storage")
-        .contains("store `memory` is volatile"));
-    assert_eq!(error.issues.len(), 6, "{error}");
+    // A journal on a store without `persistence` is refused when the whole
+    // state is matched (M1.h).
+    assert_eq!(error.issues.len(), 5, "{error}");
 }
 
 /// An admission journal never drops an accepted write (3.5): it has no

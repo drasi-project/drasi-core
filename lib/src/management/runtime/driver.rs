@@ -19,6 +19,11 @@ pub(super) struct Driver {
     pub(super) runtime: Arc<crate::graph::runtime::Runtime>,
     pub(super) store: Arc<dyn ConfigurationSession>,
     pub(super) guarantees: StoreFacts,
+    /// What the configuration store provides and requires (5.5).
+    pub(super) configuration_claims: drasi_contracts::InstanceClaims,
+    /// The declarations factories gave at check point 1, reused while the
+    /// values they were asked with are unchanged.
+    pub(super) declarations: crate::definition::Declarations,
     pub(super) current: CommittedConfiguration,
     pub(super) applied: DesiredTopology,
     pub(super) pending_realization: Option<PendingRealization>,
@@ -63,6 +68,30 @@ pub(super) struct PendingRealization {
 }
 
 impl Driver {
+    /// What this process contributes to the environment (5.5): its
+    /// configuration store, temporary directory, child instances and the
+    /// application objects the program supplies.
+    pub(super) fn host_facts(&self) -> crate::definition::HostFacts {
+        let mut host = crate::definition::HostFacts::new()
+            .with_configuration_store(self.configuration_claims.clone())
+            .with_child_instances(self.isolation.is_some())
+            .with_application_components(self.applications.names())
+            .with_application_snapshot_inputs(self.applications.snapshot_inputs());
+        if let Some(area) = &self.temporary.area {
+            host = host.with_temporary_directory(area.directory());
+        }
+        for (name, claims) in self.resolver.application_stores() {
+            host = host.with_application_store(name, claims);
+        }
+        for (name, provider) in self.application_stores.iter() {
+            host = host.with_application_store(
+                name.clone(),
+                crate::graph::index_provider_claims(provider.as_ref()),
+            );
+        }
+        host
+    }
+
     pub(super) fn unconfirmed(&self, error: &anyhow::Error) {
         self.confirmed.store(false, Ordering::Release);
         self.status.send_modify(|status| {

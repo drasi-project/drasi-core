@@ -427,6 +427,7 @@ pub use drasi_contracts::wire::query_codec::{
     QueryRowKind, QUERY_PROJECTION,
 };
 pub use drasi_contracts::{ElementImage, ElementPatch};
+pub(crate) use engine::CreationCheck;
 pub(crate) use engine::RejectedResources;
 pub(crate) use engine::{
     configuration_settings, kind_admits, literal_configuration, literal_setting,

@@ -1,0 +1,10 @@
+# M1.a: a query that keeps its state in memory may read a counter; nothing
+# it keeps must survive a restart (5.5).
+version: 1
+sources:
+  ticks: {kind: drasi.standard/counter, config: {count: 4}}
+transformers:
+  totals:
+    kind: drasi.query/indexed
+    inputs: [ticks]
+    config: {query: "MATCH (c:Counter) RETURN c.value AS value"}

@@ -5,7 +5,7 @@
 //! directives a request carries and making values permanent (7, 8.2).
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc, Mutex,
@@ -289,7 +289,9 @@ struct Unprotected(drasi_host_sdk::management::HostManagementResources);
 
 #[async_trait]
 impl drasi_lib::management::ManagementResourceResolver for Unprotected {
-    fn application_stores(&self) -> BTreeSet<String> {
+    fn application_stores(
+        &self,
+    ) -> std::collections::BTreeMap<String, Vec<drasi_lib::graph::Claim>> {
         self.0.application_stores()
     }
     async fn resolve(

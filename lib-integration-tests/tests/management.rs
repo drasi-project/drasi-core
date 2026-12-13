@@ -29,8 +29,8 @@ fn first_change(request: &str, desired: &DesiredInstance) -> Result<Option<Confi
 }
 
 /// A source fed by the test, whose transport sequence continues across
-/// reopenings as a durable source's would. Its description is undeclared, so
-/// a persistent query may read it.
+/// reopenings as a durable source's would: it provides `restartableOutput`,
+/// so a persistent query may read it (5.5, M1.a).
 struct FedInput {
     descriptor: ComponentDescriptor,
     stream: StreamId,
@@ -45,6 +45,12 @@ struct FedInput {
 impl Component for FedInput {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
+    }
+    fn claims(&self) -> drasi_lib::graph::InstanceClaims {
+        drasi_lib::graph::InstanceClaims::new().providing(drasi_lib::graph::Claim::output(
+            drasi_lib::graph::Capability::RestartableOutput,
+            PortId::try_new("out").expect("port"),
+        ))
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -157,11 +163,24 @@ impl FedInputFactory {
 
 #[async_trait]
 impl ComponentFactory for FedInputFactory {
+    /// The factory keeps the input's sequence across rebuilds in this
+    /// process, so a reader that kept its position after a restart gets
+    /// exactly what follows it (`restartableOutput`).
     fn declare(
         &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
+        context: &drasi_lib::graph::DeclareContext<'_>,
     ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
+        Ok(
+            drasi_lib::graph::InstanceDeclaration::undeclared().providing_on_outputs(
+                &context.specification.descriptor,
+                drasi_lib::graph::Capability::RestartableOutput,
+            ),
+        )
+    }
+    fn kind_capabilities(&self) -> drasi_lib::graph::KindCapabilities {
+        drasi_lib::graph::KindCapabilities::new().with_provides(
+            drasi_lib::graph::Claim::any_output(drasi_lib::graph::Capability::RestartableOutput),
+        )
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

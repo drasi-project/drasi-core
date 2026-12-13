@@ -8,9 +8,11 @@ instance:
   id: getting-started-server
   allowExternalComponentIds: true
 storage:
+  # The source keeps its progress here across restarts, so the store is not
+  # temporary: a temporary store provides no `persistence` (5.5, M1.h).
   durable:
     kind: drasi.rocksdb/indexes
-    temporary: true
+    config: {path: getting-started}
 sources:
   my-postgres:
     kind: drasi.postgres/changes

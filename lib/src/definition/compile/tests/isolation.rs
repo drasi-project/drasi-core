@@ -26,14 +26,38 @@ reactions:
   alerts: {kind: test/reaction, inputs: [heavy]}
 "#;
 
+/// A host that runs child instances and gives a temporary directory.
+static ISOLATING: std::sync::LazyLock<crate::definition::HostFacts> =
+    std::sync::LazyLock::new(|| {
+        crate::definition::HostFacts::new()
+            .with_temporary_directory(Path::new(TEMPORARY))
+            .with_child_instances(true)
+    });
+
 fn context<'a>(
     factories: &'a FactoryRegistry,
     providers: &'a ProviderRegistry,
 ) -> CompileContext<'a> {
     CompileContext::new(factories, INSTANCE)
         .with_provider_registry(providers)
-        .with_temporary_directory(Path::new(TEMPORARY))
-        .with_isolation(true)
+        .with_host_facts(&ISOLATING)
+}
+
+/// The problems of `text` compiled and matched (check point 1) on `host`.
+fn matched_on(text: &str, host: &crate::definition::HostFacts) -> DefinitionError {
+    let definition = GraphDefinition::from_yaml(text).unwrap();
+    let (factories, providers) = (factories(), providers());
+    let context = CompileContext::new(&factories, INSTANCE)
+        .with_provider_registry(&providers)
+        .with_host_facts(host);
+    match compile(&definition, &context) {
+        Err(error) => error,
+        Ok(desired) => crate::definition::check_configuration(
+            &desired,
+            &crate::definition::CheckContext::new(&factories, &providers, host),
+        )
+        .expect_err("the definition is refused"),
+    }
 }
 
 fn compile_isolated(
@@ -412,22 +436,25 @@ fn what_cannot_cross_an_isolation_boundary_is_refused_at_its_field() {
         let error = compile_isolated(text, None).expect_err("the definition is refused");
         refused_at(&error, location)
     };
-    // A host that cannot run child instances.
-    let error = compile_yaml(ISOLATED).unwrap_err();
-    assert!(
-        refused_at(&error, "transformers.heavy.isolation").contains("cannot run child instances")
+    // A host that cannot run child instances (M1.n).
+    let error = matched_on(
+        ISOLATED,
+        &crate::definition::HostFacts::new().with_temporary_directory(Path::new(TEMPORARY)),
     );
-    // No temporary directory for the bridges.
-    let definition = GraphDefinition::from_yaml(ISOLATED).unwrap();
-    let (factories, providers) = (factories(), providers());
-    let error = compile(
-        &definition,
-        &CompileContext::new(&factories, INSTANCE)
-            .with_provider_registry(&providers)
-            .with_isolation(true),
-    )
-    .unwrap_err();
-    assert!(refused_at(&error, "transformers.heavy.isolation").contains("temporary directory"));
+    let message = refused_at(&error, "transformers.heavy.isolation");
+    assert!(
+        message.contains("does not run child instances"),
+        "{message}"
+    );
+    assert!(message.contains("[M1.n]"), "{message}");
+    // No temporary directory for the bridges (M1.m).
+    let error = matched_on(
+        ISOLATED,
+        &crate::definition::HostFacts::new().with_child_instances(true),
+    );
+    let message = refused_at(&error, "transformers.heavy.isolation");
+    assert!(message.contains("temporary directory"), "{message}");
+    assert!(message.contains("[M1.m]"), "{message}");
     assert!(refused(
         &ISOLATED.replace("isolation: gpu,", "isolation: a/b,"),
         "transformers.heavy.isolation"
@@ -460,10 +487,11 @@ reactions:
   saved: {kind: application, isolation: gpu}
 "#;
     let definition = GraphDefinition::from_yaml(application).unwrap();
-    let names = BTreeSet::from(["saved".to_owned()]);
+    let (factories, providers) = (factories(), providers());
+    let host = ISOLATING.clone().with_application_components(["saved"]);
     let error = compile(
         &definition,
-        &context(&factories, &providers).with_application_components(&names),
+        &context(&factories, &providers).with_host_facts(&host),
     )
     .unwrap_err();
     assert!(refused_at(&error, "reactions.saved.isolation").contains("application component"));

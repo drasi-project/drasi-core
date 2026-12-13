@@ -1,0 +1,15 @@
+# M1.i: with a persistent configuration store (the test host's), every
+# component keeps its ID across restarts, so a query may keep its data in a
+# persistent store; it reads a counter through a persistent lossless
+# channel, which restarts it (M1.a) (5.5).
+version: 1
+storage:
+  main: {kind: drasi.rocksdb/indexes, config: {path: indexes}}
+sources:
+  ticks: {kind: drasi.standard/counter, config: {count: 4}}
+transformers:
+  totals:
+    kind: drasi.query/indexed
+    storage: main
+    inputs: [{from: ticks, pipe: {kind: qos, storage: main, capacity: 64}}]
+    config: {query: "MATCH (c:Counter) RETURN c.value AS value"}

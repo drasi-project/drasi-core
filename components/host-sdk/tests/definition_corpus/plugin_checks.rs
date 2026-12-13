@@ -59,9 +59,18 @@ async fn plugin_rules_refuse_a_preview_and_an_apply() -> anyhow::Result<()> {
     let host = host();
     let resources =
         HostManagementResources::new(&host.plugins, crate::stand_ins::middleware_registry())?;
+    // Like a Drasi Server with a `configurationStore`: a persistent
+    // configuration store gives the components their stable IDs (5.5).
+    let directory = crate::host::temporary_directory();
     let core = DrasiLib::builder()
         .with_component_factories(host.factories.clone())
         .with_management_resources(Arc::new(resources))
+        .with_configuration_store(Arc::new(
+            drasi_config_store_redb::RedbConfigurationStore::new(
+                directory.path().join("configuration.redb"),
+                [7; 32],
+            )?,
+        ))
         .build()
         .await?;
     let options = ApplyOptions::default();

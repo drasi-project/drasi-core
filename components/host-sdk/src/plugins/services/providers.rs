@@ -443,6 +443,14 @@ impl IndexProviderEntry {
         request.request.validate(&self.metadata)?;
         self.factory.validate(request)
     }
+    /// What a store of `configuration` provides beyond its kind's
+    /// `provides`: the factory's pure declaration.
+    pub fn declare(
+        &self,
+        configuration: &serde_json::Value,
+    ) -> anyhow::Result<Vec<drasi_lib::graph::Claim>> {
+        self.factory.declare(configuration)
+    }
     pub async fn create(
         &self,
         request: &IndexProviderRequest,
@@ -600,6 +608,15 @@ impl ProviderRegistry {
                     Some(&metadata.details),
                 )),
                 kind_capabilities: metadata.kind_capabilities.clone(),
+                declare: match entry {
+                    ProviderEntry::Indexes(factory) => {
+                        let factory = factory.clone();
+                        Some(drasi_lib::definition::ProviderDeclare::new(
+                            move |configuration| factory.declare(configuration),
+                        ))
+                    }
+                    ProviderEntry::Plugin(_) => None,
+                },
             })?;
         }
         Ok(())

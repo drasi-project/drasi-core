@@ -1,5 +1,5 @@
-# An admission journal on a volatile store.
-# expect: sources.orders.admission.storage :: volatile
+# An admission journal on a store that provides no `persistence` (M1.h).
+# expect: sources.orders.admission.storage :: [M1.h]
 version: 1
 sources:
   orders: {kind: application, admission: {storage: memory}}

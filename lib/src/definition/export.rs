@@ -792,7 +792,12 @@ impl<'a> Exporter<'a> {
                 initial_state: (provider.is_none() && asks && !requested).then_some(false),
                 pipe: self.pipe(relationship, &field),
                 config,
-                policy: self.policy(relationship, producer),
+                policy: self.policy(
+                    relationship,
+                    producer,
+                    producer.descriptor.state_port_for(&source.port).is_some()
+                        && component.descriptor.state_port_for(&edge.to.port).is_some(),
+                ),
             };
             inputs.push(input_entry(settings, |name| {
                 self.declared
@@ -1206,14 +1211,31 @@ impl<'a> Exporter<'a> {
         &self,
         relationship: &g::DesiredRelationship,
         producer: &g::DesiredComponent,
+        lane: bool,
     ) -> Option<PolicyEntry> {
         use ConnectionSetting as S;
         let edge = &relationship.definition;
         let policy = &relationship.policy;
         let defaults = g::RelationshipPolicy::default();
-        let requires_running = policy.initial_state == Some(true)
-            && !self.paired_starting_state(producer)
-            && !self.waits_for_subscribers(producer);
+        // The input supplies starting state through a state lane (3.4).
+        let requires_running = policy.initial_state == Some(true) && lane && {
+            // The default activation: the producer starts only after its
+            // readers (3.4, R1) when it declares so or a paired provider is
+            // attached to it.
+            let check = super::CheckContext::new(
+                self.context.factories,
+                self.context.providers,
+                self.context.host,
+            );
+            let id = producer.descriptor.id();
+            let declared = super::stored_declaration(self.desired, &check, id);
+            !super::starts_after_readers(
+                self.desired,
+                self.context.factories,
+                declared.as_ref(),
+                id,
+            )
+        };
         let flag = |which, value: bool, default: bool| {
             self.setting(edge, which, value, Some(&default), &[])
         };
@@ -1298,51 +1320,6 @@ impl<'a> Exporter<'a> {
             ),
         };
         (entry != PolicyEntry::default()).then_some(entry)
-    }
-
-    /// Whether `producer` is a source whose starting state comes from a
-    /// bootstrap provider paired with it (3.4).
-    fn paired_starting_state(&self, producer: &g::DesiredComponent) -> bool {
-        producer.role == g::ComponentRole::Source
-            && self
-                .desired
-                .topology
-                .relationships
-                .iter()
-                .any(|relationship| {
-                    relationship.definition.to.component == *producer.descriptor.id()
-                        && self
-                            .components
-                            .get(&relationship.definition.from.component)
-                            .is_some_and(|provider| {
-                                provider.role == g::ComponentRole::BootstrapProvider
-                                    && match &provider.construction {
-                                        g::ComponentConstruction::Factory(specification) => self
-                                            .factory(&specification.implementation)
-                                            .is_some_and(|factory| factory.pairs_with_source()),
-                                        g::ComponentConstruction::External { .. } => false,
-                                    }
-                            })
-                })
-    }
-
-    /// Whether `producer` is a source that keeps a view of its subscribers'
-    /// progress on no store, and so starts only after them (3.4): its
-    /// factory has the `source_progress` slot, and the slot is unbound.
-    fn waits_for_subscribers(&self, producer: &g::DesiredComponent) -> bool {
-        let g::ComponentConstruction::Factory(specification) = &producer.construction else {
-            return false;
-        };
-        producer.role == g::ComponentRole::Source
-            && !specification.dependencies.contains_key("source_progress")
-            && self
-                .factory(&specification.implementation)
-                .is_some_and(|factory| {
-                    factory
-                        .dependency_slots()
-                        .get("source_progress")
-                        .is_some_and(|slot| slot.role == g::ResourceRole::IndexBackend)
-                })
     }
 
     /// The name of the component `id` names, or of the producer port whose
@@ -1713,7 +1690,7 @@ impl Values<'_, '_> {
 /// each `${` that starts a reference word, which the author escaped.
 /// The producer endpoint each generated bridge source of `desired`
 /// carries: the input of the bridge reaction that sends to it (4.6).
-fn bridged(desired: &DesiredInstance) -> BTreeMap<&g::ComponentId, &g::Endpoint> {
+pub(super) fn bridged(desired: &DesiredInstance) -> BTreeMap<&g::ComponentId, &g::Endpoint> {
     let topology = &desired.topology;
     let mut bridged = BTreeMap::new();
     for component in &topology.components {

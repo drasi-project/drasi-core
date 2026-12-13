@@ -289,6 +289,11 @@ impl Operations {
             .get(&slot.id)
             .and_then(|specification| graph.factories.get(&specification.implementation))
             .cloned();
+        let creation_check = graph
+            .creation_check
+            .read()
+            .ok()
+            .and_then(|check| check.clone());
         let (quiesce, mut quiescence) = watch::channel(false);
         let feedback = graph.feedback.clone();
         let startup_work = if operation == Operation::Process {
@@ -533,6 +538,17 @@ impl Operations {
                             source: error.source,
                         })?;
                         let declared = declared_description(&node, factory.as_ref(), &context)?;
+                        // Check point 2: this build's declaration against
+                        // what this process provides (5.5).
+                        if let Some(check) = &creation_check {
+                            check.check(node.descriptor.id(), &declared).map_err(|source| {
+                                GraphError::Creation {
+                                    component: node.descriptor.id().clone(),
+                                    disposition: FailureDisposition::Terminal,
+                                    source,
+                                }
+                            })?;
+                        }
                         if operation == Operation::Reconfigure {
                             let observation = super::super::observe(&node, crate::observability::ObservedOperation::Reconfigure,
                                 &lifecycle_parent, Default::default())?;

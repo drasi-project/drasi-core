@@ -69,14 +69,15 @@ fn compile_built_ins(
     let definition = GraphDefinition::from_yaml(text).unwrap();
     let factories = registry();
     let providers = providers();
-    let applications: BTreeSet<String> = definition
-        .components()
-        .filter(|(_, _, entry)| entry.kind == crate::definition::APPLICATION_KIND)
-        .map(|(_, name, _)| name.clone())
-        .collect();
+    let host = crate::definition::HostFacts::new().with_application_components(
+        definition
+            .components()
+            .filter(|(_, _, entry)| entry.kind == crate::definition::APPLICATION_KIND)
+            .map(|(_, name, _)| name.clone()),
+    );
     let mut context = CompileContext::new(&factories, INSTANCE)
         .with_provider_registry(&providers)
-        .with_application_components(&applications);
+        .with_host_facts(&host);
     if let Some(current) = current {
         context = context.with_current(current);
     }
@@ -299,8 +300,9 @@ fn time_merge_refusals_are_located() {
             "inputs: [ordered]"
         )
     );
+    // The graph's own validation refuses the pipe (R4).
     let message = refused(&text, "reactions.sorted.inputs[0]");
-    assert!(message.contains("`qos` pipe"), "{message}");
+    assert!(message.contains("DurableAcceptance"), "{message}");
     // Its own ID is derived.
     let text = format!(
         "version: 1\n{STORE}{}",
@@ -549,7 +551,7 @@ fn transaction_refusals_are_located() {
         ),
         "transformers.normalize.storage",
     );
-    assert!(message.contains("durable store"), "{message}");
+    assert!(message.contains("[M1.h]"), "{message}");
 }
 
 /// The record keeps the step IDs the author wrote, and an export of authored
@@ -571,10 +573,10 @@ fn a_transaction_records_and_exports_only_the_step_ids_the_author_wrote() {
     );
     let factories = registry();
     let providers = providers();
-    let applications = BTreeSet::from(["audit".to_string()]);
+    let host = crate::definition::HostFacts::new().with_application_components(["audit"]);
     let context = CompileContext::new(&factories, INSTANCE)
         .with_provider_registry(&providers)
-        .with_application_components(&applications);
+        .with_host_facts(&host);
     let written_ids = |options| {
         let exported = crate::definition::export(&desired, &context, options).unwrap();
         let normalize = &exported.transformers["normalize"];

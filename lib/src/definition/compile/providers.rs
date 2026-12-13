@@ -291,8 +291,19 @@ impl Compiler<'_, '_> {
                 origin,
             ),
             ProviderSection::Storage => {
-                // A temporary store is removed at shutdown, so its data is lost
-                // at restart whatever its provider declares.
+                // A store is persistent when it provides `persistence` for
+                // its configuration: its kind's pure declaration, or the
+                // claims of the application store the program supplies. A
+                // temporary store is removed at shutdown, so its data is lost
+                // at restart whatever its provider declares. An application
+                // store the program has not supplied yet is matched when the
+                // instance starts, which refuses it if it is still missing
+                // (R3); until then it is taken as keeping its data.
+                let persistent = |claims: &[drasi_contracts::Claim]| {
+                    claims.contains(&drasi_contracts::Claim::component(
+                        drasi_contracts::Capability::Persistence,
+                    ))
+                };
                 let volatile = provider.temporary == Some(true)
                     || match &reference {
                         ProviderReference::Factory(selector) => self
@@ -305,8 +316,28 @@ impl Compiler<'_, '_> {
                                         descriptor.implementation.version.as_ref() == version
                                     })
                             })
-                            .is_some_and(|descriptor| !descriptor.may_persist()),
-                        ProviderReference::Instance(_) => false,
+                            .is_none_or(|descriptor| {
+                                let checked = super::values::for_check(
+                                    &selector.configuration,
+                                    &descriptor.configuration,
+                                );
+                                let values = serde_json::Value::Object(
+                                    checked
+                                        .values
+                                        .into_iter()
+                                        .map(|(key, value)| (key.to_string(), value))
+                                        .collect(),
+                                );
+                                descriptor
+                                    .claims(&values)
+                                    .map_or(true, |claims| !persistent(&claims))
+                            }),
+                        ProviderReference::Instance(name) => self
+                            .context
+                            .host
+                            .application_stores
+                            .get(name)
+                            .is_some_and(|claims| !persistent(claims)),
                     };
                 self.stores.insert(
                     provider.name.to_owned(),
@@ -474,12 +505,6 @@ impl Compiler<'_, '_> {
         descriptor: &ProviderDescriptor,
         location: &Location,
     ) -> Option<String> {
-        if self.context.temporary_directory.is_none() && self.mode == super::Mode::Compile {
-            self.issue(
-                &location.key("temporary"),
-                "a temporary store needs the instance's temporary directory, and the program gave none (`with_temporary_directory`)",
-            );
-        }
         let Some(key) = descriptor.location_setting().map(str::to_owned) else {
             self.issue(
                 &location.key("temporary"),

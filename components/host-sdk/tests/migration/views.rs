@@ -229,7 +229,7 @@ async fn seeded_with_views(store: Store) -> anyhow::Result<Run> {
     let spec = base(store)
         .view("rows-view", "rows")
         .view("sums-view", "totals");
-    let mut run = Run::seed(&spec, Configuration::Memory).await?;
+    let mut run = Run::seed(&spec, Configuration::for_spec(&spec)).await?;
     run.emit("rows", 20).await?;
     run.check().await?;
     Ok(run)

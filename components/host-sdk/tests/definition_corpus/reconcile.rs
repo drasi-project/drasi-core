@@ -31,7 +31,14 @@ use crate::laws::{tier_two, UNRUNNABLE_TELEMETRY};
 use crate::run::Run;
 
 /// How many shards the documents are split into, one test each.
-const SHARDS: usize = 8;
+const SHARDS: usize = 10;
+
+/// Documents whose transitions need an external database.
+const NEEDS_ITS_DATABASE: &[&str] = &[
+    "drasi-server/examples/mysql/server.yaml",
+    "drasi-server/examples/server-mysql.yaml",
+    "drasi-server/examples/server-mssql.yaml",
+];
 
 /// How many findings abandon the rest of a document: a finding that taints
 /// every later transition of a document (each waits [`harness::SETTLE`])
@@ -154,6 +161,12 @@ fn instance_id(definition: &GraphDefinition) -> String {
 fn left_out(document: &Document, definition: &GraphDefinition) -> Option<String> {
     if UNRUNNABLE_TELEMETRY.contains(&document.name.as_str()) {
         return Some("its telemetry needs registrations this process lacks".into());
+    }
+    if NEEDS_ITS_DATABASE.contains(&document.name.as_str()) {
+        return Some(
+            "its stored-procedure reaction tracks delivery in a persistent store (5.5, M1.h), so removing it erases its cursor rows in a database the corpus does not run"
+                .into(),
+        );
     }
     let unsupplied: Vec<&String> = [RoleSection::Transformers, RoleSection::Services]
         .into_iter()
@@ -540,6 +553,16 @@ async fn every_variant_there_and_back_shard_6() {
 #[tokio::test]
 async fn every_variant_there_and_back_shard_7() {
     shard(7).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_shard_8() {
+    shard(8).await;
+}
+
+#[tokio::test]
+async fn every_variant_there_and_back_shard_9() {
+    shard(9).await;
 }
 
 /// A consumer of a producer whose own inputs failed to bind is neither

@@ -49,7 +49,7 @@ where
 
 /// Seeds the base graph and checks it after 20 steps.
 pub async fn seeded(store: Store) -> anyhow::Result<Run> {
-    let mut run = Run::seed(&base(store), Configuration::Memory).await?;
+    let mut run = Run::seed(&base(store), Configuration::for_spec(&base(store))).await?;
     run.emit("rows", 20).await?;
     run.check().await?;
     Ok(run)
@@ -679,7 +679,7 @@ async fn a_delivery_recorder_receives_each_change_once() -> anyhow::Result<()> {
 
 async fn delivered() -> anyhow::Result<()> {
     let spec = base(Store::Durable).delivery_recorder("tracked", "totals");
-    let mut run = Run::seed(&spec, Configuration::Memory).await?;
+    let mut run = Run::seed(&spec, Configuration::for_spec(&spec)).await?;
     run.emit("rows", 20).await?;
     run.check().await?;
     run.model

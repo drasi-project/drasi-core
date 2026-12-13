@@ -212,6 +212,21 @@ pub(crate) fn implementation(role: ComponentRole) -> anyhow::Result<Implementati
     Ok(ImplementationIdentity::try_new(kind, VERSION)?)
 }
 
+/// The factory of the application kind `implementation`, which declares
+/// an application component (5.5) without its constructor: DrasiLib declares
+/// what an application component provides and requires, so a
+/// configuration is matched before the program supplies it.
+pub(crate) fn declaring_factory(
+    implementation: &ImplementationIdentity,
+) -> Option<Arc<dyn ComponentFactory>> {
+    let (role, kind) = KINDS
+        .iter()
+        .find(|(_, kind)| implementation.name.as_ref() == *kind)?;
+    ApplicationFactory::new(*role, kind, ApplicationComponents::default())
+        .ok()
+        .map(|factory| Arc::new(factory) as Arc<dyn ComponentFactory>)
+}
+
 /// Whether `implementation` is an application kind.
 pub(crate) fn is_application(implementation: &ImplementationIdentity) -> bool {
     KINDS

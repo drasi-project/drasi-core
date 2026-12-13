@@ -47,13 +47,13 @@ impl Compiler<'_, '_> {
                 {
                     issues.push((
                         location.key("guarantees").index(position),
-                        "`committedProcessing` cannot be met: with `publication: nonAtomic` the component publishes its output outside the commit of its state".to_owned(),
+                        "`committedProcessing` requires `atomicCommit` of the component itself [M1.e]; with `publication: nonAtomic` it publishes its output outside the commit of its state".to_owned(),
                     ));
                 }
                 if *guarantee == Guarantee::ExternalEffects {
                     issues.push((
                         location.key("guarantees").index(position),
-                        "`externalEffects` cannot be met: no component declares a contract that keeps its external effects from repeating".to_owned(),
+                        "`externalEffects` requires `exactlyOnceDelivery` of the component's destination [M1.g]; no component on this path declares it".to_owned(),
                     ));
                 }
             }
@@ -82,7 +82,7 @@ impl Compiler<'_, '_> {
                     if let Some(problem) = transport(&edge.pipe, scope) {
                         issues.push((
                             at.clone(),
-                            format!("the `recovery` of `{name}`{survives} depends on this connection, and {problem}"),
+                            format!("the `recovery` of `{name}`{survives} requires `persistence` and `replay` of this connection [M1.f]; {problem}"),
                         ));
                     }
                 }
@@ -95,7 +95,7 @@ impl Compiler<'_, '_> {
             {
                 issues.push((
                     location.clone(),
-                    format!("`committedProcessing`{survives} needs a durable store, and store `{store}` of `{name}` is volatile"),
+                    format!("`committedProcessing`{survives} requires `persistence` of the store of `{name}` [M1.h]; store `{store}` provides none"),
                 ));
             }
             if recovery.guarantees.contains(&Guarantee::Publication) {
@@ -116,7 +116,7 @@ impl Compiler<'_, '_> {
                     if let Some(problem) = problem {
                         issues.push((
                             at.clone(),
-                            format!("`publication` of `{name}`{survives} needs each reader to read it through a `qos` or `retained` pipe that keeps it, and {problem}"),
+                            format!("`publication` of `{name}`{survives} requires `persistence` and `replay` of each reader's connection [M1.f]: a `qos` or `retained` pipe that keeps it; {problem}"),
                         ));
                     }
                 }

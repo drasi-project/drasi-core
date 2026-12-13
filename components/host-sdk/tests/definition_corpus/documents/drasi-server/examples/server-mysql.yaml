@@ -43,9 +43,11 @@ parameters:
   MYSQL_INDEX_DIR:
     description: The persistent index directory of the queries.
 storage:
+  # The source's progress survives a restart, so its store is not temporary
+  # (5.5, M1.h).
   source-progress:
     kind: drasi.rocksdb/indexes
-    temporary: true
+    config: {path: source-progress}
   queries:
     kind: drasi.rocksdb/indexes
     config:
@@ -94,6 +96,8 @@ reactions:
     kind: drasi.mysql/storedproc
     inputs: [all-items, selected-items]
     bootstrap: none
+    # Delivery tracking requires `persistence` of its store (5.5, M1.h).
+    storage: queries
     delivery:
       failureScope: processRestart
       maxStreams: 2

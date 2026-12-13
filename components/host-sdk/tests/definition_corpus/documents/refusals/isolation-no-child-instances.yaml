@@ -1,6 +1,6 @@
 # A component that names an isolation group, on a host that cannot run child
 # instances (4.6).
-# expect: reactions.audit.isolation :: cannot run child instances
+# expect: reactions.audit.isolation :: [M1.n]
 version: 1
 isolation:
   gpu: {description: GPU-bound work}

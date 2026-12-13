@@ -400,7 +400,7 @@ impl DesiredPipe {
         }
     }
 
-    pub(super) fn capabilities(&self) -> GraphResult<PipeCapabilities> {
+    pub(crate) fn capabilities(&self) -> GraphResult<PipeCapabilities> {
         match self {
             Self::External {
                 capabilities,

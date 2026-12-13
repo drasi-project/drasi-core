@@ -1,7 +1,7 @@
 # A query that keeps its state in a durable store reading an HTTP source
 # without `admission`: the source keeps the writes it receives only while it
 # runs, so the query cannot read them again after a restart.
-# expect: transformers.locations.inputs[0] :: admits writes from outside the graph
+# expect: transformers.locations.inputs[0].from :: [M1.a]
 version: 1
 storage:
   main: {kind: application}

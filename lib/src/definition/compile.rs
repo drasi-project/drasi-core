@@ -35,7 +35,6 @@
 use std::{
     cell::Cell,
     collections::{BTreeMap, BTreeSet},
-    path::Path,
     sync::{Arc, LazyLock},
 };
 
@@ -62,7 +61,6 @@ mod generated;
 mod inputs;
 mod isolation;
 mod normal;
-mod plugin_checks;
 mod providers;
 mod recovery;
 mod settings;
@@ -75,8 +73,8 @@ mod values;
 pub(super) use inputs::DEFAULT_PIPE_CAPACITY;
 pub(crate) use isolation::{BRIDGE_FIELD, BRIDGE_REACTION, BRIDGE_SOURCE};
 pub(super) use normal::{input_entry, secret_reference};
-pub(crate) use plugin_checks::plugin_refusals;
 pub(crate) use values::CONFIGURATION_RESOURCE;
+pub(super) use values::{for_check, CheckedValues, ResolvedReference};
 
 /// The kinds DrasiLib generates itself; a definition never names one.
 pub(super) const INTERNAL_KINDS: [&str; 1] = [g::LIB_QUERY_SCHEDULED_SOURCE];
@@ -105,23 +103,16 @@ pub struct CompileContext<'a> {
     pub instance_id: &'a str,
     /// The ID of the instance's graph.
     pub graph_id: &'a str,
-    /// The names under which the program supplies application components
-    /// (`kind: application`).
-    pub application_components: &'a BTreeSet<String>,
-    /// The names of the application reactions whose constructor declares a
-    /// snapshot input ([`crate::application::ApplicationConstructor::snapshot_input`]).
-    pub application_snapshot_inputs: &'a BTreeSet<String>,
+    /// What the host contributes (5.5): the application components and
+    /// stores the program supplies, the temporary directory, whether child
+    /// instances run isolated components, and the configuration store.
+    pub host: &'a super::HostFacts,
     /// The parameter values given for this run. They are not stored.
     pub parameters: &'a BTreeMap<String, Value>,
-    /// The directory where this instance may create temporary content, when
-    /// the program gave one.
-    pub temporary_directory: Option<&'a Path>,
     /// Whether this process accepts component IDs DrasiLib did not
     /// allocate, which a builder call may set for the process (3.8); `None`
     /// takes the definition's `instance.allowExternalComponentIds`.
     pub(crate) external_ids: Option<bool>,
-    /// Whether the host runs isolated components in child instances (4.6).
-    pub(crate) isolation: bool,
     /// The hosts that own components of the instance (4.7); an authored
     /// name may not begin with one's reserved prefix, `<owner>.`.
     pub host_owners: &'a BTreeSet<String>,
@@ -132,6 +123,7 @@ pub struct CompileContext<'a> {
 }
 
 static NO_NAMES: BTreeSet<String> = BTreeSet::new();
+static NO_HOST: LazyLock<super::HostFacts> = LazyLock::new(super::HostFacts::new);
 static NO_VALUES: BTreeMap<String, Value> = BTreeMap::new();
 static NO_PROVIDERS: LazyLock<ProviderRegistry> = LazyLock::new(ProviderRegistry::new);
 
@@ -145,12 +137,9 @@ impl<'a> CompileContext<'a> {
             current: None,
             instance_id,
             graph_id: g::instance::components::INSTANCE_GRAPH_ID,
-            application_components: &NO_NAMES,
-            application_snapshot_inputs: &NO_NAMES,
+            host: &NO_HOST,
             parameters: &NO_VALUES,
-            temporary_directory: None,
             external_ids: None,
-            isolation: false,
             host_owners: &NO_NAMES,
             owner: None,
         }
@@ -166,12 +155,6 @@ impl<'a> CompileContext<'a> {
     /// Compiles a host's change of its own components (4.7).
     pub(crate) fn with_owner(mut self, owner: &'a str) -> Self {
         self.owner = Some(owner);
-        self
-    }
-
-    /// Whether the host runs isolated components in child instances (4.6).
-    pub(crate) fn with_isolation(mut self, available: bool) -> Self {
-        self.isolation = available;
         self
     }
 
@@ -194,29 +177,16 @@ impl<'a> CompileContext<'a> {
         self
     }
 
-    /// The directory where this instance may create temporary content
-    /// ([`crate::DrasiLibBuilder::with_temporary_directory`]).
-    pub fn with_temporary_directory(mut self, directory: &'a Path) -> Self {
-        self.temporary_directory = Some(directory);
+    /// What the host contributes: application objects, the temporary
+    /// directory, child instances and the configuration store (5.5).
+    pub fn with_host_facts(mut self, host: &'a super::HostFacts) -> Self {
+        self.host = host;
         self
     }
 
     /// The instance's current desired state.
     pub fn with_current(mut self, current: &'a DesiredInstance) -> Self {
         self.current = Some(current);
-        self
-    }
-
-    /// The names of the application components the program supplies.
-    pub fn with_application_components(mut self, names: &'a BTreeSet<String>) -> Self {
-        self.application_components = names;
-        self
-    }
-
-    /// The names of the application reactions whose input is a snapshot
-    /// input (3.6).
-    pub fn with_application_snapshot_inputs(mut self, names: &'a BTreeSet<String>) -> Self {
-        self.application_snapshot_inputs = names;
         self
     }
 }
@@ -322,9 +292,9 @@ pub fn compile_with_ids(
 /// the merged entries may name it. Its entry holds what naming it needs.
 pub(crate) struct Kept {
     section: RoleSection,
-    name: String,
+    pub(super) name: String,
     entry: ComponentEntry,
-    component: g::DesiredComponent,
+    pub(super) component: g::DesiredComponent,
     journal: Option<inputs::Journal>,
 }
 
@@ -565,6 +535,7 @@ fn compile_into(
     compiler.connect(ids.as_deref_mut());
     compiler.settle();
     compiler.bind();
+    compiler.activations();
     compiler.generate(ids);
     compiler.wire();
     compiler.recovery();
@@ -894,7 +865,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 self.issue(
                     &location.key("identity"),
                     format!(
-                        "identity provider `{identity}` is not declared under identityProviders"
+                        "identity provider `{identity}` is not declared under identityProviders [R3]"
                     ),
                 );
             }
@@ -1002,11 +973,14 @@ impl<'d, 'c> Compiler<'d, 'c> {
                         "an application component takes no `config`; a component that needs settings registers a factory with its own kind",
                     );
                 }
-                if self.mode == Mode::Compile && !self.context.application_components.contains(name)
+                if self.mode == Mode::Compile
+                    && !self.context.host.application_components.contains(name)
                 {
                     self.issue(
                         &location.key("kind"),
-                        format!("the program supplies no application component named `{name}`"),
+                        format!(
+                            "the program supplies no application component named `{name}` [R3]"
+                        ),
                     );
                 }
             } else {
@@ -1050,6 +1024,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
             .collect();
         let extra: Vec<_> = self
             .context
+            .host
             .application_components
             .iter()
             .filter(|name| !declared.contains(name.as_str()))
@@ -1105,7 +1080,7 @@ impl<'d, 'c> Compiler<'d, 'c> {
                 self.issue(
                     &location.key("identity"),
                     format!(
-                        "identity provider `{identity}` is not declared under identityProviders"
+                        "identity provider `{identity}` is not declared under identityProviders [R3]"
                     ),
                 );
             }
@@ -1726,7 +1701,7 @@ fn lit<T: Clone>(setting: &Option<super::Setting<T>>) -> Option<T> {
 }
 
 fn undeclared_store(store: &str) -> String {
-    format!("store `{store}` is not declared under storage; `memory` always exists")
+    format!("store `{store}` is not declared under storage; `memory` always exists [R3]")
 }
 
 fn failure_mode(scope: super::FailureScope) -> drasi_core_types::interface::FailureMode {

@@ -58,10 +58,12 @@ pub(super) fn compile_in(
     let definition = GraphDefinition::from_yaml(text).unwrap_or_else(|error| panic!("{error}"));
     let factories = factories();
     let providers = providers();
+    let host = crate::definition::HostFacts::new()
+        .with_application_components(run.applications.iter().cloned());
     let mut context = CompileContext::new(&factories, INSTANCE)
         .with_provider_registry(&providers)
         .with_parameters(&run.parameters)
-        .with_application_components(&run.applications);
+        .with_host_facts(&host);
     if let Some(current) = current {
         context = context.with_current(current);
     }

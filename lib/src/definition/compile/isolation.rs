@@ -80,6 +80,16 @@ impl Compiler<'_, '_> {
     /// isolation boundary.
     pub(super) fn crossing(&self, producer: usize, consumer: usize) -> bool {
         self.members[producer].isolation != self.members[consumer].isolation
+            && !self.without_child_instances()
+    }
+
+    /// Whether this host runs no child instance: `isolation` is then refused
+    /// when the state is matched (M1.n, M1.m), and its inputs connect as
+    /// they would in one instance.
+    fn without_child_instances(&self) -> bool {
+        self.mode == Mode::Compile
+            && (!self.context.host.child_instances
+                || self.context.host.temporary_directory.is_none())
     }
 
     /// Checks the `isolation` section and every component's `isolation`,
@@ -117,19 +127,7 @@ impl Compiler<'_, '_> {
                 if self.members[index].application {
                     self.issue(
                         &at,
-                        "an application component is an object of this program, which cannot run in another process",
-                    );
-                }
-                if self.mode == Mode::Compile && !self.context.isolation {
-                    self.issue(
-                        &at,
-                        "this host cannot run child instances, so `isolation` is not available",
-                    );
-                }
-                if self.mode == Mode::Compile && self.context.temporary_directory.is_none() {
-                    self.issue(
-                        &at,
-                        "an isolated component needs the instance's temporary directory for its connections, which the program did not give (`with_temporary_directory`)",
+                        "an application component is an object of this program, which cannot run in another process [R3]",
                     );
                 }
                 bridges_needed = true;
@@ -285,11 +283,10 @@ impl Compiler<'_, '_> {
     /// Generates the bridge pair of every input that crosses an isolation
     /// boundary, and the connection from the producer to its reaction.
     pub(super) fn bridges(&mut self) {
-        // Without child instances `isolation` is refused, and nothing
-        // crosses a boundary.
-        if self.mode == Mode::Compile
-            && (!self.context.isolation || self.context.temporary_directory.is_none())
-        {
+        // Without child instances or a temporary directory `isolation` is
+        // refused when the state is matched (M1.n, M1.m), and nothing crosses
+        // a boundary.
+        if self.without_child_instances() {
             return;
         }
         let mut crossings = Vec::new();

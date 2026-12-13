@@ -726,14 +726,17 @@ pub enum Incompatibility {
     )]
     SharedInputCutUnavailable,
     /// The output cannot supply the initial state the input requests.
-    #[error("the connected output cannot supply the requested initial state")]
+    #[error("the connected output cannot supply the requested initial state [M1.d]")]
     InitialStateUnavailable,
     /// The output does not support the requested state transfer.
-    #[error("the connected output does not support the requested state transfer")]
+    #[error("the connected output does not support the requested state transfer [R4]")]
     StateTransferUnavailable,
     /// The input requires a capability of the producer's output that it does
     /// not provide.
-    #[error("the input requires `{required}` of the producer's output, which provides {provided}")]
+    #[error(
+        "the input requires `{required}` of the producer's output, which provides {provided} [{}]",
+        crate::Rule::of_input(*.required)
+    )]
     ProducerOutput {
         /// The required capability.
         required: Capability,
@@ -744,13 +747,23 @@ pub enum Incompatibility {
     /// neither the producer's output nor the pipe provides `replay`.
     #[error(
         "the input requires `exactlyOnceDelivery` of the connection, but neither the producer's \
-         output nor the pipe provides `replay`"
+         output nor the pipe provides `replay` [M1.c]"
     )]
     ConnectionReplay,
+    /// The input requires a transport term of the connection that its pipe
+    /// does not provide.
+    #[error(
+        "the input requires `{required}` of the connection, which its pipe does not provide [R4]"
+    )]
+    Connection {
+        /// The required transport term.
+        required: Capability,
+    },
     /// A slot requires a capability of its bound resource that it does not
     /// provide.
     #[error(
-        "slot '{slot}' requires `{required}` of its bound resource, which does not provide it"
+        "slot '{slot}' requires `{required}` of its bound resource, which does not provide it \
+         [M1.h]"
     )]
     Resource {
         /// The slot.
@@ -762,7 +775,7 @@ pub enum Incompatibility {
     /// coordination protocol.
     #[error(
         "bootstrap provider requires source coordination {required}, but the connected \
-         input offers {offered:?}"
+         input offers {offered:?} [R2]"
     )]
     BootstrapPairing {
         /// The protocol the provider requires.
@@ -772,7 +785,7 @@ pub enum Incompatibility {
     },
     #[error(
         "source requires a provider paired through {required}, but the connected provider is \
-         unpaired"
+         unpaired [R2]"
     )]
     /// The source requires a paired provider, but the connected one is
     /// unpaired.
@@ -784,13 +797,13 @@ pub enum Incompatibility {
     /// bootstrap input.
     #[error(
         "bootstrap provider serves its source's element namespace and must be connected to a \
-         source's bootstrap input"
+         source's bootstrap input [R2]"
     )]
     BootstrapNamespace,
     /// The bootstrap input does not accept the provider's completion kind.
     #[error(
         "bootstrap input accepts {accepts:?} initialization, but the connected provider \
-         completes {completion:?}"
+         completes {completion:?} [R2]"
     )]
     BootstrapCompletion {
         /// What the input accepts.
@@ -801,7 +814,7 @@ pub enum Incompatibility {
     /// The provider's element identities differ from the served source's.
     #[error(
         "bootstrap provider produces element identities {provided:?}, but the served source \
-         declares {declared:?}"
+         declares {declared:?} [R2]"
     )]
     BootstrapIdentity {
         /// The provider's element identity.
@@ -825,14 +838,34 @@ pub enum Incompatibility {
     InvalidDescription(#[source] DescriptionError),
 }
 
-/// Checks one edge: what the consumer's input requires of the producer's
-/// output and of the connection between them (the pipe).
-///
-/// An input that requires `outputIdentity` of a grade needs the producer's
-/// output to provide it (a durable identity also provides a volatile one);
-/// an input that requires `exactlyOnceDelivery` needs the connection to
-/// provide it ([`crate::connection_provides`]): a durable producer identity
-/// and `replay` from the producer or the pipe.
+impl Incompatibility {
+    /// The rule the incompatibility breaks, when it is one of the
+    /// compatibility rules.
+    pub fn rule(&self) -> Option<crate::Rule> {
+        use crate::Rule;
+        Some(match self {
+            Self::ProducerOutput { required, .. } => Rule::of_input(*required),
+            Self::ConnectionReplay => Rule::M1C,
+            Self::Connection { .. } | Self::StateTransferUnavailable => Rule::R4,
+            Self::InitialStateUnavailable => Rule::M1D,
+            Self::Resource { .. } => Rule::M1H,
+            Self::BootstrapPairing { .. }
+            | Self::BootstrapCoordinationRequired { .. }
+            | Self::BootstrapNamespace
+            | Self::BootstrapCompletion { .. }
+            | Self::BootstrapIdentity { .. }
+            | Self::SharedInputCutUnavailable => Rule::R2,
+            Self::InstanceDescription | Self::CatchUpUnavailable | Self::InvalidDescription(_) => {
+                return None
+            }
+        })
+    }
+}
+
+/// Checks one edge at binding: what the consumer's input requires of the
+/// producer's output and of the connection between them (the pipe), with the
+/// same rule as configuration and creation ([`crate::match_input`] at
+/// [`crate::MatchPoint::Binding`]).
 ///
 /// # Errors
 ///
@@ -844,40 +877,15 @@ pub fn check_edge(
     consumer: &InstanceClaims,
     input: &PortId,
 ) -> std::result::Result<(), Incompatibility> {
-    let input_site = Site::Input(input.clone());
-    let output_site = Site::Output(output.clone());
-    let provided_identity = || {
-        producer.output_identity(output).map_or_else(
-            || "no output identity".to_owned(),
-            |grade| format!("`{}`", Capability::OutputIdentity(grade)),
-        )
-    };
-    for required in consumer.required_at(&input_site) {
-        match required {
-            Capability::ExactlyOnceDelivery => {
-                let durable = Capability::OutputIdentity(IdentityGrade::Durable);
-                if !producer.provides(durable, &output_site) {
-                    return Err(Incompatibility::ProducerOutput {
-                        required: durable,
-                        provided: provided_identity(),
-                    });
-                }
-                if !crate::connection_provides(producer, output, pipe)
-                    .contains(&Capability::ExactlyOnceDelivery)
-                {
-                    return Err(Incompatibility::ConnectionReplay);
-                }
-            }
-            Capability::OutputIdentity(_) if !producer.provides(required, &output_site) => {
-                return Err(Incompatibility::ProducerOutput {
-                    required,
-                    provided: provided_identity(),
-                });
-            }
-            _ => {}
-        }
-    }
-    Ok(())
+    let connection = crate::connection_provides(producer, output, pipe);
+    crate::match_input(
+        producer,
+        output,
+        &connection,
+        consumer,
+        input,
+        crate::MatchPoint::Binding,
+    )
 }
 
 /// The source whose namespace a provider on one bootstrap edge serves: the

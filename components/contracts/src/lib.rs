@@ -46,6 +46,7 @@ pub use bootstrap::session::*;
 pub use bootstrap::snapshot_consumer::SnapshotConsumer;
 pub use bootstrap::*;
 pub use component::capability::*;
+pub use component::compatibility::*;
 pub use component::configuration_constraint::{ConfigurationConstraint, ConfigurationPosition};
 pub use component::configuration_refusal::{ConfigurationRefusal, RefusesSetting};
 pub use component::configuration_value::ConfigurationValue;

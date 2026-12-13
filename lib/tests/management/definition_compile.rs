@@ -546,14 +546,19 @@ async fn a_definition_fills_the_query_kinds_derived_settings() -> anyhow::Result
 /// provider of the same name, ahead of the host resolver's.
 async fn builder_supplied_store() -> anyhow::Result<()> {
     use crate::support::definition;
+    // Data on `main` is found again after a restart only under the same
+    // IDs: with a memory configuration store, each writes its `id` (M1.i).
     const GRAPH: &str = r#"
 version: 1
+instance:
+  allowExternalComponentIds: true
 storage:
   main: {kind: application}
 sources:
-  orders: {kind: application, admission: {storage: main}}
+  orders: {id: 00000000-0000-4000-8000-0000000000b1, kind: application, admission: {storage: main}}
 transformers:
   big:
+    id: 00000000-0000-4000-8000-0000000000b2
     kind: drasi.query/indexed
     storage: main
     inputs: [orders]

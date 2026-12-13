@@ -41,7 +41,10 @@ fn registry() -> Result<PluginRegistry> {
 /// The definition with the source's `extra` fields and the document's
 /// `top` fields.
 fn definition(port: u16, top: Value, extra: Value) -> Result<GraphDefinition> {
+    // Authored IDs: with a memory configuration store, a component on a
+    // persistent store writes its `id` (M1.i).
     let mut source = json!({
+        "id": "00000000-0000-4000-8000-0000000000c1",
         "kind": "drasi.network/otel-source",
         "config": {
             "host": "127.0.0.1",
@@ -56,10 +59,11 @@ fn definition(port: u16, top: Value, extra: Value) -> Result<GraphDefinition> {
         .extend(extra.as_object().cloned().unwrap_or_default());
     let mut document = json!({
         "version": 1,
-        "instance": {"id": "otel-definition"},
+        "instance": {"id": "otel-definition", "allowExternalComponentIds": true},
         "sources": {"otel": source},
         "transformers": {
             "services": {
+                "id": "00000000-0000-4000-8000-0000000000c2",
                 "kind": "drasi.query/indexed",
                 "inputs": ["otel"],
                 "config": {"query": "MATCH (s:Service) RETURN s.name AS name"},

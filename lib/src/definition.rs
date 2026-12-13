@@ -15,6 +15,7 @@
 //! [`normalize`](fn@crate::definition::normalize) gives a definition's normal
 //! form.
 
+mod compatibility;
 mod compile;
 mod error;
 mod export;
@@ -33,24 +34,13 @@ pub(crate) use compile::tests as fixtures;
 
 pub use compile::{compile, compile_with_ids, host_prefix, normalize, CompileContext};
 
-/// Every component of the compiled `desired` checked by its factory's own
-/// rules that its schema cannot express (3.10), as seeding checks them: with
-/// the values resolved now, secrets left as placeholders. A refusal names
-/// the setting the factory names.
-pub fn check_plugin_rules(
-    factories: &crate::graph::FactoryRegistry,
-    desired: &crate::management::DesiredInstance,
-) -> Result<(), DefinitionError> {
-    let issues = compile::plugin_refusals(factories, None, desired, None);
-    if issues.is_empty() {
-        Ok(())
-    } else {
-        Err(DefinitionError { issues })
-    }
-}
+pub(crate) use compatibility::{
+    check_build, refusals as compatibility_refusals, starts_after_readers, stored_declaration,
+    CheckPoint, Declarations,
+};
+pub use compatibility::{check_configuration, check_creation, CheckContext, HostFacts};
 pub(crate) use compile::{
-    compile_merge, plugin_refusals, BRIDGE_FIELD, BRIDGE_REACTION, BRIDGE_SOURCE,
-    CONFIGURATION_RESOURCE,
+    compile_merge, BRIDGE_FIELD, BRIDGE_REACTION, BRIDGE_SOURCE, CONFIGURATION_RESOURCE,
 };
 pub use drasi_contracts::definition::*;
 pub use error::{DefinitionError, DefinitionIssue};
@@ -58,5 +48,5 @@ pub use export::{export, ExportOptions, ExportRefused};
 pub(crate) use export::{export_owned, frame};
 pub use fingerprint::{fallback_fingerprints, FALLBACK_FINGERPRINT_VERSION};
 pub use load::GraphDefinitionExt;
-pub use registry::{ProviderDescriptor, ProviderRegistry};
+pub use registry::{ProviderDeclare, ProviderDescriptor, ProviderRegistry};
 pub use schema::definition_schema;

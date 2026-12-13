@@ -11,15 +11,19 @@ identityProviders:
     kind: drasi.test/identity
     config: {username: drasi}
 sources:
+  # The query on `main` resumes from what it committed, so the source keeps
+  # its progress on `main` too and its output is restartable (5.5, M1.a).
   orders:
     kind: drasi.postgres/changes
     identity: db-login
     autoStart: false
+    storage: main
     config:
       database: shop
       user: drasi
       publication: orders_pub
       tables: [orders]
+      persistent: true
   shipments: {kind: application, admission: {storage: main}}
 transformers:
   late-orders:

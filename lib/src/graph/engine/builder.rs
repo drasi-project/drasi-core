@@ -822,6 +822,7 @@ impl GraphBuilder {
             observation_resources: BTreeSet::new(),
             management_protected: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             allow_external_component_ids: true,
+            creation_check: Arc::default(),
             retirement: None,
             tasks: Arc::default(),
             edge_switches: Default::default(),

@@ -42,7 +42,9 @@ impl InstanceResources {
 
 #[async_trait]
 impl ManagementResourceResolver for InstanceResources {
-    fn application_stores(&self) -> std::collections::BTreeSet<String> {
+    fn application_stores(
+        &self,
+    ) -> std::collections::BTreeMap<String, Vec<drasi_lib::graph::Claim>> {
         self.inner.application_stores()
     }
 

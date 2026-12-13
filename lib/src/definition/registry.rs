@@ -38,17 +38,63 @@ pub struct ProviderDescriptor {
     /// configuration (for example `persistence` for a store that is not
     /// temporary). Tools show them before any provider exists.
     pub kind_capabilities: drasi_contracts::KindCapabilities,
+    /// The kind's pure declaration of what one provider provides for its
+    /// configuration, at itself (for example a store's `persistence`); none
+    /// for a kind whose providers all provide what its lists always provide.
+    pub declare: Option<ProviderDeclare>,
+}
+
+/// A provider kind's pure declaration: what a provider provides for its
+/// configuration (values resolved now, secrets as placeholders), within its
+/// kind's lists. It builds, opens and connects nothing.
+#[derive(Clone)]
+pub struct ProviderDeclare(
+    Arc<dyn Fn(&Value) -> anyhow::Result<Vec<drasi_contracts::Claim>> + Send + Sync>,
+);
+
+impl ProviderDeclare {
+    /// A declaration computed by `declare`.
+    pub fn new(
+        declare: impl Fn(&Value) -> anyhow::Result<Vec<drasi_contracts::Claim>> + Send + Sync + 'static,
+    ) -> Self {
+        Self(Arc::new(declare))
+    }
+}
+
+impl std::fmt::Debug for ProviderDeclare {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("ProviderDeclare")
+    }
 }
 
 impl ProviderDescriptor {
-    /// Whether a provider of this kind can provide `persistence`: its lists
-    /// provide it always or depending on its configuration.
-    pub fn may_persist(&self) -> bool {
+    /// What a provider of this kind provides for `configuration`, at itself:
+    /// its kind's declaration, else what its lists always provide. A claim
+    /// outside the kind's lists is a defect of the kind.
+    ///
+    /// # Errors
+    ///
+    /// Returns the declaration's refusal, or the defect.
+    pub fn claims(&self, configuration: &Value) -> anyhow::Result<Vec<drasi_contracts::Claim>> {
+        let mut provides = self.kind_capabilities.provides.clone();
+        if let Some(declare) = &self.declare {
+            provides.extend((declare.0)(configuration)?);
+        }
+        provides.sort();
+        provides.dedup();
+        let claims = drasi_contracts::InstanceClaims {
+            provides,
+            requires: Vec::new(),
+        };
         self.kind_capabilities
-            .provides
-            .iter()
-            .chain(&self.kind_capabilities.may_provide)
-            .any(|claim| claim.capability == drasi_contracts::Capability::Persistence)
+            .admits(&claims, &drasi_contracts::KindSites::default())
+            .map_err(|defect| {
+                anyhow::anyhow!(
+                    "provider kind {} declares a claim outside its lists: {defect}",
+                    self.implementation.name
+                )
+            })?;
+        Ok(claims.provides)
     }
 
     /// The setting a store plugin marks as its location (`x-drasi-location`),

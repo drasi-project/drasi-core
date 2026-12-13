@@ -32,6 +32,7 @@ pub use store::{
 mod authoring;
 mod change;
 mod change_source;
+pub(crate) mod creation;
 pub(crate) use change_source::ConfigurationJournal;
 pub use change_source::{
     ConfigurationChangesSource, ConfigurationChangesSourceFactory, CONFIGURATION_CHANGES,
@@ -398,14 +399,15 @@ pub trait ManagementResourceResolver: Send + Sync {
         Ok(())
     }
 
-    /// The names under which this resolver supplies a store object: an
+    /// The store objects this resolver supplies, by name, with what each
+    /// provides at itself (a store's durability mapped to `persistence`): an
     /// `indexes` entry naming a host instance, which is what a definition's
-    /// `kind: application` store compiles to. The builder refuses a
+    /// `kind: application` store compiles to. A start refuses a
     /// configuration with an application store that neither this resolver
-    /// nor the builder's index providers supply. The default supplies none;
-    /// wrappers must forward it.
-    fn application_stores(&self) -> BTreeSet<String> {
-        BTreeSet::new()
+    /// nor the builder's index providers supply (R3). The default supplies
+    /// none; wrappers must forward it.
+    fn application_stores(&self) -> BTreeMap<String, Vec<drasi_contracts::Claim>> {
+        BTreeMap::new()
     }
 
     /// Constructs the resource for `specification` from its persisted

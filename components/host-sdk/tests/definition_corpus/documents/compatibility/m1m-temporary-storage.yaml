@@ -1,0 +1,12 @@
+# M1.m: a temporary store, with the test host's temporary directory (5.5).
+version: 1
+storage:
+  scratch: {kind: drasi.rocksdb/indexes, temporary: true}
+sources:
+  ticks: {kind: drasi.standard/counter, config: {count: 4}}
+transformers:
+  totals:
+    kind: drasi.query/indexed
+    storage: scratch
+    inputs: [ticks]
+    config: {query: "MATCH (c:Counter) RETURN c.value AS value"}

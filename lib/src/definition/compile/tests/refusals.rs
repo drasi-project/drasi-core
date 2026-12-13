@@ -252,6 +252,6 @@ transformers:
 "#;
     assert_eq!(
         refusal(text, "transformers.late.recovery.guarantees[0]"),
-        "`committedProcessing` cannot be met: with `publication: nonAtomic` the component publishes its output outside the commit of its state"
+        "`committedProcessing` requires `atomicCommit` of the component itself [M1.e]; with `publication: nonAtomic` it publishes its output outside the commit of its state"
     );
 }

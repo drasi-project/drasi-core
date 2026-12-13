@@ -385,9 +385,11 @@ pub fn storage_claims(durability: drasi_core_types::interface::StorageDurability
 
 /// What a connection between a producer's output and a consumer's input
 /// provides, by the connection law: `persistence` and `replay` when its pipe
-/// accepts durably and replays; `exactlyOnceDelivery` when the producer's
-/// output provides `outputIdentity(durable)` and either the producer or the
-/// pipe provides `replay`; and the pipe's transport terms.
+/// accepts durably, replays and is lossless (it applies backpressure rather
+/// than dropping entries), and neither otherwise; `exactlyOnceDelivery` when
+/// the producer's output provides `outputIdentity(durable)` and either the
+/// producer or the connection provides `replay`; and the pipe's transport
+/// terms.
 pub fn connection_provides(
     producer: &InstanceClaims,
     output: &PortId,
@@ -398,9 +400,13 @@ pub fn connection_provides(
         .iter()
         .map(|capability| Capability::of_pipe(*capability))
         .collect();
+    if !pipe.supported().contains(&PipeCapability::Backpressure) {
+        provided.remove(&Capability::Persistence);
+        provided.remove(&Capability::Replay);
+    }
     let site = Site::Output(output.clone());
-    let replay = producer.provides(Capability::Replay, &site)
-        || pipe.supported().contains(&PipeCapability::Replay);
+    let replay =
+        producer.provides(Capability::Replay, &site) || provided.contains(&Capability::Replay);
     if replay && producer.provides(Capability::OutputIdentity(IdentityGrade::Durable), &site) {
         provided.insert(Capability::ExactlyOnceDelivery);
     }
@@ -444,9 +450,11 @@ impl InstanceClaims {
     }
 
     /// The claims with what they imply by the laws of the set, sorted and
-    /// without duplicates: the provided closure ([`provided_closure`]), and
+    /// without duplicates: the provided closure ([`provided_closure`]);
     /// `reconstructible` of every component required by a provider of
-    /// `configurationPersistence`.
+    /// `configurationPersistence`; and `stableComponentIds` required by a
+    /// component that provides `persistence` for its own data, which is
+    /// keyed by its ID (persistent data needs stable IDs).
     pub fn with_laws(&self) -> Self {
         let provides = provided_closure(&self.provides);
         let mut requires: BTreeSet<Claim> = self.requires.iter().cloned().collect();
@@ -455,6 +463,9 @@ impl InstanceClaims {
             .any(|claim| claim.capability == Capability::ConfigurationPersistence)
         {
             requires.insert(Claim::component(Capability::Reconstructible));
+        }
+        if provides.contains(&Claim::component(Capability::Persistence)) {
+            requires.insert(Claim::component(Capability::StableComponentIds));
         }
         Self {
             provides,
@@ -920,6 +931,19 @@ impl KindCapabilities {
     ) -> Result<(), CapabilityDefect> {
         check_claims(ClaimList::Provides, &instance.provides, sites)?;
         check_claims(ClaimList::Requires, &instance.requires, sites)?;
+        // Both sides with what the laws imply: a requirement a law adds (for
+        // example `stableComponentIds` of a component that provides
+        // `persistence`) holds whether or not a plugin writes it.
+        let lists = self.with_laws();
+        let instance = &instance.with_laws();
+        lists.admits_closed(instance, sites)
+    }
+
+    fn admits_closed(
+        &self,
+        instance: &InstanceClaims,
+        sites: &KindSites,
+    ) -> Result<(), CapabilityDefect> {
         let expand = |claims: &[Claim]| -> Vec<Claim> {
             claims
                 .iter()

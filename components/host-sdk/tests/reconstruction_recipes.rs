@@ -247,6 +247,16 @@ impl Component for TestComponent {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
+    fn claims(&self) -> drasi_lib::graph::InstanceClaims {
+        if self.descriptor.semantic_kind() == Some(ComponentSemanticKind::Source) {
+            drasi_lib::graph::InstanceClaims::new().providing(drasi_lib::graph::Claim::output(
+                drasi_lib::graph::Capability::RestartableOutput,
+                port("out"),
+            ))
+        } else {
+            drasi_lib::graph::InstanceClaims::new()
+        }
+    }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -289,11 +299,32 @@ impl EnvelopeReaction for TestComponent {
 
 #[async_trait]
 impl ComponentFactory for Factory {
+    /// The test numbers the source's changes itself, the same in each
+    /// process, so the source provides `restartableOutput` (5.5, M1.a).
     fn declare(
         &self,
-        _context: &drasi_lib::graph::DeclareContext<'_>,
+        context: &drasi_lib::graph::DeclareContext<'_>,
     ) -> anyhow::Result<drasi_lib::graph::InstanceDeclaration> {
-        Ok(drasi_lib::graph::InstanceDeclaration::undeclared())
+        let declaration = drasi_lib::graph::InstanceDeclaration::undeclared();
+        Ok(if self.descriptor.role == ComponentRole::Source {
+            declaration.providing_on_outputs(
+                &context.specification.descriptor,
+                drasi_lib::graph::Capability::RestartableOutput,
+            )
+        } else {
+            declaration
+        })
+    }
+    fn kind_capabilities(&self) -> drasi_lib::graph::KindCapabilities {
+        if self.descriptor.role == ComponentRole::Source {
+            drasi_lib::graph::KindCapabilities::new().with_provides(
+                drasi_lib::graph::Claim::any_output(
+                    drasi_lib::graph::Capability::RestartableOutput,
+                ),
+            )
+        } else {
+            drasi_lib::graph::KindCapabilities::new()
+        }
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

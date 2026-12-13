@@ -1706,6 +1706,28 @@ fn refused_for_build(
 /// # Errors
 ///
 /// Returns the defect, naming the kind, the site and the capability.
+/// Check point 2 at each build of a component (5.5): its declaration, made
+/// with this build's values, is matched against what this process provides
+/// in the component's scope. Configuration management installs it; a
+/// mismatch fails the creation of that component, and the rest proceed.
+pub(crate) trait CreationCheck: Send + Sync {
+    /// Matches `declared`, the declaration of `component` for this build.
+    ///
+    /// # Errors
+    ///
+    /// Returns the unmet requirements, each naming its rule.
+    fn check(
+        &self,
+        component: &ComponentId,
+        declared: &drasi_contracts::InstanceDeclaration,
+    ) -> anyhow::Result<()>;
+}
+
+/// Where the creation check is installed; shared by the runtime and its
+/// graph so that configuration management can install it after the graph is
+/// built.
+pub(crate) type CreationCheckSlot = Arc<std::sync::RwLock<Option<Arc<dyn CreationCheck>>>>;
+
 pub(crate) fn kind_admits(
     factory: &dyn ComponentFactory,
     specification: &ComponentSpecification,

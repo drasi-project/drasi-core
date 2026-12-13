@@ -136,8 +136,7 @@ transformers:
         "version: 1\nsources:\n  orders: {kind: test/source, config: {host: \"${secret:HOST}\"}}\n",
     )
     .unwrap_err();
-    assert!(refused_at(&error, "sources.orders.config.host")
-        .contains("needs a secret store, and the definition declares none"));
+    assert!(refused_at(&error, "sources.orders.config.host").contains("declares no secret store"));
 }
 
 #[test]
@@ -169,7 +168,7 @@ transformers:
     let error = compile_yaml(&text.replace("target: orders", "target: missing")).unwrap_err();
     assert_eq!(
         refused_at(&error, "transformers.late.config.target"),
-        "`missing` names no component declared in this definition"
+        "`missing` names no component declared in this definition [R3]"
     );
     // A namespace is filled once the producer is described, so its refusal
     // comes from a definition without other problems.
@@ -196,6 +195,20 @@ fn a_setting_the_ports_derive_from_takes_no_reference() {
 
 #[test]
 fn stores_and_providers_are_declared_with_their_entries() {
+    // The program supplies the application store `shared`, which provides
+    // `persistence`.
+    let host = crate::definition::HostFacts::new()
+        .with_application_store("shared", vec![Claim::component(Capability::Persistence)]);
+    let compile_yaml = |text: &str| {
+        let definition = GraphDefinition::from_yaml(text).unwrap();
+        let (factories, providers) = (factories(), providers());
+        compile(
+            &definition,
+            &CompileContext::new(&factories, INSTANCE)
+                .with_provider_registry(&providers)
+                .with_host_facts(&host),
+        )
+    };
     let desired = compile_yaml(
         r#"
 version: 1

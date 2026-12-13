@@ -152,10 +152,17 @@ impl Run {
         }
         let temporary = self.directory.path().join("temporary");
         std::fs::create_dir_all(&temporary)?;
+        // Like a Drasi Server with a `configurationStore`: a persistent
+        // configuration store gives the components their stable IDs (5.5).
+        let configuration = drasi_config_store_redb::RedbConfigurationStore::new(
+            self.directory.path().join("configuration.redb"),
+            [7; 32],
+        )?;
         let mut builder = DrasiLib::builder()
             .with_component_factories(host.factories.clone())
             .with_provider_registry(host.plugins.provider_registry()?.definition_registry()?)
             .with_management_resources(Arc::new(resources))
+            .with_configuration_store(Arc::new(configuration))
             .with_temporary_directory(temporary)
             .with_parameters(parameters(&self.definition));
         builder = builder.with_definition_file(&self.path);

@@ -21,7 +21,6 @@ use crate::management::{
 
 mod built_ins;
 mod connections;
-mod declarations;
 mod generated;
 mod identity;
 mod isolation;
@@ -92,6 +91,8 @@ pub(super) struct Fixture {
     lists: KindCapabilities,
     /// A `refuse` setting refuses the configuration at this setting.
     refuses_at: Option<&'static str>,
+    /// Declares from the request, instead of the fixed claims.
+    declares: Option<Arc<dyn Fn(&DeclareContext<'_>) -> InstanceDeclaration + Send + Sync>>,
 }
 
 impl Fixture {
@@ -117,7 +118,18 @@ impl Fixture {
             claims: InstanceClaims::new(),
             lists: KindCapabilities::new(),
             refuses_at: None,
+            declares: None,
         }
+    }
+
+    fn declaring(
+        mut self,
+        lists: KindCapabilities,
+        declare: impl Fn(&DeclareContext<'_>) -> InstanceDeclaration + Send + Sync + 'static,
+    ) -> Self {
+        self.lists = lists;
+        self.declares = Some(Arc::new(declare));
+        self
     }
 
     fn refusing_at(mut self, field: &'static str) -> Self {
@@ -246,6 +258,9 @@ impl ComponentFactory for Fixture {
             (self.refuses_at, request.configuration.get("refuse"))
         {
             return Err(drasi_contracts::ConfigurationRefusal::at(field, "is refused").into());
+        }
+        if let Some(declare) = &self.declares {
+            return Ok(declare(request));
         }
         Ok(InstanceDeclaration::undeclared().with_claims(self.claims.clone()))
     }
@@ -427,6 +442,9 @@ pub(crate) fn factories() -> FactoryRegistry {
     )
     .primaries(None, Some("out"))
     .slot("admission", R::StateStore, 0);
+    // Starts only after its readers when its progress is on no store: a new
+    // process has no saved starting point until each reader recovers its
+    // progress.
     let progressing = Fixture::new(
         "test/progress-source",
         "1",
@@ -434,7 +452,15 @@ pub(crate) fn factories() -> FactoryRegistry {
         vec![data("out", Output), state("snapshot", Output), state("bootstrap", Input)],
     )
     .primaries(None, Some("out"))
-    .slot("source_progress", R::IndexBackend, 0);
+    .slot("source_progress", R::IndexBackend, 0)
+    .declaring(KindCapabilities::new(), |request| {
+        let relations = ComponentDescription::undeclared();
+        InstanceDeclaration::new(if request.bound.contains_key("source_progress") {
+            relations
+        } else {
+            relations.with_starts_after_readers()
+        })
+    });
     let delivering = Fixture::new("test/delivering", "1", Reaction, vec![data("in", Input)])
         .slot("delivery", R::IndexBackend, 1)
         .slot("state", R::IndexBackend, 0);
@@ -516,6 +542,86 @@ pub(crate) fn factories() -> FactoryRegistry {
                     )),
                 KindCapabilities::origin_outputs(),
             ),
+        // A source that resumes from its readers' committed positions.
+        Fixture::new("test/restartable", "1", Source, vec![data("out", Output)])
+            .field("stream", derived("stream"))
+            .claiming(
+                InstanceClaims::new().providing(Claim::any_output(Capability::RestartableOutput)),
+                KindCapabilities::new()
+                    .with_provides(Claim::any_output(Capability::RestartableOutput)),
+            ),
+        // A transformer with persistent state on a store that provides
+        // `persistence`, which resumes from the input position it committed.
+        Fixture::new(
+            "test/durable-reader",
+            "1",
+            Transformer,
+            vec![data("in", Input), data("out", Output)],
+        )
+        .primaries(Some("in"), Some("out"))
+        .field("volatile", derived("volatile"))
+        .field("publication", derived("publication"))
+        .slot("processing", R::StateStore, 1)
+        .declaring(durable_reader_lists(), durable_reader),
+        // A reaction keyed on its producers' identity: exactly once, or at
+        // least once.
+        Fixture::new(
+            "test/keyed-reaction",
+            "1",
+            Reaction,
+            vec![data("in", Input)],
+        )
+        .field("exactlyOnce", field(T::Boolean, None))
+        .declaring(
+            KindCapabilities::new()
+                .with_may_require(Claim::any_input(Capability::ExactlyOnceDelivery))
+                .with_may_require(Claim::any_input(Capability::OutputIdentity(
+                    IdentityGrade::Volatile,
+                ))),
+            |request| {
+                let exactly_once =
+                    request.configuration.get("exactlyOnce") == Some(&Value::Bool(true));
+                InstanceDeclaration::undeclared().requiring(Claim::any_input(if exactly_once {
+                    Capability::ExactlyOnceDelivery
+                } else {
+                    Capability::OutputIdentity(IdentityGrade::Volatile)
+                }))
+            },
+        ),
+        // A source whose credentials come from an identity provider.
+        Fixture::new(
+            "test/needs-identity",
+            "1",
+            Source,
+            vec![data("out", Output)],
+        )
+        .field("stream", derived("stream"))
+        .slot("identity", R::Identity, 0)
+        .claiming(
+            InstanceClaims::new().requiring(Claim::component(Capability::Identity)),
+            KindCapabilities::new().with_requires(Claim::component(Capability::Identity)),
+        ),
+        // A source that starts only after its readers have started.
+        Fixture::new(
+            "test/after-readers",
+            "1",
+            Source,
+            vec![data("out", Output), state("snapshot", Output)],
+        )
+        .primaries(None, Some("out"))
+        .field("stream", derived("stream"))
+        .declaring(KindCapabilities::new(), |_| {
+            InstanceDeclaration::new(ComponentDescription::undeclared().with_starts_after_readers())
+        }),
+        // A kind that runs only where the configuration persists.
+        Fixture::new("test/config-bound", "1", Source, vec![data("out", Output)])
+            .field("stream", derived("stream"))
+            .claiming(
+                InstanceClaims::new()
+                    .requiring(Claim::component(Capability::ConfigurationPersistence)),
+                KindCapabilities::new()
+                    .with_requires(Claim::component(Capability::ConfigurationPersistence)),
+            ),
         // Declares a claim its (empty) lists do not allow: a defect.
         Fixture::new("test/defective", "1", Source, vec![data("out", Output)])
             .field("stream", derived("stream"))
@@ -527,6 +633,40 @@ pub(crate) fn factories() -> FactoryRegistry {
         registry.register(Arc::new(fixture)).unwrap();
     }
     registry
+}
+
+/// The lists of `test/durable-reader`.
+fn durable_reader_lists() -> KindCapabilities {
+    KindCapabilities::new()
+        .with_may_provide(Claim::component(Capability::Persistence))
+        .with_may_provide(Claim::any_output(Capability::OutputIdentity(
+            IdentityGrade::Durable,
+        )))
+        .with_may_provide(Claim::any_output(Capability::Replay))
+        .with_may_provide(Claim::any_output(Capability::AtomicCommit))
+        .with_may_require(Claim::slot(Capability::Persistence, "processing"))
+        .with_may_require(Claim::any_input(Capability::RestartableOutput))
+}
+
+/// `test/durable-reader`'s declaration: persistent on a `processing`
+/// resource that provides `persistence`, with `atomicCommit` unless its
+/// publication is not atomic; a volatile identity otherwise.
+fn durable_reader(request: &DeclareContext<'_>) -> InstanceDeclaration {
+    let descriptor = &request.specification.descriptor;
+    if request.bound_persistence("processing") != Some(true) {
+        return InstanceDeclaration::undeclared().providing_on_outputs(
+            descriptor,
+            Capability::OutputIdentity(IdentityGrade::Volatile),
+        );
+    }
+    let declaration = InstanceDeclaration::origin_outputs(descriptor, true)
+        .requiring(Claim::slot(Capability::Persistence, "processing"))
+        .requiring_on_inputs(descriptor, Capability::RestartableOutput);
+    if request.configuration.get("publication") == Some(&Value::String("nonAtomic".into())) {
+        declaration
+    } else {
+        declaration.providing_on_outputs(descriptor, Capability::AtomicCommit)
+    }
 }
 
 /// The fixture provider factories.
@@ -558,6 +698,14 @@ pub(crate) fn providers() -> ProviderRegistry {
                 drasi_contracts::Claim::component(drasi_contracts::Capability::Persistence),
             )
         },
+        // A store that may persist does, whatever its configuration.
+        declare: (!volatile && section == Storage).then(|| {
+            crate::definition::ProviderDeclare::new(|_| {
+                Ok(vec![drasi_contracts::Claim::component(
+                    drasi_contracts::Capability::Persistence,
+                )])
+            })
+        }),
     };
     ProviderRegistry::with(vec![
         descriptor(
@@ -610,10 +758,11 @@ pub(super) fn compile_against(
     let definition = GraphDefinition::from_yaml(text).unwrap();
     let factories = factories();
     let providers = providers();
-    let applications: BTreeSet<String> = applications.iter().map(|name| name.to_string()).collect();
+    let host = crate::definition::HostFacts::new()
+        .with_application_components(applications.iter().map(|name| name.to_string()));
     let mut context = CompileContext::new(&factories, INSTANCE)
         .with_provider_registry(&providers)
-        .with_application_components(&applications);
+        .with_host_facts(&host);
     if let Some(current) = current {
         context = context.with_current(current);
     }
@@ -672,7 +821,7 @@ pub(super) fn endpoint(id: &ComponentId, port: &str) -> Endpoint {
     Endpoint::new(id.clone(), PortId::try_new(port).unwrap())
 }
 
-pub(super) fn relationship<'d>(
+pub(crate) fn relationship<'d>(
     desired: &'d DesiredInstance,
     from: &str,
     to: &str,

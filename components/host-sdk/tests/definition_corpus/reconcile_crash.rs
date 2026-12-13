@@ -379,7 +379,9 @@ transformers:
   kept:
     kind: drasi.query/indexed
     storage: durable
-    inputs: [feed]
+    # The mock source numbers its changes again in each process: the query
+    # restarts through a persistent lossless channel (5.5, M1.a).
+    inputs: [{from: feed, pipe: {kind: qos, storage: durable, capacity: 64}}]
     config: {query: "MATCH (n) RETURN elementId(n) AS id"}
 reactions:
   logger:

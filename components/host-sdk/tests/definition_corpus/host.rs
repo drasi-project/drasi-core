@@ -12,8 +12,8 @@ use std::{
 
 use drasi_host_sdk::{plugins::PluginLibrary, PluginRegistry};
 use drasi_lib::definition::{
-    compile, CompileContext, DefinitionError, GraphDefinition, ProviderRegistry, RoleSection,
-    APPLICATION_KIND,
+    compile, CompileContext, DefinitionError, GraphDefinition, HostFacts, ProviderRegistry,
+    RoleSection, APPLICATION_KIND,
 };
 use drasi_lib::graph::FactoryRegistry;
 use drasi_lib::management::DesiredInstance;
@@ -136,14 +136,25 @@ pub fn compile_with_applications(
         .cloned()
         .unwrap_or_else(|| application_components(definition));
     let instance = instance_id(definition);
+    let facts = host_facts(temporary, names);
     compile(
         definition,
         &CompileContext::new(&host.factories, &instance)
             .with_provider_registry(&host.providers)
-            .with_application_components(&names)
-            .with_parameters(&parameters)
-            .with_temporary_directory(temporary),
+            .with_host_facts(&facts)
+            .with_parameters(&parameters),
     )
+}
+
+/// What the test host contributes to the environment (5.5): like a Drasi
+/// Server with a `configurationStore`, a persistent configuration store
+/// (which gives every component stable IDs); `temporary` as the instance's
+/// temporary directory; and the application components `applications`.
+pub fn host_facts(temporary: &Path, applications: BTreeSet<String>) -> HostFacts {
+    HostFacts::new()
+        .with_configuration_store(drasi_lib::management::persistent_configuration_claims())
+        .with_temporary_directory(temporary)
+        .with_application_components(applications)
 }
 
 /// The corpus' values of the parameters `definition` declares: a value for

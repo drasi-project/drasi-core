@@ -1,3 +1,6 @@
+# Note (5.5): a query that keeps its state in a persistent store restarts from the position it kept only if its
+#   producer's output is restartable (M1.a); this source's is not, so the query reads it through a persistent
+#   lossless `qos` channel.
 # Seed for drasi-server/examples/configs/05-advanced-features/multi-instance.yaml (instance audit)
 # Not in the seed (Drasi Server settings): apiVersion, autoInstallPlugins, host, logLevel, persistConfig, plugins, port
 # Note: Dropped the redb state store for sources and reactions: drasi-core has no plugin for it; each plugin keeps its state in its component's store.
@@ -23,7 +26,7 @@ sources:
 transformers:
   all-audits:
     kind: drasi.query/indexed
-    inputs: [audit-events]
+    inputs: [{from: audit-events, pipe: {kind: qos, storage: indexes, capacity: 64}}]
     config:
       query: |
         MATCH (a:Audit)

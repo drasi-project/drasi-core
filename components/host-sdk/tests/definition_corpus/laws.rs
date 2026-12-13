@@ -41,11 +41,11 @@ pub(crate) fn in_context<T>(
     let parameters = parameters(definition);
     let names = application_components(definition);
     let instance = instance_id(definition);
+    let facts = crate::host::host_facts(temporary, names);
     let mut context = CompileContext::new(&host.factories, &instance)
         .with_provider_registry(&host.providers)
-        .with_application_components(&names)
-        .with_parameters(&parameters)
-        .with_temporary_directory(temporary);
+        .with_host_facts(&facts)
+        .with_parameters(&parameters);
     if let Some(current) = current {
         context = context.with_current(current);
     }
@@ -472,10 +472,17 @@ async fn seeded_instance(
     }
     let temporary = directory.join("temporary");
     std::fs::create_dir_all(&temporary)?;
+    // Like a Drasi Server with a `configurationStore`: a persistent
+    // configuration store gives the components their stable IDs (5.5).
+    let configuration = drasi_config_store_redb::RedbConfigurationStore::new(
+        directory.join("configuration.redb"),
+        [7; 32],
+    )?;
     let mut builder = drasi_lib::DrasiLib::builder()
         .with_component_factories(host.factories.clone())
         .with_provider_registry(host.plugins.provider_registry()?.definition_registry()?)
         .with_management_resources(std::sync::Arc::new(resources))
+        .with_configuration_store(std::sync::Arc::new(configuration))
         .with_temporary_directory(temporary)
         .with_parameters(parameters(definition))
         .with_definition(definition.clone());

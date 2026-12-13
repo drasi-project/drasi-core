@@ -54,6 +54,12 @@ pub(super) struct InputFacts {
     pub(super) requested: bool,
     /// Whether its activation defaults to `requiresRunning`.
     pub(super) requires_running: bool,
+    /// Whether the author wrote its `policy.activation`.
+    pub(super) activation_written: bool,
+    /// Whether the author wrote `initialState: true` of an output with no
+    /// state lane: the producer must give starting state by its declaration
+    /// (M1.d).
+    pub(super) starting_state_written: bool,
     /// Whether the producer is a source with `admission`, whose journal the
     /// input reads.
     pub(super) journal: bool,
@@ -74,6 +80,8 @@ pub(super) struct Channel {
         Vec<Option<String>>,
     ),
     first: String,
+    /// Each subscriber that reads the channel, with where it is written.
+    subscribers: BTreeMap<String, String>,
 }
 
 /// The settings of a `qos` pipe that its channel holds.
@@ -133,83 +141,154 @@ impl Compiler<'_, '_> {
         }
     }
 
-    /// The kind of the producer at `producer` when it is a durable time
-    /// merge, middleware transformer or transaction whose port `port` keeps
-    /// its output until acknowledged (4.5).
-    fn durable_built_in(&self, producer: usize, port: &g::PortId) -> Option<String> {
-        const DURABLE_KINDS: [&str; 3] = [
-            "drasi.lib/source-time-merge",
-            "drasi.lib/middleware-transformer",
-            "drasi.lib/transaction-transformer",
-        ];
-        let member = &self.members[producer];
-        let kind = member.entry.kind.as_str();
-        let acknowledged = member.ports().iter().any(|candidate| {
-            candidate.id() == port
-                && candidate.direction() == g::PortDirection::Output
-                && candidate
-                    .requirements()
-                    .required()
-                    .contains(&g::PipeCapability::ExplicitAcknowledgement)
-        });
-        (DURABLE_KINDS.contains(&kind) && acknowledged).then(|| kind.to_owned())
+    /// Settles the default `activation` of each input once every slot is
+    /// bound (3.4): `requiresRunning` when the input supplies starting
+    /// state, unless its producer starts only after its readers
+    /// (`startsAfterReaders`, R1), which would then never start. An
+    /// `activation` the author wrote is kept; a cycle it closes is refused
+    /// when the state is matched.
+    pub(super) fn activations(&mut self) {
+        for index in 0..self.members.len() {
+            if self.members[index].kept {
+                continue;
+            }
+            for position in 0..self.members[index].facts.len() {
+                let fact = &self.members[index].facts[position];
+                if fact.starting_state_written {
+                    let (producer, port, at) = (
+                        fact.producer,
+                        fact.from_port.clone(),
+                        self.members[index]
+                            .location
+                            .key("inputs")
+                            .index(fact.position)
+                            .key("initialState"),
+                    );
+                    let gives = self.producer_declaration(producer).is_some_and(|declared| {
+                        declared.claims().provides(
+                            drasi_contracts::Capability::StartingState,
+                            &drasi_contracts::Site::Output(port),
+                        )
+                    });
+                    if !gives {
+                        let (consumer, name) =
+                            (self.members[index].name, self.members[producer].name);
+                        self.issue(
+                            &at,
+                            format!(
+                                "`{consumer}` requires `startingState` of `{name}` [M1.d]; `{name}` gives no starting state on this output: remove `initialState: true`, or read a producer that gives starting state"
+                            ),
+                        );
+                    }
+                }
+                let fact = &self.members[index].facts[position];
+                if !fact.requires_running || fact.activation_written {
+                    continue;
+                }
+                if !self.starts_after_readers(fact.producer) {
+                    continue;
+                }
+                let member = &mut self.members[index];
+                member.facts[position].requires_running = false;
+                if let Some(input) = member.inputs.get_mut(position) {
+                    input.relationship.policy.activation = g::ActivationCoupling::Independent;
+                }
+            }
+        }
     }
 
-    /// Whether the member keeps its processing state on a durable store, so
-    /// that it recovers its input after a restart: a plugin with indexed
-    /// processing, or a built-in time merge, middleware transformer or
-    /// transaction (4.5).
-    fn durable_consumer(&self, index: usize) -> Option<String> {
-        const DURABLE_KINDS: [&str; 3] = [
-            "drasi.lib/source-time-merge",
-            "drasi.lib/middleware-transformer",
-            "drasi.lib/transaction-transformer",
-        ];
-        let member = &self.members[index];
-        let recovers = DURABLE_KINDS.contains(&member.entry.kind.as_str())
-            || member.factory.as_deref().is_some_and(|factory| {
-                super::slots::declares(factory, "processing", g::ResourceRole::StateStore)
+    /// Whether `producer` starts only after its readers have started: a
+    /// bootstrap provider paired with it is attached (a graph fact), or its
+    /// declaration says so.
+    fn starts_after_readers(&self, producer: usize) -> bool {
+        let member = &self.members[producer];
+        if member.section == RoleSection::Sources {
+            if let Some(BootstrapEntry::Provider(provider)) = &member.entry.bootstrap {
+                if self
+                    .by_name
+                    .get(&provider.provider)
+                    .and_then(|&index| self.members[index].factory.as_deref())
+                    .is_some_and(|factory| factory.pairs_with_source())
+                {
+                    return true;
+                }
+            }
+        }
+        self.producer_declaration(producer)
+            .is_some_and(|declared| declared.relations.starts_after_readers)
+    }
+
+    /// The declaration of the member at `producer`, with the values
+    /// resolved now and what its bound stores provide.
+    fn producer_declaration(
+        &self,
+        producer: usize,
+    ) -> Option<drasi_contracts::InstanceDeclaration> {
+        let member = &self.members[producer];
+        let kept = self
+            .kept
+            .iter()
+            .find(|kept| kept.name == member.name)
+            .and_then(|kept| match &kept.component.construction {
+                g::ComponentConstruction::Factory(specification) => Some(specification),
+                g::ComponentConstruction::External { .. } => None,
             });
-        let durable = self
-            .stores
-            .get(&member.store)
-            .is_some_and(|store| !store.volatile);
-        (recovers && durable).then(|| member.store.clone())
-    }
-
-    /// Whether the starting state of `producer`, a source, comes from a
-    /// bootstrap provider paired with it. Such a source hands its readers
-    /// their coordinated starting state as part of its own start, so a reader
-    /// that waited for it to run would never start (3.4).
-    fn paired_starting_state(&self, producer: usize) -> bool {
-        let member = &self.members[producer];
-        let Some(BootstrapEntry::Provider(provider)) = &member.entry.bootstrap else {
-            return false;
-        };
-        member.section == RoleSection::Sources
-            && self
-                .by_name
-                .get(&provider.provider)
-                .and_then(|&index| self.members[index].factory.as_deref())
-                .is_some_and(|factory| factory.pairs_with_source())
-    }
-
-    /// Whether `producer`, a source, finishes starting only after its
-    /// subscribers have started: a source that keeps a view of its
-    /// subscribers' progress (`source_progress`) on no store has no saved
-    /// starting point in a new process, so its view is ready, and the source
-    /// starts, only once each subscriber has recovered its progress or
-    /// stopped. A reader that waited for it to run would never start (3.4).
-    fn waits_for_subscribers(&self, producer: usize) -> bool {
-        let member = &self.members[producer];
-        member.section == RoleSection::Sources
-            && member.factory.as_deref().is_some_and(|factory| {
-                super::slots::declares(factory, "source_progress", g::ResourceRole::IndexBackend)
+        let specification = member.specification.as_ref().or(kept)?;
+        // DrasiLib declares an application component itself.
+        let factory = member.factory.clone().or_else(|| {
+            crate::application::kinds::declaring_factory(&specification.implementation)
+        })?;
+        let checked = values::for_check(
+            &specification.configuration,
+            &factory.descriptor().configuration,
+        );
+        let persistence =
+            vec![drasi_contracts::Claim::component(drasi_contracts::Capability::Persistence)];
+        let bound: drasi_contracts::BoundClaims = specification
+            .dependencies
+            .iter()
+            .map(|(slot, resources)| {
+                let persistent = !resources.is_empty()
+                    && resources
+                        .iter()
+                        .all(|resource| self.persistent_resource(resource));
+                (
+                    slot.to_string(),
+                    if persistent {
+                        persistence.clone()
+                    } else {
+                        Vec::new()
+                    },
+                )
             })
-            && self
-                .stores
-                .get(&member.store)
-                .is_none_or(|store| store.volatile)
+            .collect();
+        factory
+            .declare(&crate::graph::DeclareContext {
+                specification,
+                component_name: None,
+                configuration: &checked.values,
+                unresolved: &checked.unresolved,
+                inputs: &[],
+                bound: &bound,
+            })
+            .ok()
+    }
+
+    /// Whether a generated or declared resource keeps its data in a store
+    /// that provides `persistence`.
+    fn persistent_resource(&self, resource: &g::ResourceId) -> bool {
+        if let Some(store) = self
+            .stores
+            .values()
+            .find(|store| &store.resource == resource)
+        {
+            return !store.volatile;
+        }
+        self.dependencies.get(resource).is_some_and(|dependencies| {
+            dependencies
+                .keys()
+                .any(|dependency| dependency != resource && self.persistent_resource(dependency))
+        })
     }
 
     /// Resolves every component's inputs and bootstrap provider. A
@@ -300,7 +379,7 @@ impl Compiler<'_, '_> {
                     None => {
                         self.issue(
                             &at,
-                            format!("`{text}` names no component declared in this definition"),
+                            format!("`{text}` names no component declared in this definition [R3]"),
                         );
                         continue;
                     }
@@ -313,7 +392,7 @@ impl Compiler<'_, '_> {
                 self.issue(
                     &field("from"),
                     format!(
-                        "`{}` names no component declared in this definition",
+                        "`{}` names no component declared in this definition [R3]",
                         settings.from
                     ),
                 );
@@ -534,10 +613,16 @@ impl Compiler<'_, '_> {
                 .unwrap_or(mode == BootstrapMode::Inputs);
             let consumer = &self.members[index];
             let supplies = requested && lane;
-            let requires_running = supplies
-                && !self.paired_starting_state(producer)
-                && !self.waits_for_subscribers(producer);
+            // The default activation waits for a producer that supplies
+            // starting state, unless the producer starts only after its
+            // readers; that is known once its slots are bound
+            // (`activations`).
+            let requires_running = supplies;
             let initial_state = (lane || !requested).then_some(requested);
+            let activation_written = settings
+                .policy
+                .as_ref()
+                .is_some_and(|policy| policy.activation.is_some());
             let Some(consumer_id) = consumer.id.clone() else {
                 continue;
             };
@@ -565,53 +650,6 @@ impl Compiler<'_, '_> {
             let Some(pipe) = pipe else {
                 continue;
             };
-            // The engine fails a durable consumer at its first input from a
-            // producer that cannot be read again ("persistent graph
-            // processing cannot recover through volatile middleware"): a
-            // source that admits writes from outside the graph (an
-            // application source, or one whose plugin declares source
-            // admission) keeps them only in its `admission` journal.
-            let producer_member = &self.members[producer];
-            let admits = producer_member.application
-                || producer_member.factory.as_deref().is_some_and(|factory| {
-                    super::slots::declares(factory, "admission", g::ResourceRole::StateStore)
-                });
-            if admits
-                && producer_member.section == RoleSection::Sources
-                && producer_member.entry.admission.is_none()
-            {
-                if let Some(store) = self.durable_consumer(index) {
-                    let consumer = self.members[index].name;
-                    let what = if producer_member.application {
-                        "an application source".to_owned()
-                    } else {
-                        format!(
-                            "a source of kind `{}`, which admits writes from outside the graph,",
-                            producer_member.entry.kind
-                        )
-                    };
-                    self.issue(
-                        &field("from"),
-                        format!(
-                            "`{consumer}` keeps its state in durable store `{store}`, so it reads only inputs it can read again after a restart; `{}` is {what} without `admission`, whose writes a restart loses: give it `admission`, or keep `{consumer}` on a volatile store",
-                            settings.from
-                        ),
-                    );
-                    continue;
-                }
-            }
-            if let Some(kind) = self.durable_built_in(producer, &from_port) {
-                if !matches!(&pipe, g::DesiredPipe::Qos(qos) if qos.definition.durable) {
-                    self.issue(
-                        &if map { field("pipe") } else { at.clone() },
-                        format!(
-                            "`{}` (kind `{kind}`) is durable: it keeps its output until each reader acknowledges it, so this input reads it through a `qos` pipe on a durable store",
-                            settings.from
-                        ),
-                    );
-                    continue;
-                }
-            }
             let consumer = &self.members[index];
             let consumer_primary = consumer
                 .primaries()
@@ -626,6 +664,8 @@ impl Compiler<'_, '_> {
                 primary_to: consumer_primary.as_ref() == Some(&to_port),
                 requested,
                 requires_running,
+                activation_written,
+                starting_state_written: settings.initial_state == Some(true) && !lane,
                 journal: self.members[producer].journal.is_some(),
             });
             resolved.push(Input {
@@ -897,7 +937,7 @@ impl Compiler<'_, '_> {
                 self.issue(
                     &location.key(key),
                     format!(
-                        "`{source}` has `admission`, so this input reads its journal and its pipe may set only `subscriber` and `start`"
+                        "`{source}` has `admission`, so this input reads its journal and its pipe may set only `subscriber` and `start` [R5]"
                     ),
                 );
                 ok = false;
@@ -1152,7 +1192,7 @@ impl Compiler<'_, '_> {
                 self.issue(
                     location,
                     format!(
-                        "this qos pipe shares its channel with the one at {first}, and their capacity, retention, maxEntryBytes and recovery must be written the same"
+                        "this qos pipe shares its channel with the one at {first}, and their capacity, retention, maxEntryBytes and recovery must be written the same [R6]"
                     ),
                 );
                 return None;
@@ -1195,16 +1235,33 @@ impl Compiler<'_, '_> {
                     },
                 );
                 self.channels.insert(
-                    key,
+                    key.clone(),
                     Channel {
                         resource: resource.clone(),
                         settings,
                         first: location.to_string(),
+                        subscribers: BTreeMap::new(),
                     },
                 );
                 resource
             }
         };
+        // One owner per subscriber of a channel (R6).
+        let subscriber = lit(&entry.subscriber).unwrap_or_else(|| consumer.to_string());
+        if let Some(channel) = self.channels.get_mut(&key) {
+            if let Some(first) = channel.subscribers.get(&subscriber).cloned() {
+                self.issue(
+                    &location.key("subscriber"),
+                    format!(
+                        "subscriber `{subscriber}` of this channel is already read at {first} [R6]: give each input its own `subscriber`"
+                    ),
+                );
+                return None;
+            }
+            channel
+                .subscribers
+                .insert(subscriber.clone(), location.to_string());
+        }
         let recovery = location.key("recovery");
         self.resource_sites(
             &resource,
@@ -1240,7 +1297,7 @@ impl Compiler<'_, '_> {
         };
         let mut pipe = definition.pipe(
             resource,
-            lit(&entry.subscriber).unwrap_or_else(|| consumer.to_string()),
+            subscriber,
             lit(&entry.start)
                 .as_ref()
                 .map(references::subscription_start)
@@ -1265,7 +1322,7 @@ impl Compiler<'_, '_> {
             self.issue(
                 &location.key("provider"),
                 format!(
-                    "`{}` names no component declared in this definition",
+                    "`{}` names no component declared in this definition [R3]",
                     provider.provider
                 ),
             );
@@ -1276,7 +1333,7 @@ impl Compiler<'_, '_> {
             self.issue(
                 &location.key("provider"),
                 format!(
-                    "`{}` is not declared under bootstrapProviders",
+                    "`{}` is not declared under bootstrapProviders [R3]",
                     provider.provider
                 ),
             );
@@ -1387,7 +1444,7 @@ impl Compiler<'_, '_> {
                 match self.ids.get(name) {
                     None => issues.push(DefinitionIssue::new(
                         at.as_str(),
-                        format!("`{name}` names no component declared in this definition"),
+                        format!("`{name}` names no component declared in this definition [R3]"),
                     )),
                     Some(from) if from == id => issues.push(DefinitionIssue::new(
                         at.as_str(),

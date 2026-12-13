@@ -285,7 +285,7 @@ async fn walk(store: Store, seed: u64) -> anyhow::Result<()> {
         .recorder("more-sums", "more-totals");
     let mut walk = Walk(seed | 1);
     let mut tally = Tally::default();
-    let mut run = Run::seed(&base, Configuration::Memory).await?;
+    let mut run = Run::seed(&base, Configuration::for_spec(&base)).await?;
     steps(&mut run, 10).await?;
     for counter in 1..=MIGRATIONS {
         let kind = choose(&mut walk, run.spec());
@@ -308,7 +308,7 @@ async fn walk(store: Store, seed: u64) -> anyhow::Result<()> {
                 let spec = run.model.spec.without_ids();
                 let _ = run.lab.core.shutdown().await;
                 tally.checks += run.checks;
-                run = Run::seed(&spec, Configuration::Memory).await?;
+                run = Run::seed(&spec, Configuration::for_spec(&spec)).await?;
                 tally.reseeded += 1;
                 steps(&mut run, 5).await?;
             }

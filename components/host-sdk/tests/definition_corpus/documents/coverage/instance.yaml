@@ -1,3 +1,6 @@
+# Note (5.5): a query that keeps its state in a persistent store restarts from the position it kept only if its
+#   producer's output is restartable (M1.a); this source's is not, so the query reads it through a persistent
+#   lossless `qos` channel.
 # Coverage: every instance and telemetry setting, a parameter read from the
 # environment, every default, and declared stores, secret stores and identity
 # providers with every field. A PostgreSQL source takes its login from the
@@ -75,7 +78,7 @@ sources:
 transformers:
   large-orders:
     kind: drasi.query/indexed
-    inputs: [orders]
+    inputs: [{from: orders, pipe: {kind: qos, storage: main, capacity: 64}}]
     config:
       query: MATCH (o:orders) WHERE o.total > ${param:THRESHOLD} RETURN o.id AS id, o.total AS total
 reactions:

@@ -272,11 +272,6 @@ impl Driver {
                 }
             }
             let compiled = {
-                let directory = self
-                    .temporary
-                    .area
-                    .as_ref()
-                    .map(|area| area.directory().to_path_buf());
                 let parameters: BTreeMap<String, serde_json::Value> = self
                     .parameters
                     .iter()
@@ -284,17 +279,17 @@ impl Driver {
                     .map(|(name, value)| (name.clone(), value.clone()))
                     .collect();
                 let owners = hosted::reserved(&self.host_owners, current);
-                let mut context = CompileContext::new(&self.factories, &self.instance_id)
+                // A host's own definition supplies no application component.
+                let mut host = self.host_facts();
+                host.application_components.clear();
+                let context = CompileContext::new(&self.factories, &self.instance_id)
                     .with_provider_registry(&self.temporary.providers)
                     .with_parameters(&parameters)
+                    .with_host_facts(&host)
                     .with_current(&base)
                     .with_external_ids(control.allows_external_component_ids())
-                    .with_isolation(self.isolation.is_some())
                     .with_host_owners(&owners)
                     .with_owner(owner);
-                if let Some(directory) = &directory {
-                    context = context.with_temporary_directory(directory);
-                }
                 crate::definition::compile_merge(&definition, &context, ids)?
             };
             result = requests::overlay(&result, compiled);
